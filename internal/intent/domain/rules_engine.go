@@ -1,0 +1,181 @@
+// Mandatory rules R01-R13 from the group-chat response design. Rules answer
+// "may or must the agent speak": they hold priority over scoring, never call
+// external services and carry control side effects separately from speech.
+// 群聊发言设计的强制规则 R01-R13。规则回答「是否允许或必须发言」：
+// 优先级高于评分，绝不调用外部服务，控制副作用独立于发言记录。
+package domain
+
+import (
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+)
+
+// HardRule is the outcome of the mandatory-rule pass. Action is reply,
+// silent, or defer for the bounded merge wait.
+// HardRule 是强制规则闸门的结论。Action 取 reply、silent，
+// 或表示有界合并等待的 defer。
+type HardRule struct {
+	RuleID     string
+	Action     Decision
+	ReasonCode string
+	// TaskAction records the control side effect decided by the rule, so the
+	// caller applies it even when the speech decision is silence.
+	// TaskAction 记录规则决定的控制副作用；即使发言决策是沉默，调用方也要执行它。
+	TaskAction string `json:",omitempty"`
+}
+
+// Control task actions recorded by mandatory rules.
+// 强制规则记录的控制动作。
+const (
+	TaskActionCancelRequest = "cancel_request"
+	TaskActionMute          = "mute"
+	TaskActionUnmute        = "unmute"
+)
+
+// MetadataSignals carries the deterministic facts rules consult. They come
+// from message metadata and storage only, never from the classifier.
+// MetadataSignals 携带规则使用的确定性事实。它们只来自消息元数据与存储，
+// 不来自分类器。
+type MetadataSignals struct {
+	// Duplicate marks an event the upstream dedup already rejected.
+	// Duplicate 标记上游去重已判定重复的事件。
+	Duplicate bool
+	// SelfMessage marks a message sent by this bot account itself.
+	// SelfMessage 标记由本机器人账号自己发出的消息。
+	SelfMessage bool
+	// KnownBotSender marks a sender that is another configured bot account.
+	// KnownBotSender 标记发送者是另一个已配置的机器人账号。
+	KnownBotSender bool
+	// Explicit marks trusted @ or reply metadata targeting this bot.
+	// Explicit 标记可信的 @ 或引用元数据指向本机器人。
+	Explicit bool
+	// Silenced marks an active personal silence for this sender.
+	// Silenced 标记该发送者存在生效的个人静默。
+	Silenced bool
+	// AwaitingMerge marks an open wait request whose origin job is this task.
+	// AwaitingMerge 标记存在以本任务为来源的未决等待请求。
+	Reevaluation bool
+}
+
+// HardRuleReason codes produced by the mandatory pass.
+// 强制规则闸门产生的稳定原因码。
+const (
+	ReasonInvalidEvent       = "invalid_event"
+	ReasonBotSender          = "bot_sender"
+	ReasonPolicyDisabled     = "policy_disabled"
+	ReasonObserveOnly        = "observe_only"
+	ReasonStopRequested      = "stop_requested"
+	ReasonMuteRequested      = "mute_requested"
+	ReasonUnmuteRequested    = "unmute_requested"
+	ReasonSilenced           = "silenced"
+	ReasonProactiveDisabled  = "proactive_disabled"
+	ReasonNotAddressed       = "not_addressed"
+	ReasonWaitMerge          = "wait_merge"
+	ReasonExplicitMention    = "explicit_mention"
+	ReasonSceneDirected      = "scene_directed"
+	ReasonThreadContinuation = "thread_continuation"
+)
+
+// EvaluateHardRules applies the mandatory rules in priority order and returns
+// the first hit. Policy gates run first even though the design table lists
+// them outside R01-R13: a disabled or observing scope silences everything.
+// EvaluateHardRules 按优先级应用强制规则并返回首个命中。
+// 策略闸门最先执行：未启用或仅观察的作用域对一切沉默。
+func EvaluateHardRules(in Input, cfg EngineConfig, cls Classification, meta MetadataSignals) HardRule {
+	if !in.Policy.Enabled {
+		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonPolicyDisabled}
+	}
+	if in.Policy.ReplyMode == scopedomain.ModeObserveOnly {
+		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonObserveOnly}
+	}
+	// R01: duplicates, self messages and other bot accounts never trigger a reply.
+	// R01：重复事件、自身消息与其他机器人账号不触发回复。
+	switch {
+	case meta.Duplicate:
+		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonInvalidEvent}
+	case meta.SelfMessage || meta.KnownBotSender:
+		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonBotSender}
+	}
+	// R03: a stop command cancels pending output; speech stays silent.
+	// R03：停止指令取消待发送输出；发言保持沉默。
+	if cls.Available && cls.Control == ControlStopTask {
+		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested, TaskAction: TaskActionCancelRequest}
+	}
+	// R04: silence commands update the silence state without speaking.
+	// R04：静默指令更新静默状态，不发言。
+	if cls.Available && cls.Control == ControlMuteRequest {
+		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonMuteRequested, TaskAction: TaskActionMute}
+	}
+	if cls.Available && cls.Control == ControlUnmuteRequest {
+		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonUnmuteRequested, TaskAction: TaskActionUnmute}
+	}
+	// R05: an active personal silence suppresses directed interaction with its
+	// issuer while group-level observation keeps working.
+	// R05：生效的个人静默抑制与签发者的定向互动；群级仅观察继续生效。
+	if meta.Silenced && (meta.Explicit || cls.Direct()) {
+		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
+	}
+	// R07/R12: proactive participation needs the scope's permission. Explicit
+	// summonses are not proactive and stay eligible.
+	// R07/R12：主动参与需要作用域授权。明确召唤不属于主动发言，仍可参与。
+	if in.Task.Kind == "group" && !cfg.AllowProactive && !meta.Explicit &&
+		cls.Available && cls.Proactive() {
+		return HardRule{RuleID: "R12", Action: DecisionSilent, ReasonCode: ReasonProactiveDisabled}
+	}
+	// mention_only honors the scope contract without semantic help.
+	// mention_only 遵循作用域契约，不借助语义判定。
+	if in.Policy.ReplyMode == scopedomain.ModeMentionOnly {
+		if !meta.Explicit {
+			return HardRule{RuleID: "R07", Action: DecisionSilent, ReasonCode: ReasonNotAddressed}
+		}
+		if cls.Available && cls.Incomplete() {
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		}
+		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
+	}
+	// R08/R09: scenes directed at this agent require a response; target
+	// conflicts fall through to scoring so a wrong classification cannot
+	// force a reply.
+	// R08/R09：指向本 Agent 的场景必须回应；目标冲突时落入评分，
+	// 避免错误分类强制回复。
+	if cls.Available && cls.Direct() && cls.Target == TargetSelfAgent {
+		if cls.Incomplete() {
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		}
+		if cls.Class() == SceneClassA {
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonSceneDirected}
+		}
+		return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: ReasonThreadContinuation}
+	}
+	// R13: no mandatory rule hit; the scoring engine decides.
+	// R13：无强制规则命中，由评分引擎决定。
+	return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: ""}
+}
+
+// Direct reports whether the classified scene belongs to an addressed
+// conversation (A/B classes).
+// Direct 报告分类场景是否属于指向本 Agent 的对话（A/B 类）。
+func (c Classification) Direct() bool {
+	return SceneDirected(c.PrimaryScene)
+}
+
+// Proactive reports whether the classified scene describes proactive
+// participation without a direct address (C/F classes).
+// Proactive 报告分类场景是否属于无明确指向的主动参与（C/F 类）。
+func (c Classification) Proactive() bool {
+	return SceneProactive(c.PrimaryScene)
+}
+
+// Incomplete reports whether the classifier flagged the message as unfinished.
+// Incomplete 报告分类器是否将消息标记为未表达完整。
+func (c Classification) Incomplete() bool {
+	return c.MessageState == MessageStateIncomplete
+}
+
+// Class returns the scene class of the primary scene, or "U" when unknown.
+// Class 返回主场景的场景大类；未识别时返回 "U"。
+func (c Classification) Class() SceneClass {
+	if scene, ok := SceneByID(c.PrimaryScene); ok {
+		return scene.Class
+	}
+	return "U"
+}
