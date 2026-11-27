@@ -17,6 +17,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentrunbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecision"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -37,6 +38,7 @@ type MessageJobQuery struct {
 	withIntentDecisionsJobID       *IntentDecisionQuery
 	withAgentRunBudgetsJobID       *AgentRunBudgetQuery
 	withAgentOutboundMessagesJobID *AgentOutboundMessageQuery
+	withIntentRequests             *IntentRequestQuery
 	modifiers                      []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -199,6 +201,28 @@ func (_q *MessageJobQuery) QueryAgentOutboundMessagesJobID() *AgentOutboundMessa
 			sqlgraph.From(messagejob.Table, messagejob.FieldID, selector),
 			sqlgraph.To(agentoutboundmessage.Table, agentoutboundmessage.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, messagejob.AgentOutboundMessagesJobIDTable, messagejob.AgentOutboundMessagesJobIDColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryIntentRequests chains the current query on the "intent_requests" edge.
+func (_q *MessageJobQuery) QueryIntentRequests() *IntentRequestQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(messagejob.Table, messagejob.FieldID, selector),
+			sqlgraph.To(intentrequest.Table, intentrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, messagejob.IntentRequestsTable, messagejob.IntentRequestsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -404,6 +428,7 @@ func (_q *MessageJobQuery) Clone() *MessageJobQuery {
 		withIntentDecisionsJobID:       _q.withIntentDecisionsJobID.Clone(),
 		withAgentRunBudgetsJobID:       _q.withAgentRunBudgetsJobID.Clone(),
 		withAgentOutboundMessagesJobID: _q.withAgentOutboundMessagesJobID.Clone(),
+		withIntentRequests:             _q.withIntentRequests.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -473,6 +498,17 @@ func (_q *MessageJobQuery) WithAgentOutboundMessagesJobID(opts ...func(*AgentOut
 		opt(query)
 	}
 	_q.withAgentOutboundMessagesJobID = query
+	return _q
+}
+
+// WithIntentRequests tells the query-builder to eager-load the nodes that are connected to
+// the "intent_requests" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageJobQuery) WithIntentRequests(opts ...func(*IntentRequestQuery)) *MessageJobQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withIntentRequests = query
 	return _q
 }
 
@@ -554,13 +590,14 @@ func (_q *MessageJobQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*M
 	var (
 		nodes       = []*MessageJob{}
 		_spec       = _q.querySpec()
-		loadedTypes = [6]bool{
+		loadedTypes = [7]bool{
 			_q.withIntentRuns != nil,
 			_q.withIncomingMessageIDRef != nil,
 			_q.withConsentProposal != nil,
 			_q.withIntentDecisionsJobID != nil,
 			_q.withAgentRunBudgetsJobID != nil,
 			_q.withAgentOutboundMessagesJobID != nil,
+			_q.withIntentRequests != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -627,6 +664,13 @@ func (_q *MessageJobQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*M
 			func(n *MessageJob, e *AgentOutboundMessage) {
 				n.Edges.AgentOutboundMessagesJobID = append(n.Edges.AgentOutboundMessagesJobID, e)
 			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withIntentRequests; query != nil {
+		if err := _q.loadIntentRequests(ctx, query, nodes,
+			func(n *MessageJob) { n.Edges.IntentRequests = []*IntentRequest{} },
+			func(n *MessageJob, e *IntentRequest) { n.Edges.IntentRequests = append(n.Edges.IntentRequests, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -812,6 +856,36 @@ func (_q *MessageJobQuery) loadAgentOutboundMessagesJobID(ctx context.Context, q
 		node, ok := nodeids[fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "job_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *MessageJobQuery) loadIntentRequests(ctx context.Context, query *IntentRequestQuery, nodes []*MessageJob, init func(*MessageJob), assign func(*MessageJob, *IntentRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*MessageJob)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentrequest.FieldOriginJobID)
+	}
+	query.Where(predicate.IntentRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(messagejob.IntentRequestsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.OriginJobID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "origin_job_id" returned %v for node %v`, fk, n.ID)
 		}
 		assign(node, n)
 	}

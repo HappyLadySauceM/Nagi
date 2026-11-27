@@ -1139,6 +1139,29 @@ func HasAgentOutboundMessagesJobIDWith(preds ...predicate.AgentOutboundMessage) 
 	})
 }
 
+// HasIntentRequests applies the HasEdge predicate on the "intent_requests" edge.
+func HasIntentRequests() predicate.MessageJob {
+	return predicate.MessageJob(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, IntentRequestsTable, IntentRequestsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasIntentRequestsWith applies the HasEdge predicate on the "intent_requests" edge with a given conditions (other predicates).
+func HasIntentRequestsWith(preds ...predicate.IntentRequest) predicate.MessageJob {
+	return predicate.MessageJob(func(s *sql.Selector) {
+		step := newIntentRequestsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.MessageJob) predicate.MessageJob {
 	return predicate.MessageJob(sql.AndPredicates(predicates...))

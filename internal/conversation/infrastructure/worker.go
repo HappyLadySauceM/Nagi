@@ -443,6 +443,45 @@ func (w *Worker) process(ctx context.Context, job domain.Job) {
 		}
 	}
 	if err := w.processor.Process(jobCtx, job); err != nil {
+		// A WAIT decision parks the job back into the pending queue without
+		// counting a failed attempt; the claim is released by the reschedule.
+		// WAIT 决策把任务放回 pending 队列且不计失败尝试；认领随重排队一并释放。
+		var waitReschedule *domain.WaitRescheduleError
+		if errors.As(err, &waitReschedule) {
+			rescheduler, canReschedule := w.repo.(interface {
+				RescheduleJob(context.Context, int64, string, time.Time) error
+			})
+			if !canReschedule {
+				w.logger.Error("repo cannot reschedule jobs for wait decisions", "job_id", job.ID)
+				span.SetStatus(codes.Error, "wait_reschedule_unsupported")
+				w.finish(jobCtx, job.ID, job.ClaimToken, "failed", "wait_reschedule_unsupported")
+				return
+			}
+			if rescheduleErr := rescheduler.RescheduleJob(jobCtx, job.ID, job.ClaimToken, waitReschedule.Until); rescheduleErr != nil {
+				w.logger.Warn("reschedule waiting job failed", "job_id", job.ID, "error", rescheduleErr)
+				span.RecordError(rescheduleErr)
+				span.SetStatus(codes.Error, "wait_reschedule_failed")
+				if auditErr := finishAudit("failed", "wait_reschedule_failed"); auditErr != nil {
+					span.RecordError(auditErr)
+				}
+				w.finish(jobCtx, job.ID, job.ClaimToken, "failed", "wait_reschedule_failed")
+				return
+			}
+			observability.RecordObservation(span, "langfuse.observation.output", map[string]any{
+				"status":                 "done",
+				"wait_rescheduled_until": waitReschedule.Until.UTC().Format(time.RFC3339),
+			})
+			if auditErr := finishAudit("done", "wait_rescheduled"); auditErr != nil {
+				span.RecordError(auditErr)
+				w.logger.Error("finish audit after wait reschedule failed", "job_id", job.ID, "error", auditErr)
+				w.finish(jobCtx, job.ID, job.ClaimToken, "failed", "audit_finish_failed")
+				return
+			}
+			// The job is already pending with a cleared claim, so completion
+			// bookkeeping is skipped on purpose.
+			// 任务已回到 pending 且认领已清空，因此刻意跳过完成记账。
+			return
+		}
 		if errors.Is(err, outbound.ErrContinuation) {
 			if err := finishAudit("done", outbound.GatePending); err != nil {
 				w.logger.Warn("finish handed-off audit failed", "job_id", job.ID, "error", err)

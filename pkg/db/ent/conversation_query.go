@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -35,6 +36,7 @@ type ConversationQuery struct {
 	withAgentOutboundMessagesConversationID   *AgentOutboundMessageQuery
 	withMemoryExtractionCursorsConversationID *MemoryExtractionCursorQuery
 	withMemoryExtractionJobsConversationID    *MemoryExtractionJobQuery
+	withIntentRequestsConversationID          *IntentRequestQuery
 	modifiers                                 []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -175,6 +177,28 @@ func (_q *ConversationQuery) QueryMemoryExtractionJobsConversationID() *MemoryEx
 			sqlgraph.From(conversation.Table, conversation.FieldID, selector),
 			sqlgraph.To(memoryextractionjob.Table, memoryextractionjob.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, conversation.MemoryExtractionJobsConversationIDTable, conversation.MemoryExtractionJobsConversationIDColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryIntentRequestsConversationID chains the current query on the "intent_requests_conversation_id" edge.
+func (_q *ConversationQuery) QueryIntentRequestsConversationID() *IntentRequestQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(conversation.Table, conversation.FieldID, selector),
+			sqlgraph.To(intentrequest.Table, intentrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, conversation.IntentRequestsConversationIDTable, conversation.IntentRequestsConversationIDColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -379,6 +403,7 @@ func (_q *ConversationQuery) Clone() *ConversationQuery {
 		withAgentOutboundMessagesConversationID: _q.withAgentOutboundMessagesConversationID.Clone(),
 		withMemoryExtractionCursorsConversationID: _q.withMemoryExtractionCursorsConversationID.Clone(),
 		withMemoryExtractionJobsConversationID:    _q.withMemoryExtractionJobsConversationID.Clone(),
+		withIntentRequestsConversationID:          _q.withIntentRequestsConversationID.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -437,6 +462,17 @@ func (_q *ConversationQuery) WithMemoryExtractionJobsConversationID(opts ...func
 		opt(query)
 	}
 	_q.withMemoryExtractionJobsConversationID = query
+	return _q
+}
+
+// WithIntentRequestsConversationID tells the query-builder to eager-load the nodes that are connected to
+// the "intent_requests_conversation_id" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ConversationQuery) WithIntentRequestsConversationID(opts ...func(*IntentRequestQuery)) *ConversationQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withIntentRequestsConversationID = query
 	return _q
 }
 
@@ -518,12 +554,13 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	var (
 		nodes       = []*Conversation{}
 		_spec       = _q.querySpec()
-		loadedTypes = [5]bool{
+		loadedTypes = [6]bool{
 			_q.withBotIDRef != nil,
 			_q.withMessagesConversationID != nil,
 			_q.withAgentOutboundMessagesConversationID != nil,
 			_q.withMemoryExtractionCursorsConversationID != nil,
 			_q.withMemoryExtractionJobsConversationID != nil,
+			_q.withIntentRequestsConversationID != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -585,6 +622,15 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 			func(n *Conversation) { n.Edges.MemoryExtractionJobsConversationID = []*MemoryExtractionJob{} },
 			func(n *Conversation, e *MemoryExtractionJob) {
 				n.Edges.MemoryExtractionJobsConversationID = append(n.Edges.MemoryExtractionJobsConversationID, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withIntentRequestsConversationID; query != nil {
+		if err := _q.loadIntentRequestsConversationID(ctx, query, nodes,
+			func(n *Conversation) { n.Edges.IntentRequestsConversationID = []*IntentRequest{} },
+			func(n *Conversation, e *IntentRequest) {
+				n.Edges.IntentRequestsConversationID = append(n.Edges.IntentRequestsConversationID, e)
 			}); err != nil {
 			return nil, err
 		}
@@ -726,6 +772,36 @@ func (_q *ConversationQuery) loadMemoryExtractionJobsConversationID(ctx context.
 	}
 	query.Where(predicate.MemoryExtractionJob(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(conversation.MemoryExtractionJobsConversationIDColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.ConversationID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "conversation_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ConversationQuery) loadIntentRequestsConversationID(ctx context.Context, query *IntentRequestQuery, nodes []*Conversation, init func(*Conversation), assign func(*Conversation, *IntentRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Conversation)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentrequest.FieldConversationID)
+	}
+	query.Where(predicate.IntentRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(conversation.IntentRequestsConversationIDColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

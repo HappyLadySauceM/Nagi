@@ -60,6 +60,8 @@ const (
 	EdgeAgentRunBudgetsJobID = "agent_run_budgets_job_id"
 	// EdgeAgentOutboundMessagesJobID holds the string denoting the agent_outbound_messages_job_id edge name in mutations.
 	EdgeAgentOutboundMessagesJobID = "agent_outbound_messages_job_id"
+	// EdgeIntentRequests holds the string denoting the intent_requests edge name in mutations.
+	EdgeIntentRequests = "intent_requests"
 	// Table holds the table name of the messagejob in the database.
 	Table = "message_jobs"
 	// IntentRunsTable is the table that holds the intent_runs relation/edge.
@@ -104,6 +106,13 @@ const (
 	AgentOutboundMessagesJobIDInverseTable = "agent_outbound_messages"
 	// AgentOutboundMessagesJobIDColumn is the table column denoting the agent_outbound_messages_job_id relation/edge.
 	AgentOutboundMessagesJobIDColumn = "job_id"
+	// IntentRequestsTable is the table that holds the intent_requests relation/edge.
+	IntentRequestsTable = "intent_requests"
+	// IntentRequestsInverseTable is the table name for the IntentRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "intentrequest" package.
+	IntentRequestsInverseTable = "intent_requests"
+	// IntentRequestsColumn is the table column denoting the intent_requests relation/edge.
+	IntentRequestsColumn = "origin_job_id"
 )
 
 // Columns holds all SQL columns for messagejob fields.
@@ -327,6 +336,20 @@ func ByAgentOutboundMessagesJobID(term sql.OrderTerm, terms ...sql.OrderTerm) Or
 		sqlgraph.OrderByNeighborTerms(s, newAgentOutboundMessagesJobIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByIntentRequestsCount orders the results by intent_requests count.
+func ByIntentRequestsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newIntentRequestsStep(), opts...)
+	}
+}
+
+// ByIntentRequests orders the results by intent_requests terms.
+func ByIntentRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newIntentRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newIntentRunsStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -367,5 +390,12 @@ func newAgentOutboundMessagesJobIDStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AgentOutboundMessagesJobIDInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AgentOutboundMessagesJobIDTable, AgentOutboundMessagesJobIDColumn),
+	)
+}
+func newIntentRequestsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(IntentRequestsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, IntentRequestsTable, IntentRequestsColumn),
 	)
 }

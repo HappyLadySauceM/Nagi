@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentrunbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecision"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -357,6 +358,21 @@ func (_c *MessageJobCreate) AddAgentOutboundMessagesJobID(v ...*AgentOutboundMes
 	return _c.AddAgentOutboundMessagesJobIDIDs(ids...)
 }
 
+// AddIntentRequestIDs adds the "intent_requests" edge to the IntentRequest entity by IDs.
+func (_c *MessageJobCreate) AddIntentRequestIDs(ids ...uuid.UUID) *MessageJobCreate {
+	_c.mutation.AddIntentRequestIDs(ids...)
+	return _c
+}
+
+// AddIntentRequests adds the "intent_requests" edges to the IntentRequest entity.
+func (_c *MessageJobCreate) AddIntentRequests(v ...*IntentRequest) *MessageJobCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddIntentRequestIDs(ids...)
+}
+
 // Mutation returns the MessageJobMutation object of the builder.
 func (_c *MessageJobCreate) Mutation() *MessageJobMutation {
 	return _c.mutation
@@ -631,6 +647,22 @@ func (_c *MessageJobCreate) createSpec() (*MessageJob, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(agentoutboundmessage.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.IntentRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

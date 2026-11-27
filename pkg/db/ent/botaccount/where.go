@@ -433,6 +433,29 @@ func HasAgentOutboundMessagesBotIDWith(preds ...predicate.AgentOutboundMessage) 
 	})
 }
 
+// HasIntentRequestsBotID applies the HasEdge predicate on the "intent_requests_bot_id" edge.
+func HasIntentRequestsBotID() predicate.BotAccount {
+	return predicate.BotAccount(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, IntentRequestsBotIDTable, IntentRequestsBotIDColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasIntentRequestsBotIDWith applies the HasEdge predicate on the "intent_requests_bot_id" edge with a given conditions (other predicates).
+func HasIntentRequestsBotIDWith(preds ...predicate.IntentRequest) predicate.BotAccount {
+	return predicate.BotAccount(func(s *sql.Selector) {
+		step := newIntentRequestsBotIDStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.BotAccount) predicate.BotAccount {
 	return predicate.BotAccount(sql.AndPredicates(predicates...))

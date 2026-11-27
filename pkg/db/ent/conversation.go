@@ -45,9 +45,11 @@ type ConversationEdges struct {
 	MemoryExtractionCursorsConversationID []*MemoryExtractionCursor `json:"memory_extraction_cursors_conversation_id,omitempty"`
 	// MemoryExtractionJobsConversationID holds the value of the memory_extraction_jobs_conversation_id edge.
 	MemoryExtractionJobsConversationID []*MemoryExtractionJob `json:"memory_extraction_jobs_conversation_id,omitempty"`
+	// IntentRequestsConversationID holds the value of the intent_requests_conversation_id edge.
+	IntentRequestsConversationID []*IntentRequest `json:"intent_requests_conversation_id,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [5]bool
+	loadedTypes [6]bool
 }
 
 // BotIDRefOrErr returns the BotIDRef value or an error if the edge
@@ -95,6 +97,15 @@ func (e ConversationEdges) MemoryExtractionJobsConversationIDOrErr() ([]*MemoryE
 		return e.MemoryExtractionJobsConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_jobs_conversation_id"}
+}
+
+// IntentRequestsConversationIDOrErr returns the IntentRequestsConversationID value or an error if the edge
+// was not loaded in eager-loading.
+func (e ConversationEdges) IntentRequestsConversationIDOrErr() ([]*IntentRequest, error) {
+	if e.loadedTypes[5] {
+		return e.IntentRequestsConversationID, nil
+	}
+	return nil, &NotLoadedError{edge: "intent_requests_conversation_id"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -192,6 +203,11 @@ func (_m *Conversation) QueryMemoryExtractionCursorsConversationID() *MemoryExtr
 // QueryMemoryExtractionJobsConversationID queries the "memory_extraction_jobs_conversation_id" edge of the Conversation entity.
 func (_m *Conversation) QueryMemoryExtractionJobsConversationID() *MemoryExtractionJobQuery {
 	return NewConversationClient(_m.config).QueryMemoryExtractionJobsConversationID(_m)
+}
+
+// QueryIntentRequestsConversationID queries the "intent_requests_conversation_id" edge of the Conversation entity.
+func (_m *Conversation) QueryIntentRequestsConversationID() *IntentRequestQuery {
+	return NewConversationClient(_m.config).QueryIntentRequestsConversationID(_m)
 }
 
 // Update returns a builder for updating this Conversation.

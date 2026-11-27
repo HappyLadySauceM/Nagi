@@ -74,9 +74,11 @@ type MessageJobEdges struct {
 	AgentRunBudgetsJobID []*AgentRunBudget `json:"agent_run_budgets_job_id,omitempty"`
 	// AgentOutboundMessagesJobID holds the value of the agent_outbound_messages_job_id edge.
 	AgentOutboundMessagesJobID []*AgentOutboundMessage `json:"agent_outbound_messages_job_id,omitempty"`
+	// IntentRequests holds the value of the intent_requests edge.
+	IntentRequests []*IntentRequest `json:"intent_requests,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [6]bool
+	loadedTypes [7]bool
 }
 
 // IntentRunsOrErr returns the IntentRuns value or an error if the edge
@@ -135,6 +137,15 @@ func (e MessageJobEdges) AgentOutboundMessagesJobIDOrErr() ([]*AgentOutboundMess
 		return e.AgentOutboundMessagesJobID, nil
 	}
 	return nil, &NotLoadedError{edge: "agent_outbound_messages_job_id"}
+}
+
+// IntentRequestsOrErr returns the IntentRequests value or an error if the edge
+// was not loaded in eager-loading.
+func (e MessageJobEdges) IntentRequestsOrErr() ([]*IntentRequest, error) {
+	if e.loadedTypes[6] {
+		return e.IntentRequests, nil
+	}
+	return nil, &NotLoadedError{edge: "intent_requests"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -321,6 +332,11 @@ func (_m *MessageJob) QueryAgentRunBudgetsJobID() *AgentRunBudgetQuery {
 // QueryAgentOutboundMessagesJobID queries the "agent_outbound_messages_job_id" edge of the MessageJob entity.
 func (_m *MessageJob) QueryAgentOutboundMessagesJobID() *AgentOutboundMessageQuery {
 	return NewMessageJobClient(_m.config).QueryAgentOutboundMessagesJobID(_m)
+}
+
+// QueryIntentRequests queries the "intent_requests" edge of the MessageJob entity.
+func (_m *MessageJob) QueryIntentRequests() *IntentRequestQuery {
+	return NewMessageJobClient(_m.config).QueryIntentRequests(_m)
 }
 
 // Update returns a builder for updating this MessageJob.

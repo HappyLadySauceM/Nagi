@@ -51,9 +51,11 @@ type BotAccountEdges struct {
 	MemoriesBotID []*Memory `json:"memories_bot_id,omitempty"`
 	// AgentOutboundMessagesBotID holds the value of the agent_outbound_messages_bot_id edge.
 	AgentOutboundMessagesBotID []*AgentOutboundMessage `json:"agent_outbound_messages_bot_id,omitempty"`
+	// IntentRequestsBotID holds the value of the intent_requests_bot_id edge.
+	IntentRequestsBotID []*IntentRequest `json:"intent_requests_bot_id,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [11]bool
+	loadedTypes [12]bool
 }
 
 // ContactsBotIDOrErr returns the ContactsBotID value or an error if the edge
@@ -153,6 +155,15 @@ func (e BotAccountEdges) AgentOutboundMessagesBotIDOrErr() ([]*AgentOutboundMess
 		return e.AgentOutboundMessagesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "agent_outbound_messages_bot_id"}
+}
+
+// IntentRequestsBotIDOrErr returns the IntentRequestsBotID value or an error if the edge
+// was not loaded in eager-loading.
+func (e BotAccountEdges) IntentRequestsBotIDOrErr() ([]*IntentRequest, error) {
+	if e.loadedTypes[11] {
+		return e.IntentRequestsBotID, nil
+	}
+	return nil, &NotLoadedError{edge: "intent_requests_bot_id"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -266,6 +277,11 @@ func (_m *BotAccount) QueryMemoriesBotID() *MemoryQuery {
 // QueryAgentOutboundMessagesBotID queries the "agent_outbound_messages_bot_id" edge of the BotAccount entity.
 func (_m *BotAccount) QueryAgentOutboundMessagesBotID() *AgentOutboundMessageQuery {
 	return NewBotAccountClient(_m.config).QueryAgentOutboundMessagesBotID(_m)
+}
+
+// QueryIntentRequestsBotID queries the "intent_requests_bot_id" edge of the BotAccount entity.
+func (_m *BotAccount) QueryIntentRequestsBotID() *IntentRequestQuery {
+	return NewBotAccountClient(_m.config).QueryIntentRequestsBotID(_m)
 }
 
 // Update returns a builder for updating this BotAccount.

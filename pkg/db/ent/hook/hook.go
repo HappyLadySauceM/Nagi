@@ -273,6 +273,18 @@ func (f IntentReplayEvaluationFunc) Mutate(ctx context.Context, m ent.Mutation) 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentReplayEvaluationMutation", m)
 }
 
+// The IntentRequestFunc type is an adapter to allow the use of ordinary
+// function as IntentRequest mutator.
+type IntentRequestFunc func(context.Context, *ent.IntentRequestMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f IntentRequestFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.IntentRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentRequestMutation", m)
+}
+
 // The IntentRuleActivationFunc type is an adapter to allow the use of ordinary
 // function as IntentRuleActivation mutator.
 type IntentRuleActivationFunc func(context.Context, *ent.IntentRuleActivationMutation) (ent.Value, error)

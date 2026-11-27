@@ -34,6 +34,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleactivation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleentry"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
@@ -89,6 +90,7 @@ const (
 	TypeIntentDecisionStep            = "IntentDecisionStep"
 	TypeIntentPromptVersion           = "IntentPromptVersion"
 	TypeIntentReplayEvaluation        = "IntentReplayEvaluation"
+	TypeIntentRequest                 = "IntentRequest"
 	TypeIntentRuleActivation          = "IntentRuleActivation"
 	TypeIntentRuleEntry               = "IntentRuleEntry"
 	TypeIntentRuleset                 = "IntentRuleset"
@@ -7734,6 +7736,9 @@ type BotAccountMutation struct {
 	agent_outbound_messages_bot_id                  map[uuid.UUID]struct{}
 	removedagent_outbound_messages_bot_id           map[uuid.UUID]struct{}
 	clearedagent_outbound_messages_bot_id           bool
+	intent_requests_bot_id                          map[uuid.UUID]struct{}
+	removedintent_requests_bot_id                   map[uuid.UUID]struct{}
+	clearedintent_requests_bot_id                   bool
 	done                                            bool
 	oldValue                                        func(context.Context) (*BotAccount, error)
 	predicates                                      []predicate.BotAccount
@@ -8522,6 +8527,60 @@ func (m *BotAccountMutation) ResetAgentOutboundMessagesBotID() {
 	m.removedagent_outbound_messages_bot_id = nil
 }
 
+// AddIntentRequestsBotIDIDs adds the "intent_requests_bot_id" edge to the IntentRequest entity by ids.
+func (m *BotAccountMutation) AddIntentRequestsBotIDIDs(ids ...uuid.UUID) {
+	if m.intent_requests_bot_id == nil {
+		m.intent_requests_bot_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.intent_requests_bot_id[ids[i]] = struct{}{}
+	}
+}
+
+// ClearIntentRequestsBotID clears the "intent_requests_bot_id" edge to the IntentRequest entity.
+func (m *BotAccountMutation) ClearIntentRequestsBotID() {
+	m.clearedintent_requests_bot_id = true
+}
+
+// IntentRequestsBotIDCleared reports if the "intent_requests_bot_id" edge to the IntentRequest entity was cleared.
+func (m *BotAccountMutation) IntentRequestsBotIDCleared() bool {
+	return m.clearedintent_requests_bot_id
+}
+
+// RemoveIntentRequestsBotIDIDs removes the "intent_requests_bot_id" edge to the IntentRequest entity by IDs.
+func (m *BotAccountMutation) RemoveIntentRequestsBotIDIDs(ids ...uuid.UUID) {
+	if m.removedintent_requests_bot_id == nil {
+		m.removedintent_requests_bot_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.intent_requests_bot_id, ids[i])
+		m.removedintent_requests_bot_id[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedIntentRequestsBotID returns the removed IDs of the "intent_requests_bot_id" edge to the IntentRequest entity.
+func (m *BotAccountMutation) RemovedIntentRequestsBotIDIDs() (ids []uuid.UUID) {
+	for id := range m.removedintent_requests_bot_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// IntentRequestsBotIDIDs returns the "intent_requests_bot_id" edge IDs in the mutation.
+func (m *BotAccountMutation) IntentRequestsBotIDIDs() (ids []uuid.UUID) {
+	for id := range m.intent_requests_bot_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetIntentRequestsBotID resets all changes to the "intent_requests_bot_id" edge.
+func (m *BotAccountMutation) ResetIntentRequestsBotID() {
+	m.intent_requests_bot_id = nil
+	m.clearedintent_requests_bot_id = false
+	m.removedintent_requests_bot_id = nil
+}
+
 // Where appends a list predicates to the BotAccountMutation builder.
 func (m *BotAccountMutation) Where(ps ...predicate.BotAccount) {
 	m.predicates = append(m.predicates, ps...)
@@ -8681,7 +8740,7 @@ func (m *BotAccountMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *BotAccountMutation) AddedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.contacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -8714,6 +8773,9 @@ func (m *BotAccountMutation) AddedEdges() []string {
 	}
 	if m.agent_outbound_messages_bot_id != nil {
 		edges = append(edges, botaccount.EdgeAgentOutboundMessagesBotID)
+	}
+	if m.intent_requests_bot_id != nil {
+		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
 	}
 	return edges
 }
@@ -8788,13 +8850,19 @@ func (m *BotAccountMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case botaccount.EdgeIntentRequestsBotID:
+		ids := make([]ent.Value, 0, len(m.intent_requests_bot_id))
+		for id := range m.intent_requests_bot_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *BotAccountMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.removedcontacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -8827,6 +8895,9 @@ func (m *BotAccountMutation) RemovedEdges() []string {
 	}
 	if m.removedagent_outbound_messages_bot_id != nil {
 		edges = append(edges, botaccount.EdgeAgentOutboundMessagesBotID)
+	}
+	if m.removedintent_requests_bot_id != nil {
+		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
 	}
 	return edges
 }
@@ -8901,13 +8972,19 @@ func (m *BotAccountMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case botaccount.EdgeIntentRequestsBotID:
+		ids := make([]ent.Value, 0, len(m.removedintent_requests_bot_id))
+		for id := range m.removedintent_requests_bot_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *BotAccountMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.clearedcontacts_bot_id {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -8941,6 +9018,9 @@ func (m *BotAccountMutation) ClearedEdges() []string {
 	if m.clearedagent_outbound_messages_bot_id {
 		edges = append(edges, botaccount.EdgeAgentOutboundMessagesBotID)
 	}
+	if m.clearedintent_requests_bot_id {
+		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
+	}
 	return edges
 }
 
@@ -8970,6 +9050,8 @@ func (m *BotAccountMutation) EdgeCleared(name string) bool {
 		return m.clearedmemories_bot_id
 	case botaccount.EdgeAgentOutboundMessagesBotID:
 		return m.clearedagent_outbound_messages_bot_id
+	case botaccount.EdgeIntentRequestsBotID:
+		return m.clearedintent_requests_bot_id
 	}
 	return false
 }
@@ -9018,6 +9100,9 @@ func (m *BotAccountMutation) ResetEdge(name string) error {
 		return nil
 	case botaccount.EdgeAgentOutboundMessagesBotID:
 		m.ResetAgentOutboundMessagesBotID()
+		return nil
+	case botaccount.EdgeIntentRequestsBotID:
+		m.ResetIntentRequestsBotID()
 		return nil
 	}
 	return fmt.Errorf("unknown BotAccount edge %s", name)
@@ -9721,6 +9806,9 @@ type ConversationMutation struct {
 	memory_extraction_jobs_conversation_id           map[uuid.UUID]struct{}
 	removedmemory_extraction_jobs_conversation_id    map[uuid.UUID]struct{}
 	clearedmemory_extraction_jobs_conversation_id    bool
+	intent_requests_conversation_id                  map[uuid.UUID]struct{}
+	removedintent_requests_conversation_id           map[uuid.UUID]struct{}
+	clearedintent_requests_conversation_id           bool
 	done                                             bool
 	oldValue                                         func(context.Context) (*Conversation, error)
 	predicates                                       []predicate.Conversation
@@ -10263,6 +10351,60 @@ func (m *ConversationMutation) ResetMemoryExtractionJobsConversationID() {
 	m.removedmemory_extraction_jobs_conversation_id = nil
 }
 
+// AddIntentRequestsConversationIDIDs adds the "intent_requests_conversation_id" edge to the IntentRequest entity by ids.
+func (m *ConversationMutation) AddIntentRequestsConversationIDIDs(ids ...uuid.UUID) {
+	if m.intent_requests_conversation_id == nil {
+		m.intent_requests_conversation_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.intent_requests_conversation_id[ids[i]] = struct{}{}
+	}
+}
+
+// ClearIntentRequestsConversationID clears the "intent_requests_conversation_id" edge to the IntentRequest entity.
+func (m *ConversationMutation) ClearIntentRequestsConversationID() {
+	m.clearedintent_requests_conversation_id = true
+}
+
+// IntentRequestsConversationIDCleared reports if the "intent_requests_conversation_id" edge to the IntentRequest entity was cleared.
+func (m *ConversationMutation) IntentRequestsConversationIDCleared() bool {
+	return m.clearedintent_requests_conversation_id
+}
+
+// RemoveIntentRequestsConversationIDIDs removes the "intent_requests_conversation_id" edge to the IntentRequest entity by IDs.
+func (m *ConversationMutation) RemoveIntentRequestsConversationIDIDs(ids ...uuid.UUID) {
+	if m.removedintent_requests_conversation_id == nil {
+		m.removedintent_requests_conversation_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.intent_requests_conversation_id, ids[i])
+		m.removedintent_requests_conversation_id[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedIntentRequestsConversationID returns the removed IDs of the "intent_requests_conversation_id" edge to the IntentRequest entity.
+func (m *ConversationMutation) RemovedIntentRequestsConversationIDIDs() (ids []uuid.UUID) {
+	for id := range m.removedintent_requests_conversation_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// IntentRequestsConversationIDIDs returns the "intent_requests_conversation_id" edge IDs in the mutation.
+func (m *ConversationMutation) IntentRequestsConversationIDIDs() (ids []uuid.UUID) {
+	for id := range m.intent_requests_conversation_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetIntentRequestsConversationID resets all changes to the "intent_requests_conversation_id" edge.
+func (m *ConversationMutation) ResetIntentRequestsConversationID() {
+	m.intent_requests_conversation_id = nil
+	m.clearedintent_requests_conversation_id = false
+	m.removedintent_requests_conversation_id = nil
+}
+
 // Where appends a list predicates to the ConversationMutation builder.
 func (m *ConversationMutation) Where(ps ...predicate.Conversation) {
 	m.predicates = append(m.predicates, ps...)
@@ -10471,7 +10613,7 @@ func (m *ConversationMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ConversationMutation) AddedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.bot_id_ref != nil {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -10486,6 +10628,9 @@ func (m *ConversationMutation) AddedEdges() []string {
 	}
 	if m.memory_extraction_jobs_conversation_id != nil {
 		edges = append(edges, conversation.EdgeMemoryExtractionJobsConversationID)
+	}
+	if m.intent_requests_conversation_id != nil {
+		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
 	}
 	return edges
 }
@@ -10522,13 +10667,19 @@ func (m *ConversationMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case conversation.EdgeIntentRequestsConversationID:
+		ids := make([]ent.Value, 0, len(m.intent_requests_conversation_id))
+		for id := range m.intent_requests_conversation_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ConversationMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.removedmessages_conversation_id != nil {
 		edges = append(edges, conversation.EdgeMessagesConversationID)
 	}
@@ -10540,6 +10691,9 @@ func (m *ConversationMutation) RemovedEdges() []string {
 	}
 	if m.removedmemory_extraction_jobs_conversation_id != nil {
 		edges = append(edges, conversation.EdgeMemoryExtractionJobsConversationID)
+	}
+	if m.removedintent_requests_conversation_id != nil {
+		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
 	}
 	return edges
 }
@@ -10572,13 +10726,19 @@ func (m *ConversationMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case conversation.EdgeIntentRequestsConversationID:
+		ids := make([]ent.Value, 0, len(m.removedintent_requests_conversation_id))
+		for id := range m.removedintent_requests_conversation_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ConversationMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.clearedbot_id_ref {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -10593,6 +10753,9 @@ func (m *ConversationMutation) ClearedEdges() []string {
 	}
 	if m.clearedmemory_extraction_jobs_conversation_id {
 		edges = append(edges, conversation.EdgeMemoryExtractionJobsConversationID)
+	}
+	if m.clearedintent_requests_conversation_id {
+		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
 	}
 	return edges
 }
@@ -10611,6 +10774,8 @@ func (m *ConversationMutation) EdgeCleared(name string) bool {
 		return m.clearedmemory_extraction_cursors_conversation_id
 	case conversation.EdgeMemoryExtractionJobsConversationID:
 		return m.clearedmemory_extraction_jobs_conversation_id
+	case conversation.EdgeIntentRequestsConversationID:
+		return m.clearedintent_requests_conversation_id
 	}
 	return false
 }
@@ -10644,6 +10809,9 @@ func (m *ConversationMutation) ResetEdge(name string) error {
 		return nil
 	case conversation.EdgeMemoryExtractionJobsConversationID:
 		m.ResetMemoryExtractionJobsConversationID()
+		return nil
+	case conversation.EdgeIntentRequestsConversationID:
+		m.ResetIntentRequestsConversationID()
 		return nil
 	}
 	return fmt.Errorf("unknown Conversation edge %s", name)
@@ -22337,6 +22505,1667 @@ func (m *IntentReplayEvaluationMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown IntentReplayEvaluation edge %s", name)
+}
+
+// IntentRequestMutation represents an operation that mutates the IntentRequest nodes in the graph.
+type IntentRequestMutation struct {
+	config
+	op                         Op
+	typ                        string
+	id                         *uuid.UUID
+	scope_type                 *string
+	scope_id                   *int64
+	addscope_id                *int64
+	state                      *string
+	reason_code                *string
+	scene_id                   *string
+	total_score                *int
+	addtotal_score             *int
+	scores                     *map[string]interface{}
+	merged_message_ids         *[]int64
+	appendmerged_message_ids   []int64
+	last_message_id            *int64
+	addlast_message_id         *int64
+	wait_started_at            *time.Time
+	wait_expires_at            *time.Time
+	reevaluations              *int
+	addreevaluations           *int
+	state_version              *int
+	addstate_version           *int
+	created_at                 *time.Time
+	updated_at                 *time.Time
+	clearedFields              map[string]struct{}
+	bot_id_ref                 *int64
+	clearedbot_id_ref          bool
+	conversation_id_ref        *uuid.UUID
+	clearedconversation_id_ref bool
+	origin_job_ref             *int64
+	clearedorigin_job_ref      bool
+	done                       bool
+	oldValue                   func(context.Context) (*IntentRequest, error)
+	predicates                 []predicate.IntentRequest
+}
+
+var _ ent.Mutation = (*IntentRequestMutation)(nil)
+
+// intentrequestOption allows management of the mutation configuration using functional options.
+type intentrequestOption func(*IntentRequestMutation)
+
+// newIntentRequestMutation creates new mutation for the IntentRequest entity.
+func newIntentRequestMutation(c config, op Op, opts ...intentrequestOption) *IntentRequestMutation {
+	m := &IntentRequestMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeIntentRequest,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withIntentRequestID sets the ID field of the mutation.
+func withIntentRequestID(id uuid.UUID) intentrequestOption {
+	return func(m *IntentRequestMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *IntentRequest
+		)
+		m.oldValue = func(ctx context.Context) (*IntentRequest, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().IntentRequest.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withIntentRequest sets the old IntentRequest of the mutation.
+func withIntentRequest(node *IntentRequest) intentrequestOption {
+	return func(m *IntentRequestMutation) {
+		m.oldValue = func(context.Context) (*IntentRequest, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m IntentRequestMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m IntentRequestMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of IntentRequest entities.
+func (m *IntentRequestMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *IntentRequestMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *IntentRequestMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().IntentRequest.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *IntentRequestMutation) SetBotID(i int64) {
+	m.bot_id_ref = &i
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *IntentRequestMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *IntentRequestMutation) ResetBotID() {
+	m.bot_id_ref = nil
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *IntentRequestMutation) SetConversationID(u uuid.UUID) {
+	m.conversation_id_ref = &u
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *IntentRequestMutation) ConversationID() (r uuid.UUID, exists bool) {
+	v := m.conversation_id_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *IntentRequestMutation) ResetConversationID() {
+	m.conversation_id_ref = nil
+}
+
+// SetOriginJobID sets the "origin_job_id" field.
+func (m *IntentRequestMutation) SetOriginJobID(i int64) {
+	m.origin_job_ref = &i
+}
+
+// OriginJobID returns the value of the "origin_job_id" field in the mutation.
+func (m *IntentRequestMutation) OriginJobID() (r int64, exists bool) {
+	v := m.origin_job_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOriginJobID returns the old "origin_job_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldOriginJobID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOriginJobID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOriginJobID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOriginJobID: %w", err)
+	}
+	return oldValue.OriginJobID, nil
+}
+
+// ResetOriginJobID resets all changes to the "origin_job_id" field.
+func (m *IntentRequestMutation) ResetOriginJobID() {
+	m.origin_job_ref = nil
+}
+
+// SetScopeType sets the "scope_type" field.
+func (m *IntentRequestMutation) SetScopeType(s string) {
+	m.scope_type = &s
+}
+
+// ScopeType returns the value of the "scope_type" field in the mutation.
+func (m *IntentRequestMutation) ScopeType() (r string, exists bool) {
+	v := m.scope_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopeType returns the old "scope_type" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldScopeType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopeType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopeType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopeType: %w", err)
+	}
+	return oldValue.ScopeType, nil
+}
+
+// ResetScopeType resets all changes to the "scope_type" field.
+func (m *IntentRequestMutation) ResetScopeType() {
+	m.scope_type = nil
+}
+
+// SetScopeID sets the "scope_id" field.
+func (m *IntentRequestMutation) SetScopeID(i int64) {
+	m.scope_id = &i
+	m.addscope_id = nil
+}
+
+// ScopeID returns the value of the "scope_id" field in the mutation.
+func (m *IntentRequestMutation) ScopeID() (r int64, exists bool) {
+	v := m.scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopeID returns the old "scope_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldScopeID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopeID: %w", err)
+	}
+	return oldValue.ScopeID, nil
+}
+
+// AddScopeID adds i to the "scope_id" field.
+func (m *IntentRequestMutation) AddScopeID(i int64) {
+	if m.addscope_id != nil {
+		*m.addscope_id += i
+	} else {
+		m.addscope_id = &i
+	}
+}
+
+// AddedScopeID returns the value that was added to the "scope_id" field in this mutation.
+func (m *IntentRequestMutation) AddedScopeID() (r int64, exists bool) {
+	v := m.addscope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetScopeID resets all changes to the "scope_id" field.
+func (m *IntentRequestMutation) ResetScopeID() {
+	m.scope_id = nil
+	m.addscope_id = nil
+}
+
+// SetState sets the "state" field.
+func (m *IntentRequestMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *IntentRequestMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *IntentRequestMutation) ResetState() {
+	m.state = nil
+}
+
+// SetReasonCode sets the "reason_code" field.
+func (m *IntentRequestMutation) SetReasonCode(s string) {
+	m.reason_code = &s
+}
+
+// ReasonCode returns the value of the "reason_code" field in the mutation.
+func (m *IntentRequestMutation) ReasonCode() (r string, exists bool) {
+	v := m.reason_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReasonCode returns the old "reason_code" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldReasonCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReasonCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReasonCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReasonCode: %w", err)
+	}
+	return oldValue.ReasonCode, nil
+}
+
+// ResetReasonCode resets all changes to the "reason_code" field.
+func (m *IntentRequestMutation) ResetReasonCode() {
+	m.reason_code = nil
+}
+
+// SetSceneID sets the "scene_id" field.
+func (m *IntentRequestMutation) SetSceneID(s string) {
+	m.scene_id = &s
+}
+
+// SceneID returns the value of the "scene_id" field in the mutation.
+func (m *IntentRequestMutation) SceneID() (r string, exists bool) {
+	v := m.scene_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSceneID returns the old "scene_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldSceneID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSceneID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSceneID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSceneID: %w", err)
+	}
+	return oldValue.SceneID, nil
+}
+
+// ResetSceneID resets all changes to the "scene_id" field.
+func (m *IntentRequestMutation) ResetSceneID() {
+	m.scene_id = nil
+}
+
+// SetTotalScore sets the "total_score" field.
+func (m *IntentRequestMutation) SetTotalScore(i int) {
+	m.total_score = &i
+	m.addtotal_score = nil
+}
+
+// TotalScore returns the value of the "total_score" field in the mutation.
+func (m *IntentRequestMutation) TotalScore() (r int, exists bool) {
+	v := m.total_score
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTotalScore returns the old "total_score" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldTotalScore(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTotalScore is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTotalScore requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTotalScore: %w", err)
+	}
+	return oldValue.TotalScore, nil
+}
+
+// AddTotalScore adds i to the "total_score" field.
+func (m *IntentRequestMutation) AddTotalScore(i int) {
+	if m.addtotal_score != nil {
+		*m.addtotal_score += i
+	} else {
+		m.addtotal_score = &i
+	}
+}
+
+// AddedTotalScore returns the value that was added to the "total_score" field in this mutation.
+func (m *IntentRequestMutation) AddedTotalScore() (r int, exists bool) {
+	v := m.addtotal_score
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetTotalScore resets all changes to the "total_score" field.
+func (m *IntentRequestMutation) ResetTotalScore() {
+	m.total_score = nil
+	m.addtotal_score = nil
+}
+
+// SetScores sets the "scores" field.
+func (m *IntentRequestMutation) SetScores(value map[string]interface{}) {
+	m.scores = &value
+}
+
+// Scores returns the value of the "scores" field in the mutation.
+func (m *IntentRequestMutation) Scores() (r map[string]interface{}, exists bool) {
+	v := m.scores
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScores returns the old "scores" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldScores(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScores is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScores requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScores: %w", err)
+	}
+	return oldValue.Scores, nil
+}
+
+// ClearScores clears the value of the "scores" field.
+func (m *IntentRequestMutation) ClearScores() {
+	m.scores = nil
+	m.clearedFields[intentrequest.FieldScores] = struct{}{}
+}
+
+// ScoresCleared returns if the "scores" field was cleared in this mutation.
+func (m *IntentRequestMutation) ScoresCleared() bool {
+	_, ok := m.clearedFields[intentrequest.FieldScores]
+	return ok
+}
+
+// ResetScores resets all changes to the "scores" field.
+func (m *IntentRequestMutation) ResetScores() {
+	m.scores = nil
+	delete(m.clearedFields, intentrequest.FieldScores)
+}
+
+// SetMergedMessageIds sets the "merged_message_ids" field.
+func (m *IntentRequestMutation) SetMergedMessageIds(i []int64) {
+	m.merged_message_ids = &i
+	m.appendmerged_message_ids = nil
+}
+
+// MergedMessageIds returns the value of the "merged_message_ids" field in the mutation.
+func (m *IntentRequestMutation) MergedMessageIds() (r []int64, exists bool) {
+	v := m.merged_message_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMergedMessageIds returns the old "merged_message_ids" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldMergedMessageIds(ctx context.Context) (v []int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMergedMessageIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMergedMessageIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMergedMessageIds: %w", err)
+	}
+	return oldValue.MergedMessageIds, nil
+}
+
+// AppendMergedMessageIds adds i to the "merged_message_ids" field.
+func (m *IntentRequestMutation) AppendMergedMessageIds(i []int64) {
+	m.appendmerged_message_ids = append(m.appendmerged_message_ids, i...)
+}
+
+// AppendedMergedMessageIds returns the list of values that were appended to the "merged_message_ids" field in this mutation.
+func (m *IntentRequestMutation) AppendedMergedMessageIds() ([]int64, bool) {
+	if len(m.appendmerged_message_ids) == 0 {
+		return nil, false
+	}
+	return m.appendmerged_message_ids, true
+}
+
+// ClearMergedMessageIds clears the value of the "merged_message_ids" field.
+func (m *IntentRequestMutation) ClearMergedMessageIds() {
+	m.merged_message_ids = nil
+	m.appendmerged_message_ids = nil
+	m.clearedFields[intentrequest.FieldMergedMessageIds] = struct{}{}
+}
+
+// MergedMessageIdsCleared returns if the "merged_message_ids" field was cleared in this mutation.
+func (m *IntentRequestMutation) MergedMessageIdsCleared() bool {
+	_, ok := m.clearedFields[intentrequest.FieldMergedMessageIds]
+	return ok
+}
+
+// ResetMergedMessageIds resets all changes to the "merged_message_ids" field.
+func (m *IntentRequestMutation) ResetMergedMessageIds() {
+	m.merged_message_ids = nil
+	m.appendmerged_message_ids = nil
+	delete(m.clearedFields, intentrequest.FieldMergedMessageIds)
+}
+
+// SetLastMessageID sets the "last_message_id" field.
+func (m *IntentRequestMutation) SetLastMessageID(i int64) {
+	m.last_message_id = &i
+	m.addlast_message_id = nil
+}
+
+// LastMessageID returns the value of the "last_message_id" field in the mutation.
+func (m *IntentRequestMutation) LastMessageID() (r int64, exists bool) {
+	v := m.last_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastMessageID returns the old "last_message_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldLastMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastMessageID: %w", err)
+	}
+	return oldValue.LastMessageID, nil
+}
+
+// AddLastMessageID adds i to the "last_message_id" field.
+func (m *IntentRequestMutation) AddLastMessageID(i int64) {
+	if m.addlast_message_id != nil {
+		*m.addlast_message_id += i
+	} else {
+		m.addlast_message_id = &i
+	}
+}
+
+// AddedLastMessageID returns the value that was added to the "last_message_id" field in this mutation.
+func (m *IntentRequestMutation) AddedLastMessageID() (r int64, exists bool) {
+	v := m.addlast_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetLastMessageID resets all changes to the "last_message_id" field.
+func (m *IntentRequestMutation) ResetLastMessageID() {
+	m.last_message_id = nil
+	m.addlast_message_id = nil
+}
+
+// SetWaitStartedAt sets the "wait_started_at" field.
+func (m *IntentRequestMutation) SetWaitStartedAt(t time.Time) {
+	m.wait_started_at = &t
+}
+
+// WaitStartedAt returns the value of the "wait_started_at" field in the mutation.
+func (m *IntentRequestMutation) WaitStartedAt() (r time.Time, exists bool) {
+	v := m.wait_started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWaitStartedAt returns the old "wait_started_at" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldWaitStartedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWaitStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWaitStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWaitStartedAt: %w", err)
+	}
+	return oldValue.WaitStartedAt, nil
+}
+
+// ResetWaitStartedAt resets all changes to the "wait_started_at" field.
+func (m *IntentRequestMutation) ResetWaitStartedAt() {
+	m.wait_started_at = nil
+}
+
+// SetWaitExpiresAt sets the "wait_expires_at" field.
+func (m *IntentRequestMutation) SetWaitExpiresAt(t time.Time) {
+	m.wait_expires_at = &t
+}
+
+// WaitExpiresAt returns the value of the "wait_expires_at" field in the mutation.
+func (m *IntentRequestMutation) WaitExpiresAt() (r time.Time, exists bool) {
+	v := m.wait_expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWaitExpiresAt returns the old "wait_expires_at" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldWaitExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWaitExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWaitExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWaitExpiresAt: %w", err)
+	}
+	return oldValue.WaitExpiresAt, nil
+}
+
+// ResetWaitExpiresAt resets all changes to the "wait_expires_at" field.
+func (m *IntentRequestMutation) ResetWaitExpiresAt() {
+	m.wait_expires_at = nil
+}
+
+// SetReevaluations sets the "reevaluations" field.
+func (m *IntentRequestMutation) SetReevaluations(i int) {
+	m.reevaluations = &i
+	m.addreevaluations = nil
+}
+
+// Reevaluations returns the value of the "reevaluations" field in the mutation.
+func (m *IntentRequestMutation) Reevaluations() (r int, exists bool) {
+	v := m.reevaluations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReevaluations returns the old "reevaluations" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldReevaluations(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReevaluations is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReevaluations requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReevaluations: %w", err)
+	}
+	return oldValue.Reevaluations, nil
+}
+
+// AddReevaluations adds i to the "reevaluations" field.
+func (m *IntentRequestMutation) AddReevaluations(i int) {
+	if m.addreevaluations != nil {
+		*m.addreevaluations += i
+	} else {
+		m.addreevaluations = &i
+	}
+}
+
+// AddedReevaluations returns the value that was added to the "reevaluations" field in this mutation.
+func (m *IntentRequestMutation) AddedReevaluations() (r int, exists bool) {
+	v := m.addreevaluations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetReevaluations resets all changes to the "reevaluations" field.
+func (m *IntentRequestMutation) ResetReevaluations() {
+	m.reevaluations = nil
+	m.addreevaluations = nil
+}
+
+// SetStateVersion sets the "state_version" field.
+func (m *IntentRequestMutation) SetStateVersion(i int) {
+	m.state_version = &i
+	m.addstate_version = nil
+}
+
+// StateVersion returns the value of the "state_version" field in the mutation.
+func (m *IntentRequestMutation) StateVersion() (r int, exists bool) {
+	v := m.state_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStateVersion returns the old "state_version" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldStateVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStateVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStateVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStateVersion: %w", err)
+	}
+	return oldValue.StateVersion, nil
+}
+
+// AddStateVersion adds i to the "state_version" field.
+func (m *IntentRequestMutation) AddStateVersion(i int) {
+	if m.addstate_version != nil {
+		*m.addstate_version += i
+	} else {
+		m.addstate_version = &i
+	}
+}
+
+// AddedStateVersion returns the value that was added to the "state_version" field in this mutation.
+func (m *IntentRequestMutation) AddedStateVersion() (r int, exists bool) {
+	v := m.addstate_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetStateVersion resets all changes to the "state_version" field.
+func (m *IntentRequestMutation) ResetStateVersion() {
+	m.state_version = nil
+	m.addstate_version = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *IntentRequestMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *IntentRequestMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *IntentRequestMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *IntentRequestMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *IntentRequestMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *IntentRequestMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by id.
+func (m *IntentRequestMutation) SetBotIDRefID(id int64) {
+	m.bot_id_ref = &id
+}
+
+// ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
+func (m *IntentRequestMutation) ClearBotIDRef() {
+	m.clearedbot_id_ref = true
+	m.clearedFields[intentrequest.FieldBotID] = struct{}{}
+}
+
+// BotIDRefCleared reports if the "bot_id_ref" edge to the BotAccount entity was cleared.
+func (m *IntentRequestMutation) BotIDRefCleared() bool {
+	return m.clearedbot_id_ref
+}
+
+// BotIDRefID returns the "bot_id_ref" edge ID in the mutation.
+func (m *IntentRequestMutation) BotIDRefID() (id int64, exists bool) {
+	if m.bot_id_ref != nil {
+		return *m.bot_id_ref, true
+	}
+	return
+}
+
+// BotIDRefIDs returns the "bot_id_ref" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// BotIDRefID instead. It exists only for internal usage by the builders.
+func (m *IntentRequestMutation) BotIDRefIDs() (ids []int64) {
+	if id := m.bot_id_ref; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetBotIDRef resets all changes to the "bot_id_ref" edge.
+func (m *IntentRequestMutation) ResetBotIDRef() {
+	m.bot_id_ref = nil
+	m.clearedbot_id_ref = false
+}
+
+// SetConversationIDRefID sets the "conversation_id_ref" edge to the Conversation entity by id.
+func (m *IntentRequestMutation) SetConversationIDRefID(id uuid.UUID) {
+	m.conversation_id_ref = &id
+}
+
+// ClearConversationIDRef clears the "conversation_id_ref" edge to the Conversation entity.
+func (m *IntentRequestMutation) ClearConversationIDRef() {
+	m.clearedconversation_id_ref = true
+	m.clearedFields[intentrequest.FieldConversationID] = struct{}{}
+}
+
+// ConversationIDRefCleared reports if the "conversation_id_ref" edge to the Conversation entity was cleared.
+func (m *IntentRequestMutation) ConversationIDRefCleared() bool {
+	return m.clearedconversation_id_ref
+}
+
+// ConversationIDRefID returns the "conversation_id_ref" edge ID in the mutation.
+func (m *IntentRequestMutation) ConversationIDRefID() (id uuid.UUID, exists bool) {
+	if m.conversation_id_ref != nil {
+		return *m.conversation_id_ref, true
+	}
+	return
+}
+
+// ConversationIDRefIDs returns the "conversation_id_ref" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ConversationIDRefID instead. It exists only for internal usage by the builders.
+func (m *IntentRequestMutation) ConversationIDRefIDs() (ids []uuid.UUID) {
+	if id := m.conversation_id_ref; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetConversationIDRef resets all changes to the "conversation_id_ref" edge.
+func (m *IntentRequestMutation) ResetConversationIDRef() {
+	m.conversation_id_ref = nil
+	m.clearedconversation_id_ref = false
+}
+
+// SetOriginJobRefID sets the "origin_job_ref" edge to the MessageJob entity by id.
+func (m *IntentRequestMutation) SetOriginJobRefID(id int64) {
+	m.origin_job_ref = &id
+}
+
+// ClearOriginJobRef clears the "origin_job_ref" edge to the MessageJob entity.
+func (m *IntentRequestMutation) ClearOriginJobRef() {
+	m.clearedorigin_job_ref = true
+	m.clearedFields[intentrequest.FieldOriginJobID] = struct{}{}
+}
+
+// OriginJobRefCleared reports if the "origin_job_ref" edge to the MessageJob entity was cleared.
+func (m *IntentRequestMutation) OriginJobRefCleared() bool {
+	return m.clearedorigin_job_ref
+}
+
+// OriginJobRefID returns the "origin_job_ref" edge ID in the mutation.
+func (m *IntentRequestMutation) OriginJobRefID() (id int64, exists bool) {
+	if m.origin_job_ref != nil {
+		return *m.origin_job_ref, true
+	}
+	return
+}
+
+// OriginJobRefIDs returns the "origin_job_ref" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// OriginJobRefID instead. It exists only for internal usage by the builders.
+func (m *IntentRequestMutation) OriginJobRefIDs() (ids []int64) {
+	if id := m.origin_job_ref; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetOriginJobRef resets all changes to the "origin_job_ref" edge.
+func (m *IntentRequestMutation) ResetOriginJobRef() {
+	m.origin_job_ref = nil
+	m.clearedorigin_job_ref = false
+}
+
+// Where appends a list predicates to the IntentRequestMutation builder.
+func (m *IntentRequestMutation) Where(ps ...predicate.IntentRequest) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the IntentRequestMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *IntentRequestMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.IntentRequest, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *IntentRequestMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *IntentRequestMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (IntentRequest).
+func (m *IntentRequestMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *IntentRequestMutation) Fields() []string {
+	fields := make([]string, 0, 18)
+	if m.bot_id_ref != nil {
+		fields = append(fields, intentrequest.FieldBotID)
+	}
+	if m.conversation_id_ref != nil {
+		fields = append(fields, intentrequest.FieldConversationID)
+	}
+	if m.origin_job_ref != nil {
+		fields = append(fields, intentrequest.FieldOriginJobID)
+	}
+	if m.scope_type != nil {
+		fields = append(fields, intentrequest.FieldScopeType)
+	}
+	if m.scope_id != nil {
+		fields = append(fields, intentrequest.FieldScopeID)
+	}
+	if m.state != nil {
+		fields = append(fields, intentrequest.FieldState)
+	}
+	if m.reason_code != nil {
+		fields = append(fields, intentrequest.FieldReasonCode)
+	}
+	if m.scene_id != nil {
+		fields = append(fields, intentrequest.FieldSceneID)
+	}
+	if m.total_score != nil {
+		fields = append(fields, intentrequest.FieldTotalScore)
+	}
+	if m.scores != nil {
+		fields = append(fields, intentrequest.FieldScores)
+	}
+	if m.merged_message_ids != nil {
+		fields = append(fields, intentrequest.FieldMergedMessageIds)
+	}
+	if m.last_message_id != nil {
+		fields = append(fields, intentrequest.FieldLastMessageID)
+	}
+	if m.wait_started_at != nil {
+		fields = append(fields, intentrequest.FieldWaitStartedAt)
+	}
+	if m.wait_expires_at != nil {
+		fields = append(fields, intentrequest.FieldWaitExpiresAt)
+	}
+	if m.reevaluations != nil {
+		fields = append(fields, intentrequest.FieldReevaluations)
+	}
+	if m.state_version != nil {
+		fields = append(fields, intentrequest.FieldStateVersion)
+	}
+	if m.created_at != nil {
+		fields = append(fields, intentrequest.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, intentrequest.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *IntentRequestMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case intentrequest.FieldBotID:
+		return m.BotID()
+	case intentrequest.FieldConversationID:
+		return m.ConversationID()
+	case intentrequest.FieldOriginJobID:
+		return m.OriginJobID()
+	case intentrequest.FieldScopeType:
+		return m.ScopeType()
+	case intentrequest.FieldScopeID:
+		return m.ScopeID()
+	case intentrequest.FieldState:
+		return m.State()
+	case intentrequest.FieldReasonCode:
+		return m.ReasonCode()
+	case intentrequest.FieldSceneID:
+		return m.SceneID()
+	case intentrequest.FieldTotalScore:
+		return m.TotalScore()
+	case intentrequest.FieldScores:
+		return m.Scores()
+	case intentrequest.FieldMergedMessageIds:
+		return m.MergedMessageIds()
+	case intentrequest.FieldLastMessageID:
+		return m.LastMessageID()
+	case intentrequest.FieldWaitStartedAt:
+		return m.WaitStartedAt()
+	case intentrequest.FieldWaitExpiresAt:
+		return m.WaitExpiresAt()
+	case intentrequest.FieldReevaluations:
+		return m.Reevaluations()
+	case intentrequest.FieldStateVersion:
+		return m.StateVersion()
+	case intentrequest.FieldCreatedAt:
+		return m.CreatedAt()
+	case intentrequest.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *IntentRequestMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case intentrequest.FieldBotID:
+		return m.OldBotID(ctx)
+	case intentrequest.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case intentrequest.FieldOriginJobID:
+		return m.OldOriginJobID(ctx)
+	case intentrequest.FieldScopeType:
+		return m.OldScopeType(ctx)
+	case intentrequest.FieldScopeID:
+		return m.OldScopeID(ctx)
+	case intentrequest.FieldState:
+		return m.OldState(ctx)
+	case intentrequest.FieldReasonCode:
+		return m.OldReasonCode(ctx)
+	case intentrequest.FieldSceneID:
+		return m.OldSceneID(ctx)
+	case intentrequest.FieldTotalScore:
+		return m.OldTotalScore(ctx)
+	case intentrequest.FieldScores:
+		return m.OldScores(ctx)
+	case intentrequest.FieldMergedMessageIds:
+		return m.OldMergedMessageIds(ctx)
+	case intentrequest.FieldLastMessageID:
+		return m.OldLastMessageID(ctx)
+	case intentrequest.FieldWaitStartedAt:
+		return m.OldWaitStartedAt(ctx)
+	case intentrequest.FieldWaitExpiresAt:
+		return m.OldWaitExpiresAt(ctx)
+	case intentrequest.FieldReevaluations:
+		return m.OldReevaluations(ctx)
+	case intentrequest.FieldStateVersion:
+		return m.OldStateVersion(ctx)
+	case intentrequest.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case intentrequest.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown IntentRequest field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentRequestMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case intentrequest.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case intentrequest.FieldConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case intentrequest.FieldOriginJobID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOriginJobID(v)
+		return nil
+	case intentrequest.FieldScopeType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopeType(v)
+		return nil
+	case intentrequest.FieldScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopeID(v)
+		return nil
+	case intentrequest.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case intentrequest.FieldReasonCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReasonCode(v)
+		return nil
+	case intentrequest.FieldSceneID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSceneID(v)
+		return nil
+	case intentrequest.FieldTotalScore:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTotalScore(v)
+		return nil
+	case intentrequest.FieldScores:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScores(v)
+		return nil
+	case intentrequest.FieldMergedMessageIds:
+		v, ok := value.([]int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMergedMessageIds(v)
+		return nil
+	case intentrequest.FieldLastMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastMessageID(v)
+		return nil
+	case intentrequest.FieldWaitStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWaitStartedAt(v)
+		return nil
+	case intentrequest.FieldWaitExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWaitExpiresAt(v)
+		return nil
+	case intentrequest.FieldReevaluations:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReevaluations(v)
+		return nil
+	case intentrequest.FieldStateVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStateVersion(v)
+		return nil
+	case intentrequest.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case intentrequest.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *IntentRequestMutation) AddedFields() []string {
+	var fields []string
+	if m.addscope_id != nil {
+		fields = append(fields, intentrequest.FieldScopeID)
+	}
+	if m.addtotal_score != nil {
+		fields = append(fields, intentrequest.FieldTotalScore)
+	}
+	if m.addlast_message_id != nil {
+		fields = append(fields, intentrequest.FieldLastMessageID)
+	}
+	if m.addreevaluations != nil {
+		fields = append(fields, intentrequest.FieldReevaluations)
+	}
+	if m.addstate_version != nil {
+		fields = append(fields, intentrequest.FieldStateVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *IntentRequestMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case intentrequest.FieldScopeID:
+		return m.AddedScopeID()
+	case intentrequest.FieldTotalScore:
+		return m.AddedTotalScore()
+	case intentrequest.FieldLastMessageID:
+		return m.AddedLastMessageID()
+	case intentrequest.FieldReevaluations:
+		return m.AddedReevaluations()
+	case intentrequest.FieldStateVersion:
+		return m.AddedStateVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentRequestMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case intentrequest.FieldScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddScopeID(v)
+		return nil
+	case intentrequest.FieldTotalScore:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddTotalScore(v)
+		return nil
+	case intentrequest.FieldLastMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddLastMessageID(v)
+		return nil
+	case intentrequest.FieldReevaluations:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddReevaluations(v)
+		return nil
+	case intentrequest.FieldStateVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddStateVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *IntentRequestMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(intentrequest.FieldScores) {
+		fields = append(fields, intentrequest.FieldScores)
+	}
+	if m.FieldCleared(intentrequest.FieldMergedMessageIds) {
+		fields = append(fields, intentrequest.FieldMergedMessageIds)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *IntentRequestMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *IntentRequestMutation) ClearField(name string) error {
+	switch name {
+	case intentrequest.FieldScores:
+		m.ClearScores()
+		return nil
+	case intentrequest.FieldMergedMessageIds:
+		m.ClearMergedMessageIds()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *IntentRequestMutation) ResetField(name string) error {
+	switch name {
+	case intentrequest.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case intentrequest.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case intentrequest.FieldOriginJobID:
+		m.ResetOriginJobID()
+		return nil
+	case intentrequest.FieldScopeType:
+		m.ResetScopeType()
+		return nil
+	case intentrequest.FieldScopeID:
+		m.ResetScopeID()
+		return nil
+	case intentrequest.FieldState:
+		m.ResetState()
+		return nil
+	case intentrequest.FieldReasonCode:
+		m.ResetReasonCode()
+		return nil
+	case intentrequest.FieldSceneID:
+		m.ResetSceneID()
+		return nil
+	case intentrequest.FieldTotalScore:
+		m.ResetTotalScore()
+		return nil
+	case intentrequest.FieldScores:
+		m.ResetScores()
+		return nil
+	case intentrequest.FieldMergedMessageIds:
+		m.ResetMergedMessageIds()
+		return nil
+	case intentrequest.FieldLastMessageID:
+		m.ResetLastMessageID()
+		return nil
+	case intentrequest.FieldWaitStartedAt:
+		m.ResetWaitStartedAt()
+		return nil
+	case intentrequest.FieldWaitExpiresAt:
+		m.ResetWaitExpiresAt()
+		return nil
+	case intentrequest.FieldReevaluations:
+		m.ResetReevaluations()
+		return nil
+	case intentrequest.FieldStateVersion:
+		m.ResetStateVersion()
+		return nil
+	case intentrequest.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case intentrequest.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *IntentRequestMutation) AddedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.bot_id_ref != nil {
+		edges = append(edges, intentrequest.EdgeBotIDRef)
+	}
+	if m.conversation_id_ref != nil {
+		edges = append(edges, intentrequest.EdgeConversationIDRef)
+	}
+	if m.origin_job_ref != nil {
+		edges = append(edges, intentrequest.EdgeOriginJobRef)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *IntentRequestMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case intentrequest.EdgeBotIDRef:
+		if id := m.bot_id_ref; id != nil {
+			return []ent.Value{*id}
+		}
+	case intentrequest.EdgeConversationIDRef:
+		if id := m.conversation_id_ref; id != nil {
+			return []ent.Value{*id}
+		}
+	case intentrequest.EdgeOriginJobRef:
+		if id := m.origin_job_ref; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *IntentRequestMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 3)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *IntentRequestMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *IntentRequestMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.clearedbot_id_ref {
+		edges = append(edges, intentrequest.EdgeBotIDRef)
+	}
+	if m.clearedconversation_id_ref {
+		edges = append(edges, intentrequest.EdgeConversationIDRef)
+	}
+	if m.clearedorigin_job_ref {
+		edges = append(edges, intentrequest.EdgeOriginJobRef)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *IntentRequestMutation) EdgeCleared(name string) bool {
+	switch name {
+	case intentrequest.EdgeBotIDRef:
+		return m.clearedbot_id_ref
+	case intentrequest.EdgeConversationIDRef:
+		return m.clearedconversation_id_ref
+	case intentrequest.EdgeOriginJobRef:
+		return m.clearedorigin_job_ref
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *IntentRequestMutation) ClearEdge(name string) error {
+	switch name {
+	case intentrequest.EdgeBotIDRef:
+		m.ClearBotIDRef()
+		return nil
+	case intentrequest.EdgeConversationIDRef:
+		m.ClearConversationIDRef()
+		return nil
+	case intentrequest.EdgeOriginJobRef:
+		m.ClearOriginJobRef()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *IntentRequestMutation) ResetEdge(name string) error {
+	switch name {
+	case intentrequest.EdgeBotIDRef:
+		m.ResetBotIDRef()
+		return nil
+	case intentrequest.EdgeConversationIDRef:
+		m.ResetConversationIDRef()
+		return nil
+	case intentrequest.EdgeOriginJobRef:
+		m.ResetOriginJobRef()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentRequest edge %s", name)
 }
 
 // IntentRuleActivationMutation represents an operation that mutates the IntentRuleActivation nodes in the graph.
@@ -37303,6 +39132,9 @@ type MessageJobMutation struct {
 	agent_outbound_messages_job_id        map[uuid.UUID]struct{}
 	removedagent_outbound_messages_job_id map[uuid.UUID]struct{}
 	clearedagent_outbound_messages_job_id bool
+	intent_requests                       map[uuid.UUID]struct{}
+	removedintent_requests                map[uuid.UUID]struct{}
+	clearedintent_requests                bool
 	done                                  bool
 	oldValue                              func(context.Context) (*MessageJob, error)
 	predicates                            []predicate.MessageJob
@@ -38412,6 +40244,60 @@ func (m *MessageJobMutation) ResetAgentOutboundMessagesJobID() {
 	m.removedagent_outbound_messages_job_id = nil
 }
 
+// AddIntentRequestIDs adds the "intent_requests" edge to the IntentRequest entity by ids.
+func (m *MessageJobMutation) AddIntentRequestIDs(ids ...uuid.UUID) {
+	if m.intent_requests == nil {
+		m.intent_requests = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.intent_requests[ids[i]] = struct{}{}
+	}
+}
+
+// ClearIntentRequests clears the "intent_requests" edge to the IntentRequest entity.
+func (m *MessageJobMutation) ClearIntentRequests() {
+	m.clearedintent_requests = true
+}
+
+// IntentRequestsCleared reports if the "intent_requests" edge to the IntentRequest entity was cleared.
+func (m *MessageJobMutation) IntentRequestsCleared() bool {
+	return m.clearedintent_requests
+}
+
+// RemoveIntentRequestIDs removes the "intent_requests" edge to the IntentRequest entity by IDs.
+func (m *MessageJobMutation) RemoveIntentRequestIDs(ids ...uuid.UUID) {
+	if m.removedintent_requests == nil {
+		m.removedintent_requests = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.intent_requests, ids[i])
+		m.removedintent_requests[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedIntentRequests returns the removed IDs of the "intent_requests" edge to the IntentRequest entity.
+func (m *MessageJobMutation) RemovedIntentRequestsIDs() (ids []uuid.UUID) {
+	for id := range m.removedintent_requests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// IntentRequestsIDs returns the "intent_requests" edge IDs in the mutation.
+func (m *MessageJobMutation) IntentRequestsIDs() (ids []uuid.UUID) {
+	for id := range m.intent_requests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetIntentRequests resets all changes to the "intent_requests" edge.
+func (m *MessageJobMutation) ResetIntentRequests() {
+	m.intent_requests = nil
+	m.clearedintent_requests = false
+	m.removedintent_requests = nil
+}
+
 // Where appends a list predicates to the MessageJobMutation builder.
 func (m *MessageJobMutation) Where(ps ...predicate.MessageJob) {
 	m.predicates = append(m.predicates, ps...)
@@ -38877,7 +40763,7 @@ func (m *MessageJobMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MessageJobMutation) AddedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.intent_runs != nil {
 		edges = append(edges, messagejob.EdgeIntentRuns)
 	}
@@ -38895,6 +40781,9 @@ func (m *MessageJobMutation) AddedEdges() []string {
 	}
 	if m.agent_outbound_messages_job_id != nil {
 		edges = append(edges, messagejob.EdgeAgentOutboundMessagesJobID)
+	}
+	if m.intent_requests != nil {
+		edges = append(edges, messagejob.EdgeIntentRequests)
 	}
 	return edges
 }
@@ -38935,13 +40824,19 @@ func (m *MessageJobMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case messagejob.EdgeIntentRequests:
+		ids := make([]ent.Value, 0, len(m.intent_requests))
+		for id := range m.intent_requests {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MessageJobMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.removedintent_runs != nil {
 		edges = append(edges, messagejob.EdgeIntentRuns)
 	}
@@ -38953,6 +40848,9 @@ func (m *MessageJobMutation) RemovedEdges() []string {
 	}
 	if m.removedagent_outbound_messages_job_id != nil {
 		edges = append(edges, messagejob.EdgeAgentOutboundMessagesJobID)
+	}
+	if m.removedintent_requests != nil {
+		edges = append(edges, messagejob.EdgeIntentRequests)
 	}
 	return edges
 }
@@ -38985,13 +40883,19 @@ func (m *MessageJobMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case messagejob.EdgeIntentRequests:
+		ids := make([]ent.Value, 0, len(m.removedintent_requests))
+		for id := range m.removedintent_requests {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MessageJobMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.clearedintent_runs {
 		edges = append(edges, messagejob.EdgeIntentRuns)
 	}
@@ -39009,6 +40913,9 @@ func (m *MessageJobMutation) ClearedEdges() []string {
 	}
 	if m.clearedagent_outbound_messages_job_id {
 		edges = append(edges, messagejob.EdgeAgentOutboundMessagesJobID)
+	}
+	if m.clearedintent_requests {
+		edges = append(edges, messagejob.EdgeIntentRequests)
 	}
 	return edges
 }
@@ -39029,6 +40936,8 @@ func (m *MessageJobMutation) EdgeCleared(name string) bool {
 		return m.clearedagent_run_budgets_job_id
 	case messagejob.EdgeAgentOutboundMessagesJobID:
 		return m.clearedagent_outbound_messages_job_id
+	case messagejob.EdgeIntentRequests:
+		return m.clearedintent_requests
 	}
 	return false
 }
@@ -39068,6 +40977,9 @@ func (m *MessageJobMutation) ResetEdge(name string) error {
 		return nil
 	case messagejob.EdgeAgentOutboundMessagesJobID:
 		m.ResetAgentOutboundMessagesJobID()
+		return nil
+	case messagejob.EdgeIntentRequests:
+		m.ResetIntentRequests()
 		return nil
 	}
 	return fmt.Errorf("unknown MessageJob edge %s", name)

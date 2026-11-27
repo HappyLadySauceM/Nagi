@@ -58,6 +58,8 @@ type Tx struct {
 	IntentPromptVersion *IntentPromptVersionClient
 	// IntentReplayEvaluation is the client for interacting with the IntentReplayEvaluation builders.
 	IntentReplayEvaluation *IntentReplayEvaluationClient
+	// IntentRequest is the client for interacting with the IntentRequest builders.
+	IntentRequest *IntentRequestClient
 	// IntentRuleActivation is the client for interacting with the IntentRuleActivation builders.
 	IntentRuleActivation *IntentRuleActivationClient
 	// IntentRuleEntry is the client for interacting with the IntentRuleEntry builders.
@@ -251,6 +253,7 @@ func (tx *Tx) init() {
 	tx.IntentDecisionStep = NewIntentDecisionStepClient(tx.config)
 	tx.IntentPromptVersion = NewIntentPromptVersionClient(tx.config)
 	tx.IntentReplayEvaluation = NewIntentReplayEvaluationClient(tx.config)
+	tx.IntentRequest = NewIntentRequestClient(tx.config)
 	tx.IntentRuleActivation = NewIntentRuleActivationClient(tx.config)
 	tx.IntentRuleEntry = NewIntentRuleEntryClient(tx.config)
 	tx.IntentRuleset = NewIntentRulesetClient(tx.config)

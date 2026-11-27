@@ -769,6 +769,69 @@ var (
 			},
 		},
 	}
+	// IntentRequestsColumns holds the columns for the "intent_requests" table.
+	IntentRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "scope_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "scope_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "state", Type: field.TypeString, Default: schema.Expr("'open'::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "reason_code", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "scene_id", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "total_score", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "scores", Type: field.TypeJSON, Nullable: true},
+		{Name: "merged_message_ids", Type: field.TypeJSON, Nullable: true},
+		{Name: "last_message_id", Type: field.TypeInt64, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "wait_started_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "wait_expires_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "reevaluations", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "state_version", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "origin_job_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+	}
+	// IntentRequestsTable holds the schema information for the "intent_requests" table.
+	IntentRequestsTable = &schema.Table{
+		Name:       "intent_requests",
+		Columns:    IntentRequestsColumns,
+		PrimaryKey: []*schema.Column{IntentRequestsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "intent_requests_bot_accounts_intent_requests_bot_id",
+				Columns:    []*schema.Column{IntentRequestsColumns[16]},
+				RefColumns: []*schema.Column{BotAccountsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "intent_requests_conversations_intent_requests_conversation_id",
+				Columns:    []*schema.Column{IntentRequestsColumns[17]},
+				RefColumns: []*schema.Column{ConversationsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "intent_requests_message_jobs_intent_requests",
+				Columns:    []*schema.Column{IntentRequestsColumns[18]},
+				RefColumns: []*schema.Column{MessageJobsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "intent_requests_origin_job_key",
+				Unique:  true,
+				Columns: []*schema.Column{IntentRequestsColumns[18]},
+			},
+			{
+				Name:    "intent_requests_open_scope_key",
+				Unique:  true,
+				Columns: []*schema.Column{IntentRequestsColumns[16], IntentRequestsColumns[1], IntentRequestsColumns[2]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "state = 'open'",
+				},
+			},
+		},
+	}
 	// IntentRuleActivationsColumns holds the columns for the "intent_rule_activations" table.
 	IntentRuleActivationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -1612,6 +1675,7 @@ var (
 		IntentDecisionStepsTable,
 		IntentPromptVersionsTable,
 		IntentReplayEvaluationsTable,
+		IntentRequestsTable,
 		IntentRuleActivationsTable,
 		IntentRuleEntriesTable,
 		IntentRulesetsTable,
@@ -1762,6 +1826,18 @@ func init() {
 	}
 	IntentReplayEvaluationsTable.Annotation.Checks = map[string]string{
 		"intent_replay_evaluations_mode_check": "((mode = ANY (ARRAY['recalculate'::text, 'model'::text])))",
+	}
+	IntentRequestsTable.ForeignKeys[0].RefTable = BotAccountsTable
+	IntentRequestsTable.ForeignKeys[1].RefTable = ConversationsTable
+	IntentRequestsTable.ForeignKeys[2].RefTable = MessageJobsTable
+	IntentRequestsTable.Annotation = &entsql.Annotation{
+		Table: "intent_requests",
+	}
+	IntentRequestsTable.Annotation.Checks = map[string]string{
+		"intent_requests_reevaluations_check": "(reevaluations >= 0)",
+		"intent_requests_scope_type_check":    "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))",
+		"intent_requests_state_check":         "((state = ANY (ARRAY['open'::text, 'cancelled'::text, 'done'::text])))",
+		"intent_requests_state_version_check": "(state_version >= 0)",
 	}
 	IntentRuleActivationsTable.ForeignKeys[0].RefTable = IntentRulesetsTable
 	IntentRuleActivationsTable.Annotation = &entsql.Annotation{
