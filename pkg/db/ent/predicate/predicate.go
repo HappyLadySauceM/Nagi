@@ -87,6 +87,9 @@ type IntentRuleset func(*sql.Selector)
 // IntentRunEvent is the predicate function for intentrunevent builders.
 type IntentRunEvent func(*sql.Selector)
 
+// IntentSilence is the predicate function for intentsilence builders.
+type IntentSilence func(*sql.Selector)
+
 // IntentStreamHead is the predicate function for intentstreamhead builders.
 type IntentStreamHead func(*sql.Selector)
 

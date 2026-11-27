@@ -139,7 +139,12 @@ export interface DirectorySyncResult {
 
 export type ScopeType = 'group' | 'private'
 
-export type ReplyMode = 'mention_only' | 'intent_based' | 'always_reply' | 'observe_only'
+// always_reply was removed from the backend reply_mode enum (CHECK constraint
+// changed with drop_always_reply); legacy decision evidence still renders its
+// label through the flow reason text.
+// 后端 reply_mode 枚举已删除 always_reply（CHECK 约束随 drop_always_reply 更新）；
+// 历史决策证据仍通过流程文案展示其标签。
+export type ReplyMode = 'mention_only' | 'intent_based' | 'observe_only'
 
 /**
  * Explicit per-scope overrides of tool permissions. A missing key means "use the
@@ -353,14 +358,12 @@ export const SCOPE_TYPE_LABELS: Record<ScopeType, string> = {
 export const REPLY_MODE_LABELS: Record<ReplyMode, string> = {
   mention_only: '仅响应 @ 与引用',
   intent_based: '由意图判定是否插话',
-  always_reply: '每条消息都回复',
   observe_only: '只记录不回复',
 }
 
 export const REPLY_MODE_HINTS: Record<ReplyMode, string> = {
   mention_only: '最可控：只有被 @ 或引用时才参与对话。',
   intent_based: 'Jev 判断是否值得插话，未命中则不回复。',
-  always_reply: '对每条收到的消息都生成回复，注意限频与打扰。',
   observe_only: '只写入消息与记忆，不主动发言。',
 }
 
@@ -666,6 +669,16 @@ export interface InboundMediaEvidence {
 export interface DecisionDetailEntry extends DecisionEntry {
   scores: Record<string, number>
   steps: DecisionStepEntry[]
+  /** Scene-engine fields normalised from the classify/rules/decision node details;
+   * undefined on legacy v1 records and on records without those node details.
+   * 场景引擎字段，从分类/规则/决策节点明细归一化；v1 历史记录与缺节点的记录没有这些字段。 */
+  sceneId?: string
+  sceneClass?: string
+  target?: string
+  hardRule?: string
+  controlTask?: string
+  waitTimeMs?: number
+  requestId?: string
   ingress?: {
     attachments?: { id: string; kind: string; status: string; filename: string; failureCode: string; size: number }[]
     messageId: number
@@ -692,113 +705,6 @@ export const DECISION_PHASE_LABELS: Record<string, string> = {
   rules: '规则',
   semantic: '语义',
   final: '结论',
-}
-
-export type RuleActionType = 'reply' | 'silent' | 'require_semantic'
-
-export interface RuleMatch {
-  replyMode?: string
-  kind?: string
-  explicit?: boolean
-  textContains?: string
-  minSecondsSinceReply?: number
-}
-
-export interface RuleEntry {
- enabled?: boolean
-  priority: number
-  match: RuleMatch
-  action: { type: RuleActionType; reasonCode: string }
-}
-
-export interface RuleTarget { kind: ScopeType; id: number }
-
-export interface BuiltinRuleDefinition {
-  ruleId: string
-  order: number
-  title: string
-  condition: string
-  action: RuleActionType
-  editable: boolean
-  source: string
-}
-
-export interface BuiltinRuleState extends BuiltinRuleDefinition {
-  enabled: boolean
-  applicable: boolean
-  status: string
-  reason: string
-}
-
-export interface FixedConstraintDefinition {
-  constraintId: string
-  order: number
-  title: string
-  condition: string
-  action: string
-  reasonCode: string
-  editable: boolean
-  source: string
-}
-
-export interface FixedConstraintState extends FixedConstraintDefinition {
-  value?: unknown
-  applicable: boolean
-  status: string
-  reason: string
-}
-
-export interface BuiltinRuleCatalog {
-  version: string
-  source: string
-  fixedConstraints: FixedConstraintDefinition[]
-  rules: BuiltinRuleDefinition[]
-}
-
-export interface RulesEffectiveView {
-  builtinRules: BuiltinRuleState[]
-  fixedConstraints: FixedConstraintState[]
-  activeRuleset: Ruleset | null
-  version: string
-  builtinRulesVersion: string
-  source: string
-}
-
-export interface Ruleset {
- builtinRules?: Record<string, boolean>
- targets?: RuleTarget[]
-  id: number
-  botId: number
-  scopeType: ScopeType
-  scopeId: number
-  version: number
-  status: 'draft' | 'published' | 'archived'
-  note: string
-  entries: RuleEntry[]
-  /** Ordered decision questions for this version. An empty map means this version makes no semantic judgment.
-   * 本版本的有序决策问题。空对象表示这个版本不做语义判断。 */
-  questions?: Record<string, ManagedPromptQuestion>
-}
-
-export interface RuleSimulation {
-  decision?: string
-  provider?: string
-  model?: string
-  scores?: Record<string, number>
-  latencyMs?: number
-  semanticAvailable?: boolean
-  semanticCategory?: string
-  failureCode?: string
-
-  blocked: boolean
-  explicit: boolean
-  needSemantic: boolean
-  alwaysReply: boolean
-  forceReply: boolean
-  reasonCode: string
-  rulesetVersion: string
-  run?: IntentRun
-  cost?: IntentCost
 }
 
 export type IntentNodeStatus = 'executed' | 'skipped' | 'failed' | 'degraded' | 'unknown'
@@ -1099,18 +1005,6 @@ export interface ReplayComparison {
   reproduction: ReplayReproduction
 }
 
-export const RULE_ACTION_LABELS: Record<RuleActionType, string> = {
-  reply: '强制回复',
-  silent: '强制沉默',
-  require_semantic: '要求语义判定',
-}
-
-export const RULESET_STATUS_LABELS: Record<Ruleset['status'], string> = {
-  draft: '草稿',
-  published: '已发布',
-  archived: '已归档',
-}
-
 export type ManagedPromptKind = 'chat_reply' | 'intent_participation' | 'memory_extraction' | 'memory_recall_rewrite'
 export type ManagedPromptScope = 'account' | 'group' | 'private'
 export type ManagedPromptProvider = 'openai' | 'jev'
@@ -1131,8 +1025,8 @@ export interface ManagedPromptQuestion {
   criteria?: Record<string, string>
   role?: ManagedPromptRole
   weight?: number
-  /** Ruleset decision fields. Prompt management leaves them unset.
-   * 规则版本的决策字段。Prompt 管理页不填写这些字段。 */
+  /** Legacy decision fields of old ruleset versions; the classification contract is fixed server-side now.
+   * 旧规则版本遗留的决策字段；分类契约现已固定在服务端。 */
   order?: number
   threshold?: number
   action?: 'reply' | 'silent'

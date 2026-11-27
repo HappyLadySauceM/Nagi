@@ -28,6 +28,8 @@ type IntentRequest struct {
 	ConversationID uuid.UUID `json:"conversation_id,omitempty"`
 	// OriginJobID holds the value of the "origin_job_id" field.
 	OriginJobID int64 `json:"origin_job_id,omitempty"`
+	// OriginSenderID holds the value of the "origin_sender_id" field.
+	OriginSenderID int64 `json:"origin_sender_id,omitempty"`
 	// ScopeType holds the value of the "scope_type" field.
 	ScopeType string `json:"scope_type,omitempty"`
 	// ScopeID holds the value of the "scope_id" field.
@@ -117,7 +119,7 @@ func (*IntentRequest) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case intentrequest.FieldScores, intentrequest.FieldMergedMessageIds:
 			values[i] = new([]byte)
-		case intentrequest.FieldBotID, intentrequest.FieldOriginJobID, intentrequest.FieldScopeID, intentrequest.FieldTotalScore, intentrequest.FieldLastMessageID, intentrequest.FieldReevaluations, intentrequest.FieldStateVersion:
+		case intentrequest.FieldBotID, intentrequest.FieldOriginJobID, intentrequest.FieldOriginSenderID, intentrequest.FieldScopeID, intentrequest.FieldTotalScore, intentrequest.FieldLastMessageID, intentrequest.FieldReevaluations, intentrequest.FieldStateVersion:
 			values[i] = new(sql.NullInt64)
 		case intentrequest.FieldScopeType, intentrequest.FieldState, intentrequest.FieldReasonCode, intentrequest.FieldSceneID:
 			values[i] = new(sql.NullString)
@@ -163,6 +165,12 @@ func (_m *IntentRequest) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field origin_job_id", values[i])
 			} else if value.Valid {
 				_m.OriginJobID = value.Int64
+			}
+		case intentrequest.FieldOriginSenderID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field origin_sender_id", values[i])
+			} else if value.Valid {
+				_m.OriginSenderID = value.Int64
 			}
 		case intentrequest.FieldScopeType:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -317,6 +325,9 @@ func (_m *IntentRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("origin_job_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.OriginJobID))
+	builder.WriteString(", ")
+	builder.WriteString("origin_sender_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.OriginSenderID))
 	builder.WriteString(", ")
 	builder.WriteString("scope_type=")
 	builder.WriteString(_m.ScopeType)

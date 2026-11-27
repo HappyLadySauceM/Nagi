@@ -52,10 +52,10 @@ func BuildRunFromDecision(final domain.FinalDecision, delivery contracts.Deliver
 	run := contracts.Run{
 		DecisionID: 0, JobID: 0, RunID: final.RunID,
 		FlowVersion: firstFlowVersion(final.FlowVersion), Provider: final.Provider, Model: final.Model,
-		RulesetVersion: final.RulesetVersion, SnapshotStatus: domain.SnapshotStatusMissing,
-		MissingFields: []string{"not_persisted"},
-		Summary:       contracts.RunSummary{Decision: string(final.Decision), ReasonCode: final.ReasonCode, ReasonText: domain.ReasonText(final.ReasonCode)},
-		Delivery:      delivery, Scores: final.Scores, LatencyMS: final.LatencyMS, CreatedAt: time.Now(),
+		SnapshotStatus: domain.SnapshotStatusMissing,
+		MissingFields:  []string{"not_persisted"},
+		Summary:        contracts.RunSummary{Decision: string(final.Decision), ReasonCode: final.ReasonCode, ReasonText: domain.ReasonText(final.ReasonCode)},
+		Delivery:       delivery, Scores: final.Scores, LatencyMS: final.LatencyMS, CreatedAt: time.Now(),
 	}
 	if final.Snapshot != nil {
 		run.Prompt = promptInfoFromDomain(final.Snapshot.Prompt)
@@ -75,6 +75,13 @@ func firstFlowVersion(version string) string {
 		return domain.FlowVersion
 	}
 	return version
+}
+
+func edgeIf(condition bool, value string) string {
+	if condition {
+		return value
+	}
+	return domain.EdgeStatusUnknown
 }
 
 func firstStatus(status string) string {
@@ -104,64 +111,36 @@ func deriveEdges(nodes []contracts.RunNode) []contracts.RunEdge {
 	out := make([]contracts.RunEdge, 0, len(edges))
 	for _, edge := range edges {
 		edgeStatus := domain.EdgeStatusUnknown
+		from, to := status[edge.FromNodeID], status[edge.ToNodeID]
+		if from == "" {
+			out = append(out, contracts.RunEdge{EdgeID: edge.EdgeID, Status: edgeStatus})
+			continue
+		}
+		_, hasScore := status[domain.NodeScore]
 		switch edge.EdgeID {
-		case "e_policy_context":
-			edgeStatus = edgeIf(status[domain.NodePolicy] != "", domain.EdgeStatusTaken)
-		case "e_context_rules":
-			edgeStatus = edgeIf(status[domain.NodeContext] != "", domain.EdgeStatusTaken)
-		case "e_rules_semantic":
-			if s, ok := status[domain.NodeSemantic]; ok {
-				if s == domain.NodeStatusSkipped {
-					edgeStatus = domain.EdgeStatusNotTaken
-				} else {
-					edgeStatus = domain.EdgeStatusTaken
-				}
+		case "e_preprocess_context", "e_classify_rules":
+			edgeStatus = domain.EdgeStatusTaken
+		case "e_rules_score":
+			edgeStatus = edgeIf(hasScore, domain.EdgeStatusTaken)
+			if !hasScore {
+				edgeStatus = domain.EdgeStatusNotTaken
 			}
 		case "e_rules_decision":
-			if s, ok := status[domain.NodeSemantic]; ok {
-				if s == domain.NodeStatusSkipped {
-					edgeStatus = domain.EdgeStatusTaken
-				} else {
-					edgeStatus = domain.EdgeStatusNotTaken
-				}
-			}
-		case "e_semantic_decision":
-			if s, ok := status[domain.NodeSemantic]; ok && s != domain.NodeStatusSkipped {
-				edgeStatus = domain.EdgeStatusTaken
-			} else if ok {
+			edgeStatus = edgeIf(!hasScore, domain.EdgeStatusTaken)
+			if hasScore {
 				edgeStatus = domain.EdgeStatusNotTaken
+			}
+		case "e_score_decision":
+			edgeStatus = edgeIf(hasScore, domain.EdgeStatusTaken)
+		case "e_context_classify", "e_context_decision":
+			// Exactly one of the two branches is taken; the node result decides.
+			// 两条分支必取其一；由节点结果决定。
+			edgeStatus = domain.EdgeStatusNotTaken
+			if to != "" && to != domain.NodeStatusSkipped {
+				edgeStatus = domain.EdgeStatusTaken
 			}
 		}
 		out = append(out, contracts.RunEdge{EdgeID: edge.EdgeID, Status: edgeStatus})
 	}
 	return out
-}
-
-func edgeIf(condition bool, value string) string {
-	if condition {
-		return value
-	}
-	return domain.EdgeStatusUnknown
-}
-
-// BuildRuleRun projects a rules-only simulation into the same run contract.
-// BuildRuleRun 将只运行规则的模拟投影为同一运行契约。
-func BuildRuleRun(in domain.Input, rule domain.RuleResult, _ domain.Thresholds, flowVersion string) contracts.Run {
-	decision := domain.FinalDecision{Decision: domain.DecisionDefer, ReasonCode: rule.ReasonCode, FlowVersion: flowVersion}
-	if rule.Blocked {
-		decision.Decision = domain.DecisionSilent
-	} else if rule.WaitForContent {
-		decision.Decision = domain.DecisionDefer
-	} else if rule.ForceReply {
-		decision.Decision = domain.DecisionReply
-		decision.ReasonCode = rule.ForceReason
-	} else if rule.AlwaysReply {
-		decision.Decision = domain.DecisionReply
-		decision.ReasonCode = "always_reply"
-	} else if rule.Explicit {
-		decision.Decision = domain.DecisionReply
-		decision.ReasonCode = "explicit_mention"
-	}
-	decision.Steps = decisionSteps(in, rule, domain.SemanticAnswer{}, decision, 0, false, false)
-	return BuildRunFromDecision(decision, contracts.Delivery{})
 }

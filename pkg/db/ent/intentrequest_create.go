@@ -45,6 +45,20 @@ func (_c *IntentRequestCreate) SetOriginJobID(v int64) *IntentRequestCreate {
 	return _c
 }
 
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (_c *IntentRequestCreate) SetOriginSenderID(v int64) *IntentRequestCreate {
+	_c.mutation.SetOriginSenderID(v)
+	return _c
+}
+
+// SetNillableOriginSenderID sets the "origin_sender_id" field if the given value is not nil.
+func (_c *IntentRequestCreate) SetNillableOriginSenderID(v *int64) *IntentRequestCreate {
+	if v != nil {
+		_c.SetOriginSenderID(*v)
+	}
+	return _c
+}
+
 // SetScopeType sets the "scope_type" field.
 func (_c *IntentRequestCreate) SetScopeType(v string) *IntentRequestCreate {
 	_c.mutation.SetScopeType(v)
@@ -305,6 +319,10 @@ func (_c *IntentRequestCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *IntentRequestCreate) defaults() {
+	if _, ok := _c.mutation.OriginSenderID(); !ok {
+		v := intentrequest.DefaultOriginSenderID
+		_c.mutation.SetOriginSenderID(v)
+	}
 	if _, ok := _c.mutation.State(); !ok {
 		v := intentrequest.DefaultState
 		_c.mutation.SetState(v)
@@ -416,6 +434,10 @@ func (_c *IntentRequestCreate) createSpec() (*IntentRequest, *sqlgraph.CreateSpe
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = &id
+	}
+	if value, ok := _c.mutation.OriginSenderID(); ok {
+		_spec.SetField(intentrequest.FieldOriginSenderID, field.TypeInt64, value)
+		_node.OriginSenderID = value
 	}
 	if value, ok := _c.mutation.ScopeType(); ok {
 		_spec.SetField(intentrequest.FieldScopeType, field.TypeString, value)
@@ -613,6 +635,24 @@ func (u *IntentRequestUpsert) SetOriginJobID(v int64) *IntentRequestUpsert {
 // UpdateOriginJobID sets the "origin_job_id" field to the value that was provided on create.
 func (u *IntentRequestUpsert) UpdateOriginJobID() *IntentRequestUpsert {
 	u.SetExcluded(intentrequest.FieldOriginJobID)
+	return u
+}
+
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (u *IntentRequestUpsert) SetOriginSenderID(v int64) *IntentRequestUpsert {
+	u.Set(intentrequest.FieldOriginSenderID, v)
+	return u
+}
+
+// UpdateOriginSenderID sets the "origin_sender_id" field to the value that was provided on create.
+func (u *IntentRequestUpsert) UpdateOriginSenderID() *IntentRequestUpsert {
+	u.SetExcluded(intentrequest.FieldOriginSenderID)
+	return u
+}
+
+// AddOriginSenderID adds v to the "origin_sender_id" field.
+func (u *IntentRequestUpsert) AddOriginSenderID(v int64) *IntentRequestUpsert {
+	u.Add(intentrequest.FieldOriginSenderID, v)
 	return u
 }
 
@@ -925,6 +965,27 @@ func (u *IntentRequestUpsertOne) SetOriginJobID(v int64) *IntentRequestUpsertOne
 func (u *IntentRequestUpsertOne) UpdateOriginJobID() *IntentRequestUpsertOne {
 	return u.Update(func(s *IntentRequestUpsert) {
 		s.UpdateOriginJobID()
+	})
+}
+
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (u *IntentRequestUpsertOne) SetOriginSenderID(v int64) *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetOriginSenderID(v)
+	})
+}
+
+// AddOriginSenderID adds v to the "origin_sender_id" field.
+func (u *IntentRequestUpsertOne) AddOriginSenderID(v int64) *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.AddOriginSenderID(v)
+	})
+}
+
+// UpdateOriginSenderID sets the "origin_sender_id" field to the value that was provided on create.
+func (u *IntentRequestUpsertOne) UpdateOriginSenderID() *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateOriginSenderID()
 	})
 }
 
@@ -1441,6 +1502,27 @@ func (u *IntentRequestUpsertBulk) SetOriginJobID(v int64) *IntentRequestUpsertBu
 func (u *IntentRequestUpsertBulk) UpdateOriginJobID() *IntentRequestUpsertBulk {
 	return u.Update(func(s *IntentRequestUpsert) {
 		s.UpdateOriginJobID()
+	})
+}
+
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (u *IntentRequestUpsertBulk) SetOriginSenderID(v int64) *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetOriginSenderID(v)
+	})
+}
+
+// AddOriginSenderID adds v to the "origin_sender_id" field.
+func (u *IntentRequestUpsertBulk) AddOriginSenderID(v int64) *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.AddOriginSenderID(v)
+	})
+}
+
+// UpdateOriginSenderID sets the "origin_sender_id" field to the value that was provided on create.
+func (u *IntentRequestUpsertBulk) UpdateOriginSenderID() *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateOriginSenderID()
 	})
 }
 

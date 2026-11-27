@@ -57,10 +57,6 @@ export const queryKeys = {
   replayEvaluation: (id: number | null) => ['intent', 'replay-evaluation', id ?? null] as const,
   replayComparison: (id: number | null, againstId: number | null) =>
     ['intent', 'replay-comparison', id ?? null, againstId ?? null] as const,
-  rulesets: (scope: { botId: number; scopeType: string; scopeId: number } | null) =>
-    ['intent', 'rulesets', scope] as const,
-  ruleset: (id: number) => ['intent', 'ruleset', id] as const,
-
 } as const
 
 /** Keys invalidated after a directory sync; members refresh separately. */

@@ -57,15 +57,14 @@ func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input)
 	if err != nil || ctx.Err() != nil || !policy.Enabled || policy.ReplyMode == "observe_only" {
 		return "background_scope_denied"
 	}
-	if in.Policy.AllowHistoryRead && !policy.AllowHistoryRead && (len(in.Recent) > 0 || in.AwaitedRequest != nil || in.Topics != nil || in.GroupContext != nil && len(in.GroupContext.Messages) > 0) {
+	if in.Policy.AllowHistoryRead && !policy.AllowHistoryRead && (len(in.Recent) > 0 || in.GroupContext != nil && len(in.GroupContext.Messages) > 0) {
 		return "background_history_denied"
 	}
-	if policy.ReplyMode == "mention_only" || policy.ReplyMode == "always_reply" {
-		in.Policy = policy
-		rule := EvaluateRules(in)
-		if rule.Blocked || !rule.NeedSemantic {
-			return "background_scope_denied"
-		}
+	// Rules-only scopes never reach the semantic call, so no background may
+	// be disclosed for them.
+	// 仅规则的作用域不会进入语义调用，因此不披露任何背景。
+	if policy.ReplyMode == "mention_only" {
+		return "background_scope_denied"
 	}
 	return ""
 }
@@ -119,18 +118,23 @@ func intentFactQueries(in intentdomain.Input) (string, string) {
 	const maxRunes = 480
 	bound := func(s string) string { r := []rune(s); return string(r[:min(len(r), maxRunes)]) }
 	var parts []string
-	if in.Policy.AllowHistoryRead && in.Topics != nil && in.Topics.QuotedID > 0 {
-		for _, topic := range in.Topics.Candidates {
-			if topic.ID != in.Topics.QuotedID {
-				continue
+	// Quoted messages carry the strongest fact evidence; authorized history
+	// supplies them without topic machinery.
+	// 被引用消息携带最强的事实证据；授权历史直接提供，无需话题机制。
+	if in.Policy.AllowHistoryRead {
+		var replyID string
+		for _, segment := range in.Task.Segments {
+			if segment.Type == ob.SegReply {
+				replyID = segment.Data["id"]
 			}
-			if in.Topics.Reference != nil {
-				parts = append(parts, bound(in.Topics.Reference.Text))
+		}
+		if replyID != "" {
+			for _, message := range in.Recent {
+				if strconv.FormatInt(message.MessageID, 10) == replyID {
+					parts = append(parts, bound(message.Text))
+					break
+				}
 			}
-			for _, message := range topic.History[max(0, len(topic.History)-2):] {
-				parts = append(parts, bound(message.Text))
-			}
-			break
 		}
 	}
 	return bound(in.Task.Message.Text), strings.Join(parts, " ")

@@ -43,6 +43,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleentry"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrunevent"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
@@ -122,6 +123,8 @@ type Client struct {
 	IntentRuleset *IntentRulesetClient
 	// IntentRunEvent is the client for interacting with the IntentRunEvent builders.
 	IntentRunEvent *IntentRunEventClient
+	// IntentSilence is the client for interacting with the IntentSilence builders.
+	IntentSilence *IntentSilenceClient
 	// IntentStreamHead is the client for interacting with the IntentStreamHead builders.
 	IntentStreamHead *IntentStreamHeadClient
 	// Memory is the client for interacting with the Memory builders.
@@ -192,6 +195,7 @@ func (c *Client) init() {
 	c.IntentRuleEntry = NewIntentRuleEntryClient(c.config)
 	c.IntentRuleset = NewIntentRulesetClient(c.config)
 	c.IntentRunEvent = NewIntentRunEventClient(c.config)
+	c.IntentSilence = NewIntentSilenceClient(c.config)
 	c.IntentStreamHead = NewIntentStreamHeadClient(c.config)
 	c.Memory = NewMemoryClient(c.config)
 	c.MemoryConsentEvent = NewMemoryConsentEventClient(c.config)
@@ -327,6 +331,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		IntentRuleEntry:               NewIntentRuleEntryClient(cfg),
 		IntentRuleset:                 NewIntentRulesetClient(cfg),
 		IntentRunEvent:                NewIntentRunEventClient(cfg),
+		IntentSilence:                 NewIntentSilenceClient(cfg),
 		IntentStreamHead:              NewIntentStreamHeadClient(cfg),
 		Memory:                        NewMemoryClient(cfg),
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
@@ -389,6 +394,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		IntentRuleEntry:               NewIntentRuleEntryClient(cfg),
 		IntentRuleset:                 NewIntentRulesetClient(cfg),
 		IntentRunEvent:                NewIntentRunEventClient(cfg),
+		IntentSilence:                 NewIntentSilenceClient(cfg),
 		IntentStreamHead:              NewIntentStreamHeadClient(cfg),
 		Memory:                        NewMemoryClient(cfg),
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
@@ -441,11 +447,12 @@ func (c *Client) Use(hooks ...Hook) {
 		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
 		c.IntentDecisionStep, c.IntentPromptVersion, c.IntentReplayEvaluation,
 		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
-		c.IntentRunEvent, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryExtractionCursor,
-		c.MemoryExtractionJob, c.MemoryFactSource, c.MemoryReplacement, c.Message,
-		c.MessageJob, c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -462,11 +469,12 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
 		c.IntentDecisionStep, c.IntentPromptVersion, c.IntentReplayEvaluation,
 		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
-		c.IntentRunEvent, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryExtractionCursor,
-		c.MemoryExtractionJob, c.MemoryFactSource, c.MemoryReplacement, c.Message,
-		c.MessageJob, c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -529,6 +537,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.IntentRuleset.mutate(ctx, m)
 	case *IntentRunEventMutation:
 		return c.IntentRunEvent.mutate(ctx, m)
+	case *IntentSilenceMutation:
+		return c.IntentSilence.mutate(ctx, m)
 	case *IntentStreamHeadMutation:
 		return c.IntentStreamHead.mutate(ctx, m)
 	case *MemoryMutation:
@@ -1877,6 +1887,22 @@ func (c *BotAccountClient) QueryIntentRequestsBotID(_m *BotAccount) *IntentReque
 	return query
 }
 
+// QueryIntentSilencesBotID queries the intent_silences_bot_id edge of a BotAccount.
+func (c *BotAccountClient) QueryIntentSilencesBotID(_m *BotAccount) *IntentSilenceQuery {
+	query := (&IntentSilenceClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(botaccount.Table, botaccount.FieldID, id),
+			sqlgraph.To(intentsilence.Table, intentsilence.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, botaccount.IntentSilencesBotIDTable, botaccount.IntentSilencesBotIDColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *BotAccountClient) Hooks() []Hook {
 	return c.hooks.BotAccount
@@ -2248,6 +2274,22 @@ func (c *ConversationClient) QueryIntentRequestsConversationID(_m *Conversation)
 			sqlgraph.From(conversation.Table, conversation.FieldID, id),
 			sqlgraph.To(intentrequest.Table, intentrequest.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, conversation.IntentRequestsConversationIDTable, conversation.IntentRequestsConversationIDColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryIntentSilencesConversationID queries the intent_silences_conversation_id edge of a Conversation.
+func (c *ConversationClient) QueryIntentSilencesConversationID(_m *Conversation) *IntentSilenceQuery {
+	query := (&IntentSilenceClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(conversation.Table, conversation.FieldID, id),
+			sqlgraph.To(intentsilence.Table, intentsilence.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, conversation.IntentSilencesConversationIDTable, conversation.IntentSilencesConversationIDColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -4858,6 +4900,171 @@ func (c *IntentRunEventClient) mutate(ctx context.Context, m *IntentRunEventMuta
 		return (&IntentRunEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown IntentRunEvent mutation op: %q", m.Op())
+	}
+}
+
+// IntentSilenceClient is a client for the IntentSilence schema.
+type IntentSilenceClient struct {
+	config
+}
+
+// NewIntentSilenceClient returns a client for the IntentSilence from the given config.
+func NewIntentSilenceClient(c config) *IntentSilenceClient {
+	return &IntentSilenceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `intentsilence.Hooks(f(g(h())))`.
+func (c *IntentSilenceClient) Use(hooks ...Hook) {
+	c.hooks.IntentSilence = append(c.hooks.IntentSilence, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `intentsilence.Intercept(f(g(h())))`.
+func (c *IntentSilenceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.IntentSilence = append(c.inters.IntentSilence, interceptors...)
+}
+
+// Create returns a builder for creating a IntentSilence entity.
+func (c *IntentSilenceClient) Create() *IntentSilenceCreate {
+	mutation := newIntentSilenceMutation(c.config, OpCreate)
+	return &IntentSilenceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of IntentSilence entities.
+func (c *IntentSilenceClient) CreateBulk(builders ...*IntentSilenceCreate) *IntentSilenceCreateBulk {
+	return &IntentSilenceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *IntentSilenceClient) MapCreateBulk(slice any, setFunc func(*IntentSilenceCreate, int)) *IntentSilenceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &IntentSilenceCreateBulk{err: fmt.Errorf("calling to IntentSilenceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*IntentSilenceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &IntentSilenceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for IntentSilence.
+func (c *IntentSilenceClient) Update() *IntentSilenceUpdate {
+	mutation := newIntentSilenceMutation(c.config, OpUpdate)
+	return &IntentSilenceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *IntentSilenceClient) UpdateOne(_m *IntentSilence) *IntentSilenceUpdateOne {
+	mutation := newIntentSilenceMutation(c.config, OpUpdateOne, withIntentSilence(_m))
+	return &IntentSilenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *IntentSilenceClient) UpdateOneID(id uuid.UUID) *IntentSilenceUpdateOne {
+	mutation := newIntentSilenceMutation(c.config, OpUpdateOne, withIntentSilenceID(id))
+	return &IntentSilenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for IntentSilence.
+func (c *IntentSilenceClient) Delete() *IntentSilenceDelete {
+	mutation := newIntentSilenceMutation(c.config, OpDelete)
+	return &IntentSilenceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *IntentSilenceClient) DeleteOne(_m *IntentSilence) *IntentSilenceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *IntentSilenceClient) DeleteOneID(id uuid.UUID) *IntentSilenceDeleteOne {
+	builder := c.Delete().Where(intentsilence.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &IntentSilenceDeleteOne{builder}
+}
+
+// Query returns a query builder for IntentSilence.
+func (c *IntentSilenceClient) Query() *IntentSilenceQuery {
+	return &IntentSilenceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeIntentSilence},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a IntentSilence entity by its id.
+func (c *IntentSilenceClient) Get(ctx context.Context, id uuid.UUID) (*IntentSilence, error) {
+	return c.Query().Where(intentsilence.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *IntentSilenceClient) GetX(ctx context.Context, id uuid.UUID) *IntentSilence {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryBotIDRef queries the bot_id_ref edge of a IntentSilence.
+func (c *IntentSilenceClient) QueryBotIDRef(_m *IntentSilence) *BotAccountQuery {
+	query := (&BotAccountClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentsilence.Table, intentsilence.FieldID, id),
+			sqlgraph.To(botaccount.Table, botaccount.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentsilence.BotIDRefTable, intentsilence.BotIDRefColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryConversationIDRef queries the conversation_id_ref edge of a IntentSilence.
+func (c *IntentSilenceClient) QueryConversationIDRef(_m *IntentSilence) *ConversationQuery {
+	query := (&ConversationClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentsilence.Table, intentsilence.FieldID, id),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentsilence.ConversationIDRefTable, intentsilence.ConversationIDRefColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *IntentSilenceClient) Hooks() []Hook {
+	return c.hooks.IntentSilence
+}
+
+// Interceptors returns the client interceptors.
+func (c *IntentSilenceClient) Interceptors() []Interceptor {
+	return c.inters.IntentSilence
+}
+
+func (c *IntentSilenceClient) mutate(ctx context.Context, m *IntentSilenceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&IntentSilenceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&IntentSilenceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&IntentSilenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&IntentSilenceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown IntentSilence mutation op: %q", m.Op())
 	}
 }
 
@@ -7542,11 +7749,11 @@ type (
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentPromptVersion,
 		IntentReplayEvaluation, IntentRequest, IntentRuleActivation, IntentRuleEntry,
-		IntentRuleset, IntentRunEvent, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryReplacement, Message, MessageJob,
-		QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Hook
+		IntentRuleset, IntentRunEvent, IntentSilence, IntentStreamHead, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryReplacement, Message, MessageJob, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
@@ -7555,11 +7762,11 @@ type (
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentPromptVersion,
 		IntentReplayEvaluation, IntentRequest, IntentRuleActivation, IntentRuleEntry,
-		IntentRuleset, IntentRunEvent, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryReplacement, Message, MessageJob,
-		QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Interceptor
+		IntentRuleset, IntentRunEvent, IntentSilence, IntentStreamHead, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryReplacement, Message, MessageJob, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Interceptor
 	}
 )
 

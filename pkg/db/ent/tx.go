@@ -68,6 +68,8 @@ type Tx struct {
 	IntentRuleset *IntentRulesetClient
 	// IntentRunEvent is the client for interacting with the IntentRunEvent builders.
 	IntentRunEvent *IntentRunEventClient
+	// IntentSilence is the client for interacting with the IntentSilence builders.
+	IntentSilence *IntentSilenceClient
 	// IntentStreamHead is the client for interacting with the IntentStreamHead builders.
 	IntentStreamHead *IntentStreamHeadClient
 	// Memory is the client for interacting with the Memory builders.
@@ -258,6 +260,7 @@ func (tx *Tx) init() {
 	tx.IntentRuleEntry = NewIntentRuleEntryClient(tx.config)
 	tx.IntentRuleset = NewIntentRulesetClient(tx.config)
 	tx.IntentRunEvent = NewIntentRunEventClient(tx.config)
+	tx.IntentSilence = NewIntentSilenceClient(tx.config)
 	tx.IntentStreamHead = NewIntentStreamHeadClient(tx.config)
 	tx.Memory = NewMemoryClient(tx.config)
 	tx.MemoryConsentEvent = NewMemoryConsentEventClient(tx.config)

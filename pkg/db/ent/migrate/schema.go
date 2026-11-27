@@ -772,6 +772,7 @@ var (
 	// IntentRequestsColumns holds the columns for the "intent_requests" table.
 	IntentRequestsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
+		{Name: "origin_sender_id", Type: field.TypeInt64, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "scope_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "scope_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "state", Type: field.TypeString, Default: schema.Expr("'open'::text"), SchemaType: map[string]string{"postgres": "text"}},
@@ -799,19 +800,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "intent_requests_bot_accounts_intent_requests_bot_id",
-				Columns:    []*schema.Column{IntentRequestsColumns[16]},
+				Columns:    []*schema.Column{IntentRequestsColumns[17]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "intent_requests_conversations_intent_requests_conversation_id",
-				Columns:    []*schema.Column{IntentRequestsColumns[17]},
+				Columns:    []*schema.Column{IntentRequestsColumns[18]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_requests_message_jobs_intent_requests",
-				Columns:    []*schema.Column{IntentRequestsColumns[18]},
+				Columns:    []*schema.Column{IntentRequestsColumns[19]},
 				RefColumns: []*schema.Column{MessageJobsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -820,12 +821,12 @@ var (
 			{
 				Name:    "intent_requests_origin_job_key",
 				Unique:  true,
-				Columns: []*schema.Column{IntentRequestsColumns[18]},
+				Columns: []*schema.Column{IntentRequestsColumns[19]},
 			},
 			{
 				Name:    "intent_requests_open_scope_key",
 				Unique:  true,
-				Columns: []*schema.Column{IntentRequestsColumns[16], IntentRequestsColumns[1], IntentRequestsColumns[2]},
+				Columns: []*schema.Column{IntentRequestsColumns[17], IntentRequestsColumns[2], IntentRequestsColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "state = 'open'",
 				},
@@ -965,6 +966,50 @@ var (
 				Name:    "intent_run_events_time",
 				Unique:  false,
 				Columns: []*schema.Column{IntentRunEventsColumns[1], IntentRunEventsColumns[6], IntentRunEventsColumns[2]},
+			},
+		},
+	}
+	// IntentSilencesColumns holds the columns for the "intent_silences" table.
+	IntentSilencesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "scope_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "scope_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "user_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "state", Type: field.TypeString, Default: schema.Expr("'active'::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "expires_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "source_message_id", Type: field.TypeInt64, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "conversation_id", Type: field.TypeUUID},
+	}
+	// IntentSilencesTable holds the schema information for the "intent_silences" table.
+	IntentSilencesTable = &schema.Table{
+		Name:       "intent_silences",
+		Columns:    IntentSilencesColumns,
+		PrimaryKey: []*schema.Column{IntentSilencesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "intent_silences_bot_accounts_intent_silences_bot_id",
+				Columns:    []*schema.Column{IntentSilencesColumns[9]},
+				RefColumns: []*schema.Column{BotAccountsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "intent_silences_conversations_intent_silences_conversation_id",
+				Columns:    []*schema.Column{IntentSilencesColumns[10]},
+				RefColumns: []*schema.Column{ConversationsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "intent_silences_directed_key",
+				Unique:  true,
+				Columns: []*schema.Column{IntentSilencesColumns[9], IntentSilencesColumns[1], IntentSilencesColumns[2], IntentSilencesColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "state = 'active'",
+				},
 			},
 		},
 	}
@@ -1680,6 +1725,7 @@ var (
 		IntentRuleEntriesTable,
 		IntentRulesetsTable,
 		IntentRunEventsTable,
+		IntentSilencesTable,
 		IntentStreamHeadsTable,
 		MemoriesTable,
 		MemoryConsentEventsTable,
@@ -1859,6 +1905,15 @@ func init() {
 	IntentRunEventsTable.Annotation = &entsql.Annotation{
 		Table: "intent_run_events",
 	}
+	IntentSilencesTable.ForeignKeys[0].RefTable = BotAccountsTable
+	IntentSilencesTable.ForeignKeys[1].RefTable = ConversationsTable
+	IntentSilencesTable.Annotation = &entsql.Annotation{
+		Table: "intent_silences",
+	}
+	IntentSilencesTable.Annotation.Checks = map[string]string{
+		"intent_silences_scope_type_check": "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))",
+		"intent_silences_state_check":      "((state = ANY (ARRAY['active'::text, 'lifted'::text])))",
+	}
 	IntentStreamHeadsTable.Annotation = &entsql.Annotation{
 		Table: "intent_stream_heads",
 	}
@@ -1965,7 +2020,7 @@ func init() {
 	}
 	ScopePoliciesTable.Annotation.Checks = map[string]string{
 		"scope_policies_message_interval_ms_check": "(((message_interval_ms >= 0) AND (message_interval_ms <= 60000)))",
-		"scope_policies_reply_mode_check":          "((reply_mode = ANY (ARRAY['mention_only'::text, 'intent_based'::text, 'always_reply'::text, 'observe_only'::text])))",
+		"scope_policies_reply_mode_check":          "((reply_mode = ANY (ARRAY['mention_only'::text, 'intent_based'::text, 'observe_only'::text])))",
 		"scope_policies_scope_type_check":          "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))",
 	}
 	SendScopeSelectionsTable.Annotation = &entsql.Annotation{

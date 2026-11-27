@@ -47,7 +47,7 @@ func TestMemoryAuthorizationEventsFollowRelevantPolicyChanges(t *testing.T) {
 
 	// Reply mode is unrelated to memory authorization and must not move the
 	// generation.
-	policy.ReplyMode = domain.ModeAlwaysReply
+	policy.ReplyMode = domain.ModeMentionOnly
 	if err := repo.Upsert(ctx, botID, policy); err != nil {
 		t.Fatalf("unrelated update: %v", err)
 	}

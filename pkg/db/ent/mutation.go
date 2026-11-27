@@ -39,6 +39,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleentry"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrunevent"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
@@ -95,6 +96,7 @@ const (
 	TypeIntentRuleEntry               = "IntentRuleEntry"
 	TypeIntentRuleset                 = "IntentRuleset"
 	TypeIntentRunEvent                = "IntentRunEvent"
+	TypeIntentSilence                 = "IntentSilence"
 	TypeIntentStreamHead              = "IntentStreamHead"
 	TypeMemory                        = "Memory"
 	TypeMemoryConsentEvent            = "MemoryConsentEvent"
@@ -7739,6 +7741,9 @@ type BotAccountMutation struct {
 	intent_requests_bot_id                          map[uuid.UUID]struct{}
 	removedintent_requests_bot_id                   map[uuid.UUID]struct{}
 	clearedintent_requests_bot_id                   bool
+	intent_silences_bot_id                          map[uuid.UUID]struct{}
+	removedintent_silences_bot_id                   map[uuid.UUID]struct{}
+	clearedintent_silences_bot_id                   bool
 	done                                            bool
 	oldValue                                        func(context.Context) (*BotAccount, error)
 	predicates                                      []predicate.BotAccount
@@ -8581,6 +8586,60 @@ func (m *BotAccountMutation) ResetIntentRequestsBotID() {
 	m.removedintent_requests_bot_id = nil
 }
 
+// AddIntentSilencesBotIDIDs adds the "intent_silences_bot_id" edge to the IntentSilence entity by ids.
+func (m *BotAccountMutation) AddIntentSilencesBotIDIDs(ids ...uuid.UUID) {
+	if m.intent_silences_bot_id == nil {
+		m.intent_silences_bot_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.intent_silences_bot_id[ids[i]] = struct{}{}
+	}
+}
+
+// ClearIntentSilencesBotID clears the "intent_silences_bot_id" edge to the IntentSilence entity.
+func (m *BotAccountMutation) ClearIntentSilencesBotID() {
+	m.clearedintent_silences_bot_id = true
+}
+
+// IntentSilencesBotIDCleared reports if the "intent_silences_bot_id" edge to the IntentSilence entity was cleared.
+func (m *BotAccountMutation) IntentSilencesBotIDCleared() bool {
+	return m.clearedintent_silences_bot_id
+}
+
+// RemoveIntentSilencesBotIDIDs removes the "intent_silences_bot_id" edge to the IntentSilence entity by IDs.
+func (m *BotAccountMutation) RemoveIntentSilencesBotIDIDs(ids ...uuid.UUID) {
+	if m.removedintent_silences_bot_id == nil {
+		m.removedintent_silences_bot_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.intent_silences_bot_id, ids[i])
+		m.removedintent_silences_bot_id[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedIntentSilencesBotID returns the removed IDs of the "intent_silences_bot_id" edge to the IntentSilence entity.
+func (m *BotAccountMutation) RemovedIntentSilencesBotIDIDs() (ids []uuid.UUID) {
+	for id := range m.removedintent_silences_bot_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// IntentSilencesBotIDIDs returns the "intent_silences_bot_id" edge IDs in the mutation.
+func (m *BotAccountMutation) IntentSilencesBotIDIDs() (ids []uuid.UUID) {
+	for id := range m.intent_silences_bot_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetIntentSilencesBotID resets all changes to the "intent_silences_bot_id" edge.
+func (m *BotAccountMutation) ResetIntentSilencesBotID() {
+	m.intent_silences_bot_id = nil
+	m.clearedintent_silences_bot_id = false
+	m.removedintent_silences_bot_id = nil
+}
+
 // Where appends a list predicates to the BotAccountMutation builder.
 func (m *BotAccountMutation) Where(ps ...predicate.BotAccount) {
 	m.predicates = append(m.predicates, ps...)
@@ -8740,7 +8799,7 @@ func (m *BotAccountMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *BotAccountMutation) AddedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.contacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -8776,6 +8835,9 @@ func (m *BotAccountMutation) AddedEdges() []string {
 	}
 	if m.intent_requests_bot_id != nil {
 		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
+	}
+	if m.intent_silences_bot_id != nil {
+		edges = append(edges, botaccount.EdgeIntentSilencesBotID)
 	}
 	return edges
 }
@@ -8856,13 +8918,19 @@ func (m *BotAccountMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case botaccount.EdgeIntentSilencesBotID:
+		ids := make([]ent.Value, 0, len(m.intent_silences_bot_id))
+		for id := range m.intent_silences_bot_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *BotAccountMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.removedcontacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -8898,6 +8966,9 @@ func (m *BotAccountMutation) RemovedEdges() []string {
 	}
 	if m.removedintent_requests_bot_id != nil {
 		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
+	}
+	if m.removedintent_silences_bot_id != nil {
+		edges = append(edges, botaccount.EdgeIntentSilencesBotID)
 	}
 	return edges
 }
@@ -8978,13 +9049,19 @@ func (m *BotAccountMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case botaccount.EdgeIntentSilencesBotID:
+		ids := make([]ent.Value, 0, len(m.removedintent_silences_bot_id))
+		for id := range m.removedintent_silences_bot_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *BotAccountMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.clearedcontacts_bot_id {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -9021,6 +9098,9 @@ func (m *BotAccountMutation) ClearedEdges() []string {
 	if m.clearedintent_requests_bot_id {
 		edges = append(edges, botaccount.EdgeIntentRequestsBotID)
 	}
+	if m.clearedintent_silences_bot_id {
+		edges = append(edges, botaccount.EdgeIntentSilencesBotID)
+	}
 	return edges
 }
 
@@ -9052,6 +9132,8 @@ func (m *BotAccountMutation) EdgeCleared(name string) bool {
 		return m.clearedagent_outbound_messages_bot_id
 	case botaccount.EdgeIntentRequestsBotID:
 		return m.clearedintent_requests_bot_id
+	case botaccount.EdgeIntentSilencesBotID:
+		return m.clearedintent_silences_bot_id
 	}
 	return false
 }
@@ -9103,6 +9185,9 @@ func (m *BotAccountMutation) ResetEdge(name string) error {
 		return nil
 	case botaccount.EdgeIntentRequestsBotID:
 		m.ResetIntentRequestsBotID()
+		return nil
+	case botaccount.EdgeIntentSilencesBotID:
+		m.ResetIntentSilencesBotID()
 		return nil
 	}
 	return fmt.Errorf("unknown BotAccount edge %s", name)
@@ -9809,6 +9894,9 @@ type ConversationMutation struct {
 	intent_requests_conversation_id                  map[uuid.UUID]struct{}
 	removedintent_requests_conversation_id           map[uuid.UUID]struct{}
 	clearedintent_requests_conversation_id           bool
+	intent_silences_conversation_id                  map[uuid.UUID]struct{}
+	removedintent_silences_conversation_id           map[uuid.UUID]struct{}
+	clearedintent_silences_conversation_id           bool
 	done                                             bool
 	oldValue                                         func(context.Context) (*Conversation, error)
 	predicates                                       []predicate.Conversation
@@ -10405,6 +10493,60 @@ func (m *ConversationMutation) ResetIntentRequestsConversationID() {
 	m.removedintent_requests_conversation_id = nil
 }
 
+// AddIntentSilencesConversationIDIDs adds the "intent_silences_conversation_id" edge to the IntentSilence entity by ids.
+func (m *ConversationMutation) AddIntentSilencesConversationIDIDs(ids ...uuid.UUID) {
+	if m.intent_silences_conversation_id == nil {
+		m.intent_silences_conversation_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.intent_silences_conversation_id[ids[i]] = struct{}{}
+	}
+}
+
+// ClearIntentSilencesConversationID clears the "intent_silences_conversation_id" edge to the IntentSilence entity.
+func (m *ConversationMutation) ClearIntentSilencesConversationID() {
+	m.clearedintent_silences_conversation_id = true
+}
+
+// IntentSilencesConversationIDCleared reports if the "intent_silences_conversation_id" edge to the IntentSilence entity was cleared.
+func (m *ConversationMutation) IntentSilencesConversationIDCleared() bool {
+	return m.clearedintent_silences_conversation_id
+}
+
+// RemoveIntentSilencesConversationIDIDs removes the "intent_silences_conversation_id" edge to the IntentSilence entity by IDs.
+func (m *ConversationMutation) RemoveIntentSilencesConversationIDIDs(ids ...uuid.UUID) {
+	if m.removedintent_silences_conversation_id == nil {
+		m.removedintent_silences_conversation_id = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.intent_silences_conversation_id, ids[i])
+		m.removedintent_silences_conversation_id[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedIntentSilencesConversationID returns the removed IDs of the "intent_silences_conversation_id" edge to the IntentSilence entity.
+func (m *ConversationMutation) RemovedIntentSilencesConversationIDIDs() (ids []uuid.UUID) {
+	for id := range m.removedintent_silences_conversation_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// IntentSilencesConversationIDIDs returns the "intent_silences_conversation_id" edge IDs in the mutation.
+func (m *ConversationMutation) IntentSilencesConversationIDIDs() (ids []uuid.UUID) {
+	for id := range m.intent_silences_conversation_id {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetIntentSilencesConversationID resets all changes to the "intent_silences_conversation_id" edge.
+func (m *ConversationMutation) ResetIntentSilencesConversationID() {
+	m.intent_silences_conversation_id = nil
+	m.clearedintent_silences_conversation_id = false
+	m.removedintent_silences_conversation_id = nil
+}
+
 // Where appends a list predicates to the ConversationMutation builder.
 func (m *ConversationMutation) Where(ps ...predicate.Conversation) {
 	m.predicates = append(m.predicates, ps...)
@@ -10613,7 +10755,7 @@ func (m *ConversationMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ConversationMutation) AddedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.bot_id_ref != nil {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -10631,6 +10773,9 @@ func (m *ConversationMutation) AddedEdges() []string {
 	}
 	if m.intent_requests_conversation_id != nil {
 		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
+	}
+	if m.intent_silences_conversation_id != nil {
+		edges = append(edges, conversation.EdgeIntentSilencesConversationID)
 	}
 	return edges
 }
@@ -10673,13 +10818,19 @@ func (m *ConversationMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case conversation.EdgeIntentSilencesConversationID:
+		ids := make([]ent.Value, 0, len(m.intent_silences_conversation_id))
+		for id := range m.intent_silences_conversation_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ConversationMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.removedmessages_conversation_id != nil {
 		edges = append(edges, conversation.EdgeMessagesConversationID)
 	}
@@ -10694,6 +10845,9 @@ func (m *ConversationMutation) RemovedEdges() []string {
 	}
 	if m.removedintent_requests_conversation_id != nil {
 		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
+	}
+	if m.removedintent_silences_conversation_id != nil {
+		edges = append(edges, conversation.EdgeIntentSilencesConversationID)
 	}
 	return edges
 }
@@ -10732,13 +10886,19 @@ func (m *ConversationMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case conversation.EdgeIntentSilencesConversationID:
+		ids := make([]ent.Value, 0, len(m.removedintent_silences_conversation_id))
+		for id := range m.removedintent_silences_conversation_id {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ConversationMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.clearedbot_id_ref {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -10756,6 +10916,9 @@ func (m *ConversationMutation) ClearedEdges() []string {
 	}
 	if m.clearedintent_requests_conversation_id {
 		edges = append(edges, conversation.EdgeIntentRequestsConversationID)
+	}
+	if m.clearedintent_silences_conversation_id {
+		edges = append(edges, conversation.EdgeIntentSilencesConversationID)
 	}
 	return edges
 }
@@ -10776,6 +10939,8 @@ func (m *ConversationMutation) EdgeCleared(name string) bool {
 		return m.clearedmemory_extraction_jobs_conversation_id
 	case conversation.EdgeIntentRequestsConversationID:
 		return m.clearedintent_requests_conversation_id
+	case conversation.EdgeIntentSilencesConversationID:
+		return m.clearedintent_silences_conversation_id
 	}
 	return false
 }
@@ -10812,6 +10977,9 @@ func (m *ConversationMutation) ResetEdge(name string) error {
 		return nil
 	case conversation.EdgeIntentRequestsConversationID:
 		m.ResetIntentRequestsConversationID()
+		return nil
+	case conversation.EdgeIntentSilencesConversationID:
+		m.ResetIntentSilencesConversationID()
 		return nil
 	}
 	return fmt.Errorf("unknown Conversation edge %s", name)
@@ -22513,6 +22681,8 @@ type IntentRequestMutation struct {
 	op                         Op
 	typ                        string
 	id                         *uuid.UUID
+	origin_sender_id           *int64
+	addorigin_sender_id        *int64
 	scope_type                 *string
 	scope_id                   *int64
 	addscope_id                *int64
@@ -22756,6 +22926,62 @@ func (m *IntentRequestMutation) OldOriginJobID(ctx context.Context) (v int64, er
 // ResetOriginJobID resets all changes to the "origin_job_id" field.
 func (m *IntentRequestMutation) ResetOriginJobID() {
 	m.origin_job_ref = nil
+}
+
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (m *IntentRequestMutation) SetOriginSenderID(i int64) {
+	m.origin_sender_id = &i
+	m.addorigin_sender_id = nil
+}
+
+// OriginSenderID returns the value of the "origin_sender_id" field in the mutation.
+func (m *IntentRequestMutation) OriginSenderID() (r int64, exists bool) {
+	v := m.origin_sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOriginSenderID returns the old "origin_sender_id" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldOriginSenderID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOriginSenderID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOriginSenderID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOriginSenderID: %w", err)
+	}
+	return oldValue.OriginSenderID, nil
+}
+
+// AddOriginSenderID adds i to the "origin_sender_id" field.
+func (m *IntentRequestMutation) AddOriginSenderID(i int64) {
+	if m.addorigin_sender_id != nil {
+		*m.addorigin_sender_id += i
+	} else {
+		m.addorigin_sender_id = &i
+	}
+}
+
+// AddedOriginSenderID returns the value that was added to the "origin_sender_id" field in this mutation.
+func (m *IntentRequestMutation) AddedOriginSenderID() (r int64, exists bool) {
+	v := m.addorigin_sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetOriginSenderID resets all changes to the "origin_sender_id" field.
+func (m *IntentRequestMutation) ResetOriginSenderID() {
+	m.origin_sender_id = nil
+	m.addorigin_sender_id = nil
 }
 
 // SetScopeType sets the "scope_type" field.
@@ -23594,7 +23820,7 @@ func (m *IntentRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *IntentRequestMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.bot_id_ref != nil {
 		fields = append(fields, intentrequest.FieldBotID)
 	}
@@ -23603,6 +23829,9 @@ func (m *IntentRequestMutation) Fields() []string {
 	}
 	if m.origin_job_ref != nil {
 		fields = append(fields, intentrequest.FieldOriginJobID)
+	}
+	if m.origin_sender_id != nil {
+		fields = append(fields, intentrequest.FieldOriginSenderID)
 	}
 	if m.scope_type != nil {
 		fields = append(fields, intentrequest.FieldScopeType)
@@ -23663,6 +23892,8 @@ func (m *IntentRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.ConversationID()
 	case intentrequest.FieldOriginJobID:
 		return m.OriginJobID()
+	case intentrequest.FieldOriginSenderID:
+		return m.OriginSenderID()
 	case intentrequest.FieldScopeType:
 		return m.ScopeType()
 	case intentrequest.FieldScopeID:
@@ -23708,6 +23939,8 @@ func (m *IntentRequestMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldConversationID(ctx)
 	case intentrequest.FieldOriginJobID:
 		return m.OldOriginJobID(ctx)
+	case intentrequest.FieldOriginSenderID:
+		return m.OldOriginSenderID(ctx)
 	case intentrequest.FieldScopeType:
 		return m.OldScopeType(ctx)
 	case intentrequest.FieldScopeID:
@@ -23767,6 +24000,13 @@ func (m *IntentRequestMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetOriginJobID(v)
+		return nil
+	case intentrequest.FieldOriginSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOriginSenderID(v)
 		return nil
 	case intentrequest.FieldScopeType:
 		v, ok := value.(string)
@@ -23881,6 +24121,9 @@ func (m *IntentRequestMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *IntentRequestMutation) AddedFields() []string {
 	var fields []string
+	if m.addorigin_sender_id != nil {
+		fields = append(fields, intentrequest.FieldOriginSenderID)
+	}
 	if m.addscope_id != nil {
 		fields = append(fields, intentrequest.FieldScopeID)
 	}
@@ -23904,6 +24147,8 @@ func (m *IntentRequestMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *IntentRequestMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
+	case intentrequest.FieldOriginSenderID:
+		return m.AddedOriginSenderID()
 	case intentrequest.FieldScopeID:
 		return m.AddedScopeID()
 	case intentrequest.FieldTotalScore:
@@ -23923,6 +24168,13 @@ func (m *IntentRequestMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *IntentRequestMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case intentrequest.FieldOriginSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOriginSenderID(v)
+		return nil
 	case intentrequest.FieldScopeID:
 		v, ok := value.(int64)
 		if !ok {
@@ -24008,6 +24260,9 @@ func (m *IntentRequestMutation) ResetField(name string) error {
 		return nil
 	case intentrequest.FieldOriginJobID:
 		m.ResetOriginJobID()
+		return nil
+	case intentrequest.FieldOriginSenderID:
+		m.ResetOriginSenderID()
 		return nil
 	case intentrequest.FieldScopeType:
 		m.ResetScopeType()
@@ -27654,6 +27909,1052 @@ func (m *IntentRunEventMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown IntentRunEvent edge %s", name)
+}
+
+// IntentSilenceMutation represents an operation that mutates the IntentSilence nodes in the graph.
+type IntentSilenceMutation struct {
+	config
+	op                         Op
+	typ                        string
+	id                         *uuid.UUID
+	scope_type                 *string
+	scope_id                   *int64
+	addscope_id                *int64
+	user_id                    *int64
+	adduser_id                 *int64
+	state                      *string
+	expires_at                 *time.Time
+	source_message_id          *int64
+	addsource_message_id       *int64
+	created_at                 *time.Time
+	updated_at                 *time.Time
+	clearedFields              map[string]struct{}
+	bot_id_ref                 *int64
+	clearedbot_id_ref          bool
+	conversation_id_ref        *uuid.UUID
+	clearedconversation_id_ref bool
+	done                       bool
+	oldValue                   func(context.Context) (*IntentSilence, error)
+	predicates                 []predicate.IntentSilence
+}
+
+var _ ent.Mutation = (*IntentSilenceMutation)(nil)
+
+// intentsilenceOption allows management of the mutation configuration using functional options.
+type intentsilenceOption func(*IntentSilenceMutation)
+
+// newIntentSilenceMutation creates new mutation for the IntentSilence entity.
+func newIntentSilenceMutation(c config, op Op, opts ...intentsilenceOption) *IntentSilenceMutation {
+	m := &IntentSilenceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeIntentSilence,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withIntentSilenceID sets the ID field of the mutation.
+func withIntentSilenceID(id uuid.UUID) intentsilenceOption {
+	return func(m *IntentSilenceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *IntentSilence
+		)
+		m.oldValue = func(ctx context.Context) (*IntentSilence, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().IntentSilence.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withIntentSilence sets the old IntentSilence of the mutation.
+func withIntentSilence(node *IntentSilence) intentsilenceOption {
+	return func(m *IntentSilenceMutation) {
+		m.oldValue = func(context.Context) (*IntentSilence, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m IntentSilenceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m IntentSilenceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of IntentSilence entities.
+func (m *IntentSilenceMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *IntentSilenceMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *IntentSilenceMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().IntentSilence.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *IntentSilenceMutation) SetBotID(i int64) {
+	m.bot_id_ref = &i
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *IntentSilenceMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *IntentSilenceMutation) ResetBotID() {
+	m.bot_id_ref = nil
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *IntentSilenceMutation) SetConversationID(u uuid.UUID) {
+	m.conversation_id_ref = &u
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *IntentSilenceMutation) ConversationID() (r uuid.UUID, exists bool) {
+	v := m.conversation_id_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *IntentSilenceMutation) ResetConversationID() {
+	m.conversation_id_ref = nil
+}
+
+// SetScopeType sets the "scope_type" field.
+func (m *IntentSilenceMutation) SetScopeType(s string) {
+	m.scope_type = &s
+}
+
+// ScopeType returns the value of the "scope_type" field in the mutation.
+func (m *IntentSilenceMutation) ScopeType() (r string, exists bool) {
+	v := m.scope_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopeType returns the old "scope_type" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldScopeType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopeType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopeType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopeType: %w", err)
+	}
+	return oldValue.ScopeType, nil
+}
+
+// ResetScopeType resets all changes to the "scope_type" field.
+func (m *IntentSilenceMutation) ResetScopeType() {
+	m.scope_type = nil
+}
+
+// SetScopeID sets the "scope_id" field.
+func (m *IntentSilenceMutation) SetScopeID(i int64) {
+	m.scope_id = &i
+	m.addscope_id = nil
+}
+
+// ScopeID returns the value of the "scope_id" field in the mutation.
+func (m *IntentSilenceMutation) ScopeID() (r int64, exists bool) {
+	v := m.scope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopeID returns the old "scope_id" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldScopeID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopeID: %w", err)
+	}
+	return oldValue.ScopeID, nil
+}
+
+// AddScopeID adds i to the "scope_id" field.
+func (m *IntentSilenceMutation) AddScopeID(i int64) {
+	if m.addscope_id != nil {
+		*m.addscope_id += i
+	} else {
+		m.addscope_id = &i
+	}
+}
+
+// AddedScopeID returns the value that was added to the "scope_id" field in this mutation.
+func (m *IntentSilenceMutation) AddedScopeID() (r int64, exists bool) {
+	v := m.addscope_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetScopeID resets all changes to the "scope_id" field.
+func (m *IntentSilenceMutation) ResetScopeID() {
+	m.scope_id = nil
+	m.addscope_id = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *IntentSilenceMutation) SetUserID(i int64) {
+	m.user_id = &i
+	m.adduser_id = nil
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *IntentSilenceMutation) UserID() (r int64, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldUserID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// AddUserID adds i to the "user_id" field.
+func (m *IntentSilenceMutation) AddUserID(i int64) {
+	if m.adduser_id != nil {
+		*m.adduser_id += i
+	} else {
+		m.adduser_id = &i
+	}
+}
+
+// AddedUserID returns the value that was added to the "user_id" field in this mutation.
+func (m *IntentSilenceMutation) AddedUserID() (r int64, exists bool) {
+	v := m.adduser_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *IntentSilenceMutation) ResetUserID() {
+	m.user_id = nil
+	m.adduser_id = nil
+}
+
+// SetState sets the "state" field.
+func (m *IntentSilenceMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *IntentSilenceMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *IntentSilenceMutation) ResetState() {
+	m.state = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *IntentSilenceMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *IntentSilenceMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *IntentSilenceMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetSourceMessageID sets the "source_message_id" field.
+func (m *IntentSilenceMutation) SetSourceMessageID(i int64) {
+	m.source_message_id = &i
+	m.addsource_message_id = nil
+}
+
+// SourceMessageID returns the value of the "source_message_id" field in the mutation.
+func (m *IntentSilenceMutation) SourceMessageID() (r int64, exists bool) {
+	v := m.source_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceMessageID returns the old "source_message_id" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldSourceMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceMessageID: %w", err)
+	}
+	return oldValue.SourceMessageID, nil
+}
+
+// AddSourceMessageID adds i to the "source_message_id" field.
+func (m *IntentSilenceMutation) AddSourceMessageID(i int64) {
+	if m.addsource_message_id != nil {
+		*m.addsource_message_id += i
+	} else {
+		m.addsource_message_id = &i
+	}
+}
+
+// AddedSourceMessageID returns the value that was added to the "source_message_id" field in this mutation.
+func (m *IntentSilenceMutation) AddedSourceMessageID() (r int64, exists bool) {
+	v := m.addsource_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSourceMessageID resets all changes to the "source_message_id" field.
+func (m *IntentSilenceMutation) ResetSourceMessageID() {
+	m.source_message_id = nil
+	m.addsource_message_id = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *IntentSilenceMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *IntentSilenceMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *IntentSilenceMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *IntentSilenceMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *IntentSilenceMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the IntentSilence entity.
+// If the IntentSilence object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentSilenceMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *IntentSilenceMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by id.
+func (m *IntentSilenceMutation) SetBotIDRefID(id int64) {
+	m.bot_id_ref = &id
+}
+
+// ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
+func (m *IntentSilenceMutation) ClearBotIDRef() {
+	m.clearedbot_id_ref = true
+	m.clearedFields[intentsilence.FieldBotID] = struct{}{}
+}
+
+// BotIDRefCleared reports if the "bot_id_ref" edge to the BotAccount entity was cleared.
+func (m *IntentSilenceMutation) BotIDRefCleared() bool {
+	return m.clearedbot_id_ref
+}
+
+// BotIDRefID returns the "bot_id_ref" edge ID in the mutation.
+func (m *IntentSilenceMutation) BotIDRefID() (id int64, exists bool) {
+	if m.bot_id_ref != nil {
+		return *m.bot_id_ref, true
+	}
+	return
+}
+
+// BotIDRefIDs returns the "bot_id_ref" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// BotIDRefID instead. It exists only for internal usage by the builders.
+func (m *IntentSilenceMutation) BotIDRefIDs() (ids []int64) {
+	if id := m.bot_id_ref; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetBotIDRef resets all changes to the "bot_id_ref" edge.
+func (m *IntentSilenceMutation) ResetBotIDRef() {
+	m.bot_id_ref = nil
+	m.clearedbot_id_ref = false
+}
+
+// SetConversationIDRefID sets the "conversation_id_ref" edge to the Conversation entity by id.
+func (m *IntentSilenceMutation) SetConversationIDRefID(id uuid.UUID) {
+	m.conversation_id_ref = &id
+}
+
+// ClearConversationIDRef clears the "conversation_id_ref" edge to the Conversation entity.
+func (m *IntentSilenceMutation) ClearConversationIDRef() {
+	m.clearedconversation_id_ref = true
+	m.clearedFields[intentsilence.FieldConversationID] = struct{}{}
+}
+
+// ConversationIDRefCleared reports if the "conversation_id_ref" edge to the Conversation entity was cleared.
+func (m *IntentSilenceMutation) ConversationIDRefCleared() bool {
+	return m.clearedconversation_id_ref
+}
+
+// ConversationIDRefID returns the "conversation_id_ref" edge ID in the mutation.
+func (m *IntentSilenceMutation) ConversationIDRefID() (id uuid.UUID, exists bool) {
+	if m.conversation_id_ref != nil {
+		return *m.conversation_id_ref, true
+	}
+	return
+}
+
+// ConversationIDRefIDs returns the "conversation_id_ref" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ConversationIDRefID instead. It exists only for internal usage by the builders.
+func (m *IntentSilenceMutation) ConversationIDRefIDs() (ids []uuid.UUID) {
+	if id := m.conversation_id_ref; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetConversationIDRef resets all changes to the "conversation_id_ref" edge.
+func (m *IntentSilenceMutation) ResetConversationIDRef() {
+	m.conversation_id_ref = nil
+	m.clearedconversation_id_ref = false
+}
+
+// Where appends a list predicates to the IntentSilenceMutation builder.
+func (m *IntentSilenceMutation) Where(ps ...predicate.IntentSilence) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the IntentSilenceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *IntentSilenceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.IntentSilence, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *IntentSilenceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *IntentSilenceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (IntentSilence).
+func (m *IntentSilenceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *IntentSilenceMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.bot_id_ref != nil {
+		fields = append(fields, intentsilence.FieldBotID)
+	}
+	if m.conversation_id_ref != nil {
+		fields = append(fields, intentsilence.FieldConversationID)
+	}
+	if m.scope_type != nil {
+		fields = append(fields, intentsilence.FieldScopeType)
+	}
+	if m.scope_id != nil {
+		fields = append(fields, intentsilence.FieldScopeID)
+	}
+	if m.user_id != nil {
+		fields = append(fields, intentsilence.FieldUserID)
+	}
+	if m.state != nil {
+		fields = append(fields, intentsilence.FieldState)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, intentsilence.FieldExpiresAt)
+	}
+	if m.source_message_id != nil {
+		fields = append(fields, intentsilence.FieldSourceMessageID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, intentsilence.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, intentsilence.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *IntentSilenceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case intentsilence.FieldBotID:
+		return m.BotID()
+	case intentsilence.FieldConversationID:
+		return m.ConversationID()
+	case intentsilence.FieldScopeType:
+		return m.ScopeType()
+	case intentsilence.FieldScopeID:
+		return m.ScopeID()
+	case intentsilence.FieldUserID:
+		return m.UserID()
+	case intentsilence.FieldState:
+		return m.State()
+	case intentsilence.FieldExpiresAt:
+		return m.ExpiresAt()
+	case intentsilence.FieldSourceMessageID:
+		return m.SourceMessageID()
+	case intentsilence.FieldCreatedAt:
+		return m.CreatedAt()
+	case intentsilence.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *IntentSilenceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case intentsilence.FieldBotID:
+		return m.OldBotID(ctx)
+	case intentsilence.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case intentsilence.FieldScopeType:
+		return m.OldScopeType(ctx)
+	case intentsilence.FieldScopeID:
+		return m.OldScopeID(ctx)
+	case intentsilence.FieldUserID:
+		return m.OldUserID(ctx)
+	case intentsilence.FieldState:
+		return m.OldState(ctx)
+	case intentsilence.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case intentsilence.FieldSourceMessageID:
+		return m.OldSourceMessageID(ctx)
+	case intentsilence.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case intentsilence.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown IntentSilence field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentSilenceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case intentsilence.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case intentsilence.FieldConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case intentsilence.FieldScopeType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopeType(v)
+		return nil
+	case intentsilence.FieldScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopeID(v)
+		return nil
+	case intentsilence.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case intentsilence.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case intentsilence.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case intentsilence.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceMessageID(v)
+		return nil
+	case intentsilence.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case intentsilence.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentSilence field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *IntentSilenceMutation) AddedFields() []string {
+	var fields []string
+	if m.addscope_id != nil {
+		fields = append(fields, intentsilence.FieldScopeID)
+	}
+	if m.adduser_id != nil {
+		fields = append(fields, intentsilence.FieldUserID)
+	}
+	if m.addsource_message_id != nil {
+		fields = append(fields, intentsilence.FieldSourceMessageID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *IntentSilenceMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case intentsilence.FieldScopeID:
+		return m.AddedScopeID()
+	case intentsilence.FieldUserID:
+		return m.AddedUserID()
+	case intentsilence.FieldSourceMessageID:
+		return m.AddedSourceMessageID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentSilenceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case intentsilence.FieldScopeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddScopeID(v)
+		return nil
+	case intentsilence.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUserID(v)
+		return nil
+	case intentsilence.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSourceMessageID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentSilence numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *IntentSilenceMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *IntentSilenceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *IntentSilenceMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown IntentSilence nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *IntentSilenceMutation) ResetField(name string) error {
+	switch name {
+	case intentsilence.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case intentsilence.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case intentsilence.FieldScopeType:
+		m.ResetScopeType()
+		return nil
+	case intentsilence.FieldScopeID:
+		m.ResetScopeID()
+		return nil
+	case intentsilence.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case intentsilence.FieldState:
+		m.ResetState()
+		return nil
+	case intentsilence.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case intentsilence.FieldSourceMessageID:
+		m.ResetSourceMessageID()
+		return nil
+	case intentsilence.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case intentsilence.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentSilence field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *IntentSilenceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.bot_id_ref != nil {
+		edges = append(edges, intentsilence.EdgeBotIDRef)
+	}
+	if m.conversation_id_ref != nil {
+		edges = append(edges, intentsilence.EdgeConversationIDRef)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *IntentSilenceMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case intentsilence.EdgeBotIDRef:
+		if id := m.bot_id_ref; id != nil {
+			return []ent.Value{*id}
+		}
+	case intentsilence.EdgeConversationIDRef:
+		if id := m.conversation_id_ref; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *IntentSilenceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *IntentSilenceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *IntentSilenceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedbot_id_ref {
+		edges = append(edges, intentsilence.EdgeBotIDRef)
+	}
+	if m.clearedconversation_id_ref {
+		edges = append(edges, intentsilence.EdgeConversationIDRef)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *IntentSilenceMutation) EdgeCleared(name string) bool {
+	switch name {
+	case intentsilence.EdgeBotIDRef:
+		return m.clearedbot_id_ref
+	case intentsilence.EdgeConversationIDRef:
+		return m.clearedconversation_id_ref
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *IntentSilenceMutation) ClearEdge(name string) error {
+	switch name {
+	case intentsilence.EdgeBotIDRef:
+		m.ClearBotIDRef()
+		return nil
+	case intentsilence.EdgeConversationIDRef:
+		m.ClearConversationIDRef()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentSilence unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *IntentSilenceMutation) ResetEdge(name string) error {
+	switch name {
+	case intentsilence.EdgeBotIDRef:
+		m.ResetBotIDRef()
+		return nil
+	case intentsilence.EdgeConversationIDRef:
+		m.ResetConversationIDRef()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentSilence edge %s", name)
 }
 
 // IntentStreamHeadMutation represents an operation that mutates the IntentStreamHead nodes in the graph.

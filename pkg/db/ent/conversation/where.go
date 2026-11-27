@@ -389,6 +389,29 @@ func HasIntentRequestsConversationIDWith(preds ...predicate.IntentRequest) predi
 	})
 }
 
+// HasIntentSilencesConversationID applies the HasEdge predicate on the "intent_silences_conversation_id" edge.
+func HasIntentSilencesConversationID() predicate.Conversation {
+	return predicate.Conversation(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, IntentSilencesConversationIDTable, IntentSilencesConversationIDColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasIntentSilencesConversationIDWith applies the HasEdge predicate on the "intent_silences_conversation_id" edge with a given conditions (other predicates).
+func HasIntentSilencesConversationIDWith(preds ...predicate.IntentSilence) predicate.Conversation {
+	return predicate.Conversation(func(s *sql.Selector) {
+		step := newIntentSilencesConversationIDStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.Conversation) predicate.Conversation {
 	return predicate.Conversation(sql.AndPredicates(predicates...))

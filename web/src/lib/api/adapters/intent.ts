@@ -57,7 +57,8 @@ function toDecisionEntry(raw: unknown): DecisionEntry {
 export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
   const record = asRecord(raw, DECISIONS_ENDPOINT, 'detail')
   const ingress = record.Ingress == null ? undefined : asRecord(record.Ingress, DECISIONS_ENDPOINT, 'Ingress')
-  return {
+  const steps = asArray(record.Steps ?? [], DECISIONS_ENDPOINT, 'Steps').map(toStep)
+  const detail: DecisionDetailEntry = {
     ...toDecisionEntry(record),
     ingress: ingress && {
       attachments: readAttachments(ingress.Attachments),
@@ -72,9 +73,40 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       media: toInboundMedia(ingress.Media),
     },
     scores: toScores(record.Scores),
-    steps: asArray(record.Steps ?? [], DECISIONS_ENDPOINT, 'Steps').map(toStep),
+    steps,
     run: record.Run == null ? undefined : toIntentRun(record.Run),
   }
+  return withSceneFields(detail, steps)
+}
+
+/**
+ * The scene engine keeps its explainable fields on the classify/rules/decision
+ * node details; lift them to the top level so the UI reads one flat shape.
+ * Legacy v1 steps never carry these keys and stay untouched.
+ * 场景引擎把可解释字段放在分类/规则/决策节点明细里；这里提升为顶层扁平字段。
+ * v1 历史步骤没有这些键，保持原样。
+ */
+function withSceneFields(detail: DecisionDetailEntry, steps: DecisionStepEntry[]): DecisionDetailEntry {
+  const classify = steps.find((step) => step.phase === 'classify')?.detail
+  const rules = steps.find((step) => step.phase === 'rules')?.detail
+  const decision = steps.find((step) => step.phase === 'final')?.detail
+  const sceneId = typeof classify?.Scene === 'string' && classify.Scene ? classify.Scene : undefined
+  const hardRule = typeof rules?.RuleID === 'string' && /^R\d{2}$/.test(rules.RuleID) ? rules.RuleID : undefined
+  const controlTask = [decision?.ControlTask, rules?.TaskAction].find(
+    (value): value is string => typeof value === 'string' && value !== '',
+  )
+  const waitTimeMs = typeof decision?.WaitTimeMS === 'number' ? decision.WaitTimeMS : undefined
+  const requestId = typeof decision?.RequestID === 'string' && decision.RequestID ? decision.RequestID : undefined
+  if (sceneId) {
+    detail.sceneId = sceneId
+    detail.sceneClass = sceneId.charAt(0)
+  }
+  if (typeof classify?.Target === 'string' && classify.Target) detail.target = classify.Target
+  if (hardRule) detail.hardRule = hardRule
+  if (controlTask) detail.controlTask = controlTask
+  if (waitTimeMs !== undefined) detail.waitTimeMs = waitTimeMs
+  if (requestId) detail.requestId = requestId
+  return detail
 }
 
 function toScores(raw: unknown): Record<string, number> {

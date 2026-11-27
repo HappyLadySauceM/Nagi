@@ -75,6 +75,27 @@ func (_u *IntentRequestUpdate) SetNillableOriginJobID(v *int64) *IntentRequestUp
 	return _u
 }
 
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (_u *IntentRequestUpdate) SetOriginSenderID(v int64) *IntentRequestUpdate {
+	_u.mutation.ResetOriginSenderID()
+	_u.mutation.SetOriginSenderID(v)
+	return _u
+}
+
+// SetNillableOriginSenderID sets the "origin_sender_id" field if the given value is not nil.
+func (_u *IntentRequestUpdate) SetNillableOriginSenderID(v *int64) *IntentRequestUpdate {
+	if v != nil {
+		_u.SetOriginSenderID(*v)
+	}
+	return _u
+}
+
+// AddOriginSenderID adds value to the "origin_sender_id" field.
+func (_u *IntentRequestUpdate) AddOriginSenderID(v int64) *IntentRequestUpdate {
+	_u.mutation.AddOriginSenderID(v)
+	return _u
+}
+
 // SetScopeType sets the "scope_type" field.
 func (_u *IntentRequestUpdate) SetScopeType(v string) *IntentRequestUpdate {
 	_u.mutation.SetScopeType(v)
@@ -431,6 +452,12 @@ func (_u *IntentRequestUpdate) sqlSave(ctx context.Context) (_node int, err erro
 			}
 		}
 	}
+	if value, ok := _u.mutation.OriginSenderID(); ok {
+		_spec.SetField(intentrequest.FieldOriginSenderID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedOriginSenderID(); ok {
+		_spec.AddField(intentrequest.FieldOriginSenderID, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.ScopeType(); ok {
 		_spec.SetField(intentrequest.FieldScopeType, field.TypeString, value)
 	}
@@ -648,6 +675,27 @@ func (_u *IntentRequestUpdateOne) SetNillableOriginJobID(v *int64) *IntentReques
 	if v != nil {
 		_u.SetOriginJobID(*v)
 	}
+	return _u
+}
+
+// SetOriginSenderID sets the "origin_sender_id" field.
+func (_u *IntentRequestUpdateOne) SetOriginSenderID(v int64) *IntentRequestUpdateOne {
+	_u.mutation.ResetOriginSenderID()
+	_u.mutation.SetOriginSenderID(v)
+	return _u
+}
+
+// SetNillableOriginSenderID sets the "origin_sender_id" field if the given value is not nil.
+func (_u *IntentRequestUpdateOne) SetNillableOriginSenderID(v *int64) *IntentRequestUpdateOne {
+	if v != nil {
+		_u.SetOriginSenderID(*v)
+	}
+	return _u
+}
+
+// AddOriginSenderID adds value to the "origin_sender_id" field.
+func (_u *IntentRequestUpdateOne) AddOriginSenderID(v int64) *IntentRequestUpdateOne {
+	_u.mutation.AddOriginSenderID(v)
 	return _u
 }
 
@@ -1036,6 +1084,12 @@ func (_u *IntentRequestUpdateOne) sqlSave(ctx context.Context) (_node *IntentReq
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.OriginSenderID(); ok {
+		_spec.SetField(intentrequest.FieldOriginSenderID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedOriginSenderID(); ok {
+		_spec.AddField(intentrequest.FieldOriginSenderID, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.ScopeType(); ok {
 		_spec.SetField(intentrequest.FieldScopeType, field.TypeString, value)

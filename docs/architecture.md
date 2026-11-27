@@ -121,10 +121,16 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   把记录推进为 `sending`，发送后 `Settle` 落定 `sent`/`failed`/`unknown`，
   `HasDelivered` 阻止重试后的重复发送，`RecoverStale` 把遗留 `sending` 改为 `unknown`。
   预算字符数按 Unicode 字符计，阈值来自 `agent.sending`。
-- `internal/intent`：确定性规则（策略/频率/指向闸门，最终否决权；冷却与小时限流读取
-  独立于聊天历史授权的发言元数据）→ Jev 语义判定（畸形或越界响应视为不可用，
-  降级为仅响应明确 @/引用）→ `ReplyPolicy` 输出 reply/silent/defer 与 reason_code，
-  落 `intent_decisions` 供评估。
+- `internal/intent`：场景分类引擎（`docs/group-chat-agent-response-design.md`）。入站消息按
+  固定流程 `preprocess → context → classify → rules → score → decision` 处理：
+  一次结构化语义调用输出场景编号（12 大类 56 场景 + UNKNOWN）、接收者、消息完整度与
+  控制意图；确定性强制规则 R01-R13 拥有否决权并独立执行静默/取消等控制副作用；
+  评分 `S = clamp(A+I+C+V-P, 0, 100)` 由固定场景向量加确定性惩罚得到，模型不打分。
+  阈值映射为 reply/wait/observe/ignore（均衡模式 65/45/25，passive 85/65/25，active 50/30/25）。
+  WAIT 决策写入 `intent_requests` 并把消息任务重排队（`next_run_at`），等待期间同发送者的
+  后续消息并入同一请求，重评估不超过 3 次、总等待不超过 60 秒；撤回或停止指令取消等待。
+  分类不可用时群聊仅保留元数据级显式指向，私聊按一对一策略回复。决策与快照落
+  `intent_decisions`/`intent_decision_snapshots`（v2）供评估与回放。
 - `internal/agent`：`contracts.Runtime` 业务端口；`infrastructure/eino` 用 ADK
   `ChatModelAgent` + `Runner` 实现生成，事件迭代器消费到终态，`agent.max-steps`、
   `agent.max-tool-calls` 与 `agent.max-run-duration` 限定循环、工具调用次数与总时长；

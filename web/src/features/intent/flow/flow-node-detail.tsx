@@ -14,11 +14,18 @@ import { CooldownNodeEvidence } from './cooldown-evidence'
 import { REPLY_MODE_LABELS } from '../../../lib/api/contracts'
 import {
   BRANCH_TEXT,
+  CONTROL_INTENT_TEXT,
+  CONTROL_TASK_TEXT,
+  HARD_RULE_TEXT,
   INTENT_CATEGORY_TEXT,
   REPLY_MODE_TEXT,
   RULE_ACTION_TEXT,
+  SCENE_CLASS_TEXT,
+  SCENE_STATE_TEXT,
+  SCENE_TARGET_TEXT,
   SCOPE_KIND_TEXT,
   SCORE_TEXT,
+  SCORE_V2_TEXT,
   reasonText,
 } from './reason-text'
 
@@ -502,6 +509,119 @@ function SemanticDetail({ detail, reasonCode }: { detail: Record<string, unknown
   )
 }
 
+function sceneLabel(map: Record<string, string>, value: unknown) {
+  if (typeof value !== 'string' || value === '') return undefined
+  return map[value] ?? value
+}
+
+function resolvedText(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  if (value === 1) return '是'
+  if (value === 0) return '否'
+  return `${Math.round(value * 100)}%`
+}
+
+function PreprocessDetail({ detail }: { detail: Record<string, unknown> }) {
+  return (
+    <Section title="事件预处理">
+      <FieldGrid
+        rows={[
+          ['明确指向机器人', detail.Explicit],
+          ['机器人自身消息', detail.SelfMessage],
+          ['已知机器人发送者', detail.KnownBotSender],
+          ['处于静默范围', detail.Silenced],
+          ['重复事件', detail.Duplicate],
+        ]}
+      />
+    </Section>
+  )
+}
+
+function ClassifyDetail({ detail }: { detail: Record<string, unknown> }) {
+  const scene = typeof detail.Scene === 'string' && detail.Scene ? detail.Scene : undefined
+  const confidence = typeof detail.Confidence === 'number' && Number.isFinite(detail.Confidence) ? detail.Confidence : undefined
+  return (
+    <Section title="场景分类">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary" className="font-mono">{scene ?? '未记录场景'}</Badge>
+        {scene ? <span className="text-sm text-muted-foreground">{SCENE_CLASS_TEXT[scene.charAt(0)] ?? scene.charAt(0)} 类</span> : null}
+      </div>
+      <FieldGrid
+        rows={[
+          ['接收者', sceneLabel(SCENE_TARGET_TEXT, detail.Target) ?? detail.Target],
+          ['消息状态', sceneLabel(SCENE_STATE_TEXT, detail.MessageState) ?? detail.MessageState],
+          ['控制意图', sceneLabel(CONTROL_INTENT_TEXT, detail.Control) ?? detail.Control],
+          ['问题已被解决', resolvedText(detail.AlreadyResolved)],
+          ['分类置信度', confidence === undefined ? undefined : `${Math.round(confidence * 100)}%`],
+        ]}
+      />
+    </Section>
+  )
+}
+
+const SCORE_DIMENSIONS: Array<{ key: keyof typeof SCORE_V2_TEXT; negative?: boolean }> = [
+  { key: 'addressing' },
+  { key: 'intent' },
+  { key: 'context' },
+  { key: 'value' },
+  { key: 'penalty', negative: true },
+]
+
+function ScoreDetail({ detail }: { detail: Record<string, unknown> }) {
+  const reasons = Array.isArray(detail.Reasons) ? detail.Reasons.filter((item): item is string => typeof item === 'string') : []
+  return (
+    <Section title="回复必要性评分">
+      <ul className="space-y-2">
+        {SCORE_DIMENSIONS.map(({ key, negative }) => {
+          const score = scoreNumber(detail[key.charAt(0).toUpperCase() + key.slice(1)])
+          return (
+            <li key={key} className="rounded-lg border border-border px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium">{SCORE_V2_TEXT[key]}</span>
+                <span className="font-mono">{score ?? '—'}</span>
+              </div>
+              {score !== undefined ? (
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div className={cn('h-full rounded-full', negative ? 'bg-destructive' : 'bg-primary')} style={{ width: `${Math.max(0, Math.min(100, score))}%` }} />
+                </div>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+      <p className="text-sm">
+        {SCORE_V2_TEXT.total}:<span className="font-mono font-medium">{scoreNumber(detail.Total) ?? '—'}</span>
+        <span className="ml-2 text-meta text-muted-foreground">S = A + I + C + V − P，映射为回复／等待／观察／忽略。</span>
+      </p>
+      {reasons.length > 0 ? (
+        <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
+          {reasons.map(reason => <li key={reason}>{reason}</li>)}
+        </ul>
+      ) : null}
+    </Section>
+  )
+}
+
+function SceneRulesDetail({ detail, reasonCode }: { detail: Record<string, unknown>; reasonCode: string }) {
+  const ruleId = typeof detail.RuleID === 'string' ? detail.RuleID : ''
+  const matched = ruleId !== '' && ruleId !== 'R13'
+  return (
+    <Section title="强制规则">
+      <p className="text-sm leading-relaxed">
+        {matched ? `命中强制规则 ${ruleId}，直接给出结论。` : '没有强制规则命中，进入评分。'}
+      </p>
+      <FieldGrid
+        rows={[
+          ['规则编号', ruleId || undefined],
+          ['规则内容', matched ? HARD_RULE_TEXT[ruleId] : undefined],
+          ['控制动作', sceneLabel(CONTROL_TASK_TEXT, detail.TaskAction)],
+          ['原因', reasonCode ? reasonText(reasonCode) : undefined],
+        ]}
+      />
+    </Section>
+  )
+}
+
 const TOPIC_ACTION_TEXT: Record<string, string> = {
   opened: '开启话题',
   reopened: '重新开启',
@@ -519,7 +639,7 @@ const TOPIC_SOURCE_TEXT: Record<string, string> = {
   semantic: '语义归属',
 }
 
-function DecisionDetail({ detail }: { detail: Record<string, unknown> }) {
+function DecisionDetail({ detail, sceneEngine }: { detail: Record<string, unknown>; sceneEngine?: boolean }) {
   const topic = isRecord(detail.Topic) ? detail.Topic : null
   return (
     <Section title="最终判定">
@@ -528,6 +648,11 @@ function DecisionDetail({ detail }: { detail: Record<string, unknown> }) {
           ['决策', typeof detail.Decision === 'string' ? BRANCH_TEXT[detail.Decision] ?? detail.Decision : detail.Decision],
           ['原因', typeof detail.ReasonText === 'string' && detail.ReasonText ? detail.ReasonText : typeof detail.ReasonCode === 'string' && detail.ReasonCode ? reasonText(detail.ReasonCode) : undefined],
           ['原因码', detail.ReasonCode],
+          ...(sceneEngine ? [
+            ['控制动作', sceneLabel(CONTROL_TASK_TEXT, detail.ControlTask)],
+            ['等待时长', typeof detail.WaitTimeMS === 'number' && detail.WaitTimeMS > 0 ? `${String(detail.WaitTimeMS)} ms` : undefined],
+            ['等待请求', typeof detail.RequestID === 'string' && detail.RequestID ? detail.RequestID : undefined],
+          ] as Array<[string, unknown]> : []),
         ]}
       />
       {topic ? (
@@ -557,11 +682,13 @@ function NodeRunBody({
   runNode,
   run,
   contextSheet,
+  sceneEngine,
 }: {
   node?: IntentFlowNode
   runNode: IntentRunNode
   run?: IntentRun
   contextSheet: boolean
+  sceneEngine?: boolean
 }) {
   const conclusionRows: Array<[string, unknown]> = [
     ['状态', runNode.branch === 'live_interrupted' ? '中断' : runNode.branch === 'live_unknown' ? '结果未知' : runNode.branch === 'live_started' ? '进行中' : STATUS_META[runNode.status].label],
@@ -578,18 +705,26 @@ function NodeRunBody({
   )
   const detail = runNode.nodeId === 'policy' || node?.kind === 'policy'
     ? <PolicyDetail detail={runNode.detail} />
-    : runNode.nodeId === 'rules' || node?.kind === 'rules'
-      ? <>
-        <RuleDetail detail={runNode.detail} reasonCode={runNode.reasonCode} />
-        {(run && run.decisionId > 0) || Array.isArray(runNode.detail.RuleEvents) ? <Section title="冷却判定"><CooldownNodeEvidence detail={runNode.detail} /></Section> : null}
-      </>
-      : runNode.nodeId === 'semantic' || node?.kind === 'semantic'
-        ? <SemanticDetail detail={runNode.detail} reasonCode={run?.summary.reasonCode ?? ''} />
-        : runNode.nodeId === 'decision' || node?.kind === 'decision'
-          ? <DecisionDetail detail={runNode.detail} />
-          : runNode.nodeId === 'context' || node?.kind === 'context'
-            ? null
-            : <GenericDetail detail={runNode.detail} />
+    : runNode.nodeId === 'preprocess' || node?.kind === 'preprocess'
+      ? <PreprocessDetail detail={runNode.detail} />
+      : runNode.nodeId === 'classify' || node?.kind === 'classify'
+        ? <ClassifyDetail detail={runNode.detail} />
+        : runNode.nodeId === 'rules' || node?.kind === 'rules'
+          ? sceneEngine
+            ? <SceneRulesDetail detail={runNode.detail} reasonCode={runNode.reasonCode} />
+            : <>
+              <RuleDetail detail={runNode.detail} reasonCode={runNode.reasonCode} />
+              {(run && run.decisionId > 0) || Array.isArray(runNode.detail.RuleEvents) ? <Section title="冷却判定"><CooldownNodeEvidence detail={runNode.detail} /></Section> : null}
+            </>
+          : runNode.nodeId === 'score' || node?.kind === 'score'
+            ? <ScoreDetail detail={runNode.detail} />
+            : runNode.nodeId === 'semantic' || node?.kind === 'semantic'
+              ? <SemanticDetail detail={runNode.detail} reasonCode={run?.summary.reasonCode ?? ''} />
+              : runNode.nodeId === 'decision' || node?.kind === 'decision'
+                ? <DecisionDetail detail={runNode.detail} sceneEngine={sceneEngine} />
+                : runNode.nodeId === 'context' || node?.kind === 'context'
+                  ? null
+                  : <GenericDetail detail={runNode.detail} />
   if (contextSheet) {
     return (
       <div className="grid items-start gap-5">
@@ -617,6 +752,7 @@ export function FlowNodeDetail({
   node,
   runNode,
   run,
+  sceneEngine = false,
   showSnapshotStatus = true,
   onCloseAutoFocus,
 }: {
@@ -625,6 +761,9 @@ export function FlowNodeDetail({
   node?: IntentFlowNode
   runNode?: IntentRunNode
   run?: IntentRun
+  /** True when the run belongs to the scene engine; selects the v2 node panels.
+   * 运行属于场景引擎时为 true；用于选择 v2 节点明细面板。 */
+  sceneEngine?: boolean
   showSnapshotStatus?: boolean
   onCloseAutoFocus?: (event: Event) => void
 }) {
@@ -659,6 +798,7 @@ export function FlowNodeDetail({
               runNode={runNode}
               run={run}
               contextSheet={contextSheet}
+              sceneEngine={sceneEngine || node?.kind === 'preprocess' || node?.kind === 'classify' || node?.kind === 'score'}
             />
           ) : (
             <Section title="历史记录">

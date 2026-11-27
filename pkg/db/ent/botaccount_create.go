@@ -17,6 +17,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -247,6 +248,21 @@ func (_c *BotAccountCreate) AddIntentRequestsBotID(v ...*IntentRequest) *BotAcco
 		ids[i] = v[i].ID
 	}
 	return _c.AddIntentRequestsBotIDIDs(ids...)
+}
+
+// AddIntentSilencesBotIDIDs adds the "intent_silences_bot_id" edge to the IntentSilence entity by IDs.
+func (_c *BotAccountCreate) AddIntentSilencesBotIDIDs(ids ...uuid.UUID) *BotAccountCreate {
+	_c.mutation.AddIntentSilencesBotIDIDs(ids...)
+	return _c
+}
+
+// AddIntentSilencesBotID adds the "intent_silences_bot_id" edges to the IntentSilence entity.
+func (_c *BotAccountCreate) AddIntentSilencesBotID(v ...*IntentSilence) *BotAccountCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddIntentSilencesBotIDIDs(ids...)
 }
 
 // Mutation returns the BotAccountMutation object of the builder.
@@ -518,6 +534,22 @@ func (_c *BotAccountCreate) createSpec() (*BotAccount, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.IntentSilencesBotIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

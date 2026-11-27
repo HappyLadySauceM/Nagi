@@ -34,7 +34,6 @@ type ReplyMode string
 const (
 	ModeMentionOnly ReplyMode = "mention_only"
 	ModeIntentBased ReplyMode = "intent_based"
-	ModeAlwaysReply ReplyMode = "always_reply"
 	ModeObserveOnly ReplyMode = "observe_only"
 )
 
@@ -42,7 +41,7 @@ const (
 // Valid 报告回复模式是否受支持。
 func (m ReplyMode) Valid() bool {
 	switch m {
-	case ModeMentionOnly, ModeIntentBased, ModeAlwaysReply, ModeObserveOnly:
+	case ModeMentionOnly, ModeIntentBased, ModeObserveOnly:
 		return true
 	}
 	return false

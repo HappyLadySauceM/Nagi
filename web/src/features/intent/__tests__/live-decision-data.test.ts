@@ -62,3 +62,59 @@ it('marks a semantic start without a committed result as interrupted even at its
   expect(recordedFlow(row, 4).nodes).toMatchObject([{ nodeId: 'semantic', status: 'unknown', branch: 'live_interrupted' }])
   expect(recordedFlow({ ...row, events: facts.slice(0, 1) }).nodes).toMatchObject([{ branch: 'live_started' }])
 })
+
+it('projects scene-engine stages onto the v2 node set with its own edges', () => {
+  const facts = readRunBatch(JSON.stringify({ LeaseMS: 10000, Events: [
+    event(1, 'start', { State: 'running' }),
+    event(2, 'preprocess'),
+    event(3, 'context'),
+    event(4, 'classify'),
+    event(5, 'rules', { RuleID: 'R08', Branch: 'reply', ReasonCode: 'explicit_mention' }),
+    event(8, 'end', { State: 'completed', DecisionID: 7, Decision: 'reply' }),
+  ] })).events
+  const [row] = mergeRunEvents([], facts)
+  const canvas = recordedFlow(row)
+  expect(canvas.nodes.map(node => node.nodeId)).toEqual(['preprocess', 'context', 'classify', 'rules', 'decision'])
+  expect(canvas.nodes.find(node => node.nodeId === 'classify')).toMatchObject({ status: 'executed', branch: 'executed' })
+  expect(canvas.nodes.find(node => node.nodeId === 'rules')).toMatchObject({ status: 'executed', reasonCode: 'explicit_mention' })
+  expect(canvas.edges).toMatchObject([
+    { edgeId: 'e_preprocess_context', status: 'taken' },
+    { edgeId: 'e_context_classify', status: 'taken' },
+    { edgeId: 'e_classify_rules', status: 'taken' },
+    { edgeId: 'e_rules_decision', status: 'taken' },
+  ])
+})
+
+it('routes deterministic scene runs through the context→decision edge', () => {
+  const facts = readRunBatch(JSON.stringify({ LeaseMS: 10000, Events: [
+    event(1, 'start', { State: 'running' }),
+    event(2, 'preprocess'),
+    event(3, 'context'),
+    event(4, 'rules', { RuleID: 'R01', Branch: 'silent', ReasonCode: 'invalid_event' }),
+    event(8, 'end', { State: 'completed', DecisionID: 9, Decision: 'silent' }),
+  ] })).events
+  const [row] = mergeRunEvents([], facts)
+  expect(recordedFlow(row).edges).toMatchObject([
+    { edgeId: 'e_preprocess_context', status: 'taken' },
+    { edgeId: 'e_context_decision', status: 'taken' },
+    { edgeId: 'e_rules_decision', status: 'taken' },
+  ])
+})
+
+it('marks an in-flight scene classification as live started until the run commits', () => {
+  const facts = readRunBatch(JSON.stringify({ LeaseMS: 10000, Events: [
+    event(1, 'start', { State: 'running' }),
+    event(2, 'preprocess'),
+    event(4, 'classify'),
+  ] })).events
+  const [row] = mergeRunEvents([], facts)
+  expect(recordedFlow(row).nodes.find(node => node.nodeId === 'classify')).toMatchObject({ status: 'executed', branch: 'live_started' })
+  const interrupted = readRunBatch(JSON.stringify({ LeaseMS: 10000, Events: [
+    event(1, 'start', { State: 'running' }),
+    event(2, 'preprocess'),
+    event(4, 'classify'),
+    event(8, 'end', { State: 'interrupted', ReasonCode: 'claim_lost' }),
+  ] })).events
+  const [failed] = mergeRunEvents([], interrupted)
+  expect(recordedFlow(failed).nodes.find(node => node.nodeId === 'classify')).toMatchObject({ branch: 'live_interrupted' })
+})

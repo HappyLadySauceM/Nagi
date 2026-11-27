@@ -8,7 +8,6 @@ import { RefreshCw } from 'lucide-react'
 import { apiRequest } from '../../lib/api/client'
 import { asRecord, readNumber } from '../../lib/api/adapters/guard'
 import { Select } from '../../components/ui/select'
-import { RulesPage } from './rules-page'
 import { LiveDecisionLog } from './live-decision-log'
 import { useLiveDecisions } from './use-live-decisions'
 import { DecisionDetailSheet } from './flow/decision-detail-sheet'
@@ -21,7 +20,7 @@ import { cn } from '../../lib/utils'
 import { useAccountContext } from '../accounts/account-context'
 
 const TABS = [
-  ['overview', '运行概览'], ['rules', '参与判断'], ['config', '识别配置'],
+  ['overview', '运行概览'], ['config', '识别配置'],
 ] as const
 type IntentTab = typeof TABS[number][0]
 
@@ -58,8 +57,7 @@ function IntentWorkspace() {
       </div>
       <div role="tabpanel" id={`intent-panel-${tab}`} aria-labelledby={`intent-tab-${tab}`}>
         {tab === 'overview' ? <IntentOverview /> : null}
-        {tab === 'rules' ? <RulesPage embedded /> : null}
- {tab === 'config' ? <IntentConfig/> : null}
+        {tab === 'config' ? <IntentConfig /> : null}
       </div>
     </div>
   )

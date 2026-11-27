@@ -93,7 +93,7 @@ type ScoreBreakdown struct {
 // function; scoring only runs on the fall-through path.
 // ScoreDecision 计算细目并把总分映射为决策。强制闸门已给出结论时调用方
 // 跳过本函数；评分只在兜底路径运行。
-func ScoreDecision(in Input, cfg EngineConfig, cls Classification, meta MetadataSignals) (ScoreBreakdown, Decision, string) {
+func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBreakdown, Decision, string) {
 	scene, ok := SceneByID(cls.PrimaryScene)
 	breakdown := ScoreBreakdown{}
 	if !ok || !SceneHasVector(cls.PrimaryScene) {
@@ -121,23 +121,23 @@ func ScoreDecision(in Input, cfg EngineConfig, cls Classification, meta Metadata
 		adjust -= 30
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyResolved)
 	}
-	if !directed && !meta.Explicit && recentProactivePenalty(in, cfg) {
+	if !directed && !meta.Explicit && recentProactivePenalty(in) {
 		breakdown.Penalty += 15
 		adjust -= 15
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyRate)
 	}
 	breakdown.Total = clampScore(scene.A + scene.I + scene.C + scene.V - scene.P + adjust)
-	decision, reason := mapScoreToDecision(in, cfg, cls, meta, directed, breakdown)
+	decision, reason := mapScoreToDecision(in, cls, meta, directed, breakdown)
 	return breakdown, decision, reason
 }
 
 // recentProactivePenalty reports whether the agent's recent proactive output
 // is frequent enough to warrant the soft interruption penalty.
 // recentProactivePenalty 报告机器人近期的主动输出是否频繁到值得施加软打扰惩罚。
-func recentProactivePenalty(in Input, cfg EngineConfig) bool {
+func recentProactivePenalty(in Input) bool {
 	intervalMS := in.Policy.MinReplyIntervalMS
-	if cfg.ProactiveMinIntervalMS > intervalMS {
-		intervalMS = cfg.ProactiveMinIntervalMS
+	if in.Engine.ProactiveMinIntervalMS > intervalMS {
+		intervalMS = in.Engine.ProactiveMinIntervalMS
 	}
 	if intervalMS > 0 {
 		if since := in.BotLastSpoke(); since >= 0 && since*1000 < int64(intervalMS) {
@@ -153,15 +153,15 @@ func recentProactivePenalty(in Input, cfg EngineConfig) bool {
 // proactiveRateExceeded reports the hard proactive rate limit for
 // non-directed replies.
 // proactiveRateExceeded 报告非定向回复的硬性主动频控。
-func proactiveRateExceeded(in Input, cfg EngineConfig) bool {
+func proactiveRateExceeded(in Input) bool {
 	if in.Task.Kind != "group" {
 		return false
 	}
 	if in.Policy.MaxRepliesPerHour > 0 && in.BotRepliesLastHour() >= in.Policy.MaxRepliesPerHour {
 		return true
 	}
-	if cfg.ProactiveMinIntervalMS > 0 {
-		if since := in.BotLastSpoke(); since >= 0 && since*1000 < int64(cfg.ProactiveMinIntervalMS) {
+	if in.Engine.ProactiveMinIntervalMS > 0 {
+		if since := in.BotLastSpoke(); since >= 0 && since*1000 < int64(in.Engine.ProactiveMinIntervalMS) {
 			return true
 		}
 	}
@@ -171,7 +171,7 @@ func proactiveRateExceeded(in Input, cfg EngineConfig) bool {
 // mapScoreToDecision applies the threshold mapping, private-chat behavior and
 // the hard proactive rate limit.
 // mapScoreToDecision 应用阈值映射、私聊行为与硬性主动频控。
-func mapScoreToDecision(in Input, cfg EngineConfig, cls Classification, meta MetadataSignals, directed bool, breakdown ScoreBreakdown) (Decision, string) {
+func mapScoreToDecision(in Input, cls Classification, meta MetadataSignals, directed bool, breakdown ScoreBreakdown) (Decision, string) {
 	if in.Task.Kind == "private" {
 		if _, closing := ScenePrivateSilent[cls.PrimaryScene]; closing {
 			return DecisionSilent, ReasonPrivateClosing
@@ -181,10 +181,10 @@ func mapScoreToDecision(in Input, cfg EngineConfig, cls Classification, meta Met
 		}
 		return DecisionReply, ReasonPrivateNormal
 	}
-	if !directed && !meta.Explicit && breakdown.Total >= cfg.Thresholds.Reply && proactiveRateExceeded(in, cfg) {
+	if !directed && !meta.Explicit && breakdown.Total >= in.Engine.Thresholds.Reply && proactiveRateExceeded(in) {
 		return DecisionSilent, ReasonRateLimited
 	}
-	th := cfg.Thresholds
+	th := in.Engine.Thresholds
 	switch {
 	case breakdown.Total >= th.Reply:
 		return DecisionReply, ReasonScoreReply

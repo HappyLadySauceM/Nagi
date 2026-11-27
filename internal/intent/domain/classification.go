@@ -5,6 +5,8 @@
 // Prompt 不能改变输出结构。
 package domain
 
+import "fmt"
+
 // Classification question keys of the fixed classification contract.
 // 固定分类契约的分类问题键。
 const (
@@ -217,4 +219,13 @@ func MatchesClassificationContract(questions map[string]PromptQuestion) bool {
 		}
 	}
 	return true
+}
+
+// SceneSummary renders a compact classifier description for audit steps.
+// SceneSummary 为审计步骤渲染分类器的紧凑描述。
+func (c Classification) SceneSummary() string {
+	if !c.Available {
+		return fmt.Sprintf("分类不可用：%s", c.FailureCode)
+	}
+	return fmt.Sprintf("场景=%s 目标=%s 状态=%s 控制=%s 置信度=%.2f", c.PrimaryScene, c.Target, c.MessageState, c.Control, c.Confidence)
 }

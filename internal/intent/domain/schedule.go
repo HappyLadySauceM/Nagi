@@ -60,23 +60,23 @@ const (
 // always positive and bounded by the request's total wait budget.
 // WaitDelayFor 为 WAIT 决策计算下一次等待延迟。结果始终为正，
 // 且受请求总等待预算约束。
-func WaitDelayFor(cfg EngineConfig, cls Classification, state WaitState, now time.Time) (time.Duration, WaitOutcome) {
+func WaitDelayFor(in Input, cls Classification, state WaitState, now time.Time) (time.Duration, WaitOutcome) {
 	started := state.StartedAt
 	if started.IsZero() {
 		started = now
 	}
-	remaining := time.Duration(cfg.Wait.MaxWaitMS)*time.Millisecond - now.Sub(started)
+	remaining := time.Duration(in.Engine.Wait.MaxWaitMS)*time.Millisecond - now.Sub(started)
 	if remaining <= 0 {
 		return 0, WaitExhausted
 	}
-	delay := waitDelayForClass(cfg, cls)
+	delay := waitDelayForClass(in, cls)
 	if delay > remaining {
 		delay = remaining
 	}
 	if delay <= 0 {
 		return 0, WaitExhausted
 	}
-	if state.Reevaluations >= cfg.Wait.MaxReevaluations {
+	if state.Reevaluations >= in.Engine.Wait.MaxReevaluations {
 		return 0, WaitExhausted
 	}
 	return delay, WaitReschedule
@@ -84,9 +84,9 @@ func WaitDelayFor(cfg EngineConfig, cls Classification, state WaitState, now tim
 
 // waitDelayForClass picks the base delay from the classified scene.
 // waitDelayForClass 按分类场景选择基础延迟。
-func waitDelayForClass(cfg EngineConfig, cls Classification) time.Duration {
+func waitDelayForClass(in Input, cls Classification) time.Duration {
 	if cls.Incomplete() {
-		return time.Duration(cfg.Wait.MergeIdleMS) * time.Millisecond
+		return time.Duration(in.Engine.Wait.MergeIdleMS) * time.Millisecond
 	}
-	return time.Duration(cfg.Wait.OpenQuestionMS) * time.Millisecond
+	return time.Duration(in.Engine.Wait.OpenQuestionMS) * time.Millisecond
 }

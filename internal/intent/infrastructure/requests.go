@@ -28,7 +28,7 @@ func NewRequestsRepo(pool *db.Pool) (*RequestsRepo, error) {
 	return &RequestsRepo{pool: pool}, nil
 }
 
-const requestColumns = `r.id, r.bot_id, r.conversation_id::text, r.scope_type, r.scope_id, r.origin_job_id,
+const requestColumns = `r.id, r.bot_id, r.conversation_id::text, r.scope_type, r.scope_id, r.origin_job_id, r.origin_sender_id,
  r.state, r.reason_code, r.scene_id, r.total_score, r.scores, r.merged_message_ids, r.last_message_id,
  r.wait_started_at, r.wait_expires_at, r.reevaluations, r.state_version, r.created_at, r.updated_at`
 
@@ -41,7 +41,7 @@ func scanRequest(scanner interface{ Scan(...any) error }) (domain.RequestRecord,
 	var record domain.RequestRecord
 	var scores, merged []byte
 	err := scanner.Scan(&record.ID, &record.BotID, &record.ConversationID, &record.Kind, &record.ScopeID,
-		&record.OriginJobID, &record.State, &record.ReasonCode, &record.SceneID, &record.TotalScore,
+		&record.OriginJobID, &record.OriginSenderID, &record.State, &record.ReasonCode, &record.SceneID, &record.TotalScore,
 		&scores, &merged, &record.LastMessageID, &record.WaitStartedAt, &record.WaitExpiresAt,
 		&record.Reevaluations, &record.StateVersion, &record.CreatedAt, &record.UpdatedAt)
 	if err != nil {
@@ -86,13 +86,13 @@ func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestR
 	scores, _ := json.Marshal(record.Scores)
 	merged, _ := json.Marshal(record.MergedMessageIDs)
 	rows, err := r.pool.Client.QueryContext(ctx, `INSERT INTO intent_requests
-	 (id, bot_id, conversation_id, origin_job_id, scope_type, scope_id, state, scene_id, total_score, scores,
+	 (id, bot_id, conversation_id, origin_job_id, origin_sender_id, scope_type, scope_id, state, scene_id, total_score, scores,
 	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at)
-	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,'open',$6,$7,$8,$9,$10,now(),$11)
+	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12)
 	 ON CONFLICT (bot_id, scope_type, scope_id) WHERE state='open'
 	 DO UPDATE SET state_version=intent_requests.state_version
 	 RETURNING `+requestReturningColumns,
-		record.BotID, record.ConversationID, record.OriginJobID, record.Kind, record.ScopeID,
+		record.BotID, record.ConversationID, record.OriginJobID, record.OriginSenderID, record.Kind, record.ScopeID,
 		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt)
 	if err != nil {
 		return domain.RequestRecord{}, false, fmt.Errorf("intent: create request: %w", err)

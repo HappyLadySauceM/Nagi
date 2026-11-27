@@ -24,6 +24,7 @@ func (IntentRequest) Fields() []ent.Field {
 		field.Int64("bot_id").SchemaType(map[string]string{"postgres": "bigint"}),
 		field.UUID("conversation_id", uuid.UUID{}),
 		field.Int64("origin_job_id").SchemaType(map[string]string{"postgres": "bigint"}),
+		field.Int64("origin_sender_id").SchemaType(map[string]string{"postgres": "bigint"}).Annotations(entsql.DefaultExpr("0")).Default(0),
 		field.String("scope_type").SchemaType(map[string]string{"postgres": "text"}),
 		field.Int64("scope_id").SchemaType(map[string]string{"postgres": "bigint"}),
 		field.String("state").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("'open'::text")).Default("open"),

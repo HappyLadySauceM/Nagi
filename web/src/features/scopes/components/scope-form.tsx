@@ -38,10 +38,13 @@ import {
 import { cn } from '../../../lib/utils'
 import type { ScopeFormValues } from '../schema'
 
+// always_reply is being removed from the backend reply_mode enum; new forms
+// must not offer it. Stored rows with the legacy value still render its label.
+// always_reply 即将从后端 reply_mode 枚举删除；新建表单不再提供该选项，
+// 存量数据中的旧值仍按其标签展示。
 const REPLY_MODE_OPTIONS: ReplyMode[] = [
   'mention_only',
   'intent_based',
-  'always_reply',
   'observe_only',
 ]
 

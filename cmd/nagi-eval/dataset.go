@@ -232,7 +232,7 @@ func makeItem(ctx context.Context, repo *infrastructure.DecisionsRepo, spec sele
 		return item, fmt.Errorf("read snapshot for evaluation input")
 	}
 	item.snapshotRun = snapshot.RunID
-	item.Metadata.Ruleset, item.Metadata.PromptHash, item.Metadata.PromptVersion = snapshot.RulesetVersion, snapshot.Prompt.Hash, snapshot.Prompt.Version
+	item.Metadata.Ruleset, item.Metadata.PromptHash, item.Metadata.PromptVersion = "", snapshot.Prompt.Hash, snapshot.Prompt.Version
 	item.Metadata.Missing = append(item.Metadata.Missing, snapshot.MissingFields...)
 	input := snapshot.Input
 	item.Metadata.ReplyMode = string(input.Policy.ReplyMode)
@@ -250,24 +250,9 @@ func makeItem(ctx context.Context, repo *infrastructure.DecisionsRepo, spec sele
 	item.Input.ActivityKnown = input.Activity.Known
 	item.Input.BotLastReply = input.Activity.LastReplyAt
 	item.Input.RepliesLastHour = input.Activity.RepliesLastHour
-	if input.AwaitedRequest != nil {
-		context := spec.dialogue(*input.AwaitedRequest)
-		item.Input.Awaited = &context
-		item.awaitedPlatformID = input.AwaitedRequest.MessageID
-	}
-	if input.Topics != nil {
-		if input.Topics.Reference != nil {
-			quoted := spec.dialogue(*input.Topics.Reference)
-			item.Input.Quoted = &quoted
-			item.quotedPlatformID = input.Topics.Reference.MessageID
-			item.quotedBot = input.Topics.Reference.IsBot
-		}
-		for _, candidate := range input.Topics.Candidates {
-			item.Metadata.ActiveTopic = item.Metadata.ActiveTopic || candidate.Active
-			item.Input.Topics = append(item.Input.Topics, topic{ID: spec.alias("topic", strconv.FormatInt(candidate.ID, 10)),
-				Active: candidate.Active, Waiting: candidate.Waiting, Recent: spec.history(candidate.History)})
-		}
-	}
+	// The scene engine has no topic or awaited-request machinery; quoted
+	// context travels through the regular history window.
+	// 场景引擎没有话题与等待补充机制；引用上下文随常规历史窗口提供。
 	return item, nil
 }
 

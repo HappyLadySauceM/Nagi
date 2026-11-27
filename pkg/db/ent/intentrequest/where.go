@@ -71,6 +71,11 @@ func OriginJobID(v int64) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldEQ(FieldOriginJobID, v))
 }
 
+// OriginSenderID applies equality check predicate on the "origin_sender_id" field. It's identical to OriginSenderIDEQ.
+func OriginSenderID(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldOriginSenderID, v))
+}
+
 // ScopeType applies equality check predicate on the "scope_type" field. It's identical to ScopeTypeEQ.
 func ScopeType(v string) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldEQ(FieldScopeType, v))
@@ -194,6 +199,46 @@ func OriginJobIDIn(vs ...int64) predicate.IntentRequest {
 // OriginJobIDNotIn applies the NotIn predicate on the "origin_job_id" field.
 func OriginJobIDNotIn(vs ...int64) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldNotIn(FieldOriginJobID, vs...))
+}
+
+// OriginSenderIDEQ applies the EQ predicate on the "origin_sender_id" field.
+func OriginSenderIDEQ(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldOriginSenderID, v))
+}
+
+// OriginSenderIDNEQ applies the NEQ predicate on the "origin_sender_id" field.
+func OriginSenderIDNEQ(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNEQ(FieldOriginSenderID, v))
+}
+
+// OriginSenderIDIn applies the In predicate on the "origin_sender_id" field.
+func OriginSenderIDIn(vs ...int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldIn(FieldOriginSenderID, vs...))
+}
+
+// OriginSenderIDNotIn applies the NotIn predicate on the "origin_sender_id" field.
+func OriginSenderIDNotIn(vs ...int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNotIn(FieldOriginSenderID, vs...))
+}
+
+// OriginSenderIDGT applies the GT predicate on the "origin_sender_id" field.
+func OriginSenderIDGT(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGT(FieldOriginSenderID, v))
+}
+
+// OriginSenderIDGTE applies the GTE predicate on the "origin_sender_id" field.
+func OriginSenderIDGTE(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGTE(FieldOriginSenderID, v))
+}
+
+// OriginSenderIDLT applies the LT predicate on the "origin_sender_id" field.
+func OriginSenderIDLT(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLT(FieldOriginSenderID, v))
+}
+
+// OriginSenderIDLTE applies the LTE predicate on the "origin_sender_id" field.
+func OriginSenderIDLTE(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLTE(FieldOriginSenderID, v))
 }
 
 // ScopeTypeEQ applies the EQ predicate on the "scope_type" field.

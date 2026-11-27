@@ -39,6 +39,7 @@ type RequestRecord struct {
 	Kind             string
 	ScopeID          int64
 	OriginJobID      int64
+	OriginSenderID   int64
 	State            string
 	ReasonCode       string
 	SceneID          string

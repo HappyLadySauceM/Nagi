@@ -37,6 +37,13 @@ func classified(scene string, mutate func(*Classification)) Classification {
 	return cls
 }
 
+// withEngine attaches an engine config to an input.
+// withEngine 把引擎配置挂到输入上。
+func withEngine(in Input, cfg EngineConfig) Input {
+	in.Engine = cfg
+	return in
+}
+
 func testEngine() EngineConfig {
 	return EngineConfig{
 		Mode:           ModeBalanced,
@@ -122,8 +129,8 @@ func TestThresholdsForMode(t *testing.T) {
 // TestScoreDecisionBands 在均衡模式下把代表性场景映射为决策，
 // 覆盖目录向量可到达的全部档位边界。
 func TestScoreDecisionBands(t *testing.T) {
-	cfg := testEngine()
 	in := testInput("group", testPolicy())
+	in.Engine = testEngine()
 	cases := []struct {
 		name     string
 		scene    string
@@ -146,7 +153,7 @@ func TestScoreDecisionBands(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, decision, reason := ScoreDecision(in, cfg, classified(tc.scene, tc.mutate), MetadataSignals{})
+			_, decision, reason := ScoreDecision(in, classified(tc.scene, tc.mutate), MetadataSignals{})
 			if decision != tc.decision || reason != tc.reason {
 				t.Fatalf("scene %s = %s/%s, want %s/%s", tc.scene, decision, reason, tc.decision, tc.reason)
 			}
@@ -158,8 +165,8 @@ func TestScoreDecisionBands(t *testing.T) {
 // reply, ack/farewell scenes stay silent.
 // TestScoreDecisionPrivate 保持一对一契约：正常消息回复，确认/告别场景沉默。
 func TestScoreDecisionPrivate(t *testing.T) {
-	cfg := testEngine()
 	in := testInput("private", testPolicy())
+	in.Engine = testEngine()
 	cases := []struct {
 		name     string
 		scene    string
@@ -174,7 +181,7 @@ func TestScoreDecisionPrivate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, decision, reason := ScoreDecision(in, cfg, classified(tc.scene, nil), MetadataSignals{})
+			_, decision, reason := ScoreDecision(in, classified(tc.scene, nil), MetadataSignals{})
 			if decision != tc.decision || reason != tc.reason {
 				t.Fatalf("private scene %s = %s/%s, want %s/%s", tc.scene, decision, reason, tc.decision, tc.reason)
 			}
@@ -188,17 +195,17 @@ func TestScoreDecisionPrivate(t *testing.T) {
 func TestScoreDecisionProactiveRate(t *testing.T) {
 	policy := testPolicy()
 	policy.MaxRepliesPerHour = 3
-	cfg := testEngine()
 	in := testInput("group", policy)
+	in.Engine = testEngine()
 	in.Activity = BotActivity{Known: true, RepliesLastHour: 3}
-	if _, decision, reason := ScoreDecision(in, cfg, classified("C02", nil), MetadataSignals{}); decision != DecisionDefer || reason != ReasonWaitScore {
+	if _, decision, reason := ScoreDecision(in, classified("C02", nil), MetadataSignals{}); decision != DecisionDefer || reason != ReasonWaitScore {
 		t.Fatalf("soft-penalized proactive = %s/%s, want defer/%s", decision, reason, ReasonWaitScore)
 	}
-	if _, decision, reason := ScoreDecision(in, cfg, classified("G01", nil), MetadataSignals{}); decision != DecisionSilent || reason != ReasonRateLimited {
+	if _, decision, reason := ScoreDecision(in, classified("G01", nil), MetadataSignals{}); decision != DecisionSilent || reason != ReasonRateLimited {
 		t.Fatalf("hard-limited proactive = %s/%s, want silent/%s", decision, reason, ReasonRateLimited)
 	}
 	meta := MetadataSignals{Explicit: true}
-	if _, decision, _ := ScoreDecision(in, cfg, classified("G03", func(c *Classification) { c.Target = TargetSelfAgent }), meta); decision != DecisionReply {
+	if _, decision, _ := ScoreDecision(in, classified("G03", func(c *Classification) { c.Target = TargetSelfAgent }), meta); decision != DecisionReply {
 		t.Fatalf("directed reply under rate limit = %s, want reply", decision)
 	}
 }
@@ -292,7 +299,7 @@ func TestEvaluateHardRules(t *testing.T) {
 			if engine.Mode == "" {
 				engine = cfg
 			}
-			got := EvaluateHardRules(testInput("group", tc.policy), engine, tc.cls, tc.meta)
+			got := EvaluateHardRules(withEngine(testInput("group", tc.policy), engine), tc.cls, tc.meta)
 			if got.RuleID != tc.wantRule || got.Action != tc.wantAction || got.ReasonCode != tc.wantReason || got.TaskAction != tc.wantTask {
 				t.Fatalf("rule = %+v, want rule=%s action=%s reason=%s task=%s", got, tc.wantRule, tc.wantAction, tc.wantReason, tc.wantTask)
 			}
@@ -340,7 +347,7 @@ func TestWaitDelayFor(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			delay, outcome := WaitDelayFor(cfg, tc.cls, tc.state, now)
+			delay, outcome := WaitDelayFor(withEngine(testInput("group", testPolicy()), cfg), tc.cls, tc.state, now)
 			if outcome != tc.outcome {
 				t.Fatalf("outcome = %s, want %s", outcome, tc.outcome)
 			}

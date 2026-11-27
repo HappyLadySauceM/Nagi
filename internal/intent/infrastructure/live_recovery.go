@@ -32,7 +32,9 @@ func (r *DecisionsRepo) SaveDecisionRecovery(ctx context.Context, task domain.Ta
 	}
 	result, err := tx.Exec(ctx, `UPDATE intent_decision_runs SET recovery_decision=$2::jsonb
 	 WHERE id=$1 AND conversation_id=$3 AND (recovery_decision IS NULL OR recovery_decision=$2::jsonb)
-	 AND EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND e.sequence=5 AND e.kind='semantic')`, decision.RunID, payload, task.ConversationID)
+	 AND EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND (
+       (e.sequence=4 AND e.kind='classify') OR
+       (e.sequence=5 AND e.kind='semantic')))`, decision.RunID, payload, task.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -81,20 +83,6 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 		if decision.RunID != run || decision.Snapshot == nil {
 			return decision, true, errors.New("intent: invalid recovery decision")
 		}
-		for i := range decision.Steps {
-			detail := decision.Steps[i].Detail
-			if value, ok := detail["RuleEvents"]; ok {
-				raw, err := json.Marshal(value)
-				if err != nil {
-					return decision, true, err
-				}
-				var events []domain.CooldownEvent
-				if err := json.Unmarshal(raw, &events); err != nil {
-					return decision, true, err
-				}
-				detail["RuleEvents"] = events
-			}
-		}
 		if err := r.RecordDecisionRun(ctx, task.JobID, decision, task.ClaimToken); err != nil {
 			return decision, true, err
 		}
@@ -112,7 +100,7 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 		return decision, true, errors.New("intent: recovery decision scope mismatch")
 	}
 	return domain.FinalDecision{RunID: run, Decision: domain.Decision(record.Decision), ReasonCode: record.ReasonCode,
-		Topic: snapshot.Input.TopicChange, Snapshot: &snapshot}, true, nil
+		Snapshot: &snapshot}, true, nil
 }
 
 func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task, run string) (bool, error) {

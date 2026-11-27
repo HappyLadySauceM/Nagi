@@ -64,3 +64,37 @@ describe('decision adapters', () => {
     expect(() => toDecisionList(broken)).toThrow(ApiError)
   })
 })
+
+it('lifts scene-engine fields from classify/rules/decision node details', () => {
+  const sceneDetail = {
+    ...DETAIL,
+    Scores: { addressing: 40, intent: 25, context: 5, value: 15, penalty: 0, total: 85 },
+    Steps: [
+      { Index: 2, Phase: 'classify', ReasonCode: '', Detail: { Scene: 'A01', Target: 'self_agent', MessageState: 'complete', Control: 'none', AlreadyResolved: 0, Confidence: 0.92 } },
+      { Index: 3, Phase: 'rules', ReasonCode: 'explicit_mention', Detail: { RuleID: 'R08', TaskAction: '' } },
+      { Index: 5, Phase: 'final', ReasonCode: 'explicit_mention', Detail: { WaitTimeMS: 1500, RequestID: 'req-1', ControlTask: '' } },
+    ],
+  }
+  const detail = toDecisionDetail(sceneDetail)
+  expect(detail.sceneId).toBe('A01')
+  expect(detail.sceneClass).toBe('A')
+  expect(detail.target).toBe('self_agent')
+  expect(detail.hardRule).toBe('R08')
+  expect(detail.waitTimeMs).toBe(1500)
+  expect(detail.requestId).toBe('req-1')
+  expect(detail.controlTask).toBeUndefined()
+})
+
+it('keeps scene fields off legacy records whose rule ids are not hard rules', () => {
+  const legacy = {
+    ...DETAIL,
+    Steps: [
+      { Index: 1, Phase: 'rules', ReasonCode: 'cooldown', Detail: { RuleID: 'cooldown', RuleEvents: [] } },
+      { Index: 2, Phase: 'final', ReasonCode: 'cooldown', Detail: { decision: 'silent' } },
+    ],
+  }
+  const detail = toDecisionDetail(legacy)
+  expect(detail.hardRule).toBeUndefined()
+  expect(detail.sceneId).toBeUndefined()
+  expect(detail.waitTimeMs).toBeUndefined()
+})

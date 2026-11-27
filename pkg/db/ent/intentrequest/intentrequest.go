@@ -21,6 +21,8 @@ const (
 	FieldConversationID = "conversation_id"
 	// FieldOriginJobID holds the string denoting the origin_job_id field in the database.
 	FieldOriginJobID = "origin_job_id"
+	// FieldOriginSenderID holds the string denoting the origin_sender_id field in the database.
+	FieldOriginSenderID = "origin_sender_id"
 	// FieldScopeType holds the string denoting the scope_type field in the database.
 	FieldScopeType = "scope_type"
 	// FieldScopeID holds the string denoting the scope_id field in the database.
@@ -90,6 +92,7 @@ var Columns = []string{
 	FieldBotID,
 	FieldConversationID,
 	FieldOriginJobID,
+	FieldOriginSenderID,
 	FieldScopeType,
 	FieldScopeID,
 	FieldState,
@@ -118,6 +121,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultOriginSenderID holds the default value on creation for the "origin_sender_id" field.
+	DefaultOriginSenderID int64
 	// DefaultState holds the default value on creation for the "state" field.
 	DefaultState string
 	// DefaultReasonCode holds the default value on creation for the "reason_code" field.
@@ -165,6 +170,11 @@ func ByConversationID(opts ...sql.OrderTermOption) OrderOption {
 // ByOriginJobID orders the results by the origin_job_id field.
 func ByOriginJobID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOriginJobID, opts...).ToFunc()
+}
+
+// ByOriginSenderID orders the results by the origin_sender_id field.
+func ByOriginSenderID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOriginSenderID, opts...).ToFunc()
 }
 
 // ByScopeType orders the results by the scope_type field.

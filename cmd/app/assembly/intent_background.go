@@ -9,22 +9,33 @@ import (
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 )
 
-func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence) (intentdomain.SemanticAnswer, error) {
-	return r.background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.SemanticAnswer, error) {
-		if local, ok := decider.(*intentinfra.LocalClient); ok {
-			return local.DecideWithDispatch(runCtx, in, func(qCtx context.Context, q intentinfra.LocalQuestion) ([]float64, intentdomain.SemanticUsage, error) {
-				guard := makeGuard(qCtx)
-				values, usage, err := local.ScoreQuestion(intentinfra.WithRequestGuard(qCtx, guard), in, q)
-				return values, usage, account(q.Index, guard, usage, err)
-			})
-		}
+func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence) (intentdomain.Classification, error) {
+	return r.background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
 		guard := makeGuard(runCtx)
 		answer, err := decider.Decide(intentinfra.WithRequestGuard(runCtx, guard), in)
-		return answer, account(0, guard, answer.Usage, err)
+		if accountErr := account(0, guard, answer.Usage, err); accountErr != nil {
+			return answer, accountErr
+		}
+		// 单请求回放也必须携带预算尝试行，供 held 统计与审计。
+		// Single-request replays still carry one budget attempt row for held
+		// accounting and audit.
+		if len(answer.Attempts) == 0 {
+			row := intentdomain.SemanticAttempt{Outcome: "response_unusable", CostBasis: "unknown", ReservationHeld: true}
+			if err == nil {
+				row.Outcome = "sent"
+			}
+			if result, reserved := guard.SettledBudget(err == nil); reserved {
+				budget := intentdomain.SemanticAttemptBudget(result)
+				row.Budget = &budget
+				row.ReservationHeld = budget.RequestHeld
+			}
+			answer.Attempts = append(answer.Attempts, row)
+		}
+		return answer, nil
 	})
 }
 
-func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.SemanticAnswer, use func() error) (string, error) {
+func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
 	_, dest, _ := r.resolve(ctx)
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

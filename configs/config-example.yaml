@@ -154,10 +154,8 @@ intent:
   api-key: ""
   model: "jev-latest"
   timeout: 3s
-  # 决策阈值：续聊 >= 0.80 且对他人 < 0.60 才续聊；插话 >= 0.95
-  continuation-threshold: 0.80
-  interjection-threshold: 0.95
-  addressed-other-max: 0.60
+  # 参与决策已切换为场景分类引擎（场景表 + 强制规则 R01-R13 + 评分
+  # S=A+I+C+V-P，均衡模式 65/45/25 阈值），不再使用参与分数阈值。
 
 observability:
   # Langfuse OTLP 追踪导出，地址与项目凭据直接填写。

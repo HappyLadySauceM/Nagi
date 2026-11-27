@@ -64,15 +64,6 @@ const inboundDetailRoute = createRoute({
   component: lazyRouteComponent(() => import('../features/intent/intent-page'), 'InboundDetailPage'),
 })
 
-const rulesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/rules',
-  component: lazyRouteComponent(
-    () => import('../features/intent/rules-page'),
-    'RulesPage',
-  ),
-})
-
 const directoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/directory',
@@ -193,7 +184,6 @@ const routeTree = rootRoute.addChildren([
   decisionsRoute,
   decisionHistoryRoute,
   inboundDetailRoute,
-  rulesRoute,
   directoryRoute,
   groupDetailRoute,
   contactsRedirectRoute,

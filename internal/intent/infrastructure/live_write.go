@@ -92,7 +92,7 @@ func appendLiveEvent(ctx context.Context, tx liveWriter, bot int64, run string, 
 	err = scanLive(ctx, tx, `SELECT kind,data=$3::jsonb FROM intent_run_events WHERE run_id=$1 AND sequence=$2`, []any{run, sequence, data}, &existingKind, &matches)
 	if err == nil {
 		if existingKind != kind || !matches {
-			return errors.New("intent: conflicting run event")
+			return fmt.Errorf("intent: conflicting run event: seq=%d kind=%s existing=%s", sequence, kind, existingKind)
 		}
 		return nil
 	}

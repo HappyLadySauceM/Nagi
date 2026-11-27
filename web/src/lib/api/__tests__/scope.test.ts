@@ -152,7 +152,7 @@ describe('scope adapter', () => {
   it('detects unchanged and changed forms', () => {
     const base = toScopeForm(toScopePolicy(POLICY))
     expect(isScopeEqual(base, { ...base })).toBe(true)
-    expect(isScopeEqual(base, { ...base, replyMode: 'always_reply' })).toBe(false)
+    expect(isScopeEqual(base, { ...base, replyMode: 'intent_based' })).toBe(false)
   })
 
   it('treats permission overrides as part of form equality', () => {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 type fakePromptRepo struct {
@@ -93,32 +94,61 @@ func TestPromptServiceFallsBackOnRepositoryError(t *testing.T) {
 }
 
 func TestBuildRunFromDecisionHasFixedNodesAndEdges(t *testing.T) {
+	base := []domain.Step{
+		{Index: 0, NodeID: domain.NodePreprocess, Status: domain.NodeStatusExecuted},
+		{Index: 1, NodeID: domain.NodeContext, Status: domain.NodeStatusExecuted},
+		{Index: 2, NodeID: domain.NodeClassify, Status: domain.NodeStatusExecuted},
+		{Index: 3, NodeID: domain.NodeRules, Status: domain.NodeStatusExecuted},
+	}
 	final := domain.FinalDecision{
-		Decision: domain.DecisionReply, ReasonCode: "private_normal", RunID: "run-1", FlowVersion: domain.FlowVersion,
-		Steps: []domain.Step{
-			{NodeID: domain.NodePolicy, Status: domain.NodeStatusExecuted},
-			{NodeID: domain.NodeContext, Status: domain.NodeStatusExecuted},
-			{NodeID: domain.NodeRules, Status: domain.NodeStatusExecuted},
-			{NodeID: domain.NodeSemantic, Status: domain.NodeStatusSkipped},
-			{NodeID: domain.NodeDecision, Status: domain.NodeStatusExecuted},
-		},
+		Decision: domain.DecisionSilent, ReasonCode: "not_addressed", RunID: "run-1", FlowVersion: domain.FlowVersion,
+		Steps: append(append([]domain.Step{}, base...), domain.Step{Index: 4, NodeID: domain.NodeDecision, Status: domain.NodeStatusExecuted}),
 	}
 	run := BuildRunFromDecision(final, contracts.Delivery{})
-	if run.FlowVersion != domain.FlowVersion || len(run.Nodes) != 5 || len(run.Edges) != 5 {
-		t.Fatalf("run = %+v", run)
+	if run.FlowVersion != domain.FlowVersion || len(run.Nodes) != 5 || len(run.Edges) != 7 {
+		t.Fatalf("run nodes=%d edges=%d", len(run.Nodes), len(run.Edges))
 	}
-	if run.Edges[2].Status != domain.EdgeStatusNotTaken || run.Edges[3].Status != domain.EdgeStatusTaken {
-		t.Fatalf("edges = %+v", run.Edges)
+	// The mandatory-rule hit ends at the rules node: the score edge is not taken.
+	// 强制规则命中在规则节点结束：评分边未走过。
+	for _, edge := range run.Edges {
+		if edge.EdgeID == "e_rules_score" && edge.Status != domain.EdgeStatusNotTaken {
+			t.Fatalf("rules_score edge = %+v", edge)
+		}
+		if edge.EdgeID == "e_rules_decision" && edge.Status != domain.EdgeStatusTaken {
+			t.Fatalf("rules_decision edge = %+v", edge)
+		}
+	}
+	// The scoring fall-through walks rules → score → decision instead.
+	// 兜底评分路径改为 rules → score → decision。
+	final.ReasonCode = "score_reply"
+	final.Steps = append(append([]domain.Step{}, base...),
+		domain.Step{Index: 4, NodeID: domain.NodeScore, Status: domain.NodeStatusExecuted},
+		domain.Step{Index: 5, NodeID: domain.NodeDecision, Status: domain.NodeStatusExecuted})
+	run = BuildRunFromDecision(final, contracts.Delivery{})
+	for _, edge := range run.Edges {
+		if edge.EdgeID == "e_rules_score" && edge.Status != domain.EdgeStatusTaken {
+			t.Fatalf("fallthrough rules_score edge = %+v", edge)
+		}
+		if edge.EdgeID == "e_rules_decision" && edge.Status != domain.EdgeStatusNotTaken {
+			t.Fatalf("fallthrough rules_decision edge = %+v", edge)
+		}
+		if edge.EdgeID == "e_score_decision" && edge.Status != domain.EdgeStatusTaken {
+			t.Fatalf("fallthrough score_decision edge = %+v", edge)
+		}
 	}
 }
 
-// TestFixedFlowOrderMatchesDecisionSteps ensures the advertised node order is
-// the order the executor actually records.
-// TestFixedFlowOrderMatchesDecisionSteps 验证对外节点顺序与实际记录顺序一致。
-func TestFixedFlowOrderMatchesDecisionSteps(t *testing.T) {
-	steps := decisionSteps(domain.Input{}, domain.RuleResult{Blocked: true, ReasonCode: "policy_disabled"},
-		domain.SemanticAnswer{}, domain.FinalDecision{Decision: domain.DecisionSilent, ReasonCode: "policy_disabled"},
-		0, false, false)
+// TestFixedFlowOrderMatchesEngineSteps ensures the advertised node order is
+// the order the pipeline actually records.
+// TestFixedFlowOrderMatchesEngineSteps 验证对外节点顺序与流水线实际记录顺序一致。
+func TestFixedFlowOrderMatchesEngineSteps(t *testing.T) {
+	in := domain.Input{Policy: scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased}, Activity: domain.BotActivity{Known: true}}
+	meta := domain.MetadataSignals{}
+	cls := domain.Classification{Available: true, PrimaryScene: "A01", Target: domain.TargetSelfAgent,
+		MessageState: domain.MessageStateComplete, Control: domain.ControlNone}
+	hard := domain.EvaluateHardRules(in, cls, meta)
+	decision := domain.FinalDecision{Decision: hard.Action, ReasonCode: hard.ReasonCode, ScoreBreakdown: domain.ScoreBreakdown{Total: 85}}
+	steps := engineSteps(in, cls, meta, hard, decision, 0, true)
 	flow := domain.FixedFlow()
 	if len(steps) != len(flow.Nodes) {
 		t.Fatalf("steps=%d flow nodes=%d", len(steps), len(flow.Nodes))
@@ -127,23 +157,5 @@ func TestFixedFlowOrderMatchesDecisionSteps(t *testing.T) {
 		if steps[i].NodeID != node.NodeID || steps[i].Index != i {
 			t.Fatalf("step %d = %+v, flow node = %+v", i, steps[i], node)
 		}
-	}
-}
-
-// TestBuildRuleRunUsesActualSemanticCallForEdges verifies a rules-only
-// simulation never claims the semantic edge when it did not call the model.
-// TestBuildRuleRunUsesActualSemanticCallForEdges 验证规则-only 模拟未调用模型时
-// 不会把 e_rules_semantic 标为实际走过。
-func TestBuildRuleRunUsesActualSemanticCallForEdges(t *testing.T) {
-	run := BuildRuleRun(domain.Input{}, domain.RuleResult{NeedSemantic: true}, thresholds, domain.FlowVersion)
-	status := map[string]string{}
-	for _, edge := range run.Edges {
-		status[edge.EdgeID] = edge.Status
-	}
-	if status["e_rules_semantic"] != domain.EdgeStatusNotTaken || status["e_rules_decision"] != domain.EdgeStatusTaken {
-		t.Fatalf("rules-only edges = %+v", status)
-	}
-	if len(run.Nodes) != 5 || run.Nodes[3].Status != domain.NodeStatusSkipped {
-		t.Fatalf("rules-only nodes = %+v", run.Nodes)
 	}
 }

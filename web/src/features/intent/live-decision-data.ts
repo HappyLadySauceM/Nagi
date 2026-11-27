@@ -138,7 +138,8 @@ export function mergeRunEvents(rows: RunRow[], events: RunEvent[]) {
 }
 
 const stages: Record<string, string> = {
-  start: '开始意图判断', context: '上下文已准备', rules: '规则已判断',
+  start: '开始意图判断', preprocess: '预处理已完成', context: '上下文已准备',
+  classify: '场景分类已开始', rules: '规则已判断', score: '评分已完成',
   semantic_started: '语义判断已开始', semantic: '语义阶段已结束',
   cooldown_resolved: '冷却规则已复核', end: '运行已结束',
 }
@@ -147,13 +148,28 @@ export function stageLabel(event: RunEvent) {
   return stages[event.kind] ?? '阶段未知'
 }
 
-const nodeByStage: Record<string, string> = {
+const legacyNodeByStage: Record<string, string> = {
   start: 'policy', context: 'context', rules: 'rules', semantic_started: 'semantic',
   semantic: 'semantic', cooldown_resolved: 'rules', end: 'decision',
 }
 
+const sceneNodeByStage: Record<string, string> = {
+  preprocess: 'preprocess', context: 'context', classify: 'classify',
+  rules: 'rules', score: 'score', end: 'decision',
+}
+
+// Live events of the scene engine always carry the preprocess stage; retired
+// v1 rows never do. // 场景引擎的实时事件总带 preprocess 阶段；v1 历史行没有。
+function isSceneRow(row: RunRow) {
+  return row.events.some(event => event.kind === 'preprocess')
+}
 
 export function recordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'nodes' | 'edges'> {
+  return isSceneRow(row) ? sceneRecordedFlow(row, through) : legacyRecordedFlow(row, through)
+}
+
+/** Projects committed live stages of one retired v1 run onto the v1 node set. */
+function legacyRecordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'nodes' | 'edges'> {
   const nodes = new Map<string, IntentRunNode>()
   const edges = new Map<string, IntentRunEdge>()
   const take = (edgeId: string) => edges.set(edgeId, { edgeId, status: 'taken' })
@@ -161,7 +177,7 @@ export function recordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'no
   const ended = row.events.find(event => event.kind === 'end')
   for (const event of row.events) {
     if (through !== undefined && event.sequence > through) break
-    const nodeId = nodeByStage[event.kind]
+    const nodeId = legacyNodeByStage[event.kind]
     if (!nodeId) continue
     const status = event.kind === 'end' ? (event.state === 'completed' ? 'executed' : 'failed')
       : event.kind === 'semantic' && event.branch === 'skipped' ? 'skipped'
@@ -190,3 +206,58 @@ export function recordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'no
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] }
 }
+
+/**
+ * Projects committed live stages of one scene-engine run onto the v2 node set.
+ * The classify event precedes the model call, so until an end event commits the
+ * run it stays a live marker like the retired semantic_started one.
+ * 把场景引擎一次运行的已提交实时阶段投影到 v2 节点集。分类事件在模型调用前写入，
+ * 因此在 end 事件提交前，它像旧的 semantic_started 一样作为进行中标记。
+ */
+function sceneRecordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'nodes' | 'edges'> {
+  const nodes = new Map<string, IntentRunNode>()
+  const edges = new Map<string, IntentRunEdge>()
+  const take = (edgeId: string) => edges.set(edgeId, { edgeId, status: 'taken' })
+  const ended = row.events.find(event => event.kind === 'end')
+  let classifySeen = false
+  let rulesSeen = false
+  let scoreSeen = false
+  let sawEnd = false
+  for (const event of row.events) {
+    if (through !== undefined && event.sequence > through) break
+    const nodeId = sceneNodeByStage[event.kind]
+    if (!nodeId) continue
+    if (event.kind === 'classify') classifySeen = true
+    if (event.kind === 'rules') rulesSeen = true
+    if (event.kind === 'score') scoreSeen = true
+    if (event.kind === 'end') sawEnd = true
+    const status = event.kind === 'end' ? (event.state === 'completed' ? 'executed' : 'failed') : 'executed'
+    const branch = event.kind === 'classify' ? (ended?.state === 'interrupted' ? 'live_interrupted' : ended ? 'live_unknown' : 'live_started')
+      : event.kind === 'end' && event.state === 'interrupted' ? 'live_interrupted' : event.branch
+    nodes.set(nodeId, {
+      nodeId, version: 1, status, branch, reasonCode: event.reason,
+      summary: stageLabel(event), detail: { Sequence: event.sequence }, evidence: [],
+      durationMs: event.latency ?? 0,
+    })
+    if (event.kind === 'context') take('e_preprocess_context')
+    if (event.kind === 'classify') take('e_context_classify')
+    if (event.kind === 'rules' && !classifySeen) take('e_context_decision')
+    if (event.kind === 'rules' && classifySeen) take('e_classify_rules')
+    if (event.kind === 'score') take('e_rules_score')
+    if (event.kind === 'end' && event.state === 'completed') {
+      if (scoreSeen) take('e_score_decision')
+      else if (rulesSeen) take('e_rules_decision')
+      else take('e_context_decision')
+    }
+  }
+  // The scene engine has no separate "classification finished" event; commit the
+  // classify node once the end event proves the run completed.
+  // 场景引擎没有单独的“分类完成”事件；end 事件证明运行完成后提交分类节点。
+  const classify = nodes.get('classify')
+  if (classify && sawEnd && ended?.state === 'completed') {
+    nodes.set('classify', { ...classify, status: 'executed', branch: 'executed' })
+  }
+  return { nodes: [...nodes.values()], edges: [...edges.values()] }
+}
+
+

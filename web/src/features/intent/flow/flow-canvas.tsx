@@ -7,6 +7,7 @@ import type {
   IntentRun,
   IntentRunNode,
 } from '../../../lib/api/contracts'
+import { isSceneEngineRun } from './flow-versions'
 import { FlowNodeDetail } from './flow-node-detail'
 
 const STATUS_META: Record<
@@ -22,9 +23,12 @@ const STATUS_META: Record<
 
 const KIND_ICONS: Record<string, string> = {
   policy: 'P',
+  preprocess: 'E',
   context: 'C',
+  classify: 'S',
   rules: 'R',
   semantic: 'S',
+  score: 'V',
   decision: 'D',
 }
 
@@ -130,7 +134,7 @@ export function FlowCanvas({
                 </span>
                 <span className="mt-auto flex items-center gap-1 pt-3 text-[10px] text-muted-foreground">
                   <Icon className="size-3" aria-hidden />
-                  {runNode ? `v${runNode.version} · ${runNode.nodeId === 'semantic' && runNode.status === 'unknown' ? '耗时未知' : `${runNode.durationMs} ms`}` : `第 ${node.stageIndex + 1} 步`}
+                  {runNode ? `v${runNode.version} · ${(runNode.nodeId === 'semantic' || runNode.nodeId === 'classify') && runNode.status === 'unknown' ? '耗时未知' : `${runNode.durationMs} ms`}` : `第 ${node.stageIndex + 1} 步`}
                 </span>
               </button>
             )
@@ -158,7 +162,7 @@ export function FlowCanvas({
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          五个节点都会出现；未走的分支标为「未走」。「未记录」表示历史记录没有快照，不表示执行失败。
+          {flow.nodes.length} 个节点都会出现；未走的分支标为「未走」。「未记录」表示历史记录没有快照，不表示执行失败。
         </p>
       </div>
       <FlowNodeDetail
@@ -175,6 +179,7 @@ export function FlowCanvas({
         node={selectedNode}
         runNode={selectedRunNode}
         run={run}
+        sceneEngine={isSceneEngineRun(displayed)}
         showSnapshotStatus={showSnapshotStatus}
       />
     </>

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -28,7 +29,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
-	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 	"github.com/google/uuid"
 )
@@ -177,9 +177,7 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 		requestCount            int
 	}{
 		{"Jev image", "", true, false, true, 1},
-		{"OpenAI image", "{{state}}\n{{question}}", false, false, true, 5},
-		{"OpenAI state omitted", "{{question}}", false, false, false, 5},
-		{"OpenAI state restored for v2 identity", "{{question}}", false, true, true, 5},
+		{"OpenAI image", "{{state}}\n{{question}}", false, false, true, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			const fixture = "fixture-media-reference"
@@ -193,15 +191,15 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 				requests.Add(1)
 				w.Header().Set("Content-Type", "application/json")
 				if c.jev {
-					_, _ = io.WriteString(w, validAnswers)
+					_, _ = io.WriteString(w, validJevAnswers)
 					return
 				}
-				_, _ = io.WriteString(w, `{"choices":[{"logprobs":{"content":[{"top_logprobs":[{"token":"A","logprob":-0.1},{"token":"B","logprob":-2},{"token":"C","logprob":-3}]}]}}]}`)
+				_, _ = io.WriteString(w, validChatAnswers)
 			}))
 			server.EnableHTTP2 = true
 			server.StartTLS()
 			defer server.Close()
-			in := testInput()
+			in := classificationFixture()
 			in.Task.Message.Text = "[CQ:image,file=" + fixture + "]"
 			in.Task.Segments = []ob.Segment{ob.Image(fixture)}
 			in.Task.Message.MessageID = 202
@@ -215,11 +213,6 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 				client.client = server.Client()
 				_, err = client.Decide(ctx, in)
 			} else {
-				in.Prompt.OpenAI = &domain.OpenAIPrompt{UserTemplate: c.template}
-				if c.identity {
-					in.Policy.ReplyMode = scopedomain.ModeIntentBased
-					in.CallIdentity = &domain.CallIdentity{BotID: in.Task.BotID, CallName: "fixture"}
-				}
 				client := &LocalClient{Client: server.Client(), Config: JevConfig{Endpoint: server.URL, Model: "fixture", Timeout: 3 * time.Second}}
 				_, err = client.Decide(ctx, in)
 			}
@@ -241,7 +234,7 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 }
 
 func TestLocalMediaResponseStatesPreserveAdapterResult(t *testing.T) {
-	const answer = `{"choices":[{"logprobs":{"content":[{"top_logprobs":[{"token":"A","logprob":-0.1},{"token":"B","logprob":-2}]}]}}]}`
+	const answer = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}]}`
 	for _, c := range []struct {
 		mode, state string
 		wantError   bool
@@ -308,11 +301,11 @@ func TestLocalMediaResponseStatesPreserveAdapterResult(t *testing.T) {
 			recorder := &intentMediaRecorder{}
 			ctx, cancel := context.WithTimeout(audit.WithRun(context.Background(), recorder, "fixture"), time.Second)
 			defer cancel()
-			client := &LocalClient{Client: server.Client(), Config: JevConfig{Endpoint: server.URL, Model: "fixture"}}
-			var requests atomic.Int32
-			scores, err := client.score(ctx, "fixture", "{}", "fixture", []string{"A", "B"}, "{{state}}{{question}}", media.ModelMediaAttempt{Shape: media.MediaTextOnly}, &requests, &semanticUsageCounter{}, false)
-			if (err != nil) != c.wantError || err == nil && (len(scores) != 2 || scores[0] <= scores[1]) || served.Load() != 1 || requests.Load() != 1 || len(recorder.calls) != 1 {
-				t.Fatalf("scores=%v err=%v requests=%d received=%d", scores, err, requests.Load(), served.Load())
+			client := &LocalClient{Client: server.Client(), Config: JevConfig{Endpoint: server.URL, Model: "fixture", Timeout: 2 * time.Second}}
+			answer, err := client.Decide(ctx, classificationFixture())
+			requests := answer.ExternalRequests
+			if (err != nil) != c.wantError || err == nil && !answer.Available || served.Load() != 1 || requests != 1 || len(recorder.calls) != 1 {
+				t.Fatalf("answer=%+v err=%v requests=%d received=%d", answer, err, requests, served.Load())
 			}
 			report := recorder.calls[0]
 			wantWriteState := media.MediaUnknown
@@ -458,4 +451,27 @@ func TestMediaProjectionUsesOriginalWorkerLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(media.MediaCompleted, media.MediaSucceeded, media.MediaBodyComplete)
+}
+
+// validJevAnswers 是 Jev 协议的合式分类回答；validChatAnswers 是
+// OpenAI 兼容协议的等价载荷。
+var (
+	validJevAnswers  = `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
+	validChatAnswers = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}]}`
+)
+
+// testClient builds a Jev client against a fixture endpoint.
+// testClient 构建指向夹具端点的 Jev 客户端。
+func testClient(t *testing.T, endpoint string) *JevClient {
+	t.Helper()
+	client, err := NewJevClient(JevConfig{Endpoint: endpoint, Model: "fixture", Timeout: 5 * time.Second}, testLogger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func testLogger(t *testing.T) *slog.Logger {
+	t.Helper()
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

@@ -51,6 +51,11 @@ type MetadataSignals struct {
 	// Silenced marks an active personal silence for this sender.
 	// Silenced 标记该发送者存在生效的个人静默。
 	Silenced bool
+	// MergeCandidate marks a same-sender message arriving while its own wait
+	// request is open; the pipeline folds it in after classification.
+	// MergeCandidate 标记同发送者消息到达时其等待请求未决；
+	// 流水线在分类之后将其并入。
+	MergeCandidate bool
 	// AwaitingMerge marks an open wait request whose origin job is this task.
 	// AwaitingMerge 标记存在以本任务为来源的未决等待请求。
 	Reevaluation bool
@@ -80,7 +85,7 @@ const (
 // them outside R01-R13: a disabled or observing scope silences everything.
 // EvaluateHardRules 按优先级应用强制规则并返回首个命中。
 // 策略闸门最先执行：未启用或仅观察的作用域对一切沉默。
-func EvaluateHardRules(in Input, cfg EngineConfig, cls Classification, meta MetadataSignals) HardRule {
+func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardRule {
 	if !in.Policy.Enabled {
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonPolicyDisabled}
 	}
@@ -117,7 +122,7 @@ func EvaluateHardRules(in Input, cfg EngineConfig, cls Classification, meta Meta
 	// R07/R12: proactive participation needs the scope's permission. Explicit
 	// summonses are not proactive and stay eligible.
 	// R07/R12：主动参与需要作用域授权。明确召唤不属于主动发言，仍可参与。
-	if in.Task.Kind == "group" && !cfg.AllowProactive && !meta.Explicit &&
+	if in.Task.Kind == "group" && !in.Engine.AllowProactive && !meta.Explicit &&
 		cls.Available && cls.Proactive() {
 		return HardRule{RuleID: "R12", Action: DecisionSilent, ReasonCode: ReasonProactiveDisabled}
 	}

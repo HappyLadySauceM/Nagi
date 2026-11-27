@@ -41,6 +41,17 @@ func (g *RequestGuard) Write(ctx context.Context, endpoint string, write func() 
 	})
 }
 
+// SettledBudget exposes the settled reservation of this guard for projections
+// that must carry one budget attempt row per physical request.
+// SettledBudget 向必须携带预算尝试行的投影暴露本次守卫已结算的预留。
+func (g *RequestGuard) SettledBudget(held bool) (intentcontracts.ReplayAttemptBudget, bool) {
+	if g == nil || g.settle == nil {
+		return intentcontracts.ReplayAttemptBudget{}, false
+	}
+	result := g.settle(held)
+	return intentcontracts.ReplayAttemptBudget(result), result.RequestReserved
+}
+
 func (g *RequestGuard) Complete(written, partial, uncertain bool, reason string) {
 	if reason != "" {
 		g.failure.Store(&reason)
@@ -53,7 +64,7 @@ func (g *RequestGuard) Complete(written, partial, uncertain bool, reason string)
 	}
 }
 
-func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence, score func(context.Context, func(context.Context) *RequestGuard, func(int, *RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.SemanticAnswer, error)) (answer intentdomain.SemanticAnswer, err error) {
+func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence, score func(context.Context, func(context.Context) *RequestGuard, func(int, *RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error)) (answer intentdomain.Classification, err error) {
 	withMemory := len(in.Background.Memories) > 0
 	fence, _ := b.Grants.(settingscontracts.IntentDisclosureFence)
 	var revision int64
@@ -61,7 +72,7 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 		var reason string
 		revision, reason = fence.IntentDisclosureRevision(ctx, in.Task.BotID, in.Task.TargetID, dest, withMemory)
 		if reason != "" {
-			return stoppedIntent(in.FixedBackground, intentdomain.SemanticAnswer{}, reason)
+			return stoppedIntent(in.FixedBackground, intentdomain.Classification{}, reason)
 		}
 	}
 	runCtx, cancel := context.WithCancel(ctx)
@@ -219,15 +230,15 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 	return answer, err
 }
 
-func stoppedIntent(fixed bool, answer intentdomain.SemanticAnswer, reason string) (intentdomain.SemanticAnswer, error) {
-	out := intentdomain.SemanticAnswer{BackgroundFailure: reason, BackgroundEvidence: answer.BackgroundEvidence, ExternalRequests: answer.ExternalRequests, UnknownRequests: answer.UnknownRequests, Attempts: answer.Attempts, Usage: answer.Usage}
+func stoppedIntent(fixed bool, answer intentdomain.Classification, reason string) (intentdomain.Classification, error) {
+	out := intentdomain.Classification{BackgroundFailure: reason, BackgroundEvidence: answer.BackgroundEvidence, ExternalRequests: answer.ExternalRequests, UnknownRequests: answer.UnknownRequests, Attempts: answer.Attempts, Usage: answer.Usage}
 	if fixed {
 		return out, nil
 	}
 	return out, ErrIntentBackgroundDenied
 }
 
-func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.SemanticAnswer, dest settingscontracts.IntentDestination, use func() error) (string, error) {
+func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, dest settingscontracts.IntentDestination, use func() error) (string, error) {
 	if !answer.Available || answer.BackgroundEvidence == nil {
 		return "", use()
 	}
@@ -235,7 +246,8 @@ func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomai
 		return "background_destination_changed", nil
 	}
 	if !in.Policy.AllowHistoryRead {
-		in.Recent, in.AwaitedRequest, in.Topics = nil, nil, nil
+		in.Recent = nil
+		in.GroupContext = nil
 	}
 	in.Background.Memories = make([]string, len(answer.BackgroundEvidence.Memories))
 	if reason := b.CheckDispatch(ctx, in, dest, dest.Endpoint, answer.BackgroundEvidence); reason != "" {

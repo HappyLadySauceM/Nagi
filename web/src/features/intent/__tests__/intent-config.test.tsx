@@ -44,6 +44,8 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       ContinuationThreshold: 0.8,
       InterjectionThreshold: 0.95,
       AddressedOtherMax: 0.6,
+      TopicContinuationEnabled: false,
+      TopicIdleSeconds: 300,
     },
     Agent: {
       MaxSteps: 6,
@@ -69,49 +71,6 @@ function settingsView(overrides: Record<string, unknown> = {}) {
     Providers: ['builtin.reply'],
     ...overrides,
   }
-}
-
-const modelsView = {
-  Catalog: {
-    Profiles: [
-      {
-        ID: 'intent-model',
-        Name: 'Intent Model',
-        Usage: 'intent',
-        Protocol: 'jev',
-        BaseURL: 'https://api.example/v1/systemone',
-        Model: 'jev-latest',
-        Images: false,
-        Tools: false,
-        Voice: '',
-        MaxOutputTokens: 0,
-        TimeoutSeconds: 3,
-        Version: 1,
-        VerifiedVersion: 1,
-        VerifiedAt: '2026-11-16T00:00:00Z',
-        HasCredential: true,
-      },
-    ],
-    Defaults: { intent: 'intent-model' },
-    Selections: {},
-    HasBilibiliCredential: false,
-  },
-  Version: 1,
-}
-
-const effectiveRules = {
-  BuiltinRules: [
-    { RuleID: 'closing', Order: 10, Title: '告别结束', Condition: 'intent=closing', Action: 'silent', Editable: true, Source: 'builtin', Enabled: true, Applicable: true, Status: 'active', Reason: '' },
-    { RuleID: 'addressed_to_other', Order: 20, Title: '对他人说话优先抑制', Condition: 'addressed_to_other >= AddressedOtherMax', Action: 'silent', Editable: true, Source: 'builtin', Enabled: false, Applicable: false, Status: 'not_applicable', Reason: 'disabled' },
-    { RuleID: 'continuation', Order: 30, Title: '延续机器人话题', Condition: 'continues_bot_thread >= Continuation', Action: 'reply', Editable: true, Source: 'builtin', Enabled: true, Applicable: true, Status: 'active', Reason: '' },
-    { RuleID: 'interjection', Order: 40, Title: '自然插话', Condition: 'reply_mode=intent_based && appropriate_to_join >= Interjection', Action: 'reply', Editable: true, Source: 'builtin', Enabled: false, Applicable: false, Status: 'not_applicable', Reason: 'disabled' },
-    { RuleID: 'directed_to_bot', Order: 50, Title: '指向机器人', Condition: 'directed_to_bot >= Continuation', Action: 'reply', Editable: true, Source: 'builtin', Enabled: true, Applicable: true, Status: 'active', Reason: '' },
-  ],
-  FixedConstraints: [],
-  ActiveRuleset: null,
-  Version: 'builtin-v1',
-  BuiltinRulesVersion: 'builtin-v1',
-  Source: 'builtin',
 }
 
 function renderConfig() {
@@ -140,28 +99,23 @@ afterEach(() => {
 })
 
 describe('IntentConfig', () => {
-  it('shows the pipeline and shared context sections', async () => {
+  it('explains the scene engine switch and keeps only meaningful controls', async () => {
     mockedRequest.mockImplementation((path: string) => {
       if (path === '/api/v1/settings') return Promise.resolve(settingsView())
-      if (path.startsWith('/api/v1/intent/rules/effective')) return Promise.resolve(effectiveRules)
       throw new Error(`unexpected request: ${path}`)
     })
     renderConfig()
 
+    expect(await screen.findByText(/参与决策已切换为场景分类引擎（均衡模式）/)).toBeVisible()
     expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
     expect(screen.getByText('会话上下文')).toBeVisible()
-    expect(screen.queryByText('群聊高级设置')).toBeNull()
-    expect(screen.queryByText('角色设置')).toBeNull()
-    expect(screen.queryByText('意图模型')).toBeNull()
-    expect(screen.queryByLabelText('机器人自称')).toBeNull()
     expect(screen.getByLabelText('历史条数上限')).toHaveValue(30)
-    expect(screen.getByText(/默认 30，范围 1–200/)).toBeVisible()
-    expect(screen.queryByLabelText('接口地址')).toBeNull()
-    expect(screen.queryByLabelText('模型名称')).toBeNull()
-    expect(screen.queryByLabelText('请求超时')).toBeNull()
+    expect(screen.queryByText('群聊话题续接')).toBeNull()
+    expect(screen.queryByLabelText('话题空闲到期')).toBeNull()
+    expect(screen.queryByLabelText('群聊话题续接')).toBeNull()
   })
 
-  it('saves context and keeps the stored thresholds without a Role section', async () => {
+  it('saves context and round-trips the stored intent fields without a Role section', async () => {
     let patchBody: unknown
     mockedRequest.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
       if (path === '/api/v1/settings' && options?.method === 'PATCH') {
@@ -169,7 +123,6 @@ describe('IntentConfig', () => {
         return Promise.resolve(settingsView({ Version: 2 }))
       }
       if (path === '/api/v1/settings') return Promise.resolve(settingsView())
-      if (path.startsWith('/api/v1/intent/rules/effective')) return Promise.resolve(effectiveRules)
       throw new Error(`unexpected request: ${path}`)
     })
     renderConfig()
@@ -187,6 +140,8 @@ describe('IntentConfig', () => {
       ContinuationThreshold: 0.8,
       InterjectionThreshold: 0.95,
       AddressedOtherMax: 0.6,
+      TopicContinuationEnabled: false,
+      TopicIdleSeconds: 300,
     })
     expect(body.Sections.Intent).not.toHaveProperty('Provider')
     expect(body.Sections.Intent).not.toHaveProperty('Endpoint')
@@ -198,8 +153,6 @@ describe('IntentConfig', () => {
   it('blocks saving when the history limit is cleared', async () => {
     mockedRequest.mockImplementation((path: string) => {
       if (path === '/api/v1/settings') return Promise.resolve(settingsView())
-      if (path === '/api/v1/models') return Promise.resolve(modelsView)
-      if (path.startsWith('/api/v1/intent/rules/effective')) return Promise.resolve(effectiveRules)
       throw new Error(`unexpected request: ${path}`)
     })
     renderConfig()

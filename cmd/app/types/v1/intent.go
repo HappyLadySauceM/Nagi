@@ -7,7 +7,6 @@ import (
 	"time"
 
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
-	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 )
 
@@ -34,31 +33,6 @@ type FixedConstraintCatalogEntry struct {
 	ReasonCode   string
 	Editable     bool
 	Source       string
-}
-
-// RulesetInfo is the API representation of one version.
-// RulesetInfo 是单个版本的 API 表示。
-type RulesetInfo struct {
-	ID           int64
-	BotID        int64
-	ScopeType    string
-	ScopeID      int64
-	Version      int
-	Status       string
-	Note         string
-	Entries      []EntryInfo
-	BuiltinRules map[string]bool
-	Targets      []intentdomain.RuleTarget
-	Questions    map[string]intentdomain.PromptQuestion
-}
-
-// EntryInfo is one rule entry.
-// EntryInfo 是一条规则条目。
-type EntryInfo struct {
-	Enabled  *bool
-	Priority int
-	Match    intentdomain.RuleMatch
-	Action   intentdomain.RuleAction
 }
 
 // DecisionInfo is the list representation of one decision.

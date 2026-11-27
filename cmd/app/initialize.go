@@ -158,7 +158,6 @@ func Run(ctx context.Context, opts options.Options) error {
 	svcCtx.IntentSimulator = rt.IntentSimulator
 	svcCtx.Prompts = rt.Prompts
 	svcCtx.IntentReplayer = rt.IntentReplayer
-	svcCtx.Rulesets = rt.Rulesets
 	svcCtx.Outbound = rt.Outbound
 	svcCtx.SendingPolicies = rt.SendingPolicies
 	// The API and every handler read the same live snapshot the runtime uses.

@@ -333,6 +333,18 @@ func (f IntentRunEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Val
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentRunEventMutation", m)
 }
 
+// The IntentSilenceFunc type is an adapter to allow the use of ordinary
+// function as IntentSilence mutator.
+type IntentSilenceFunc func(context.Context, *ent.IntentSilenceMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f IntentSilenceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.IntentSilenceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentSilenceMutation", m)
+}
+
 // The IntentStreamHeadFunc type is an adapter to allow the use of ordinary
 // function as IntentStreamHead mutator.
 type IntentStreamHeadFunc func(context.Context, *ent.IntentStreamHeadMutation) (ent.Value, error)
