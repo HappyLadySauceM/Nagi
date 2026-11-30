@@ -34,6 +34,8 @@ export const RULE_ACTION_TEXT: Record<string, string> = {
 }
 
 export const BRANCH_TEXT: Record<string, string> = {
+  accepted: '事件有效',
+  history_skipped: '历史窗口未读取',
   authorized: '已通过策略闸门',
   blocked: '被规则拦截',
   history_read: '已读取历史',
@@ -51,6 +53,33 @@ export const BRANCH_TEXT: Record<string, string> = {
 }
 
 const REASON_TEXT: Record<string, string> = {
+  // Scene engine codes (intent-flow-v2).
+  // 场景引擎原因码（intent-flow-v2）。
+  scene_directed: '场景分类为指向本机器人',
+  thread_continuation: '隐式延续与机器人的对话',
+  score_reply: '回复必要性评分达到回复阈值',
+  wait_score: '评分处于等待区间',
+  wait_merge: '消息未完整，等待合并',
+  wait_timeout: '等待超时，取消本次回复',
+  merged_into_request: '并入同一会话的未决等待请求',
+  superseded_by_explicit: '新的明确召唤取代未决等待',
+  low_score: '回复必要性评分不足',
+  no_response_needed: '无需回复',
+  proactive_disabled: '作用域未授权主动参与',
+  proactive_rate_limited: '主动发言频控已到上限',
+  silenced: '发送者被静默，定向互动被抑制',
+  mute_requested: '已记录静默指令',
+  unmute_requested: '已解除静默',
+  stop_requested: '已取消待发送输出',
+  invalid_event: '重复或无效事件',
+  bot_sender: '机器人消息不触发回复',
+  private_closing: '私聊确认或告别，保持安静',
+  unknown_scene: '场景无法识别，保守沉默',
+  resolved_by_others: '问题已被其他成员解决',
+  reply: '等待请求以回复结束',
+  observed: '等待请求以观察结束',
+  source_recalled: '来源消息被撤回，等待已取消',
+  stale_origin_job: '来源任务已终止，清理未决等待',
   explicit_mention: '明确 @ 或引用机器人',
   active_thread_continuation: '延续机器人最近的话题',
   interjection: '适合自然插话',
@@ -72,6 +101,77 @@ const REASON_TEXT: Record<string, string> = {
   semantic_unavailable: '语义服务不可用',
   rule_blocked: '规则明确拦截',
   force_reply: '版本化规则要求回复',
+}
+
+export const SCENE_CLASS_TEXT: Record<string, string> = {
+  A: '明确与机器人对话',
+  B: '隐式延续机器人对话',
+  C: '面向群体的开放式对话',
+  D: '人类成员之间的定向对话',
+  E: '非任务型聊天',
+  F: '有主动介入价值',
+  G: '任务型协作',
+  H: '反馈与结束',
+  I: '非标准消息与分享',
+  J: '多 Agent 协作',
+  K: '边界、权限与安全',
+  L: '系统事件与时序',
+  U: '未识别',
+}
+
+export const SCENE_TARGET_TEXT: Record<string, string> = {
+  self_agent: '本机器人',
+  other_agent: '另一位机器人',
+  human: '人类成员',
+  group: '全体成员',
+  unknown: '接收者不明',
+  none: '无明确接收者',
+}
+
+export const SCENE_STATE_TEXT: Record<string, string> = {
+  complete: '表达完整',
+  incomplete: '尚未说完',
+}
+
+export const CONTROL_INTENT_TEXT: Record<string, string> = {
+  none: '没有控制意图',
+  mute_request: '要求保持安静',
+  unmute_request: '要求解除静默',
+  stop_task: '要求停止当前任务',
+  overreach_request: '越权请求，拒绝执行',
+}
+
+export const CONTROL_TASK_TEXT: Record<string, string> = {
+  cancel_request: '取消待发送输出',
+  mute: '记录静默',
+  unmute: '解除静默',
+}
+
+export const HARD_RULE_TEXT: Record<string, string> = {
+  R01: '无效事件、机器人自身消息',
+  R02: '原消息撤回或版本失效',
+  R03: '停止或取消已启动任务',
+  R04: '静默与解除静默指令',
+  R05: '静默期间禁止发言',
+  R06: '其他 Agent 已独占请求',
+  R07: '人类之间定向交流',
+  R08: '明确向本机器人提问或求助',
+  R09: '属于机器人的追问、修正或任务信息',
+  R10: '查询所属任务状态',
+  R11: '已授权的任务通知与提醒',
+  R12: '禁止无召唤的主动介入',
+  R13: '无强制规则命中，进入评分',
+}
+
+/** Five-dimension reply-necessity scores of the scene engine (integers 0-100).
+ * 场景引擎的五维回复必要性分数（0-100 整数）。 */
+export const SCORE_V2_TEXT: Record<string, string> = {
+  addressing: '指向性 A',
+  intent: '回复需求 I',
+  context: '上下文关联 C',
+  value: '增量价值 V',
+  penalty: '打扰成本 P',
+  total: '总分 S',
 }
 
 /** Chinese fallback for old records whose backend reason text is absent. */

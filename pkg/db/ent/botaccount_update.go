@@ -16,6 +16,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -237,6 +239,36 @@ func (_u *BotAccountUpdate) AddAgentOutboundMessagesBotID(v ...*AgentOutboundMes
 		ids[i] = v[i].ID
 	}
 	return _u.AddAgentOutboundMessagesBotIDIDs(ids...)
+}
+
+// AddIntentRequestsBotIDIDs adds the "intent_requests_bot_id" edge to the IntentRequest entity by IDs.
+func (_u *BotAccountUpdate) AddIntentRequestsBotIDIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.AddIntentRequestsBotIDIDs(ids...)
+	return _u
+}
+
+// AddIntentRequestsBotID adds the "intent_requests_bot_id" edges to the IntentRequest entity.
+func (_u *BotAccountUpdate) AddIntentRequestsBotID(v ...*IntentRequest) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentRequestsBotIDIDs(ids...)
+}
+
+// AddIntentSilencesBotIDIDs adds the "intent_silences_bot_id" edge to the IntentSilence entity by IDs.
+func (_u *BotAccountUpdate) AddIntentSilencesBotIDIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.AddIntentSilencesBotIDIDs(ids...)
+	return _u
+}
+
+// AddIntentSilencesBotID adds the "intent_silences_bot_id" edges to the IntentSilence entity.
+func (_u *BotAccountUpdate) AddIntentSilencesBotID(v ...*IntentSilence) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentSilencesBotIDIDs(ids...)
 }
 
 // Mutation returns the BotAccountMutation object of the builder.
@@ -473,6 +505,48 @@ func (_u *BotAccountUpdate) RemoveAgentOutboundMessagesBotID(v ...*AgentOutbound
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAgentOutboundMessagesBotIDIDs(ids...)
+}
+
+// ClearIntentRequestsBotID clears all "intent_requests_bot_id" edges to the IntentRequest entity.
+func (_u *BotAccountUpdate) ClearIntentRequestsBotID() *BotAccountUpdate {
+	_u.mutation.ClearIntentRequestsBotID()
+	return _u
+}
+
+// RemoveIntentRequestsBotIDIDs removes the "intent_requests_bot_id" edge to IntentRequest entities by IDs.
+func (_u *BotAccountUpdate) RemoveIntentRequestsBotIDIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.RemoveIntentRequestsBotIDIDs(ids...)
+	return _u
+}
+
+// RemoveIntentRequestsBotID removes "intent_requests_bot_id" edges to IntentRequest entities.
+func (_u *BotAccountUpdate) RemoveIntentRequestsBotID(v ...*IntentRequest) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentRequestsBotIDIDs(ids...)
+}
+
+// ClearIntentSilencesBotID clears all "intent_silences_bot_id" edges to the IntentSilence entity.
+func (_u *BotAccountUpdate) ClearIntentSilencesBotID() *BotAccountUpdate {
+	_u.mutation.ClearIntentSilencesBotID()
+	return _u
+}
+
+// RemoveIntentSilencesBotIDIDs removes the "intent_silences_bot_id" edge to IntentSilence entities by IDs.
+func (_u *BotAccountUpdate) RemoveIntentSilencesBotIDIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.RemoveIntentSilencesBotIDIDs(ids...)
+	return _u
+}
+
+// RemoveIntentSilencesBotID removes "intent_silences_bot_id" edges to IntentSilence entities.
+func (_u *BotAccountUpdate) RemoveIntentSilencesBotID(v ...*IntentSilence) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentSilencesBotIDIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1015,6 +1089,96 @@ func (_u *BotAccountUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.IntentRequestsBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentRequestsBotIDIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentRequestsBotIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IntentSilencesBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentSilencesBotIDIDs(); len(nodes) > 0 && !_u.mutation.IntentSilencesBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentSilencesBotIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{botaccount.Label}
@@ -1232,6 +1396,36 @@ func (_u *BotAccountUpdateOne) AddAgentOutboundMessagesBotID(v ...*AgentOutbound
 		ids[i] = v[i].ID
 	}
 	return _u.AddAgentOutboundMessagesBotIDIDs(ids...)
+}
+
+// AddIntentRequestsBotIDIDs adds the "intent_requests_bot_id" edge to the IntentRequest entity by IDs.
+func (_u *BotAccountUpdateOne) AddIntentRequestsBotIDIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.AddIntentRequestsBotIDIDs(ids...)
+	return _u
+}
+
+// AddIntentRequestsBotID adds the "intent_requests_bot_id" edges to the IntentRequest entity.
+func (_u *BotAccountUpdateOne) AddIntentRequestsBotID(v ...*IntentRequest) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentRequestsBotIDIDs(ids...)
+}
+
+// AddIntentSilencesBotIDIDs adds the "intent_silences_bot_id" edge to the IntentSilence entity by IDs.
+func (_u *BotAccountUpdateOne) AddIntentSilencesBotIDIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.AddIntentSilencesBotIDIDs(ids...)
+	return _u
+}
+
+// AddIntentSilencesBotID adds the "intent_silences_bot_id" edges to the IntentSilence entity.
+func (_u *BotAccountUpdateOne) AddIntentSilencesBotID(v ...*IntentSilence) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentSilencesBotIDIDs(ids...)
 }
 
 // Mutation returns the BotAccountMutation object of the builder.
@@ -1468,6 +1662,48 @@ func (_u *BotAccountUpdateOne) RemoveAgentOutboundMessagesBotID(v ...*AgentOutbo
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAgentOutboundMessagesBotIDIDs(ids...)
+}
+
+// ClearIntentRequestsBotID clears all "intent_requests_bot_id" edges to the IntentRequest entity.
+func (_u *BotAccountUpdateOne) ClearIntentRequestsBotID() *BotAccountUpdateOne {
+	_u.mutation.ClearIntentRequestsBotID()
+	return _u
+}
+
+// RemoveIntentRequestsBotIDIDs removes the "intent_requests_bot_id" edge to IntentRequest entities by IDs.
+func (_u *BotAccountUpdateOne) RemoveIntentRequestsBotIDIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.RemoveIntentRequestsBotIDIDs(ids...)
+	return _u
+}
+
+// RemoveIntentRequestsBotID removes "intent_requests_bot_id" edges to IntentRequest entities.
+func (_u *BotAccountUpdateOne) RemoveIntentRequestsBotID(v ...*IntentRequest) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentRequestsBotIDIDs(ids...)
+}
+
+// ClearIntentSilencesBotID clears all "intent_silences_bot_id" edges to the IntentSilence entity.
+func (_u *BotAccountUpdateOne) ClearIntentSilencesBotID() *BotAccountUpdateOne {
+	_u.mutation.ClearIntentSilencesBotID()
+	return _u
+}
+
+// RemoveIntentSilencesBotIDIDs removes the "intent_silences_bot_id" edge to IntentSilence entities by IDs.
+func (_u *BotAccountUpdateOne) RemoveIntentSilencesBotIDIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.RemoveIntentSilencesBotIDIDs(ids...)
+	return _u
+}
+
+// RemoveIntentSilencesBotID removes "intent_silences_bot_id" edges to IntentSilence entities.
+func (_u *BotAccountUpdateOne) RemoveIntentSilencesBotID(v ...*IntentSilence) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentSilencesBotIDIDs(ids...)
 }
 
 // Where appends a list predicates to the BotAccountUpdate builder.
@@ -2033,6 +2269,96 @@ func (_u *BotAccountUpdateOne) sqlSave(ctx context.Context) (_node *BotAccount, 
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(agentoutboundmessage.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IntentRequestsBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentRequestsBotIDIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentRequestsBotIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentRequestsBotIDTable,
+			Columns: []string{botaccount.IntentRequestsBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IntentSilencesBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentSilencesBotIDIDs(); len(nodes) > 0 && !_u.mutation.IntentSilencesBotIDCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentSilencesBotIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.IntentSilencesBotIDTable,
+			Columns: []string{botaccount.IntentSilencesBotIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

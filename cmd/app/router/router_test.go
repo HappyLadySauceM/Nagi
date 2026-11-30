@@ -273,14 +273,22 @@ func TestReplayHistoryPreservesSignedMessageIDs(t *testing.T) {
 	job := key(`INSERT INTO message_jobs(incoming_message_id,status) VALUES ($1,'done') RETURNING id`, incoming)
 	decision := key(`INSERT INTO intent_decisions(job_id,provider,decision,reason_code) VALUES ($1,'fixture','silent','fixture') RETURNING id`, job)
 	exec(`INSERT INTO intent_decision_steps(decision_id,step_index,phase,node_id) VALUES ($1,0,'context','context')`, decision)
-	setSnapshot := func(topic int64) {
+	// needleTail appends the hidden message id when non-zero.
+	// needleTail 在非零时追加隐藏消息 ID。
+	needleTail := func(needle int64) string {
+		if needle == 0 {
+			return ""
+		}
+		return fmt.Sprintf(",{\"MessageID\":%d}", needle)
+	}
+
+	setSnapshot := func(needleMessageID int64) {
 		t.Helper()
-		exec(`INSERT INTO intent_decision_snapshots(decision_id,snapshot_version,input,rule)
-		 VALUES ($1,'intent-decision-snapshot-v1',jsonb_build_object(
-		 'Task',jsonb_build_object('Message',jsonb_build_object('MessageID',$2::bigint)),
-		 'Recent',jsonb_build_array(jsonb_build_object('MessageID',7),jsonb_build_object('MessageID',-7)),
-		 'Topics',jsonb_build_object('Candidates',jsonb_build_array(jsonb_build_object('History',jsonb_build_array(jsonb_build_object('MessageID',$3::bigint)))))),
-		 '{"NeedSemantic":false}') ON CONFLICT(decision_id) DO UPDATE SET input=excluded.input`, decision, current, topic)
+		recent := fmt.Sprintf("[{\"MessageID\":7},{\"MessageID\":-7}%s]", needleTail(needleMessageID))
+		input := fmt.Sprintf("{\"Task\":{\"Message\":{\"MessageID\":%d}},\"Recent\":%s}", current, recent)
+		exec("INSERT INTO intent_decision_snapshots(decision_id,snapshot_version,input,rule)"+
+			" VALUES ($1,'intent-decision-snapshot-v2',$2::jsonb,'{}')"+
+			" ON CONFLICT(decision_id) DO UPDATE SET input=excluded.input", decision, input)
 	}
 	handler := New(svcCtx, svcCtx.Logger)
 	get := func(path string, expected int) json.RawMessage {
@@ -335,16 +343,15 @@ func TestReplayHistoryPreservesSignedMessageIDs(t *testing.T) {
 			t.Fatalf("detail message IDs=%v want=%v", ids, want)
 		}
 	}
-	setSnapshot(-7)
+	setSnapshot(0)
 	list(http.StatusOK, 0)
 	detail([]int64{7, -7, current})
 	exec(`INSERT INTO intent_replay_evaluations(bot_id,decision_id,mode,name) VALUES ($1,$2,'recalculate','fixture')`, bot, decision)
 	list(http.StatusOK, 1)
-	setSnapshot(0)
+	exec(`UPDATE scope_policies SET allow_history_read=false WHERE bot_id=$1`, bot)
 	list(http.StatusNotFound, 0)
+	exec(`UPDATE scope_policies SET allow_history_read=true WHERE bot_id=$1`, bot)
 	setSnapshot(-8)
-	list(http.StatusNotFound, 0)
-	setSnapshot(-9)
 	list(http.StatusNotFound, 0)
 	setSnapshot(-7)
 	exec(`DELETE FROM messages WHERE bot_id=$1 AND conversation_id=$2 AND platform_message_id=-7`, bot, conv)

@@ -12,7 +12,6 @@ const SCOPE_ENDPOINT = '/api/v1/scopes'
 const REPLY_MODES: readonly ReplyMode[] = [
   'mention_only',
   'intent_based',
-  'always_reply',
   'observe_only',
 ]
 

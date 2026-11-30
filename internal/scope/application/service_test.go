@@ -528,7 +528,7 @@ func TestUpsertExistingAdminGrantDoesNotBlockUpdates(t *testing.T) {
 		t.Fatalf("initial admin grant: %v", err)
 	}
 	role = "member"
-	policy.ReplyMode = domain.ModeAlwaysReply
+	policy.ReplyMode = domain.ModeObserveOnly
 	if err := svc.Upsert(context.Background(), 1, policy); err != nil {
 		t.Fatalf("unrelated update must not require role: %v", err)
 	}

@@ -86,9 +86,6 @@ type ServiceContext struct {
 	IntentSimulator intentcontracts.SimulationEvaluator
 	Prompts         *intentapp.PromptService
 	IntentReplayer  *intentapp.ReplayService
-	// Rulesets reads and writes versioned intent rules; nil without a database.
-	// Rulesets 读写版本化意图规则；未配置数据库时为 nil。
-	Rulesets *intentinfra.RulesetsRepo
 	// Outbound reads delivery records for the run detail view; nil without a database.
 	// Outbound 读取投递记录供运行详情使用；未配置数据库时为 nil。
 	Outbound OutboundReader

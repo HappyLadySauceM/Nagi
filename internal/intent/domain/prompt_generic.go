@@ -295,13 +295,14 @@ func ValidatePromptSupplementWithVariables(kind, provider string, p *Prompt, ext
 		}
 	case PromptKindIntentParticipation:
 		if provider == PromptProviderJev {
-			if p.SystemOne == nil || p.OpenAI != nil {
-				return errInvalidPrompt("SystemOne supplement required")
+			// The classification contract is server-owned; supplements only
+			// carry identity context, never questions.
+			// 分类契约由服务端持有；补充层只携带身份上下文，不携带问题。
+			if p.SystemOne != nil {
+				return errInvalidPrompt("classification contract cannot be supplemented")
 			}
-			for name, q := range p.SystemOne.Questions {
-				if strings.TrimSpace(q.Type) != "" || len(q.Criteria) > 0 {
-					return errInvalidPrompt("supplement cannot override question type or criteria: " + name)
-				}
+			if p.OpenAI == nil || p.SystemOne != nil || strings.TrimSpace(p.OpenAI.UserTemplate) != "" || strings.TrimSpace(p.OpenAI.ResponseShape) != "" {
+				return errInvalidPrompt("OpenAI supplement may only contain SystemPrompt")
 			}
 		} else if provider == PromptProviderOpenAI {
 			if p.OpenAI == nil || p.SystemOne != nil || strings.TrimSpace(p.OpenAI.UserTemplate) != "" || strings.TrimSpace(p.OpenAI.ResponseShape) != "" {
@@ -381,16 +382,9 @@ func validatePromptVariables(kind, provider string, p *Prompt, supplement bool, 
 		if p.SystemOne == nil {
 			return errInvalidPrompt("intent.participation SystemOne prompt required")
 		}
-		for name, q := range p.SystemOne.Questions {
-			if err := validateAllowedVariables(q.Instructions, allowed); err != nil {
-				return errInvalidPrompt("invalid variables in question " + name)
-			}
-			for key, criteria := range q.Criteria {
-				if hasPromptPlaceholder(criteria) {
-					return errInvalidPrompt("variables are not allowed in criteria " + name + "." + key)
-				}
-			}
-		}
+		// The fixed classification contract carries no runtime variables.
+		// 固定分类契约不携带运行时变量。
+		return nil
 	}
 	return nil
 }
@@ -495,21 +489,14 @@ func MergePromptContentWithVariables(kind, provider string, account, supplement 
 		}
 	case PromptKindIntentParticipation:
 		if provider == PromptProviderJev {
-			if account.SystemOne == nil || supplement.SystemOne == nil {
-				return Prompt{}, errInvalidPrompt("SystemOne prompts required")
+			// The classification contract is fixed: merging copies the account
+			// questions untouched; supplements never contribute questions.
+			// 分类契约固定：合并原样复制账号问题；补充层不贡献问题。
+			if account.SystemOne == nil {
+				return Prompt{}, errInvalidPrompt("SystemOne prompt required")
 			}
 			questions := make(map[string]PromptQuestion, len(account.SystemOne.Questions))
 			for name, q := range account.SystemOne.Questions {
-				questions[name] = q
-			}
-			for name, addition := range supplement.SystemOne.Questions {
-				q, ok := questions[name]
-				if !ok {
-					return Prompt{}, errInvalidPrompt("supplement question does not exist: " + name)
-				}
-				if strings.TrimSpace(addition.Instructions) != "" {
-					q.Instructions = appendPromptText(q.Instructions, addition.Instructions)
-				}
 				questions[name] = q
 			}
 			out.SystemOne = &SystemOnePrompt{Questions: questions}
@@ -566,14 +553,9 @@ func RenderPromptVariables(p Prompt, vars map[string]string) Prompt {
 		openAI.ReplyStyle = render.Replace(openAI.ReplyStyle)
 		p.OpenAI = &openAI
 	}
-	if p.SystemOne != nil {
-		systemOne := &SystemOnePrompt{Questions: make(map[string]PromptQuestion, len(p.SystemOne.Questions))}
-		for name, q := range p.SystemOne.Questions {
-			q.Instructions = render.Replace(q.Instructions)
-			systemOne.Questions[name] = q
-		}
-		p.SystemOne = systemOne
-	}
+	// The fixed classification contract carries no runtime variables, so the
+	// question set renders unchanged.
+	// 固定分类契约不携带运行时变量，问题集原样保留。
 	return p
 }
 

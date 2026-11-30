@@ -30,6 +30,10 @@ const (
 	EdgeMemoryExtractionCursorsConversationID = "memory_extraction_cursors_conversation_id"
 	// EdgeMemoryExtractionJobsConversationID holds the string denoting the memory_extraction_jobs_conversation_id edge name in mutations.
 	EdgeMemoryExtractionJobsConversationID = "memory_extraction_jobs_conversation_id"
+	// EdgeIntentRequestsConversationID holds the string denoting the intent_requests_conversation_id edge name in mutations.
+	EdgeIntentRequestsConversationID = "intent_requests_conversation_id"
+	// EdgeIntentSilencesConversationID holds the string denoting the intent_silences_conversation_id edge name in mutations.
+	EdgeIntentSilencesConversationID = "intent_silences_conversation_id"
 	// BotAccountFieldID holds the string denoting the ID field of the BotAccount.
 	BotAccountFieldID = "bot_id"
 	// Table holds the table name of the conversation in the database.
@@ -69,6 +73,20 @@ const (
 	MemoryExtractionJobsConversationIDInverseTable = "memory_extraction_jobs"
 	// MemoryExtractionJobsConversationIDColumn is the table column denoting the memory_extraction_jobs_conversation_id relation/edge.
 	MemoryExtractionJobsConversationIDColumn = "conversation_id"
+	// IntentRequestsConversationIDTable is the table that holds the intent_requests_conversation_id relation/edge.
+	IntentRequestsConversationIDTable = "intent_requests"
+	// IntentRequestsConversationIDInverseTable is the table name for the IntentRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "intentrequest" package.
+	IntentRequestsConversationIDInverseTable = "intent_requests"
+	// IntentRequestsConversationIDColumn is the table column denoting the intent_requests_conversation_id relation/edge.
+	IntentRequestsConversationIDColumn = "conversation_id"
+	// IntentSilencesConversationIDTable is the table that holds the intent_silences_conversation_id relation/edge.
+	IntentSilencesConversationIDTable = "intent_silences"
+	// IntentSilencesConversationIDInverseTable is the table name for the IntentSilence entity.
+	// It exists in this package in order to avoid circular dependency with the "intentsilence" package.
+	IntentSilencesConversationIDInverseTable = "intent_silences"
+	// IntentSilencesConversationIDColumn is the table column denoting the intent_silences_conversation_id relation/edge.
+	IntentSilencesConversationIDColumn = "conversation_id"
 )
 
 // Columns holds all SQL columns for conversation fields.
@@ -180,6 +198,34 @@ func ByMemoryExtractionJobsConversationID(term sql.OrderTerm, terms ...sql.Order
 		sqlgraph.OrderByNeighborTerms(s, newMemoryExtractionJobsConversationIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByIntentRequestsConversationIDCount orders the results by intent_requests_conversation_id count.
+func ByIntentRequestsConversationIDCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newIntentRequestsConversationIDStep(), opts...)
+	}
+}
+
+// ByIntentRequestsConversationID orders the results by intent_requests_conversation_id terms.
+func ByIntentRequestsConversationID(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newIntentRequestsConversationIDStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByIntentSilencesConversationIDCount orders the results by intent_silences_conversation_id count.
+func ByIntentSilencesConversationIDCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newIntentSilencesConversationIDStep(), opts...)
+	}
+}
+
+// ByIntentSilencesConversationID orders the results by intent_silences_conversation_id terms.
+func ByIntentSilencesConversationID(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newIntentSilencesConversationIDStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newBotIDRefStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -213,5 +259,19 @@ func newMemoryExtractionJobsConversationIDStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(MemoryExtractionJobsConversationIDInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, MemoryExtractionJobsConversationIDTable, MemoryExtractionJobsConversationIDColumn),
+	)
+}
+func newIntentRequestsConversationIDStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(IntentRequestsConversationIDInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, IntentRequestsConversationIDTable, IntentRequestsConversationIDColumn),
+	)
+}
+func newIntentSilencesConversationIDStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(IntentSilencesConversationIDInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, IntentSilencesConversationIDTable, IntentSilencesConversationIDColumn),
 	)
 }

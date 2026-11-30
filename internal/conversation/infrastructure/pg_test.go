@@ -799,7 +799,7 @@ func TestTranscriptPersistenceChecksCurrentPolicy(t *testing.T) {
 		enabled, store bool
 		mode           string
 		allowed        bool
-	}{{"allowed", true, true, "always_reply", true}, {"disabled", false, true, "always_reply", false}, {"storage-revoked", true, false, "always_reply", false}, {"observe", true, true, "observe_only", false}} {
+	}{{"allowed", true, true, "intent_based", true}, {"disabled", false, true, "intent_based", false}, {"storage-revoked", true, false, "intent_based", false}, {"observe", true, true, "observe_only", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := base + int64(i) + 1
 			bot := base + 100

@@ -25,13 +25,11 @@ func TestReplayEvaluationsRepoRoundTrip(t *testing.T) {
 	}
 	if err := decisions.Record(ctx, jobID, domain.FinalDecision{
 		Decision: domain.DecisionSilent, ReasonCode: "jev_unavailable", Provider: "jev", Model: "jev-latest",
-		RulesetVersion: "ruleset-1",
 		Snapshot: &domain.DecisionSnapshot{
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: "run-replay-1",
-			Input:          domain.SnapshotInput{Task: domain.Task{JobID: jobID, BotID: botID}, Now: time.Now().UTC()},
-			Prompt:         domain.BuiltinPrompt(domain.PromptProviderJev),
-			Rule:           domain.RuleResult{NeedSemantic: true},
-			RulesetVersion: "ruleset-1",
+			Input:    domain.SnapshotInput{Task: domain.Task{JobID: jobID, BotID: botID}, Now: time.Now().UTC()},
+			Prompt:   domain.BuiltinPrompt(domain.PromptProviderJev),
+			HardRule: domain.HardRule{RuleID: "R08", Action: domain.DecisionReply},
 		},
 	}, dbtest.Claim(t, pool, jobID)); err != nil {
 		t.Fatalf("record decision: %v", err)

@@ -61,7 +61,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/intent/replay-evaluations", h.ListReplayEvaluations)
 	mux.HandleFunc("GET /api/v1/intent/replay-evaluations/{id}", h.GetReplayEvaluation)
 	mux.HandleFunc("GET /api/v1/intent/replay-evaluations/{id}/comparison", h.CompareReplayEvaluation)
-	h.RegisterRules(mux)
 	h.RegisterPrompts(mux)
 }
 
@@ -292,18 +291,6 @@ func snapshotContextMessages(in intentdomain.SnapshotInput) []map[string]any {
 			seenCurrent = true
 		}
 		out = append(out, contextMessageView(message, current))
-	}
-	if in.AwaitedRequest != nil {
-		seen := false
-		for _, message := range in.Recent {
-			if message.MessageID == in.AwaitedRequest.MessageID {
-				seen = true
-				break
-			}
-		}
-		if !seen {
-			out = append([]map[string]any{contextMessageView(*in.AwaitedRequest, false)}, out...)
-		}
 	}
 	if !seenCurrent {
 		out = append(out, contextMessageView(in.Task.Message, true))

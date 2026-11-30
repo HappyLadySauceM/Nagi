@@ -58,6 +58,8 @@ type Tx struct {
 	IntentPromptVersion *IntentPromptVersionClient
 	// IntentReplayEvaluation is the client for interacting with the IntentReplayEvaluation builders.
 	IntentReplayEvaluation *IntentReplayEvaluationClient
+	// IntentRequest is the client for interacting with the IntentRequest builders.
+	IntentRequest *IntentRequestClient
 	// IntentRuleActivation is the client for interacting with the IntentRuleActivation builders.
 	IntentRuleActivation *IntentRuleActivationClient
 	// IntentRuleEntry is the client for interacting with the IntentRuleEntry builders.
@@ -66,6 +68,8 @@ type Tx struct {
 	IntentRuleset *IntentRulesetClient
 	// IntentRunEvent is the client for interacting with the IntentRunEvent builders.
 	IntentRunEvent *IntentRunEventClient
+	// IntentSilence is the client for interacting with the IntentSilence builders.
+	IntentSilence *IntentSilenceClient
 	// IntentStreamHead is the client for interacting with the IntentStreamHead builders.
 	IntentStreamHead *IntentStreamHeadClient
 	// Memory is the client for interacting with the Memory builders.
@@ -251,10 +255,12 @@ func (tx *Tx) init() {
 	tx.IntentDecisionStep = NewIntentDecisionStepClient(tx.config)
 	tx.IntentPromptVersion = NewIntentPromptVersionClient(tx.config)
 	tx.IntentReplayEvaluation = NewIntentReplayEvaluationClient(tx.config)
+	tx.IntentRequest = NewIntentRequestClient(tx.config)
 	tx.IntentRuleActivation = NewIntentRuleActivationClient(tx.config)
 	tx.IntentRuleEntry = NewIntentRuleEntryClient(tx.config)
 	tx.IntentRuleset = NewIntentRulesetClient(tx.config)
 	tx.IntentRunEvent = NewIntentRunEventClient(tx.config)
+	tx.IntentSilence = NewIntentSilenceClient(tx.config)
 	tx.IntentStreamHead = NewIntentStreamHeadClient(tx.config)
 	tx.Memory = NewMemoryClient(tx.config)
 	tx.MemoryConsentEvent = NewMemoryConsentEventClient(tx.config)

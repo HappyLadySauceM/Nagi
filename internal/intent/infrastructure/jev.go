@@ -1,5 +1,5 @@
-// Jev (TypeSafe SystemOne) HTTP adapter for semantic intent judgment.
-// 用于语义意图判定的 Jev（TypeSafe SystemOne）HTTP 适配器。
+// Jev (TypeSafe SystemOne) HTTP adapter for scene classification.
+// 用于场景分类的 Jev（TypeSafe SystemOne）HTTP 适配器。
 package infrastructure
 
 import (
@@ -8,17 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
-	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
-	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"io"
 	"log/slog"
-	"maps"
 	"math"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
+
+	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -32,6 +32,17 @@ import (
 // ErrDecisionModelUnavailable identifies a server that has no usable native decision model.
 // ErrDecisionModelUnavailable 表示服务端没有可用的原生决策模型。
 var ErrDecisionModelUnavailable = errors.New("SystemOne服务端未找到指定决策模型，请下载并加载支持决策接口的模型")
+
+// Classification failure codes recorded when the answer is unusable.
+// 回答不可用时记录的分类失败码。
+const (
+	ClassificationInvalidAnswer  = "classification_invalid"
+	ClassificationInvalidScene   = "classification_invalid_scene"
+	ClassificationInvalidTarget  = "classification_invalid_target"
+	ClassificationInvalidState   = "classification_invalid_state"
+	ClassificationInvalidControl = "classification_invalid_control"
+	ClassificationInvalidNoul    = "classification_invalid_noul"
+)
 
 type JevConfig struct {
 	HTTPHeaders     map[string]string
@@ -77,20 +88,29 @@ type jevQuestion struct {
 	Criteria     map[string]string `json:"criteria,omitempty"`
 }
 
-// questionSpecsFor resolves the effective question configuration for a call.
-// The selected prompt snapshot wins; the built-in prompt is the local fallback
-// and carries the documented roles and weights.
-// questionSpecsFor 解析一次调用生效的问题配置。选定 Prompt 快照优先；
-// 内置 Prompt 是本地兜底，并带有文档定义的角色与权重。
-func questionSpecsFor(in domain.Input) map[string]domain.PromptQuestion {
-	if in.Prompt.SystemOne != nil {
+// classificationSpecs resolves the effective question set. A stored prompt
+// snapshot wins only when it matches the fixed contract exactly; the built-in
+// contract is the local fallback.
+// classificationSpecs 解析生效的问题集。存储的 Prompt 快照必须与固定契约完全一致
+// 才能生效；内置契约是本地兜底。
+func classificationSpecs(in domain.Input) map[string]domain.PromptQuestion {
+	if in.Prompt.SystemOne != nil && domain.MatchesClassificationContract(in.Prompt.SystemOne.Questions) {
 		return in.Prompt.SystemOne.Questions
 	}
-	return domain.BuiltinPrompt(domain.PromptProviderJev).SystemOne.Questions
+	return domain.ClassificationQuestions()
 }
 
-// Decide builds the state payload, calls the API and parses answers defensively.
-// Decide 构建状态负载、调用 API 并防御性地解析回答。
+// questionsFromSpecs maps the effective question configuration to the SystemOne
+// wire payload.
+// questionsFromSpecs 把生效的问题配置映射为 SystemOne 请求载荷。
+func questionsFromSpecs(specs map[string]domain.PromptQuestion) map[string]jevQuestion {
+	out := make(map[string]jevQuestion, len(specs))
+	for name, q := range specs {
+		out[name] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
+	}
+	return out
+}
+
 // recordSystemOneQuestions records the actual request order and question hash
 // without exporting rendered instructions or the state containing chat content.
 // recordSystemOneQuestions 记录实际请求顺序与问题哈希，不导出渲染后的问题文案或聊天状态。
@@ -107,42 +127,11 @@ func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuest
 	)
 }
 
-func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.SemanticAnswer, error) {
-	specs := questionSpecsFor(in)
-	var topicKeys map[string]string
-	if topics := domain.TopicQuestions(in.Topics, in.GroupContext != nil); len(topics) != 0 {
-		specs = maps.Clone(specs)
-		topicKeys = make(map[string]string, len(topics))
-		for key, question := range topics {
-			requestKey := key
-			for {
-				if _, exists := specs[requestKey]; !exists {
-					break
-				}
-				requestKey += "_"
-			}
-			specs[requestKey] = question
-			topicKeys[key] = requestKey
-		}
-	}
-	callQuestion, askCall := in.CallQuestion()
+// Decide builds the state payload, calls the API and parses answers defensively.
+// Decide 构建状态负载、调用 API 并防御性地解析回答。
+func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	specs := classificationSpecs(in)
 	wireQuestions := questionsFromSpecs(specs)
-	callKey, _, _ := in.CallQuestionVersion()
-	if askCall {
-		for {
-			if _, taken := wireQuestions[callKey]; !taken {
-				break
-			}
-			callKey += "_"
-		}
-		wireQuestions[callKey] = jevQuestion{Type: callQuestion.Type, Instructions: callQuestion.Instructions, Criteria: callQuestion.Criteria}
-	}
-	participants := groupParticipants(in)
-	responderKey, subjectKey := "", ""
-	if in.GroupContext != nil {
-		responderKey = addGroupQuestion(wireQuestions, "nagi_expected_responder", responderQuestion(participants))
-		subjectKey = addGroupQuestion(wireQuestions, "nagi_discussed_subject", subjectQuestion(participants))
-	}
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		prompt := in.Prompt
 		if prompt.SystemOne == nil {
@@ -176,11 +165,11 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Semanti
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return domain.SemanticAnswer{}, fmt.Errorf("jev: encode request: %w", err)
+		return domain.Classification{}, fmt.Errorf("jev: encode request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return domain.SemanticAnswer{}, fmt.Errorf("jev: build request: %w", err)
+		return domain.Classification{}, fmt.Errorf("jev: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.cfg.APIKey != "" {
@@ -189,9 +178,9 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Semanti
 	req.GetBody = nil
 	resp, err := intentMediaClient(c.client, c.cfg.HTTPHeaders).Do(req.WithContext(audit.WithModelMedia(ctx, "intent.media_request", shape)))
 	if errors.Is(err, audit.ErrModelMediaStart) {
-		return domain.SemanticAnswer{}, audit.ErrModelMediaStart
+		return domain.Classification{}, audit.ErrModelMediaStart
 	}
-	attempt := domain.SemanticAnswer{ExternalRequests: 1}
+	attempt := domain.Classification{ExternalRequests: 1}
 	if err != nil {
 		return attempt, fmt.Errorf("jev: call: %w", err)
 	}
@@ -217,94 +206,11 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Semanti
 		return attempt, fmt.Errorf("jev: decode response: %w", err)
 	}
 	attempt.Usage = parseSemanticUsage(parsed.Usage)
-	if !askCall && len(specs) == 0 {
-		return attempt, fmt.Errorf("jev: no questions configured")
-	}
-	answer, err := parseAnswers(parsed.Answers, specs)
+	answer, err := parseClassification(parsed.Answers)
 	answer.ExternalRequests = attempt.ExternalRequests
+	answer.UnknownRequests = attempt.UnknownRequests
 	answer.Usage = attempt.Usage
-	if askCall {
-		answer.CallAddressing, answer.CallFailureCode = decodeCallAddressing(parsed.Answers[callKey])
-	}
-	if in.GroupContext != nil {
-		answer.ExpectedResponder = decodeGroupChoice(parsed.Answers[responderKey], responderQuestion(participants))
-		answer.DiscussedSubject = decodeGroupChoice(parsed.Answers[subjectKey], subjectQuestion(participants))
-		settleGroupAddressing(in, &answer)
-	}
-	hasCall := askCall && answer.CallAddressing != domain.CallUnknown
-	if in.FixedBackground {
-		if askCall && !hasCall {
-			err = fmt.Errorf("jev: invalid explicit addressing answer")
-		}
-		for key, q := range specs {
-			if q.Type == "choice" && len(q.Criteria) > 0 {
-				if _, ok := q.Criteria[answer.Choices[key]]; !ok {
-					err = fmt.Errorf("jev: invalid choice category")
-					break
-				}
-			}
-		}
-		if err != nil {
-			return attempt, err
-		}
-	}
-	hasExit := false
-	if len(topicKeys) != 0 {
-		for i, candidate := range in.Topics.Candidates {
-			scoreKey, actionKey := topicKeys[domain.TopicQuestionKey(i)], topicKeys[domain.TopicActionKey(i)]
-			affinity, scored := answer.Scores[scoreKey]
-			action := answer.Choices[actionKey]
-			if candidate.Active && (scored || in.Topics.QuotedID == candidate.ID) && (action == domain.TopicClose || action == domain.TopicLeave) {
-				hasExit = true
-			}
-			answer.TopicJudgments = append(answer.TopicJudgments, domain.TopicJudgment{Affinity: affinity, AffinityMissing: !scored, Action: action})
-			delete(answer.Scores, scoreKey)
-			delete(answer.Choices, actionKey)
-		}
-	}
-	if err != nil && (hasCall || hasExit) {
-		answer.Available = true
-		answer.FailureCode = "decision_questions_degraded"
-		return answer, nil
-	}
 	return answer, err
-}
-
-func decodeCallAddressing(raw json.RawMessage) (domain.CallAddressing, string) {
-	if len(raw) == 0 {
-		return domain.CallUnknown, "question_missing"
-	}
-	var value struct {
-		Choice   domain.CallAddressing `json:"choice"`
-		Label    domain.CallAddressing `json:"label"`
-		Category domain.CallAddressing `json:"category"`
-	}
-	if json.Unmarshal(raw, &value) == nil {
-		result := value.Choice
-		if result == "" {
-			result = value.Label
-		}
-		if result == "" {
-			result = value.Category
-		}
-		switch result {
-		case domain.CallYes, domain.CallNo, domain.CallUncertain:
-			return result, ""
-		}
-	}
-	return domain.CallUnknown, "invalid_answer"
-}
-
-// questionsFromSpecs maps the effective question configuration to the SystemOne
-// wire payload. Role and Weight are local metadata and are not sent to the model.
-// questionsFromSpecs 把生效的问题配置映射为 SystemOne 请求载荷；
-// Role 与 Weight 是本地元数据，不发送给模型。
-func questionsFromSpecs(specs map[string]domain.PromptQuestion) map[string]jevQuestion {
-	out := make(map[string]jevQuestion, len(specs))
-	for name, q := range specs {
-		out[name] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
-	}
-	return out
 }
 
 // buildState maps the decision input into the documented state shape.
@@ -330,30 +236,28 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 	if !in.Task.Message.IsBot {
 		sender = fmt.Sprintf("user_%d", in.Task.Message.SenderID)
 	}
-	botLastSpoke := in.BotLastSpoke()
-	if botLastSpoke < 0 {
-		botLastSpoke = -1
-	}
 	text, shape := renderIntentMessage(in.Task, true)
 	state := map[string]any{
 		"channel":                    in.Task.Kind,
 		"current_message":            map[string]any{"sender": sender, "text": text},
 		"recent_messages":            recent,
-		"bot_last_spoke_seconds_ago": botLastSpoke,
+		"bot_last_spoke_seconds_ago": in.BotLastSpoke(),
 		"mentions_bot":               in.MentionsBot(),
 		"replies_to_bot":             in.RepliesToBot(),
 	}
-	if in.Policy.AllowHistoryRead && in.AwaitedRequest != nil {
-		state["awaited_request"] = semanticText(in.AwaitedRequest.Text)
+	if in.CallIdentity != nil && in.CallIdentity.BotID == in.Task.BotID {
+		data, _ := json.Marshal(in.CallNames())
+		state["bot_identity"] = json.RawMessage(data)
+	} else {
+		state["bot_name"] = c.cfg.BotName
 	}
-	addCallIdentityState(state, in, c.cfg.BotName)
+	if quoted := quotedMessageText(in); quoted != "" {
+		state["quoted_message"] = quoted
+	}
 	if in.GroupContext != nil {
 		delete(state, "recent_messages")
-		delete(state, "awaited_request")
 		delete(state, "current_message")
 		addGroupState(state, in)
-	} else if in.Policy.AllowHistoryRead {
-		addTopicState(state, in.Topics)
 	}
 	if in.Task.Kind == "group" {
 		addBackgroundState(state, in.Background)
@@ -361,42 +265,44 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 	return state, shape
 }
 
-func addCallIdentityState(state map[string]any, in domain.Input, configuredName string) {
-	if !in.CallAddressingRequired() {
-		state["bot_name"] = configuredName
-	} else if in.CallIdentity == nil {
-		state["bot_name"] = in.BotName
-	} else {
-		state["bot_identity"] = in.CallNames()
+// quotedMessageText returns the sanitized text of the message quoted by the
+// current message, when it is present in authorized history.
+// quotedMessageText 返回当前消息所引用消息的脱敏文本；仅当其出现在
+// 授权历史中时提供。
+func quotedMessageText(in domain.Input) string {
+	var replyID string
+	for _, s := range in.Task.Segments {
+		if s.Type == ob.SegReply {
+			replyID = s.Data["id"]
+		}
 	}
+	if replyID == "" {
+		return ""
+	}
+	for _, m := range in.Recent {
+		if itoa64(m.MessageID) == replyID {
+			text := []rune(semanticText(m.Text))
+			if len(text) > 500 {
+				text = text[:500]
+			}
+			return string(text)
+		}
+	}
+	return ""
 }
 
-func addTopicState(state map[string]any, topics *domain.TopicContext) {
-	if topics == nil || len(topics.Candidates) == 0 {
-		return
+func itoa64(v int64) string {
+	if v == 0 {
+		return "0"
 	}
-	if topics.Reference != nil {
-		text := []rune(semanticText(topics.Reference.Text))
-		if len(text) > 500 {
-			text = text[:500]
-		}
-		state["quoted_message"] = string(text)
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
 	}
-	candidates := make(map[string]any, len(topics.Candidates))
-	for i, candidate := range topics.Candidates {
-		key := domain.TopicQuestionKey(i)
-		history := make([]domain.Message, len(candidate.History))
-		for j, msg := range candidate.History {
-			msg.Segments = nil
-			msg.Text = semanticText(msg.Text)
-			history[j] = msg
-		}
-		candidates[key] = map[string]any{"messages": history, "active": candidate.Active, "waiting": candidate.Waiting}
-		if candidate.ID == topics.QuotedID {
-			state["quoted_topic"] = key
-		}
-	}
-	state["active_topics"] = candidates
+	return string(buf[i:])
 }
 
 func semanticText(text string) string {
@@ -463,25 +369,36 @@ func allImages(segments []ob.Segment) bool {
 	return true
 }
 
-// parseAnswers extracts one answer per configured question; missing, malformed
-// or out-of-range noul values make the whole answer unusable. Named-role scores
-// also fill Roles, RolePresent and the legacy named fields; every noul question
-// with a non-zero weight contributes to the aggregate participation score.
-// parseAnswers 为每个已配置问题提取回答；noul 缺失、畸形或越界都会使整个回答不可用。
-// 具名角色分数同时写入 Roles、RolePresent 与旧具名字段；每个非零权重的 noul 问题
-// 都计入综合参与分。
-func parseAnswers(answers map[string]json.RawMessage, questions map[string]domain.PromptQuestion) (domain.SemanticAnswer, error) {
-	out := domain.SemanticAnswer{
-		Scores:      make(map[string]float64, len(questions)),
-		Choices:     make(map[string]string),
-		Roles:       make(map[string]float64),
-		RolePresent: make(map[string]bool),
-	}
-	if len(answers) == 0 && len(questions) != 0 {
+// parseClassification extracts the fixed contract answers; missing, malformed
+// or out-of-range values make the whole classification unusable.
+// parseClassification 提取固定契约的回答；缺失、畸形或越界都会使整个分类不可用。
+func parseClassification(answers map[string]json.RawMessage) (domain.Classification, error) {
+	out := domain.Unavailable(ClassificationInvalidAnswer, 0, 0)
+	if len(answers) == 0 {
 		return out, fmt.Errorf("jev: empty answers")
 	}
-	if questions == nil {
-		return out, fmt.Errorf("jev: no questions configured")
+	choice := func(name string, valid func(string) bool, failure string) (string, error) {
+		raw, ok := answers[name]
+		if !ok {
+			return "", fmt.Errorf("jev: answer %s missing", name)
+		}
+		var v struct {
+			Choice   string `json:"choice"`
+			Label    string `json:"label"`
+			Category string `json:"category"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return "", fmt.Errorf("jev: answer %s is not a choice value", name)
+		}
+		for _, value := range []string{v.Choice, v.Label, v.Category} {
+			if value != "" {
+				if !valid(value) {
+					return "", fmt.Errorf("jev: answer %s out of range: %s", name, value)
+				}
+				return value, nil
+			}
+		}
+		return "", fmt.Errorf("jev: answer %s has no category", name)
 	}
 	noul := func(name string) (float64, error) {
 		raw, ok := answers[name]
@@ -499,93 +416,71 @@ func parseAnswers(answers map[string]json.RawMessage, questions map[string]domai
 		}
 		return *v.Noul, nil
 	}
-	choice := func(name string) (string, error) {
-		raw, ok := answers[name]
-		if !ok {
-			return "", fmt.Errorf("jev: answer %s missing", name)
-		}
-		var v struct {
-			Choice   string `json:"choice"`
-			Label    string `json:"label"`
-			Category string `json:"category"`
-		}
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return "", fmt.Errorf("jev: answer %s is not a choice value", name)
-		}
-		for _, value := range []string{v.Choice, v.Label, v.Category} {
-			if value != "" {
-				return value, nil
-			}
-		}
-		// A choice answer with no resolvable category is a malformed response.
-		// choice 回答解析不出任何分类即视为畸形响应。
-		return "", fmt.Errorf("jev: answer %s has no category", name)
-	}
-	var numerator, denominator float64
-	var firstError error
-	terms := 0
-	for name, q := range questions {
-		role := domain.EffectiveQuestionRole(name, q)
-		switch q.Type {
-		case "noul":
-			value, err := noul(name)
-			if err != nil {
-				if firstError == nil {
-					firstError = err
-				}
-				continue
-			}
-			out.Scores[name] = value
-			if role != domain.QuestionRoleCustom && domain.IsKnownQuestionRole(role) {
-				out.Roles[role] = value
-				out.RolePresent[role] = true
-				assignNamedScore(&out, role, value)
-			}
-			if weight := domain.EffectiveQuestionWeight(name, q); weight != 0 {
-				numerator += weight * value
-				denominator += math.Abs(weight)
-				terms++
-			}
-		case "choice":
-			category, err := choice(name)
-			if err != nil {
-				if firstError == nil {
-					firstError = err
-				}
-				continue
-			}
-			if role != domain.QuestionRoleCustom && domain.IsKnownQuestionRole(role) {
-				out.RolePresent[role] = true
-			}
-			out.Choices[name] = category
-			if role == domain.QuestionRoleIntent {
-				out.IntentCategory = category
-			}
-		default:
-			if firstError == nil {
-				firstError = fmt.Errorf("jev: answer %s has unsupported type %q", name, q.Type)
-			}
+	var firstErr error
+	fail := func(err error) {
+		if firstErr == nil {
+			firstErr = err
 		}
 	}
-	if terms > 0 {
-		out.ParticipationScore = numerator / denominator
-		out.HasParticipation = true
+	scene, err := choice(domain.QuestionSceneKey, func(value string) bool {
+		_, ok := domain.SceneByID(value)
+		return ok
+	}, ClassificationInvalidScene)
+	if err != nil {
+		fail(err)
+	} else {
+		out.PrimaryScene = scene
+		out.Scenes = []string{scene}
 	}
-	out.Available = firstError == nil
-	return out, firstError
-}
-
-// assignNamedScore copies a named-role noul score into its legacy field.
-// assignNamedScore 把具名角色的 noul 分数写入对应的旧具名字段。
-func assignNamedScore(out *domain.SemanticAnswer, role string, value float64) {
-	switch role {
-	case domain.QuestionRoleDirectedToBot:
-		out.DirectedToBot = value
-	case domain.QuestionRoleContinuesBotThread:
-		out.ContinuesBotThread = value
-	case domain.QuestionRoleAddressedToOther:
-		out.AddressedToOther = value
-	case domain.QuestionRoleAppropriateToJoin:
-		out.AppropriateToJoin = value
+	target, err := choice(domain.QuestionTargetKey, func(value string) bool {
+		switch domain.SceneTarget(value) {
+		case domain.TargetSelfAgent, domain.TargetOtherAgent, domain.TargetHuman, domain.TargetGroup, domain.TargetUnknown, domain.TargetNone:
+			return true
+		}
+		return false
+	}, ClassificationInvalidTarget)
+	if err != nil {
+		fail(err)
+	} else {
+		out.Target = domain.SceneTarget(target)
 	}
+	state, err := choice(domain.QuestionStateKey, func(value string) bool {
+		return value == domain.MessageStateComplete || value == domain.MessageStateIncomplete
+	}, ClassificationInvalidState)
+	if err != nil {
+		fail(err)
+	} else {
+		out.MessageState = state
+	}
+	control, err := choice(domain.QuestionControlKey, func(value string) bool {
+		switch domain.ControlIntent(value) {
+		case domain.ControlNone, domain.ControlMuteRequest, domain.ControlUnmuteRequest, domain.ControlStopTask, domain.ControlOverreach:
+			return true
+		}
+		return false
+	}, ClassificationInvalidControl)
+	if err != nil {
+		fail(err)
+	} else {
+		out.Control = domain.ControlIntent(control)
+	}
+	resolved, err := noul(domain.QuestionResolvedKey)
+	if err != nil {
+		fail(err)
+	} else {
+		out.AlreadyResolved = resolved
+	}
+	confidence, err := noul(domain.QuestionConfidenceKey)
+	if err != nil {
+		fail(err)
+	} else {
+		out.Confidence = confidence
+	}
+	if firstErr != nil {
+		out.FailureCode = ClassificationInvalidAnswer
+		return out, firstErr
+	}
+	out.Available = true
+	out.FailureCode = ""
+	return out, nil
 }

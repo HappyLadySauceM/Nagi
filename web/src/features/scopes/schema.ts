@@ -23,7 +23,7 @@ export const scopeFormSchema = z.object({
   maxTotalCharsPerRun: numericField('整轮字数', 1000000),
   messageIntervalMs: numericField('气泡间隔', 60000),
   enabled: z.boolean(),
-  replyMode: z.enum(['mention_only', 'intent_based', 'always_reply', 'observe_only']),
+  replyMode: z.enum(['mention_only', 'intent_based', 'observe_only']),
   storeMessages: z.boolean(),
   allowHistoryRead: z.boolean(),
   allowMemoryRead: z.boolean(),

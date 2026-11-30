@@ -32,16 +32,13 @@ func TestGroupWindowRetentionAndBudget(t *testing.T) {
 		t.Fatalf("window B=%v C=%v", b, c)
 	}
 	in.Recent = c
-	in.Topics = &domain.TopicContext{Reference: &call, Candidates: []domain.TopicCandidate{{ID: 1, History: []domain.Message{call, reply}}}}
-	window := buildGroupContext(in, cTruncated)
-	if window.HistoryUnits > domain.GroupContextBudget || len(window.Messages) != 6 || !window.Truncated {
-		t.Fatalf("window budget=%d count=%d truncated=%v", window.HistoryUnits, len(window.Messages), window.Truncated)
-	}
-	if a := window.Messages[0]; a.RowID != 2 || a.MillisecondsAgo != 120000 || strings.Join(a.Sources, ",") != "quote,recent,nagi_topic_1" {
-		t.Fatalf("admitted reference=%+v", a)
+	window := buildGroupContext(in)
+	if len(window.Messages) != 6 || !window.Truncated {
+		t.Fatalf("window count=%d truncated=%v", len(window.Messages), window.Truncated)
 	}
 	in.Policy.AllowHistoryRead = false
-	if denied := buildGroupContext(in, false); len(denied.Messages) != 0 || denied.HistoryUnits != 0 {
+	denied := buildGroupContext(in)
+	if len(denied.Messages) != 0 || denied.HistoryUnits != 0 {
 		t.Fatalf("denied history=%+v", denied)
 	}
 }
@@ -50,7 +47,7 @@ func TestGroupEvidenceRetainsMentionPositionAndOmitsAttachments(t *testing.T) {
 	in := domain.Input{Task: domain.Task{Message: domain.Message{RowID: 3, MessageID: -3}, Segments: []ob.Segment{
 		ob.Text("你知道 "), ob.At(13), ob.Text(" 是谁吗？"), {Type: ob.SegImage, Data: map[string]string{"url": "https://example.invalid/synthetic"}},
 	}}}
-	m := buildGroupContext(in, false).Current
+	m := buildGroupContext(in).Current
 	if m.Text != "你知道 @13 是谁吗？[图片]" || len(m.Mentions) != 1 || m.Mentions[0] != "13" || m.Sources[0] != "pending_judgment" {
 		t.Fatalf("current=%+v", m)
 	}

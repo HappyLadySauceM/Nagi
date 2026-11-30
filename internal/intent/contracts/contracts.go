@@ -236,11 +236,11 @@ type DecisionStatsReader interface {
 	Stats(ctx context.Context, botID int64, since time.Time) (DecisionStats, error)
 }
 
-// SimulationEvaluator evaluates a supplied rule result without recording or delivering messages.
-// SimulationEvaluator 对给定规则结果求值，不记录决策或投递消息。
+// SimulationEvaluator evaluates a supplied input without recording or delivering messages.
+// SimulationEvaluator 对给定输入求值，不记录决策或投递消息。
 type SimulationEvaluator interface {
 	PrepareSimulation(context.Context, domain.Input) (domain.Input, error)
-	EvaluateSimulation(context.Context, domain.Input, domain.RuleResult, bool) (domain.FinalDecision, []domain.Step)
+	EvaluateSimulation(context.Context, domain.Input, bool) (domain.FinalDecision, []domain.Step)
 }
 
 type InboundQuery struct {

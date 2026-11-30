@@ -55,7 +55,7 @@ func TestPolicyValidateRejectsInvalidValues(t *testing.T) {
 			t.Fatalf("%s: expected validation error", c.name)
 		}
 	}
-	valid := Policy{ScopeType: ScopeGroup, ScopeID: 1, ReplyMode: ModeAlwaysReply}
+	valid := Policy{ScopeType: ScopeGroup, ScopeID: 1, ReplyMode: ModeIntentBased}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid policy rejected: %v", err)
 	}

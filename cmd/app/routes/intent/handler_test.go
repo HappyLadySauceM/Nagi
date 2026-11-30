@@ -5,13 +5,10 @@
 package intent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +16,6 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
-	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
 // fakeReader serves canned decisions and records the query it received.
@@ -213,109 +209,6 @@ func TestGetMissingDecisionReturns404(t *testing.T) {
 	}
 }
 
-func TestGlobalPreviewPreservesActiveSpecificRules(t *testing.T) {
-	pool := dbtest.Open(t)
-	repo, err := intentinfra.NewRulesetsRepo(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	const botID = 995051
-	defer func() {
-		pool.Exec(ctx, "DELETE FROM intent_rule_activations WHERE bot_id=$1", botID)
-		pool.Exec(ctx, "DELETE FROM intent_rulesets WHERE bot_id=$1", botID)
-	}()
-	specific, err := repo.CreateDraft(ctx, botID, "private", 99, "specific", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.ReplaceEntries(ctx, specific.ID, &[]intentdomain.RuleEntry{{Priority: 0, Action: intentdomain.RuleAction{Type: intentdomain.ActionSilent, ReasonCode: "specific_stop"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Publish(ctx, specific.ID); err != nil {
-		t.Fatal(err)
-	}
-	global, err := repo.CreateDraft(ctx, botID, "group", 0, "global draft", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries := []intentdomain.RuleEntry{{Priority: 0, Action: intentdomain.RuleAction{Type: intentdomain.ActionReply, ReasonCode: "global_reply"}}}
-	if err := repo.ReplaceEntries(ctx, global.ID, &entries); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	NewHandler(&svc.ServiceContext{Rulesets: repo}).RegisterRules(mux)
-	for _, preview := range []map[string]any{{"entries": entries, "preview_global": true}, {"ruleset_id": global.ID}} {
-		body := map[string]any{"bot_id": botID, "scope_type": "private", "scope_id": 99, "kind": "private", "reply_mode": "always_reply", "seconds_since_reply": 60}
-		for key, value := range preview {
-			body[key] = value
-		}
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/intent/simulate", bytes.NewReader(raw))
-		response := httptest.NewRecorder()
-		mux.ServeHTTP(response, request)
-		var result struct {
-			Data struct {
-				Blocked    bool
-				ReasonCode string
-				ForceReply bool
-			}
-		}
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
-		if response.Code != 200 || result.Data.Blocked || result.Data.ForceReply || !strings.Contains(response.Body.String(), fmt.Sprintf("scope:%d@", specific.ID)) {
-			t.Fatalf("global preview bypassed specific: %d %s", response.Code, response.Body.String())
-		}
-	}
-}
-
-func TestDeleteRulesetEndpoint(t *testing.T) {
-	pool := dbtest.Open(t)
-	repo, err := intentinfra.NewRulesetsRepo(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	botID := time.Now().UnixNano()
-	defer pool.Exec(ctx, "DELETE FROM intent_rulesets WHERE bot_id=$1", botID)
-	set, err := repo.CreateDraft(ctx, botID, "private", 123, "http delete", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	NewHandler(&svc.ServiceContext{Rulesets: repo}).RegisterRules(mux)
-	preview := httptest.NewRecorder()
-	mux.ServeHTTP(preview, httptest.NewRequest(http.MethodPost, "/api/v1/intent/simulate", bytes.NewBufferString(fmt.Sprintf(`{"bot_id":%d,"scope_type":"private","scope_id":123,"kind":"private","reply_mode":"intent_based","text":"hello","entries":[{"priority":0,"match":{},"action":{"type":"reply","reason_code":"http_preview"}}]}`, botID))))
-	if preview.Code != 200 || !bytes.Contains(preview.Body.Bytes(), []byte(`"NeedSemantic":true`)) {
-		t.Fatalf("preview response: %d %s", preview.Code, preview.Body.String())
-	}
-
-	for _, test := range []struct {
-		url    string
-		status int
-	}{
-		{"/api/v1/intent/rulesets/invalid?bot_id=1", 400},
-		{fmt.Sprintf("/api/v1/intent/rulesets/%d", set.ID), 400},
-		{fmt.Sprintf("/api/v1/intent/rulesets/%d?bot_id=%d", set.ID, botID+1), 404},
-		{fmt.Sprintf("/api/v1/intent/rulesets/%d?bot_id=%d", set.ID, botID), 200},
-		{fmt.Sprintf("/api/v1/intent/rulesets/%d?bot_id=%d", set.ID, botID), 200},
-	} {
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, test.url, nil))
-		if rec.Code != test.status {
-			t.Fatalf("%s: got %d want %d", test.url, rec.Code, test.status)
-		}
-		var body envelope
-		if err = json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Code != test.status {
-			t.Fatalf("envelope: %v", err)
-		}
-	}
-}
-
 func TestFlowReturnsFixedDefinition(t *testing.T) {
 	mux := http.NewServeMux()
 	NewHandler(&svc.ServiceContext{}).Register(mux)
@@ -336,7 +229,7 @@ func TestFlowReturnsFixedDefinition(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &data); err != nil {
 		t.Fatalf("decode flow: %v", err)
 	}
-	if data.FlowVersion != intentdomain.FlowVersion || len(data.Nodes) != 5 || len(data.Edges) != 5 {
+	if data.FlowVersion != intentdomain.FlowVersion || len(data.Nodes) != 6 || len(data.Edges) != 7 {
 		t.Fatalf("flow = %+v", data)
 	}
 }

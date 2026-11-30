@@ -3,14 +3,55 @@
 package domain
 
 var reasonText = map[string]string{
-	"model_media_audit_start_failed": "模型请求因审计启动失败被拦截",
+	// Scene engine codes.
+	// 场景引擎原因码。
+	"explicit_mention":       "明确 @ 或引用机器人",
+	"scene_directed":         "场景分类为指向本机器人",
+	"thread_continuation":    "隐式延续与机器人的对话",
+	"score_reply":            "回复必要性评分达到回复阈值",
+	"wait_score":             "评分处于等待区间",
+	"wait_merge":             "消息未完整，等待合并",
+	"wait_timeout":           "等待超时，取消本次回复",
+	"merged_into_request":    "并入同一会话的未决等待请求",
+	"superseded_by_explicit": "新的明确召唤取代未决等待",
+	"low_score":              "回复必要性评分不足",
+	"no_response_needed":     "无需回复",
+	"proactive_disabled":     "作用域未授权主动参与",
+	"proactive_rate_limited": "主动发言频控已到上限",
+	"silenced":               "发送者被静默，定向互动被抑制",
+	"mute_requested":         "已记录静默指令",
+	"unmute_requested":       "已解除静默",
+	"stop_requested":         "已取消待发送输出",
+	"invalid_event":          "重复或无效事件",
+	"bot_sender":             "机器人消息不触发回复",
+	"not_addressed":          "仅明确指向模式且未被指向",
+	"private_normal":         "私聊正常消息按一对一策略回复",
+	"private_closing":        "私聊确认或告别，保持安静",
+	"unknown_scene":          "场景无法识别，保守沉默",
+	"reply":                  "等待请求以回复结束",
+	"observed":               "等待请求以观察结束",
+	"source_recalled":        "来源消息被撤回，等待已取消",
+	"stale_origin_job":       "来源任务已终止，清理未决等待",
+	"resolved_by_others":     "问题已被其他成员解决",
+
+	// Degradation codes.
+	// 降级原因码。
+	"jev_unavailable":              "场景分类不可用，群聊保持安静",
+	"private_semantic_unavailable": "私聊分类不可用，按一对一策略回复",
+
+	// Policy gates.
+	// 策略闸门。
+	"policy_disabled": "作用域未启用",
+	"observe_only":    "作用域处于仅观察模式",
+
+	// Legacy codes kept so historical decisions stay readable.
+	// 保留旧原因码，保证历史决策仍可读。
 	"semantic_direct_call":           "语义确认呼叫本机器人",
 	"call_addressing_uncertain":      "无法确认呼叫本机器人",
 	"awaiting_content":               "等待同一位发送人补充内容",
 	"awaited_content_received":       "已收到同一位发送人补充的内容",
 	"direct_name_call":               "直接呼叫机器人名称",
 	"unanswered_call_followup":       "同一人追问尚未回应的呼叫",
-	"explicit_mention":               "明确 @ 或引用机器人",
 	"active_thread_continuation":     "延续机器人最近的话题",
 	"topic_ambiguous":                "无法可靠关联活跃话题",
 	"topic_personal_exit":            "发言者退出，话题仍活跃",
@@ -21,19 +62,15 @@ var reasonText = map[string]string{
 	"closing":                        "告别结束，保持安静",
 	"ambiguous":                      "语义结果不明确",
 	"no_decision_question":           "没有决策问题，群聊保持安静",
-	"jev_unavailable":                "语义服务不可用，群聊保持安静",
-	"private_semantic_unavailable":   "私聊语义不可用，按一对一策略回复",
-	"private_normal":                 "私聊正常问候/提问/闲聊，按一对一策略回复",
+	"private_normal_legacy":          "私聊正常问候/提问/闲聊，按一对一策略回复",
 	"always_reply":                   "回复模式要求始终回复",
-	"policy_disabled":                "作用域未启用",
-	"observe_only":                   "作用域处于仅观察模式",
 	"cooldown":                       "未达到最小回复间隔",
 	"rate_limited":                   "达到每小时回复上限",
-	"not_addressed":                  "仅明确指向模式且未被指向",
 	"rules_sufficient":               "规则已给出结论，无需语义判定",
 	"semantic_unavailable":           "语义服务不可用",
 	"rule_blocked":                   "规则明确拦截",
 	"force_reply":                    "版本化规则要求回复",
+	"model_media_audit_start_failed": "模型请求因审计启动失败被拦截",
 }
 
 // ReasonText returns a concise Chinese explanation, falling back to the raw

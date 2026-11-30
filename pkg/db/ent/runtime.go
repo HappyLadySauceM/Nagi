@@ -27,9 +27,11 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleactivation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleentry"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
@@ -531,6 +533,60 @@ func init() {
 	intentreplayevaluationDescCreatedAt := intentreplayevaluationFields[12].Descriptor()
 	// intentreplayevaluation.DefaultCreatedAt holds the default value on creation for the created_at field.
 	intentreplayevaluation.DefaultCreatedAt = intentreplayevaluationDescCreatedAt.Default.(func() time.Time)
+	intentrequestFields := nagi.IntentRequest{}.Fields()
+	_ = intentrequestFields
+	// intentrequestDescOriginSenderID is the schema descriptor for origin_sender_id field.
+	intentrequestDescOriginSenderID := intentrequestFields[4].Descriptor()
+	// intentrequest.DefaultOriginSenderID holds the default value on creation for the origin_sender_id field.
+	intentrequest.DefaultOriginSenderID = intentrequestDescOriginSenderID.Default.(int64)
+	// intentrequestDescState is the schema descriptor for state field.
+	intentrequestDescState := intentrequestFields[7].Descriptor()
+	// intentrequest.DefaultState holds the default value on creation for the state field.
+	intentrequest.DefaultState = intentrequestDescState.Default.(string)
+	// intentrequestDescReasonCode is the schema descriptor for reason_code field.
+	intentrequestDescReasonCode := intentrequestFields[8].Descriptor()
+	// intentrequest.DefaultReasonCode holds the default value on creation for the reason_code field.
+	intentrequest.DefaultReasonCode = intentrequestDescReasonCode.Default.(string)
+	// intentrequestDescSceneID is the schema descriptor for scene_id field.
+	intentrequestDescSceneID := intentrequestFields[9].Descriptor()
+	// intentrequest.DefaultSceneID holds the default value on creation for the scene_id field.
+	intentrequest.DefaultSceneID = intentrequestDescSceneID.Default.(string)
+	// intentrequestDescTotalScore is the schema descriptor for total_score field.
+	intentrequestDescTotalScore := intentrequestFields[10].Descriptor()
+	// intentrequest.DefaultTotalScore holds the default value on creation for the total_score field.
+	intentrequest.DefaultTotalScore = intentrequestDescTotalScore.Default.(int)
+	// intentrequestDescLastMessageID is the schema descriptor for last_message_id field.
+	intentrequestDescLastMessageID := intentrequestFields[13].Descriptor()
+	// intentrequest.DefaultLastMessageID holds the default value on creation for the last_message_id field.
+	intentrequest.DefaultLastMessageID = intentrequestDescLastMessageID.Default.(int64)
+	// intentrequestDescWaitStartedAt is the schema descriptor for wait_started_at field.
+	intentrequestDescWaitStartedAt := intentrequestFields[14].Descriptor()
+	// intentrequest.DefaultWaitStartedAt holds the default value on creation for the wait_started_at field.
+	intentrequest.DefaultWaitStartedAt = intentrequestDescWaitStartedAt.Default.(func() time.Time)
+	// intentrequestDescWaitExpiresAt is the schema descriptor for wait_expires_at field.
+	intentrequestDescWaitExpiresAt := intentrequestFields[15].Descriptor()
+	// intentrequest.DefaultWaitExpiresAt holds the default value on creation for the wait_expires_at field.
+	intentrequest.DefaultWaitExpiresAt = intentrequestDescWaitExpiresAt.Default.(func() time.Time)
+	// intentrequestDescReevaluations is the schema descriptor for reevaluations field.
+	intentrequestDescReevaluations := intentrequestFields[16].Descriptor()
+	// intentrequest.DefaultReevaluations holds the default value on creation for the reevaluations field.
+	intentrequest.DefaultReevaluations = intentrequestDescReevaluations.Default.(int)
+	// intentrequestDescStateVersion is the schema descriptor for state_version field.
+	intentrequestDescStateVersion := intentrequestFields[17].Descriptor()
+	// intentrequest.DefaultStateVersion holds the default value on creation for the state_version field.
+	intentrequest.DefaultStateVersion = intentrequestDescStateVersion.Default.(int)
+	// intentrequestDescCreatedAt is the schema descriptor for created_at field.
+	intentrequestDescCreatedAt := intentrequestFields[18].Descriptor()
+	// intentrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	intentrequest.DefaultCreatedAt = intentrequestDescCreatedAt.Default.(func() time.Time)
+	// intentrequestDescUpdatedAt is the schema descriptor for updated_at field.
+	intentrequestDescUpdatedAt := intentrequestFields[19].Descriptor()
+	// intentrequest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	intentrequest.DefaultUpdatedAt = intentrequestDescUpdatedAt.Default.(func() time.Time)
+	// intentrequestDescID is the schema descriptor for id field.
+	intentrequestDescID := intentrequestFields[0].Descriptor()
+	// intentrequest.DefaultID holds the default value on creation for the id field.
+	intentrequest.DefaultID = intentrequestDescID.Default.(func() uuid.UUID)
 	intentruleactivationFields := nagi.IntentRuleActivation{}.Fields()
 	_ = intentruleactivationFields
 	// intentruleactivationDescUpdatedAt is the schema descriptor for updated_at field.
@@ -569,6 +625,32 @@ func init() {
 	intentrulesetDescTargets := intentrulesetFields[11].Descriptor()
 	// intentruleset.DefaultTargets holds the default value on creation for the targets field.
 	intentruleset.DefaultTargets = intentrulesetDescTargets.Default.(jsontext.Value)
+	intentsilenceFields := nagi.IntentSilence{}.Fields()
+	_ = intentsilenceFields
+	// intentsilenceDescState is the schema descriptor for state field.
+	intentsilenceDescState := intentsilenceFields[6].Descriptor()
+	// intentsilence.DefaultState holds the default value on creation for the state field.
+	intentsilence.DefaultState = intentsilenceDescState.Default.(string)
+	// intentsilenceDescExpiresAt is the schema descriptor for expires_at field.
+	intentsilenceDescExpiresAt := intentsilenceFields[7].Descriptor()
+	// intentsilence.DefaultExpiresAt holds the default value on creation for the expires_at field.
+	intentsilence.DefaultExpiresAt = intentsilenceDescExpiresAt.Default.(func() time.Time)
+	// intentsilenceDescSourceMessageID is the schema descriptor for source_message_id field.
+	intentsilenceDescSourceMessageID := intentsilenceFields[8].Descriptor()
+	// intentsilence.DefaultSourceMessageID holds the default value on creation for the source_message_id field.
+	intentsilence.DefaultSourceMessageID = intentsilenceDescSourceMessageID.Default.(int64)
+	// intentsilenceDescCreatedAt is the schema descriptor for created_at field.
+	intentsilenceDescCreatedAt := intentsilenceFields[9].Descriptor()
+	// intentsilence.DefaultCreatedAt holds the default value on creation for the created_at field.
+	intentsilence.DefaultCreatedAt = intentsilenceDescCreatedAt.Default.(func() time.Time)
+	// intentsilenceDescUpdatedAt is the schema descriptor for updated_at field.
+	intentsilenceDescUpdatedAt := intentsilenceFields[10].Descriptor()
+	// intentsilence.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	intentsilence.DefaultUpdatedAt = intentsilenceDescUpdatedAt.Default.(func() time.Time)
+	// intentsilenceDescID is the schema descriptor for id field.
+	intentsilenceDescID := intentsilenceFields[0].Descriptor()
+	// intentsilence.DefaultID holds the default value on creation for the id field.
+	intentsilence.DefaultID = intentsilenceDescID.Default.(func() uuid.UUID)
 	intentstreamheadFields := nagi.IntentStreamHead{}.Fields()
 	_ = intentstreamheadFields
 	// intentstreamheadDescRetainedAfter is the schema descriptor for retained_after field.

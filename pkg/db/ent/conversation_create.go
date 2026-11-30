@@ -15,6 +15,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -136,6 +138,36 @@ func (_c *ConversationCreate) AddMemoryExtractionJobsConversationID(v ...*Memory
 		ids[i] = v[i].ID
 	}
 	return _c.AddMemoryExtractionJobsConversationIDIDs(ids...)
+}
+
+// AddIntentRequestsConversationIDIDs adds the "intent_requests_conversation_id" edge to the IntentRequest entity by IDs.
+func (_c *ConversationCreate) AddIntentRequestsConversationIDIDs(ids ...uuid.UUID) *ConversationCreate {
+	_c.mutation.AddIntentRequestsConversationIDIDs(ids...)
+	return _c
+}
+
+// AddIntentRequestsConversationID adds the "intent_requests_conversation_id" edges to the IntentRequest entity.
+func (_c *ConversationCreate) AddIntentRequestsConversationID(v ...*IntentRequest) *ConversationCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddIntentRequestsConversationIDIDs(ids...)
+}
+
+// AddIntentSilencesConversationIDIDs adds the "intent_silences_conversation_id" edge to the IntentSilence entity by IDs.
+func (_c *ConversationCreate) AddIntentSilencesConversationIDIDs(ids ...uuid.UUID) *ConversationCreate {
+	_c.mutation.AddIntentSilencesConversationIDIDs(ids...)
+	return _c
+}
+
+// AddIntentSilencesConversationID adds the "intent_silences_conversation_id" edges to the IntentSilence entity.
+func (_c *ConversationCreate) AddIntentSilencesConversationID(v ...*IntentSilence) *ConversationCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddIntentSilencesConversationIDIDs(ids...)
 }
 
 // Mutation returns the ConversationMutation object of the builder.
@@ -306,6 +338,38 @@ func (_c *ConversationCreate) createSpec() (*Conversation, *sqlgraph.CreateSpec)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(memoryextractionjob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.IntentRequestsConversationIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.IntentRequestsConversationIDTable,
+			Columns: []string{conversation.IntentRequestsConversationIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.IntentSilencesConversationIDIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.IntentSilencesConversationIDTable,
+			Columns: []string{conversation.IntentSilencesConversationIDColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentsilence.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

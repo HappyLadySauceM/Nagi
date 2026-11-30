@@ -1,67 +1,26 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { Trash2 } from 'lucide-react'
-import { Badge } from '../../components/ui/badge'
-import { Button } from '../../components/ui/button'
+import { useEffect, useRef, type MutableRefObject } from 'react'
 import { Input } from '../../components/ui/input'
-import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
 import type {
   ManagedPromptContent,
   ManagedPromptKind,
   ManagedPromptProvider,
-  ManagedPromptQuestion,
-  ManagedPromptRole,
   ManagedPromptScope,
 } from '../../lib/api/contracts'
-import {
-  JEV_QUESTIONS,
-  PROMPT_ROLE_LABELS,
-  QUESTION_KEY_PATTERN,
-  STANDARD_PROMPT_ROLES,
-  inferRoleForKey,
-} from './prompt-content'
 
-/** Card title for one question; custom questions include their editable key.
- * 单个问题卡片的标题；自定义问题带上可编辑的 key。
- */
-function questionTitle(key: string, question: ManagedPromptQuestion): string {
-  const role = question.role ?? inferRoleForKey(key)
-  return role === 'custom' ? `自定义问题（${key}）` : PROMPT_ROLE_LABELS[role]
-}
+/** Fixed classification contract of the scene engine; question sets are server-owned now.
+ * 场景引擎的分类契约固定；问题集已由服务端固定，不再展示或编辑。 */
+export const CLASSIFICATION_CONTRACT_NOTE =
+  '参与决策已切换为场景分类引擎，分类契约固定为 6 个服务端问题：primary_scene、target、message_state、control、already_resolved、confidence。历史版本中的问题集不再展示或编辑。'
 
-/** Next unused custom key, e.g. custom_1, custom_2.
- * 下一个未使用的自定义 key，例如 custom_1、custom_2。
- */
-function nextCustomKey(questions: Record<string, ManagedPromptQuestion>): string {
-  let index = 1
-  while (`custom_${index}` in questions) {
-    index += 1
-  }
-  return `custom_${index}`
-}
-
-/** Builds a new question from the default template for a standard role.
- * 依据默认模板为标准 Role 构造新问题。
- */
-function addedQuestion(role: ManagedPromptRole): ManagedPromptQuestion {
-  const template = JEV_QUESTIONS.find((item) => item.role === role)
-  return {
-    type: template?.type ?? (role === 'intent' ? 'choice' : 'noul'),
-    instructions: '',
-    ...(template?.criteria ? { criteria: { ...template.criteria } } : {}),
-    role,
-    ...(template?.weight !== undefined ? { weight: template.weight } : {}),
-  }
-}
-
-/** Read-only render of one Prompt content, grouped by each stored question's role.
- * 只读展示一份 Prompt 内容，按存储中每个问题的 Role 分组。
+/** Read-only render of one Prompt content. The intent classification contract is
+ * fixed server-side, so its stored question set is not rendered.
+ * 只读展示一份 Prompt 内容。意图分类契约固定在服务端，不渲染已存储的问题集。
  */
 export function PromptContentView({
   kind,
   provider,
   content,
-  scope = 'account',
 }: {
   kind: ManagedPromptKind
   provider: ManagedPromptProvider
@@ -69,42 +28,10 @@ export function PromptContentView({
   scope?: ManagedPromptScope
 }) {
   if (kind === 'intent_participation' && provider === 'jev') {
-    const questions = content.systemOne?.questions ?? {}
-    const entries = Object.entries(questions)
-    if (entries.length === 0) {
-      return <p className="text-sm text-muted-foreground">未记录</p>
-    }
     return (
-      <div className="space-y-3">
-        {entries.map(([key, item]) => {
-          const role = item.role ?? inferRoleForKey(key)
-          const title = questionTitle(key, item)
-          return (
-            <div key={key} className="rounded-md border border-border p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium">{title}</span>
-                {role === 'custom' ? null : (
-                  <code className="text-xs text-muted-foreground">{key}</code>
-                )}
-                <Badge variant="outline">{item.type}</Badge>
-              </div>
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                {item.instructions || '未记录'}
-              </p>
-              {item.criteria && scope === 'account' ? (
-                <dl className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                  {Object.entries(item.criteria).map(([criterion, label]) => (
-                    <div key={criterion} className="flex gap-2">
-                      <dt className="font-mono text-foreground/80">{criterion}</dt>
-                      <dd>{label}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-            </div>
-          )
-        })}
-      </div>
+      <p className="rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
+        {CLASSIFICATION_CONTRACT_NOTE}
+      </p>
     )
   }
   const openai = content.openai
@@ -178,44 +105,19 @@ function updateOpenAI(
   return { ...content, openai: { ...(content.openai ?? {}), ...patch } }
 }
 
-function updateQuestion(
-  content: ManagedPromptContent,
-  key: string,
-  patch: Partial<ManagedPromptQuestion>,
-): ManagedPromptContent {
-  const questions = { ...(content.systemOne?.questions ?? {}) }
-  const current = questions[key] ?? { type: 'noul', instructions: '' }
-  questions[key] = { ...current, ...patch }
-  return { ...content, systemOne: { ...(content.systemOne ?? {}), questions } }
-}
-
-function updateCriterion(
-  content: ManagedPromptContent,
-  key: string,
-  criterion: string,
-  value: string,
-): ManagedPromptContent {
-  const current = content.systemOne?.questions?.[key]
-  const criteria = { ...(current?.criteria ?? {}), [criterion]: value }
-  return updateQuestion(content, key, { criteria })
-}
-
 /** Editable Prompt content. Supplement layers only expose append-only fields.
- * 可编辑的 Prompt 内容；补充层只暴露追加字段。
+ * The intent participation contract is fixed server-side; its stored questions
+ * are neither shown nor edited.
+ * 可编辑的 Prompt 内容；补充层只暴露追加字段。意图参与契约固定在服务端，
+ * 已存储的问题集既不展示也不编辑。
  */
 export function PromptEditor({ kind, provider, scope, content, onChange, insertRef }: PromptEditorProps) {
   const account = scope === 'account'
   const isJev = kind === 'intent_participation' && provider === 'jev'
-  const jevQuestions = content.systemOne?.questions ?? {}
-  const firstJevKey = Object.keys(jevQuestions)[0] ?? JEV_QUESTIONS[0].key
-  const defaultField = isJev ? `q:${firstJevKey}` : 'systemPrompt'
-  const [addRole, setAddRole] = useState<ManagedPromptRole | ''>('')
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
-
   // Keep the latest props reachable from the stable insert callback.
   // 让稳定的插入回调始终能读到最新的 props。
-  const latest = useRef({ content, onChange, defaultField })
-  latest.current = { content, onChange, defaultField }
+  const latest = useRef({ content, onChange, defaultField: 'systemPrompt' })
+  latest.current = { content, onChange, defaultField: 'systemPrompt' }
   const focusedField = useRef<string | null>(null)
   const elements = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>())
 
@@ -237,10 +139,7 @@ export function PromptEditor({ kind, provider, scope, content, onChange, insertR
       const start = element?.selectionStart ?? value.length
       const end = element?.selectionEnd ?? start
       const nextValue = value.slice(0, start) + token + value.slice(end)
-      const nextContent = field.startsWith('q:')
-        ? updateQuestion(current, field.slice(2), { instructions: nextValue })
-        : updateOpenAI(current, { [field]: nextValue })
-      latest.current.onChange(nextContent)
+      latest.current.onChange(updateOpenAI(current, { [field]: nextValue }))
       if (element) {
         element.focus()
         const caret = start + token.length
@@ -270,178 +169,11 @@ export function PromptEditor({ kind, provider, scope, content, onChange, insertR
     },
   })
 
-  const addQuestion = () => {
-    if (!addRole) {
-      return
-    }
-    const questions = { ...(content.systemOne?.questions ?? {}) }
-    const key = addRole === 'custom' ? nextCustomKey(questions) : addRole
-    if (key in questions) {
-      return
-    }
-    questions[key] =
-      addRole === 'custom'
-        ? { type: 'noul', instructions: '', role: 'custom', weight: 1 }
-        : addedQuestion(addRole)
-    onChange({ ...content, systemOne: { ...(content.systemOne ?? {}), questions } })
-    setAddRole('')
-  }
-
-  const renameQuestion = (oldKey: string, rawKey: string) => {
-    const nextKey = rawKey.replace(/[^A-Za-z0-9_]/g, '')
-    if (nextKey === '' || nextKey === oldKey || !QUESTION_KEY_PATTERN.test(nextKey)) {
-      return
-    }
-    const questions = { ...(content.systemOne?.questions ?? {}) }
-    if (nextKey in questions) {
-      return
-    }
-    const entries = Object.entries(questions).map(
-      ([key, item]) => [key === oldKey ? nextKey : key, item] as const,
-    )
-    onChange({ ...content, systemOne: { ...(content.systemOne ?? {}), questions: Object.fromEntries(entries) } })
-  }
-
-  const removeQuestion = (key: string) => {
-    const questions = { ...(content.systemOne?.questions ?? {}) }
-    delete questions[key]
-    onChange({ ...content, systemOne: { ...(content.systemOne ?? {}), questions } })
-    setPendingDelete(null)
-  }
-
   if (isJev) {
-    const entries = Object.entries(jevQuestions)
-    const usedRoles = new Set(entries.map(([key, item]) => item.role ?? inferRoleForKey(key)))
-    const availableStandardRoles = STANDARD_PROMPT_ROLES.filter((role) => !usedRoles.has(role))
     return (
-      <div className="space-y-4">
-        <p className="text-xs text-muted-foreground">
-          {account
-            ? '问题可增删；Role 决定对应的内置规则，删除标准 Role 后对应内置规则不再生效。'
-            : '补充层只能追加说明，不能新增题目或修改 Role/Type/Criteria。'}
-        </p>
-        {account ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="space-y-1 text-xs text-muted-foreground">
-              <span>添加问题</span>
-              <Select
-                aria-label="添加问题类型"
-                value={addRole}
-                onChange={(event) => setAddRole(event.target.value as ManagedPromptRole | '')}
-                containerClassName="w-44"
-              >
-                <option value="">选择…</option>
-                {availableStandardRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {PROMPT_ROLE_LABELS[role]}
-                  </option>
-                ))}
-                <option value="custom">自定义问题</option>
-              </Select>
-            </label>
-            <Button type="button" size="sm" variant="outline" onClick={addQuestion} disabled={!addRole}>
-              添加
-            </Button>
-          </div>
-        ) : null}
-        {entries.map(([key, item]) => {
-          const role = item.role ?? inferRoleForKey(key)
-          const title = questionTitle(key, item)
-          return (
-            <div key={key} className="space-y-2 rounded-md border border-border p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{PROMPT_ROLE_LABELS[role]}</Badge>
-                {role === 'custom' && account ? (
-                  <Input
-                    aria-label="自定义问题 key"
-                    value={key}
-                    className="w-36"
-                    onChange={(event) => renameQuestion(key, event.target.value)}
-                  />
-                ) : (
-                  <code className="text-xs text-muted-foreground">{key}</code>
-                )}
-                <Badge variant="secondary">{item.type}</Badge>
-                {account ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="ml-auto"
-                    aria-label={`删除 ${title}`}
-                    onClick={() => (role === 'custom' ? removeQuestion(key) : setPendingDelete(key))}
-                  >
-                    <Trash2 aria-hidden />
-                    删除
-                  </Button>
-                ) : null}
-              </div>
-              <Textarea
-                aria-label={`${title} Instructions`}
-                value={item.instructions ?? ''}
-                {...fieldProps(`q:${key}`)}
-                onChange={(event) =>
-                  onChange(updateQuestion(content, key, { instructions: event.target.value }))
-                }
-                placeholder={account ? '编辑题目描述' : '补充说明（追加到基础描述后）'}
-              />
-              {account && item.type === 'noul' ? (
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>Weight（-10 ~ 10）</span>
-                  <Input
-                    type="number"
-                    min={-10}
-                    max={10}
-                    step={1}
-                    aria-label={`${title} Weight`}
-                    className="w-24"
-                    value={item.weight ?? ''}
-                    onChange={(event) =>
-                      onChange(
-                        updateQuestion(content, key, {
-                          weight: event.target.value === '' ? undefined : Number(event.target.value),
-                        }),
-                      )
-                    }
-                  />
-                </label>
-              ) : null}
-              {account && item.type === 'choice' && item.criteria ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {Object.entries(item.criteria).map(([criterion, text]) => (
-                    <label key={criterion} className="space-y-1 text-xs text-muted-foreground">
-                      <span>
-                        <code className="font-mono text-foreground/80">{criterion}</code> 描述
-                      </span>
-                      <Input
-                        aria-label={`${title} ${criterion} 描述`}
-                        value={text}
-                        onChange={(event) =>
-                          onChange(updateCriterion(content, key, criterion, event.target.value))
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-              ) : null}
-              {account && pendingDelete === key ? (
-                <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  <p>删除「{title}」后对应内置规则不再生效。</p>
-                  <div className="mt-2 flex gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => setPendingDelete(null)}>
-                      取消
-                    </Button>
-                    <Button type="button" size="sm" variant="destructive" onClick={() => removeQuestion(key)}>
-                      确认删除
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
-        {entries.length === 0 ? <p className="text-sm text-muted-foreground">至少需要 1 个问题。</p> : null}
-      </div>
+      <p className="rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
+        {CLASSIFICATION_CONTRACT_NOTE}
+      </p>
     )
   }
 

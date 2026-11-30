@@ -18,6 +18,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -46,6 +48,8 @@ type BotAccountQuery struct {
 	withMessagesBotID                       *MessageQuery
 	withMemoriesBotID                       *MemoryQuery
 	withAgentOutboundMessagesBotID          *AgentOutboundMessageQuery
+	withIntentRequestsBotID                 *IntentRequestQuery
+	withIntentSilencesBotID                 *IntentSilenceQuery
 	modifiers                               []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -325,6 +329,50 @@ func (_q *BotAccountQuery) QueryAgentOutboundMessagesBotID() *AgentOutboundMessa
 	return query
 }
 
+// QueryIntentRequestsBotID chains the current query on the "intent_requests_bot_id" edge.
+func (_q *BotAccountQuery) QueryIntentRequestsBotID() *IntentRequestQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(botaccount.Table, botaccount.FieldID, selector),
+			sqlgraph.To(intentrequest.Table, intentrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, botaccount.IntentRequestsBotIDTable, botaccount.IntentRequestsBotIDColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryIntentSilencesBotID chains the current query on the "intent_silences_bot_id" edge.
+func (_q *BotAccountQuery) QueryIntentSilencesBotID() *IntentSilenceQuery {
+	query := (&IntentSilenceClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(botaccount.Table, botaccount.FieldID, selector),
+			sqlgraph.To(intentsilence.Table, intentsilence.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, botaccount.IntentSilencesBotIDTable, botaccount.IntentSilencesBotIDColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
 // First returns the first BotAccount entity from the query.
 // Returns a *NotFoundError when no BotAccount was found.
 func (_q *BotAccountQuery) First(ctx context.Context) (*BotAccount, error) {
@@ -528,6 +576,8 @@ func (_q *BotAccountQuery) Clone() *BotAccountQuery {
 		withMessagesBotID:                       _q.withMessagesBotID.Clone(),
 		withMemoriesBotID:                       _q.withMemoriesBotID.Clone(),
 		withAgentOutboundMessagesBotID:          _q.withAgentOutboundMessagesBotID.Clone(),
+		withIntentRequestsBotID:                 _q.withIntentRequestsBotID.Clone(),
+		withIntentSilencesBotID:                 _q.withIntentSilencesBotID.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -655,6 +705,28 @@ func (_q *BotAccountQuery) WithAgentOutboundMessagesBotID(opts ...func(*AgentOut
 	return _q
 }
 
+// WithIntentRequestsBotID tells the query-builder to eager-load the nodes that are connected to
+// the "intent_requests_bot_id" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *BotAccountQuery) WithIntentRequestsBotID(opts ...func(*IntentRequestQuery)) *BotAccountQuery {
+	query := (&IntentRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withIntentRequestsBotID = query
+	return _q
+}
+
+// WithIntentSilencesBotID tells the query-builder to eager-load the nodes that are connected to
+// the "intent_silences_bot_id" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *BotAccountQuery) WithIntentSilencesBotID(opts ...func(*IntentSilenceQuery)) *BotAccountQuery {
+	query := (&IntentSilenceClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withIntentSilencesBotID = query
+	return _q
+}
+
 // GroupBy is used to group vertices by one or more fields/columns.
 // It is often used with aggregate functions, like: count, max, mean, min, sum.
 //
@@ -733,7 +805,7 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 	var (
 		nodes       = []*BotAccount{}
 		_spec       = _q.querySpec()
-		loadedTypes = [11]bool{
+		loadedTypes = [13]bool{
 			_q.withContactsBotID != nil,
 			_q.withQqGroupsBotID != nil,
 			_q.withGroupMembersBotID != nil,
@@ -745,6 +817,8 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 			_q.withMessagesBotID != nil,
 			_q.withMemoriesBotID != nil,
 			_q.withAgentOutboundMessagesBotID != nil,
+			_q.withIntentRequestsBotID != nil,
+			_q.withIntentSilencesBotID != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -853,6 +927,24 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 			func(n *BotAccount) { n.Edges.AgentOutboundMessagesBotID = []*AgentOutboundMessage{} },
 			func(n *BotAccount, e *AgentOutboundMessage) {
 				n.Edges.AgentOutboundMessagesBotID = append(n.Edges.AgentOutboundMessagesBotID, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withIntentRequestsBotID; query != nil {
+		if err := _q.loadIntentRequestsBotID(ctx, query, nodes,
+			func(n *BotAccount) { n.Edges.IntentRequestsBotID = []*IntentRequest{} },
+			func(n *BotAccount, e *IntentRequest) {
+				n.Edges.IntentRequestsBotID = append(n.Edges.IntentRequestsBotID, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withIntentSilencesBotID; query != nil {
+		if err := _q.loadIntentSilencesBotID(ctx, query, nodes,
+			func(n *BotAccount) { n.Edges.IntentSilencesBotID = []*IntentSilence{} },
+			func(n *BotAccount, e *IntentSilence) {
+				n.Edges.IntentSilencesBotID = append(n.Edges.IntentSilencesBotID, e)
 			}); err != nil {
 			return nil, err
 		}
@@ -1175,6 +1267,66 @@ func (_q *BotAccountQuery) loadAgentOutboundMessagesBotID(ctx context.Context, q
 	}
 	query.Where(predicate.AgentOutboundMessage(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(botaccount.AgentOutboundMessagesBotIDColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.BotID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "bot_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *BotAccountQuery) loadIntentRequestsBotID(ctx context.Context, query *IntentRequestQuery, nodes []*BotAccount, init func(*BotAccount), assign func(*BotAccount, *IntentRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*BotAccount)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentrequest.FieldBotID)
+	}
+	query.Where(predicate.IntentRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(botaccount.IntentRequestsBotIDColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.BotID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "bot_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *BotAccountQuery) loadIntentSilencesBotID(ctx context.Context, query *IntentSilenceQuery, nodes []*BotAccount, init func(*BotAccount), assign func(*BotAccount, *IntentSilence)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*BotAccount)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentsilence.FieldBotID)
+	}
+	query.Where(predicate.IntentSilence(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(botaccount.IntentSilencesBotIDColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

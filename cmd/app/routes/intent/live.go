@@ -342,15 +342,5 @@ func (h *Handler) auditReplayAllowed(ctx context.Context, decision int64) bool {
 		return errors.Is(err, domain.ErrSnapshotNotFound)
 	}
 	messages := snapshotContextMessages(snapshot.Input)
-	if snapshot.Input.Topics != nil {
-		if ref := snapshot.Input.Topics.Reference; ref != nil {
-			messages = append(messages, contextMessageView(*ref, false))
-		}
-		for _, candidate := range snapshot.Input.Topics.Candidates {
-			for _, message := range candidate.History {
-				messages = append(messages, contextMessageView(message, false))
-			}
-		}
-	}
 	return len(h.allowedHistorySources(ctx, record, messages)) == len(messages)
 }

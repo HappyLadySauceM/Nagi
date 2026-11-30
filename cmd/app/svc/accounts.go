@@ -92,6 +92,19 @@ func (c *AccountConnection) OwnsBotID(botID int64) bool {
 
 // BotNickname reads the nickname of the account bound to the inbound bot ID.
 // BotNickname 按入站账号 ID 读取已绑定账号的昵称。
+// BotIDs lists every connected bot account's QQ id for cross-account loop guards.
+// BotIDs 列出所有已连接机器人账号的 QQ 号，供跨账号循环防护使用。
+func (a *Accounts) BotIDs() []int64 {
+	connections := a.List()
+	out := make([]int64, 0, len(connections))
+	for _, conn := range connections {
+		if id, ok := conn.BotID(); ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (a *Accounts) BotNickname(botID int64) string {
 	var nickname string
 	matched := false

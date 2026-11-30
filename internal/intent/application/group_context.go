@@ -37,6 +37,9 @@ func recentGroupMessages(in domain.Input, retained bool) ([]domain.Message, bool
 	return history[newest:], true
 }
 
+// callsAccount reports whether one history message directly addresses this bot
+// via an at segment or a leading call name.
+// callsAccount 报告一条历史消息是否通过 at 段或句首称呼直接指向本机器人。
 func callsAccount(in domain.Input, m domain.Message) bool {
 	segments := evidenceSegments(m)
 	bot := strconv.FormatInt(in.Task.BotID, 10)
@@ -106,8 +109,12 @@ func groupEvidence(m domain.Message, at time.Time, source string) domain.GroupEv
 	return e
 }
 
-func buildGroupContext(in domain.Input, truncated bool) *domain.GroupContext {
-	out := &domain.GroupContext{Version: "group-context-c-v1", Meter: domain.GroupContextMeter, HistoryLimit: domain.GroupContextBudget, Truncated: truncated}
+// buildGroupContext assembles the bounded group evidence window with budget
+// metering; history evidence is dropped when the scope denied history reads.
+// buildGroupContext 组装带预算计量的有界群证据窗口；
+// 作用域拒绝历史读取时不带历史证据。
+func buildGroupContext(in domain.Input) *domain.GroupContext {
+	out := &domain.GroupContext{Version: "group-context-c-v1", Meter: domain.GroupContextMeter, HistoryLimit: domain.GroupContextBudget}
 	current := in.Task.Message
 	current.Segments = in.Task.Segments
 	out.Current = groupEvidence(current, current.CreatedAt, "pending_judgment")
@@ -121,8 +128,7 @@ func buildGroupContext(in domain.Input, truncated bool) *domain.GroupContext {
 	seen := make(map[evidenceKey]int)
 	add := func(m domain.Message, source string) {
 		current := in.Task.Message
-		lateConfirmedQuote := source == "quote" && m.IsBot && in.Topics.QuotedBot
-		if !lateConfirmedQuote && ((m.RowID > 0 && current.RowID > 0 && m.RowID >= current.RowID) || (!current.CreatedAt.IsZero() && m.CreatedAt.After(current.CreatedAt))) || (m.MessageID != 0 && !m.IsBot && m.MessageID == current.MessageID) {
+		if (m.RowID > 0 && current.RowID > 0 && m.RowID >= current.RowID) || (!current.CreatedAt.IsZero() && m.CreatedAt.After(current.CreatedAt)) || (m.MessageID != 0 && !m.IsBot && m.MessageID == current.MessageID) {
 			return
 		}
 		key := evidenceKey{m.MessageID, m.RowID, m.IsBot}
@@ -138,21 +144,8 @@ func buildGroupContext(in domain.Input, truncated bool) *domain.GroupContext {
 		seen[key] = len(out.Messages)
 		out.Messages = append(out.Messages, groupEvidence(m, current.CreatedAt, source))
 	}
-	if in.Topics != nil && in.Topics.Reference != nil {
-		add(*in.Topics.Reference, "quote")
-	}
-	if in.AwaitedRequest != nil {
-		add(*in.AwaitedRequest, "awaited")
-	}
 	for _, m := range in.Recent {
 		add(m, "recent")
-	}
-	if in.Topics != nil {
-		for i, topic := range in.Topics.Candidates {
-			for _, m := range slices.Backward(topic.History) {
-				add(m, domain.TopicQuestionKey(i))
-			}
-		}
 	}
 	budget := domain.GroupContextBudget - 2
 	selected := out.Messages[:0]
@@ -184,49 +177,16 @@ func buildGroupContext(in domain.Input, truncated bool) *domain.GroupContext {
 	return out
 }
 
-func withoutDecisionHistory(in domain.Input) domain.Input {
-	in.Policy.AllowHistoryRead = false
-	in.Recent, in.AwaitedRequest, in.Topics = nil, nil, nil
-	if in.GroupContext != nil {
-		in.GroupContext = buildGroupContext(in, false)
-	}
-	return in
-}
-
-func snapshotRecent(in domain.Input) []domain.Message {
-	if in.GroupContext == nil {
-		return in.Recent
-	}
-	recent := slices.Clone(in.Recent)
-	for i, m := range recent {
-		recent[i].Text = groupEvidence(m, in.Task.Message.CreatedAt, "recent").Text
-		recent[i].Segments = nil
-	}
-	return recent
-}
-
-func groupRecentAudit(window *domain.GroupContext) map[string]any {
-	if window == nil {
-		return nil
-	}
-	ids := make([]map[string]any, 0, len(window.Messages))
-	for _, m := range window.Messages {
-		ids = append(ids, map[string]any{"MessageID": m.MessageID, "RowID": m.RowID, "MillisecondsAgo": m.MillisecondsAgo, "Sources": m.Sources, "Truncated": m.Truncated})
-	}
-	return map[string]any{"Version": window.Version, "Meter": window.Meter, "HistoryUnits": window.HistoryUnits, "HistoryLimit": window.HistoryLimit, "Truncated": window.Truncated, "Messages": ids}
-}
-
-func markTranscribedSegments(segments []ob.Segment) []ob.Segment {
-	segments = slices.Clone(segments)
-	for i, segment := range segments {
-		if segment.Type == ob.SegRecord {
-			segments[i].Data = map[string]string{media.TranscriptMarker: "true"}
-			for key, value := range segment.Data {
-				if key != media.TranscriptMarker {
-					segments[i].Data[key] = value
-				}
-			}
+// sourceFor labels the evidence source of one history message.
+// sourceFor 标注一条历史消息的证据来源。
+func sourceFor(in domain.Input, m domain.Message) string {
+	for _, segment := range in.Task.Segments {
+		if segment.Type == ob.SegReply && strconv.FormatInt(m.MessageID, 10) == segment.Data["id"] {
+			return "quote"
 		}
 	}
-	return segments
+	if m.IsBot {
+		return "bot_reply"
+	}
+	return "history"
 }

@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Button } from '../../../components/ui/button'
 import { recordedFlow, runReasonText, stageLabel, type RunRow } from '../live-decision-data'
+import { Badge } from '../../../components/ui/badge'
 import { FeedbackState } from '../../../components/feedback-state'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../../../components/ui/sheet'
 import { Skeleton } from '../../../components/ui/skeleton'
+import { cn } from '../../../lib/utils'
 import { AuditTimeline } from '../audit-timeline'
 import { OutboundTimeline } from '../outbound-timeline'
 import { useDecision, useInboundMessage } from '../queries'
@@ -17,7 +19,61 @@ import { DeliveryPanel } from './delivery-panel'
 import { ReplayControls } from './replay-controls'
 import { FlowRunView } from './flow-run-view'
 import { jobStatus, segmentLabels } from './inbound-labels'
+import { isSceneEngineRun } from './flow-versions'
 import { LegacyStepTimeline } from './legacy-step-timeline'
+import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT } from './reason-text'
+
+const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
+
+/** One-screen scene-engine answer: scene tag, matched hard rule, wait state and the five-dimension score. */
+function SceneSummary({ detail }: { detail: DecisionDetailEntry }) {
+  const scene = detail.sceneId
+  const scores = detail.scores
+  const hasScores = SCORE_DIMENSIONS.some(key => typeof scores[key] === 'number')
+  if (!scene && !detail.hardRule && !hasScores) return null
+  return (
+    <Card className="space-y-3 p-5 text-sm" aria-label="场景判定摘要">
+      <h3 className="font-semibold">场景判定</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        {scene ? <>
+          <Badge variant="secondary" className="font-mono">{scene}</Badge>
+          <span className="text-muted-foreground">{SCENE_CLASS_TEXT[detail.sceneClass ?? scene.charAt(0)] ?? detail.sceneClass} 类</span>
+        </> : null}
+        {detail.target ? <Badge variant="outline">{SCENE_TARGET_TEXT[detail.target] ?? detail.target}</Badge> : null}
+        {detail.hardRule && detail.hardRule !== 'R13' ? <Badge variant="warning">命中规则 {detail.hardRule}</Badge> : null}
+        {detail.controlTask ? <Badge variant="outline">{CONTROL_TASK_TEXT[detail.controlTask] ?? detail.controlTask}</Badge> : null}
+        {detail.waitTimeMs && detail.waitTimeMs > 0 ? <Badge variant="warning">等待 {detail.waitTimeMs} ms 后重评</Badge> : null}
+      </div>
+      {detail.requestId ? <p className="break-all font-mono text-xs text-muted-foreground">等待请求 {detail.requestId}</p> : null}
+      {hasScores ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium">回复必要性评分</span>
+            <span className="font-mono">总分 {typeof scores.total === 'number' ? scores.total : '—'}</span>
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {SCORE_DIMENSIONS.map(key => {
+              const score = scores[key]
+              return (
+                <li key={key} className="rounded-lg border border-border px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span>{SCORE_V2_TEXT[key]}</span>
+                    <span className="font-mono">{typeof score === 'number' ? score : '—'}</span>
+                  </div>
+                  {typeof score === 'number' ? (
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
+                      <div className={cn('h-full rounded-full', key === 'penalty' ? 'bg-destructive' : 'bg-primary')} style={{ width: `${Math.max(0, Math.min(100, score))}%` }} />
+                    </div>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </Card>
+  )
+}
 
 export function DecisionDetailSheet({
   decisionId,
@@ -100,6 +156,7 @@ export function DecisionDetailSheet({
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {row && <RunSteps row={row} position={position} seek={seek} />}
           {formal && <>
+            {run && isSceneEngineRun(run) && <SceneSummary detail={formal} />}
             {run?.snapshotStatus === 'legacy' && <DecisionConclusion run={run} />}
             {(!run || run.snapshotStatus === 'legacy') && <LegacyStepTimeline detail={formal} />}
             <AuditTimeline botId={formal.botId} jobId={formal.jobId} decisionRunId={run?.runId} />

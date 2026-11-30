@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -238,15 +239,18 @@ func TestPromptSyncRemoteVersionConflict(t *testing.T) {
 	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
+	// The classification contract is exact: any content drift at the same
+	// remote version is rejected as invalid before a conflict can be judged.
+	// 分类契约是精确的：同一远端版本上的任何内容漂移都会先被判为无效。
 	changed := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderJev))
 	var parsed map[string]any
 	_ = json.Unmarshal(changed, &parsed)
 	parsed["Provider"] = "jev"
-	parsed["SystemOne"].(map[string]any)["Questions"].(map[string]any)["directed_to_bot"].(map[string]any)["Instructions"] = "changed"
+	parsed["SystemOne"].(map[string]any)["Questions"].(map[string]any)["primary_scene"].(map[string]any)["Instructions"] = "changed"
 	raw, _ := json.Marshal(parsed)
 	remote.remote.Prompt = raw
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); !errors.Is(err, domain.ErrPromptRemoteVersionConflict) {
-		t.Fatalf("err = %v, want version conflict", err)
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
+		t.Fatalf("err = %v, want remote invalid", err)
 	}
 }
 
@@ -401,4 +405,8 @@ func TestResolveForStillRejectsUnknownVariableOnSave(t *testing.T) {
 	if err == nil {
 		t.Fatal("unknown variable accepted on save")
 	}
+}
+
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

@@ -481,7 +481,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	mediaService media.Transcriber,
 	promptService *intentapp.PromptService,
 	scope *scopeapp.Service, conv *conversationapp.Service, accounts *svc.Accounts, executor intentcontracts.ReplyExecutor,
-	identity *observability.Identities, rules *intentinfra.RulesetsRepo, audit auditcontracts.AIRecorder, consentProcessor func(context.Context, conversationdomain.Job) error, resume func(context.Context) (bool, error),
+	identity *observability.Identities, audit auditcontracts.AIRecorder, consentProcessor func(context.Context, conversationdomain.Job) error, resume func(context.Context) (bool, error),
 ) (*conversationinfra.Worker, *intentinfra.DecisionsRepo, intentcontracts.SimulationEvaluator, *intentapp.PromptService, *intentapp.ReplayService, error) {
 	if pool == nil || scope == nil || conv == nil {
 		return nil, nil, nil, nil, nil, nil
@@ -509,6 +509,14 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	requestsRepo, err := intentinfra.NewRequestsRepo(pool)
+	if err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
+	silencesRepo, err := intentinfra.NewSilencesRepo(pool)
+	if err != nil {
+		return nil, nil, nil, nil, nil, err
+	}
 	decider, err := intentapp.NewDecider(intentapp.Options{
 		Prompts: promptService,
 		Media:   mediaService, Transcripts: transcripts, Semantic: semantic,
@@ -516,12 +524,15 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		Activity: activityReader{svc: conv},
 		Scopes:   scope,
 		Recorder: decisionsRepo,
-		Rules:    rules,
 		Executor: executor,
-		Thresholds: intentdomain.Thresholds{
-			Continuation:      live.Intent.ContinuationThreshold,
-			Interjection:      live.Intent.InterjectionThreshold,
-			AddressedOtherMax: live.Intent.AddressedOtherMax,
+		Requests: requestsRepo,
+		Silences: silencesRepo,
+		BotIDs:   accounts.BotIDs,
+		Engine: intentdomain.EngineConfig{
+			Mode:           intentdomain.ModeBalanced,
+			Thresholds:     intentdomain.ThresholdsForMode(intentdomain.ModeBalanced),
+			Wait:           intentdomain.DefaultWaitTiming(),
+			AllowProactive: true,
 		},
 		HistoryLimit: live.Context.HistoryLimit,
 		Provider:     live.Intent.Provider,
@@ -536,17 +547,12 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		Dynamic: func() intentapp.RuntimeConfig {
 			current := settings.Settings()
 			return intentapp.RuntimeConfig{
-				Enabled:          current.Intent.Enabled,
-				AIEnabled:        current.AI.Enabled,
-				HistoryLimit:     current.Context.HistoryLimit,
-				Provider:         current.Intent.Provider,
-				Model:            current.Intent.Model,
-				TopicIdleSeconds: current.Intent.ActiveTopicIdleSeconds(),
-				Thresholds: intentdomain.Thresholds{
-					Continuation:      current.Intent.ContinuationThreshold,
-					Interjection:      current.Intent.InterjectionThreshold,
-					AddressedOtherMax: current.Intent.AddressedOtherMax,
-				},
+				Enabled:      current.Intent.Enabled,
+				AIEnabled:    current.AI.Enabled,
+				HistoryLimit: current.Context.HistoryLimit,
+				Provider:     current.Intent.Provider,
+				Model:        current.Intent.Model,
+				Engine:       engineConfig(current),
 			}
 		},
 		Logger: logger,
@@ -580,14 +586,24 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			return intentapp.WithRuntimeConfig(ctx, intentapp.RuntimeConfig{
 				Enabled: current.Intent.Enabled, AIEnabled: current.AI.Enabled,
 				HistoryLimit: current.Context.HistoryLimit, Provider: current.Intent.Provider, Model: current.Intent.Model,
-				TopicIdleSeconds: current.Intent.ActiveTopicIdleSeconds(),
-				Thresholds: intentdomain.Thresholds{
-					Continuation:      current.Intent.ContinuationThreshold,
-					Interjection:      current.Intent.InterjectionThreshold,
-					AddressedOtherMax: current.Intent.AddressedOtherMax,
-				},
+				Engine: engineConfig(current),
 			}), snapshot.Version
 		},
 	}, logger)
 	return worker, decisionsRepo, decider, promptService, replayService, err
+}
+
+// engineConfig maps the editable settings onto the scene-engine configuration.
+// The mode/threshold/wait controls land with the settings console update;
+// until then the balanced preset with proactive participation applies.
+// engineConfig 把可编辑设置映射为场景引擎配置。
+// 模式/阈值/等待的设置控件随控制台改造上线；此前使用均衡预设并允许主动参与。
+func engineConfig(current settingsdomain.Settings) intentdomain.EngineConfig {
+	engine := intentdomain.EngineConfig{
+		Mode:           intentdomain.ModeBalanced,
+		Thresholds:     intentdomain.ThresholdsForMode(intentdomain.ModeBalanced),
+		Wait:           intentdomain.DefaultWaitTiming(),
+		AllowProactive: true,
+	}
+	return engine
 }

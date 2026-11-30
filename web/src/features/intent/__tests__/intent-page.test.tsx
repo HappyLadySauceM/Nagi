@@ -1,16 +1,34 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DecisionHistoryPage, IntentPage } from '../intent-page'
 
 const fixture = vi.hoisted(() => ({ live: vi.fn(), account: vi.fn() }))
+
+const settingsFixture = vi.hoisted(() => {
+  const settings = {
+    Role: { BotName: 'Nagi' },
+    Context: { HistoryLimit: 30 },
+    AI: { Enabled: true, BaseURL: 'https://llm.example/v1', Model: 'test-model', MaxOutputTokens: 400, GenerationTimeoutSeconds: 25 },
+    Intent: {
+      Enabled: true, Provider: 'jev', Endpoint: 'https://api.example/v1/systemone', Model: 'jev-latest', TimeoutSeconds: 3,
+      ContinuationThreshold: 0.8, InterjectionThreshold: 0.95, AddressedOtherMax: 0.6,
+      TopicContinuationEnabled: false, TopicIdleSeconds: 300,
+    },
+    Agent: { MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30, Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 } },
+    Messages: { RetentionDays: 30 },
+    Tools: { TimeoutSeconds: 5, MaxResultBytes: 8192, PermissionDefaults: {} },
+  }
+  return { Settings: settings, Defaults: settings, Version: 1, UpdatedBy: 'admin', Persisted: true, Credentials: { AI: true, Intent: true }, Providers: [] }
+})
 
 vi.mock('../use-live-decisions', () => ({ useLiveDecisions: fixture.live }))
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn(),
+  useRouter: () => undefined,
 }))
 
 vi.mock('../../accounts/account-context', () => ({
@@ -24,17 +42,28 @@ vi.mock('../../settings/models', () => ({
 
 vi.mock('../../../lib/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/api/client')>()
-  return { ...actual, apiRequest: vi.fn(async () => ({ Total: 0, SemanticCalls: 0, SemanticSuccess: 0, Degraded: 0, Replies: 0, Silent: 0, AverageLatencyMS: 0 })) }
+  return {
+    ...actual,
+    apiRequest: vi.fn(async (path: string) => {
+      if (path === '/api/v1/settings') return settingsFixture
+      return { Total: 0, SemanticCalls: 0, SemanticSuccess: 0, Degraded: 0, Replies: 0, Silent: 0, AverageLatencyMS: 0 }
+    }),
+  }
 })
 
 vi.mock('../flow/flow-workbench', () => ({ FlowWorkbench: () => <div>流程工作台</div> }))
 
-vi.mock('../rules-page', () => ({
-  RulesPage: ({ embedded }: { embedded?: boolean }) => <div>参与判断工作台{embedded ? '（内嵌）' : ''}</div>,
-}))
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+  })
+})
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   fixture.live.mockReset()
   fixture.account.mockReset()
 })
@@ -55,17 +84,18 @@ function row(id: number, day: number, decision = 'silent') {
 }
 
 
-it('merges rules and semantic prompts into one 参与判断 tab', async () => {
+it('keeps overview and config tabs after the ruleset workbench was removed', async () => {
   arrange(null)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><IntentPage /></QueryClientProvider>)
   const tabs = screen.getAllByRole('tab')
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['运行概览', '参与判断', '识别配置'])
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['运行概览', '识别配置'])
+  expect(screen.queryByRole('tab', { name: '参与判断' })).toBeNull()
   expect(screen.queryByRole('tab', { name: '规则管理' })).toBeNull()
   expect(screen.queryByRole('tab', { name: '模拟验证' })).toBeNull()
   expect(screen.queryByRole('tab', { name: '意图提示词' })).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: '参与判断' }))
-  expect(await screen.findByText('参与判断工作台（内嵌）')).toBeVisible()
+  fireEvent.click(screen.getByRole('tab', { name: '识别配置' }))
+  expect(await screen.findByText(/场景分类引擎（均衡模式）/)).toBeVisible()
   client.clear()
 })
 

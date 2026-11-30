@@ -34,10 +34,12 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleactivation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleentry"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrunevent"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
@@ -136,10 +138,12 @@ func checkColumn(t, c string) error {
 			intentdecisionstep.Table:            intentdecisionstep.ValidColumn,
 			intentpromptversion.Table:           intentpromptversion.ValidColumn,
 			intentreplayevaluation.Table:        intentreplayevaluation.ValidColumn,
+			intentrequest.Table:                 intentrequest.ValidColumn,
 			intentruleactivation.Table:          intentruleactivation.ValidColumn,
 			intentruleentry.Table:               intentruleentry.ValidColumn,
 			intentruleset.Table:                 intentruleset.ValidColumn,
 			intentrunevent.Table:                intentrunevent.ValidColumn,
+			intentsilence.Table:                 intentsilence.ValidColumn,
 			intentstreamhead.Table:              intentstreamhead.ValidColumn,
 			memory.Table:                        memory.ValidColumn,
 			memoryconsentevent.Table:            memoryconsentevent.ValidColumn,

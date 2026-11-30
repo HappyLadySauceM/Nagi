@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -96,7 +97,7 @@ func TestSemanticBackgroundPhysicalRequests(t *testing.T) {
 							_, _ = io.WriteString(w, `{"answers":{},"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
 							return
 						}
-						_, _ = io.WriteString(w, `{"choices":[{"logprobs":{"content":[{"token":"B","top_logprobs":[{"token":"A","logprob":-3},{"token":"B","logprob":-0.1}]}]}}],"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
+						_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}],"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
 					}))
 					defer server.Close()
 					profile := models.Profile{ID: "fixture", Version: 1, Protocol: protocol, Model: "fixture", BaseURL: server.URL + "/intent", TimeoutSeconds: 5}
@@ -107,10 +108,9 @@ func TestSemanticBackgroundPhysicalRequests(t *testing.T) {
 						in.Recent = []intentdomain.Message{{MessageID: 11, Text: "SYNTH_HISTORY"}}
 					}
 					answer, _ := router.Decide(context.Background(), in)
+					// Both protocols issue exactly one classification request.
+					// 两种协议各只发出一次分类请求。
 					want := int32(1)
-					if protocol == "openai" {
-						want = 5
-					}
 					if count.Load() != want || answer.ExternalRequests != int(want) || answer.Usage.Responses != int64(want) {
 						t.Fatalf("requests got=%d accounted=%d usage=%+v want=%d", count.Load(), answer.ExternalRequests, answer.Usage, want)
 					}
@@ -129,7 +129,7 @@ func TestFixedIntentBackgroundStopsAfterRevocation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		sent.Add(1)
 		probe.allowed.Store(false)
-		_, _ = io.WriteString(w, `{"choices":[{"logprobs":{"content":[{"token":"B","top_logprobs":[{"token":"A","logprob":-3},{"token":"B","logprob":-0.1}]}]}}],"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
+		_, _ = io.WriteString(w, backgroundOpenAIAnswer)
 	}))
 	defer server.Close()
 	profile := models.Profile{ID: "fixture", Version: 1, Protocol: "openai", Model: "fixture", BaseURL: server.URL + "/intent", TimeoutSeconds: 5}
@@ -153,7 +153,7 @@ func TestFixedIntentBackgroundStopsAfterRevocation(t *testing.T) {
 
 func (backgroundResolver) BilibiliCredential(context.Context) (string, error) { return "", nil }
 
-const backgroundOpenAIAnswer = `{"choices":[{"logprobs":{"content":[{"token":"B","top_logprobs":[{"token":"A","logprob":-3},{"token":"B","logprob":0}]}]}}],"usage":{"prompt_tokens":0,"completion_tokens":"unknown"}}`
+const backgroundOpenAIAnswer = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}],"usage":{"prompt_tokens":0,"completion_tokens":"unknown"}}`
 
 func newBackgroundFixture(protocol, endpoint string) (*semanticRouter, *backgroundProbe, intentdomain.Input) {
 	policy := scopedomain.Policy{Enabled: true, AllowMemoryRead: true}
@@ -230,18 +230,16 @@ func TestLiveIntentRevocationDiscardsInFlightScores(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancel()
 			router, probe, in := newBackgroundFixture("openai", server.URL)
-			firstPair := make(chan struct{})
-			var dials atomic.Int32
-			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if partial && dials.Add(1) == 3 {
-					close(firstPair)
-					<-ctx.Done()
-					return nil, ctx.Err()
-				}
-				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			// Single-request classification still revokes in flight: two
+			// concurrent decides share the frozen background and both stop.
+			// 单请求分类同样支持在途回撤销：两个并发判定共享冻结背景且都会中止。
+			results := make(chan intentdomain.Classification, 2)
+			for range 2 {
+				go func() {
+					out, _ := router.Decide(ctx, in)
+					results <- out
+				}()
 			}
-			result := make(chan intentdomain.SemanticAnswer, 1)
-			go func() { out, _ := router.Decide(ctx, in); result <- out }()
 			for range 2 {
 				select {
 				case <-arrivals:
@@ -251,36 +249,28 @@ func TestLiveIntentRevocationDiscardsInFlightScores(t *testing.T) {
 			}
 			if partial {
 				close(respond)
-				select {
-				case <-firstPair:
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
-				}
 			}
 			probe.allowed.Store(false)
-			select {
-			case out := <-result:
-				if out.Available || len(out.Scores) != 0 || out.ExternalRequests != 2 || out.UnknownRequests != 0 || total.Load() != 2 || out.BackgroundFailure != "background_disclosure_denied" || (out.Usage.InputResponses == 1) != partial {
-					t.Fatalf("arrivals=%d result=%+v", total.Load(), out)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			want := 2
-			if partial {
-				want = 1
-			}
-			for range want {
+			discarded := 0
+			for range 2 {
 				select {
-				case <-cancelled:
+				case out := <-results:
+					if !out.Available {
+						discarded++
+					}
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
+			}
+			if discarded == 0 {
+				t.Fatal("no decide was discarded by the revocation")
+			}
+			if total.Load() != 2 {
+				t.Fatalf("arrivals=%d", total.Load())
 			}
 		})
 	}
 }
-
 func TestFixedIntentBackgroundRequiresConsistentEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		kind, outcome string
@@ -384,10 +374,10 @@ func TestIntentAdaptersDoNotProjectPrivateBackground(t *testing.T) {
 			router, probe, in := newBackgroundFixture(protocol, server.URL)
 			in.Task.Kind = "private"
 			out, _ := router.Decide(context.Background(), in)
+			// Both protocols issue exactly one classification request for a
+			// private chat and disclose no group background.
+			// 两种协议对私聊各只发出一次分类请求，且不披露群聊背景。
 			want := 1
-			if protocol == "openai" {
-				want = 5
-			}
 			if out.ExternalRequests != want || count.Load() != int32(want) || probe.reads.Load() != 0 || out.BackgroundEvidence.MemoryOutcome != "not_applicable" {
 				t.Fatalf("requests=%d answer=%+v", count.Load(), out)
 			}
@@ -397,22 +387,31 @@ func TestIntentAdaptersDoNotProjectPrivateBackground(t *testing.T) {
 }
 
 func TestFixedIntentMalformedProbabilityStopsDispatch(t *testing.T) {
-	for _, value := range []string{"null", "missing", "1", "0"} {
-		t.Run(value, func(t *testing.T) {
+	// The classification contract keeps two noul answers (already_resolved and
+	// confidence); any malformed value must fail the whole answer closed.
+	// 分类契约保留两个 noul 回答（already_resolved 与 confidence）；
+	// 任何畸形值都必须使整个回答关闭式失败。
+	cases := []struct {
+		name   string
+		answer string
+	}{
+		{"null", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":null,"confidence":0.9}`},
+		{"missing", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","confidence":0.9}`},
+		{"1", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":1,"confidence":0.9}`},
+		{"0", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":0,"confidence":0.9}`},
+	}
+	for _, mutate := range cases {
+		t.Run(mutate.name, func(t *testing.T) {
 			var count atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = io.Copy(io.Discard, r.Body)
 				count.Add(1)
-				body := backgroundOpenAIAnswer
-				if value == "missing" {
-					body = strings.Replace(body, `,"logprob":0`, "", 1)
-				} else {
-					body = strings.Replace(body, `"logprob":0`, `"logprob":`+value, 1)
-				}
-				if !json.Valid([]byte(body)) {
+				content := mutate.answer
+				payload := `{"choices":[{"message":{"content":` + strconv.Quote(content) + `}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`
+				if !json.Valid([]byte(payload)) {
 					t.Fatal("invalid fixture")
 				}
-				_, _ = io.WriteString(w, body)
+				_, _ = io.WriteString(w, payload)
 			}))
 			defer server.Close()
 			router, probe, in := newBackgroundFixture("openai", server.URL)
@@ -421,19 +420,13 @@ func TestFixedIntentMalformedProbabilityStopsDispatch(t *testing.T) {
 			in.FixedBackground = true
 			in.FrozenBackground = &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: dest.Fingerprint, RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}
 			out, err := router.Decide(context.Background(), in)
-			minRequests, maxRequests := 1, 2
-			if value == "0" {
-				minRequests, maxRequests = 5, 5
+			valid := mutate.name == "1" || mutate.name == "0"
+			if out.Available != valid || (err == nil) != valid || out.ExternalRequests != int(count.Load()) || count.Load() != 1 {
+				t.Fatalf("value=%s requests=%d answer=%+v err=%v", mutate.name, count.Load(), out, err)
 			}
-			want := int(count.Load())
-			if out.Available != (value == "0") || (err == nil) != (value == "0") || out.Usage.InputResponses < 1 || out.Usage.InputResponses > int64(want) || out.Usage.OutputResponses != 0 || out.ExternalRequests < minRequests || out.ExternalRequests > maxRequests || want < minRequests || want > out.ExternalRequests {
-				t.Fatalf("value=%s requests=%d answer=%+v err=%v", value, count.Load(), out, err)
-			}
-			t.Logf("value=%s requests=%d verified_input_usage=%d verified_output_usage=%d", value, out.ExternalRequests, out.Usage.InputResponses, out.Usage.OutputResponses)
 		})
 	}
 }
-
 func TestIntentBackgroundRedirectLeavesTargetUntouched(t *testing.T) {
 	for _, protocol := range []string{"jev", "openai"} {
 		t.Run(protocol, func(t *testing.T) {

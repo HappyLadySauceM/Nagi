@@ -227,20 +227,21 @@ func (r *semanticRouter) CheckFrozenBackground(ctx context.Context, in intentdom
 	return reason
 }
 
-func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (intentdomain.SemanticAnswer, error) {
+func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (intentdomain.Classification, error) {
 	if !in.Policy.AllowHistoryRead {
-		in.Recent, in.AwaitedRequest, in.Topics = nil, nil, nil
+		in.Recent = nil
+		in.GroupContext = nil
 	}
 	decider, dest, err := r.resolve(ctx)
 	if err != nil {
 		if in.FixedBackground {
-			return intentdomain.SemanticAnswer{BackgroundFailure: "background_destination_unavailable"}, nil
+			return intentdomain.Classification{BackgroundFailure: "background_destination_unavailable"}, nil
 		}
-		return intentdomain.SemanticAnswer{}, err
+		return intentdomain.Classification{}, err
 	}
 	projection, evidence, reason := r.background.Prepare(ctx, in, dest)
 	if reason != "" {
-		return intentdomain.SemanticAnswer{BackgroundFailure: reason}, nil
+		return intentdomain.Classification{BackgroundFailure: reason}, nil
 	}
 	in.Background = projection
 	if !in.FixedBackground && evidence == nil && in.GroupContext == nil {

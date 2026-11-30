@@ -42,7 +42,7 @@ func (ScopePolicy) Fields() []ent.Field {
 	}
 }
 func (ScopePolicy) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "scope_policies", Checks: map[string]string{"scope_policies_scope_type_check": "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))", "scope_policies_reply_mode_check": "((reply_mode = ANY (ARRAY['mention_only'::text, 'intent_based'::text, 'always_reply'::text, 'observe_only'::text])))", "scope_policies_message_interval_ms_check": "(((message_interval_ms >= 0) AND (message_interval_ms <= 60000)))"}}}
+	return []schema.Annotation{entsql.Annotation{Table: "scope_policies", Checks: map[string]string{"scope_policies_scope_type_check": "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))", "scope_policies_reply_mode_check": "((reply_mode = ANY (ARRAY['mention_only'::text, 'intent_based'::text, 'observe_only'::text])))", "scope_policies_message_interval_ms_check": "(((message_interval_ms >= 0) AND (message_interval_ms <= 60000)))"}}}
 }
 func (ScopePolicy) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("bot_id", "scope_type", "scope_id").Unique().StorageKey("scope_policies_business_key")}

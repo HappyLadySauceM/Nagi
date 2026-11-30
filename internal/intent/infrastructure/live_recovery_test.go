@@ -63,8 +63,8 @@ func TestLiveRecoveryUsesDurableFacts(t *testing.T) {
 				}
 			}
 			if tc.window == "result" || tc.window == "completed" {
-				decision := domain.FinalDecision{RunID: run, Decision: domain.DecisionReply, ReasonCode: "always_reply", Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: run, Input: domain.SnapshotInput{Task: task, IntentAsked: true, GenerationEligible: true}}, Steps: []domain.Step{
-					{Index: 0, Phase: domain.StepRules, NodeID: domain.NodeRules, NodeVersion: 1, Status: domain.NodeStatusExecuted, Detail: map[string]any{"RuleEvents": []domain.CooldownEvent{{RuleID: domain.CooldownRuleID, Branch: "passed", Sequence: 1}}}},
+				decision := domain.FinalDecision{RunID: run, Decision: domain.DecisionReply, ReasonCode: "explicit_mention", Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: run, Input: domain.SnapshotInput{Task: task, IntentAsked: true, GenerationEligible: true}}, Steps: []domain.Step{
+					{Index: 0, Phase: domain.StepRules, NodeID: domain.NodeRules, NodeVersion: 1, Status: domain.NodeStatusExecuted},
 				}}
 				if err := r.SaveDecisionRecovery(ctx, task, decision); err != nil {
 					t.Fatal(err)

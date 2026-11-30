@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,8 +32,14 @@ type fakeJobRepo struct {
 		code     string
 		attempts int
 	}
-	recovered bool
-	claimed   map[int64]domain.Job
+	recovered   bool
+	claimed     map[int64]domain.Job
+	rescheduled []rescheduleRecord
+}
+
+type rescheduleRecord struct {
+	jobID int64
+	until time.Time
 }
 
 func (f *fakeJobRepo) ClaimReadyJobs(_ context.Context, limit int) ([]domain.Job, error) {
@@ -57,6 +64,17 @@ func (f *fakeJobRepo) ClaimReadyJobs(_ context.Context, limit int) ([]domain.Job
 	}
 	f.jobs = remaining
 	return out, nil
+}
+
+func (f *fakeJobRepo) RescheduleJob(_ context.Context, jobID int64, claim string, until time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if claim == "" || f.claimed[jobID].ClaimToken == "" {
+		return fmt.Errorf("fake: job %d not claimed", jobID)
+	}
+	delete(f.claimed, jobID)
+	f.rescheduled = append(f.rescheduled, rescheduleRecord{jobID: jobID, until: until})
+	return nil
 }
 
 func (f *fakeJobRepo) ReleaseJob(_ context.Context, _ int64, claim ...string) error {
@@ -644,4 +662,58 @@ func TestWorkerCancelsExecutionWhenRenewalFails(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker did not stop")
 	}
+}
+
+// TestWorkerReschedulesWaitDecisions verifies a WAIT decision parks the job
+// back into the pending queue without completing or failing it.
+// TestWorkerReschedulesWaitDecisions 验证 WAIT 决策把任务放回 pending 队列，
+// 既不完成也不失败。
+func TestWorkerReschedulesWaitDecisions(t *testing.T) {
+	waitJob := makeJob(7, "W")
+	waitJob.ClaimToken = "claim-w"
+	repo := &fakeJobRepo{jobs: []domain.Job{waitJob}}
+	until := time.Now().Add(10 * time.Second)
+	proc := &waitProcessor{until: until}
+	audit := &fakeAuditRecorder{}
+	worker, err := NewWorker(repo, proc, WorkerOptions{
+		Concurrency: 1, PollInterval: 2 * time.Millisecond, Audit: audit,
+	}, discardLogger())
+	if err != nil {
+		t.Fatalf("new worker: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("worker run: %v", err)
+		}
+	}()
+	waitFor(t, func() bool {
+		repo.mu.Lock()
+		defer repo.mu.Unlock()
+		return len(repo.rescheduled) == 1
+	})
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if repo.rescheduled[0].jobID != 7 || !repo.rescheduled[0].until.Equal(until) {
+		t.Fatalf("rescheduled = %+v", repo.rescheduled[0])
+	}
+	if len(repo.completed) != 0 || len(repo.failed) != 0 {
+		t.Fatalf("wait must not complete or fail: completed=%v failed=%v", repo.completed, repo.failed)
+	}
+	if len(audit.finishedRuns) == 0 || !strings.HasSuffix(audit.finishedRuns[0], ":done:wait_rescheduled") {
+		t.Fatalf("audit finishedRuns = %v", audit.finishedRuns)
+	}
+}
+
+// waitProcessor returns a wait reschedule for every job.
+// waitProcessor 对每个任务返回等待重排队。
+type waitProcessor struct {
+	until time.Time
+}
+
+func (p *waitProcessor) Process(_ context.Context, _ domain.Job) error {
+	return &domain.WaitRescheduleError{Until: p.until}
 }

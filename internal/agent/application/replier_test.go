@@ -840,7 +840,7 @@ func TestReplierUsesPerScopeLimits(t *testing.T) {
 	ledger := &fakeLedger{}
 	r, err := NewReplier(Options{
 		Runtime: fake, Scopes: &replierScopes{policies: map[string]scopedomain.Policy{
-			"100:private:700": {ScopeType: scopedomain.ScopePrivate, ScopeID: 700, StoreMessages: true, Enabled: true, ReplyMode: scopedomain.ModeAlwaysReply},
+			"100:private:700": {ScopeType: scopedomain.ScopePrivate, ScopeID: 700, StoreMessages: true, Enabled: true, ReplyMode: scopedomain.ModeMentionOnly},
 		}},
 		Senders: sender, Recorder: rec, Outbound: ledger,
 		Sending: outbounddomain.Limits{MaxMessages: 3, MaxCharsPerMessage: 500, MaxTotalChars: 1500},

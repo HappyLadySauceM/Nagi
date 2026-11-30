@@ -513,9 +513,9 @@ func TestIntentProcessorDefersGenerationResolution(t *testing.T) {
 		wantGeneration bool
 	}{
 		{"observe only", true, true, scopedomain.ModeObserveOnly, intentdomain.DecisionSilent, false},
-		{"generation disabled", true, false, scopedomain.ModeAlwaysReply, intentdomain.DecisionReply, false},
-		{"intent disabled", false, false, scopedomain.ModeAlwaysReply, "", false},
-		{"reply requires generation", true, true, scopedomain.ModeAlwaysReply, intentdomain.DecisionReply, true},
+		{"generation disabled", true, false, scopedomain.ModeMentionOnly, intentdomain.DecisionReply, false},
+		{"intent disabled", false, false, scopedomain.ModeMentionOnly, "", false},
+		{"reply requires generation", true, true, scopedomain.ModeMentionOnly, intentdomain.DecisionReply, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			probe := &intentProcessorProbe{resolveErr: credentialErr}
@@ -536,10 +536,11 @@ func TestIntentProcessorDefersGenerationResolution(t *testing.T) {
 				Enabled: tt.intentEnabled, AIEnabled: tt.aiEnabled,
 			})
 			processor := intentProcessor{decider: decider, models: probe}
-			err = processor.Process(ctx, conversationdomain.Job{
+			job := conversationdomain.Job{
 				ID: 1, BotID: 1, Kind: "group", TargetID: 20,
-				Message: conversationdomain.Message{PlatformMessageID: 1, SenderID: 2, Text: "synthetic"},
-			})
+				Message: conversationdomain.Message{PlatformMessageID: 1, SenderID: 2, Text: "@1 synthetic", Segments: []obdomain.Segment{{Type: obdomain.SegAt, Data: map[string]string{"qq": "1"}}}},
+			}
+			err = processor.Process(ctx, job)
 			if tt.wantGeneration {
 				if !errors.Is(err, credentialErr) || probe.resolveCalls != 1 {
 					t.Fatalf("process error=%v model resolutions=%d; want one failed generation", err, probe.resolveCalls)

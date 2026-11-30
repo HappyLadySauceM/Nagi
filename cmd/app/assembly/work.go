@@ -35,7 +35,6 @@ import (
 	echoinfra "github.com/HappyLadySauceM/Nagi/internal/echo/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
-	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	memoryapp "github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
@@ -111,9 +110,6 @@ type Runtime struct {
 	IntentSimulator intentcontracts.SimulationEvaluator
 	Prompts         *intentapp.PromptService
 	IntentReplayer  *intentapp.ReplayService
-	// Rulesets stores versioned intent rules; nil when the database is absent.
-	// Rulesets 存储版本化意图规则；未配置数据库时为 nil。
-	Rulesets *intentinfra.RulesetsRepo
 	// Outbound lists delivery records for the run detail API.
 	// Outbound 为运行详情 API 列出投递记录。
 	Outbound *outboundinfra.Repo
@@ -261,11 +257,6 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 			return nil, policyErr
 		}
 		rt.SendingPolicies = policiesRepo
-		rulesRepo, rulesErr := intentinfra.NewRulesetsRepo(pool)
-		if rulesErr != nil {
-			return nil, rulesErr
-		}
-		rt.Rulesets = rulesRepo
 		cacheRoot, cacheErr := os.UserCacheDir()
 		if cacheErr != nil {
 			return nil, cacheErr
@@ -541,7 +532,7 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 				return ok && conn.Connected()
 			})
 		}
-		worker, decisions, simulator, prompts, replayer, workerErr := buildWorker(cfg, logger, pool, settingsProvider, settingsService, mediaService, promptService, rt.Scope, rt.Conversation, rt.Registry, executor, identities, rt.Rulesets, rt.AIAudit, consentProcessor, resume)
+		worker, decisions, simulator, prompts, replayer, workerErr := buildWorker(cfg, logger, pool, settingsProvider, settingsService, mediaService, promptService, rt.Scope, rt.Conversation, rt.Registry, executor, identities, rt.AIAudit, consentProcessor, resume)
 		if workerErr != nil {
 			return nil, workerErr
 		}

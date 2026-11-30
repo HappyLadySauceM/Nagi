@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentrunbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecision"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -401,6 +402,21 @@ func (_u *MessageJobUpdate) AddAgentOutboundMessagesJobID(v ...*AgentOutboundMes
 	return _u.AddAgentOutboundMessagesJobIDIDs(ids...)
 }
 
+// AddIntentRequestIDs adds the "intent_requests" edge to the IntentRequest entity by IDs.
+func (_u *MessageJobUpdate) AddIntentRequestIDs(ids ...uuid.UUID) *MessageJobUpdate {
+	_u.mutation.AddIntentRequestIDs(ids...)
+	return _u
+}
+
+// AddIntentRequests adds the "intent_requests" edges to the IntentRequest entity.
+func (_u *MessageJobUpdate) AddIntentRequests(v ...*IntentRequest) *MessageJobUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentRequestIDs(ids...)
+}
+
 // Mutation returns the MessageJobMutation object of the builder.
 func (_u *MessageJobUpdate) Mutation() *MessageJobMutation {
 	return _u.mutation
@@ -500,6 +516,27 @@ func (_u *MessageJobUpdate) RemoveAgentOutboundMessagesJobID(v ...*AgentOutbound
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAgentOutboundMessagesJobIDIDs(ids...)
+}
+
+// ClearIntentRequests clears all "intent_requests" edges to the IntentRequest entity.
+func (_u *MessageJobUpdate) ClearIntentRequests() *MessageJobUpdate {
+	_u.mutation.ClearIntentRequests()
+	return _u
+}
+
+// RemoveIntentRequestIDs removes the "intent_requests" edge to IntentRequest entities by IDs.
+func (_u *MessageJobUpdate) RemoveIntentRequestIDs(ids ...uuid.UUID) *MessageJobUpdate {
+	_u.mutation.RemoveIntentRequestIDs(ids...)
+	return _u
+}
+
+// RemoveIntentRequests removes "intent_requests" edges to IntentRequest entities.
+func (_u *MessageJobUpdate) RemoveIntentRequests(v ...*IntentRequest) *MessageJobUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentRequestIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -829,6 +866,51 @@ func (_u *MessageJobUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(agentoutboundmessage.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IntentRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentRequestsIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -1222,6 +1304,21 @@ func (_u *MessageJobUpdateOne) AddAgentOutboundMessagesJobID(v ...*AgentOutbound
 	return _u.AddAgentOutboundMessagesJobIDIDs(ids...)
 }
 
+// AddIntentRequestIDs adds the "intent_requests" edge to the IntentRequest entity by IDs.
+func (_u *MessageJobUpdateOne) AddIntentRequestIDs(ids ...uuid.UUID) *MessageJobUpdateOne {
+	_u.mutation.AddIntentRequestIDs(ids...)
+	return _u
+}
+
+// AddIntentRequests adds the "intent_requests" edges to the IntentRequest entity.
+func (_u *MessageJobUpdateOne) AddIntentRequests(v ...*IntentRequest) *MessageJobUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddIntentRequestIDs(ids...)
+}
+
 // Mutation returns the MessageJobMutation object of the builder.
 func (_u *MessageJobUpdateOne) Mutation() *MessageJobMutation {
 	return _u.mutation
@@ -1321,6 +1418,27 @@ func (_u *MessageJobUpdateOne) RemoveAgentOutboundMessagesJobID(v ...*AgentOutbo
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAgentOutboundMessagesJobIDIDs(ids...)
+}
+
+// ClearIntentRequests clears all "intent_requests" edges to the IntentRequest entity.
+func (_u *MessageJobUpdateOne) ClearIntentRequests() *MessageJobUpdateOne {
+	_u.mutation.ClearIntentRequests()
+	return _u
+}
+
+// RemoveIntentRequestIDs removes the "intent_requests" edge to IntentRequest entities by IDs.
+func (_u *MessageJobUpdateOne) RemoveIntentRequestIDs(ids ...uuid.UUID) *MessageJobUpdateOne {
+	_u.mutation.RemoveIntentRequestIDs(ids...)
+	return _u
+}
+
+// RemoveIntentRequests removes "intent_requests" edges to IntentRequest entities.
+func (_u *MessageJobUpdateOne) RemoveIntentRequests(v ...*IntentRequest) *MessageJobUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveIntentRequestIDs(ids...)
 }
 
 // Where appends a list predicates to the MessageJobUpdate builder.
@@ -1680,6 +1798,51 @@ func (_u *MessageJobUpdateOne) sqlSave(ctx context.Context) (_node *MessageJob, 
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(agentoutboundmessage.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.IntentRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedIntentRequestsIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.IntentRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   messagejob.IntentRequestsTable,
+			Columns: []string{messagejob.IntentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
