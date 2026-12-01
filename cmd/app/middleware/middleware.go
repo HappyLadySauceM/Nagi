@@ -71,6 +71,9 @@ func AccessLog(logger *slog.Logger) Middleware {
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
+			if rec.status < http.StatusBadRequest && isHealthProbe(r) && r.Context().Err() == nil {
+				return
+			}
 			logger.Info("http request",
 				"method", r.Method,
 				"path", r.URL.Path,
