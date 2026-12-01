@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -286,7 +288,61 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 		}
 		meta.Silenced = silenced
 	}
+	meta.NameCalled = nameCalled(in)
+	meta.PrivateQuestion = task.Kind == "private" && questionEvidence(task.Message.Text)
 	return meta
+}
+
+// nameCalled reports whether the message text opens with a configured call
+// name (call name or QQ nickname), case-insensitive. The boundary accepts
+// punctuation, whitespace, end-of-text, or a non-latin rune directly after a
+// latin name — "nagi在不在" is as much a summon as "nagi!在不在".
+// nameCalled 报告消息文本是否以配置的呼叫名（呼叫名或 QQ 昵称）开头，
+// 大小写不敏感。边界接受标点、空白、文本结尾，或拉丁名后直接跟非拉丁字符——
+// "nagi在不在" 与 "nagi!在不在" 同样是召唤。
+func nameCalled(in domain.Input) bool {
+	text := strings.TrimSpace(in.Task.Message.Text)
+	if text == "" || in.CallIdentity == nil || in.CallIdentity.BotID != in.Task.BotID {
+		return false
+	}
+	lower := strings.ToLower(text)
+	for _, name := range in.CallNames() {
+		candidate := strings.ToLower(strings.TrimSpace(name))
+		if candidate == "" {
+			continue
+		}
+		rest, ok := strings.CutPrefix(lower, candidate)
+		if !ok {
+			continue
+		}
+		if rest == "" {
+			return true
+		}
+		r := []rune(rest)[0]
+		if unicode.IsSpace(r) || unicode.IsPunct(r) {
+			return true
+		}
+		if r >= 0x2E80 {
+			// Latin name glued to CJK speech: still a name call.
+			// 拉丁名直接粘连中文说话内容：仍是名称召唤。
+			return true
+		}
+	}
+	return false
+}
+
+// questionEvidence reports whether private message text carries question
+// evidence: a question mark anywhere or a 吗/么 suffix.
+// questionEvidence 报告私聊消息文本是否带疑问证据：任意问号或吗/么后缀。
+func questionEvidence(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	if strings.ContainsAny(text, "？?") {
+		return true
+	}
+	return strings.HasSuffix(text, "吗") || strings.HasSuffix(text, "么")
 }
 
 // ProcessTask resolves the policy fresh, classifies the scene, applies
@@ -633,6 +689,7 @@ func (d *Decider) composeDecision(in domain.Input, cls domain.Classification, me
 	decision := domain.FinalDecision{
 		Decision: hard.Action, ReasonCode: hard.ReasonCode, HardRule: hard.RuleID,
 		SceneID: cls.PrimaryScene, ControlIntent: string(cls.Control), LatencyMS: latency,
+		Provider: in.Provider, Model: in.Model,
 	}
 	if scene, ok := domain.SceneByID(cls.PrimaryScene); ok {
 		decision.SceneClass = string(scene.Class)
@@ -654,6 +711,9 @@ func (d *Decider) composeDecision(in domain.Input, cls domain.Classification, me
 		case in.Task.Kind == "private":
 			decision.Decision = domain.DecisionReply
 			decision.ReasonCode = domain.ReasonPrivateNoAnswer
+		case meta.NameCalled:
+			decision.Decision = domain.DecisionReply
+			decision.ReasonCode = domain.ReasonDirectNameCall
 		case meta.Explicit:
 			decision.Decision = domain.DecisionReply
 			decision.ReasonCode = domain.ReasonExplicitMention
@@ -895,6 +955,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
+	in.Provider, in.Model = runtime.Provider, runtime.Model
 	var degraded bool
 	if in.Task.ConversationID != "" {
 		var err error
@@ -1169,6 +1230,7 @@ func engineSteps(in domain.Input, cls domain.Classification, meta domain.Metadat
 				"Scene": cls.PrimaryScene, "Target": string(cls.Target),
 				"MessageState": cls.MessageState, "Control": string(cls.Control),
 				"AlreadyResolved": cls.AlreadyResolved, "Confidence": cls.Confidence,
+				"Available": cls.Available,
 			},
 			DurationMS: latency,
 		})
