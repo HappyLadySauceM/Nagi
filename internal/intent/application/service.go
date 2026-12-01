@@ -182,6 +182,9 @@ type Options struct {
 	Dynamic     RuntimeConfigProvider
 	CallName    func(ctx context.Context, botID int64) (name, source string)
 	BotNickname func(botID int64) string
+	// CallAliases returns the extra configured summons per account.
+	// CallAliases 返回每个账号额外配置的召唤称呼。
+	CallAliases func(botID int64) []string
 	Logger      *slog.Logger
 }
 
@@ -208,6 +211,7 @@ type Decider struct {
 	botName      string
 	callName     func(context.Context, int64) (string, string)
 	botNickname  func(botID int64) string
+	callAliases  func(botID int64) []string
 	dynamic      RuntimeConfigProvider
 	logger       *slog.Logger
 }
@@ -225,7 +229,7 @@ func NewDecider(opts Options) (*Decider, error) {
 		executor: opts.Executor, requests: opts.Requests, silences: opts.Silences,
 		botIDs: opts.BotIDs, engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
-		callName: opts.CallName, botNickname: opts.BotNickname, dynamic: opts.Dynamic,
+		callName: opts.CallName, botNickname: opts.BotNickname, callAliases: opts.CallAliases, dynamic: opts.Dynamic,
 	}, nil
 }
 
@@ -268,6 +272,9 @@ func (d *Decider) currentCallIdentity(ctx context.Context, botID int64) *domain.
 	if d.botNickname != nil {
 		identity.QQNickname, identity.QQNicknameSource = d.botNickname(botID), "qq_profile"
 	}
+	if d.callAliases != nil {
+		identity.Aliases = d.callAliases(botID)
+	}
 	return &identity
 }
 
@@ -306,7 +313,7 @@ func nameCalled(in domain.Input) bool {
 		return false
 	}
 	lower := strings.ToLower(text)
-	for _, name := range in.CallNames() {
+	for _, name := range in.AllCallNames() {
 		candidate := strings.ToLower(strings.TrimSpace(name))
 		if candidate == "" {
 			continue
@@ -336,7 +343,7 @@ func nameCalled(in domain.Input) bool {
 	// "ssddffqxc547"。
 	token := leadingLatinToken(lower)
 	if len(token) >= 4 {
-		for _, name := range in.CallNames() {
+		for _, name := range in.AllCallNames() {
 			candidate := strings.ToLower(strings.TrimSpace(name))
 			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
 				return true
