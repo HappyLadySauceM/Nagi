@@ -168,3 +168,38 @@ func TestEngineShortTokenNotNameCall(t *testing.T) {
 		t.Fatalf("short token misfired: %+v", last)
 	}
 }
+
+// A configured group-card nickname (alias) summons the bot; the role bot name
+// keeps working next to it.
+// 配置的群名片昵称（别名）可以召唤机器人；角色 BotName 依旧同时生效。
+func TestEngineConfiguredAliasReplies(t *testing.T) {
+	h := newEngineHarness(t)
+	h.decider.callName = func(context.Context, int64) (string, string) { return "nagi,ssddffqxc547", "account_config" }
+	h.decider.callAliases = func(int64) []string { return []string{"nagi,ssddffqxc547", "Nagi"} }
+	task := groupTask(48)
+	task.Message.Text = "nagi,ssddffqxc547在不在？"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C03", func(c *domain.Classification) {
+		c.Target = domain.TargetUnknown
+		c.Confidence = 0.2
+	})}
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall {
+		t.Fatalf("alias decision = %+v", last)
+	}
+
+	repeat := groupTask(49)
+	repeat.Message.Text = "nagi在吗"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C03", func(c *domain.Classification) {
+		c.Target = domain.TargetUnknown
+		c.Confidence = 0.2
+	})}
+	if err := h.decider.ProcessTask(context.Background(), repeat); err != nil {
+		var waitErr *conversationdomain.WaitRescheduleError
+		if !errors.As(err, &waitErr) {
+			t.Fatalf("process repeat: %v", err)
+		}
+	}
+}

@@ -9,8 +9,10 @@ import (
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/cloudwego/eino/callbacks"
@@ -459,13 +461,36 @@ func buildPromptService(cfg *config.Config, logger *slog.Logger, pool *db.Pool, 
 }
 
 func accountCallName(role settingsdomain.Role, accounts *svc.Accounts, botID int64) (name, source string) {
-	if configured := role.CallNames[botID]; configured != "" {
-		return configured, "account_config"
+	if strings.TrimSpace(role.CallNames[botID]) != "" {
+		aliases := accountCallAliases(role, botID)
+		if len(aliases) > 0 {
+			return aliases[0], "account_config"
+		}
 	}
 	if account, single := accounts.Default(); single && account.OwnsBotID(botID) && role.BotName != "" {
 		return role.BotName, "role"
 	}
 	return "", ""
+}
+
+// accountCallAliases splits the configured call-name binding into summon
+// aliases (comma/whitespace separated) and always appends the role bot name so
+// "nagi在吗" keeps firing next to the group card nickname.
+// accountCallAliases 把按账号配置的呼叫名拆成召唤别名（逗号或空白分隔），
+// 并始终附加角色机器人名，使群名片昵称与 BotName 两种称呼都生效。
+func accountCallAliases(role settingsdomain.Role, botID int64) []string {
+	aliases := make([]string, 0, 3)
+	for _, part := range strings.FieldsFunc(role.CallNames[botID], func(r rune) bool {
+		return r == ',' || r == '，' || r == '、' || unicode.IsSpace(r)
+	}) {
+		if part = strings.TrimSpace(part); part != "" {
+			aliases = append(aliases, part)
+		}
+	}
+	if role.BotName != "" {
+		aliases = append(aliases, role.BotName)
+	}
+	return aliases
 }
 
 // buildWorker wires the decision pipeline and the bounded worker. The worker is
@@ -541,6 +566,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			return accountCallName(executionSettings(ctx, settings).Role, accounts, botID)
 		},
 		BotNickname: accounts.BotNickname,
+		CallAliases: func(botID int64) []string {
+			return accountCallAliases(settings.Settings().Role, botID)
+		},
 		// The console changes these without a restart, so the decider reads
 		// them per task instead of freezing the startup values.
 		// 控制台可不停机修改这些值，因此决策器按任务读取，而不是固化启动值。

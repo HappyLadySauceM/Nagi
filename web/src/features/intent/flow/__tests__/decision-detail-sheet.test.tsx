@@ -371,18 +371,15 @@ it.each([
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
   const ingress = await screen.findByRole('heading', { name: 'QQ 入站消息' })
-  const audit = await screen.findByRole('region', { name: '回复执行记录' })
+  // 任务执行/回复执行记录已从详情面板移除；面板只保留入站消息、判定流程与实际发送。
   const delivery = await screen.findByRole('heading', { name: '实际发送' })
-  expect(ingress.compareDocumentPosition(audit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(audit.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(ingress.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByText(/已入库 · 消息 7/)).toBeVisible()
   if (text) expect(screen.getByText(text)).toBeVisible()
   if (segmentTypes.includes('image')) expect(screen.getByText(/图片$/)).toBeVisible()
   if (reply) {
-    expect(within(audit).getByText(/输入 2291 token/)).toBeVisible()
     expect(screen.getByText('回执 -1832829040')).toBeVisible()
   } else {
-    expect(within(audit).queryByText(/生成回复/)).toBeNull()
     expect(screen.getByText('未发送', { exact: true })).toBeVisible()
   }
   client.clear()

@@ -7,6 +7,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -208,6 +209,11 @@ type CallIdentity struct {
 	CallNameSource   string
 	QQNickname       string
 	QQNicknameSource string
+	// Aliases are extra configured summons (e.g. the group card nickname),
+	// comma-separated in the console and frozen per decision.
+	// Aliases 是额外的配置称呼（如群名片昵称），控制台用逗号分隔，
+	// 随决策一起冻结。
+	Aliases []string
 }
 
 // CallNames returns the names visible to the model for this account, once each.
@@ -223,6 +229,36 @@ func (in Input) CallNames() map[string]string {
 	}
 	if id.QQNickname != "" && id.QQNickname != id.CallName {
 		names["qq_nickname"] = id.QQNickname
+	}
+	if len(id.Aliases) > 0 {
+		names["aliases"] = strings.Join(id.Aliases, ",")
+	}
+	return names
+}
+
+// AllCallNames returns every name that counts as a summon for this account:
+// the call name, the QQ nickname, and the configured aliases, each once.
+// AllCallNames 返回本账号所有算作召唤的称呼：呼叫名、QQ 昵称与配置的
+// 别名，每个名字只出现一次。
+func (in Input) AllCallNames() []string {
+	id := in.CallIdentity
+	if id == nil || id.BotID != in.Task.BotID {
+		return nil
+	}
+	seen := make(map[string]bool, 3)
+	names := make([]string, 0, 3)
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	add(id.CallName)
+	add(id.QQNickname)
+	for _, alias := range id.Aliases {
+		add(alias)
 	}
 	return names
 }

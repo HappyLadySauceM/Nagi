@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, BrainCircuit, RefreshCw, Wrench } from 'lucide-react'
+import { Archive, BrainCircuit, IdCard, RefreshCw, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../components/confirm-dialog'
 import { FeedbackState } from '../../components/feedback-state'
@@ -12,17 +12,20 @@ import type { SystemSettings, SystemSettingsView } from '../../lib/api/contracts
 import { describeError } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { ModelSection } from './components/model-section'
+import { IdentitySection } from './components/identity-section'
 import { RetentionSection } from './components/retention-section'
 import { SaveBar } from './components/save-bar'
 import { SectionNav, type SectionNavItem } from './components/section-nav'
 import { ToolsSection } from './components/tools-section'
 import { countChanges, validateSettings } from './schema'
+import { useAccounts } from '../system/queries'
 import { useDraft } from './draft'
 import { settingsErrorCopy } from './error-copy'
 import { useResetSystemSettings, useSaveSystemSettings, useSystemSettings } from './queries'
 
 const SECTIONS: SectionNavItem[] = [
   { id: 'model', label: '模型配置', hint: '模型、凭证与默认选择', icon: BrainCircuit },
+  { id: 'identity', label: '呼叫身份', hint: '机器人名称与群昵称召唤', icon: IdCard },
   { id: 'tools', label: '工具与能力', hint: '提供方、运行限制与调用预算', icon: Wrench },
   { id: 'retention', label: '消息与留存', hint: '全局消息保留期限', icon: Archive },
 ]
@@ -36,6 +39,7 @@ const SECTIONS: SectionNavItem[] = [
  */
 export function SettingsPage() {
   const settingsQuery = useSystemSettings()
+  const accountsQuery = useAccounts()
   const saveMutation = useSaveSystemSettings()
   const resetMutation = useResetSystemSettings()
   const { draft, serverErrors, setServerErrors, reset, update } = useDraft()
@@ -223,6 +227,16 @@ export function SettingsPage() {
         <div className="min-w-0 flex-1 space-y-4">
           <div data-field="AI.Enabled">
             <ModelSection {...sectionProps} />
+          </div>
+          <div data-field="Role.BotName">
+            <IdentitySection
+              draft={draft}
+              errors={serverErrors}
+              updateRole={(patch) => update((next) => {
+                next.role = { ...next.role, ...patch }
+              })}
+              accounts={accountsQuery.data?.accounts}
+            />
           </div>
           <div data-field="Agent.MaxSteps">
             <ToolsSection {...sectionProps} />
