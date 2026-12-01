@@ -598,7 +598,7 @@ func (s *Service) Recall(ctx context.Context, in contracts.RecallRequest) (contr
 	} else if in.AllowRewrite && s.rewriter != nil && ctx.Err() == nil && recallCanRewrite(in.Query) {
 		rewriteCtx, span := otel.Tracer("nagi.memory").Start(ctx, "nagi.memory.rewrite")
 		defer span.End()
-		bounded, cancel := context.WithTimeout(rewriteCtx, 4*time.Second)
+		bounded, cancel := context.WithTimeout(rewriteCtx, 6*time.Second)
 		rewritten, rewriteErr := s.rewriter.Rewrite(bounded, in)
 		rewriteDone := bounded.Err() == nil
 		cancel()

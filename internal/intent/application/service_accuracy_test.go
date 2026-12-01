@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
@@ -121,5 +122,49 @@ func TestEngineDegradeNameCallReplies(t *testing.T) {
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
 	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall {
 		t.Fatalf("decision = %+v", last)
+	}
+}
+
+// A truncated nickname summons the bot too: the leading latin token is a
+// prefix of the configured QQ nickname.
+// 被截断的昵称同样构成召唤：开头拉丁词元是已配置 QQ 昵称的前缀。
+func TestEngineTruncatedNicknameReplies(t *testing.T) {
+	h := newEngineHarness(t)
+	h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "config" }
+	h.decider.botNickname = func(int64) string { return "ssddffqxc547" }
+	task := groupTask(46)
+	task.Message.Text = "ssddffqxc在不在？"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C03", func(c *domain.Classification) {
+		c.Target = domain.TargetUnknown
+		c.Confidence = 0.20
+	})}
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall {
+		t.Fatalf("decision = %+v", last)
+	}
+}
+
+// A short latin token that merely shares letters with the name does not fire.
+// 仅与名称共享字母的短拉丁词元不触发名称召唤。
+func TestEngineShortTokenNotNameCall(t *testing.T) {
+	h := newEngineHarness(t)
+	h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "config" }
+	task := groupTask(47)
+	task.Message.Text = "nag 有人遇到过吗"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C03", func(c *domain.Classification) {
+		c.Target = domain.TargetUnknown
+		c.Confidence = 0.3
+	})}
+	// 低分场景会走等待调度；这里只关心它没有命中名称召唤。
+	var waitErr *conversationdomain.WaitRescheduleError
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil && !errors.As(err, &waitErr) {
+		t.Fatalf("process: %v", err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.ReasonCode == domain.ReasonDirectNameCall {
+		t.Fatalf("short token misfired: %+v", last)
 	}
 }
