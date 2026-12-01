@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -74,6 +75,14 @@ func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.Rec
 		schema.UserMessage(request.Query),
 	})
 	if err != nil {
+		// A deadline on this best-effort enrichment is expected degradation,
+		// not an error: record it as an attribute so traces stay clean.
+		// 这个尽力而为的改写遇到截止时间是预期降级而非错误：
+		// 记为属性，保持追踪视图不被误标红。
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			span.SetAttributes(attribute.String("nagi.memory.rewrite_status", "timeout"))
+			return nil, err
+		}
 		span.SetStatus(codes.Error, "model call failed")
 		return nil, err
 	}

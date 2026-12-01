@@ -2180,13 +2180,16 @@ func TestReplyReadsEachPersistedHistoryPictureWithCurrentPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantLookups, wantFirst, wantSecond, wantModel := "one,two", int32(1), int32(1), int32(3)
+			// 群聊兜底：agent 未调用发送工具时最终文本仍要投递一次；
+			// 中途撤权只限制历史读取（下载/进模型数量），不撤回复权限。
+			wantSends := 1
 			switch mode {
 			case "after-first-picture":
 				wantLookups, wantSecond, wantModel = "one", 0, 2
 			case "after-first-lookup":
 				wantLookups, wantFirst, wantSecond, wantModel = "one", 0, 0, 1
 			}
-			if strings.Join(lookups, ",") != wantLookups || firstDownloads.Load() != wantFirst || secondDownloads.Load() != wantSecond || currentDownloads.Load() != 1 || picturesInModel.Load() != wantModel || len(wire.actions) != before {
+			if strings.Join(lookups, ",") != wantLookups || firstDownloads.Load() != wantFirst || secondDownloads.Load() != wantSecond || currentDownloads.Load() != 1 || picturesInModel.Load() != wantModel || len(wire.actions)-before != wantSends {
 				t.Fatalf("lookups=%v downloads current/first/second=%d/%d/%d model pictures=%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), picturesInModel.Load(), len(wire.actions)-before)
 			}
 			t.Logf("lookups=%v downloads current/first/second=%d/%d/%d model pictures=%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), picturesInModel.Load(), len(wire.actions)-before)

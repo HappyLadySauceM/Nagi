@@ -574,13 +574,16 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return r.recordDenied(ctx, task.JobID, "output_rejected", task.ClaimToken)
 	}
 
-	if task.Kind == "group" && !memorycontracts.CrossGroupReadUsed(ctx) {
-		return nil
-	}
-
 	// A delivery record for the source conversation means this job already
 	// spoke there, or may have; sending the final text again would duplicate a
-	// visible message. Deliveries to other targets do not count.
+	// visible message. Deliveries to other targets do not count. A group run
+	// that never sent must still deliver its final text: the tool contract
+	// prefers explicit qq_send_msg calls, but a run that produced a reply
+	// without one must not silently drop the user's answer.
+	// 来源会话已有投递记录说明该任务已经或可能在该会话发过言；再次发送最终
+	// 文本会产生用户可见的重复消息。发往其它目标不计入。从未发送的群聊运行
+	// 仍必须投递最终文本：工具契约优先显式 qq_send_msg，但产生了回复却没调用
+	// 的运行不能把用户的答复静默丢弃。
 	// 来源会话已有投递记录说明该任务已经或可能在该会话发过言；再次发送最终
 	// 文本会产生用户可见的重复消息。发往其它目标不计入。
 	if delivered, err := r.deliveredToSource(ctx, task); err != nil {

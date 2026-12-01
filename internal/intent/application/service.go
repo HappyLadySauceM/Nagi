@@ -328,7 +328,38 @@ func nameCalled(in domain.Input) bool {
 			return true
 		}
 	}
+	// Users summon by a truncated nickname too: a leading latin token that a
+	// configured name starts with (>=4 runes) counts as a name call —
+	// "ssddffqxc在不在？" addresses "ssddffqxc547".
+	// 用户也用被截断的昵称召唤：开头拉丁词元是某个已配置名称的前缀
+	// （>=4 字符）即构成名称召唤——"ssddffqxc在不在？" 就是在叫
+	// "ssddffqxc547"。
+	token := leadingLatinToken(lower)
+	if len(token) >= 4 {
+		for _, name := range in.CallNames() {
+			candidate := strings.ToLower(strings.TrimSpace(name))
+			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// leadingLatinToken returns the lowercase latin-alnum token at the start of
+// text, or "" when the text does not begin with one.
+// leadingLatinToken 返回 text 开头的小写拉丁字母数字词元；不以拉丁字符开头
+// 时返回空串。
+func leadingLatinToken(text string) string {
+	token := make([]rune, 0, 16)
+	for _, r := range text {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			token = append(token, r)
+			continue
+		}
+		break
+	}
+	return string(token)
 }
 
 // questionEvidence reports whether private message text carries question

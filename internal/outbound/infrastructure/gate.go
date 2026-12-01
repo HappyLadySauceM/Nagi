@@ -148,9 +148,27 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 	}
 	if reason == "" && incoming && scope.sourceKind == "group" && scope.targetKind == "group" && scope.targetID == scope.sourceTarget {
 		if toolCallID == "final" && !derived {
-			reason = domain.GatePayload
-		} else if reason, err = groupDeliveryOrder(ctx, tx, scope, delivery, sequence); err != nil {
-			return err
+			// The final text is the fallback reply for a run whose agent never
+			// called the send tool. It is a duplicate only when this job
+			// already delivered in the source conversation; otherwise it must
+			// reach the group like any other send.
+			// 最终文本是 agent 未调用发送工具时的兜底回复。只有该任务已在
+			// 来源会话投递过时才是重复；否则必须像其它发送一样送达群聊。
+			var delivered bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM agent_outbound_messages o
+				WHERE o.job_id=$1 AND o.id<>$2 AND o.tool_call_id<>'final'
+				AND o.status IN ('sending','sent','unknown'))`, delivery.job, id).Scan(&delivered); err != nil {
+				return err
+			}
+			if delivered {
+				reason = domain.GatePayload
+			}
+		}
+		if reason == "" {
+			if reason, err = groupDeliveryOrder(ctx, tx, scope, delivery, sequence); err != nil {
+				return err
+			}
 		}
 	}
 	if continued && reason == "" {

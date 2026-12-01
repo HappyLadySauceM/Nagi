@@ -304,7 +304,12 @@ func enabledPrivatePolicy() map[string]scopedomain.Policy {
 	return map[string]scopedomain.Policy{scopeKey(100, "private", 700): policy}
 }
 
-func TestGroupFinalDoesNotReserveOrSend(t *testing.T) {
+func TestGroupFinalDeliversWhenNoToolSend(t *testing.T) {
+	// The tool contract prefers explicit qq_send_msg calls, but a group run
+	// that produced a reply without any send must still deliver the final
+	// text once instead of silently dropping the user's answer.
+	// 工具契约优先显式 qq_send_msg，但产生了回复却从未发送的群聊运行
+	// 必须把最终文本投递一次，而不是静默丢弃用户的答复。
 	runtime := &fakeRuntime{text: "只作终态", toolRuns: nil}
 	sender := &fakeSender{}
 	recorder := &fakeRecorder{}
@@ -316,8 +321,11 @@ func TestGroupFinalDoesNotReserveOrSend(t *testing.T) {
 	if runtime.calls != 1 || !strings.Contains(runtime.req.Messages[0].Content, "每条可见文字都必须单独调用 qq_send_msg") {
 		t.Fatalf("runtime calls=%d prompt=%+v", runtime.calls, runtime.req.Messages)
 	}
-	if len(ledger.reserved) != 0 || len(sender.texts) != 0 || len(recorder.statuses) != 0 {
-		t.Fatalf("group final caused a delivery: %v %v %v", ledger.reserved, sender.texts, recorder.statuses)
+	if len(ledger.reserved) != 1 || len(sender.texts) != 1 || sender.texts[0] != "只作终态" {
+		t.Fatalf("group final delivery = %v %v", ledger.reserved, sender.texts)
+	}
+	if len(recorder.statuses) != 1 || recorder.statuses[0] != "sent" {
+		t.Fatalf("records = %+v", recorder.statuses)
 	}
 }
 
@@ -1148,8 +1156,8 @@ func TestReplierMemoryFailureDoesNotBlockChat(t *testing.T) {
 	if err := r.ExecuteReply(context.Background(), groupTaskForAgent(), nil); err != nil {
 		t.Fatalf("memory failure leaked into chat: %v", err)
 	}
-	if fake.calls != 1 || len(sender.texts) != 0 {
-		t.Fatalf("calls=%d unexpected final sends=%v", fake.calls, sender.texts)
+	if fake.calls != 1 || len(sender.texts) != 1 || sender.texts[0] != "照常回复" {
+		t.Fatalf("calls=%d final sends=%v", fake.calls, sender.texts)
 	}
 }
 

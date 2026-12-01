@@ -10,7 +10,7 @@ import { AuditTimeline } from '../audit-timeline'
 import { OutboundTimeline } from '../outbound-timeline'
 import { useDecision, useInboundMessage } from '../queries'
 import { DecisionConclusion } from './decision-conclusion'
-import { formatDateTime } from '../../../lib/format'
+import { formatDateTime, maskPlatformId } from '../../../lib/format'
 import { Select } from '../../../components/ui/select'
 import { Card } from '../../../components/ui/card'
 import type { toInboundMessage } from '../../../lib/api/adapters/intent'
@@ -216,9 +216,9 @@ function IngressPanel({ ingress, jobId, botId, decisionId }: {
     <h3 className="font-semibold">QQ 入站消息</h3>
     {ingress ? <>
       <p className="text-muted-foreground">
-        发送人 {ingress.senderId}
+        发送人 {maskPlatformId(ingress.senderId)}
         {ingress.receivedAt ? ` · ${formatDateTime(ingress.receivedAt)}` : ''}
-        {ingress.platformMessageId ? ` · QQ 消息 ${ingress.platformMessageId}` : ''}
+        {ingress.platformMessageId ? ` · QQ 消息 ${maskPlatformId(ingress.platformMessageId)}` : ''}
       </p>
       {ingress.text && <p className="whitespace-pre-wrap break-words">{ingress.text}</p>}
       {ingress.segmentTypes.length > 0 && <p>{ingress.segmentTypes.map(type => segmentLabels[type] ?? type).join(' · ')}</p>}

@@ -78,3 +78,21 @@ export function formatUpdatedAt(timestamp: number | undefined): string {
   }
   return new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
 }
+
+// Mask QQ-facing identifiers in console views: raw platform numbers identify
+// real accounts, so the console shows a partially masked form instead.
+// 控制台视图脱敏 QQ 侧标识：原始平台数字指向真实账号，
+// 控制台只展示部分遮蔽的形式。
+export function maskPlatformId(value: number | string | undefined | null): string {
+  if (value === undefined || value === null) return ''
+  const raw = String(value)
+  const negative = raw.startsWith('-')
+  const digits = negative ? raw.slice(1) : raw
+  if (digits.length <= 4) return negative ? '-****' : '****'
+  if (digits.length <= 7) {
+    const masked = `${digits.slice(0, 2)}****${digits.slice(-2)}`
+    return negative ? `-${masked}` : masked
+  }
+  const masked = `${digits.slice(0, 3)}****${digits.slice(-3)}`
+  return negative ? `-${masked}` : masked
+}
