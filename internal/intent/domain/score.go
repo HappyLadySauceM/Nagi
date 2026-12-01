@@ -173,7 +173,11 @@ func proactiveRateExceeded(in Input) bool {
 // mapScoreToDecision 应用阈值映射、私聊行为与硬性主动频控。
 func mapScoreToDecision(in Input, cls Classification, meta MetadataSignals, directed bool, breakdown ScoreBreakdown) (Decision, string) {
 	if in.Task.Kind == "private" {
-		if _, closing := ScenePrivateSilent[cls.PrimaryScene]; closing {
+		// Question evidence (？/? or 吗/么 suffix) means the message is a
+		// summoning question, not an ack: ack/closing silence must not apply.
+		// 疑问证据（？/? 或吗/么后缀）说明消息是召唤提问而不是确认：
+		// 确认/告别静默不适用。
+		if _, closing := ScenePrivateSilent[cls.PrimaryScene]; closing && !meta.PrivateQuestion {
 			return DecisionSilent, ReasonPrivateClosing
 		}
 		if cls.Available && cls.Incomplete() {

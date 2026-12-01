@@ -95,6 +95,12 @@ type Input struct {
 	// 保证频控不会因关闭历史读取而被绕过。
 	Activity BotActivity
 	Policy   scopedomain.Policy
+	// Provider/Model snapshot the semantic destination of this decision so
+	// decision rows attribute every classification to its model.
+	// Provider/Model 快照本次决策的语义目的地，使决策行能把每次分类
+	// 归属到对应模型。
+	Provider string
+	Model    string
 	// Engine carries the scoring and scheduling configuration of this decision.
 	// Engine 携带本次决策的评分与调度配置。
 	Engine EngineConfig

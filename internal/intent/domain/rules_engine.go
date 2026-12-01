@@ -51,6 +51,17 @@ type MetadataSignals struct {
 	// Silenced marks an active personal silence for this sender.
 	// Silenced 标记该发送者存在生效的个人静默。
 	Silenced bool
+	// NameCalled marks a text message that opens with a configured call name
+	// (A02 直接称呼): a deterministic summon that must not depend on the
+	// classifier.
+	// NameCalled 标记文本消息以配置的呼叫名开头（A02 直接称呼）：
+	// 这是确定性的召唤，不依赖分类器。
+	NameCalled bool
+	// PrivateQuestion marks a private message carrying question evidence
+	// (question mark or 吗/么 suffix): ack/closing silencing must not apply.
+	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
+	// 确认/告别静默不适用。
+	PrivateQuestion bool
 	// MergeCandidate marks a same-sender message arriving while its own wait
 	// request is open; the pipeline folds it in after classification.
 	// MergeCandidate 标记同发送者消息到达时其等待请求未决；
@@ -76,6 +87,7 @@ const (
 	ReasonNotAddressed       = "not_addressed"
 	ReasonWaitMerge          = "wait_merge"
 	ReasonExplicitMention    = "explicit_mention"
+	ReasonDirectNameCall     = "direct_name_call"
 	ReasonSceneDirected      = "scene_directed"
 	ReasonThreadContinuation = "thread_continuation"
 )
@@ -119,10 +131,21 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if meta.Silenced && (meta.Explicit || cls.Direct()) {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
+	// R08 metadata fallback: a text message opening with a configured call
+	// name is a deterministic summon (A02 直接称呼). It outranks a low-score
+	// scene misjudgment, but still yields to silence and controls above.
+	// R08 元数据兜底：以配置呼叫名开头的文本是确定性召唤（A02 直接称呼）。
+	// 它优先于低分场景误判，但仍让位于上方的静默与控制规则。
+	if meta.NameCalled && !cls.Incomplete() {
+		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
+	}
+	if meta.NameCalled && cls.Available && cls.Incomplete() {
+		return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+	}
 	// R07/R12: proactive participation needs the scope's permission. Explicit
 	// summonses are not proactive and stay eligible.
 	// R07/R12：主动参与需要作用域授权。明确召唤不属于主动发言，仍可参与。
-	if in.Task.Kind == "group" && !in.Engine.AllowProactive && !meta.Explicit &&
+	if in.Task.Kind == "group" && !in.Engine.AllowProactive && !meta.Explicit && !meta.NameCalled &&
 		cls.Available && cls.Proactive() {
 		return HardRule{RuleID: "R12", Action: DecisionSilent, ReasonCode: ReasonProactiveDisabled}
 	}
