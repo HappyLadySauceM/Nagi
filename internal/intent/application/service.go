@@ -609,6 +609,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	d.logger.Info("intent decided",
 		"job_id", task.JobID, "decision", string(decision.Decision),
 		"reason", decision.ReasonCode, "latency_ms", latency)
+	decision.RunID = runID
 	return d.executeDecidedReply(ctx, task, decision, runtime, recovery, replyHistory(in))
 }
 
