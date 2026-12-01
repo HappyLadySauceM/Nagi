@@ -4,6 +4,7 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -216,8 +217,25 @@ func TestLiveCompletedDecisionStopsGenericRetry(t *testing.T) {
 	if err := r.RecordDecisionRun(ctx, job, decision, task.ClaimToken); err != nil {
 		t.Fatal(err)
 	}
+	for _, kind := range []struct {
+		name string
+		task domain.Task
+		want error
+	}{
+		{name: "wrong claim", task: domain.Task{JobID: job, BotID: bot, ConversationID: conv, ClaimToken: "00000000-0000-0000-0000-000000000001"}, want: sql.ErrNoRows},
+		{name: "wrong bot", task: domain.Task{JobID: job, BotID: bot + 1, ConversationID: conv, ClaimToken: task.ClaimToken}},
+	} {
+		t.Run(kind.name, func(t *testing.T) {
+			if opened, err := r.BeginDecisionReply(ctx, kind.task, run); opened || !errors.Is(err, kind.want) {
+				t.Fatalf("reply opened=%v err=%v, want rejection with %v", opened, err, kind.want)
+			}
+		})
+	}
 	if opened, err := r.BeginDecisionReply(ctx, task, run); err != nil || !opened {
 		t.Fatalf("reply opened=%v %v", opened, err)
+	}
+	if opened, err := r.BeginDecisionReply(ctx, task, run); err != nil || opened {
+		t.Fatalf("repeated reply opened=%v %v", opened, err)
 	}
 	if err := jobs.FailJob(ctx, job, "process_error", 0, 5, task.ClaimToken); err != nil {
 		t.Fatal(err)

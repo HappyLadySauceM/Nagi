@@ -31,6 +31,7 @@ import (
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
@@ -636,5 +637,107 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 			}
 			t.Logf("current_terms=8 requests=%d older_topic_fact_in_wire=%d", requests.Load(), hit.Load())
 		})
+	}
+}
+
+type replyDispatchClassifier struct{}
+
+func (replyDispatchClassifier) Decide(context.Context, intentdomain.Input) (intentdomain.Classification, error) {
+	return intentdomain.Classification{Available: true, PrimaryScene: "D01", Target: intentdomain.TargetUnknown}, nil
+}
+
+func TestIntentProcessorDispatchesPersistedReply(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	jobs, err := conversationinfra.NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := intentinfra.NewDecisionsRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bot, sender int64 = 740001, 740003
+	group := time.Now().UnixNano() % 1_000_000_000
+	const message = "nagi在不在？"
+	inserted, err := jobs.Ingest(ctx, conversationdomain.IngestInput{
+		BotID: bot, Kind: conversationdomain.KindGroup, TargetID: group, SenderID: sender,
+		PlatformMessageID: time.Now().UnixNano(), Text: message,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, entry := range []struct {
+			statement string
+			id        any
+		}{
+			{"DELETE FROM message_jobs WHERE id=$1", inserted.JobID},
+			{"DELETE FROM messages WHERE id=$1", inserted.MessageID},
+			{"DELETE FROM conversations WHERE id=$1", inserted.ConversationID},
+		} {
+			if _, err := pool.Exec(ctx, entry.statement, entry.id); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	var hasClaim bool
+	if err := pool.QueryRow(ctx, "SELECT claim_token IS NOT NULL FROM message_jobs WHERE id=$1", inserted.JobID).Scan(&hasClaim); err != nil || hasClaim {
+		t.Fatalf("pending job claim present=%t err=%v", hasClaim, err)
+	}
+	claimed, err := jobs.ClaimReadyJobs(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job conversationdomain.Job
+	for _, item := range claimed {
+		if item.ID == inserted.JobID {
+			job = item
+		}
+	}
+	if job.ClaimToken == "" {
+		t.Fatal("claiming the pending job must supply a token")
+	}
+	scopes, err := scopeapp.NewService(&mutableScopeRepo{policy: scopedomain.Policy{
+		Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &intentProcessorProbe{}
+	decider, err := intentapp.NewDecider(intentapp.Options{
+		Scopes: scopes, Recorder: decisions, Executor: executor, Semantic: replyDispatchClassifier{},
+		CallName: func(context.Context, int64) (string, string) { return "nagi", "fixture" },
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	processor := intentProcessor{decider: decider, models: executor}
+	ctx = intentapp.WithRuntimeConfig(ctx, intentapp.RuntimeConfig{Enabled: true, AIEnabled: true})
+	processErr := processor.Process(ctx, job)
+	var started, sameClaim bool
+	var decision, reason, rule string
+	if err := pool.QueryRow(ctx, `SELECT r.reply_started, r.claim_token=j.claim_token, d.decision,
+	 d.reason_code, s.rule->>'RuleID' FROM intent_decision_runs r JOIN message_jobs j ON j.id=r.job_id
+	 JOIN intent_decisions d ON d.id=r.decision_id JOIN intent_decision_snapshots s ON s.decision_id=d.id
+	 WHERE r.job_id=$1`, job.ID).Scan(&started, &sameClaim, &decision, &reason, &rule); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("initial claim NULL; dispatch started=%t same claim=%t decision=%q reason=%q rule=%q executor calls=%d", started, sameClaim, decision, reason, rule, executor.resolveCalls)
+	if processErr != nil {
+		t.Fatalf("process claimed job: %v", processErr)
+	}
+	if err := processor.Process(ctx, job); err != nil {
+		t.Fatalf("reprocess same claim: %v", err)
+	}
+	if executor.resolveCalls != 1 {
+		t.Fatalf("reply executor calls = %d, want 1", executor.resolveCalls)
+	}
+	if !started || !sameClaim || decision != "reply" || reason != "direct_name_call" || rule != "R08" {
+		t.Fatalf("started=%t same claim=%t decision=%q reason=%q rule=%q", started, sameClaim, decision, reason, rule)
+	}
+	if err := jobs.CompleteJob(ctx, job.ID, job.ClaimToken); err != nil {
+		t.Fatal(err)
 	}
 }
