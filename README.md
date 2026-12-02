@@ -38,7 +38,7 @@ just init-config
 #    server.admin-token：本机可留空；非回环监听必须填写
 #    configs/config.yaml 已被 gitignore，明文密钥不会入库
 
-# 4. 先按下文“数据库迁移”初始化新库，再启动；应用只校验版本
+# 4. 启动应用，连接数据库后会自动初始化或升级 schema
 just run
 ```
 
@@ -370,8 +370,8 @@ configs/        config-example.yaml（config.yaml 为本地文件，已 gitignor
 ## 数据库迁移
 
 业务库使用 PostgreSQL 17，固定数据库组为 `nagi`。Ent schema 位于 `pkg/db/schema/nagi`，
-生成代码与迁移分别位于 `pkg/db/ent`、`pkg/db/migrations/nagi`。应用不执行迁移，只检查所需版本；
-默认最多 10 个数据库连接，配置范围为 1–12，Ent 与原子 SQL 共享该连接池。
+生成代码与迁移分别位于 `pkg/db/ent`、`pkg/db/migrations/nagi`。配置数据库后，应用每次启动先执行
+内嵌的待应用 up 迁移，再校验所需版本。Ent 与原子 SQL 共享连接池，默认最多 10 个连接，配置范围为 1–12。
 
 安装标准发行版 Atlas v1.3.0，使用免费迁移能力即可，无需登录或 Pro 订阅。
 社区版不支持此处的 `ent://` schema 集成，因此不要用 community 发行版替换。开发流程：
@@ -401,26 +401,17 @@ down SQL 是人工回滚材料，参与摘要校验和测试库往返，不作�
 表、字段、外键、CHECK、常规和可表达的部分索引由 Ent schema 维护。
 `pkg/db/sql-only.json` 是 SQL-only 对象清单：当前仅包含 `public.schema_migrations` 及版本写入。
 应用独立检查其结构，迁移比较仅精确排除该元数据表。当前没有表达式索引；未来引入时必须声明
-SQL 所有者、完整定义、精确排除项和专项校验。数据修复由独立版本 SQL 负责，不能依赖应用启动。
+SQL 所有者、完整定义、精确排除项和专项校验。数据修复由独立版本 SQL 负责。
 
-首次初始化本地**空的**新库：
-
-```bash
-just test-infra-up
-# 先校验、评审初始 SQL；仅对空 nagi_v2 执行一次。
-docker exec -i nagi-postgres psql -U nagi -d nagi_v2 -v ON_ERROR_STOP=1 -1 \
-  < pkg/db/migrations/nagi/20261031051405_initial.up.sql
-```
-
-日常生产交付包括待执行版本顺序、对应 up SQL、`atlas.sum`、`checksums.json`、人工评审的
-回滚材料和验证步骤。平台人员在 Bytebase 中逐版本、按事务执行增量 up；版本记录与结构变更
-必须在同一事务提交。生产不运行 `atlas migrate apply`，应用和部署启动路径均不执行 down。
-初始 down 会删除业务数据，需明确评审并以备份作为数据恢复来源。
+数据库本身需先创建。`database.dsn` 指向可写主库，连接账号需具备待执行迁移所需的 DDL 权限。
+多个实例同时启动时，PostgreSQL advisory lock 将迁移串行化。结构变更和版本记录在同一事务中提交，
+迁移失败或版本不匹配会阻止应用启动。滚动发布期间，迁移后的 schema 须兼容仍在服务的旧实例。
+启动只执行 up。初始 down 会删除业务数据，需明确评审并以备份作为数据恢复来源。
 
 本次使用新库切换，不迁移旧数据。停旧入口与 worker，等待在途发送结束并人工核对 unknown 后，
 将 `database.dsn` 指向 compose 的 `nagi_v2`（`127.0.0.1:5434`）；集成测试使用 `nagi_test`。
 新库开始接收数据或发送消息后，回退必须停机核对两库状态，禁止直接启动旧库消费冻结任务。
-应用启动日志中的 `migration_version` 是已检查的版本，不表示应用执行了迁移。
+启动成功时，日志中的 `migration_version` 是校验通过的版本，`migration_versions` 列出本次实际执行的迁移版本。
 
 队列领取通过会话行锁与 CTE/SKIP LOCKED 原子完成；processing 必须同时持有 claim token
 和未过期租约。租约 2 分钟，每 30 秒批量续租；续租失败取消任务并停止新发送。过期恢复取消

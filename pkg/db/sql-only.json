@@ -7,7 +7,7 @@
       "kind": "table",
       "owner": "reviewed versioned SQL",
       "exclude": "schema_migrations",
-      "purpose": "Bytebase-applied schema version; applications only read it"
+      "purpose": "Track versions applied by the startup migration runner"
     },
     {
       "name": "memory_consent_grant_bound_proposal",
