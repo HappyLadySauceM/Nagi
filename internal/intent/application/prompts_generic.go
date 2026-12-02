@@ -53,7 +53,7 @@ func (s *PromptService) resolveFor(ctx context.Context, promptID, kind, provider
 	// Custom variables are the baseline; dynamic caller values win on conflicts.
 	// 自定义变量作为基线；同名时调用方传入的动态值优先。
 	variables = mergePromptVariables(s.customVariableMap(), variables)
-	variables = fillRuntimePromptVariables(variables, botID, targetType, targetID)
+	variables = s.fillRuntimePromptVariables(ctx, variables, botID, targetType, targetID)
 	extra := s.customVariableNames()
 	if kind == "" {
 		kind, _ = domain.PromptKindForID(promptID)
@@ -141,6 +141,25 @@ func (s *PromptService) resolveFor(ctx context.Context, promptID, kind, provider
 		if err != nil {
 			s.logger.Warn("load scope supplement failed; continuing without supplement", "error", err, "prompt_id", promptID, "scope_type", targetType)
 			final.FallbackReason = "scope_supplement_error"
+		} else if !found && targetType == domain.PromptScopeGroup && s.groupNickname != nil &&
+			strings.TrimSpace(s.groupNickname(ctx, botID, targetType, targetID)) != "" {
+			// With no published supplement the built-in group default applies:
+			// it tells the agent its group-card nickname so summons by that
+			// name are recognized. Without a resolvable nickname the layer
+			// stays empty, matching the pre-variable behavior.
+			// 未发布补充层且能解析出群昵称时启用内置群聊默认补充：告知
+			// agent 群名片昵称，使以群昵称发起的召唤能被识别；解析不到
+			// 昵称时该层保持为空，与引入变量前的行为一致。
+			variables = s.fillRuntimePromptVariables(ctx, variables, botID, targetType, targetID)
+			builtin := domain.BuiltinScopeSupplement(kind, provider, targetType)
+			if builtin.OpenAI != nil {
+				if merged, mergeErr := domain.MergePromptContentWithVariables(kind, provider, final, builtin, extra); mergeErr == nil {
+					final = merged
+					layers = append(layers, domain.PromptLayer{Layer: domain.PromptLayerScopeSupplement, Version: 1, Source: domain.PromptSourceBuiltin, Editable: false, Summary: builtin.OpenAI.SystemPrompt})
+				} else {
+					s.logger.Warn("invalid builtin group supplement; ignoring", "error", mergeErr, "prompt_id", promptID)
+				}
+			}
 		} else if found {
 			supplementPrompt, parseErr := s.decoder.Decode(kind, provider, supplement.Content, s.withContentVariables(extra, supplement.Content))
 			// Merge only needs to tolerate variables already present in stored
@@ -263,11 +282,22 @@ func mergePromptVariables(base, override map[string]string) map[string]string {
 	return out
 }
 
+// SetGroupNicknameResolver wires the per-group nickname lookup; the callback
+// is read on every resolve so the synced group card applies live.
+// SetGroupNicknameResolver 接入按群解析的群昵称；每次解析都会读取该回调，
+// 同步的群名片因此实时生效。
+func (s *PromptService) SetGroupNicknameResolver(fn func(ctx context.Context, botID int64, targetType string, targetID int64) string) {
+	if s == nil {
+		return
+	}
+	s.groupNickname = fn
+}
+
 // fillRuntimePromptVariables adds runtime values derived from ResolveFor
 // arguments without overriding keys already present in variables.
 // fillRuntimePromptVariables 补齐由 ResolveFor 参数得到的运行时变量，
 // 不覆盖 variables 中已存在的键。
-func fillRuntimePromptVariables(variables map[string]string, botID int64, targetType string, targetID int64) map[string]string {
+func (s *PromptService) fillRuntimePromptVariables(ctx context.Context, variables map[string]string, botID int64, targetType string, targetID int64) map[string]string {
 	set := func(key, value string) {
 		if value == "" {
 			return
@@ -288,6 +318,11 @@ func fillRuntimePromptVariables(variables map[string]string, botID int64, target
 	}
 	if targetType != "" {
 		set("scope_type", targetType)
+	}
+	if targetType == domain.PromptScopeGroup && s != nil && s.groupNickname != nil {
+		if nick := strings.TrimSpace(s.groupNickname(ctx, botID, targetType, targetID)); nick != "" {
+			set("bot_group_nickname", nick)
+		}
 	}
 	return variables
 }

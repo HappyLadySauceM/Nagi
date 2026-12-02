@@ -182,38 +182,38 @@ type Options struct {
 	Dynamic     RuntimeConfigProvider
 	CallName    func(ctx context.Context, botID int64) (name, source string)
 	BotNickname func(botID int64) string
-	// CallAliases returns the extra configured summons per account.
-	// CallAliases 返回每个账号额外配置的召唤称呼。
-	CallAliases func(botID int64) []string
-	Logger      *slog.Logger
+	// GroupNickname resolves the bot's nickname in one group conversation.
+	// GroupNickname 解析机器人在某个群会话中的群昵称。
+	GroupNickname func(ctx context.Context, botID int64, targetType string, targetID int64) string
+	Logger        *slog.Logger
 }
 
 // Decider orchestrates preprocessing, classification, mandatory rules, scoring,
 // scheduling and reply dispatch.
 // Decider 编排预处理、场景分类、强制规则、评分、调度与回复分发。
 type Decider struct {
-	media        media.Transcriber
-	transcripts  TranscriptRecorder
-	scopes       scopecontracts.Authorizer
-	history      HistoryReader
-	activity     ActivityReader
-	semantic     SemanticDecider
-	prompts      PromptProvider
-	recorder     DecisionRecorder
-	executor     ReplyExecutor
-	requests     RequestCoordinator
-	silences     SilenceStore
-	botIDs       func() []int64
-	engine       domain.EngineConfig
-	historyLimit int
-	provider     string
-	model        string
-	botName      string
-	callName     func(context.Context, int64) (string, string)
-	botNickname  func(botID int64) string
-	callAliases  func(botID int64) []string
-	dynamic      RuntimeConfigProvider
-	logger       *slog.Logger
+	media         media.Transcriber
+	transcripts   TranscriptRecorder
+	scopes        scopecontracts.Authorizer
+	history       HistoryReader
+	activity      ActivityReader
+	semantic      SemanticDecider
+	prompts       PromptProvider
+	recorder      DecisionRecorder
+	executor      ReplyExecutor
+	requests      RequestCoordinator
+	silences      SilenceStore
+	botIDs        func() []int64
+	engine        domain.EngineConfig
+	historyLimit  int
+	provider      string
+	model         string
+	botName       string
+	callName      func(context.Context, int64) (string, string)
+	botNickname   func(botID int64) string
+	groupNickname func(ctx context.Context, botID int64, targetType string, targetID int64) string
+	dynamic       RuntimeConfigProvider
+	logger        *slog.Logger
 }
 
 // NewDecider validates dependencies and builds the decider.
@@ -229,7 +229,7 @@ func NewDecider(opts Options) (*Decider, error) {
 		executor: opts.Executor, requests: opts.Requests, silences: opts.Silences,
 		botIDs: opts.BotIDs, engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
-		callName: opts.CallName, botNickname: opts.BotNickname, callAliases: opts.CallAliases, dynamic: opts.Dynamic,
+		callName: opts.CallName, botNickname: opts.BotNickname, groupNickname: opts.GroupNickname, dynamic: opts.Dynamic,
 	}, nil
 }
 
@@ -272,9 +272,6 @@ func (d *Decider) currentCallIdentity(ctx context.Context, botID int64) *domain.
 	if d.botNickname != nil {
 		identity.QQNickname, identity.QQNicknameSource = d.botNickname(botID), "qq_profile"
 	}
-	if d.callAliases != nil {
-		identity.Aliases = d.callAliases(botID)
-	}
 	return &identity
 }
 
@@ -313,7 +310,7 @@ func nameCalled(in domain.Input) bool {
 		return false
 	}
 	lower := strings.ToLower(text)
-	for _, name := range in.AllCallNames() {
+	for _, name := range in.CallNames() {
 		candidate := strings.ToLower(strings.TrimSpace(name))
 		if candidate == "" {
 			continue
@@ -343,7 +340,7 @@ func nameCalled(in domain.Input) bool {
 	// "ssddffqxc547"。
 	token := leadingLatinToken(lower)
 	if len(token) >= 4 {
-		for _, name := range in.AllCallNames() {
+		for _, name := range in.CallNames() {
 			candidate := strings.ToLower(strings.TrimSpace(name))
 			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
 				return true
@@ -994,6 +991,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
+	if d.groupNickname != nil && in.Task.Kind == "group" {
+		in.CallIdentity.GroupNickname = strings.TrimSpace(d.groupNickname(ctx, in.Task.BotID, in.Task.Kind, in.Task.TargetID))
+	}
 	in.Provider, in.Model = runtime.Provider, runtime.Model
 	var degraded bool
 	if in.Task.ConversationID != "" {

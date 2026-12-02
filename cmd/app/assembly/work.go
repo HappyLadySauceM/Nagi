@@ -408,6 +408,12 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 		if promptErr != nil {
 			return nil, promptErr
 		}
+		groupNickname := func(ctx context.Context, botID int64, targetType string, targetID int64) string {
+			return groupNicknameFor(ctx, rt.Directory, rt.Registry, settingsProvider, botID, targetType, targetID)
+		}
+		if promptService != nil {
+			promptService.SetGroupNicknameResolver(groupNickname)
+		}
 		rt.Memory.SetRecallRewriter(memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
 			return settingsProvider.Settings().Role.BotName
 		}))
@@ -532,7 +538,7 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 				return ok && conn.Connected()
 			})
 		}
-		worker, decisions, simulator, prompts, replayer, workerErr := buildWorker(cfg, logger, pool, settingsProvider, settingsService, mediaService, promptService, rt.Scope, rt.Conversation, rt.Registry, executor, identities, rt.AIAudit, consentProcessor, resume)
+		worker, decisions, simulator, prompts, replayer, workerErr := buildWorker(cfg, logger, pool, settingsProvider, settingsService, mediaService, promptService, groupNickname, rt.Scope, rt.Conversation, rt.Registry, executor, identities, rt.AIAudit, consentProcessor, resume)
 		if workerErr != nil {
 			return nil, workerErr
 		}

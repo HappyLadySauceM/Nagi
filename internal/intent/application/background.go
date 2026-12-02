@@ -84,7 +84,7 @@ func (s *PromptService) FrozenIntentRole(ctx context.Context, in domain.Input, r
 			role.GroupConventions = slices.Clone(p.IntentContext.GroupConventions)
 		}
 	}
-	variables := fillRuntimePromptVariables(mergePromptVariables(s.customVariableMap(), intentRoleVariables(in)), task.BotID, task.Kind, task.TargetID)
+	variables := s.fillRuntimePromptVariables(ctx, mergePromptVariables(s.customVariableMap(), intentRoleVariables(in)), task.BotID, task.Kind, task.TargetID)
 	rendered := domain.RenderPromptVariables(domain.Prompt{IntentContext: &role}, variables).IntentContext
 	return rendered, hash == RoleBackgroundHash(rendered)
 }
