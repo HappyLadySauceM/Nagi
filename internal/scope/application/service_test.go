@@ -355,6 +355,58 @@ func (m gateModels) ResolveModel(_ context.Context, usage string, _ int64, _ str
 }
 func (gateModels) BilibiliCredential(context.Context) (string, error) { return "", nil }
 
+type videoGateModel struct {
+	gateModels
+	images, tools bool
+}
+
+func (m videoGateModel) ResolveModel(ctx context.Context, usage string, bot int64, kind string, target int64) (models.Resolved, error) {
+	if bot != 1 || kind != "private" || target != 791 {
+		return models.Resolved{}, fmt.Errorf("unexpected scope")
+	}
+	model, err := m.gateModels.ResolveModel(ctx, usage, bot, kind, target)
+	model.Profile.Images, model.Profile.Tools = m.images, m.tools
+	return model, err
+}
+
+func TestUpsertVideoGrantRequiresVerifiedVisionAndTools(t *testing.T) {
+	ctx := context.Background()
+	svc, err := NewService(testsupport.NewScopeRepo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := domain.Default(domain.ScopePrivate, 791)
+	policy.Enabled = true
+	if err := svc.Upsert(ctx, 1, policy); err != nil {
+		t.Fatal(err)
+	}
+	policy.ToolPermissions = map[string]bool{"media.video.read": true}
+	verified := gateModels{map[string]bool{"generation": true}}
+	for _, model := range []videoGateModel{
+		{images: true, tools: true},
+		{gateModels: verified, tools: true},
+		{gateModels: verified, images: true},
+	} {
+		svc.SetModels(model)
+		if err := svc.Upsert(ctx, 1, policy); !errors.Is(err, domain.ErrVideoModelRequired) {
+			t.Fatalf("invalid video grant: %v", err)
+		}
+	}
+	svc.SetModels(videoGateModel{gateModels: verified, images: true, tools: true})
+	if err := svc.Upsert(ctx, 1, policy); err != nil {
+		t.Fatalf("verified video grant: %v", err)
+	}
+	svc.SetModels(videoGateModel{})
+	policy.Enabled = false
+	if err := svc.Upsert(ctx, 1, policy); err != nil {
+		t.Fatalf("disable scope with stale video grant: %v", err)
+	}
+	policy.Enabled = true
+	if err := svc.Upsert(ctx, 1, policy); !errors.Is(err, domain.ErrVideoModelRequired) {
+		t.Fatalf("re-enable scope with stale video grant: %v", err)
+	}
+}
+
 // TestUpsertExplicitVoiceGrantRequiresModel verifies explicit ASR/TTS grants
 // still require their model while default-granted voice does not block enable.
 // TestUpsertExplicitVoiceGrantRequiresModel 验证显式 ASR/TTS 授权仍要求对应模型，

@@ -51,6 +51,10 @@ func (m ReplyMode) Valid() bool {
 // ErrTemplateConflict 表示预期模板版本已过期。
 var ErrTemplateConflict = errors.New("scope: template version conflict")
 
+// ErrVideoModelRequired reports that video inspection lacks a verified vision and tool model.
+// ErrVideoModelRequired 表示查看视频缺少已验证图像输入与工具调用能力的生成模型。
+var ErrVideoModelRequired = errors.New("开启查看视频需要选择并测试同时支持图片输入和工具调用的生成模型")
+
 // ErrBotNotGroupAdmin reports a group policy granting an admin capability while
 // the bot itself is not an owner/admin in that group.
 // ErrBotNotGroupAdmin 表示群策略授予了管理员能力，但机器人自身不是该群群主或管理员。
