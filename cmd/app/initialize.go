@@ -27,6 +27,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/migrations"
 	"github.com/HappyLadySauceM/Nagi/pkg/logging"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
 )
@@ -400,9 +401,9 @@ func verifyIdentity(logger *slog.Logger, account *assembly.AccountRuntime, botID
 	logger.Info("account identified", "bot_id", botID)
 }
 
-// connectDatabase opens the pool and validates externally applied migrations;
-// it returns nil when the DSN is empty, keeping the bot usable without a database.
-// connectDatabase 打开连接池并校验外部迁移版本；DSN 为空时返回 nil，
+// connectDatabase opens the pool, applies pending migrations and verifies the schema version.
+// An empty DSN returns nil, keeping the bot usable without a database.
+// connectDatabase 打开连接池、应用待执行的迁移并校验版本；DSN 为空时返回 nil，
 // 机器人可在无数据库的情况下继续运行。
 func connectDatabase(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*db.Pool, error) {
 	dsn := strings.TrimSpace(cfg.Database.DSN)
@@ -415,16 +416,20 @@ func connectDatabase(ctx context.Context, cfg *config.Config, logger *slog.Logge
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	err = db.CheckVersion(ctx, pool)
+	applied, err := db.Migrate(ctx, pool, migrations.FS)
 	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("database migration: %w", err)
+	}
+	if err := db.CheckVersion(ctx, pool); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	// Log the verified schema revision without executing migrations.
-	// 记录已验证的 schema 版本，不执行迁移。
 	logger.Info("database ready",
 		"max_conns", cfg.Database.MaxConns,
-		"migration_version", db.RequiredVersion)
+		"migration_version", db.RequiredVersion,
+		"migrations_applied", len(applied),
+		"migration_versions", applied)
 	return pool, nil
 }
 

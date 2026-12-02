@@ -215,7 +215,7 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
 `pkg/db/atlas.hcl` 绑定 `nagi` schema 与 golang-migrate 迁移目录。
 SQL-only 清单为 `pkg/db/sql-only.json`。
 
-应用启动只检查迁移版本，不执行 DDL 或 down。生成与校验见 `pkg/db/tooling/database.py`。
+应用启动时先在持有 PostgreSQL advisory lock 的事务内执行待应用的 up 迁移，再校验 schema 版本。生成与校验见 `pkg/db/tooling/database.py`。
 详细命令见 README「数据库迁移」。集成测试只用 `nagi_test`；迁移往返会删表。
 
 ## 验证
