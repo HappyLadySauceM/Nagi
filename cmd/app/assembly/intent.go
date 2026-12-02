@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/cloudwego/eino/callbacks"
@@ -28,6 +27,7 @@ import (
 	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	directoryapp "github.com/HappyLadySauceM/Nagi/internal/directory/application"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -460,37 +460,38 @@ func buildPromptService(cfg *config.Config, logger *slog.Logger, pool *db.Pool, 
 	return promptService, nil
 }
 
-func accountCallName(role settingsdomain.Role, accounts *svc.Accounts, botID int64) (name, source string) {
-	if strings.TrimSpace(role.CallNames[botID]) != "" {
-		aliases := accountCallAliases(role, botID)
-		if len(aliases) > 0 {
-			return aliases[0], "account_config"
+// groupNicknameFor resolves the bot's nickname in one group conversation:
+// the synced group card first, then the configured call name, the account
+// nickname, and finally the role bot name.
+// groupNicknameFor 解析机器人在某个群会话中的群昵称：优先目录里同步的
+// 群名片，其次按账号配置的呼叫名、账号昵称，最后是角色机器人名。
+func groupNicknameFor(ctx context.Context, directory *directoryapp.Service, accounts *svc.Accounts, settings *settingsapp.Provider, botID int64, targetType string, targetID int64) string {
+	if targetType != string(scopedomain.ScopeGroup) || targetID <= 0 {
+		return ""
+	}
+	if directory != nil {
+		if card, err := directory.BotGroupCard(ctx, botID, targetID); err == nil && strings.TrimSpace(card) != "" {
+			return strings.TrimSpace(card)
 		}
+	}
+	role := settings.Settings().Role
+	if configured := strings.TrimSpace(role.CallNames[botID]); configured != "" {
+		return configured
+	}
+	if nick := accounts.BotNickname(botID); nick != "" {
+		return nick
+	}
+	return role.BotName
+}
+
+func accountCallName(role settingsdomain.Role, accounts *svc.Accounts, botID int64) (name, source string) {
+	if configured := role.CallNames[botID]; configured != "" {
+		return configured, "account_config"
 	}
 	if account, single := accounts.Default(); single && account.OwnsBotID(botID) && role.BotName != "" {
 		return role.BotName, "role"
 	}
 	return "", ""
-}
-
-// accountCallAliases splits the configured call-name binding into summon
-// aliases (comma/whitespace separated) and always appends the role bot name so
-// "nagi在吗" keeps firing next to the group card nickname.
-// accountCallAliases 把按账号配置的呼叫名拆成召唤别名（逗号或空白分隔），
-// 并始终附加角色机器人名，使群名片昵称与 BotName 两种称呼都生效。
-func accountCallAliases(role settingsdomain.Role, botID int64) []string {
-	aliases := make([]string, 0, 3)
-	for _, part := range strings.FieldsFunc(role.CallNames[botID], func(r rune) bool {
-		return r == ',' || r == '，' || r == '、' || unicode.IsSpace(r)
-	}) {
-		if part = strings.TrimSpace(part); part != "" {
-			aliases = append(aliases, part)
-		}
-	}
-	if role.BotName != "" {
-		aliases = append(aliases, role.BotName)
-	}
-	return aliases
 }
 
 // buildWorker wires the decision pipeline and the bounded worker. The worker is
@@ -505,6 +506,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	catalog *settingsapp.Service,
 	mediaService media.Transcriber,
 	promptService *intentapp.PromptService,
+	groupNickname func(ctx context.Context, botID int64, targetType string, targetID int64) string,
 	scope *scopeapp.Service, conv *conversationapp.Service, accounts *svc.Accounts, executor intentcontracts.ReplyExecutor,
 	identity *observability.Identities, audit auditcontracts.AIRecorder, consentProcessor func(context.Context, conversationdomain.Job) error, resume func(context.Context) (bool, error),
 ) (*conversationinfra.Worker, *intentinfra.DecisionsRepo, intentcontracts.SimulationEvaluator, *intentapp.PromptService, *intentapp.ReplayService, error) {
@@ -565,10 +567,8 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		CallName: func(ctx context.Context, botID int64) (string, string) {
 			return accountCallName(executionSettings(ctx, settings).Role, accounts, botID)
 		},
-		BotNickname: accounts.BotNickname,
-		CallAliases: func(botID int64) []string {
-			return accountCallAliases(settings.Settings().Role, botID)
-		},
+		BotNickname:   accounts.BotNickname,
+		GroupNickname: groupNickname,
 		// The console changes these without a restart, so the decider reads
 		// them per task instead of freezing the startup values.
 		// 控制台可不停机修改这些值，因此决策器按任务读取，而不是固化启动值。

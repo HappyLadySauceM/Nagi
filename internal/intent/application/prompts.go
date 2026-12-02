@@ -51,10 +51,13 @@ type PromptContentDecoder interface {
 // PromptService resolves runtime prompts and manages local versions.
 // PromptService 解析运行时 Prompt 并管理本地版本。
 type PromptService struct {
-	decoder PromptContentDecoder
-	repo    PromptRepository
-	remote  RemotePromptClient
-	logger  *slog.Logger
+	// groupNickname resolves the bot's nickname in one group conversation.
+	// groupNickname 解析机器人在某个群会话中的群昵称。
+	groupNickname func(ctx context.Context, botID int64, targetType string, targetID int64) string
+	decoder       PromptContentDecoder
+	repo          PromptRepository
+	remote        RemotePromptClient
+	logger        *slog.Logger
 
 	// customVariables yields the live user-defined prompt variables; nil means
 	// none are configured. customVariables 提供实时用户自定义 Prompt 变量；

@@ -48,6 +48,10 @@ type Repository interface {
 	// row has not been synced yet.
 	// BotGroupRole 返回机器人在某群的角色；成员行尚未同步时返回空串。
 	BotGroupRole(ctx context.Context, botID, groupID int64) (string, error)
+	// BotGroupCard returns the bot's own card (or nickname) in one group; empty
+	// when the member row has not been synced yet.
+	// BotGroupCard 返回机器人在某群的群名片（或昵称）；成员行尚未同步时返回空串。
+	BotGroupCard(ctx context.Context, botID, groupID int64) (string, error)
 	// DeleteGroupMember removes one member row after a leave notification.
 	// DeleteGroupMember 在成员退群通知后删除一行成员记录。
 	DeleteGroupMember(ctx context.Context, botID, groupID, userID int64) error
@@ -244,6 +248,13 @@ func (s *Service) BotGroupRole(ctx context.Context, botID, groupID int64) (strin
 
 // GroupMembers returns one page of group members, optionally refreshing first.
 // GroupMembers 返回一页群成员，可先触发按需刷新。
+// BotGroupCard returns the bot's own card (or nickname) in one group; empty
+// when the member row has not been synced yet.
+// BotGroupCard 返回机器人在某群的群名片（或昵称）；成员行尚未同步时返回空串。
+func (s *Service) BotGroupCard(ctx context.Context, botID, groupID int64) (string, error) {
+	return s.repo.BotGroupCard(ctx, botID, groupID)
+}
+
 func (s *Service) GroupMembers(ctx context.Context, botID, groupID int64, q domain.PageQuery, refresh bool) (domain.MemberPage, error) {
 	if refresh {
 		if _, err := s.SyncGroupMembers(ctx, botID, groupID); err != nil {

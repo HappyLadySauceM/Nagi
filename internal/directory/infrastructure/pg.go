@@ -148,6 +148,22 @@ func (r *Repo) BotGroupRole(ctx context.Context, botID, groupID int64) (string, 
 	return row.Role, nil
 }
 
+// BotGroupCard returns the bot's own card (or nickname) in one group.
+// BotGroupCard 返回机器人在某群的群名片（或昵称）。
+func (r *Repo) BotGroupCard(ctx context.Context, botID, groupID int64) (string, error) {
+	row, err := r.pool.Client.GroupMember.Query().Where(groupmember.BotID(botID), groupmember.GroupID(groupID), groupmember.UserID(botID)).Only(ctx)
+	if ent.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if row.Card != "" {
+		return row.Card, nil
+	}
+	return row.Nickname, nil
+}
+
 // ListGroups returns one page of the account's groups matching the search text.
 // ListGroups 返回该账号匹配搜索文本的一页群。
 func (r *Repo) ListGroups(ctx context.Context, botID int64, q domain.PageQuery) (domain.GroupPage, error) {

@@ -262,6 +262,23 @@ func ValidatePromptForKindWithVariables(kind, provider string, p *Prompt, extra 
 	return validatePromptVariables(kind, provider, p, false, extra)
 }
 
+// BuiltinScopeSupplement returns the built-in default supplement for one scope
+// type; zero Prompt when the kind/scope has none. The group supplement tells
+// the agent its group-card nickname so calls by that name are recognized.
+// BuiltinScopeSupplement 返回某会话类型补充层的内置默认内容；
+// 该类型没有默认时返回空 Prompt。群聊补充告知 agent 群名片昵称，
+// 使以群昵称发起的召唤能被识别。
+func BuiltinScopeSupplement(kind, provider, scopeType string) Prompt {
+	if scopeType != PromptScopeGroup || kind != PromptKindChatReply {
+		return Prompt{}
+	}
+	return Prompt{
+		ID: PromptIDForKindOrEmpty(kind), Kind: kind, Name: builtinPromptName(kind),
+		Version: 1, Provider: provider, Source: PromptSourceBuiltin,
+		OpenAI: &OpenAIPrompt{SystemPrompt: "本群中成员通常用「{{bot_group_nickname}}」称呼你；以该称呼开头的消息一般是在直接和你说话，请按对你的发言回应。"},
+	}
+}
+
 // ValidatePromptSupplement verifies the additive-only supplement schema.
 // ValidatePromptSupplement 校验仅追加的补充层结构。
 func ValidatePromptSupplement(kind, provider string, p *Prompt) error {
@@ -320,7 +337,7 @@ func ValidatePromptSupplementWithVariables(kind, provider string, p *Prompt, ext
 // promptVariableAllowSet returns the fixed base variables plus extra names.
 // promptVariableAllowSet 返回固定基础变量加上额外变量名。
 func promptVariableAllowSet(extra []string) map[string]struct{} {
-	allowed := map[string]struct{}{"bot_name": {}, "scope_type": {}, "target_id": {}, "sender_id": {}, "bot_id": {}}
+	allowed := map[string]struct{}{"bot_name": {}, "scope_type": {}, "target_id": {}, "sender_id": {}, "bot_id": {}, "bot_group_nickname": {}}
 	for _, name := range extra {
 		if name != "" {
 			allowed[name] = struct{}{}
