@@ -156,6 +156,19 @@ const detail = {
   ],
 }
 
+const groupSystemPrompt = '群聊内置补充：我的群名片是 {{bot_group_nickname}}'
+const groupBuiltinContent = { Provider: 'openai', OpenAI: { SystemPrompt: groupSystemPrompt } }
+const groupDetail = {
+  ...detail,
+  Builtin: { ...detail.Builtin, Version: 1, Content: groupBuiltinContent },
+  Active: null,
+  Versions: [],
+}
+const emptySupplement = {
+  ...groupDetail,
+  Builtin: { ...detail.Builtin, Version: 0, Content: { Provider: 'openai', OpenAI: { SystemPrompt: '' } } },
+}
+
 const intentDetail = {
   PromptID: 'intent.participation',
   Kind: 'intent_participation',
@@ -198,10 +211,19 @@ function renderPage() {
 
 beforeEach(() => {
   mockedRequest.mockReset()
-  mockedRequest.mockImplementation((path: string, options?: { method?: string }) => {
+  let groupDraft: ReturnType<typeof version> | undefined
+  mockedRequest.mockImplementation((path, options) => {
     if (path === '/api/v1/settings' && options?.method === 'PATCH') return Promise.resolve(settingsView())
     if (path.startsWith('/api/v1/prompts?')) return Promise.resolve(catalog)
     if (path.endsWith('/versions') && options?.method === 'POST') {
+      const body = options.body as { scope_type?: string; base?: string } | undefined
+      if (body?.scope_type === 'group') {
+        groupDraft = version({
+          ID: 14, Version: 1, Status: 'draft', ScopeType: 'group', PublishedAt: null,
+          Content: body.base === 'builtin' ? groupBuiltinContent : emptySupplement.Builtin.Content,
+        })
+        return Promise.resolve(groupDraft)
+      }
       return Promise.resolve(version({ ID: 14, Version: 4, Status: 'draft', PublishedAt: null }))
     }
     if (/\/versions\/\d+$/.test(path) && options?.method === 'PATCH') {
@@ -229,10 +251,13 @@ beforeEach(() => {
     }
     if (path.includes('/effective')) return Promise.resolve(effective)
     if (path.match(/\/api\/v1\/prompts\/chat\.reply\?/)) {
-      return Promise.resolve(path.includes('scope_type=group') ? { ...detail, Active: null, Versions: [] } : detail)
+      if (path.includes('scope_type=group')) {
+        return Promise.resolve({ ...groupDetail, Versions: groupDraft ? [groupDraft] : [] })
+      }
+      return Promise.resolve(path.includes('scope_type=private') ? emptySupplement : detail)
     }
     if (path.match(/\/api\/v1\/prompts\/intent\.participation\?/)) {
-      return Promise.resolve(intentDetail)
+      return Promise.resolve(path.includes('scope_type=account') ? intentDetail : { ...intentDetail, Builtin: { ...intentDetail.Builtin, Version: 0 } })
     }
     throw new Error(`unexpected request: ${path}`)
   })
@@ -334,9 +359,50 @@ describe('PromptManagementPage', () => {
     ).toBe(true)
   })
 
-  it('creates an empty supplement draft from a supplement layer', async () => {
+  it('shows the group reply builtin and uses it to seed the first draft', async () => {
+    renderPage()
+    const groupLayer = await screen.findByRole('button', { name: /群聊类型补充/ })
+    expect(within(groupLayer).getByText('使用内置默认')).toBeVisible()
+    fireEvent.click(groupLayer)
+    expect(await screen.findByText('内置默认 v1')).toBeVisible()
+    expect(screen.getByText(groupSystemPrompt)).toBeVisible()
+    expect(screen.getByRole('button', { name: '变量 {{bot_group_nickname}}' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '新建草稿' }))
+    expect(await screen.findByLabelText('System Prompt')).toHaveValue(groupSystemPrompt)
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/prompts/chat.reply/versions',
+      expect.objectContaining({ method: 'POST', body: expect.objectContaining({ base: 'builtin', scope_type: 'group' }) }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await waitFor(() => expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/v1/prompts/versions/14',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: expect.objectContaining({
+          content: expect.objectContaining({ OpenAI: expect.objectContaining({ SystemPrompt: groupSystemPrompt }) }),
+        }),
+      }),
+    ))
+  })
+
+  it('can create a group reply draft from the builtin through history', async () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: /群聊类型补充/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '历史版本' }))
+    const history = await screen.findByRole('dialog', { name: '历史版本' })
+    expect(within(history).getByText('v1')).toBeVisible()
+    fireEvent.click(within(history).getByRole('button', { name: '新建草稿' }))
+    const dialog = await screen.findByRole('dialog', { name: '新建 Prompt 草稿' })
+    const base = within(dialog).getByLabelText('创建方式')
+    expect(base).toHaveValue('auto')
+    fireEvent.change(base, { target: { value: 'builtin' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建草稿' }))
+    expect(await screen.findByLabelText('System Prompt')).toHaveValue(groupSystemPrompt)
+  })
+
+  it('creates an empty supplement draft from the private layer', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: /私聊类型补充/ }))
     expect(await screen.findByText('空补充')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '新建草稿' }))
     await waitFor(() =>
@@ -344,7 +410,7 @@ describe('PromptManagementPage', () => {
         '/api/v1/prompts/chat.reply/versions',
         expect.objectContaining({
           method: 'POST',
-          body: expect.objectContaining({ base: 'empty', scope_type: 'group' }),
+          body: expect.objectContaining({ base: 'empty', scope_type: 'private' }),
         }),
       ),
     )
@@ -364,6 +430,8 @@ describe('PromptManagementPage', () => {
     expect(screen.queryByRole('button', { name: /记忆抽取/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /知识上下文预览/ })).toBeNull()
     expect(screen.queryByText(/Provider/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /群聊类型补充/ }))
+    expect(await screen.findByText('空补充')).toBeVisible()
   })
 
   it('renders runtime variable chips and drops the legacy bot-name input', async () => {
@@ -406,6 +474,14 @@ describe('PromptManagementPage', () => {
         }),
       ),
     )
+  })
+
+  it('reserves the group nickname runtime variable name', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: '新增变量' }))
+    fireEvent.change(screen.getByLabelText('新变量名称'), { target: { value: 'bot_group_nickname' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('{{bot_group_nickname}} 为内置变量名，不能重复定义')
   })
 
   it('edits and deletes a custom variable through its chip', async () => {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 	obcontracts "github.com/HappyLadySauceM/Nagi/internal/onebot/contracts"
@@ -48,10 +50,9 @@ type Repository interface {
 	// row has not been synced yet.
 	// BotGroupRole 返回机器人在某群的角色；成员行尚未同步时返回空串。
 	BotGroupRole(ctx context.Context, botID, groupID int64) (string, error)
-	// BotGroupCard returns the bot's own card (or nickname) in one group; empty
-	// when the member row has not been synced yet.
-	// BotGroupCard 返回机器人在某群的群名片（或昵称）；成员行尚未同步时返回空串。
-	BotGroupCard(ctx context.Context, botID, groupID int64) (string, error)
+	// BotGroupMember returns the cached member row for the bot, or nil if absent.
+	// BotGroupMember 返回机器人的缓存成员行，缺失时返回 nil。
+	BotGroupMember(ctx context.Context, botID, groupID int64) (*domain.GroupMember, error)
 	// DeleteGroupMember removes one member row after a leave notification.
 	// DeleteGroupMember 在成员退群通知后删除一行成员记录。
 	DeleteGroupMember(ctx context.Context, botID, groupID, userID int64) error
@@ -246,15 +247,40 @@ func (s *Service) BotGroupRole(ctx context.Context, botID, groupID int64) (strin
 	return cached, nil
 }
 
-// GroupMembers returns one page of group members, optionally refreshing first.
-// GroupMembers 返回一页群成员，可先触发按需刷新。
-// BotGroupCard returns the bot's own card (or nickname) in one group; empty
-// when the member row has not been synced yet.
-// BotGroupCard 返回机器人在某群的群名片（或昵称）；成员行尚未同步时返回空串。
+// BotGroupCard refreshes a missing or stale self profile and falls back to the cached profile.
+// BotGroupCard 刷新缺失或过期的机器人群资料，刷新失败时回退缓存。
 func (s *Service) BotGroupCard(ctx context.Context, botID, groupID int64) (string, error) {
-	return s.repo.BotGroupCard(ctx, botID, groupID)
+	cached, err := s.repo.BotGroupMember(ctx, botID, groupID)
+	if err != nil {
+		return "", err
+	}
+	if cached == nil || time.Since(cached.LastSeenAt) >= 5*time.Minute {
+		if reader, err := s.reader(botID); err == nil {
+			lookupCtx, cancel := context.WithTimeout(ctx, time.Second)
+			info, lookupErr := reader.GetGroupMemberInfo(lookupCtx, obdomain.GroupID(groupID), obdomain.UserID(botID), true)
+			cancel()
+			if lookupErr == nil && int64(info.UserID) == botID && int64(info.GroupID) == groupID {
+				fresh := domain.GroupMember{GroupID: groupID, UserID: botID, Nickname: info.Nickname, Card: info.Card, Role: string(info.Role)}
+				if fresh.Role != "" {
+					if err := s.repo.UpsertGroupMembers(ctx, botID, groupID, []domain.GroupMember{fresh}); err != nil {
+						s.logger.Debug("cache bot group profile failed", "bot_id", botID, "group_id", groupID, "error", err)
+					}
+				}
+				cached = &fresh
+			}
+		}
+	}
+	if cached == nil {
+		return "", nil
+	}
+	if card := strings.TrimSpace(cached.Card); card != "" {
+		return card, nil
+	}
+	return strings.TrimSpace(cached.Nickname), nil
 }
 
+// GroupMembers returns one page of group members, optionally refreshing first.
+// GroupMembers 返回一页群成员，可先触发按需刷新。
 func (s *Service) GroupMembers(ctx context.Context, botID, groupID int64, q domain.PageQuery, refresh bool) (domain.MemberPage, error) {
 	if refresh {
 		if _, err := s.SyncGroupMembers(ctx, botID, groupID); err != nil {

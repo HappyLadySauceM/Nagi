@@ -59,8 +59,13 @@ func (f *DirectoryRepo) BotGroupRole(_ context.Context, _ int64, groupID int64) 
 	return f.Roles[groupID], nil
 }
 
-func (f *DirectoryRepo) BotGroupCard(context.Context, int64, int64) (string, error) {
-	return "", nil
+func (f *DirectoryRepo) BotGroupMember(_ context.Context, botID, groupID int64) (*domain.GroupMember, error) {
+	for _, member := range f.Members[groupID] {
+		if member.UserID == botID {
+			return &member, nil
+		}
+	}
+	return nil, nil
 }
 func (f *DirectoryRepo) ListContacts(_ context.Context, botID int64, q domain.PageQuery) (domain.ContactPage, error) {
 	f.PageBot, f.Page = botID, q

@@ -63,13 +63,13 @@ const KINDS: ManagedPromptKind[] = ['chat_reply', 'memory_extraction', 'memory_r
 const SCOPES: ManagedPromptScope[] = ['account', 'group', 'private']
 
 function scopeSummary(
-  scope: ManagedPromptScope,
+  hasBuiltin: boolean,
   active: { version: number; source: string } | null,
 ): string {
   if (active) {
     return `v${active.version} · ${PROMPT_SOURCE_LABELS[active.source as keyof typeof PROMPT_SOURCE_LABELS] ?? active.source}`
   }
-  return scope === 'account' ? '使用内置默认' : '无补充'
+  return hasBuiltin ? '使用内置默认' : '无补充'
 }
 
 /**
@@ -99,6 +99,8 @@ export function PromptManagementPage({
   const extraVariables = settingsQuery.data?.settings.role.variables.map((variable) => variable.name) ?? []
 
   const activeVersion = detail.data?.active ?? null
+  const builtin = detail.data?.builtin
+  const hasBuiltin = !!builtin && builtin.version > 0
   const [selectedDraftId, setSelectedDraftId] = useState<number>()
   const draft = useMemo(() => {
     const versions = (detail.data?.versions ?? []).filter((version) => version.status === 'draft')
@@ -178,8 +180,12 @@ export function PromptManagementPage({
 
   const layers = useMemo(() => {
     const map = new Map(item?.layers.map((layer) => [layer.scopeType, layer]) ?? [])
-    return SCOPES.map((value) => ({ scope: value, layer: map.get(value) }))
-  }, [item])
+    return SCOPES.map((value) => ({
+      scope: value,
+      layer: map.get(value),
+      hasBuiltin: value === 'account' || (value === 'group' && kind === 'chat_reply'),
+    }))
+  }, [item, kind])
 
   const pending =
     create.isPending || update.isPending || publish.isPending || rollback.isPending || restore.isPending || remove.isPending
@@ -207,7 +213,7 @@ export function PromptManagementPage({
   }
 
   const startEdit = () => {
-    const base = activeVersion ? 'active' : scope === 'account' ? 'builtin' : 'empty'
+    const base = activeVersion ? 'active' : hasBuiltin ? 'builtin' : 'empty'
     create.mutate(
       {
         botId: selectedBotId,
@@ -340,7 +346,7 @@ export function PromptManagementPage({
       {detail.data ? (
         <div className="grid gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
           <div className="flex flex-col gap-2">
-            {layers.map(({ scope: layerScope, layer }) => (
+            {layers.map(({ scope: layerScope, layer, hasBuiltin: layerHasBuiltin }) => (
               <button
                 key={layerScope}
                 type="button"
@@ -358,11 +364,11 @@ export function PromptManagementPage({
                   {layer?.activeVersion ? (
                     <Badge variant="success">已发布</Badge>
                   ) : (
-                    <Badge variant="outline">{layerScope === 'account' ? '内置' : '空层'}</Badge>
+                    <Badge variant="outline">{layerHasBuiltin ? '内置' : '空层'}</Badge>
                   )}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {scopeSummary(layerScope, layer?.activeVersion ? { version: layer.activeVersion, source: layer.activeSource } : null)}
+                  {scopeSummary(layerHasBuiltin, layer?.activeVersion ? { version: layer.activeVersion, source: layer.activeSource } : null)}
                 </p>
               </button>
             ))}
@@ -474,8 +480,8 @@ export function PromptManagementPage({
                         <Badge variant="outline">{PROMPT_SOURCE_LABELS[activeVersion.source]}</Badge>
                         <span className="text-xs text-muted-foreground">v{activeVersion.version}</span>
                       </>
-                    ) : scope === 'account' ? (
-                      <Badge variant="secondary">内置默认 v{detail.data.builtin.version}</Badge>
+                    ) : hasBuiltin ? (
+                      <Badge variant="secondary">内置默认 v{builtin.version}</Badge>
                     ) : (
                       <Badge variant="outline">空补充</Badge>
                     )}
@@ -483,8 +489,8 @@ export function PromptManagementPage({
 
                   {activeVersion ? (
                     <PromptContentView kind={kind} provider={provider} content={activeVersion.content} scope={activeVersion.scopeType} />
-                  ) : scope === 'account' ? (
-                    <PromptContentView kind={kind} provider={provider} content={detail.data.builtin.content} />
+                  ) : hasBuiltin ? (
+                    <PromptContentView kind={kind} provider={provider} content={builtin.content} scope={scope} />
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       该层暂无本地发布版本；运行时视为空补充，不向账号默认内容追加任何文本。可点击“编辑”创建空补充草稿。
@@ -522,7 +528,6 @@ export function PromptManagementPage({
           open={historyOpen}
           onOpenChange={setHistoryOpen}
           detail={detail.data}
-          scope={scope}
           onDelete={(version) => setConfirm({ action: 'delete', version })}
           onRollback={(version) => setConfirm({ action: 'rollback', version })}
           onPreview={(version) => setPreview({ versionId: version.id, label: `v${version.version}` })}
@@ -628,6 +633,7 @@ export function PromptManagementPage({
         provider={provider}
         name={`${PROMPT_KIND_LABELS[kind]} · ${PROMPT_SCOPE_LABELS[scope]}`}
         hasActive={!!activeVersion}
+        hasBuiltin={hasBuiltin}
         versions={detail.data?.versions ?? []}
         onCreated={(record) => {
           setSelectedDraftId(record.id)

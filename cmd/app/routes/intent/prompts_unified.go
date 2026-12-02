@@ -230,7 +230,7 @@ func (h *Handler) GetUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
 		common.WriteFailure(w, http.StatusInternalServerError, "读取 Prompt 版本失败")
 		return
 	}
-	builtin := intentdomain.BuiltinPromptFor(kind, provider)
+	builtin := builtinForScope(kind, provider, scopeType)
 	versions := make([]v1.UnifiedPromptVersion, 0, len(records))
 	active := (*v1.UnifiedPromptVersion)(nil)
 	for _, rec := range records {
@@ -764,7 +764,7 @@ func (h *Handler) RestoreUnifiedBuiltin(w http.ResponseWriter, r *http.Request) 
 		common.WriteFailure(w, http.StatusInternalServerError, "恢复内置 Prompt 失败")
 		return
 	}
-	builtin := intentdomain.BuiltinPromptFor(kind, body.Provider)
+	builtin := builtinForScope(kind, body.Provider, body.ScopeType)
 	common.WriteSuccess(w, map[string]any{"PromptID": promptID, "ScopeType": body.ScopeType, "ScopeID": 0, "Provider": body.Provider, "Active": nil, "Resolved": map[string]any{"Source": intentdomain.PromptSourceBuiltin, "Version": builtin.Version, "Hash": builtin.Hash}, "ArchivedVersionID": archivedID})
 }
 
@@ -942,15 +942,26 @@ func toUnifiedPromptVersion(rec intentdomain.PromptRecord) v1.UnifiedPromptVersi
 	}
 }
 
+func builtinForScope(kind, provider, scopeType string) intentdomain.Prompt {
+	if scopeType == intentdomain.PromptScopeAccount {
+		return intentdomain.BuiltinPromptFor(kind, provider)
+	}
+	if builtin := intentdomain.BuiltinScopeSupplement(kind, provider, scopeType); builtin.Version > 0 {
+		return builtin
+	}
+	return intentdomain.EmptyPromptSupplement(kind, provider)
+}
+
 func resolveDiffPrompt(ctx context.Context, svc *intentapp.PromptService, promptID, kind, provider string, botID int64, scopeType, source, versionIDText string) (intentdomain.PromptRecord, error) {
 	if source == "" {
 		source = "auto"
 	}
 	if source == "builtin" {
-		if scopeType != intentdomain.PromptScopeAccount {
-			return intentdomain.PromptRecord{}, errors.New("builtin diff is only available for account scope")
+		p := builtinForScope(kind, provider, scopeType)
+		if p.Version == 0 {
+			return intentdomain.PromptRecord{}, errors.New("this scope has no builtin prompt")
 		}
-		return intentdomain.PromptRecord{ID: 0, PromptID: promptID, Kind: kind, Name: domainNameForKind(kind), Provider: provider, Version: 1, Status: "builtin", Source: intentdomain.PromptSourceBuiltin, Hash: intentdomain.PromptHash(intentdomain.BuiltinPromptFor(kind, provider)), Content: intentdomain.PromptContentJSON(intentdomain.BuiltinPromptFor(kind, provider))}, nil
+		return intentdomain.PromptRecord{PromptID: promptID, Kind: kind, Name: p.Name, Provider: provider, ScopeType: scopeType, Version: p.Version, Status: "builtin", Source: intentdomain.PromptSourceBuiltin, Hash: p.Hash, Content: intentdomain.PromptContentJSON(p)}, nil
 	}
 	if source == "empty" {
 		if scopeType == intentdomain.PromptScopeAccount {
@@ -965,7 +976,7 @@ func resolveDiffPrompt(ctx context.Context, svc *intentapp.PromptService, prompt
 		} else if found {
 			return rec, nil
 		}
-		if scopeType == intentdomain.PromptScopeAccount {
+		if builtinForScope(kind, provider, scopeType).Version > 0 {
 			return resolveDiffPrompt(ctx, svc, promptID, kind, provider, botID, scopeType, "builtin", "")
 		}
 		return resolveDiffPrompt(ctx, svc, promptID, kind, provider, botID, scopeType, "empty", "")
@@ -1154,10 +1165,6 @@ func intFromAny(value any) int64 {
 	default:
 		return 0
 	}
-}
-
-func domainNameForKind(kind string) string {
-	return "内置 Prompt"
 }
 
 func decodeManagedPrompt(kind, provider string, raw []byte) (intentdomain.Prompt, error) {

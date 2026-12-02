@@ -148,20 +148,21 @@ func (r *Repo) BotGroupRole(ctx context.Context, botID, groupID int64) (string, 
 	return row.Role, nil
 }
 
-// BotGroupCard returns the bot's own card (or nickname) in one group.
-// BotGroupCard 返回机器人在某群的群名片（或昵称）。
-func (r *Repo) BotGroupCard(ctx context.Context, botID, groupID int64) (string, error) {
+// BotGroupMember returns the persisted self profile for one group.
+// BotGroupMember 返回机器人在指定群的已存成员资料。
+func (r *Repo) BotGroupMember(ctx context.Context, botID, groupID int64) (*domain.GroupMember, error) {
 	row, err := r.pool.Client.GroupMember.Query().Where(groupmember.BotID(botID), groupmember.GroupID(groupID), groupmember.UserID(botID)).Only(ctx)
 	if ent.IsNotFound(err) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if row.Card != "" {
-		return row.Card, nil
+	member := &domain.GroupMember{GroupID: groupID, UserID: botID, Nickname: row.Nickname, Card: row.Card, Role: row.Role}
+	if row.LastSeenAt != nil {
+		member.LastSeenAt = *row.LastSeenAt
 	}
-	return row.Nickname, nil
+	return member, nil
 }
 
 // ListGroups returns one page of the account's groups matching the search text.

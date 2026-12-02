@@ -132,6 +132,14 @@ describe('prompt content helpers', () => {
     ])
   })
 
+  it('allows the group nickname runtime variable in System Prompt and reply style', () => {
+    const content: ManagedPromptContent = {
+      provider: 'openai',
+      openai: { systemPrompt: '群名片：{{bot_group_nickname}}', replyStyle: '使用 {{bot_group_nickname}} 称呼自己' },
+    }
+    expect(validatePromptContent('chat_reply', 'openai', 'group', content)).toEqual([])
+  })
+
   it('allows custom variables in System Prompt only when passed as extraVariables', () => {
     const content: ManagedPromptContent = {
       provider: 'openai',

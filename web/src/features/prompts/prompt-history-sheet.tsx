@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table'
-import type { ManagedPromptDetail, ManagedPromptScope, ManagedPromptVersion } from '../../lib/api/contracts'
+import type { ManagedPromptDetail, ManagedPromptVersion } from '../../lib/api/contracts'
 import { formatDateTime } from '../../lib/format'
 import { PROMPT_SOURCE_LABELS, PROMPT_STATUS_LABELS } from './prompt-content'
 
@@ -29,7 +29,6 @@ export function PromptHistorySheet({
   open,
   onOpenChange,
   detail,
-  scope,
   onDelete,
   onRollback,
   onPreview,
@@ -38,7 +37,6 @@ export function PromptHistorySheet({
   open: boolean
   onOpenChange: (open: boolean) => void
   detail: ManagedPromptDetail
-  scope: ManagedPromptScope
   onDelete: (version: ManagedPromptVersion) => void
   onRollback: (version: ManagedPromptVersion) => void
   onPreview: (version: ManagedPromptVersion) => void
@@ -71,7 +69,7 @@ export function PromptHistorySheet({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {scope === 'account' ? (
+              {detail.builtin.version > 0 ? (
                 <TableRow>
                   <TableCell className="font-mono">v{detail.builtin.version}</TableCell>
                   <TableCell>

@@ -141,21 +141,16 @@ func (s *PromptService) resolveFor(ctx context.Context, promptID, kind, provider
 		if err != nil {
 			s.logger.Warn("load scope supplement failed; continuing without supplement", "error", err, "prompt_id", promptID, "scope_type", targetType)
 			final.FallbackReason = "scope_supplement_error"
-		} else if !found && targetType == domain.PromptScopeGroup && s.groupNickname != nil &&
-			strings.TrimSpace(s.groupNickname(ctx, botID, targetType, targetID)) != "" {
-			// With no published supplement the built-in group default applies:
-			// it tells the agent its group-card nickname so summons by that
-			// name are recognized. Without a resolvable nickname the layer
-			// stays empty, matching the pre-variable behavior.
-			// 未发布补充层且能解析出群昵称时启用内置群聊默认补充：告知
-			// agent 群名片昵称，使以群昵称发起的召唤能被识别；解析不到
-			// 昵称时该层保持为空，与引入变量前的行为一致。
-			variables = s.fillRuntimePromptVariables(ctx, variables, botID, targetType, targetID)
-			builtin := domain.BuiltinScopeSupplement(kind, provider, targetType)
-			if builtin.OpenAI != nil {
-				if merged, mergeErr := domain.MergePromptContentWithVariables(kind, provider, final, builtin, extra); mergeErr == nil {
+		} else if !found {
+			defaultSupplement := domain.BuiltinScopeSupplement(kind, provider, targetType)
+			if defaultSupplement.Version > 0 && variables["bot_group_nickname"] != "" {
+				mergeExtra := s.withContentVariables(extra, account.Content)
+				if merged, mergeErr := domain.MergePromptContentWithVariables(kind, provider, final, defaultSupplement, mergeExtra); mergeErr == nil {
 					final = merged
-					layers = append(layers, domain.PromptLayer{Layer: domain.PromptLayerScopeSupplement, Version: 1, Source: domain.PromptSourceBuiltin, Editable: false, Summary: builtin.OpenAI.SystemPrompt})
+					layers = append(layers, domain.PromptLayer{
+						Layer: domain.PromptLayerScopeSupplement, Version: defaultSupplement.Version, Source: domain.PromptSourceBuiltin,
+						Hash: defaultSupplement.Hash, Content: domain.PromptContentJSON(defaultSupplement),
+					})
 				} else {
 					s.logger.Warn("invalid builtin group supplement; ignoring", "error", mergeErr, "prompt_id", promptID)
 				}
@@ -294,9 +289,8 @@ func (s *PromptService) SetGroupNicknameResolver(fn func(ctx context.Context, bo
 }
 
 // fillRuntimePromptVariables adds runtime values derived from ResolveFor
-// arguments without overriding keys already present in variables.
-// fillRuntimePromptVariables 补齐由 ResolveFor 参数得到的运行时变量，
-// 不覆盖 variables 中已存在的键。
+// arguments. The group nickname always comes from the resolver.
+// fillRuntimePromptVariables 补齐 ResolveFor 的运行时变量，群昵称始终来自解析器。
 func (s *PromptService) fillRuntimePromptVariables(ctx context.Context, variables map[string]string, botID int64, targetType string, targetID int64) map[string]string {
 	set := func(key, value string) {
 		if value == "" {
@@ -319,11 +313,14 @@ func (s *PromptService) fillRuntimePromptVariables(ctx context.Context, variable
 	if targetType != "" {
 		set("scope_type", targetType)
 	}
-	if targetType == domain.PromptScopeGroup && s != nil && s.groupNickname != nil {
-		if nick := strings.TrimSpace(s.groupNickname(ctx, botID, targetType, targetID)); nick != "" {
-			set("bot_group_nickname", nick)
-		}
+	if variables == nil {
+		variables = make(map[string]string)
 	}
+	var groupNickname string
+	if targetType == domain.PromptScopeGroup && s != nil && s.groupNickname != nil {
+		groupNickname = strings.TrimSpace(s.groupNickname(ctx, botID, targetType, targetID))
+	}
+	variables["bot_group_nickname"] = groupNickname
 	return variables
 }
 
@@ -486,12 +483,18 @@ func (s *PromptService) resolveDraftBase(ctx context.Context, promptID, kind, pr
 		if scopeType == domain.PromptScopeAccount {
 			return domain.BuiltinPromptFor(kind, provider), nil
 		}
+		if builtin := domain.BuiltinScopeSupplement(kind, provider, scopeType); builtin.Version > 0 {
+			return builtin, nil
+		}
 		return emptySupplement(kind, provider), nil
 	case "builtin":
-		if scopeType != domain.PromptScopeAccount {
-			return domain.Prompt{}, fmt.Errorf("intent: builtin base is only available for account scope")
+		if scopeType == domain.PromptScopeAccount {
+			return domain.BuiltinPromptFor(kind, provider), nil
 		}
-		return domain.BuiltinPromptFor(kind, provider), nil
+		if builtin := domain.BuiltinScopeSupplement(kind, provider, scopeType); builtin.Version > 0 {
+			return builtin, nil
+		}
+		return domain.Prompt{}, fmt.Errorf("intent: this scope has no builtin prompt")
 	case "active":
 		rec, found, err := repo.ActiveLayer(ctx, key)
 		if err != nil {

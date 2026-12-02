@@ -115,6 +115,16 @@ export function promptContentToWire(content: ManagedPromptContent, scope: Manage
   return wire
 }
 
+// Read-only variables injected from the live job context; never persisted.
+// 由运行任务上下文注入的只读变量，不参与持久化。
+export const RUNTIME_VARIABLES = [
+  { name: 'bot_group_nickname', description: '运行时：机器人在本群的群名片昵称（仅群聊，私聊为空）' },
+  { name: 'scope_type', description: '运行时：会话类型（群聊 / 私聊）' },
+  { name: 'target_id', description: '运行时：会话号（群号 / QQ）' },
+  { name: 'sender_id', description: '运行时：发送者 QQ' },
+  { name: 'bot_id', description: '运行时：机器人 QQ' },
+]
+export const SYSTEM_PROMPT_VARIABLES = ['bot_name', ...RUNTIME_VARIABLES.map(({ name }) => name)]
 const VARIABLE_PATTERN = /\{\{([a-zA-Z0-9_]+)\}\}/g
 
 export function extractVariables(text: string): string[] {
@@ -148,7 +158,7 @@ export function validatePromptContent(
 ): string[] {
   const errors: string[] = []
   const account = scope === 'account'
-  const systemPromptAllowed = ['bot_name', 'scope_type', 'target_id', 'sender_id', 'bot_id', ...extraVariables]
+  const systemPromptAllowed = [...SYSTEM_PROMPT_VARIABLES, ...extraVariables]
   if (kind === 'chat_reply' || (kind === 'intent_participation' && provider === 'openai') || kind === 'memory_extraction' || kind === 'memory_recall_rewrite') {
     const systemPrompt = content.openai?.systemPrompt ?? ''
     errors.push(...checkAllowedVariables(systemPrompt, systemPromptAllowed, 'System Prompt '))

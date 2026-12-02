@@ -149,13 +149,17 @@ func TestDirectoryBotGroupRole(t *testing.T) {
 		t.Fatalf("upsert group: %v", err)
 	}
 	if err := repo.UpsertGroupMembers(ctx, botID, groupID, []domain.GroupMember{
-		{GroupID: groupID, UserID: botID, Nickname: "角色测试机器人", Role: "admin"},
+		{GroupID: groupID, UserID: botID, Nickname: "角色测试机器人", Card: "本群名片", Role: "admin"},
 	}); err != nil {
 		t.Fatalf("upsert bot member: %v", err)
 	}
 	role, err := repo.BotGroupRole(ctx, botID, groupID)
 	if err != nil || role != "admin" {
 		t.Fatalf("bot role = %q err = %v", role, err)
+	}
+	member, err := repo.BotGroupMember(ctx, botID, groupID)
+	if err != nil || member == nil || member.Card != "本群名片" || member.LastSeenAt.IsZero() {
+		t.Fatalf("bot member = %+v err = %v", member, err)
 	}
 	page, err := repo.ListGroups(ctx, botID, domain.PageQuery{Search: "角色测试群", Page: 1, Limit: 10})
 	if err != nil || len(page.Items) != 1 {
