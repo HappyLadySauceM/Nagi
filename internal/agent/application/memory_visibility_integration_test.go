@@ -60,6 +60,43 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 	service.SetReadPolicies(scopes)
 	const bot, otherBot int64 = 982502, 982503
 	const groupA, groupB, groupC int64 = 982511, 982512, 982513
+	// Memory status isolation: the integration DB is not truncated between runs,
+	// so fixed bot ids would resurface as already-active memories and make
+	// Propose/Approve fail with ErrMemoryStatusConflict on a re-run. Purge this
+	// test's rows up front and again on exit so every run starts clean.
+	// 记忆状态隔离：集成库不会在两次运行之间清空，固定 bot id 会留下
+	// 已是 active 的记忆，重跑时 Propose/Approve 报 ErrMemoryStatusConflict。
+	// 运行前清理一次、退出后再清理一次，保证每次都是干净状态。
+	purge := func() {
+		for _, id := range []int64{bot, otherBot} {
+			if _, err := pool.Exec(ctx, `DELETE FROM memory_replacements WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge replacements bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM memories WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge memories bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM scope_memory_authorization_events WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge authorization events bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM scope_policies WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge policies bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`, id); err != nil {
+				t.Fatalf("purge jobs bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM messages WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge messages bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM conversations WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge conversations bot=%d: %v", id, err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM bot_accounts WHERE bot_id=$1`, id); err != nil {
+				t.Fatalf("purge accounts bot=%d: %v", id, err)
+			}
+		}
+	}
+	purge()
+	t.Cleanup(purge)
 	if _, err := pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id,nickname) VALUES ($1,'gold-a'),($2,'gold-b') ON CONFLICT DO NOTHING`, bot, otherBot); err != nil {
 		t.Fatal(err)
 	}
