@@ -349,7 +349,7 @@ configs/        config-example.yaml（config.yaml 为本地文件，已 gitignor
   **`main` push** 在同一 run 内 **`verify` → `compile` → `release`**。`workflow_dispatch` 可选
   **跳过门禁**（`skip_verify`）仅重打镜像。
 - PR 校验复用宿主机 `/opt/arc-runner/nagi/cache/verify` 的 Go 模块、Go 编译缓存和 pnpm store；
-  `main` 上使用作业内临时缓存。
+  `main` 的 `verify` 与 `compile` 用 GitHub Actions 缓存复用 Go 模块，按 `go.mod` 和 `go.sum` 区分。
 - Go 门禁：`just verify`、`just verify-repo`、`just verify-security`（`NAGI_CI_TEST_DSN` → CNPG `nagi_test`）。
 - **分支保护**应把必需检查绑在 **`build-images` workflow** 的 **`verify` job**（PR 合并门槛）；
   `compile`/`release` 不挡 PR 合并。若仍挂着已删除的 `verify` workflow 检查，请在规则里改绑。
