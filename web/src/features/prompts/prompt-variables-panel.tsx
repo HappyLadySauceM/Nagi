@@ -21,6 +21,7 @@ const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 // 由运行时、固定模板或内置 bot_name 占用；自定义变量不能重名。
 const RESERVED_NAMES = [
   'bot_name',
+  'bot_group_nickname',
   'scope_type',
   'target_id',
   'sender_id',
@@ -38,6 +39,7 @@ interface RuntimeVariable {
 // Read-only variables injected from the live job context; never persisted.
 // 由运行任务上下文注入的只读变量，不参与持久化。
 const RUNTIME_VARIABLES: RuntimeVariable[] = [
+  { name: 'bot_group_nickname', description: '运行时：机器人在本群的群名片昵称（仅群聊，私聊为空）' },
   { name: 'scope_type', description: '运行时：会话类型（群聊 / 私聊）' },
   { name: 'target_id', description: '运行时：会话号（群号 / QQ）' },
   { name: 'sender_id', description: '运行时：发送者 QQ' },
