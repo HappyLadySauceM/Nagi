@@ -14,37 +14,13 @@ import type {
 import { describeError } from '../../lib/errors'
 import { queryKeys } from '../../lib/query-keys'
 import { useSystemSettings } from '../settings/queries'
+import { RUNTIME_VARIABLES, SYSTEM_PROMPT_VARIABLES } from './prompt-content'
 
 const SETTINGS_ENDPOINT = '/api/v1/settings'
 const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 // Reserved by the runtime, fixed templates or the built-in bot_name; custom names cannot reuse them.
 // 由运行时、固定模板或内置 bot_name 占用；自定义变量不能重名。
-const RESERVED_NAMES = [
-  'bot_name',
-  'bot_group_nickname',
-  'scope_type',
-  'target_id',
-  'sender_id',
-  'bot_id',
-  'messages_json',
-  'state',
-  'question',
-]
-
-interface RuntimeVariable {
-  name: string
-  description: string
-}
-
-// Read-only variables injected from the live job context; never persisted.
-// 由运行任务上下文注入的只读变量，不参与持久化。
-const RUNTIME_VARIABLES: RuntimeVariable[] = [
-  { name: 'bot_group_nickname', description: '运行时：机器人在本群的群名片昵称（仅群聊，私聊为空）' },
-  { name: 'scope_type', description: '运行时：会话类型（群聊 / 私聊）' },
-  { name: 'target_id', description: '运行时：会话号（群号 / QQ）' },
-  { name: 'sender_id', description: '运行时：发送者 QQ' },
-  { name: 'bot_id', description: '运行时：机器人 QQ' },
-]
+const RESERVED_NAMES = [...SYSTEM_PROMPT_VARIABLES, 'messages_json', 'state', 'question']
 
 type EditingTarget =
   | { kind: 'builtin' }

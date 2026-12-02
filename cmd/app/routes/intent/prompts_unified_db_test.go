@@ -94,6 +94,31 @@ func TestUnifiedPromptHTTPCreatePublishEffectiveRestore(t *testing.T) {
 	}
 }
 
+func TestUnifiedGroupPromptBuiltinDraft(t *testing.T) {
+	mux := unifiedPromptFixture(t)
+	const endpoint = "/api/v1/prompts/chat.reply"
+	rec := unifiedRequest(t, mux, http.MethodGet, endpoint+"?bot_id=990101&scope_type=group", nil)
+	var detail struct {
+		Data struct {
+			Builtin struct {
+				Version int
+				Content json.RawMessage
+			}
+			Active json.RawMessage
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil || rec.Code != http.StatusOK ||
+		detail.Data.Builtin.Version != 1 || !bytes.Contains(detail.Data.Builtin.Content, []byte("{{bot_group_nickname}}")) || string(detail.Data.Active) != "null" {
+		t.Fatalf("unexpected group detail: status=%d body=%s err=%v", rec.Code, rec.Body.String(), err)
+	}
+	rec = unifiedRequest(t, mux, http.MethodPost, endpoint+"/versions", map[string]any{
+		"bot_id": 990101, "scope_type": "group", "provider": "openai", "base": "builtin",
+	})
+	if rec.Code != http.StatusCreated || !bytes.Contains(rec.Body.Bytes(), []byte("{{bot_group_nickname}}")) {
+		t.Fatalf("group draft: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestUnifiedPromptDeleteHTTPContract(t *testing.T) {
 	mux := unifiedPromptFixture(t)
 	create := func() int64 {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	domain "github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 	obcontracts "github.com/HappyLadySauceM/Nagi/internal/onebot/contracts"
@@ -25,12 +26,13 @@ func testLogger() *slog.Logger {
 // fakeInfo 内嵌 InfoReader 接口并重写用到的方法。
 type fakeInfo struct {
 	obcontracts.InfoReader
-	login   obdomain.LoginInfo
-	friends []obdomain.FriendInfo
-	groups  []obdomain.GroupInfo
-	members []obdomain.GroupMemberInfo
-	member  obdomain.GroupMemberInfo
-	group   obdomain.GroupInfo
+	login       obdomain.LoginInfo
+	friends     []obdomain.FriendInfo
+	groups      []obdomain.GroupInfo
+	members     []obdomain.GroupMemberInfo
+	member      obdomain.GroupMemberInfo
+	memberQuery func(obdomain.GroupID, obdomain.UserID, bool) (obdomain.GroupMemberInfo, error)
+	group       obdomain.GroupInfo
 }
 
 func (f *fakeInfo) GetLoginInfo(context.Context) (obdomain.LoginInfo, error) { return f.login, nil }
@@ -43,7 +45,10 @@ func (f *fakeInfo) GetGroupList(context.Context, bool) ([]obdomain.GroupInfo, er
 func (f *fakeInfo) GetGroupMemberList(context.Context, obdomain.GroupID) ([]obdomain.GroupMemberInfo, error) {
 	return f.members, nil
 }
-func (f *fakeInfo) GetGroupMemberInfo(context.Context, obdomain.GroupID, obdomain.UserID, bool) (obdomain.GroupMemberInfo, error) {
+func (f *fakeInfo) GetGroupMemberInfo(_ context.Context, group obdomain.GroupID, user obdomain.UserID, noCache bool) (obdomain.GroupMemberInfo, error) {
+	if f.memberQuery != nil {
+		return f.memberQuery(group, user, noCache)
+	}
 	return f.member, nil
 }
 func (f *fakeInfo) GetGroupInfo(context.Context, obdomain.GroupID, bool) (obdomain.GroupInfo, error) {
@@ -351,5 +356,46 @@ func TestBotGroupRoleFallsBackToCachedAdminOnly(t *testing.T) {
 	}
 	if _, err := svc.BotGroupRole(context.Background(), 100, 702); !errors.Is(err, ErrRoleUnavailable) {
 		t.Fatalf("missing row error = %v, want role unavailable", err)
+	}
+}
+
+func TestBotGroupCardRefresh(t *testing.T) {
+	const botID, groupID = 100, 700
+	for _, tc := range []struct {
+		name    string
+		cached  *domain.GroupMember
+		offline bool
+		want    string
+		queries int
+	}{
+		{name: "missing", want: "新名片", queries: 1},
+		{name: "stale account nickname", cached: &domain.GroupMember{UserID: botID, Nickname: "账号昵称", LastSeenAt: time.Now().Add(-time.Hour)}, want: "新名片", queries: 1},
+		{name: "fresh without card", cached: &domain.GroupMember{UserID: botID, Nickname: "账号昵称", LastSeenAt: time.Now()}, want: "账号昵称"},
+		{name: "refresh failure", cached: &domain.GroupMember{UserID: botID, Card: "旧名片"}, offline: true, want: "旧名片", queries: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := testsupport.NewDirectoryRepo()
+			if tc.cached != nil {
+				repo.Members[groupID] = []domain.GroupMember{*tc.cached}
+			}
+			calls := 0
+			info := &fakeInfo{memberQuery: func(group obdomain.GroupID, user obdomain.UserID, noCache bool) (obdomain.GroupMemberInfo, error) {
+				calls++
+				if group != groupID || user != botID || !noCache {
+					t.Fatalf("wrong member lookup: group=%d user=%d noCache=%v", group, user, noCache)
+				}
+				if tc.offline {
+					return obdomain.GroupMemberInfo{}, errors.New("offline")
+				}
+				return obdomain.GroupMemberInfo{GroupID: groupID, UserID: botID, Card: "新名片", Role: "member"}, nil
+			}}
+			svc := newTestService(fakeInfos{botID: info}, repo)
+			if got, err := svc.BotGroupCard(context.Background(), botID, groupID); err != nil || got != tc.want || calls != tc.queries {
+				t.Fatalf("nickname=%q err=%v lookups=%d, want nickname=%q lookups=%d", got, err, calls, tc.want, tc.queries)
+			}
+			if tc.want == "新名片" && repo.Members[groupID][0].Card != tc.want {
+				t.Fatal("fresh card was not cached")
+			}
+		})
 	}
 }

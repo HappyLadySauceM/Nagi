@@ -50,6 +50,7 @@ interface CreateDraftDialogProps {
   provider: ManagedPromptProvider
   name: string
   hasActive: boolean
+  hasBuiltin: boolean
   versions: ManagedPromptVersion[]
   onCreated: (version: ManagedPromptVersion) => void
 }
@@ -63,6 +64,7 @@ export function CreateDraftDialog({
   provider,
   name,
   hasActive,
+  hasBuiltin,
   versions,
   onCreated,
 }: CreateDraftDialogProps) {
@@ -109,7 +111,7 @@ export function CreateDraftDialog({
   const options: Array<{ value: CreateDraftInput['base']; label: string }> = [
     { value: 'auto', label: '自动（推荐）' },
   ]
-  if (scope === 'account') options.push({ value: 'builtin', label: '从内置默认创建' })
+  if (hasBuiltin) options.push({ value: 'builtin', label: '从内置默认创建' })
   if (hasActive) options.push({ value: 'active', label: '从当前生效版本创建' })
   if (scope !== 'account') options.push({ value: 'empty', label: '创建空补充' })
   if (versions.length > 0) options.push({ value: 'version', label: '复制指定版本' })

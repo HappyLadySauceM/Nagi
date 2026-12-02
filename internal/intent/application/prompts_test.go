@@ -410,3 +410,39 @@ func TestResolveForStillRejectsUnknownVariableOnSave(t *testing.T) {
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
+
+func TestGroupReplyBuiltinSupplement(t *testing.T) {
+	const kind, provider = domain.PromptKindChatReply, domain.PromptProviderOpenAI
+	service := NewPromptService(&layeredPromptRepo{}, testLogger(), intentinfra.PromptCodec{})
+	ctx := context.Background()
+	calls := 0
+	service.SetGroupNicknameResolver(func(_ context.Context, botID int64, targetType string, targetID int64) string {
+		calls++
+		if botID != 7 || targetType != domain.PromptScopeGroup || targetID != 42 {
+			t.Fatalf("wrong group nickname lookup: %d %s %d", botID, targetType, targetID)
+		}
+		return "新群名片"
+	})
+
+	p := service.ResolveFor(ctx, domain.PromptIDChatReply, kind, provider, 7, domain.PromptScopeGroup, 42, nil)
+	if !strings.Contains(p.OpenAI.SystemPrompt, "「新群名片」") || calls != 1 {
+		t.Fatalf("group supplement missing or resolved more than once; calls=%d", calls)
+	}
+	if len(p.Layers) != 3 || p.Layers[1].Source != domain.PromptSourceBuiltin || p.Layers[1].Editable || !strings.Contains(string(p.Layers[1].Content), "{{bot_group_nickname}}") {
+		t.Fatalf("unexpected group layers: %+v", p.Layers)
+	}
+	p = service.ResolveFor(ctx, domain.PromptIDChatReply, kind, provider, 7, domain.PromptScopePrivate, 43, map[string]string{"bot_group_nickname": "错误昵称"})
+	if p.Variables["bot_group_nickname"] != "" || len(p.Layers) != 2 || calls != 1 {
+		t.Fatalf("private prompt used the group nickname; calls=%d", calls)
+	}
+
+	for _, base := range []string{"builtin", "auto"} {
+		p, err := service.resolveDraftBase(ctx, domain.PromptIDChatReply, kind, provider, 7, domain.PromptScopeGroup, base, 0)
+		if err != nil || p.OpenAI == nil || !strings.Contains(p.OpenAI.SystemPrompt, "{{bot_group_nickname}}") {
+			t.Fatalf("draft base %q missing variable: %v", base, err)
+		}
+		if _, err := service.CreateDraftFor(ctx, domain.PromptIDChatReply, kind, provider, 7, domain.PromptScopeGroup, nil, base, 0, "", "", "", ""); err != nil {
+			t.Fatalf("cannot save group draft from base %q: %v", base, err)
+		}
+	}
+}

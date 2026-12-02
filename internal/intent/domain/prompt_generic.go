@@ -272,11 +272,13 @@ func BuiltinScopeSupplement(kind, provider, scopeType string) Prompt {
 	if scopeType != PromptScopeGroup || kind != PromptKindChatReply {
 		return Prompt{}
 	}
-	return Prompt{
+	p := Prompt{
 		ID: PromptIDForKindOrEmpty(kind), Kind: kind, Name: builtinPromptName(kind),
 		Version: 1, Provider: provider, Source: PromptSourceBuiltin,
 		OpenAI: &OpenAIPrompt{SystemPrompt: "本群中成员通常用「{{bot_group_nickname}}」称呼你；以该称呼开头的消息一般是在直接和你说话，请按对你的发言回应。"},
 	}
+	p.Hash = PromptHash(p)
+	return p
 }
 
 // ValidatePromptSupplement verifies the additive-only supplement schema.
