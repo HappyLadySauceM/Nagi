@@ -1,10 +1,10 @@
 # 群聊多轮回放
 
-从仓库根目录执行 `go test -count=1 -v ./internal/intent/application -run '^TestConversationReplay$'`，按用例输出标注、实际决策与原因。设置 `NAGI_REPLAY_STRICT=1` 会将每一处不一致作为测试失败。`defer` 是等待，本集对追问和邀请要求当前轮立即 `reply`。即使 `defer` 偏离当前轮标注，最终漏答率也须等原请求结束后计算。
+从仓库根目录执行 `go test -count=1 -v ./internal/intent/application -run '^TestConversationReplay$'`，按用例输出标注、实际决策与原因。测试默认断言每一条标注，任一不一致都会失败。历史基线提交 `73d73be` 保留报告模式，可用同一命令复测。`defer` 是等待，本集对追问和邀请要求当前轮立即 `reply`。即使 `defer` 偏离当前轮标注，最终漏答率也须等原请求结束后计算。
 
 [cases.jsonl](cases.jsonl) 每行是一段独立情境。`current` 为待判定的入站消息，`history` 按时间排序，`age` 为距当前消息的秒数。`to` 是模拟发送时的接收者，`sent=false` 表示发送失败。`mention` 和 `image` 转为真实 OneBot 段。`classifier` 为独立设定的冻结语义输出，包括有意设置的误判。`want` 为期望的发言决策。
 
-[运行器](../../conversation_replay_test.go) 对所有样例调用 `Decider.ProcessTask`，执行生产预处理、群上下文构造、规则、评分、调度和决策记录流程。存储、网络分类器及发送由测试替身隔离。两条 `reported_excerpt` 仅保留用户提供的末句和上一轮意图，前文措辞、时间、ID、分类响应均为重建。`synthetic` 覆盖其余场景和同文反事实。失败发送不写入历史。等候期间已解决用例重跑同一 Job 并设置冻结的 `AlreadyResolved`，仅验证在已知解决信号下取消等待。两个并行用例分别判断同一段历史中的两位参与者，各自使用独立测试实例。
+[运行器](../../conversation_replay_test.go) 对所有样例调用 `Decider.ProcessTask`，执行生产预处理、群上下文构造、规则、评分、调度和决策记录流程。存储、网络分类器及发送由测试替身隔离。两条 `reported_excerpt` 仅保留用户提供的末句和上一轮意图，前文措辞、时间、ID、分类响应均为重建。`synthetic` 覆盖其余场景和同文反事实。测试把接收者与成功回执交给内存 `FocusReader`，再通过生产焦点加载、TTL 和决策规则判断。失败发送没有确认回执，也不写入历史。实际 SQL 回执查询由 assembly 的集成测试验收。等候期间已解决用例重跑同一 Job 并设置冻结的 `AlreadyResolved`，仅验证在已知解决信号下取消等待。两个并行用例分别判断同一段历史中的两位参与者，各自使用独立测试实例。
 
 ## 基线 `8805e7b`
 
