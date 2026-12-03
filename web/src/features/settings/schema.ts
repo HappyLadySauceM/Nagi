@@ -47,7 +47,7 @@ function isHttpURL(value: string): boolean {
  * 发送前校验草稿。后端会再次校验；这里的副本只是让错误立刻落在输入框旁，
  * 而不是等一次往返。出站预算已不在此编辑，因此客户端不再校验。
  */
-export function validateSettings(draft: SystemSettings): SettingsErrors {
+export function validateSettings(draft: SystemSettings, hasWebSearchCredential = draft.tools.webSearch.deepSeekCredentialSet): SettingsErrors {
   const errors: SettingsErrors = {}
 
   if (draft.ai.enabled) {
@@ -93,6 +93,12 @@ export function validateSettings(draft: SystemSettings): SettingsErrors {
 
   checkRange(errors, 'Tools.TimeoutSeconds', draft.tools.timeoutSeconds)
   checkRange(errors, 'Tools.MaxResultBytes', draft.tools.maxResultBytes)
+  const searchProviders = draft.tools.webSearch.providers
+  if (searchProviders.length === 0) {
+    add(errors, 'Tools.WebSearch.Providers', '至少启用一个搜索服务')
+  } else if (searchProviders.includes('deepseek') && !hasWebSearchCredential) {
+    add(errors, 'Tools.WebSearch.Providers', '启用 DeepSeek 前请填写 API 密钥')
+  }
   checkRange(errors, 'Messages.RetentionDays', draft.messages.retentionDays)
 
   return errors
@@ -120,7 +126,7 @@ export function flatten(settings: SystemSettings): Array<[string, string | numbe
   const out: Array<[string, string | number | boolean]> = []
   const walk = (value: unknown, prefix: string) => {
     if (Array.isArray(value)) {
-      out.push([prefix, [...value].sort().join(',')])
+      out.push([prefix, prefix === 'tools.webSearch.providers' ? value.join(',') : [...value].sort().join(',')])
       return
     }
     if (typeof value === 'object' && value !== null) {

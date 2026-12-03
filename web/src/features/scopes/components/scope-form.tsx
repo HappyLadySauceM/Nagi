@@ -459,7 +459,7 @@ const PERMISSION_PRESENTATION: Record<
 > = {
   'web.search': {
     label: '联网搜索',
-    description: '使用 Exa 的免费限额搜索公开网页。检索词会发送给 Exa，需要生成模型支持工具调用。',
+    description: '按系统配置顺序使用已启用的服务搜索公开网页。检索词会发送给尝试的服务，需要生成模型支持工具调用。',
     icon: Globe,
     category: '基础',
   },

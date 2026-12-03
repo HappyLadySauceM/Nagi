@@ -60,7 +60,7 @@ function settingsView(role: { BotName: string; Variables: { Name: string; Value:
       Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 },
     },
     Messages: { RetentionDays: 30 },
-    Tools: { TimeoutSeconds: 5, MaxResultBytes: 8192, PermissionDefaults: {} },
+    Tools: { TimeoutSeconds: 5, MaxResultBytes: 8192, PermissionDefaults: {}, WebSearch: { Providers: ['exa', 'keenable', 'parallel'], DeepSeekCredentialSet: false } },
   }
   return {
     Settings: settings,

@@ -167,10 +167,20 @@ function toTools(raw: unknown): SettingsTools {
     }
     permissionDefaults[key] = value
   }
+  const webSearch = asRecord(record.WebSearch, SETTINGS_ENDPOINT, 'Tools.WebSearch')
   return {
     timeoutSeconds: readNumber(record, 'TimeoutSeconds', SETTINGS_ENDPOINT),
     maxResultBytes: readNumber(record, 'MaxResultBytes', SETTINGS_ENDPOINT),
     permissionDefaults,
+    webSearch: {
+      providers: asArray(webSearch.Providers, SETTINGS_ENDPOINT, 'Tools.WebSearch.Providers').map((provider) => {
+        if (typeof provider !== 'string') {
+          throw contractError(SETTINGS_ENDPOINT, 'Tools.WebSearch.Providers 含非字符串项')
+        }
+        return provider
+      }),
+      deepSeekCredentialSet: readBoolean(webSearch, 'DeepSeekCredentialSet', SETTINGS_ENDPOINT),
+    },
   }
 }
 
@@ -180,9 +190,10 @@ function toTools(raw: unknown): SettingsTools {
  * 把草稿序列化回后端的 PascalCase 结构，并带上编辑所基于的修订号，
  * 并发保存因此会返回 409。
  */
-export function toSettingsPutBody(settings: SystemSettings, version: number): unknown {
+export function toSettingsPutBody(settings: SystemSettings, version: number, credential?: string | null): unknown {
   return {
     Version: version,
+    ...(credential === null ? { ClearWebSearchCredential: true } : credential ? { WebSearchCredential: credential } : {}),
     Settings: {
       Role: {
         BotName: settings.role.botName,
@@ -231,6 +242,10 @@ export function toSettingsPutBody(settings: SystemSettings, version: number): un
         TimeoutSeconds: settings.tools.timeoutSeconds,
         MaxResultBytes: settings.tools.maxResultBytes,
         PermissionDefaults: settings.tools.permissionDefaults,
+        WebSearch: {
+          Providers: settings.tools.webSearch.providers,
+          DeepSeekCredentialSet: settings.tools.webSearch.deepSeekCredentialSet,
+        },
       },
     },
   }

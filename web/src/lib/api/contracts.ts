@@ -289,6 +289,10 @@ export interface SettingsTools {
   timeoutSeconds: number
   maxResultBytes: number
   permissionDefaults: Record<string, boolean>
+  webSearch: {
+    providers: string[]
+    deepSeekCredentialSet: boolean
+  }
 }
 
 /** Mutable, process-wide configuration managed from the console. */

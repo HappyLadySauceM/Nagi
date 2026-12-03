@@ -36,7 +36,9 @@ const SECTIONS: SectionNavItem[] = [
  */
 export function SettingsPage() {
   const settingsQuery = useSystemSettings()
-  const saveMutation = useSaveSystemSettings()
+  const credentialInput = useRef<HTMLInputElement>(null)
+  const [credentialOperation, setCredentialOperation] = useState<'keep' | 'replace' | 'clear'>('keep')
+  const saveMutation = useSaveSystemSettings(credentialInput)
   const resetMutation = useResetSystemSettings()
   const { draft, serverErrors, setServerErrors, reset, update } = useDraft()
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id)
@@ -47,10 +49,10 @@ export function SettingsPage() {
  const [baseline,setBaseline]=useState<SystemSettingsView|null>(null)
 
   useEffect(() => {
-    if (data && (!baseline || !draft || countChanges(baseline.settings,draft)===0)) {
- reset(data.settings)
- setBaseline(data)
- }
+    if (data && (!baseline || !draft || (credentialOperation === 'keep' && countChanges(baseline.settings, draft) === 0))) {
+      reset(data.settings)
+      setBaseline(data)
+    }
     // Re-seed only when the stored revision changes, never on every render.
     // 仅在已存储的修订变化时重置草稿，避免覆盖正在编辑的内容。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,12 +91,20 @@ export function SettingsPage() {
     return () => observer.disconnect()
   }, [ready])
 
-  const clientErrors = useMemo(
-    () => (draft && data ? validateSettings(draft) : {}),
-    [draft, data],
-  )
-  const errors = Object.keys(serverErrors).length > 0 ? serverErrors : clientErrors
-  const dirtyCount = draft && data ? countChanges(baseline?.settings??data.settings, draft) : 0
+  const clientErrors = useMemo(() => {
+    if (!draft) return {}
+    const hasCredential = credentialOperation === 'replace'
+      || (credentialOperation === 'keep' && draft.tools.webSearch.deepSeekCredentialSet)
+    return validateSettings(draft, hasCredential)
+  }, [draft, credentialOperation])
+  const errors = { ...clientErrors, ...serverErrors }
+  const dirtyCount = (draft && data ? countChanges(baseline?.settings ?? data.settings, draft) : 0)
+    + Number(credentialOperation !== 'keep')
+
+  function forgetCredential() {
+    if (credentialInput.current) credentialInput.current.value = ''
+    setCredentialOperation('keep')
+  }
 
   const flash = (next: { tone: 'success' | 'warning'; text: string }) => {
     setMessage(next)
@@ -122,11 +132,12 @@ export function SettingsPage() {
       return
     }
     saveMutation.mutate(
-      { settings: draft, version: baseline?.version??data.version },
+      { settings: draft, version: baseline?.version ?? data.version, credentialOperation },
       {
         onSuccess: (view) => {
           reset(view.settings)
- setBaseline(view)
+          setBaseline(view)
+          forgetCredential()
           flash({ tone: 'success', text: '配置已保存，立即生效' })
           toast.success('系统配置已保存')
         },
@@ -156,7 +167,7 @@ export function SettingsPage() {
     )
   }
 
-  if (settingsQuery.error) {
+  if (settingsQuery.error && !data) {
     // The variant drives the icon and action; the copy distinguishes an old
     // binary (404) from a missing database (503).
     // 图标与操作由 variant 决定；文案区分旧二进制（404）与缺数据库（503）。
@@ -203,7 +214,10 @@ export function SettingsPage() {
             <Badge variant={data.persisted ? 'outline' : 'destructive'}>
               {data.persisted ? `修订 v${data.version}` : '未持久化'}
             </Badge>
-            <Button variant="outline" size="sm" onClick={() => void settingsQuery.refetch()}>
+            <Button variant="outline" size="sm" onClick={async () => {
+              const result = await settingsQuery.refetch()
+              if (result.error) flash({ tone: 'warning', text: describeError(result.error).description })
+            }}>
               <RefreshCw className="size-3.5" aria-hidden />
               刷新
             </Button>
@@ -225,7 +239,16 @@ export function SettingsPage() {
             <ModelSection {...sectionProps} />
           </div>
           <div data-field="Agent.MaxSteps">
-            <ToolsSection {...sectionProps} />
+            <ToolsSection
+              {...sectionProps}
+              credentialInput={credentialInput}
+              clearCredential={credentialOperation === 'clear'}
+              onCredentialOperation={(operation) => {
+                setCredentialOperation(operation)
+                setServerErrors({})
+              }}
+              busy={saveMutation.isPending || resetMutation.isPending}
+            />
           </div>
           <div data-field="Messages.RetentionDays">
             <RetentionSection {...sectionProps} />
@@ -240,7 +263,8 @@ export function SettingsPage() {
             onSave={handleSave}
             onDiscard={() => {
               reset(data.settings)
- setBaseline(data)
+              setBaseline(data)
+              forgetCredential()
               flash({ tone: 'success', text: '已放弃未保存的修改' })
             }}
             onReset={() => setResetOpen(true)}
@@ -252,7 +276,7 @@ export function SettingsPage() {
         open={resetOpen}
         onOpenChange={setResetOpen}
         title="恢复配置文件默认值？"
-        description="这会把意图行为、运行限制与消息留存恢复为配置文件基线，并生成新修订；模型目录和已保存的凭证会保留。"
+        description="这会把意图行为、联网搜索服务、运行限制与消息留存恢复为配置文件基线，并生成新修订。模型目录和已保存的凭证会保留。"
         details={['已单独保存过的会话策略不会被修改', '恢复后立即生效，进行中的运行不受影响']}
         confirmLabel="恢复默认"
         destructive
@@ -261,7 +285,8 @@ export function SettingsPage() {
           resetMutation.mutate(undefined, {
             onSuccess: (view) => {
               reset(view.settings)
- setBaseline(view)
+              setBaseline(view)
+              forgetCredential()
               setResetOpen(false)
               flash({ tone: 'success', text: '已恢复配置文件默认值' })
             },

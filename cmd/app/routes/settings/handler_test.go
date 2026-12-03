@@ -11,12 +11,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
+	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
@@ -340,6 +342,120 @@ func TestPutSettingsPreservesOmittedCallNamesAndAllowsExplicitClear(t *testing.T
 		if rec.Code != tc.wantStatus || repo.revision.Settings.Role.CallNames[1] != tc.wantName {
 			t.Fatalf("PUT status=%d persisted bindings=%v", rec.Code, repo.revision.Settings.Role.CallNames)
 		}
+	}
+}
+
+func TestWebSearchSettingsCredentialLifecycle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	vault, err := modelinfra.NewVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &memoryRepo{}
+	baseline := defaults()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service, err := settingsapp.NewService(settingsapp.Options{
+		Repository: repo, Provider: settingsapp.NewProvider(settingsapp.Snapshot{Settings: baseline.Clone()}),
+		Defaults: baseline, Cipher: vault, Logger: logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.Ensure(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	NewHandler(&svc.ServiceContext{Settings: service, Logger: logger}).Register(mux)
+	key := "web-search-fixture-key"
+	var ciphertext string
+	call := func(method, path string, req v1.UpdateRequest, status int, field string) settingsapp.View {
+		t.Helper()
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := repo.revision.Version
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(method, path, bytes.NewReader(body)))
+		if rec.Code != status {
+			t.Fatalf("%s status=%d want=%d: %s", method, rec.Code, status, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), key) || strings.Contains(rec.Body.String(), `"Secret"`) ||
+			(ciphertext != "" && strings.Contains(rec.Body.String(), ciphertext)) {
+			t.Fatal("response exposed a credential")
+		}
+		if status != http.StatusOK && (repo.revision.Version != before || service.View().Version != before) {
+			t.Fatal("failed request modified the saved revision or live snapshot")
+		}
+		var envelope struct {
+			Data struct {
+				settingsapp.View
+				Errors map[string]string
+			}
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if field != "" && envelope.Data.Errors[field] == "" {
+			t.Fatalf("expected error for %s, got %v", field, envelope.Data.Errors)
+		}
+		return envelope.Data.View
+	}
+	const endpoint = "/api/v1/settings"
+	const providersField = "Tools.WebSearch.Providers"
+	defaultOrder := []string{"exa", "keenable", "parallel"}
+	initial := call(http.MethodGet, endpoint, v1.UpdateRequest{}, http.StatusOK, "")
+	if !slices.Equal(initial.Settings.Tools.WebSearch.Providers, defaultOrder) ||
+		!slices.Equal(initial.Defaults.Tools.WebSearch.Providers, defaultOrder) ||
+		initial.Settings.Tools.WebSearch.DeepSeekCredentialSet || initial.Defaults.Tools.WebSearch.DeepSeekCredentialSet {
+		t.Fatal("initial web search defaults are incorrect")
+	}
+	req := v1.UpdateRequest{Version: initial.Version, Settings: baseline.Clone()}
+	for _, providers := range [][]string{{}, {"unknown"}, {"exa", "exa"}, {"deepseek"}} {
+		req.Settings.Tools.WebSearch = &settingsdomain.WebSearch{
+			Providers: providers, DeepSeekCredentialSet: true, Secret: "client-supplied-secret",
+		}
+		call(http.MethodPut, endpoint, req, http.StatusBadRequest, providersField)
+	}
+	order := []string{"parallel", "deepseek", "exa"}
+	req.Settings.Tools.WebSearch.Providers = order
+	req.WebSearchCredential = &key
+	saved := call(http.MethodPut, endpoint, req, http.StatusOK, "")
+	if !slices.Equal(saved.Settings.Tools.WebSearch.Providers, order) || !saved.Settings.Tools.WebSearch.DeepSeekCredentialSet ||
+		saved.Defaults.Tools.WebSearch.DeepSeekCredentialSet || saved.Version != req.Version+1 {
+		t.Fatal("saved public search settings are incorrect")
+	}
+	stored := repo.revision.Settings.Tools.WebSearch
+	ciphertext = stored.Secret
+	if ciphertext == "" || ciphertext == key || stored.DeepSeekCredentialSet {
+		t.Fatal("stored settings must contain only the encrypted credential")
+	}
+	payload, err := json.Marshal(repo.revision.Settings)
+	if err != nil || !bytes.Contains(payload, []byte(ciphertext)) || bytes.Contains(payload, []byte(key)) {
+		t.Fatal("persisted JSON must contain ciphertext and exclude plaintext")
+	}
+	priorKey := "stale-web-search-key"
+	req.WebSearchCredential = &priorKey
+	call(http.MethodPut, endpoint, req, http.StatusConflict, "")
+	legacy := v1.UpdateRequest{Version: saved.Version, Settings: baseline.Clone()}
+	legacy.Settings.Agent.MaxSteps++
+	preserved := call(http.MethodPut, endpoint, legacy, http.StatusOK, "")
+	if !slices.Equal(preserved.Settings.Tools.WebSearch.Providers, order) || !preserved.Settings.Tools.WebSearch.DeepSeekCredentialSet ||
+		repo.revision.Settings.Tools.WebSearch.Secret != ciphertext {
+		t.Fatal("older PUT lost provider order or credential")
+	}
+	legacy.Version = preserved.Version
+	legacy.ClearWebSearchCredential = true
+	call(http.MethodPut, endpoint, legacy, http.StatusBadRequest, providersField)
+	reset := call(http.MethodPost, endpoint+"/reset", v1.UpdateRequest{}, http.StatusOK, "")
+	if !slices.Equal(reset.Settings.Tools.WebSearch.Providers, defaultOrder) || !reset.Settings.Tools.WebSearch.DeepSeekCredentialSet ||
+		reset.Defaults.Tools.WebSearch.DeepSeekCredentialSet || repo.revision.Settings.Tools.WebSearch.Secret != ciphertext {
+		t.Fatal("reset lost the credential or failed to restore the default order")
+	}
+	legacy.Version = reset.Version
+	cleared := call(http.MethodPut, endpoint, legacy, http.StatusOK, "")
+	if cleared.Settings.Tools.WebSearch.DeepSeekCredentialSet || repo.revision.Settings.Tools.WebSearch.Secret != "" {
+		t.Fatal("clear did not remove the stored credential")
 	}
 }
 

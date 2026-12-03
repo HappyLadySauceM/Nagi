@@ -39,13 +39,13 @@ func TestIntentMemoryGrantResistsStaleAndClientWrites(t *testing.T) {
 	if !other.MayDiscloseIntentMemory(ctx, 1, 22, dest, dest.Endpoint) || other.MayDiscloseIntentMemory(ctx, 1, 23, dest, dest.Endpoint) || other.MayDiscloseIntentMemory(ctx, 2, 22, dest, dest.Endpoint) || other.MayDiscloseIntentMemory(ctx, 1, 22, dest, dest.Endpoint+"/other") {
 		t.Fatal("durable grant must match account, group and endpoint")
 	}
-	if _, err := other.Replace(ctx, baseline, version, "stale"); !errors.Is(err, ErrConflict) {
+	if _, err := other.Replace(ctx, baseline, version, "stale", WebSearchCredentialEdit{}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale update = %v", err)
 	}
 	next := baseline.Clone()
 	next.Role.BotName = "edited"
 	next.IntentMemoryGrants = []settingsdomain.IntentMemoryGrant{{BotID: 9, GroupID: 22, Destination: fp}}
-	saved, err := other.Replace(ctx, next, granted, "ordinary")
+	saved, err := other.Replace(ctx, next, granted, "ordinary", WebSearchCredentialEdit{})
 	if err != nil || saved.Settings.IntentMemoryGrants != nil || !writer.MayDiscloseIntentMemory(ctx, 1, 22, dest, dest.Endpoint) || writer.MayDiscloseIntentMemory(ctx, 9, 22, dest, dest.Endpoint) {
 		t.Fatalf("ordinary save failed to inherit the grant: %v", err)
 	}

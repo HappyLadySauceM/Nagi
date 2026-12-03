@@ -58,6 +58,7 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       TimeoutSeconds: 5,
       MaxResultBytes: 8192,
       PermissionDefaults: {},
+      WebSearch: { Providers: ['exa', 'keenable', 'parallel'], DeepSeekCredentialSet: false },
     },
   }
   return {

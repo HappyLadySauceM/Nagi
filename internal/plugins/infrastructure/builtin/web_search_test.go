@@ -1,12 +1,15 @@
 package builtin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	plugins "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
@@ -58,7 +61,9 @@ func TestWebSearch(t *testing.T) {
 				fmt.Fprintf(w, "%s\n\n", reply)
 			}))
 			defer server.Close()
-			provider := webSearchProvider{client: server.Client(), endpoint: server.URL}
+			provider := webSearchProvider{client: server.Client(), endpoints: map[string]string{"exa": server.URL}, settings: func() ([]string, string, error) {
+				return []string{"exa"}, "", nil
+			}}
 			tools, err := provider.Tools(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -81,6 +86,98 @@ func TestWebSearch(t *testing.T) {
 			}
 			if err != nil || !utf8.ValidString(result) || len(result) > 2100 || !strings.Contains(result, "https://go.dev/doc/install") || !strings.Contains(result, "https://go.dev/wiki/") {
 				t.Fatalf("expected both sources in a bounded result, got %d bytes and error %v", len(result), err)
+			}
+		})
+	}
+}
+
+func TestWebSearchFallback(t *testing.T) {
+	const key = "fixture-search-key"
+	const result = `{"results":[{"title":"Go 官网","url":"https://go.dev/","summary":"文档"}]}`
+	for _, tc := range []struct {
+		name        string
+		order       []string
+		credential  string
+		configError error
+		primary     string
+		want        []string
+		source      string
+	}{
+		{"rate limit and empty", []string{"exa", "keenable", "parallel", "deepseek"}, key, nil, "rate", []string{"exa", "keenable", "parallel"}, "parallel"},
+		{"timeout and malformed response", []string{"exa", "keenable", "deepseek"}, key, nil, "timeout", []string{"exa", "keenable", "deepseek"}, "deepseek"},
+		{"broken credential leaves free backends usable", []string{"deepseek", "keenable"}, key, errors.New("cipher unavailable"), "", []string{"keenable"}, "keenable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := make(chan string, len(tc.order))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name := strings.TrimPrefix(r.URL.Path, "/")
+				called <- name
+				wantAuth := ""
+				if name == "deepseek" {
+					wantAuth = "Bearer " + key
+				}
+				if r.Header.Get("Authorization") != wantAuth {
+					t.Error("credential sent to the wrong backend")
+				}
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				switch name {
+				case "exa":
+					if tc.primary == "timeout" {
+						<-r.Context().Done()
+						return
+					}
+					w.WriteHeader(http.StatusTooManyRequests)
+				case "keenable":
+					if r.Header.Get("X-Keenable-Title") != "Nagi" {
+						t.Error("missing client title")
+					}
+					if tc.primary == "rate" {
+						fmt.Fprint(w, `{"results":[]}`)
+						return
+					}
+					if tc.primary == "timeout" {
+						fmt.Fprint(w, `not json`)
+						return
+					}
+					fmt.Fprint(w, result)
+				case "parallel":
+					if !strings.Contains(string(body["params"]), `"search_queries":["Go 官网"]`) {
+						t.Error("missing Parallel query")
+					}
+					fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":{"structuredContent":%s}}`, result)
+				case "deepseek":
+					if string(body["count"]) != "3" || string(body["query"]) != `"Go 官网"` {
+						t.Error("incorrect DeepSeek request")
+					}
+					fmt.Fprint(w, result)
+				}
+			}))
+			defer server.Close()
+			p := webSearchProvider{client: server.Client(), endpoints: map[string]string{}, settings: func() ([]string, string, error) { return tc.order, tc.credential, tc.configError }}
+			for _, name := range tc.order {
+				p.endpoints[name] = server.URL + "/" + name
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 900*time.Millisecond)
+			defer cancel()
+			got, err := p.search(ctx, `{"query":"Go 官网"}`)
+			if err != nil || !strings.Contains(got, tc.source+" 返回") || !strings.Contains(got, "https://go.dev/") {
+				t.Fatalf("search = %q, %v", got, err)
+			}
+			for _, want := range tc.want {
+				select {
+				case name := <-called:
+					if name != want {
+						t.Fatalf("wanted %q, called %q", want, name)
+					}
+				default:
+					t.Fatalf("did not call %q", want)
+				}
+			}
+			if len(called) != 0 {
+				t.Fatal("called another backend after success")
 			}
 		})
 	}
