@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 45
     container: &verify-container
       image: zot.infra-registry.svc.cluster.local:5000/infrastructure/ubuntu:24.04@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
-      credentials:
+      credentials: &verify-zot-pull
         username: ${{ secrets.ZOT_USERNAME }}
         password: ${{ secrets.ZOT_PASSWORD }}
       options: >-
@@ -80,7 +80,8 @@ jobs:
     defaults: *verify-defaults
     services:
       postgres:
-        image: docker.io/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        image: zot.infra-registry.svc.cluster.local:5000/infrastructure/postgres:18.6@sha256:e923a22ac074261dd73970c57edf659475bf0497cb9456f17d98ed7cdd3ca913
+        credentials: *verify-zot-pull
         env:
           POSTGRES_USER: nagi
           POSTGRES_PASSWORD: nagi-ci
