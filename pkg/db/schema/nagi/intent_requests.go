@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// IntentRequest coordinates one WAIT decision per conversation: the origin job
+// IntentRequest coordinates one WAIT decision per thread: the origin job
 // re-runs after wait_expires_at, later messages merge into the same row, and
 // recall or stop commands cancel it.
-// IntentRequest 按会话协调一个 WAIT 决策：来源任务在 wait_expires_at 后重跑，
+// IntentRequest 按话题协调一个 WAIT 决策：来源任务在 wait_expires_at 后重跑，
 // 后续消息合并进同一行，撤回或停止指令将其取消。
 type IntentRequest struct{ ent.Schema }
 
@@ -27,6 +27,8 @@ func (IntentRequest) Fields() []ent.Field {
 		field.Int64("origin_sender_id").SchemaType(map[string]string{"postgres": "bigint"}).Annotations(entsql.DefaultExpr("0")).Default(0),
 		field.String("scope_type").SchemaType(map[string]string{"postgres": "text"}),
 		field.Int64("scope_id").SchemaType(map[string]string{"postgres": "bigint"}),
+		field.String("thread_key").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("''::text")).Default(""),
+		field.Int64("evidence_cursor").Default(0),
 		field.String("state").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("'open'::text")).Default("open"),
 		field.String("reason_code").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("''::text")).Default(""),
 		field.String("scene_id").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("''::text")).Default(""),
@@ -55,7 +57,7 @@ func (IntentRequest) Annotations() []schema.Annotation {
 func (IntentRequest) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("origin_job_id").Unique().StorageKey("intent_requests_origin_job_key"),
-		index.Fields("bot_id", "scope_type", "scope_id").Unique().StorageKey("intent_requests_open_scope_key").Annotations(entsql.IndexWhere("state = 'open'")),
+		index.Fields("bot_id", "scope_type", "scope_id", "thread_key", "origin_sender_id").Unique().StorageKey("intent_requests_open_thread_key").Annotations(entsql.IndexWhere("state = 'open'")),
 	}
 }
 

@@ -15,4 +15,6 @@ const GroupPendingHead = `
  SELECT j.id,j.delivery_continuation,j.next_run_at,m.id AS input
  FROM messages m JOIN message_jobs j ON j.incoming_message_id=m.id` + GroupInputOrderJoins + `
  WHERE m.conversation_id=c.id AND m.direction='incoming' AND j.status='pending'
+ AND NOT (j.next_run_at>clock_timestamp() AND NOT j.delivery_continuation AND j.last_error_code IS NULL
+  AND EXISTS (SELECT 1 FROM intent_requests r WHERE r.origin_job_id=j.id))
  ORDER BY ` + GroupInputOrderKey + ` LIMIT 1`

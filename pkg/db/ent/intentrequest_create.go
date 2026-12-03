@@ -71,6 +71,34 @@ func (_c *IntentRequestCreate) SetScopeID(v int64) *IntentRequestCreate {
 	return _c
 }
 
+// SetThreadKey sets the "thread_key" field.
+func (_c *IntentRequestCreate) SetThreadKey(v string) *IntentRequestCreate {
+	_c.mutation.SetThreadKey(v)
+	return _c
+}
+
+// SetNillableThreadKey sets the "thread_key" field if the given value is not nil.
+func (_c *IntentRequestCreate) SetNillableThreadKey(v *string) *IntentRequestCreate {
+	if v != nil {
+		_c.SetThreadKey(*v)
+	}
+	return _c
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (_c *IntentRequestCreate) SetEvidenceCursor(v int64) *IntentRequestCreate {
+	_c.mutation.SetEvidenceCursor(v)
+	return _c
+}
+
+// SetNillableEvidenceCursor sets the "evidence_cursor" field if the given value is not nil.
+func (_c *IntentRequestCreate) SetNillableEvidenceCursor(v *int64) *IntentRequestCreate {
+	if v != nil {
+		_c.SetEvidenceCursor(*v)
+	}
+	return _c
+}
+
 // SetState sets the "state" field.
 func (_c *IntentRequestCreate) SetState(v string) *IntentRequestCreate {
 	_c.mutation.SetState(v)
@@ -323,6 +351,14 @@ func (_c *IntentRequestCreate) defaults() {
 		v := intentrequest.DefaultOriginSenderID
 		_c.mutation.SetOriginSenderID(v)
 	}
+	if _, ok := _c.mutation.ThreadKey(); !ok {
+		v := intentrequest.DefaultThreadKey
+		_c.mutation.SetThreadKey(v)
+	}
+	if _, ok := _c.mutation.EvidenceCursor(); !ok {
+		v := intentrequest.DefaultEvidenceCursor
+		_c.mutation.SetEvidenceCursor(v)
+	}
 	if _, ok := _c.mutation.State(); !ok {
 		v := intentrequest.DefaultState
 		_c.mutation.SetState(v)
@@ -390,6 +426,9 @@ func (_c *IntentRequestCreate) check() error {
 	if _, ok := _c.mutation.ScopeID(); !ok {
 		return &ValidationError{Name: "scope_id", err: errors.New(`ent: missing required field "IntentRequest.scope_id"`)}
 	}
+	if _, ok := _c.mutation.EvidenceCursor(); !ok {
+		return &ValidationError{Name: "evidence_cursor", err: errors.New(`ent: missing required field "IntentRequest.evidence_cursor"`)}
+	}
 	if len(_c.mutation.BotIDRefIDs()) == 0 {
 		return &ValidationError{Name: "bot_id_ref", err: errors.New(`ent: missing required edge "IntentRequest.bot_id_ref"`)}
 	}
@@ -446,6 +485,14 @@ func (_c *IntentRequestCreate) createSpec() (*IntentRequest, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.ScopeID(); ok {
 		_spec.SetField(intentrequest.FieldScopeID, field.TypeInt64, value)
 		_node.ScopeID = value
+	}
+	if value, ok := _c.mutation.ThreadKey(); ok {
+		_spec.SetField(intentrequest.FieldThreadKey, field.TypeString, value)
+		_node.ThreadKey = value
+	}
+	if value, ok := _c.mutation.EvidenceCursor(); ok {
+		_spec.SetField(intentrequest.FieldEvidenceCursor, field.TypeInt64, value)
+		_node.EvidenceCursor = value
 	}
 	if value, ok := _c.mutation.State(); ok {
 		_spec.SetField(intentrequest.FieldState, field.TypeString, value)
@@ -683,6 +730,36 @@ func (u *IntentRequestUpsert) UpdateScopeID() *IntentRequestUpsert {
 // AddScopeID adds v to the "scope_id" field.
 func (u *IntentRequestUpsert) AddScopeID(v int64) *IntentRequestUpsert {
 	u.Add(intentrequest.FieldScopeID, v)
+	return u
+}
+
+// SetThreadKey sets the "thread_key" field.
+func (u *IntentRequestUpsert) SetThreadKey(v string) *IntentRequestUpsert {
+	u.Set(intentrequest.FieldThreadKey, v)
+	return u
+}
+
+// UpdateThreadKey sets the "thread_key" field to the value that was provided on create.
+func (u *IntentRequestUpsert) UpdateThreadKey() *IntentRequestUpsert {
+	u.SetExcluded(intentrequest.FieldThreadKey)
+	return u
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (u *IntentRequestUpsert) SetEvidenceCursor(v int64) *IntentRequestUpsert {
+	u.Set(intentrequest.FieldEvidenceCursor, v)
+	return u
+}
+
+// UpdateEvidenceCursor sets the "evidence_cursor" field to the value that was provided on create.
+func (u *IntentRequestUpsert) UpdateEvidenceCursor() *IntentRequestUpsert {
+	u.SetExcluded(intentrequest.FieldEvidenceCursor)
+	return u
+}
+
+// AddEvidenceCursor adds v to the "evidence_cursor" field.
+func (u *IntentRequestUpsert) AddEvidenceCursor(v int64) *IntentRequestUpsert {
+	u.Add(intentrequest.FieldEvidenceCursor, v)
 	return u
 }
 
@@ -1021,6 +1098,41 @@ func (u *IntentRequestUpsertOne) AddScopeID(v int64) *IntentRequestUpsertOne {
 func (u *IntentRequestUpsertOne) UpdateScopeID() *IntentRequestUpsertOne {
 	return u.Update(func(s *IntentRequestUpsert) {
 		s.UpdateScopeID()
+	})
+}
+
+// SetThreadKey sets the "thread_key" field.
+func (u *IntentRequestUpsertOne) SetThreadKey(v string) *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetThreadKey(v)
+	})
+}
+
+// UpdateThreadKey sets the "thread_key" field to the value that was provided on create.
+func (u *IntentRequestUpsertOne) UpdateThreadKey() *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateThreadKey()
+	})
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (u *IntentRequestUpsertOne) SetEvidenceCursor(v int64) *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetEvidenceCursor(v)
+	})
+}
+
+// AddEvidenceCursor adds v to the "evidence_cursor" field.
+func (u *IntentRequestUpsertOne) AddEvidenceCursor(v int64) *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.AddEvidenceCursor(v)
+	})
+}
+
+// UpdateEvidenceCursor sets the "evidence_cursor" field to the value that was provided on create.
+func (u *IntentRequestUpsertOne) UpdateEvidenceCursor() *IntentRequestUpsertOne {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateEvidenceCursor()
 	})
 }
 
@@ -1558,6 +1670,41 @@ func (u *IntentRequestUpsertBulk) AddScopeID(v int64) *IntentRequestUpsertBulk {
 func (u *IntentRequestUpsertBulk) UpdateScopeID() *IntentRequestUpsertBulk {
 	return u.Update(func(s *IntentRequestUpsert) {
 		s.UpdateScopeID()
+	})
+}
+
+// SetThreadKey sets the "thread_key" field.
+func (u *IntentRequestUpsertBulk) SetThreadKey(v string) *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetThreadKey(v)
+	})
+}
+
+// UpdateThreadKey sets the "thread_key" field to the value that was provided on create.
+func (u *IntentRequestUpsertBulk) UpdateThreadKey() *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateThreadKey()
+	})
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (u *IntentRequestUpsertBulk) SetEvidenceCursor(v int64) *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.SetEvidenceCursor(v)
+	})
+}
+
+// AddEvidenceCursor adds v to the "evidence_cursor" field.
+func (u *IntentRequestUpsertBulk) AddEvidenceCursor(v int64) *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.AddEvidenceCursor(v)
+	})
+}
+
+// UpdateEvidenceCursor sets the "evidence_cursor" field to the value that was provided on create.
+func (u *IntentRequestUpsertBulk) UpdateEvidenceCursor() *IntentRequestUpsertBulk {
+	return u.Update(func(s *IntentRequestUpsert) {
+		s.UpdateEvidenceCursor()
 	})
 }
 

@@ -27,6 +27,10 @@ const (
 	FieldScopeType = "scope_type"
 	// FieldScopeID holds the string denoting the scope_id field in the database.
 	FieldScopeID = "scope_id"
+	// FieldThreadKey holds the string denoting the thread_key field in the database.
+	FieldThreadKey = "thread_key"
+	// FieldEvidenceCursor holds the string denoting the evidence_cursor field in the database.
+	FieldEvidenceCursor = "evidence_cursor"
 	// FieldState holds the string denoting the state field in the database.
 	FieldState = "state"
 	// FieldReasonCode holds the string denoting the reason_code field in the database.
@@ -95,6 +99,8 @@ var Columns = []string{
 	FieldOriginSenderID,
 	FieldScopeType,
 	FieldScopeID,
+	FieldThreadKey,
+	FieldEvidenceCursor,
 	FieldState,
 	FieldReasonCode,
 	FieldSceneID,
@@ -123,6 +129,10 @@ func ValidColumn(column string) bool {
 var (
 	// DefaultOriginSenderID holds the default value on creation for the "origin_sender_id" field.
 	DefaultOriginSenderID int64
+	// DefaultThreadKey holds the default value on creation for the "thread_key" field.
+	DefaultThreadKey string
+	// DefaultEvidenceCursor holds the default value on creation for the "evidence_cursor" field.
+	DefaultEvidenceCursor int64
 	// DefaultState holds the default value on creation for the "state" field.
 	DefaultState string
 	// DefaultReasonCode holds the default value on creation for the "reason_code" field.
@@ -185,6 +195,16 @@ func ByScopeType(opts ...sql.OrderTermOption) OrderOption {
 // ByScopeID orders the results by the scope_id field.
 func ByScopeID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldScopeID, opts...).ToFunc()
+}
+
+// ByThreadKey orders the results by the thread_key field.
+func ByThreadKey(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldThreadKey, opts...).ToFunc()
+}
+
+// ByEvidenceCursor orders the results by the evidence_cursor field.
+func ByEvidenceCursor(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEvidenceCursor, opts...).ToFunc()
 }
 
 // ByState orders the results by the state field.
