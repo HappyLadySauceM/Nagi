@@ -10,6 +10,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 type replayTurn struct {
@@ -32,6 +33,29 @@ type conversationCase struct {
 	WhileWaiting string `json:"while_waiting"`
 	Resolved     float64
 }
+type replayPolicy struct{ fakeAuthorizer }
+
+func (r replayPolicy) Resolve(ctx context.Context, botID int64, scopeType scopedomain.ScopeType, scopeID int64) (scopedomain.Policy, error) {
+	policy, err := r.fakeAuthorizer.Resolve(ctx, botID, scopeType, scopeID)
+	policy.StoreMessages = true
+	return policy, err
+}
+
+type replayReceipts struct {
+	turns []replayTurn
+	now   time.Time
+}
+
+func (r replayReceipts) ConfirmedFocus(_ context.Context, task domain.Task) (*domain.FocusTurn, error) {
+	for i := len(r.turns) - 1; i >= 0; i-- {
+		turn := r.turns[i]
+		if turn.Sender == task.BotID && turn.To == task.Message.SenderID && turn.Sent != nil && *turn.Sent {
+			return &domain.FocusTurn{Text: turn.Text, SentAt: r.now.Add(-time.Duration(turn.Age) * time.Second), MessageID: int64(i + 1)}, nil
+		}
+	}
+	return nil, nil
+}
+
 type replayMessages []domain.Message
 
 func (r replayMessages) RecentIntentMessages(context.Context, string, int) ([]domain.Message, error) {
@@ -45,6 +69,8 @@ func runConversationCase(t *testing.T, c conversationCase) domain.FinalDecision 
 	t.Helper()
 	h := newEngineHarness(t)
 	now := time.Now().UTC()
+	h.decider.scopes = replayPolicy{}
+	h.decider.focus = replayReceipts{turns: c.History, now: now}
 	history := replayMessages{}
 	for i, v := range c.History {
 		if v.Sent != nil && !*v.Sent {
@@ -116,7 +142,7 @@ func TestConversationReplay(t *testing.T) {
 				hits[c.Source]++
 			}
 			t.Logf("source=%s want=%s got=%s reason=%s", c.Source, c.Want, actual.Decision, actual.ReasonCode)
-			if os.Getenv("NAGI_REPLAY_STRICT") == "1" && c.Want != actual.Decision {
+			if c.Want != actual.Decision {
 				t.Errorf("want %s, got %s", c.Want, actual.Decision)
 			}
 		})
