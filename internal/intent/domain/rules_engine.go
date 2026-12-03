@@ -7,6 +7,7 @@ package domain
 
 import (
 	"strings"
+	"time"
 	"unicode"
 
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -145,7 +146,15 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// issuer while group-level observation keeps working.
 	// R05：生效的个人静默抑制与签发者的定向互动；群级仅观察继续生效。
 	directedMention := in.Task.Kind == "group" && addressesBotWithText(in)
-	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention) {
+	blocked := focusBlock(in, cls)
+	if blocked != "" {
+		return HardRule{RuleID: "R09", Action: DecisionSilent, ReasonCode: blocked}
+	}
+	focus := ""
+	if in.focusWithin(5 * time.Minute) {
+		focus = focusEvidence(in, cls)
+	}
+	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention || focus != "") {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
 	// R08 metadata fallback: a text message opening with a configured call
@@ -163,7 +172,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// summonses are not proactive and stay eligible.
 	// R07/R12：主动参与需要作用域授权。明确召唤不属于主动发言，仍可参与。
 	if in.Task.Kind == "group" && !in.Engine.AllowProactive && !meta.Explicit && !meta.NameCalled &&
-		cls.Available && cls.Proactive() {
+		cls.Available && cls.Proactive() && focus == "" {
 		return HardRule{RuleID: "R12", Action: DecisionSilent, ReasonCode: ReasonProactiveDisabled}
 	}
 	// mention_only honors the scope contract without semantic help.
@@ -176,6 +185,12 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
 		}
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
+	}
+	if focus != "" && !meta.Explicit && !meta.NameCalled {
+		if cls.Available && cls.Incomplete() {
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		}
+		return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: focus}
 	}
 	// R08/R09: scenes directed at this agent require a response; target
 	// conflicts fall through to scoring so a wrong classification cannot

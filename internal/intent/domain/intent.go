@@ -84,6 +84,7 @@ type Input struct {
 	Recent []Message
 	// Request is the open wait request of this scope; nil when none exists.
 	// Request 是该作用域的未决等待请求；不存在时为 nil。
+	Focus                *FocusTurn
 	Request              *RequestContext
 	GroupContext         *GroupContext
 	HistoryWindowSkipped bool

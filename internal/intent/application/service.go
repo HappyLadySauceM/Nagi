@@ -52,6 +52,12 @@ type HistoryReader interface {
 	RecentIntentMessages(ctx context.Context, conversationID string, limit int) ([]domain.Message, error)
 }
 
+// FocusReader returns the confirmed outbound turn attributable to this sender and topic.
+// FocusReader 返回可归属于当前发送者和话题的已确认出站轮次。
+type FocusReader interface {
+	ConfirmedFocus(context.Context, domain.Task) (*domain.FocusTurn, error)
+}
+
 // ActivityReader supplies bot reply metadata for the rate rules. It reads
 // timestamps and counts only — never bodies.
 // ActivityReader 为频率规则提供机器人发言元数据；仅读取时间戳与计数，不含正文。
@@ -158,6 +164,7 @@ type Options struct {
 	Semantic    SemanticDecider
 	Prompts     PromptProvider
 	History     HistoryReader
+	Focus       FocusReader
 	Activity    ActivityReader // 可为 nil；nil 时退回历史推导 / may be nil; falls back to history
 	Scopes      scopecontracts.Authorizer
 	Recorder    DecisionRecorder
@@ -196,6 +203,7 @@ type Decider struct {
 	transcripts   TranscriptRecorder
 	scopes        scopecontracts.Authorizer
 	history       HistoryReader
+	focus         FocusReader
 	activity      ActivityReader
 	semantic      SemanticDecider
 	prompts       PromptProvider
@@ -225,7 +233,7 @@ func NewDecider(opts Options) (*Decider, error) {
 	return &Decider{
 		logger: opts.Logger, scopes: opts.Scopes, recorder: opts.Recorder,
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
-		prompts: opts.Prompts, history: opts.History, activity: opts.Activity,
+		prompts: opts.Prompts, history: opts.History, focus: opts.Focus, activity: opts.Activity,
 		executor: opts.Executor, requests: opts.Requests, silences: opts.Silences,
 		botIDs: opts.BotIDs, engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
@@ -404,7 +412,8 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode {
 				return nil
 			}
-			history := decision.Snapshot.Input.Recent
+			snapshot := decision.Snapshot.Input
+			history := replyHistory(domain.Input{Recent: snapshot.Recent, Focus: snapshot.Focus, Policy: policy, Task: task}, decision)
 			return d.executeDecidedReply(ctx, task, decision, runtime, recovery, history)
 		}
 	}
@@ -519,6 +528,16 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// 无需分类的强制闸门直接结束本次处理。
 	if preReason != "" {
 		return d.finishSimple(ctx, task, in, runID, preReason, journal)
+	}
+
+	if d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
+		focus, err := d.focus.ConfirmedFocus(ctx, task)
+		if err != nil {
+			d.logger.Warn("load confirmed conversation focus failed", "error", err, "job_id", task.JobID)
+			historyDegraded = true
+		} else {
+			in.Focus = focus
+		}
 	}
 
 	// Wait-request coordination: merge, supersede or re-evaluate.
@@ -652,7 +671,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		"job_id", task.JobID, "decision", string(decision.Decision),
 		"reason", decision.ReasonCode, "latency_ms", latency)
 	decision.RunID = runID
-	return d.executeDecidedReply(ctx, task, decision, runtime, recovery, replyHistory(in))
+	return d.executeDecidedReply(ctx, task, decision, runtime, recovery, replyHistory(in, decision))
 }
 
 // finishSimple records a decision that ended before classification.
@@ -795,11 +814,24 @@ func finalizeDecision(in domain.Input, decision domain.FinalDecision, meta domai
 
 // replyHistory returns the authorized history handed to the reply executor.
 // replyHistory 返回交给回复执行器的授权历史。
-func replyHistory(in domain.Input) []domain.Message {
+func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Message {
 	if !in.Policy.AllowHistoryRead {
 		return nil
 	}
-	return in.Recent
+	focus := in.Focus
+	if focus == nil || decision.Decision != domain.DecisionReply || !strings.HasPrefix(decision.ReasonCode, "focus_") || focus.MessageID == 0 {
+		return in.Recent
+	}
+	for _, m := range in.Recent {
+		if m.IsBot && m.MessageID == focus.MessageID {
+			return in.Recent
+		}
+	}
+	idx := 0
+	for idx < len(in.Recent) && !in.Recent[idx].CreatedAt.After(focus.SentAt) {
+		idx++
+	}
+	return slices.Insert(slices.Clone(in.Recent), idx, domain.Message{MessageID: focus.MessageID, SenderID: in.Task.BotID, IsBot: true, Text: focus.Text, CreatedAt: focus.SentAt})
 }
 
 // handOffToWait creates or advances the wait request and parks the job.
@@ -1133,7 +1165,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
-				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext,
+				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus,
 				HistoryWindowSkipped: in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
