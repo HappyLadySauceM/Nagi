@@ -16,6 +16,8 @@ var reasonText = map[string]string{
 	ReasonFocusOther:         "当前消息明确指向其他接收者",
 	"thread_continuation":    "隐式延续与机器人的对话",
 	"score_reply":            "回复必要性评分达到回复阈值",
+	"wait_low_confidence":    "对主动发言场景把握不足，先等待",
+	"name_reference_only":    "仅提及机器人、致谢或告别",
 	"wait_score":             "评分处于等待区间",
 	"wait_merge":             "消息未完整，等待合并",
 	"wait_no_new_evidence":   "等待期间没有新证据，结束等待",

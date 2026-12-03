@@ -26,6 +26,7 @@ func testPolicy() scopedomain.Policy {
 func classified(scene string, mutate func(*Classification)) Classification {
 	cls := Classification{
 		Available:    true,
+		Confidence:   0.85,
 		PrimaryScene: scene,
 		Target:       TargetUnknown,
 		MessageState: MessageStateComplete,

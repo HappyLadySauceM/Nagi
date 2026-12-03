@@ -61,7 +61,8 @@ type MetadataSignals struct {
 	// classifier.
 	// NameCalled 标记文本消息以配置的呼叫名开头（A02 直接称呼）：
 	// 这是确定性的召唤，不依赖分类器。
-	NameCalled bool
+	NameCalled        bool
+	NameReferenceOnly bool
 	// PrivateQuestion marks a private message carrying question evidence
 	// (question mark or 吗/么 suffix): ack/closing silencing must not apply.
 	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
@@ -167,6 +168,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// scene misjudgment, but still yields to silence and controls above.
 	// R08 元数据兜底：以配置呼叫名开头的文本是确定性召唤（A02 直接称呼）。
 	// 它优先于低分场景误判，但仍让位于上方的静默与控制规则。
+	if in.Task.Kind == "group" && meta.NameReferenceOnly && !meta.Explicit {
+		return HardRule{RuleID: "R08", Action: DecisionSilent, ReasonCode: "name_reference_only"}
+	}
 	if meta.NameCalled && !cls.Incomplete() {
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
 	}

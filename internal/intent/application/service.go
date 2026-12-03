@@ -303,7 +303,7 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 		}
 		meta.Silenced = silenced
 	}
-	meta.NameCalled = nameCalled(in)
+	meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
 	meta.PrivateQuestion = task.Kind == "private" && questionEvidence(task.Message.Text)
 	return meta
 }
@@ -315,10 +315,10 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 // nameCalled 报告消息文本是否以配置的呼叫名（呼叫名或 QQ 昵称）开头，
 // 大小写不敏感。边界接受标点、空白、文本结尾，或拉丁名后直接跟非拉丁字符——
 // "nagi在不在" 与 "nagi!在不在" 同样是召唤。
-func nameCalled(in domain.Input) bool {
+func nameCalled(in domain.Input) (summoned, referenceOnly bool) {
 	text := strings.TrimSpace(in.Task.Message.Text)
 	if text == "" || in.CallIdentity == nil || in.CallIdentity.BotID != in.Task.BotID {
-		return false
+		return false, false
 	}
 	lower := strings.ToLower(text)
 	for _, name := range in.CallNames() {
@@ -331,16 +331,13 @@ func nameCalled(in domain.Input) bool {
 			continue
 		}
 		if rest == "" {
-			return true
+			return true, false
 		}
 		r := []rune(rest)[0]
-		if unicode.IsSpace(r) || unicode.IsPunct(r) {
-			return true
-		}
-		if r >= 0x2E80 {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || r >= 0x2E80 {
 			// Latin name glued to CJK speech: still a name call.
 			// 拉丁名直接粘连中文说话内容：仍是名称召唤。
-			return true
+			return calledSuffix(rest)
 		}
 	}
 	// Users summon by a truncated nickname too: a leading latin token that a
@@ -354,11 +351,25 @@ func nameCalled(in domain.Input) bool {
 		for _, name := range in.CallNames() {
 			candidate := strings.ToLower(strings.TrimSpace(name))
 			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
-				return true
+				return calledSuffix(lower[len(token):])
 			}
 		}
 	}
-	return false
+	return false, false
+}
+
+func calledSuffix(rest string) (summoned, referenceOnly bool) {
+	body := strings.TrimFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
+	switch body {
+	case "谢谢", "谢谢你", "谢谢啦", "感谢", "多谢", "辛苦了", "再见", "拜拜":
+		return false, true
+	}
+	for _, prefix := range []string{"说过", "刚才说", "之前说", "说：", "说:", "说“", "说「", "说的是", "说停一下", "说别回", "说不要回复", "的回答", "的发言"} {
+		if strings.HasPrefix(body, prefix) {
+			return false, true
+		}
+	}
+	return true, false
 }
 
 // leadingLatinToken returns the lowercase latin-alnum token at the start of
