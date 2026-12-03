@@ -86,10 +86,13 @@ type TranscriptRecorder interface {
 // RequestCoordinator persists and coordinates wait requests.
 // RequestCoordinator 持久化并协调等待请求。
 type RequestCoordinator interface {
-	OpenRequest(ctx context.Context, botID int64, kind string, scopeID int64) (domain.RequestRecord, bool, error)
+	OpenRequest(ctx context.Context, botID int64, kind string, scopeID int64, threadKey string, senderID int64) (domain.RequestRecord, bool, error)
+	OriginRequest(ctx context.Context, jobID int64) (domain.RequestRecord, bool, error)
+	LookupThreadKey(ctx context.Context, task domain.Task) (string, error)
+	WaitMessages(ctx context.Context, request domain.RequestRecord, limit int) ([]domain.Message, error)
 	CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error)
 	MergeMessage(ctx context.Context, requestID string, messageID int64, waitExpiresAt time.Time) error
-	RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time) error
+	RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error
 	FinishRequest(ctx context.Context, requestID, state, reasonCode string) error
 	CancelStaleForScope(ctx context.Context, botID int64, kind string, scopeID int64) (bool, error)
 }
@@ -424,7 +427,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				return nil
 			}
 			snapshot := decision.Snapshot.Input
-			history := replyHistory(domain.Input{Recent: snapshot.Recent, Focus: snapshot.Focus, Policy: policy, Task: task}, decision)
+			history := replyHistory(domain.Input{Recent: snapshot.Recent, Request: snapshot.Request, Focus: snapshot.Focus, Policy: policy, Task: task}, decision)
 			return d.executeDecidedReply(ctx, task, decision, runtime, recovery, history)
 		}
 	}
@@ -557,30 +560,36 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if err != nil {
 		return err
 	}
-	if found && (!open.Open() || open.ID == "" || open.BotID != task.BotID || open.Kind != task.Kind || open.ScopeID != task.TargetID || open.ConversationID != task.ConversationID) {
+	if found && ((!open.Open() && open.OriginJobID != task.JobID) || open.ID == "" || open.BotID != task.BotID || open.Kind != task.Kind || open.ScopeID != task.TargetID || open.ConversationID != task.ConversationID) {
 		return fmt.Errorf("intent: wait request scope mismatch")
 	}
 	if found {
-		if open.OriginJobID == task.JobID {
-			in.Request = &domain.RequestContext{
-				ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
-				WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs,
+		in.Request = &domain.RequestContext{ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
+			WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs}
+		meta.Reevaluation = open.OriginJobID == task.JobID
+		meta.MergeCandidate = !meta.Reevaluation && open.OriginSenderID == task.Message.SenderID
+		if meta.Reevaluation {
+			if !open.Open() {
+				return d.finishSimple(ctx, task, in, runID, open.ReasonCode, journal)
 			}
-		} else {
-			// Same-sender messages classify normally too: control commands,
-			// awaited material and superseding summons all need the answer.
-			// Merging is decided after the classification below.
-			// 同发送者消息同样先分类：控制指令、所等材料与取代性召唤都需要
-			// 分类结论；合并决策在下方分类之后做出。
-			in.Request = &domain.RequestContext{
-				ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
-				WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs,
+			if in.Policy.AllowHistoryRead && in.Policy.StoreMessages {
+				in.Request.Delta, err = d.requests.WaitMessages(ctx, open, domain.GroupRecentLimit)
+				if err != nil {
+					return fmt.Errorf("intent: load wait evidence: %w", err)
+				}
+				for i := range in.Request.Delta {
+					m := &in.Request.Delta[i]
+					text := []rune(groupEvidence(*m, in.Now, "wait_delta").Text)
+					m.Text, m.Segments = string(text[:min(len(text), 192)]), nil
+				}
 			}
-			meta.MergeCandidate = open.OriginSenderID == task.Message.SenderID
-		}
-	} else if d.requests != nil {
-		if _, err := d.requests.CancelStaleForScope(ctx, task.BotID, task.Kind, task.TargetID); err != nil {
-			d.logger.Warn("cancel stale wait request failed", "error", err)
+			if len(in.Request.Delta) == 0 {
+				reason := domain.RequestReasonNoNewEvidence
+				if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, reason); err != nil {
+					return err
+				}
+				return d.finishSimple(ctx, task, in, runID, reason, journal)
+			}
 		}
 	}
 	if err := step(3, domain.StepContext, contracts.LiveDecisionFacts{HistorySkipped: in.HistoryWindowSkipped, HistoryDegraded: historyDegraded}); err != nil {
@@ -667,11 +676,13 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// 来源任务的任何终态都关闭等待请求。
 	if found && open.OriginJobID == task.JobID && d.requests != nil && decision.ReasonCode != domain.RequestReasonMerged {
 		state, reason := domain.RequestStateCancelled, domain.RequestReasonObserved
-		if decision.Decision == domain.DecisionReply {
+		if decision.ReasonCode == domain.RequestReasonResolved {
+			reason = domain.RequestReasonResolved
+		} else if decision.Decision == domain.DecisionReply {
 			state, reason = domain.RequestStateDone, domain.RequestReasonReply
 		}
 		if err := d.requests.FinishRequest(ctx, open.ID, state, reason); err != nil {
-			d.logger.Warn("finish wait request failed", "error", err, "request_id", open.ID)
+			return fmt.Errorf("intent: finish wait request: %w", err)
 		}
 	}
 
@@ -691,6 +702,9 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 	runID string, reason string, journal decisionRunJournal,
 ) error {
 	decision := domain.FinalDecision{Decision: domain.DecisionSilent, ReasonCode: reason, RunID: runID, FlowVersion: domain.FlowVersion}
+	if in.Request != nil {
+		decision.RequestID = in.Request.ID
+	}
 	decision.Steps = []domain.Step{{
 		Index: 0, Phase: domain.StepPreprocess, NodeID: domain.NodePreprocess, NodeVersion: 1,
 		Status: domain.NodeStatusExecuted, Branch: "blocked", ReasonCode: reason,
@@ -717,9 +731,23 @@ func (d *Decider) openRequest(ctx context.Context, task domain.Task) (domain.Req
 	if d.requests == nil {
 		return domain.RequestRecord{}, false, nil
 	}
-	record, found, err := d.requests.OpenRequest(ctx, task.BotID, task.Kind, task.TargetID)
+	record, found, err := d.requests.OriginRequest(ctx, task.JobID)
+	if err != nil || found {
+		return record, found, err
+	}
+	thread, err := d.requests.LookupThreadKey(ctx, task)
+	if err != nil {
+		return record, false, err
+	}
+	record, found, err = d.requests.OpenRequest(ctx, task.BotID, task.Kind, task.TargetID, thread, task.Message.SenderID)
 	if err != nil {
 		return domain.RequestRecord{}, false, fmt.Errorf("intent: open wait request: %w", err)
+	}
+	if !found {
+		record.ThreadKey = thread
+		if _, err := d.requests.CancelStaleForScope(ctx, task.BotID, task.Kind, task.TargetID); err != nil {
+			return record, false, err
+		}
 	}
 	return record, found, nil
 }
@@ -829,6 +857,9 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 	if !in.Policy.AllowHistoryRead {
 		return nil
 	}
+	if in.Request != nil && len(in.Request.Delta) > 0 {
+		in.Recent = append(slices.Clone(in.Recent), in.Request.Delta...)
+	}
 	focus := in.Focus
 	if focus == nil || decision.Decision != domain.DecisionReply || !strings.HasPrefix(decision.ReasonCode, "focus_") || focus.MessageID == 0 {
 		return in.Recent
@@ -886,14 +917,15 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 	}
 	waitUntil := in.Now.Add(delay)
 	if found && open.OriginJobID == task.JobID {
-		if err := d.requests.RescheduleRequest(ctx, open.ID, reevaluations+1, waitUntil); err != nil {
+		cursor := in.Request.Delta[len(in.Request.Delta)-1].RowID
+		if err := d.requests.RescheduleRequest(ctx, open.ID, reevaluations+1, waitUntil, cursor); err != nil {
 			return fmt.Errorf("intent: reschedule wait request: %w", err)
 		}
 	} else {
 		created, exists, err := d.requests.CreateRequest(ctx, domain.RequestRecord{
 			BotID: task.BotID, ConversationID: task.ConversationID, OriginJobID: task.JobID,
-			OriginSenderID: task.Message.SenderID,
-			Kind:           task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID,
+			OriginSenderID: task.Message.SenderID, ThreadKey: open.ThreadKey, EvidenceCursor: task.Message.RowID,
+			Kind: task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID,
 			TotalScore: int(decision.Scores["total"]), Scores: flatInt(decision.Scores),
 			MergedMessageIDs: []int64{task.Message.RowID}, LastMessageID: task.Message.RowID,
 		}, waitUntil)

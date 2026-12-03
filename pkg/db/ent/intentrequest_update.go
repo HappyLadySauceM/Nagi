@@ -131,6 +131,41 @@ func (_u *IntentRequestUpdate) AddScopeID(v int64) *IntentRequestUpdate {
 	return _u
 }
 
+// SetThreadKey sets the "thread_key" field.
+func (_u *IntentRequestUpdate) SetThreadKey(v string) *IntentRequestUpdate {
+	_u.mutation.SetThreadKey(v)
+	return _u
+}
+
+// SetNillableThreadKey sets the "thread_key" field if the given value is not nil.
+func (_u *IntentRequestUpdate) SetNillableThreadKey(v *string) *IntentRequestUpdate {
+	if v != nil {
+		_u.SetThreadKey(*v)
+	}
+	return _u
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (_u *IntentRequestUpdate) SetEvidenceCursor(v int64) *IntentRequestUpdate {
+	_u.mutation.ResetEvidenceCursor()
+	_u.mutation.SetEvidenceCursor(v)
+	return _u
+}
+
+// SetNillableEvidenceCursor sets the "evidence_cursor" field if the given value is not nil.
+func (_u *IntentRequestUpdate) SetNillableEvidenceCursor(v *int64) *IntentRequestUpdate {
+	if v != nil {
+		_u.SetEvidenceCursor(*v)
+	}
+	return _u
+}
+
+// AddEvidenceCursor adds value to the "evidence_cursor" field.
+func (_u *IntentRequestUpdate) AddEvidenceCursor(v int64) *IntentRequestUpdate {
+	_u.mutation.AddEvidenceCursor(v)
+	return _u
+}
+
 // SetState sets the "state" field.
 func (_u *IntentRequestUpdate) SetState(v string) *IntentRequestUpdate {
 	_u.mutation.SetState(v)
@@ -467,6 +502,15 @@ func (_u *IntentRequestUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	if value, ok := _u.mutation.AddedScopeID(); ok {
 		_spec.AddField(intentrequest.FieldScopeID, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.ThreadKey(); ok {
+		_spec.SetField(intentrequest.FieldThreadKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EvidenceCursor(); ok {
+		_spec.SetField(intentrequest.FieldEvidenceCursor, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedEvidenceCursor(); ok {
+		_spec.AddField(intentrequest.FieldEvidenceCursor, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(intentrequest.FieldState, field.TypeString, value)
 	}
@@ -731,6 +775,41 @@ func (_u *IntentRequestUpdateOne) SetNillableScopeID(v *int64) *IntentRequestUpd
 // AddScopeID adds value to the "scope_id" field.
 func (_u *IntentRequestUpdateOne) AddScopeID(v int64) *IntentRequestUpdateOne {
 	_u.mutation.AddScopeID(v)
+	return _u
+}
+
+// SetThreadKey sets the "thread_key" field.
+func (_u *IntentRequestUpdateOne) SetThreadKey(v string) *IntentRequestUpdateOne {
+	_u.mutation.SetThreadKey(v)
+	return _u
+}
+
+// SetNillableThreadKey sets the "thread_key" field if the given value is not nil.
+func (_u *IntentRequestUpdateOne) SetNillableThreadKey(v *string) *IntentRequestUpdateOne {
+	if v != nil {
+		_u.SetThreadKey(*v)
+	}
+	return _u
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (_u *IntentRequestUpdateOne) SetEvidenceCursor(v int64) *IntentRequestUpdateOne {
+	_u.mutation.ResetEvidenceCursor()
+	_u.mutation.SetEvidenceCursor(v)
+	return _u
+}
+
+// SetNillableEvidenceCursor sets the "evidence_cursor" field if the given value is not nil.
+func (_u *IntentRequestUpdateOne) SetNillableEvidenceCursor(v *int64) *IntentRequestUpdateOne {
+	if v != nil {
+		_u.SetEvidenceCursor(*v)
+	}
+	return _u
+}
+
+// AddEvidenceCursor adds value to the "evidence_cursor" field.
+func (_u *IntentRequestUpdateOne) AddEvidenceCursor(v int64) *IntentRequestUpdateOne {
+	_u.mutation.AddEvidenceCursor(v)
 	return _u
 }
 
@@ -1099,6 +1178,15 @@ func (_u *IntentRequestUpdateOne) sqlSave(ctx context.Context) (_node *IntentReq
 	}
 	if value, ok := _u.mutation.AddedScopeID(); ok {
 		_spec.AddField(intentrequest.FieldScopeID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ThreadKey(); ok {
+		_spec.SetField(intentrequest.FieldThreadKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EvidenceCursor(); ok {
+		_spec.SetField(intentrequest.FieldEvidenceCursor, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedEvidenceCursor(); ok {
+		_spec.AddField(intentrequest.FieldEvidenceCursor, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(intentrequest.FieldState, field.TypeString, value)

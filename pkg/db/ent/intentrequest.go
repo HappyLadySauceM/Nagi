@@ -34,6 +34,10 @@ type IntentRequest struct {
 	ScopeType string `json:"scope_type,omitempty"`
 	// ScopeID holds the value of the "scope_id" field.
 	ScopeID int64 `json:"scope_id,omitempty"`
+	// ThreadKey holds the value of the "thread_key" field.
+	ThreadKey string `json:"thread_key,omitempty"`
+	// EvidenceCursor holds the value of the "evidence_cursor" field.
+	EvidenceCursor int64 `json:"evidence_cursor,omitempty"`
 	// State holds the value of the "state" field.
 	State string `json:"state,omitempty"`
 	// ReasonCode holds the value of the "reason_code" field.
@@ -119,9 +123,9 @@ func (*IntentRequest) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case intentrequest.FieldScores, intentrequest.FieldMergedMessageIds:
 			values[i] = new([]byte)
-		case intentrequest.FieldBotID, intentrequest.FieldOriginJobID, intentrequest.FieldOriginSenderID, intentrequest.FieldScopeID, intentrequest.FieldTotalScore, intentrequest.FieldLastMessageID, intentrequest.FieldReevaluations, intentrequest.FieldStateVersion:
+		case intentrequest.FieldBotID, intentrequest.FieldOriginJobID, intentrequest.FieldOriginSenderID, intentrequest.FieldScopeID, intentrequest.FieldEvidenceCursor, intentrequest.FieldTotalScore, intentrequest.FieldLastMessageID, intentrequest.FieldReevaluations, intentrequest.FieldStateVersion:
 			values[i] = new(sql.NullInt64)
-		case intentrequest.FieldScopeType, intentrequest.FieldState, intentrequest.FieldReasonCode, intentrequest.FieldSceneID:
+		case intentrequest.FieldScopeType, intentrequest.FieldThreadKey, intentrequest.FieldState, intentrequest.FieldReasonCode, intentrequest.FieldSceneID:
 			values[i] = new(sql.NullString)
 		case intentrequest.FieldWaitStartedAt, intentrequest.FieldWaitExpiresAt, intentrequest.FieldCreatedAt, intentrequest.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -183,6 +187,18 @@ func (_m *IntentRequest) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field scope_id", values[i])
 			} else if value.Valid {
 				_m.ScopeID = value.Int64
+			}
+		case intentrequest.FieldThreadKey:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field thread_key", values[i])
+			} else if value.Valid {
+				_m.ThreadKey = value.String
+			}
+		case intentrequest.FieldEvidenceCursor:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field evidence_cursor", values[i])
+			} else if value.Valid {
+				_m.EvidenceCursor = value.Int64
 			}
 		case intentrequest.FieldState:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -334,6 +350,12 @@ func (_m *IntentRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("scope_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ScopeID))
+	builder.WriteString(", ")
+	builder.WriteString("thread_key=")
+	builder.WriteString(_m.ThreadKey)
+	builder.WriteString(", ")
+	builder.WriteString("evidence_cursor=")
+	builder.WriteString(fmt.Sprintf("%v", _m.EvidenceCursor))
 	builder.WriteString(", ")
 	builder.WriteString("state=")
 	builder.WriteString(_m.State)

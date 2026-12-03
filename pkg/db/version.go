@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-const RequiredVersion int64 = 20261127142948
+const RequiredVersion int64 = 20261203072641
 
 // CheckVersion validates the schema version and SQL-owned metadata without DDL.
 // CheckVersion 校验迁移版本与 SQL 管理的元数据表，不执行 DDL。
