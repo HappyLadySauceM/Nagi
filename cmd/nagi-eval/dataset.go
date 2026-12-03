@@ -75,6 +75,7 @@ type topic struct {
 type itemMetadata struct {
 	Schema        string   `json:"schema"`
 	Split         string   `json:"split"`
+	Group         string   `json:"group,omitempty"`
 	Conversation  string   `json:"conversation"`
 	SourceMessage int64    `json:"sourceMessage"`
 	Ruleset       string   `json:"ruleset,omitempty"`
@@ -134,6 +135,10 @@ func collectDataset(ctx context.Context, pool *db.Pool, spec selection) ([]datas
 			item, err := makeItem(ctx, repo, spec, row)
 			if err != nil {
 				return nil, err
+			}
+			if kind == "group" {
+				groupNamespace := selection{secret: spec.secret}
+				item.Metadata.Group = groupNamespace.alias("group", strconv.FormatInt(targetID, 10))
 			}
 			if hasArchive {
 				availability, err := archiveAvailability(ctx, pool, row.MessageID)

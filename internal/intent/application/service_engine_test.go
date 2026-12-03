@@ -268,6 +268,7 @@ func (f *fakeAuthorizer) Resolve(_ context.Context, _ int64, scopeType scopedoma
 func sceneAnswer(scene string, mutate ...func(*domain.Classification)) domain.Classification {
 	cls := domain.Unavailable("", 1, 0)
 	cls.Available = true
+	cls.Confidence = 0.85
 	cls.PrimaryScene = scene
 	cls.Scenes = []string{scene}
 	cls.Target = domain.TargetUnknown
@@ -317,13 +318,13 @@ func TestEngineAtTargetConflict(t *testing.T) {
 		{name: "other human", mentions: []int64{200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
 		{name: "ambiguous", mentions: []int64{100, 200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
 		{name: "incomplete", mentions: []int64{100}, incomplete: true, want: domain.DecisionDefer, reason: domain.ReasonWaitMerge},
-		{name: "stop", mentions: []int64{100}, control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonStopRequested},
+		{name: "stop", mentions: []int64{100}, control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonNoOwnedRequest},
 		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
 		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
 		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
 		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
 		{name: "thanks", text: "@TestGroupCard 谢谢", scene: "H01", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonStopRequested},
+		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonNoOwnedRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEngineHarness(t)
@@ -582,6 +583,7 @@ func TestEngineWaitsOnSameThreadPerSender(t *testing.T) {
 	h := newEngineHarness(t)
 	ctx := context.Background()
 	first, second, stop := groupTask(61), groupTask(62), groupTask(63)
+	stop.Segments = atSegment(stop.BotID)
 	second.Message.SenderID = 42
 	for _, task := range []domain.Task{first, second, stop} {
 		h.requests.threads[task.Message.RowID] = "topic:shared"
@@ -635,6 +637,7 @@ func TestEngineControlIntents(t *testing.T) {
 		t.Fatalf("setup wait = %v", err)
 	}
 	stop := groupTask(21)
+	stop.Segments = atSegment(100)
 	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C01", func(c *domain.Classification) { c.Control = domain.ControlStopTask }))
 	if err := h.decider.ProcessTask(context.Background(), stop); err != nil {
 		t.Fatalf("stop pass: %v", err)
@@ -655,6 +658,7 @@ func TestEngineControlIntents(t *testing.T) {
 	}
 
 	mute := groupTask(22)
+	mute.Segments = atSegment(100)
 	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C04", func(c *domain.Classification) { c.Control = domain.ControlMuteRequest }))
 	if err := h.decider.ProcessTask(context.Background(), mute); err != nil {
 		t.Fatalf("mute pass: %v", err)
@@ -676,6 +680,7 @@ func TestEngineControlIntents(t *testing.T) {
 	}
 
 	unmute := groupTask(24)
+	unmute.Segments = atSegment(100)
 	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C04", func(c *domain.Classification) { c.Control = domain.ControlUnmuteRequest }))
 	if err := h.decider.ProcessTask(context.Background(), unmute); err != nil {
 		t.Fatalf("unmute pass: %v", err)
@@ -758,4 +763,73 @@ func isWait(err error) bool {
 
 func atSegment(botID int64) []ob.Segment {
 	return []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": strconv.FormatInt(botID, 10)}}}
+}
+
+func TestControlCannotCancelAnotherSenderOrAddress(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		sender, mention int64
+		wantReason      string
+	}{
+		{"other owner", 8, 100, domain.ReasonNoOwnedRequest},
+		{"addressed to peer", 9, 8, domain.ReasonControlNotAddressed},
+		{"unknown recipient", 9, 0, domain.ReasonControlNotAddressed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			h.classifier.answer = []domain.Classification{sceneAnswer("C01"), sceneAnswer("C04", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent; c.Control = domain.ControlStopTask })}
+			if err := h.decider.ProcessTask(context.Background(), groupTask(401)); !isWait(err) {
+				t.Fatalf("initial wait: %v", err)
+			}
+			task := groupTask(402)
+			task.Message.SenderID = tc.sender
+			if tc.mention != 0 {
+				task.Segments = atSegment(tc.mention)
+			}
+			if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+				t.Fatal(err)
+			}
+			got := h.recorder.decisions[1]
+			if got.ReasonCode != tc.wantReason || got.ControlTask != "" || len(h.requests.finished) != 0 || len(h.requests.merged) != 0 {
+				t.Fatalf("reason=%s action=%s finished=%v merged=%v", got.ReasonCode, got.ControlTask, h.requests.finished, h.requests.merged)
+			}
+		})
+	}
+}
+
+func TestWaitClassificationSnapshotMatchesInvocation(t *testing.T) {
+	h := newEngineHarness(t)
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01")}
+	if err := h.decider.ProcessTask(context.Background(), groupTask(410)); !isWait(err) {
+		t.Fatalf("wait: %v", err)
+	}
+	got := h.recorder.decisions[0]
+	snap := got.Snapshot
+	if h.classifier.calls != 1 || snap == nil || !snap.Input.IntentAsked || snap.Classification.ExternalRequests != 1 || snap.Classification.PrimaryScene != "C01" {
+		t.Fatalf("classifier calls=%d snapshot=%+v", h.classifier.calls, snap)
+	}
+	for _, step := range got.Steps {
+		if step.Phase == domain.StepClassify {
+			if step.Status != domain.NodeStatusExecuted || step.Detail["ExternalRequests"] != 1 {
+				t.Fatalf("step=%+v", step)
+			}
+			return
+		}
+	}
+	t.Fatal("missing classify step")
+}
+
+func TestClassifierSkipReasons(t *testing.T) {
+	h := newEngineHarness(t)
+	ctx := context.Background()
+	in := domain.Input{Task: groupTask(420), Policy: scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeMentionOnly}}
+	_, steps := h.decider.EvaluateSimulation(ctx, in, true)
+	if h.classifier.calls != 0 || steps[2].ReasonCode != "mention_only" {
+		t.Fatalf("calls=%d step=%+v", h.classifier.calls, steps[2])
+	}
+	in.Policy.ReplyMode = scopedomain.ModeIntentBased
+	_, steps = h.decider.EvaluateSimulation(ctx, in, false)
+	if h.classifier.calls != 0 || steps[2].ReasonCode != "simulation_rules_only" {
+		t.Fatalf("calls=%d step=%+v", h.classifier.calls, steps[2])
+	}
 }

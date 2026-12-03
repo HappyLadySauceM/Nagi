@@ -88,5 +88,19 @@ func waitDelayForClass(in Input, cls Classification) time.Duration {
 	if cls.Incomplete() {
 		return time.Duration(in.Engine.Wait.MergeIdleMS) * time.Millisecond
 	}
-	return time.Duration(in.Engine.Wait.OpenQuestionMS) * time.Millisecond
+	delay := time.Duration(in.Engine.Wait.OpenQuestionMS) * time.Millisecond
+	if in.Task.Kind == "group" && in.Policy.AllowHistoryRead && cls.Class() == SceneClassC {
+		history, _ := in.HistoryBeforeCurrent()
+		var speaker int64
+		for _, m := range history {
+			if m.IsBot || m.SenderID <= 0 || m.CreatedAt.IsZero() || m.CreatedAt.After(in.Now) || in.Now.Sub(m.CreatedAt) > 15*time.Second {
+				continue
+			}
+			if speaker != 0 && m.SenderID != speaker {
+				return delay + delay/2
+			}
+			speaker = m.SenderID
+		}
+	}
+	return delay
 }

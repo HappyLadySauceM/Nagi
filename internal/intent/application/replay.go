@@ -110,7 +110,7 @@ func (s *ReplayService) frozenInput(ctx context.Context, snapshot domain.Decisio
 	in := domain.Input{
 		Task: snapshot.Input.Task, BotName: snapshot.Input.BotName,
 		CallIdentity: snapshot.Input.CallIdentity, Recent: snapshot.Input.Recent,
-		Request: snapshot.Input.Request, GroupContext: snapshot.Input.GroupContext,
+		Request: snapshot.Input.Request, GroupContext: snapshot.Input.GroupContext, Focus: snapshot.Input.Focus,
 		Activity: snapshot.Input.Activity, Policy: snapshot.Input.Policy,
 		Engine: snapshot.Input.Engine, Now: snapshot.Input.Now, Prompt: snapshot.Prompt,
 	}
@@ -135,6 +135,7 @@ func (s *ReplayService) frozenDecision(in domain.Input, cls domain.Classificatio
 	if decision.ReasonCode == "" {
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
 	}
+	in.ClassificationSkip = "frozen_replay"
 	decision.Steps = engineSteps(in, cls, meta, hard, decision, 0, false)
 	return decision
 }

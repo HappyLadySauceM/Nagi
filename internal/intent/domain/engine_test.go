@@ -26,6 +26,7 @@ func testPolicy() scopedomain.Policy {
 func classified(scene string, mutate func(*Classification)) Classification {
 	cls := Classification{
 		Available:    true,
+		Confidence:   0.85,
 		PrimaryScene: scene,
 		Target:       TargetUnknown,
 		MessageState: MessageStateComplete,
@@ -243,15 +244,15 @@ func TestEvaluateHardRules(t *testing.T) {
 			wantRule: "R01", wantAction: DecisionSilent, wantReason: ReasonBotSender,
 		},
 		{
-			name: "stop_task_cancels", policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlStopTask }),
+			name: "stop_task_cancels", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlStopTask }),
 			wantRule: "R03", wantAction: DecisionSilent, wantReason: ReasonStopRequested, wantTask: TaskActionCancelRequest,
 		},
 		{
-			name: "mute_request", policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlMuteRequest }),
+			name: "mute_request", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlMuteRequest }),
 			wantRule: "R04", wantAction: DecisionSilent, wantReason: ReasonMuteRequested, wantTask: TaskActionMute,
 		},
 		{
-			name: "unmute_request", policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlUnmuteRequest }),
+			name: "unmute_request", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlUnmuteRequest }),
 			wantRule: "R04", wantAction: DecisionSilent, wantReason: ReasonUnmuteRequested, wantTask: TaskActionUnmute,
 		},
 		{
@@ -299,7 +300,10 @@ func TestEvaluateHardRules(t *testing.T) {
 			if engine.Mode == "" {
 				engine = cfg
 			}
-			got := EvaluateHardRules(withEngine(testInput("group", tc.policy), engine), tc.cls, tc.meta)
+			in := testInput("group", tc.policy)
+			in.Task.BotID, in.Task.TargetID, in.Task.Message.SenderID = 100, 700, 9
+			in.Request = &RequestContext{ID: "test-owned", OriginSenderID: 9}
+			got := EvaluateHardRules(withEngine(in, engine), tc.cls, tc.meta)
 			if got.RuleID != tc.wantRule || got.Action != tc.wantAction || got.ReasonCode != tc.wantReason || got.TaskAction != tc.wantTask {
 				t.Fatalf("rule = %+v, want rule=%s action=%s reason=%s task=%s", got, tc.wantRule, tc.wantAction, tc.wantReason, tc.wantTask)
 			}
