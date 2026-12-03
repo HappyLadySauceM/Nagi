@@ -13,7 +13,8 @@ on:
 
 concurrency:
   group: build-images-${{ github.ref }}
-  queue: max
+  queue: single
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -27,19 +28,14 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
-  verify:
-    # All runs share one PostgreSQL test database, including runs on different refs.
-    # 所有运行共用同一个 PostgreSQL 测试库，包括不同 Git 引用触发的运行。
-    concurrency:
-      group: nagi-ci-shared-test-db
-      queue: max
-    if: >-
+  verify-go:
+    if: &run-verify >-
       github.event_name != 'workflow_dispatch' || !inputs.skip_verify
     runs-on: hls-builder
     timeout-minutes: 45
-    container:
-      image: zot.infra-registry.svc.cluster.local:5000/infrastructure/ubuntu:24.04@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
-      credentials:
+    container: &verify-container
+      image: zot.infra-registry.svc.cluster.local:5000/infrastructure/ubuntu:24.04@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a
+      credentials: &verify-zot-pull
         username: ${{ secrets.ZOT_USERNAME }}
         password: ${{ secrets.ZOT_PASSWORD }}
       options: >-
@@ -53,9 +49,65 @@ jobs:
         PATH: /opt/nagi-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
         SSL_CERT_FILE: /opt/nagi-tools/etc/ca-certificates.crt
         NODE_EXTRA_CA_CERTS: /opt/nagi-tools/etc/ca-certificates.crt
-    defaults:
+    defaults: &verify-defaults
       run:
         shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &prepare-go-cache
+        name: 准备校验目录
+        run: |
+          cache="$RUNNER_TEMP/nagi-cache"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then cache=/cache; fi
+          mkdir -p "$cache"/{go/mod,go/build}
+          {
+            echo "GOMODCACHE=$cache/go/mod"
+            echo "GOCACHE=$cache/go/build"
+          } >> "$GITHUB_ENV"
+      - name: Go 校验
+        run: |
+          just verify
+          just verify-security
+          git diff --exit-code
+
+  verify-integration:
+    if: *run-verify
+    runs-on: hls-builder
+    timeout-minutes: 45
+    container: *verify-container
+    defaults: *verify-defaults
+    services:
+      postgres:
+        image: zot.infra-registry.svc.cluster.local:5000/infrastructure/postgres:18.6@sha256:e923a22ac074261dd73970c57edf659475bf0497cb9456f17d98ed7cdd3ca913
+        credentials: *verify-zot-pull
+        env:
+          POSTGRES_USER: nagi
+          POSTGRES_PASSWORD: nagi-ci
+          POSTGRES_DB: nagi_test
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U nagi -d nagi_test"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *prepare-go-cache
+      - name: Go 集成测试
+        env:
+          NAGI_TEST_USE_DB: "1"
+          NAGI_TEST_DSN: postgres://nagi:nagi-ci@postgres:5432/nagi_test?sslmode=disable
+        run: just verify-repo
+
+  verify-web:
+    if: *run-verify
+    runs-on: hls-builder
+    timeout-minutes: 45
+    container: *verify-container
+    defaults: *verify-defaults
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,22 +116,11 @@ jobs:
         run: |
           cache="$RUNNER_TEMP/nagi-cache"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then cache=/cache; fi
-          mkdir -p "$cache"/{go/mod,go/build,pnpm/store,npm}
+          mkdir -p "$cache"/{pnpm/store,npm}
           {
-            echo "GOMODCACHE=$cache/go/mod"
-            echo "GOCACHE=$cache/go/build"
             echo "PNPM_STORE=$cache/pnpm/store"
             echo "NPM_CONFIG_CACHE=$cache/npm"
           } >> "$GITHUB_ENV"
-      - name: Go 校验
-        env:
-          NAGI_TEST_USE_DB: "1"
-          NAGI_TEST_DSN: ${{ secrets.NAGI_CI_TEST_DSN }}
-        run: |
-          just verify
-          just verify-repo
-          just verify-security
-          git diff --exit-code
       - name: Web 校验
         working-directory: web
         run: |
@@ -89,6 +130,22 @@ jobs:
           pnpm typecheck
           pnpm build
 
+  verify:
+    needs: [verify-go, verify-integration, verify-web]
+    if: >-
+      !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.skip_verify)
+    runs-on: hls-builder
+    timeout-minutes: 5
+    steps:
+      - name: 汇总校验结果
+        env:
+          GO_RESULT: ${{ needs.verify-go.result }}
+          INTEGRATION_RESULT: ${{ needs.verify-integration.result }}
+          WEB_RESULT: ${{ needs.verify-web.result }}
+        run: |
+          printf 'Go=%s Integration=%s Web=%s\n' "$GO_RESULT" "$INTEGRATION_RESULT" "$WEB_RESULT"
+          test "$GO_RESULT" = success && test "$INTEGRATION_RESULT" = success && test "$WEB_RESULT" = success
+
   compile:
     needs: verify
     if: >-
@@ -97,14 +154,17 @@ jobs:
         github.event_name == 'push' ||
         github.event_name == 'workflow_dispatch'
       ) && (
-        needs.verify.result == 'success' || needs.verify.result == 'skipped'
+        needs.verify.result == 'success' || (
+          github.event_name == 'workflow_dispatch' && inputs.skip_verify &&
+          needs.verify.result == 'skipped'
+        )
       )
     runs-on: hls-builder
     timeout-minutes: 30
     outputs:
       head_sha: ${{ steps.meta.outputs.head_sha }}
     container:
-      image: &ubuntu zot.infra-registry.svc.cluster.local:5000/infrastructure/ubuntu:24.04@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
+      image: &ubuntu zot.infra-registry.svc.cluster.local:5000/infrastructure/ubuntu:24.04@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a
       credentials: &zot-pull
         username: ${{ secrets.ZOT_USERNAME }}
         password: ${{ secrets.ZOT_PASSWORD }}
