@@ -5,7 +5,10 @@
 // 分类器只分类不打分；向量来自固定场景表，惩罚来自确定性事实。
 package domain
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // EngineMode is a threshold preset; modes never override mandatory rules.
 // EngineMode 是阈值预设；模式不覆盖强制规则。
@@ -64,16 +67,17 @@ const (
 // ScoreDecision reasons emitted by the score mapping.
 // 评分映射产生的稳定原因码。
 const (
-	ReasonScoreReply       = "score_reply"
-	ReasonWaitScore        = "wait_score"
-	ReasonLowScore         = "low_score"
-	ReasonNoResponseNeeded = "no_response_needed"
-	ReasonPrivateNormal    = "private_normal"
-	ReasonPrivateClosing   = "private_closing"
-	ReasonRateLimited      = "proactive_rate_limited"
-	ReasonUnknownScene     = "unknown_scene"
-	ReasonClassifierDown   = "jev_unavailable"
-	ReasonPrivateNoAnswer  = "private_semantic_unavailable"
+	ReasonScoreReply        = "score_reply"
+	ReasonWaitScore         = "wait_score"
+	ReasonWaitLowConfidence = "wait_low_confidence"
+	ReasonLowScore          = "low_score"
+	ReasonNoResponseNeeded  = "no_response_needed"
+	ReasonPrivateNormal     = "private_normal"
+	ReasonPrivateClosing    = "private_closing"
+	ReasonRateLimited       = "proactive_rate_limited"
+	ReasonUnknownScene      = "unknown_scene"
+	ReasonClassifierDown    = "jev_unavailable"
+	ReasonPrivateNoAnswer   = "private_semantic_unavailable"
 )
 
 // ScoreBreakdown is the explainable five-dimension result of one decision.
@@ -110,24 +114,44 @@ func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBre
 	// 避免错误场景仅凭向量到达回复阈值。
 	directed := SceneDirected(cls.PrimaryScene)
 	conflict := directed && cls.Target != TargetSelfAgent && cls.Target != TargetUnknown
-	adjust := 0
 	if conflict {
 		breakdown.Addressing = 20
-		adjust += 20 - scene.A
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyConflict)
+	}
+	open := in.Task.Kind == "group" && cls.Proactive() && cls.Target != TargetHuman && cls.Target != TargetOtherAgent && cls.Target != TargetNone
+	if open && cls.Available {
+		if meta.Explicit {
+			breakdown.Addressing = 40
+			breakdown.Reasons = append(breakdown.Reasons, "explicit_address")
+		}
+		if strings.ContainsAny(in.Task.Message.Text, "?？") && breakdown.Intent < 25 {
+			breakdown.Intent = min(25, breakdown.Intent+5)
+			breakdown.Reasons = append(breakdown.Reasons, "question_evidence")
+		}
+		if in.Policy.AllowHistoryRead && in.RepliesToBot() {
+			breakdown.Context = 15
+			breakdown.Reasons = append(breakdown.Reasons, "quoted_bot_turn")
+		}
 	}
 	if cls.Available && cls.AlreadyResolved >= 0.8 {
 		breakdown.Penalty += 30
-		adjust -= 30
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyResolved)
+	} else if open && cls.Available && cls.AlreadyResolved >= 0.5 {
+		breakdown.Value = max(0, breakdown.Value-5)
+		breakdown.Reasons = append(breakdown.Reasons, "partially_resolved")
 	}
 	if !directed && !meta.Explicit && recentProactivePenalty(in) {
 		breakdown.Penalty += 15
-		adjust -= 15
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyRate)
 	}
-	breakdown.Total = clampScore(scene.A + scene.I + scene.C + scene.V - scene.P + adjust)
+	breakdown.Total = clampScore(breakdown.Addressing + breakdown.Intent + breakdown.Context + breakdown.Value - breakdown.Penalty)
 	decision, reason := mapScoreToDecision(in, cls, meta, directed, breakdown)
+	// Confidence is an ordinal caution signal for unsolicited speech.
+	// 非定向发言使用置信度作保守分流。
+	if open && cls.Available && !meta.Explicit && !meta.NameCalled && decision == DecisionReply && cls.Confidence < 0.5 {
+		breakdown.Reasons = append(breakdown.Reasons, "low_scene_confidence")
+		return breakdown, DecisionDefer, ReasonWaitLowConfidence
+	}
 	return breakdown, decision, reason
 }
 

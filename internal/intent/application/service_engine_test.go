@@ -225,6 +225,7 @@ func (f *fakeAuthorizer) Resolve(_ context.Context, _ int64, scopeType scopedoma
 func sceneAnswer(scene string, mutate ...func(*domain.Classification)) domain.Classification {
 	cls := domain.Unavailable("", 1, 0)
 	cls.Available = true
+	cls.Confidence = 0.85
 	cls.PrimaryScene = scene
 	cls.Scenes = []string{scene}
 	cls.Target = domain.TargetUnknown
