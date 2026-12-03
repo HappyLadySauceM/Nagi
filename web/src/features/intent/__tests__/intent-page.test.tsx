@@ -18,7 +18,7 @@ const settingsFixture = vi.hoisted(() => {
     },
     Agent: { MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30, Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 } },
     Messages: { RetentionDays: 30 },
-    Tools: { TimeoutSeconds: 5, MaxResultBytes: 8192, PermissionDefaults: {} },
+    Tools: { TimeoutSeconds: 5, MaxResultBytes: 8192, PermissionDefaults: {}, WebSearch: { Providers: ['exa', 'keenable', 'parallel'], DeepSeekCredentialSet: false } },
   }
   return { Settings: settings, Defaults: settings, Version: 1, UpdatedBy: 'admin', Persisted: true, Credentials: { AI: true, Intent: true }, Providers: [] }
 })

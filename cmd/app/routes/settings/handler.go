@@ -64,7 +64,10 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 		common.WriteFailure(w, http.StatusBadRequest, "请求体不是合法的 JSON")
 		return
 	}
-	view, err := h.svcCtx.Settings.Replace(r.Context(), body.Settings, body.Version, middleware.ActorFrom(r.Context()))
+	view, err := h.svcCtx.Settings.Replace(r.Context(), body.Settings, body.Version, middleware.ActorFrom(r.Context()), settingsapp.WebSearchCredentialEdit{
+		Credential: body.WebSearchCredential,
+		Clear:      body.ClearWebSearchCredential,
+	})
 	if err != nil {
 		h.writeError(w, err)
 		return

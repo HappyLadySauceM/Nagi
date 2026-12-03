@@ -35,6 +35,7 @@ const SETTINGS = {
     TimeoutSeconds: 5,
     MaxResultBytes: 8192,
     PermissionDefaults: { 'qq.reply.current': false },
+    WebSearch: { Providers: ['exa', 'keenable', 'parallel'], DeepSeekCredentialSet: false },
   },
 }
 

@@ -9,6 +9,8 @@ import (
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"log/slog"
 	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -94,8 +96,11 @@ func NewService(opts Options) (*Service, error) {
 	if opts.Logger == nil {
 		return nil, fmt.Errorf("settings: logger required")
 	}
+	opts.Defaults = opts.Defaults.Clone()
 	opts.Defaults.IntentMemoryGrants = nil
 	opts.Defaults.Normalize()
+	opts.Defaults.Tools.WebSearch.Secret = ""
+	opts.Defaults.Tools.WebSearch.DeepSeekCredentialSet = false
 	return &Service{
 		modelTester: opts.ModelTester, cipher: opts.Cipher, legacyAIKey: opts.LegacyAIKey, legacyIntentKey: opts.LegacyIntentKey,
 		repo:             opts.Repository,
@@ -186,13 +191,20 @@ func (s *Service) Update(ctx context.Context, incoming settingsdomain.Settings, 
 		return View{}, err
 	}
 	incoming.Extraction = current.Settings.Extraction
-	return s.updateLocked(ctx, incoming, current.Settings, expected, actor)
+	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, WebSearchCredentialEdit{})
 }
 
-// Replace persists a whole-console save while preserving bindings omitted by
-// older clients and the sections managed by separate endpoints.
-// Replace 保存控制台的整份设置，保留旧客户端未传入的呼叫名及独立接口管理的分区。
-func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings, expected int64, actor string) (View, error) {
+// WebSearchCredentialEdit changes the write-only DeepSeek API key.
+// WebSearchCredentialEdit 修改只写的 DeepSeek API Key。
+type WebSearchCredentialEdit struct {
+	Credential *string
+	Clear      bool
+}
+
+// Replace persists a whole-console save while preserving bindings and search
+// settings omitted by older clients and sections managed by separate endpoints.
+// Replace 保存控制台的整份设置，保留旧客户端省略的呼叫名、搜索设置及独立接口管理的分区。
+func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit) (View, error) {
 	s.modelMu.Lock()
 	defer s.modelMu.Unlock()
 	current, err := s.settingsAtVersion(ctx, expected)
@@ -203,7 +215,7 @@ func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings,
 		incoming.Role.CallNames = maps.Clone(current.Settings.Role.CallNames)
 	}
 	incoming.Extraction = current.Settings.Extraction
-	return s.updateLocked(ctx, incoming, current.Settings, expected, actor)
+	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, searchEdit)
 }
 
 func (s *Service) Patch(ctx context.Context, expected int64, actor string, change func(*settingsdomain.Settings) error) (View, error) {
@@ -217,14 +229,27 @@ func (s *Service) Patch(ctx context.Context, expected int64, actor string, chang
 	if err := change(&next); err != nil {
 		return View{}, err
 	}
-	return s.updateLocked(ctx, next, current.Settings, expected, actor)
+	return s.updateLocked(ctx, next, current.Settings, expected, actor, WebSearchCredentialEdit{})
 }
 
-func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdomain.Settings, expected int64, actor string) (View, error) {
+func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit) (View, error) {
 	incoming.IntentMemoryGrants = current.IntentMemoryGrants
 	incoming.Models = current.Models.Clone()
 	applyModelConnections(&incoming)
+	if incoming.Tools.WebSearch == nil {
+		incoming.Tools.WebSearch = current.Tools.WebSearch
+	}
 	incoming.Normalize()
+	search := *incoming.Tools.WebSearch
+	search.DeepSeekCredentialSet = false
+	search.Secret = ""
+	if current.Tools.WebSearch != nil {
+		search.Secret = current.Tools.WebSearch.Secret
+	}
+	if err := s.editWebSearchCredential(&search, searchEdit); err != nil {
+		return View{}, err
+	}
+	incoming.Tools.WebSearch = &search
 	if err := incoming.Validate(s.knownPermissions); err != nil {
 		return View{}, err
 	}
@@ -253,6 +278,52 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 		"intent_enabled", revision.Settings.Intent.Enabled,
 		"tools_providers", len(s.providers))
 	return s.View(), nil
+}
+
+func (s *Service) editWebSearchCredential(search *settingsdomain.WebSearch, edit WebSearchCredentialEdit) error {
+	if edit.Credential == nil {
+		if edit.Clear {
+			search.Secret = ""
+		}
+		return nil
+	}
+	key := strings.TrimSpace(*edit.Credential)
+	if edit.Clear || key == "" || strings.ContainsAny(key, " \t\r\n") {
+		return &settingsdomain.ValidationError{Fields: map[string]string{
+			"WebSearchCredential": "请提供有效的 DeepSeek API Key，或仅选择清除",
+		}}
+	}
+	if s.cipher == nil {
+		return fmt.Errorf("web search credentials unavailable")
+	}
+	secret, err := s.cipher.Seal(key)
+	if err != nil || secret == "" {
+		return fmt.Errorf("unable to encrypt web search credential")
+	}
+	search.Secret = secret
+	return nil
+}
+
+// WebSearchConfig returns the live provider order even if the DeepSeek key fails to decrypt.
+// WebSearchConfig 返回当前的搜索服务顺序，即使 DeepSeek 密钥解密失败也保留顺序。
+func (s *Service) WebSearchConfig() (providers []string, searxngBaseURL, deepSeekKey string, err error) {
+	search := s.provider.Current().Settings.Tools.WebSearch
+	if search == nil {
+		search = s.defaults.Tools.WebSearch
+	}
+	providers = slices.Clone(search.Providers)
+	searxngBaseURL = search.SearXNGBaseURL
+	if !slices.Contains(providers, "deepseek") {
+		return providers, searxngBaseURL, "", nil
+	}
+	if s.cipher == nil || search.Secret == "" {
+		return providers, searxngBaseURL, "", fmt.Errorf("web search credential unavailable")
+	}
+	key, err := s.cipher.Open(search.Secret)
+	if err != nil || key == "" {
+		return providers, searxngBaseURL, "", fmt.Errorf("unable to decrypt web search credential")
+	}
+	return providers, searxngBaseURL, key, nil
 }
 
 // Reset restores the YAML baseline as a new revision.

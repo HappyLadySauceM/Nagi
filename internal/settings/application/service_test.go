@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -226,6 +227,46 @@ func TestReloadIfChangedPicksUpForeignRevision(t *testing.T) {
 	}
 	if provider.Current().Version != 7 || provider.Settings().Intent.Enabled {
 		t.Fatalf("snapshot = %+v", provider.Current())
+	}
+}
+
+type webSearchCipher struct {
+	opens int
+	err   error
+}
+
+func (*webSearchCipher) Seal(string) (string, error) { panic("unexpected seal") }
+
+func (c *webSearchCipher) Open(string) (string, error) {
+	c.opens++
+	return "web-search-fixture-key", c.err
+}
+
+func TestWebSearchConfigOnlyDecryptsForDeepSeekAndRetainsOrderOnFailure(t *testing.T) {
+	service, provider := newService(t, nil, testSettings())
+	cipher := &webSearchCipher{}
+	service.cipher = cipher
+	settings := testSettings()
+	settings.Tools.WebSearch = &settingsdomain.WebSearch{Providers: []string{"keenable", "exa"}, Secret: "ciphertext"}
+	provider.Store(Snapshot{Settings: settings})
+	providers, _, key, err := service.WebSearchConfig()
+	if err != nil || key != "" || cipher.opens != 0 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
+		t.Fatal("runtime should only decrypt the key when DeepSeek is configured")
+	}
+	providers[0] = "parallel"
+	if settings.Tools.WebSearch.Providers[0] != "keenable" {
+		t.Fatal("runtime order aliases live settings")
+	}
+	settings.Tools.WebSearch = &settingsdomain.WebSearch{Providers: []string{"deepseek", "exa"}, Secret: "ciphertext"}
+	provider.Store(Snapshot{Settings: settings})
+	providers, _, key, err = service.WebSearchConfig()
+	if err != nil || key != "web-search-fixture-key" || cipher.opens != 1 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
+		t.Fatal("runtime did not return the active order and decrypted key")
+	}
+	cipher.err = errors.New("unavailable")
+	providers, _, key, err = service.WebSearchConfig()
+	if err == nil || key != "" || cipher.opens != 2 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
+		t.Fatal("runtime must retain the provider order when decryption fails")
 	}
 }
 

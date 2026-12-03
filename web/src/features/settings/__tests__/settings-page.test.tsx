@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../lib/api/client'
@@ -48,6 +48,7 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       TimeoutSeconds: 5,
       MaxResultBytes: 8192,
       PermissionDefaults: {},
+      WebSearch: { Providers: ['exa', 'keenable', 'parallel'], DeepSeekCredentialSet: false },
     },
   }
   return {
@@ -84,10 +85,9 @@ const toolsCatalog = {
   Permissions: [{ ID: 'qq.reply.current', Tools: ['qq.send_current'], DefaultGranted: false }],
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
+  })) {
   return render(
     <QueryClientProvider client={client}>
       <SettingsPage />
@@ -223,8 +223,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
   })
 
-  it('lists registered providers without an enable switch', async () => {
-    // 提供方随进程注册，全部可用；页面只展示清单，没有启用开关。
+  it('lists registered tool providers separately from search services', async () => {
     mockedRequest.mockImplementation((path: string) => {
       if (path==='/api/v1/models') return Promise.resolve({Catalog:{Profiles:[],Defaults:{},Selections:{},HasBilibiliCredential:false},Version:1})
  if (path.startsWith('/api/v1/tools')) {
@@ -236,7 +235,7 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByText('builtin.reply')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'builtin.reply' })).toBeNull()
-    expect(screen.getByText(/进程注册多少提供方就全部可用/)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Exa' })).toBeChecked()
   })
 
   it('blames an old binary, not the database, when the route is missing', async () => {
@@ -313,4 +312,150 @@ it('preserves unsaved settings when an independent model credential is saved', a
   await screen.findByText('配置已被其他页面修改，请刷新后重试')
   expect(savedSettingsVersion).toBe(1)
   expect(enabled).toHaveValue(7)
+})
+
+function mockSearchSettings(credentialSet = false) {
+  const initial = settingsView()
+  let stored = {
+    ...initial,
+    Settings: {
+      ...initial.Settings,
+      Tools: { ...initial.Settings.Tools, WebSearch: { ...initial.Settings.Tools.WebSearch, DeepSeekCredentialSet: credentialSet } },
+    },
+  }
+  const puts: Array<{ Version: number; Settings: typeof stored.Settings; WebSearchCredential?: string; ClearWebSearchCredential?: true }> = []
+  mockedRequest.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
+    if (path === '/api/v1/models') {
+      return Promise.resolve({ Catalog: { Profiles: [], Defaults: {}, Selections: {}, HasBilibiliCredential: false }, Version: 1 })
+    }
+    if (path.endsWith('/reset')) {
+      credentialSet = stored.Settings.Tools.WebSearch.DeepSeekCredentialSet
+      stored = {
+        ...initial,
+        Settings: {
+          ...initial.Settings,
+          Tools: { ...initial.Settings.Tools, WebSearch: { ...initial.Settings.Tools.WebSearch, DeepSeekCredentialSet: credentialSet } },
+        },
+        Version: stored.Version + 1,
+      }
+    }
+    if (options?.method === 'PUT') {
+      const body = options.body as (typeof puts)[number]
+      puts.push(body)
+      const search = body.Settings.Tools.WebSearch
+      stored = {
+        ...stored,
+        Version: body.Version + 1,
+        Settings: {
+          ...body.Settings,
+          Tools: {
+            ...body.Settings.Tools,
+            WebSearch: {
+              ...search,
+              DeepSeekCredentialSet: !body.ClearWebSearchCredential
+                && (Boolean(body.WebSearchCredential) || stored.Settings.Tools.WebSearch.DeepSeekCredentialSet),
+            },
+          },
+        },
+      }
+    }
+    return Promise.resolve(stored)
+  })
+  return puts
+}
+
+it('preserves search priority through a reorder-only save and blocks an empty route', async () => {
+  const puts = mockSearchSettings()
+  renderPage()
+  const services = within(await screen.findByRole('group', { name: '联网搜索服务' }))
+  const save = screen.getByRole('button', { name: '保存配置' })
+  expect(services.getByRole('switch', { name: 'DeepSeek' })).not.toBeChecked()
+  expect(services.getByText(/按次收费/)).toBeVisible()
+  expect(services.getByText(/检索词会发送/)).toBeVisible()
+  fireEvent.click(services.getByRole('button', { name: '上移 Parallel' }))
+  expect(screen.getByText('有 1 项未保存')).toBeVisible()
+  fireEvent.click(save)
+  await screen.findByText('已是最新配置')
+  expect(puts[0].Settings.Tools.WebSearch.Providers).toEqual(['exa', 'parallel', 'keenable'])
+  expect(puts[0]).not.toHaveProperty('WebSearchCredential')
+  expect(puts[0]).not.toHaveProperty('ClearWebSearchCredential')
+
+  for (const name of ['Exa', 'Parallel', 'Keenable']) fireEvent.click(services.getByRole('switch', { name }))
+  expect(services.getByRole('alert')).toHaveTextContent('至少启用一个搜索服务')
+  expect(save).toBeDisabled()
+  fireEvent.click(services.getByRole('switch', { name: 'Keenable' }))
+  fireEvent.click(save)
+  await screen.findByText('已是最新配置')
+  expect(puts[1].Settings.Tools.WebSearch.Providers).toEqual(['keenable'])
+})
+
+it('requires a key when opting into DeepSeek and sends the write-only key outside settings', async () => {
+  const puts = mockSearchSettings()
+  const client = new QueryClient()
+  renderPage(client)
+  const key = await screen.findByLabelText('DeepSeek API 密钥')
+  const service = screen.getByRole('switch', { name: 'DeepSeek' })
+  const save = screen.getByRole('button', { name: '保存配置' })
+  expect(key).toHaveAttribute('type', 'password')
+  expect(key).toHaveValue('')
+  fireEvent.click(service)
+  expect(screen.getByText('启用 DeepSeek 前请填写 API 密钥')).toBeVisible()
+  expect(save).toBeDisabled()
+  fireEvent.change(key, { target: { value: ' test-search-key ' } })
+  fireEvent.click(save)
+  await screen.findByText('密钥已保存，留空会保留现有密钥。')
+  expect(key).toHaveValue('')
+  expect(puts[0]).toMatchObject({
+    WebSearchCredential: 'test-search-key',
+    Settings: { Tools: { WebSearch: { Providers: ['exa', 'keenable', 'parallel', 'deepseek'] } } },
+  })
+  expect(puts[0]).not.toHaveProperty('ClearWebSearchCredential')
+  expect(JSON.stringify(client.getMutationCache().getAll()[0].state.variables)).not.toContain('test-search-key')
+  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain('test-search-key')
+
+  fireEvent.click(service)
+  fireEvent.click(save)
+  await screen.findByText('已是最新配置')
+  expect(puts[1]).not.toHaveProperty('WebSearchCredential')
+  expect(puts[1]).not.toHaveProperty('ClearWebSearchCredential')
+  expect(screen.getByText('密钥已保存，留空会保留现有密钥。')).toBeVisible()
+})
+
+it('uses a saved key, forgets unsaved replacements, and removes the key only when explicitly requested', async () => {
+  const puts = mockSearchSettings(true)
+  renderPage()
+  const key = await screen.findByLabelText('DeepSeek API 密钥')
+  const service = screen.getByRole('switch', { name: 'DeepSeek' })
+  const save = screen.getByRole('button', { name: '保存配置' })
+  const remove = () => screen.getByRole('button', { name: '移除 DeepSeek 密钥' })
+  expect(key).toHaveValue('')
+  fireEvent.click(service)
+  expect(remove()).toBeDisabled()
+  expect(save).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }))
+
+  fireEvent.change(key, { target: { value: 'discard-this-key' } })
+  expect(screen.getByText('有 1 项未保存')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '放弃修改' }))
+  expect(key).toHaveValue('')
+
+  fireEvent.change(key, { target: { value: 'reset-this-key' } })
+  fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: '恢复默认' }))
+  await screen.findByText('已恢复配置文件默认值')
+  expect(key).toHaveValue('')
+  expect(puts).toHaveLength(0)
+
+  fireEvent.click(remove())
+  expect(key).toBeDisabled()
+  fireEvent.click(service)
+  expect(save).toBeDisabled()
+  fireEvent.click(service)
+  fireEvent.click(save)
+  await screen.findByText('尚未保存密钥。')
+  expect(puts[0]).toMatchObject({ ClearWebSearchCredential: true })
+  expect(puts[0].Settings.Tools.WebSearch.Providers).not.toContain('deepseek')
+  expect(puts[0]).not.toHaveProperty('WebSearchCredential')
+  expect(key).toHaveValue('')
 })

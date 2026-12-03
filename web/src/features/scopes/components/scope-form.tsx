@@ -457,6 +457,12 @@ const PERMISSION_PRESENTATION: Record<
   string,
   { label: string; description: string; icon: LucideIcon; category: string }
 > = {
+  'web.search': {
+    label: '联网搜索',
+    description: '按系统配置顺序使用已启用的服务搜索公开网页。检索词会发送给尝试的服务，需要生成模型支持工具调用。',
+    icon: Globe,
+    category: '基础',
+  },
   'media.video.read': {
     label: '查看视频',
     description: '分析当前会话的 QQ 视频附件和 B 站视频画面、字幕与对白。',

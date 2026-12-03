@@ -198,6 +198,16 @@ type Tools struct {
 	// PermissionDefaults overrides the descriptor fallback per permission.
 	// PermissionDefaults 按权限标识覆盖描述符兜底。
 	PermissionDefaults map[string]bool `json:"PermissionDefaults"`
+	WebSearch          *WebSearch      `json:"WebSearch,omitempty"`
+}
+
+// WebSearch holds the ordered search providers and the encrypted DeepSeek credential.
+// WebSearch 保存网页搜索服务的顺序和加密后的 DeepSeek 凭据。
+type WebSearch struct {
+	Providers             []string `json:"Providers"`
+	SearXNGBaseURL        string   `json:"SearXNGBaseURL"`
+	DeepSeekCredentialSet bool     `json:"DeepSeekCredentialSet"`
+	Secret                string   `json:"Secret,omitempty"`
 }
 
 // Field limits double as API validation rules and as the hints the console
@@ -307,6 +317,17 @@ func (s *Settings) Normalize() {
 	if s.Tools.PermissionDefaults == nil {
 		s.Tools.PermissionDefaults = map[string]bool{}
 	}
+	if s.Tools.WebSearch == nil || s.Tools.WebSearch.Providers == nil {
+		var search WebSearch
+		if s.Tools.WebSearch != nil {
+			search = *s.Tools.WebSearch
+		}
+		search.Providers = []string{"exa", "keenable", "parallel"}
+		s.Tools.WebSearch = &search
+	}
+	search := *s.Tools.WebSearch
+	search.SearXNGBaseURL = strings.TrimRight(strings.TrimSpace(search.SearXNGBaseURL), "/")
+	s.Tools.WebSearch = &search
 }
 
 // Clone returns a deep copy so the defaults baseline can never be mutated by
@@ -331,6 +352,11 @@ func (s Settings) Clone() Settings {
 		for key, value := range s.Tools.PermissionDefaults {
 			clone.Tools.PermissionDefaults[key] = value
 		}
+	}
+	if s.Tools.WebSearch != nil {
+		search := *s.Tools.WebSearch
+		search.Providers = slices.Clone(search.Providers)
+		clone.Tools.WebSearch = &search
 	}
 	return clone
 }
@@ -515,6 +541,33 @@ func (s Settings) validateTools(problems *ValidationError, _ map[string]bool) {
 	// Permission defaults are an internal baseline now; stale keys from a
 	// provider that is no longer registered must not block saving settings.
 	// 权限默认值现在是内部基线；提供方下线留下的陈旧键不应阻塞保存。
+	if search := s.Tools.WebSearch; search != nil && search.Providers != nil {
+		const field = "Tools.WebSearch.Providers"
+		if len(search.Providers) == 0 {
+			problems.Add(field, "至少选择一个网页搜索服务")
+		}
+		seen := make(map[string]bool, len(search.Providers))
+		for _, provider := range search.Providers {
+			switch provider {
+			case "exa", "keenable", "parallel", "deepseek", "searxng":
+			default:
+				problems.Add(field, "包含未知的网页搜索服务")
+			}
+			if seen[provider] {
+				problems.Add(field, "网页搜索服务不能重复")
+			}
+			seen[provider] = true
+		}
+		if raw := search.SearXNGBaseURL; raw != "" || seen["searxng"] {
+			u, err := url.Parse(raw)
+			if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.ContainsAny(raw, "?#") {
+				problems.Add("Tools.WebSearch.SearXNGBaseURL", "请输入不含凭据、查询参数或片段的 HTTP(S) 站点地址")
+			}
+		}
+		if seen["deepseek"] && search.Secret == "" {
+			problems.Add(field, "启用 DeepSeek 搜索前请配置 API Key")
+		}
+	}
 }
 
 func inRange(value, min, max int) bool { return value >= min && value <= max }
