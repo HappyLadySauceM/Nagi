@@ -15,6 +15,7 @@ vi.mock('@tanstack/react-router', () => ({
     limit: 20,
   }),
   useNavigate: () => mocks.navigate,
+  Link: ({ to, children }: { to: string; children: string }) => <a href={to}>{children}</a>,
 }))
 
 vi.mock('../../accounts/account-context', () => ({
@@ -102,6 +103,22 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+it('links to account setup when no account is identified and no memories exist', async () => {
+  mocks.selectedBotId = undefined
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const { pathname } = new URL(String(input), 'http://localhost')
+    if (pathname === '/api/v1/knowledge/summary') return Promise.resolve(response(knowledgeSummary))
+    if (pathname === '/api/v1/memories') return Promise.resolve(response({ items: [], total: 0, page: 1, limit: 20 }))
+    throw new Error(`Unexpected request ${pathname}`)
+  }))
+
+  renderPage()
+
+  expect(await screen.findByText('先选择机器人账号')).toBeVisible()
+  expect(screen.getByRole('link', { name: '查看账号连接' })).toHaveAttribute('href', '/accounts')
+  expect(screen.getByRole('button', { name: '新建记忆' })).toBeDisabled()
 })
 
 it('confirms permanent deletion and removes the memory after success', async () => {
