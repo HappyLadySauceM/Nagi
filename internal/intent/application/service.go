@@ -527,10 +527,13 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if err != nil {
 		return err
 	}
+	if found && (!open.Open() || open.ID == "" || open.BotID != task.BotID || open.Kind != task.Kind || open.ScopeID != task.TargetID || open.ConversationID != task.ConversationID) {
+		return fmt.Errorf("intent: wait request scope mismatch")
+	}
 	if found {
 		if open.OriginJobID == task.JobID {
 			in.Request = &domain.RequestContext{
-				ID: open.ID, OriginJobID: open.OriginJobID, Reevaluations: open.Reevaluations,
+				ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
 				WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs,
 			}
 		} else {
@@ -540,7 +543,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			// 同发送者消息同样先分类：控制指令、所等材料与取代性召唤都需要
 			// 分类结论；合并决策在下方分类之后做出。
 			in.Request = &domain.RequestContext{
-				ID: open.ID, OriginJobID: open.OriginJobID, Reevaluations: open.Reevaluations,
+				ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
 				WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs,
 			}
 			meta.MergeCandidate = open.OriginSenderID == task.Message.SenderID
@@ -557,7 +560,8 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// Scene classification: one structured semantic call unless the scope runs
 	// rules-only.
 	// 场景分类：除非作用域只运行规则，否则执行一次结构化语义调用。
-	asked := runtime.AIEnabled && d.semantic != nil && in.Policy.ReplyMode != scopedomain.ModeMentionOnly
+	in.ClassificationSkip = d.classificationSkip(in, runtime)
+	asked := in.ClassificationSkip == ""
 	var cls domain.Classification
 	var latency int64
 	pictures := d.pictures(ctx, task)
@@ -599,7 +603,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && d.requests != nil && hard.TaskAction == "" {
+	if meta.MergeCandidate && found && d.requests != nil && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" {
 		switch {
 		case decision.Decision == domain.DecisionReply:
 			if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, domain.RequestReasonSupersede); err != nil {
@@ -622,8 +626,11 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 
 	// WAIT decisions hand the job back to the queue for a bounded re-evaluation.
 	// WAIT 决策把任务交还队列做有界重评估。
+	record := func(final domain.FinalDecision) error {
+		return d.commitDecision(ctx, task, in, runtime, final, cls, meta, hard, asked, pictures, latency, runID, journal, persist, step)
+	}
 	if decision.Decision == domain.DecisionDefer {
-		return d.handOffToWait(ctx, task, in, cls, runtime, decision, open, found, runID, journal, persist, step)
+		return d.handOffToWait(ctx, task, in, cls, decision, open, found, record)
 	}
 
 	// Close the wait request on any terminal outcome of its origin job.
@@ -638,7 +645,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		}
 	}
 
-	if err := d.commitDecision(ctx, task, in, runtime, decision, cls, meta, hard, asked, pictures, latency, runID, journal, persist, step); err != nil {
+	if err := record(decision); err != nil {
 		return err
 	}
 	d.logger.Info("intent decided",
@@ -694,7 +701,7 @@ func (d *Decider) applyControl(ctx context.Context, task domain.Task, hard domai
 	case domain.TaskActionCancelRequest:
 		if found && d.requests != nil {
 			if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, domain.RequestReasonStopped); err != nil {
-				d.logger.Warn("cancel wait request failed", "error", err, "request_id", open.ID)
+				return fmt.Errorf("intent: cancel wait request: %w", err)
 			}
 		}
 	case domain.TaskActionMute:
@@ -798,9 +805,7 @@ func replyHistory(in domain.Input) []domain.Message {
 // handOffToWait creates or advances the wait request and parks the job.
 // handOffToWait 创建或推进等待请求并把任务停回队列。
 func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain.Input, cls domain.Classification,
-	runtime RuntimeConfig, decision domain.FinalDecision, open domain.RequestRecord, found bool,
-	runID string, journal decisionRunJournal, persist func(func(context.Context) error) error,
-	step func(int, string, contracts.LiveDecisionFacts) error,
+	decision domain.FinalDecision, open domain.RequestRecord, found bool, record func(domain.FinalDecision) error,
 ) error {
 	if d.requests == nil {
 		// Without coordination a WAIT is a terminal silence: nothing would
@@ -808,7 +813,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 		// 没有协调机制时 WAIT 就是终态沉默：没有任何机制会重评估它。
 		decision.Decision = domain.DecisionSilent
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
-		if err := d.commitDecision(ctx, task, in, runtime, decision, cls, domain.MetadataSignals{}, domain.HardRule{RuleID: "R13"}, false, nil, decision.LatencyMS, runID, journal, persist, step); err != nil {
+		if err := record(decision); err != nil {
 			return err
 		}
 		return nil
@@ -830,7 +835,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 		}
 		decision.Decision = domain.DecisionSilent
 		decision.ReasonCode = domain.RequestReasonTimeout
-		if err := d.commitDecision(ctx, task, in, runtime, decision, cls, domain.MetadataSignals{}, domain.HardRule{RuleID: "R13"}, false, nil, decision.LatencyMS, runID, journal, persist, step); err != nil {
+		if err := record(decision); err != nil {
 			return err
 		}
 		d.logger.Info("intent decided", "job_id", task.JobID, "decision", "silent", "reason", decision.ReasonCode)
@@ -868,7 +873,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 				Summary: "并入未决等待请求",
 			}}
 			decision.WaitTimeMS = 0
-			if err := d.commitDecision(ctx, task, in, runtime, decision, cls, domain.MetadataSignals{}, domain.HardRule{RuleID: "R13"}, false, nil, decision.LatencyMS, runID, journal, persist, step); err != nil {
+			if err := record(decision); err != nil {
 				return err
 			}
 			d.logger.Info("intent decided", "job_id", task.JobID, "decision", "silent", "reason", domain.RequestReasonMerged)
@@ -880,7 +885,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 	if decision.RequestID == "" {
 		decision.RequestID = open.ID
 	}
-	if err := d.commitDecision(ctx, task, in, runtime, decision, cls, domain.MetadataSignals{}, domain.HardRule{RuleID: "R13"}, false, nil, decision.LatencyMS, runID, journal, persist, step); err != nil {
+	if err := record(decision); err != nil {
 		return err
 	}
 	d.logger.Info("intent decided",
@@ -898,6 +903,19 @@ func flatInt(scores map[string]float64) map[string]int {
 		out[key] = int(value)
 	}
 	return out
+}
+
+func (d *Decider) classificationSkip(in domain.Input, runtime RuntimeConfig) string {
+	switch {
+	case !runtime.AIEnabled:
+		return "intent_disabled"
+	case d.semantic == nil:
+		return "classifier_unconfigured"
+	case in.Policy.ReplyMode == scopedomain.ModeMentionOnly:
+		return "mention_only"
+	default:
+		return ""
+	}
 }
 
 // decideSemantic runs the classification call with prompt snapshot and usage.
@@ -1269,14 +1287,15 @@ func engineSteps(in domain.Input, cls domain.Classification, meta domain.Metadat
 				"Scene": cls.PrimaryScene, "Target": string(cls.Target),
 				"MessageState": cls.MessageState, "Control": string(cls.Control),
 				"AlreadyResolved": cls.AlreadyResolved, "Confidence": cls.Confidence,
-				"Available": cls.Available,
+				"Available": cls.Available, "ExternalRequests": cls.ExternalRequests, "UnknownRequests": cls.UnknownRequests,
+				"Provider": in.Provider, "Model": in.Model, "PromptHash": in.Prompt.Hash,
 			},
 			DurationMS: latency,
 		})
 	} else {
 		steps = append(steps, domain.Step{
 			Index: 2, Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 1,
-			Status: domain.NodeStatusSkipped, Branch: "skipped",
+			Status: domain.NodeStatusSkipped, Branch: "skipped", ReasonCode: in.ClassificationSkip,
 			Summary: "确定性路径，跳过分类",
 		})
 	}
@@ -1351,13 +1370,17 @@ func markTranscribedSegments(segments []obdomain.Segment) []obdomain.Segment {
 func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full bool) (domain.FinalDecision, []domain.Step) {
 	runtime := d.runtimeFor(ctx)
 	meta := d.metadataSignals(ctx, in.Task, in)
-	if !runtime.AIEnabled || d.semantic == nil || in.Policy.ReplyMode == scopedomain.ModeMentionOnly {
+	in.ClassificationSkip = d.classificationSkip(in, runtime)
+	if in.ClassificationSkip != "" {
 		hard := domain.EvaluateHardRules(in, domain.Classification{}, meta)
 		decision := d.composeDecision(in, domain.Classification{}, meta, hard, 0)
 		return decision, engineSteps(in, domain.Classification{}, meta, hard, decision, 0, false)
 	}
 	var cls domain.Classification
 	var latency int64
+	if !full {
+		in.ClassificationSkip = "simulation_rules_only"
+	}
 	if full {
 		cls, latency = d.decideSemantic(ctx, in, runtime)
 	}

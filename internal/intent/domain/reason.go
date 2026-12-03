@@ -21,6 +21,8 @@ var reasonText = map[string]string{
 	"silenced":               "发送者被静默，定向互动被抑制",
 	"mute_requested":         "已记录静默指令",
 	"unmute_requested":       "已解除静默",
+	"no_owned_request":       "没有属于当前发送者的可取消请求",
+	"control_not_addressed":  "控制指令未明确指向本机器人",
 	"stop_requested":         "已取消待发送输出",
 	"invalid_event":          "重复或无效事件",
 	"bot_sender":             "机器人消息不触发回复",
