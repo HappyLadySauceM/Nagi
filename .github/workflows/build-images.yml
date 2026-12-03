@@ -28,6 +28,11 @@ env:
 
 jobs:
   verify:
+    # All runs share one PostgreSQL test database, including runs on different refs.
+    # 所有运行共用同一个 PostgreSQL 测试库，包括不同 Git 引用触发的运行。
+    concurrency:
+      group: nagi-ci-shared-test-db
+      queue: max
     if: >-
       github.event_name != 'workflow_dispatch' || !inputs.skip_verify
     runs-on: hls-builder
