@@ -44,6 +44,7 @@ type SnapshotInput struct {
 	CallIdentity         *CallIdentity `json:",omitempty"`
 	Recent               []Message
 	Request              *RequestContext `json:",omitempty"`
+	Focus                *FocusTurn      `json:",omitempty"`
 	GroupContext         *GroupContext   `json:",omitempty"`
 	HistoryWindowSkipped bool            `json:",omitempty"`
 	Activity             BotActivity

@@ -7,6 +7,13 @@ var reasonText = map[string]string{
 	// 场景引擎原因码。
 	"explicit_mention":       "明确 @ 或引用机器人",
 	"scene_directed":         "场景分类为指向本机器人",
+	ReasonFocusConfirmation:  "回答了机器人上一轮的确认请求",
+	ReasonFocusChoice:        "回答了机器人上一轮提供的选项",
+	ReasonFocusMaterial:      "补充了机器人索取的材料",
+	ReasonFocusQuestion:      "应机器人邀请提出问题",
+	ReasonFocusFollowup:      "接续当前对话中的追问或补充",
+	ReasonFocusClosed:        "发送者已确认或结束本轮对话",
+	ReasonFocusOther:         "当前消息明确指向其他接收者",
 	"thread_continuation":    "隐式延续与机器人的对话",
 	"score_reply":            "回复必要性评分达到回复阈值",
 	"wait_score":             "评分处于等待区间",
