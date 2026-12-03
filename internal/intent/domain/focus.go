@@ -56,7 +56,7 @@ func focusBlock(in Input, cls Classification) string {
 	}
 	active := in.focusWithin(5 * time.Minute)
 	for _, seg := range in.Task.Segments {
-		other := seg.Type == ob.SegAt && seg.Data["qq"] != itoa(in.Task.BotID)
+		other := seg.Type == ob.SegAt && seg.Data["qq"] != "all" && seg.Data["qq"] != itoa(in.Task.BotID) && !(cls.Available && cls.PrimaryScene == "J02" && cls.Target == TargetSelfAgent && in.MentionsBot())
 		if seg.Type == ob.SegReply && !(active && in.Focus.MessageID != 0 && seg.Data["id"] == itoa(in.Focus.MessageID)) {
 			other = active && !in.RepliesToBot()
 			for _, msg := range in.Recent {

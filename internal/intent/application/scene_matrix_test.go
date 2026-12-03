@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -148,6 +149,14 @@ func TestSceneSpeechMatrix(t *testing.T) {
 				cls.Target = self
 				cls.Control = domain.ControlMuteRequest
 			case "K02":
+				key, err := h.requests.LookupThreadKey(t.Context(), task)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _, err = h.requests.CreateRequest(t.Context(), domain.RequestRecord{OriginJobID: 1, OriginSenderID: task.Message.SenderID, BotID: task.BotID, Kind: task.Kind, ScopeID: task.TargetID, ConversationID: task.ConversationID, ThreadKey: key}, time.Now().Add(time.Minute))
+				if err != nil {
+					t.Fatal(err)
+				}
 				cls.Control = domain.ControlStopTask
 			case "K05":
 				cls = sceneAnswer("I04")
