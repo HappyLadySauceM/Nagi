@@ -249,7 +249,7 @@ func TestWebSearchConfigOnlyDecryptsForDeepSeekAndRetainsOrderOnFailure(t *testi
 	settings := testSettings()
 	settings.Tools.WebSearch = &settingsdomain.WebSearch{Providers: []string{"keenable", "exa"}, Secret: "ciphertext"}
 	provider.Store(Snapshot{Settings: settings})
-	providers, key, err := service.WebSearchConfig()
+	providers, _, key, err := service.WebSearchConfig()
 	if err != nil || key != "" || cipher.opens != 0 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
 		t.Fatal("runtime should only decrypt the key when DeepSeek is configured")
 	}
@@ -259,12 +259,12 @@ func TestWebSearchConfigOnlyDecryptsForDeepSeekAndRetainsOrderOnFailure(t *testi
 	}
 	settings.Tools.WebSearch = &settingsdomain.WebSearch{Providers: []string{"deepseek", "exa"}, Secret: "ciphertext"}
 	provider.Store(Snapshot{Settings: settings})
-	providers, key, err = service.WebSearchConfig()
+	providers, _, key, err = service.WebSearchConfig()
 	if err != nil || key != "web-search-fixture-key" || cipher.opens != 1 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
 		t.Fatal("runtime did not return the active order and decrypted key")
 	}
 	cipher.err = errors.New("unavailable")
-	providers, key, err = service.WebSearchConfig()
+	providers, _, key, err = service.WebSearchConfig()
 	if err == nil || key != "" || cipher.opens != 2 || !slices.Equal(providers, settings.Tools.WebSearch.Providers) {
 		t.Fatal("runtime must retain the provider order when decryption fails")
 	}

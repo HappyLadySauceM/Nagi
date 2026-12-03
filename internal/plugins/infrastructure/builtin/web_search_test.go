@@ -61,8 +61,8 @@ func TestWebSearch(t *testing.T) {
 				fmt.Fprintf(w, "%s\n\n", reply)
 			}))
 			defer server.Close()
-			provider := webSearchProvider{client: server.Client(), endpoints: map[string]string{"exa": server.URL}, settings: func() ([]string, string, error) {
-				return []string{"exa"}, "", nil
+			provider := webSearchProvider{client: server.Client(), endpoints: map[string]string{"exa": server.URL}, settings: func() ([]string, string, string, error) {
+				return []string{"exa"}, "", "", nil
 			}}
 			tools, err := provider.Tools(t.Context())
 			if err != nil {
@@ -156,7 +156,7 @@ func TestWebSearchFallback(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			p := webSearchProvider{client: server.Client(), endpoints: map[string]string{}, settings: func() ([]string, string, error) { return tc.order, tc.credential, tc.configError }}
+			p := webSearchProvider{client: server.Client(), endpoints: map[string]string{}, settings: func() ([]string, string, string, error) { return tc.order, "", tc.credential, tc.configError }}
 			for _, name := range tc.order {
 				p.endpoints[name] = server.URL + "/" + name
 			}
@@ -178,6 +178,59 @@ func TestWebSearchFallback(t *testing.T) {
 			}
 			if len(called) != 0 {
 				t.Fatal("called another backend after success")
+			}
+		})
+	}
+}
+
+func TestSearXNGSearch(t *testing.T) {
+	const query = "Go 官网 & 中文"
+	const result = `{"results":[{"title":"Go","url":"https://go.dev/","content":"官方文档"}]}`
+	for _, status := range []int{http.StatusOK, http.StatusForbidden, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := make(chan string, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls <- r.URL.Path
+				switch r.URL.Path {
+				case "/instance/search":
+					if r.Method != http.MethodGet || r.URL.Query().Get("q") != query || r.URL.Query().Get("format") != "json" || r.Header.Get("Authorization") != "" {
+						t.Error("unexpected SearXNG request")
+					}
+					if status == http.StatusTemporaryRedirect {
+						w.Header().Set("Location", "/unexpected")
+					}
+					w.WriteHeader(status)
+					if status == http.StatusOK {
+						fmt.Fprint(w, result)
+					}
+				case "/fallback":
+					fmt.Fprint(w, result)
+				default:
+					t.Error("unexpected redirect")
+				}
+			}))
+			defer server.Close()
+			p := NewWebSearchProvider(func() ([]string, string, string, error) {
+				return []string{"searxng", "keenable"}, server.URL + "/instance", "fixture-key", nil
+			}).(webSearchProvider)
+			p.endpoints["keenable"] = server.URL + "/fallback"
+			input, _ := json.Marshal(map[string]string{"query": query})
+			got, err := p.search(t.Context(), string(input))
+			expected := "searxng"
+			if status != http.StatusOK {
+				expected = "keenable"
+			}
+			if err != nil || !strings.Contains(got, expected+" 返回") || !strings.Contains(got, "官方文档") {
+				t.Fatalf("search = %q, %v", got, err)
+			}
+			if len(calls) == 0 || <-calls != "/instance/search" {
+				t.Fatal("did not call SearXNG first")
+			}
+			if expected == "keenable" && (len(calls) == 0 || <-calls != "/fallback") {
+				t.Fatal("did not fall back")
+			}
+			if len(calls) != 0 {
+				t.Fatal("unexpected extra request")
 			}
 		})
 	}

@@ -99,6 +99,13 @@ export function validateSettings(draft: SystemSettings, hasWebSearchCredential =
   } else if (searchProviders.includes('deepseek') && !hasWebSearchCredential) {
     add(errors, 'Tools.WebSearch.Providers', '启用 DeepSeek 前请填写 API 密钥')
   }
+  const searxngURL = draft.tools.webSearch.searxngBaseURL.trim()
+  if (searxngURL || searchProviders.includes('searxng')) {
+    const parsed = isHttpURL(searxngURL) ? new URL(searxngURL) : null
+    if (!parsed || parsed.username || parsed.password || /[?#]/.test(searxngURL)) {
+      add(errors, 'Tools.WebSearch.SearXNGBaseURL', '请输入不含凭据、查询参数或片段的 HTTP(S) 站点地址')
+    }
+  }
   checkRange(errors, 'Messages.RetentionDays', draft.messages.retentionDays)
 
   return errors

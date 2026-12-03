@@ -292,6 +292,7 @@ export interface SettingsTools {
   webSearch: {
     providers: string[]
     deepSeekCredentialSet: boolean
+    searxngBaseURL: string
   }
 }
 

@@ -12,6 +12,7 @@ const SEARCH_PROVIDERS: Record<string, string> = {
   exa: 'Exa',
   keenable: 'Keenable',
   parallel: 'Parallel',
+  searxng: 'SearXNG',
   deepseek: 'DeepSeek',
 }
 
@@ -38,6 +39,7 @@ export function ToolsSection({
   const deepSeekEnabled = enabled.includes('deepseek')
   const providersError = errors['Tools.WebSearch.Providers']
   const credentialError = errors.WebSearchCredential
+  const searxngError = errors['Tools.WebSearch.SearXNGBaseURL']
 
   function setProviders(providers: string[]) {
     updateTools({ webSearch: { ...search, providers } })
@@ -109,6 +111,21 @@ export function ToolsSection({
             })}
           </ul>
           {providersError && <p role="alert" className="text-meta text-destructive">{providersError}</p>}
+          <div className="max-w-md space-y-2" data-field="Tools.WebSearch.SearXNGBaseURL">
+            <Label htmlFor="searxng-base-url">SearXNG 站点地址</Label>
+            <Input
+              id="searxng-base-url"
+              value={search.searxngBaseURL}
+              placeholder="https://searxng.example.org"
+              aria-describedby="searxng-url-hint"
+              aria-invalid={Boolean(searxngError)}
+              onChange={(event) => updateTools({ webSearch: { ...search, searxngBaseURL: event.currentTarget.value } })}
+            />
+            <p id="searxng-url-hint" className="text-meta text-muted-foreground">
+              使用站点根地址。Nagi 服务端需能访问该站点，且站点需启用 JSON 搜索。
+            </p>
+            {searxngError && <p role="alert" className="text-meta text-destructive">{searxngError}</p>}
+          </div>
           <div className="max-w-md space-y-2" data-field="WebSearchCredential">
             <Label htmlFor="web-search-credential">DeepSeek API 密钥</Label>
             <Input

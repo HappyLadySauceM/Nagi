@@ -298,7 +298,7 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 		toolRegistry := pluginsapp.NewRegistry()
 		providers := []pluginscontracts.ToolProvider{
 			builtin.NewTimeProvider(),
-			builtin.NewWebSearchProvider(func() ([]string, string, error) {
+			builtin.NewWebSearchProvider(func() ([]string, string, string, error) {
 				return rt.Settings.WebSearchConfig()
 			}),
 			builtin.NewHistoryProvider(conversationapp.NewHistorySearch(attachmentRepo, rt.Scope,

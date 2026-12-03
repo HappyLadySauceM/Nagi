@@ -306,23 +306,24 @@ func (s *Service) editWebSearchCredential(search *settingsdomain.WebSearch, edit
 
 // WebSearchConfig returns the live provider order even if the DeepSeek key fails to decrypt.
 // WebSearchConfig 返回当前的搜索服务顺序，即使 DeepSeek 密钥解密失败也保留顺序。
-func (s *Service) WebSearchConfig() (providers []string, deepSeekKey string, err error) {
+func (s *Service) WebSearchConfig() (providers []string, searxngBaseURL, deepSeekKey string, err error) {
 	search := s.provider.Current().Settings.Tools.WebSearch
 	if search == nil {
 		search = s.defaults.Tools.WebSearch
 	}
 	providers = slices.Clone(search.Providers)
+	searxngBaseURL = search.SearXNGBaseURL
 	if !slices.Contains(providers, "deepseek") {
-		return providers, "", nil
+		return providers, searxngBaseURL, "", nil
 	}
 	if s.cipher == nil || search.Secret == "" {
-		return providers, "", fmt.Errorf("web search credential unavailable")
+		return providers, searxngBaseURL, "", fmt.Errorf("web search credential unavailable")
 	}
 	key, err := s.cipher.Open(search.Secret)
 	if err != nil || key == "" {
-		return providers, "", fmt.Errorf("unable to decrypt web search credential")
+		return providers, searxngBaseURL, "", fmt.Errorf("unable to decrypt web search credential")
 	}
-	return providers, key, nil
+	return providers, searxngBaseURL, key, nil
 }
 
 // Reset restores the YAML baseline as a new revision.

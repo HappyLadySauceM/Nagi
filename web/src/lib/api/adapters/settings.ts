@@ -180,6 +180,7 @@ function toTools(raw: unknown): SettingsTools {
         return provider
       }),
       deepSeekCredentialSet: readBoolean(webSearch, 'DeepSeekCredentialSet', SETTINGS_ENDPOINT),
+      searxngBaseURL: readString(webSearch, 'SearXNGBaseURL', SETTINGS_ENDPOINT, ''),
     },
   }
 }
@@ -245,6 +246,7 @@ export function toSettingsPutBody(settings: SystemSettings, version: number, cre
         WebSearch: {
           Providers: settings.tools.webSearch.providers,
           DeepSeekCredentialSet: settings.tools.webSearch.deepSeekCredentialSet,
+          SearXNGBaseURL: settings.tools.webSearch.searxngBaseURL,
         },
       },
     },

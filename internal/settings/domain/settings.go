@@ -205,6 +205,7 @@ type Tools struct {
 // WebSearch 保存网页搜索服务的顺序和加密后的 DeepSeek 凭据。
 type WebSearch struct {
 	Providers             []string `json:"Providers"`
+	SearXNGBaseURL        string   `json:"SearXNGBaseURL"`
 	DeepSeekCredentialSet bool     `json:"DeepSeekCredentialSet"`
 	Secret                string   `json:"Secret,omitempty"`
 }
@@ -324,6 +325,9 @@ func (s *Settings) Normalize() {
 		search.Providers = []string{"exa", "keenable", "parallel"}
 		s.Tools.WebSearch = &search
 	}
+	search := *s.Tools.WebSearch
+	search.SearXNGBaseURL = strings.TrimRight(strings.TrimSpace(search.SearXNGBaseURL), "/")
+	s.Tools.WebSearch = &search
 }
 
 // Clone returns a deep copy so the defaults baseline can never be mutated by
@@ -545,7 +549,7 @@ func (s Settings) validateTools(problems *ValidationError, _ map[string]bool) {
 		seen := make(map[string]bool, len(search.Providers))
 		for _, provider := range search.Providers {
 			switch provider {
-			case "exa", "keenable", "parallel", "deepseek":
+			case "exa", "keenable", "parallel", "deepseek", "searxng":
 			default:
 				problems.Add(field, "包含未知的网页搜索服务")
 			}
@@ -553,6 +557,12 @@ func (s Settings) validateTools(problems *ValidationError, _ map[string]bool) {
 				problems.Add(field, "网页搜索服务不能重复")
 			}
 			seen[provider] = true
+		}
+		if raw := search.SearXNGBaseURL; raw != "" || seen["searxng"] {
+			u, err := url.Parse(raw)
+			if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.ContainsAny(raw, "?#") {
+				problems.Add("Tools.WebSearch.SearXNGBaseURL", "请输入不含凭据、查询参数或片段的 HTTP(S) 站点地址")
+			}
 		}
 		if seen["deepseek"] && search.Secret == "" {
 			problems.Add(field, "启用 DeepSeek 搜索前请配置 API Key")

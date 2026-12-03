@@ -283,3 +283,28 @@ func TestPromptVariableMapReturnsNilForNoVariables(t *testing.T) {
 		t.Fatalf("map = %+v, want nil", got)
 	}
 }
+
+func TestSearXNGSettingsURL(t *testing.T) {
+	for _, tc := range []struct {
+		url   string
+		valid bool
+	}{
+		{" https://search.example.org/instance/ ", true},
+		{"http://search.example.org:8080", true},
+		{"", false},
+		{"ftp://search.example.org", false},
+		{"https://user:password@search.example.org", false},
+		{"https://search.example.org?format=json", false},
+		{"https://search.example.org#fragment", false},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			settings := Settings{Tools: Tools{TimeoutSeconds: 5, MaxResultBytes: 8192, WebSearch: &WebSearch{Providers: []string{"searxng"}, SearXNGBaseURL: tc.url}}}
+			settings.Normalize()
+			problems := &ValidationError{}
+			settings.validateTools(problems, nil)
+			if (len(problems.Fields) == 0) != tc.valid {
+				t.Fatalf("validation = %v", problems.Fields)
+			}
+		})
+	}
+}
