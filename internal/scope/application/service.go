@@ -58,8 +58,8 @@ type PermissionState struct {
 type PermissionResolver func(overrides map[string]bool) PermissionState
 
 // SetModels binds model availability checks used when a scope is activated or
-// an explicit voice capability is granted.
-// SetModels 绑定作用域启用与显式语音授权使用的模型可用性检查。
+// a media capability is granted.
+// SetModels 绑定作用域启用与媒体授权使用的模型可用性检查。
 func (s *Service) SetModels(resolver models.Resolver) { s.models = resolver }
 
 // SetPermissionResolver binds the shared runtime permission resolution rule.
@@ -203,8 +203,20 @@ func (s *Service) Upsert(ctx context.Context, botID int64, policy domain.Policy)
 		// editing an enabled one stays a policy decision.
 		// 启用作用域仍要求生成模型已测试可用，因为回复运行时离开它无法启动；
 		// 保存关闭策略或编辑已启用策略仍只属于策略决策。
-		if policy.Enabled && !previous.Enabled {
-			if _, resolveErr := s.models.ResolveModel(ctx, "generation", botID, string(policy.ScopeType), policy.ScopeID); resolveErr != nil {
+		activating := policy.Enabled && !previous.Enabled
+		video := policy.ToolPermissions["media.video.read"]
+		previousVideo := previous.ToolPermissions["media.video.read"]
+		if s.permissions != nil {
+			video = s.permissions(policy.ToolPermissions).Effective["media.video.read"]
+			previousVideo = previous.EffectiveToolPermissions["media.video.read"]
+		}
+		checkVideo := video && (activating || !previousVideo)
+		if activating || checkVideo {
+			model, resolveErr := s.models.ResolveModel(ctx, "generation", botID, string(policy.ScopeType), policy.ScopeID)
+			if checkVideo && (resolveErr != nil || !model.Profile.Images || !model.Profile.Tools) {
+				return domain.ErrVideoModelRequired
+			}
+			if resolveErr != nil {
 				return fmt.Errorf("请先配置并测试生成模型")
 			}
 		}

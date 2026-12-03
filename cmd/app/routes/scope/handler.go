@@ -194,6 +194,9 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, scopedomain.ErrTemplateConflict):
 			common.WriteFailure(w, http.StatusConflict, "default template changed; reload before saving")
 			return
+		case errors.Is(err, scopedomain.ErrVideoModelRequired):
+			common.WriteFailure(w, http.StatusBadRequest, scopedomain.ErrVideoModelRequired.Error())
+			return
 		case errors.Is(err, scopedomain.ErrBotNotGroupAdmin):
 			common.WriteFailure(w, http.StatusBadRequest, "bot_not_group_admin")
 			return
