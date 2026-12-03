@@ -130,6 +130,7 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 	if in.Task.Kind == "group" {
 		addBackgroundState(payload, in.Background)
 	}
+	addWaitDelta(payload, in)
 	var out bytes.Buffer
 	_ = json.NewEncoder(&out).Encode(payload)
 	return out.String(), shape

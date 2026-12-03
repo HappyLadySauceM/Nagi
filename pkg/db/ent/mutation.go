@@ -22686,6 +22686,9 @@ type IntentRequestMutation struct {
 	scope_type                 *string
 	scope_id                   *int64
 	addscope_id                *int64
+	thread_key                 *string
+	evidence_cursor            *int64
+	addevidence_cursor         *int64
 	state                      *string
 	reason_code                *string
 	scene_id                   *string
@@ -23074,6 +23077,98 @@ func (m *IntentRequestMutation) AddedScopeID() (r int64, exists bool) {
 func (m *IntentRequestMutation) ResetScopeID() {
 	m.scope_id = nil
 	m.addscope_id = nil
+}
+
+// SetThreadKey sets the "thread_key" field.
+func (m *IntentRequestMutation) SetThreadKey(s string) {
+	m.thread_key = &s
+}
+
+// ThreadKey returns the value of the "thread_key" field in the mutation.
+func (m *IntentRequestMutation) ThreadKey() (r string, exists bool) {
+	v := m.thread_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldThreadKey returns the old "thread_key" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldThreadKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldThreadKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldThreadKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldThreadKey: %w", err)
+	}
+	return oldValue.ThreadKey, nil
+}
+
+// ResetThreadKey resets all changes to the "thread_key" field.
+func (m *IntentRequestMutation) ResetThreadKey() {
+	m.thread_key = nil
+}
+
+// SetEvidenceCursor sets the "evidence_cursor" field.
+func (m *IntentRequestMutation) SetEvidenceCursor(i int64) {
+	m.evidence_cursor = &i
+	m.addevidence_cursor = nil
+}
+
+// EvidenceCursor returns the value of the "evidence_cursor" field in the mutation.
+func (m *IntentRequestMutation) EvidenceCursor() (r int64, exists bool) {
+	v := m.evidence_cursor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEvidenceCursor returns the old "evidence_cursor" field's value of the IntentRequest entity.
+// If the IntentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentRequestMutation) OldEvidenceCursor(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEvidenceCursor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEvidenceCursor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEvidenceCursor: %w", err)
+	}
+	return oldValue.EvidenceCursor, nil
+}
+
+// AddEvidenceCursor adds i to the "evidence_cursor" field.
+func (m *IntentRequestMutation) AddEvidenceCursor(i int64) {
+	if m.addevidence_cursor != nil {
+		*m.addevidence_cursor += i
+	} else {
+		m.addevidence_cursor = &i
+	}
+}
+
+// AddedEvidenceCursor returns the value that was added to the "evidence_cursor" field in this mutation.
+func (m *IntentRequestMutation) AddedEvidenceCursor() (r int64, exists bool) {
+	v := m.addevidence_cursor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetEvidenceCursor resets all changes to the "evidence_cursor" field.
+func (m *IntentRequestMutation) ResetEvidenceCursor() {
+	m.evidence_cursor = nil
+	m.addevidence_cursor = nil
 }
 
 // SetState sets the "state" field.
@@ -23820,7 +23915,7 @@ func (m *IntentRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *IntentRequestMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 21)
 	if m.bot_id_ref != nil {
 		fields = append(fields, intentrequest.FieldBotID)
 	}
@@ -23838,6 +23933,12 @@ func (m *IntentRequestMutation) Fields() []string {
 	}
 	if m.scope_id != nil {
 		fields = append(fields, intentrequest.FieldScopeID)
+	}
+	if m.thread_key != nil {
+		fields = append(fields, intentrequest.FieldThreadKey)
+	}
+	if m.evidence_cursor != nil {
+		fields = append(fields, intentrequest.FieldEvidenceCursor)
 	}
 	if m.state != nil {
 		fields = append(fields, intentrequest.FieldState)
@@ -23898,6 +23999,10 @@ func (m *IntentRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.ScopeType()
 	case intentrequest.FieldScopeID:
 		return m.ScopeID()
+	case intentrequest.FieldThreadKey:
+		return m.ThreadKey()
+	case intentrequest.FieldEvidenceCursor:
+		return m.EvidenceCursor()
 	case intentrequest.FieldState:
 		return m.State()
 	case intentrequest.FieldReasonCode:
@@ -23945,6 +24050,10 @@ func (m *IntentRequestMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldScopeType(ctx)
 	case intentrequest.FieldScopeID:
 		return m.OldScopeID(ctx)
+	case intentrequest.FieldThreadKey:
+		return m.OldThreadKey(ctx)
+	case intentrequest.FieldEvidenceCursor:
+		return m.OldEvidenceCursor(ctx)
 	case intentrequest.FieldState:
 		return m.OldState(ctx)
 	case intentrequest.FieldReasonCode:
@@ -24021,6 +24130,20 @@ func (m *IntentRequestMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetScopeID(v)
+		return nil
+	case intentrequest.FieldThreadKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetThreadKey(v)
+		return nil
+	case intentrequest.FieldEvidenceCursor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEvidenceCursor(v)
 		return nil
 	case intentrequest.FieldState:
 		v, ok := value.(string)
@@ -24127,6 +24250,9 @@ func (m *IntentRequestMutation) AddedFields() []string {
 	if m.addscope_id != nil {
 		fields = append(fields, intentrequest.FieldScopeID)
 	}
+	if m.addevidence_cursor != nil {
+		fields = append(fields, intentrequest.FieldEvidenceCursor)
+	}
 	if m.addtotal_score != nil {
 		fields = append(fields, intentrequest.FieldTotalScore)
 	}
@@ -24151,6 +24277,8 @@ func (m *IntentRequestMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedOriginSenderID()
 	case intentrequest.FieldScopeID:
 		return m.AddedScopeID()
+	case intentrequest.FieldEvidenceCursor:
+		return m.AddedEvidenceCursor()
 	case intentrequest.FieldTotalScore:
 		return m.AddedTotalScore()
 	case intentrequest.FieldLastMessageID:
@@ -24181,6 +24309,13 @@ func (m *IntentRequestMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddScopeID(v)
+		return nil
+	case intentrequest.FieldEvidenceCursor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddEvidenceCursor(v)
 		return nil
 	case intentrequest.FieldTotalScore:
 		v, ok := value.(int)
@@ -24269,6 +24404,12 @@ func (m *IntentRequestMutation) ResetField(name string) error {
 		return nil
 	case intentrequest.FieldScopeID:
 		m.ResetScopeID()
+		return nil
+	case intentrequest.FieldThreadKey:
+		m.ResetThreadKey()
+		return nil
+	case intentrequest.FieldEvidenceCursor:
+		m.ResetEvidenceCursor()
 		return nil
 	case intentrequest.FieldState:
 		m.ResetState()

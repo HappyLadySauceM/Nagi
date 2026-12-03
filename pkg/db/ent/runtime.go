@@ -539,48 +539,56 @@ func init() {
 	intentrequestDescOriginSenderID := intentrequestFields[4].Descriptor()
 	// intentrequest.DefaultOriginSenderID holds the default value on creation for the origin_sender_id field.
 	intentrequest.DefaultOriginSenderID = intentrequestDescOriginSenderID.Default.(int64)
+	// intentrequestDescThreadKey is the schema descriptor for thread_key field.
+	intentrequestDescThreadKey := intentrequestFields[7].Descriptor()
+	// intentrequest.DefaultThreadKey holds the default value on creation for the thread_key field.
+	intentrequest.DefaultThreadKey = intentrequestDescThreadKey.Default.(string)
+	// intentrequestDescEvidenceCursor is the schema descriptor for evidence_cursor field.
+	intentrequestDescEvidenceCursor := intentrequestFields[8].Descriptor()
+	// intentrequest.DefaultEvidenceCursor holds the default value on creation for the evidence_cursor field.
+	intentrequest.DefaultEvidenceCursor = intentrequestDescEvidenceCursor.Default.(int64)
 	// intentrequestDescState is the schema descriptor for state field.
-	intentrequestDescState := intentrequestFields[7].Descriptor()
+	intentrequestDescState := intentrequestFields[9].Descriptor()
 	// intentrequest.DefaultState holds the default value on creation for the state field.
 	intentrequest.DefaultState = intentrequestDescState.Default.(string)
 	// intentrequestDescReasonCode is the schema descriptor for reason_code field.
-	intentrequestDescReasonCode := intentrequestFields[8].Descriptor()
+	intentrequestDescReasonCode := intentrequestFields[10].Descriptor()
 	// intentrequest.DefaultReasonCode holds the default value on creation for the reason_code field.
 	intentrequest.DefaultReasonCode = intentrequestDescReasonCode.Default.(string)
 	// intentrequestDescSceneID is the schema descriptor for scene_id field.
-	intentrequestDescSceneID := intentrequestFields[9].Descriptor()
+	intentrequestDescSceneID := intentrequestFields[11].Descriptor()
 	// intentrequest.DefaultSceneID holds the default value on creation for the scene_id field.
 	intentrequest.DefaultSceneID = intentrequestDescSceneID.Default.(string)
 	// intentrequestDescTotalScore is the schema descriptor for total_score field.
-	intentrequestDescTotalScore := intentrequestFields[10].Descriptor()
+	intentrequestDescTotalScore := intentrequestFields[12].Descriptor()
 	// intentrequest.DefaultTotalScore holds the default value on creation for the total_score field.
 	intentrequest.DefaultTotalScore = intentrequestDescTotalScore.Default.(int)
 	// intentrequestDescLastMessageID is the schema descriptor for last_message_id field.
-	intentrequestDescLastMessageID := intentrequestFields[13].Descriptor()
+	intentrequestDescLastMessageID := intentrequestFields[15].Descriptor()
 	// intentrequest.DefaultLastMessageID holds the default value on creation for the last_message_id field.
 	intentrequest.DefaultLastMessageID = intentrequestDescLastMessageID.Default.(int64)
 	// intentrequestDescWaitStartedAt is the schema descriptor for wait_started_at field.
-	intentrequestDescWaitStartedAt := intentrequestFields[14].Descriptor()
+	intentrequestDescWaitStartedAt := intentrequestFields[16].Descriptor()
 	// intentrequest.DefaultWaitStartedAt holds the default value on creation for the wait_started_at field.
 	intentrequest.DefaultWaitStartedAt = intentrequestDescWaitStartedAt.Default.(func() time.Time)
 	// intentrequestDescWaitExpiresAt is the schema descriptor for wait_expires_at field.
-	intentrequestDescWaitExpiresAt := intentrequestFields[15].Descriptor()
+	intentrequestDescWaitExpiresAt := intentrequestFields[17].Descriptor()
 	// intentrequest.DefaultWaitExpiresAt holds the default value on creation for the wait_expires_at field.
 	intentrequest.DefaultWaitExpiresAt = intentrequestDescWaitExpiresAt.Default.(func() time.Time)
 	// intentrequestDescReevaluations is the schema descriptor for reevaluations field.
-	intentrequestDescReevaluations := intentrequestFields[16].Descriptor()
+	intentrequestDescReevaluations := intentrequestFields[18].Descriptor()
 	// intentrequest.DefaultReevaluations holds the default value on creation for the reevaluations field.
 	intentrequest.DefaultReevaluations = intentrequestDescReevaluations.Default.(int)
 	// intentrequestDescStateVersion is the schema descriptor for state_version field.
-	intentrequestDescStateVersion := intentrequestFields[17].Descriptor()
+	intentrequestDescStateVersion := intentrequestFields[19].Descriptor()
 	// intentrequest.DefaultStateVersion holds the default value on creation for the state_version field.
 	intentrequest.DefaultStateVersion = intentrequestDescStateVersion.Default.(int)
 	// intentrequestDescCreatedAt is the schema descriptor for created_at field.
-	intentrequestDescCreatedAt := intentrequestFields[18].Descriptor()
+	intentrequestDescCreatedAt := intentrequestFields[20].Descriptor()
 	// intentrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
 	intentrequest.DefaultCreatedAt = intentrequestDescCreatedAt.Default.(func() time.Time)
 	// intentrequestDescUpdatedAt is the schema descriptor for updated_at field.
-	intentrequestDescUpdatedAt := intentrequestFields[19].Descriptor()
+	intentrequestDescUpdatedAt := intentrequestFields[21].Descriptor()
 	// intentrequest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	intentrequest.DefaultUpdatedAt = intentrequestDescUpdatedAt.Default.(func() time.Time)
 	// intentrequestDescID is the schema descriptor for id field.

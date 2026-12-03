@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,12 +24,14 @@ type fakeClassifier struct {
 	mu     sync.Mutex
 	answer []domain.Classification
 	errs   []error
+	inputs []domain.Input
 	calls  int
 }
 
-func (f *fakeClassifier) Decide(context.Context, domain.Input) (domain.Classification, error) {
+func (f *fakeClassifier) Decide(_ context.Context, in domain.Input) (domain.Classification, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.inputs = append(f.inputs, in)
 	call := f.calls
 	f.calls++
 	if call < len(f.errs) && f.errs[call] != nil {
@@ -45,33 +46,76 @@ func (f *fakeClassifier) Decide(context.Context, domain.Input) (domain.Classific
 }
 
 type fakeRequests struct {
-	mu          sync.Mutex
-	open        map[string]domain.RequestRecord
-	created     []domain.RequestRecord
-	merged      []string
-	reschedules map[string]int
-	finished    map[string]string
+	waitReads int
+	mu        sync.Mutex
+	open      map[string]domain.RequestRecord
+	created   []domain.RequestRecord
+	merged    []string
+	threads   map[int64]string
+	messages  map[string][]domain.Message
+	finished  map[string]string
 }
 
 func newFakeRequests() *fakeRequests {
-	return &fakeRequests{open: map[string]domain.RequestRecord{}, finished: map[string]string{}, reschedules: map[string]int{}}
+	return &fakeRequests{open: map[string]domain.RequestRecord{}, finished: map[string]string{}, threads: map[int64]string{}, messages: map[string][]domain.Message{}}
 }
 
-func (f *fakeRequests) OpenRequest(_ context.Context, botID int64, kind string, scopeID int64) (domain.RequestRecord, bool, error) {
+func (f *fakeRequests) OpenRequest(_ context.Context, botID int64, kind string, scopeID int64, threadKey string, senderID int64) (domain.RequestRecord, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, found := f.findOpen(botID, kind, scopeID, threadKey, senderID)
+	return r, found, nil
+}
+
+func (f *fakeRequests) findOpen(botID int64, kind string, scopeID int64, threadKey string, senderID int64) (domain.RequestRecord, bool) {
+	for _, record := range f.open {
+		if record.BotID == botID && record.Kind == kind && record.ScopeID == scopeID && record.ThreadKey == threadKey && record.OriginSenderID == senderID && record.Open() {
+			return record, true
+		}
+	}
+	return domain.RequestRecord{}, false
+}
+
+func (f *fakeRequests) OriginRequest(_ context.Context, jobID int64) (domain.RequestRecord, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, record := range f.open {
-		if record.BotID == botID && record.Kind == kind && record.ScopeID == scopeID && record.Open() {
+		if record.OriginJobID == jobID {
 			return record, true, nil
 		}
 	}
 	return domain.RequestRecord{}, false, nil
 }
 
+func (f *fakeRequests) LookupThreadKey(_ context.Context, task domain.Task) (string, error) {
+	return f.threadKey(task.Message), nil
+}
+
+func (f *fakeRequests) threadKey(msg domain.Message) string {
+	if key := f.threads[msg.RowID]; key != "" {
+		return key
+	}
+	return "sender:" + strconv.FormatInt(msg.SenderID, 10)
+}
+
+func (f *fakeRequests) WaitMessages(_ context.Context, record domain.RequestRecord, limit int) ([]domain.Message, error) {
+	f.waitReads++
+	var delta []domain.Message
+	for _, msg := range f.messages[record.ConversationID] {
+		if msg.RowID > record.EvidenceCursor && f.threadKey(msg) == record.ThreadKey && len(delta) < limit {
+			delta = append(delta, msg)
+		}
+	}
+	return delta, nil
+}
+
 func (f *fakeRequests) CreateRequest(_ context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	record.ID = "req-" + strconvItoa(len(f.created)+1)
+	if existing, found := f.findOpen(record.BotID, record.Kind, record.ScopeID, record.ThreadKey, record.OriginSenderID); found {
+		return existing, true, nil
+	}
+	record.ID = "req-" + strconv.Itoa(len(f.created)+1)
 	record.State = domain.RequestStateOpen
 	record.WaitExpiresAt = waitExpiresAt
 	record.CreatedAt = time.Now()
@@ -95,17 +139,18 @@ func (f *fakeRequests) MergeMessage(_ context.Context, requestID string, message
 	return nil
 }
 
-func (f *fakeRequests) RescheduleRequest(_ context.Context, requestID string, reevaluations int, waitExpiresAt time.Time) error {
+func (f *fakeRequests) RescheduleRequest(_ context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	record, ok := f.open[requestID]
 	if !ok || !record.Open() {
 		return errors.New("request closed")
 	}
+	record.EvidenceCursor = cursor
 	record.Reevaluations = reevaluations
 	record.WaitExpiresAt = waitExpiresAt
 	f.open[requestID] = record
-	f.reschedules[requestID] = reevaluations
+
 	return nil
 }
 
@@ -126,8 +171,6 @@ func (f *fakeRequests) FinishRequest(_ context.Context, requestID, state, reason
 func (f *fakeRequests) CancelStaleForScope(context.Context, int64, string, int64) (bool, error) {
 	return false, nil
 }
-
-func strconvItoa(v int) string { return string(rune('0' + v)) }
 
 type fakeSilences struct {
 	active map[int64]bool
@@ -198,7 +241,7 @@ func newEngineHarness(t *testing.T) *engineHarness {
 		activity:   &fakeActivity{},
 	}
 	decider, err := NewDecider(Options{
-		Logger: testLogger(), Scopes: &fakeAuthorizer{}, Recorder: h.recorder,
+		Logger: testLogger(), Scopes: &fakeAuthorizer{allowHistoryRead: true}, Recorder: h.recorder,
 		Semantic: h.classifier, Requests: h.requests, Silences: h.silences, Activity: h.activity,
 		Engine: domain.EngineConfig{
 			Mode: domain.ModeBalanced, Thresholds: domain.ThresholdsForMode(domain.ModeBalanced),
@@ -215,10 +258,10 @@ func newEngineHarness(t *testing.T) *engineHarness {
 	return h
 }
 
-type fakeAuthorizer struct{}
+type fakeAuthorizer struct{ allowHistoryRead bool }
 
 func (f *fakeAuthorizer) Resolve(_ context.Context, _ int64, scopeType scopedomain.ScopeType, _ int64) (scopedomain.Policy, error) {
-	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, AllowHistoryRead: true,
+	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, AllowHistoryRead: f.allowHistoryRead, StoreMessages: true,
 		Source: "test", Version: 1, ScopeType: scopeType}, nil
 }
 
@@ -377,33 +420,68 @@ func TestEngineOpenQuestionWaits(t *testing.T) {
 	}
 }
 
-// T10/T11: a re-evaluation resolves the wait when humans answered, and cancels
-// it when the budget is exhausted.
-// T10/T11：重评估在有人回答时解决等待，预算耗尽时取消等待。
-func TestEngineWaitReevaluationLifecycle(t *testing.T) {
+func TestEngineWaitWithoutNewEvidence(t *testing.T) {
 	h := newEngineHarness(t)
-	h.classifier.answer = []domain.Classification{
-		sceneAnswer("C01"),
-		sceneAnswer("C01", func(c *domain.Classification) { c.AlreadyResolved = 0.95 }),
-	}
-	if err := h.decider.ProcessTask(context.Background(), groupTask(10)); !isWait(err) {
+	task := groupTask(10)
+	h.requests.messages[task.ConversationID] = []domain.Message{task.Message}
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01")}
+	if err := h.decider.ProcessTask(context.Background(), task); !isWait(err) {
 		t.Fatalf("first pass = %v", err)
 	}
-	// Re-evaluation pass: same origin job, the request is open.
-	// 重评估：同一来源任务，请求未决。
-	if err := h.decider.ProcessTask(context.Background(), groupTask(10)); err != nil {
-		t.Fatalf("re-evaluation: %v", err)
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+		t.Fatal(err)
 	}
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
-	if last.Decision != domain.DecisionSilent || last.ReasonCode != domain.ReasonLowScore {
-		// The resolved penalty drops the open question into the observe band.
-		// 已解决惩罚把开放问题压入观察档。
-		t.Fatalf("resolved decision = %+v", last)
+	if last.Decision != domain.DecisionSilent || last.ReasonCode != "wait_no_new_evidence" || h.classifier.calls != 1 || h.requests.open[h.requests.created[0].ID].Open() {
+		t.Fatalf("decision = %+v calls = %d finished = %v", last, h.classifier.calls, h.requests.finished)
 	}
-	for _, state := range h.requests.finished {
-		if state != domain.RequestStateCancelled+":"+domain.RequestReasonObserved {
-			t.Fatalf("finished = %v", h.requests.finished)
-		}
+}
+
+func TestEngineWaitHistoryRevoked(t *testing.T) {
+	h := newEngineHarness(t)
+	task := groupTask(10)
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01")}
+	if err := h.decider.ProcessTask(context.Background(), task); !isWait(err) {
+		t.Fatalf("first pass = %v", err)
+	}
+	msg := groupTask(11).Message
+	msg.Text = "撤权后的群消息"
+	h.requests.messages[task.ConversationID] = []domain.Message{msg}
+	h.decider.scopes = &fakeAuthorizer{allowHistoryRead: false}
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if h.requests.waitReads != 0 || h.classifier.calls != 1 || last.Decision != domain.DecisionSilent || last.ReasonCode != "wait_no_new_evidence" {
+		t.Fatalf("wait reads=%d classifier calls=%d decision=%+v", h.requests.waitReads, h.classifier.calls, last)
+	}
+}
+
+func TestEngineWaitResolvedByOthers(t *testing.T) {
+	h := newEngineHarness(t)
+	task := groupTask(10)
+	h.requests.threads[10], h.requests.threads[11] = "topic:first", "topic:first"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01"), sceneAnswer("A01", func(c *domain.Classification) { c.AlreadyResolved = .8; c.Target = domain.TargetSelfAgent })}
+	if err := h.decider.ProcessTask(context.Background(), task); !isWait(err) {
+		t.Fatalf("first pass = %v", err)
+	}
+	reply := groupTask(11).Message
+	reply.SenderID, reply.Text = 42, "已经解决了[CQ:image,file=private-image-id,url=https://example.test/private-image]"
+	reply.Segments = []ob.Segment{
+		{Type: ob.SegText, Data: map[string]string{"text": "已经解决了"}},
+		{Type: ob.SegImage, Data: map[string]string{"file": "private-image-id", "url": "https://example.test/private-image"}},
+	}
+	h.requests.messages[task.ConversationID] = []domain.Message{task.Message, reply}
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.Decision != domain.DecisionSilent || last.ReasonCode != "resolved_by_others" || h.classifier.calls != 2 || h.requests.open[h.requests.created[0].ID].Open() {
+		t.Fatalf("decision = %+v calls = %d finished = %v", last, h.classifier.calls, h.requests.finished)
+	}
+	request := h.classifier.inputs[1].Request
+	if request == nil || len(request.Delta) != 1 || request.Delta[0].RowID != reply.RowID || request.Delta[0].Text != "已经解决了[图片]" || len(request.Delta[0].Segments) != 0 {
+		t.Fatalf("classifier request = %+v", request)
 	}
 }
 
@@ -417,13 +495,22 @@ func TestEngineWaitBudgetExhausts(t *testing.T) {
 	if err := h.decider.ProcessTask(context.Background(), groupTask(11)); !isWait(err) {
 		t.Fatalf("first pass = %v", err)
 	}
+	task := groupTask(11)
 	for i := 0; i < 3; i++ {
+		msg := groupTask(int64(12 + i)).Message
+		msg.Text = "还在讨论"
+		h.requests.messages[task.ConversationID] = append(h.requests.messages[task.ConversationID], msg)
 		if err := h.decider.ProcessTask(context.Background(), groupTask(11)); !isWait(err) {
 			t.Fatalf("reeval %d = %v", i, err)
+		}
+		request := h.classifier.inputs[i+1].Request
+		if request == nil || len(request.Delta) != 1 || request.Delta[0].RowID != msg.RowID || h.requests.open[h.requests.created[0].ID].EvidenceCursor != msg.RowID {
+			t.Fatalf("reeval %d request = %+v records = %+v", i, request, h.requests.open)
 		}
 	}
 	// The fourth re-evaluation attempt exceeds the cap and cancels instead.
 	// 第四次重评估尝试超出上限，改为取消。
+	h.requests.messages[task.ConversationID] = append(h.requests.messages[task.ConversationID], groupTask(15).Message)
 	if err := h.decider.ProcessTask(context.Background(), groupTask(11)); err != nil {
 		t.Fatalf("final re-evaluation should cancel, got %v", err)
 	}
@@ -437,11 +524,13 @@ func TestEngineWaitBudgetExhausts(t *testing.T) {
 // T06：等待未决时到达的消息并入请求。
 func TestEngineMergesIntoOpenRequest(t *testing.T) {
 	h := newEngineHarness(t)
+	h.requests.threads[6], h.requests.threads[7] = "topic:first", "topic:first"
 	h.classifier.answer = []domain.Classification{sceneAnswer("C01")}
 	if err := h.decider.ProcessTask(context.Background(), groupTask(6)); !isWait(err) {
 		t.Fatalf("first pass = %v", err)
 	}
 	merged := groupTask(7)
+	merged.Message.Text = "补充材料在这里"
 	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C01"))
 	if err := h.decider.ProcessTask(context.Background(), merged); err != nil {
 		t.Fatalf("merge pass: %v", err)
@@ -449,6 +538,72 @@ func TestEngineMergesIntoOpenRequest(t *testing.T) {
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
 	if last.ReasonCode != domain.RequestReasonMerged || len(h.requests.merged) != 1 {
 		t.Fatalf("merge decision = %+v merged=%v", last, h.requests.merged)
+	}
+	h.requests.messages[merged.ConversationID] = []domain.Message{merged.Message}
+	h.classifier.answer = append(h.classifier.answer, sceneAnswer("A01", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent }))
+	if err := h.decider.ProcessTask(context.Background(), groupTask(6)); err != nil {
+		t.Fatal(err)
+	}
+	last = h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.Decision != domain.DecisionReply || h.requests.finished[h.requests.created[0].ID] != domain.RequestStateDone+":"+domain.RequestReasonReply {
+		t.Fatalf("origin decision = %+v finished = %v", last, h.requests.finished)
+	}
+}
+
+func TestEngineWaitsOnIndependentThreads(t *testing.T) {
+	h := newEngineHarness(t)
+	h.requests.threads[41], h.requests.threads[42] = "topic:first", "topic:second"
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01"), sceneAnswer("C01")}
+	for _, row := range []int64{41, 42} {
+		if err := h.decider.ProcessTask(context.Background(), groupTask(row)); !isWait(err) {
+			t.Fatalf("row %d = %v", row, err)
+		}
+	}
+	if len(h.requests.created) != 2 || len(h.requests.merged) != 0 || h.classifier.inputs[1].Request != nil {
+		t.Fatalf("created=%+v merged=%v", h.requests.created, h.requests.merged)
+	}
+	for _, r := range h.requests.created {
+		if !h.requests.open[r.ID].Open() || r.ThreadKey != h.requests.threads[r.OriginJobID] {
+			t.Fatalf("record = %+v", r)
+		}
+	}
+	first, second := groupTask(41), groupTask(42)
+	h.requests.messages[first.ConversationID] = []domain.Message{first.Message, second.Message}
+	if err := h.decider.ProcessTask(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	last := h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.ReasonCode != "wait_no_new_evidence" || h.classifier.calls != 2 || !h.requests.open[h.requests.created[1].ID].Open() {
+		t.Fatalf("first origin = %+v requests=%+v calls=%d", last, h.requests.open, h.classifier.calls)
+	}
+}
+
+func TestEngineWaitsOnSameThreadPerSender(t *testing.T) {
+	h := newEngineHarness(t)
+	ctx := context.Background()
+	first, second, stop := groupTask(61), groupTask(62), groupTask(63)
+	second.Message.SenderID = 42
+	for _, task := range []domain.Task{first, second, stop} {
+		h.requests.threads[task.Message.RowID] = "topic:shared"
+	}
+	h.classifier.answer = []domain.Classification{sceneAnswer("C01"), sceneAnswer("C01"), sceneAnswer("C01", func(c *domain.Classification) { c.Control = domain.ControlStopTask })}
+	for _, task := range []domain.Task{first, second} {
+		if err := h.decider.ProcessTask(ctx, task); !isWait(err) {
+			t.Fatalf("sender %d wait = %v", task.Message.SenderID, err)
+		}
+	}
+	if len(h.requests.created) != 2 || h.classifier.inputs[1].Request != nil {
+		t.Fatalf("requests = %+v", h.requests.created)
+	}
+	a, b := h.requests.created[0], h.requests.created[1]
+	if !h.requests.open[a.ID].Open() || !h.requests.open[b.ID].Open() || a.OriginSenderID != first.Message.SenderID || b.OriginSenderID != second.Message.SenderID {
+		t.Fatalf("open requests = %+v", h.requests.open)
+	}
+	if err := h.decider.ProcessTask(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	if h.requests.finished[a.ID] != domain.RequestStateCancelled+":"+domain.RequestReasonStopped || !h.requests.open[b.ID].Open() {
+		t.Fatalf("after stop = %+v", h.requests.open)
 	}
 }
 
@@ -472,6 +627,7 @@ func TestEngineIncompleteExplicitWaits(t *testing.T) {
 // 控制意图：静默、解除与停止取消待发送输出。
 func TestEngineControlIntents(t *testing.T) {
 	h := newEngineHarness(t)
+	h.requests.threads[20], h.requests.threads[21] = "topic:first", "topic:first"
 	// An open wait from another message first.
 	// 先建立另一个消息的未决等待。
 	h.classifier.answer = []domain.Classification{sceneAnswer("C01")}
@@ -479,7 +635,6 @@ func TestEngineControlIntents(t *testing.T) {
 		t.Fatalf("setup wait = %v", err)
 	}
 	stop := groupTask(21)
-	stop.Message.SenderID = 8
 	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C01", func(c *domain.Classification) { c.Control = domain.ControlStopTask }))
 	if err := h.decider.ProcessTask(context.Background(), stop); err != nil {
 		t.Fatalf("stop pass: %v", err)
@@ -488,10 +643,15 @@ func TestEngineControlIntents(t *testing.T) {
 	if last.ControlTask != domain.TaskActionCancelRequest || last.Decision != domain.DecisionSilent {
 		t.Fatalf("stop decision = %+v", last)
 	}
-	for _, state := range h.requests.finished {
-		if !strings.Contains(state, domain.RequestReasonStopped) {
-			t.Fatalf("finished = %v", h.requests.finished)
-		}
+	if h.requests.finished[h.requests.created[0].ID] != domain.RequestStateCancelled+":"+domain.RequestReasonStopped {
+		t.Fatalf("finished = %v", h.requests.finished)
+	}
+	if err := h.decider.ProcessTask(context.Background(), groupTask(20)); err != nil {
+		t.Fatal(err)
+	}
+	last = h.recorder.decisions[len(h.recorder.decisions)-1]
+	if last.Decision != domain.DecisionSilent || h.classifier.calls != 2 || len(h.requests.created) != 1 {
+		t.Fatalf("cancelled origin = %+v calls=%d", last, h.classifier.calls)
 	}
 
 	mute := groupTask(22)

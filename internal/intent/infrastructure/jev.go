@@ -262,6 +262,7 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 	if in.Task.Kind == "group" {
 		addBackgroundState(state, in.Background)
 	}
+	addWaitDelta(state, in)
 	return state, shape
 }
 
