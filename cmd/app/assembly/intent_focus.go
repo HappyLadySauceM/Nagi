@@ -22,7 +22,7 @@ func (r confirmedFocusReader) ConfirmedFocus(ctx context.Context, task intentdom
  AND m.bot_id=$3 AND m.sender_id=$4 AND c.bot_id=$3 AND c.kind='group' AND c.target_id=$5
 ), latest AS (
  SELECT DISTINCT ON (i.topic_id)
-   i.topic_id, src.sender_id, sent.id, sent.created_at, sent.platform_message_id, sent.text_content
+   i.topic_id, src.sender_id, left(src.text_content, 512) AS source_text, sent.id, sent.created_at, sent.platform_message_id, sent.text_content
  FROM current_input cur JOIN messages sent ON sent.conversation_id=cur.conversation_id AND sent.bot_id=cur.bot_id
  JOIN agent_outbound_messages o ON o.id=sent.outbound_id AND o.conversation_id=cur.conversation_id
    AND o.bot_id=cur.bot_id AND o.target_kind='group' AND o.target_id=$5 AND o.status='sent'
@@ -45,8 +45,8 @@ func (r confirmedFocusReader) ConfirmedFocus(ctx context.Context, task intentdom
     AND (m.created_at,m.id)<(cur.created_at,cur.id) AND m.id<cur.id
     AND (i.topic_id IS NULL OR latest.topic_id IS NULL OR i.topic_id=latest.topic_id)
  )
-) SELECT text_content,created_at,platform_message_id FROM candidates WHERE (SELECT count(*) FROM candidates)=1`,
-		task.Message.RowID, task.ConversationID, task.BotID, task.Message.SenderID, task.TargetID).Scan(&turn.Text, &turn.SentAt, &turn.MessageID)
+) SELECT source_text,text_content,created_at,platform_message_id FROM candidates WHERE (SELECT count(*) FROM candidates)=1`,
+		task.Message.RowID, task.ConversationID, task.BotID, task.Message.SenderID, task.TargetID).Scan(&turn.SourceText, &turn.Text, &turn.SentAt, &turn.MessageID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -59,7 +59,10 @@ func TestConfirmedFocusThroughProcessAndFrozenReplay(t *testing.T) {
 			})
 			capture := &focusReplyCapture{}
 			h.decider.executor = capture
-			h.classifier.answer = []domain.Classification{sceneAnswer("E01")}
+			h.classifier.answer = []domain.Classification{sceneAnswer("E01", func(c *domain.Classification) {
+				c.Target = domain.TargetSelfAgent
+				c.FocusRelation = domain.FocusRelationChoiceAnswer
+			})}
 			if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 				t.Fatal(err)
 			}
@@ -78,6 +81,65 @@ func TestConfirmedFocusThroughProcessAndFrozenReplay(t *testing.T) {
 				}
 			} else if decision.Snapshot.Input.Focus != nil {
 				t.Fatal("unavailable focus retained")
+			}
+		})
+	}
+}
+
+func TestFrozenSearchInvitationDecision(t *testing.T) {
+	const prompt = "能呀，我有联网搜索功能，可以帮你查一些公开信息。你有想查的东西直接说就行～"
+	arrived := time.Date(2026, 12, 3, 8, 34, 5, 523181000, time.UTC)
+	h := newEngineHarness(t)
+	task := groupTask(41)
+	task.Message.CreatedAt, task.Message.Text = arrived, "你知道文明6嘛？"
+	task.Segments = []ob.Segment{ob.Text(task.Message.Text)}
+	snap := domain.DecisionSnapshot{Version: domain.SnapshotVersion, Input: domain.SnapshotInput{Task: task, Now: arrived.Add(406793879 * time.Nanosecond), Engine: h.decider.engine, Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}, IntentAsked: true, Focus: &domain.FocusTurn{MessageID: -101, Text: prompt, SentAt: arrived.Add(-1370619 * time.Microsecond)}}}
+	replay := ReplayService{decider: h.decider}
+	in, why := replay.frozenInput(context.Background(), snap)
+	if why != "" {
+		t.Fatal(why)
+	}
+	for _, tc := range []struct {
+		name     string
+		relation domain.FocusRelation
+		target   domain.SceneTarget
+		want     bool
+	}{
+		{"original classification", "", domain.TargetGroup, false},
+		{"invitation accepted", domain.FocusRelationInvitedQuestion, domain.TargetSelfAgent, true},
+		{"directed to human", domain.FocusRelationInvitedQuestion, domain.TargetHuman, false},
+		{"relation absent", domain.FocusRelationNone, domain.TargetGroup, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cls := sceneAnswer("C01", func(c *domain.Classification) {
+				c.Target = tc.target
+				c.FocusRelation = tc.relation
+				c.Confidence = .64
+				c.AlreadyResolved = .27
+			})
+			got := replay.frozenDecision(in, cls)
+			if (got.Decision == domain.DecisionReply) != tc.want || (got.ReasonCode == domain.ReasonFocusQuestion) != tc.want {
+				t.Fatalf("got %s/%s", got.Decision, got.ReasonCode)
+			}
+		})
+	}
+}
+
+func TestConfirmedFocusRequiresCurrentDisclosureGrant(t *testing.T) {
+	task := groupTask(1)
+	policy := scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}
+	in := domain.Input{Policy: policy, Task: task, Focus: &domain.FocusTurn{Text: "prior reply"}}
+	for _, tc := range []struct {
+		name             string
+		history, storage bool
+		want             string
+	}{{"granted", true, true, ""}, {"history revoked", false, true, "background_history_denied"}, {"storage revoked", true, false, "background_history_denied"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := policy
+			live.AllowHistoryRead, live.StoreMessages = tc.history, tc.storage
+			b := IntentBackground{Scopes: focusPolicy{live}}
+			if got := b.CheckScope(context.Background(), in); got != tc.want {
+				t.Fatalf("reason %q, want %q", got, tc.want)
 			}
 		})
 	}

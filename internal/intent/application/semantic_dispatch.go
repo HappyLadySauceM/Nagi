@@ -142,7 +142,7 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 				}
 				var reason string
 				var err error
-				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && in.GroupContext != nil && in.Policy.AllowHistoryRead {
+				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
 						reason = b.CheckScope(writeCtx, in)
 						if reason != "" {
@@ -247,6 +247,7 @@ func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomai
 	}
 	if !in.Policy.AllowHistoryRead {
 		in.Recent = nil
+		in.Focus = nil
 		in.GroupContext = nil
 	}
 	in.Background.Memories = make([]string, len(answer.BackgroundEvidence.Memories))

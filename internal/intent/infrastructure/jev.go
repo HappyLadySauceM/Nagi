@@ -130,8 +130,20 @@ func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuest
 // Decide builds the state payload, calls the API and parses answers defensively.
 // Decide 构建状态负载、调用 API 并防御性地解析回答。
 func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	state, shape := c.buildState(in)
 	specs := classificationSpecs(in)
 	wireQuestions := questionsFromSpecs(specs)
+	if in.ActiveFocus() {
+		q := domain.FocusRelationQuestion()
+		wireQuestions[domain.QuestionFocusRelationKey] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
+		target := wireQuestions[domain.QuestionTargetKey]
+		target.Instructions += " 群聊是消息的发送渠道。请结合 focus_dialogue 判断最后发言者在跟谁说话。承接机器人上一条提问或邀请时，接收者为 self_agent；明确向大家发问时，接收者为 group；明确向其他人发问时为 human。"
+		target.Criteria = map[string]string{"self_agent": "向上一轮发言的机器人提问、回答或继续对话（隐含的你也是机器人）", "human": "当前发言主动点名或转向群里的第三方人类，不包括当前发言者本人", "group": "当前发言明确面向整个群寻求回应", "other_agent": "当前发言转向另一个机器人", "none": "当前发言是自言自语", "unknown": "无法从对话判断收件人"}
+		wireQuestions[domain.QuestionTargetKey] = target
+		relation := wireQuestions[domain.QuestionFocusRelationKey]
+		relation.Instructions += " 你是对话中的机器人。阅读 focus_dialogue，判断当前用户相对于机器人上一句发言的回应关系。"
+		wireQuestions[domain.QuestionFocusRelationKey] = relation
+	}
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		prompt := in.Prompt
 		if prompt.SystemOne == nil {
@@ -157,7 +169,6 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 		)
 		recordSystemOneQuestions(span, wireQuestions)
 	}
-	state, shape := c.buildState(in)
 	payload := map[string]any{
 		"model":     c.cfg.Model,
 		"state":     state,
@@ -206,7 +217,7 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 		return attempt, fmt.Errorf("jev: decode response: %w", err)
 	}
 	attempt.Usage = parseSemanticUsage(parsed.Usage)
-	answer, err := parseClassification(parsed.Answers)
+	answer, err := parseClassification(parsed.Answers, in.ActiveFocus())
 	answer.ExternalRequests = attempt.ExternalRequests
 	answer.UnknownRequests = attempt.UnknownRequests
 	answer.Usage = attempt.Usage
@@ -262,8 +273,21 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 	if in.Task.Kind == "group" {
 		addBackgroundState(state, in.Background)
 	}
+	addFocusState(state, in)
 	addWaitDelta(state, in)
 	return state, shape
+}
+
+func addFocusState(state map[string]any, in domain.Input) {
+	if in.ActiveFocus() {
+		current, _ := renderIntentMessage(in.Task, true)
+		dialogue := fmt.Sprintf("机器人刚才对当前用户说：%q\n同一用户现在说：%q", semanticText(in.Focus.Text), current)
+		if in.Focus.SourceText != "" {
+			state["trigger_user_message"] = semanticText(in.Focus.SourceText)
+		}
+		state["focus_dialogue"] = dialogue
+		state["focus_turn"] = map[string]any{"bot_text": semanticText(in.Focus.Text), "for_current_sender": true, "seconds_ago": int64(in.Task.Message.CreatedAt.Sub(in.Focus.SentAt).Seconds())}
+	}
 }
 
 // quotedMessageText returns the sanitized text of the message quoted by the
@@ -373,7 +397,7 @@ func allImages(segments []ob.Segment) bool {
 // parseClassification extracts the fixed contract answers; missing, malformed
 // or out-of-range values make the whole classification unusable.
 // parseClassification 提取固定契约的回答；缺失、畸形或越界都会使整个分类不可用。
-func parseClassification(answers map[string]json.RawMessage) (domain.Classification, error) {
+func parseClassification(answers map[string]json.RawMessage, requireFocus bool) (domain.Classification, error) {
 	out := domain.Unavailable(ClassificationInvalidAnswer, 0, 0)
 	if len(answers) == 0 {
 		return out, fmt.Errorf("jev: empty answers")
@@ -476,6 +500,14 @@ func parseClassification(answers map[string]json.RawMessage) (domain.Classificat
 		fail(err)
 	} else {
 		out.Confidence = confidence
+	}
+	if requireFocus {
+		relation, err := choice(domain.QuestionFocusRelationKey, func(value string) bool { return domain.FocusRelation(value).Valid() }, ClassificationInvalidAnswer)
+		if err != nil {
+			fail(err)
+		} else {
+			out.FocusRelation = domain.FocusRelation(relation)
+		}
 	}
 	if firstErr != nil {
 		out.FailureCode = ClassificationInvalidAnswer
