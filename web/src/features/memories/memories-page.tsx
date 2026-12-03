@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowLeftRight, Check, History, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
@@ -193,6 +193,13 @@ function MemoriesEntriesPage() {
             variant="error"
             error={memories.error}
             onRetry={() => void memories.refetch()}
+          />
+        ) : rows.length === 0 && !hasFilters && botId === undefined ? (
+          <FeedbackState
+            variant="empty"
+            title="先选择机器人账号"
+            description="连接并选择机器人账号后即可新建记忆。"
+            action={<Button asChild variant="outline" size="sm"><Link to="/accounts">查看账号连接</Link></Button>}
           />
         ) : rows.length === 0 ? (
           <FeedbackState

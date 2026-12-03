@@ -34,6 +34,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // Keep optimized modules local to the checkout when worktrees share node_modules.
+    // 工作树共享 node_modules 时，依赖预构建缓存仍留在各自的检出目录。
+    cacheDir: fileURLToPath(new URL('../.run/web-vite-cache', import.meta.url)),
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
     },
