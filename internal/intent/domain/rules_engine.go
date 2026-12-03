@@ -7,7 +7,6 @@ package domain
 
 import (
 	"strings"
-	"time"
 	"unicode"
 
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -151,10 +150,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if blocked != "" {
 		return HardRule{RuleID: "R09", Action: DecisionSilent, ReasonCode: blocked}
 	}
-	focus := ""
-	if in.focusWithin(5 * time.Minute) {
-		focus = focusEvidence(in, cls)
-	}
+	focus := FocusContinuation(in, cls)
 	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention || focus != "") {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
@@ -200,6 +196,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
 		}
 		return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: focus}
+	}
+	if in.Focus != nil && cls.Available && cls.Class() == SceneClassB && !meta.Explicit && !meta.NameCalled {
+		return HardRule{RuleID: "R09", Action: DecisionSilent, ReasonCode: ReasonNoResponseNeeded}
 	}
 	// R08/R09: scenes directed at this agent require a response; target
 	// conflicts fall through to scoring so a wrong classification cannot

@@ -24,10 +24,12 @@ type conversationCase struct {
 	History              []replayTurn
 	Current              replayTurn
 	Classifier           struct {
-		Scene  string
-		Target domain.SceneTarget
+		Scene    string
+		Target   domain.SceneTarget
+		Relation domain.FocusRelation `json:"focus_relation"`
 	}
 	Want         domain.Decision
+	Unavailable  bool
 	Image        bool
 	Mention      int64
 	WhileWaiting string `json:"while_waiting"`
@@ -92,8 +94,14 @@ func runConversationCase(t *testing.T, c conversationCase) domain.FinalDecision 
 	if c.Current.Text != "" {
 		task.Segments = append(task.Segments, ob.Segment{Type: ob.SegText, Data: map[string]string{"text": c.Current.Text}})
 	}
-	classification := sceneAnswer(c.Classifier.Scene, func(s *domain.Classification) { s.Target = c.Classifier.Target })
+	classification := sceneAnswer(c.Classifier.Scene, func(s *domain.Classification) {
+		s.Target = c.Classifier.Target
+		s.FocusRelation = c.Classifier.Relation
+	})
 	h.classifier.answer = []domain.Classification{classification}
+	if c.Unavailable {
+		h.classifier.answer = nil
+	}
 	if c.WhileWaiting != "" {
 		if err := h.decider.ProcessTask(context.Background(), task); !isWait(err) {
 			t.Fatalf("initial decision should wait: %v", err)

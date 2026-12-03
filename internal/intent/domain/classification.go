@@ -10,13 +10,54 @@ import "fmt"
 // Classification question keys of the fixed classification contract.
 // 固定分类契约的分类问题键。
 const (
-	QuestionSceneKey      = "primary_scene"
-	QuestionTargetKey     = "target"
-	QuestionStateKey      = "message_state"
-	QuestionControlKey    = "control"
-	QuestionResolvedKey   = "already_resolved"
-	QuestionConfidenceKey = "confidence"
+	QuestionFocusRelationKey = "focus_relation"
+	QuestionSceneKey         = "primary_scene"
+	QuestionTargetKey        = "target"
+	QuestionStateKey         = "message_state"
+	QuestionControlKey       = "control"
+	QuestionResolvedKey      = "already_resolved"
+	QuestionConfidenceKey    = "confidence"
 )
+
+// FocusRelation describes how this inbound message relates to the confirmed outbound turn.
+// FocusRelation 描述当前消息和已确认发出的焦点回复之间的关系。
+type FocusRelation string
+
+const (
+	FocusRelationNone            FocusRelation = "none"
+	FocusRelationChoiceAnswer    FocusRelation = "choice_answer"
+	FocusRelationConfirmation    FocusRelation = "confirmation"
+	FocusRelationMaterial        FocusRelation = "material"
+	FocusRelationInvitedQuestion FocusRelation = "invited_question"
+	FocusRelationFollowup        FocusRelation = "followup"
+	FocusRelationClosure         FocusRelation = "closure"
+	FocusRelationOther           FocusRelation = "other"
+)
+
+// Valid reports whether the model supplied a supported relation.
+// Valid 检查模型是否返回受支持的关系。
+func (r FocusRelation) Valid() bool {
+	switch r {
+	case FocusRelationNone, FocusRelationChoiceAnswer, FocusRelationConfirmation, FocusRelationMaterial, FocusRelationInvitedQuestion, FocusRelationFollowup, FocusRelationClosure, FocusRelationOther:
+		return true
+	}
+	return false
+}
+
+// FocusRelationQuestion is appended only when the model receives a confirmed focus turn.
+// FocusRelationQuestion 仅在模型收到已确认的焦点回复时追加。
+func FocusRelationQuestion() PromptQuestion {
+	return PromptQuestion{Type: "choice", Instructions: "结合已发送的焦点回复和当前消息的真实语义，判断两者的交互关系。辨别谁在向谁发话，区分实际邀请与能力陈述、否定、引述；时间接近不足以证明接续。群聊是发送渠道。若当前发送者在承接机器人的邀请、问题或材料请求，正向关系对应 target=self_agent。明确向大家提问时选 other 且 target=group。", Criteria: map[string]string{
+		string(FocusRelationNone):            "与上轮无明确接续关系，或证据不足",
+		string(FocusRelationChoiceAnswer):    "回答上一轮的选择或澄清问题",
+		string(FocusRelationConfirmation):    "回应上一轮的确认请求",
+		string(FocusRelationMaterial):        "提供上一轮索取的对应材料",
+		string(FocusRelationInvitedQuestion): "接受机器人继续提问或提交查询的邀请，可更换话题",
+		string(FocusRelationFollowup):        "延续上一轮的追问、纠正或补充",
+		string(FocusRelationClosure):         "表示感谢或结束对话，无需继续回应",
+		string(FocusRelationOther):           "明确向其他人、其他机器人或群体发话",
+	}}
+}
 
 // SceneTarget is the classifier's asserted receiver of the message.
 // SceneTarget 是分类器断言的消息接收者。
@@ -61,6 +102,7 @@ const (
 // Available=false 表示回答不可用，流水线随之降级。
 type Classification struct {
 	disclosureRevision int64
+	FocusRelation      FocusRelation `json:",omitempty"`
 	PrimaryScene       string
 	Scenes             []string
 	Target             SceneTarget

@@ -68,11 +68,11 @@ func (c *LocalClient) classify(ctx context.Context, in domain.Input) (domain.Cla
 	state, shape := classificationState(in, c.Config.BotName)
 	usage := &semanticUsageCounter{}
 	ctx = audit.WithModelMedia(ctx, "intent.media_request", shape)
-	content, err := c.chat(ctx, systemPrompt, state, usage)
+	content, err := c.chat(ctx, systemPrompt, classificationUserPrompt(state, in.ActiveFocus()), usage)
 	if errors.Is(err, audit.ErrModelMediaStart) {
 		return domain.Classification{ExternalRequests: 1}, audit.ErrModelMediaStart
 	}
-	answer, parseErr := parseClassificationJSON(content)
+	answer, parseErr := parseClassificationJSON(content, in.ActiveFocus())
 	answer.ExternalRequests = 1
 	answer.Usage = usage.value()
 	if err != nil {
@@ -130,6 +130,7 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 	if in.Task.Kind == "group" {
 		addBackgroundState(payload, in.Background)
 	}
+	addFocusState(payload, in)
 	addWaitDelta(payload, in)
 	var out bytes.Buffer
 	_ = json.NewEncoder(&out).Encode(payload)
@@ -139,11 +140,16 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 // classificationUserPrompt renders the state together with the fixed contract
 // instructions.
 // classificationUserPrompt 把状态与固定契约说明一起渲染。
-func classificationUserPrompt(state string) string {
+func classificationUserPrompt(state string, requireFocus bool) string {
 	questions := domain.ClassificationQuestions()
 	var builder strings.Builder
 	builder.WriteString("根据以下状态判断并只输出 JSON 对象：")
-	for _, key := range domain.ClassificationQuestionOrder() {
+	keys := domain.ClassificationQuestionOrder()
+	if requireFocus {
+		keys = append(keys, domain.QuestionFocusRelationKey)
+		questions[domain.QuestionFocusRelationKey] = domain.FocusRelationQuestion()
+	}
+	for _, key := range keys {
 		q := questions[key]
 		builder.WriteString("\n- \"" + key + "\"（" + q.Type + "）：")
 		builder.WriteString(q.Instructions)
@@ -181,7 +187,7 @@ func (c *LocalClient) chat(ctx context.Context, systemPrompt, userContent string
 		"model": c.Config.Model,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt},
-			{"role": "user", "content": classificationUserPrompt(userContent)},
+			{"role": "user", "content": userContent},
 		},
 		"max_tokens": maxTokens,
 	}
@@ -236,7 +242,7 @@ func (c *LocalClient) chat(ctx context.Context, systemPrompt, userContent string
 
 // parseClassificationJSON extracts the fixed contract from model JSON output.
 // parseClassificationJSON 从模型 JSON 输出中提取固定契约。
-func parseClassificationJSON(content string) (domain.Classification, error) {
+func parseClassificationJSON(content string, requireFocus bool) (domain.Classification, error) {
 	out := domain.Unavailable(ClassificationInvalidAnswer, 1, 0)
 	content = strings.TrimSpace(content)
 	content = strings.TrimPrefix(content, "```json")
@@ -248,12 +254,13 @@ func parseClassificationJSON(content string) (domain.Classification, error) {
 		return out, fmt.Errorf("local: answer has no JSON object")
 	}
 	var raw struct {
-		PrimaryScene    string   `json:"primary_scene"`
-		Target          string   `json:"target"`
-		MessageState    string   `json:"message_state"`
-		Control         string   `json:"control"`
-		AlreadyResolved *float64 `json:"already_resolved"`
-		Confidence      *float64 `json:"confidence"`
+		FocusRelation   json.RawMessage `json:"focus_relation"`
+		PrimaryScene    string          `json:"primary_scene"`
+		Target          string          `json:"target"`
+		MessageState    string          `json:"message_state"`
+		Control         string          `json:"control"`
+		AlreadyResolved *float64        `json:"already_resolved"`
+		Confidence      *float64        `json:"confidence"`
 	}
 	if err := json.Unmarshal([]byte(content[start:end+1]), &raw); err != nil {
 		return out, fmt.Errorf("local: invalid answer JSON: %w", err)
@@ -280,6 +287,13 @@ func parseClassificationJSON(content string) (domain.Classification, error) {
 		math.IsNaN(*raw.AlreadyResolved) || *raw.AlreadyResolved < 0 || *raw.AlreadyResolved > 1 ||
 		math.IsNaN(*raw.Confidence) || *raw.Confidence < 0 || *raw.Confidence > 1 {
 		return out, fmt.Errorf("local: noul answers out of range")
+	}
+	if requireFocus {
+		var relation domain.FocusRelation
+		if err := json.Unmarshal(raw.FocusRelation, &relation); err != nil || !relation.Valid() {
+			return out, fmt.Errorf("local: invalid %s answer", domain.QuestionFocusRelationKey)
+		}
+		out.FocusRelation = relation
 	}
 	out.PrimaryScene = raw.PrimaryScene
 	out.Scenes = []string{raw.PrimaryScene}

@@ -57,6 +57,9 @@ func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input)
 	if err != nil || ctx.Err() != nil || !policy.Enabled || policy.ReplyMode == "observe_only" {
 		return "background_scope_denied"
 	}
+	if in.Focus != nil && (!policy.StoreMessages || !policy.AllowHistoryRead) {
+		return "background_history_denied"
+	}
 	if in.Policy.AllowHistoryRead && !policy.AllowHistoryRead && (len(in.Recent) > 0 || in.GroupContext != nil && len(in.GroupContext.Messages) > 0) {
 		return "background_history_denied"
 	}

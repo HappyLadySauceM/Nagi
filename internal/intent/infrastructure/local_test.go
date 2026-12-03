@@ -226,3 +226,113 @@ func TestLocalClientSharesConcurrencyAcrossDecisions(t *testing.T) {
 		t.Fatalf("concurrency exceeded the shared gate: %d", maximum.Load())
 	}
 }
+
+func TestSemanticFocusWire(t *testing.T) {
+	for _, provider := range []string{"jev", "openai"} {
+		for _, tc := range []struct {
+			name, relation  string
+			active, invalid bool
+		}{
+			{"active", "invited_question", true, false}, {"none", "none", true, false}, {"missing", "", true, true}, {"invalid", "bogus", true, true}, {"expired", "", false, false}, {"history denied", "", false, false}, {"no focus", "invited_question", false, false},
+		} {
+			t.Run(provider+"/"+tc.name, func(t *testing.T) {
+				in := classificationFixture()
+				in.Policy.StoreMessages = true
+				in.Task.Message.CreatedAt = in.Now
+				in.Focus = &domain.FocusTurn{SourceText: "来源用户[CQ:image,file=hidden.jpg]", Text: "原始焦点邀请[CQ:image,file=hidden.jpg]", SentAt: in.Now.Add(-time.Second)}
+				switch tc.name {
+				case "expired":
+					in.Focus.SentAt = in.Now.Add(-6 * time.Minute)
+				case "history denied":
+					in.Policy.AllowHistoryRead = false
+				case "no focus":
+					in.Focus = nil
+				}
+				in.Prompt = domain.BuiltinPrompt(provider)
+				if provider == "openai" {
+					in.Prompt.OpenAI = &domain.OpenAIPrompt{SystemPrompt: "自定义提示"}
+				} else {
+					q := in.Prompt.SystemOne.Questions[domain.QuestionSceneKey]
+					q.Instructions = "自定义提示"
+					in.Prompt.SystemOne.Questions[domain.QuestionSceneKey] = q
+				}
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					var request struct {
+						State     json.RawMessage
+						Questions map[string]jevQuestion
+						Messages  []struct{ Content string }
+					}
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+						t.Error(err)
+						return
+					}
+					var asked bool
+					if provider == "openai" {
+						if len(request.Messages) != 2 || request.Messages[0].Content != "自定义提示" {
+							t.Error("lost system prompt")
+							return
+						}
+						prompt, state, ok := strings.Cut(request.Messages[1].Content, "\n\n状态：\n")
+						if !ok {
+							t.Error("missing state")
+							return
+						}
+						asked = strings.Contains(prompt, `"focus_relation"`)
+						request.State = []byte(state)
+					} else {
+						if request.Questions[domain.QuestionSceneKey].Instructions != domain.ClassificationQuestions()[domain.QuestionSceneKey].Instructions {
+							t.Error("invalid question override changed the fixed contract")
+						}
+						q, ok := request.Questions[domain.QuestionFocusRelationKey]
+						asked = ok
+						if asked && (q.Type != "choice" || len(q.Criteria) != 8) {
+							t.Errorf("incorrect relation schema: %+v", q)
+						}
+					}
+					var state struct {
+						Source   string `json:"trigger_user_message"`
+						Dialogue string `json:"focus_dialogue"`
+						Focus    *struct {
+							Text  string `json:"bot_text"`
+							Bound bool   `json:"for_current_sender"`
+						} `json:"focus_turn"`
+					}
+					if err := json.Unmarshal(request.State, &state); err != nil {
+						t.Error(err)
+						return
+					}
+					if strings.Contains(state.Source, "来源用户[图片]") != tc.active || strings.Contains(state.Dialogue, "原始焦点邀请[图片]") != tc.active || asked != tc.active || (state.Focus != nil) != tc.active || strings.Contains(string(request.State), "hidden.jpg") || state.Focus != nil && (state.Focus.Text != "原始焦点邀请[图片]" || !state.Focus.Bound) {
+						t.Errorf("focus/contract mismatch: asked=%t state=%+v", asked, state.Focus)
+					}
+					if provider == "openai" {
+						answer := classificationAnswer()
+						if tc.relation != "" {
+							answer = strings.TrimSuffix(answer, "}") + `,"focus_relation":` + strconv.Quote(tc.relation) + `}`
+						}
+						_, _ = io.WriteString(w, `{"choices":[{"message":{"content":`+strconv.Quote(answer)+`}}]}`)
+						return
+					}
+					answers := `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}`
+					if tc.relation != "" {
+						answers += `,"focus_relation":{"choice":` + strconv.Quote(tc.relation) + `}`
+					}
+					_, _ = io.WriteString(w, answers+`}}`)
+				}))
+				defer server.Close()
+				cfg := JevConfig{Endpoint: server.URL, Model: "test"}
+				var answer domain.Classification
+				var err error
+				if provider == "openai" {
+					answer, err = (&LocalClient{Config: cfg, Client: server.Client()}).Decide(context.Background(), in)
+				} else {
+					answer, err = (&JevClient{cfg: cfg, client: server.Client()}).Decide(context.Background(), in)
+				}
+				if requests.Load() != 1 || (err != nil) != tc.invalid || answer.Available == tc.invalid || tc.active && !tc.invalid && string(answer.FocusRelation) != tc.relation || !tc.active && answer.FocusRelation != "" {
+					t.Fatalf("answer=%+v err=%v requests=%d", answer, err, requests.Load())
+				}
+			})
+		}
+	}
+}

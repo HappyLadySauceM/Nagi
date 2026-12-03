@@ -7,7 +7,12 @@ import (
 	"testing"
 	"time"
 
+	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
+	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -93,4 +98,64 @@ func TestConfirmedFocusFromDeliveredHistory(t *testing.T) {
 	exec(`UPDATE group_topics SET closed=true WHERE id=$1`, first)
 	check(current, 10, 0)
 	check(incoming(20, 309), 20, 0)
+}
+
+func TestDeliveredSearchInvitationAnswersNextGroupQuestion(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.Open(t)
+	conv, err := conversationinfra.NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := outboundinfra.NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bot, group, owner = 986774, 42, 123
+	const invitation = "能呀，我有联网搜索功能，可以帮你查一些公开信息。你有想查的东西直接说就行～"
+	const question = "你知道文明6嘛？"
+	ingest := func(id int64, text string) conversationdomain.IngestResult {
+		t.Helper()
+		result, err := conv.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.KindGroup, TargetID: group, SenderID: owner, PlatformMessageID: id, Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	source := ingest(-1701, "nagi 你能进行联网搜索嘛？")
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`, `DELETE FROM messages WHERE bot_id=$1`, `DELETE FROM conversations WHERE bot_id=$1`, `DELETE FROM scope_policies WHERE bot_id=$1`, `DELETE FROM bot_accounts WHERE bot_id=$1`} {
+			if _, err := pool.Exec(ctx, q, bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if _, err := pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages) VALUES($1,'group',$2,true,true)`, bot, group); err != nil {
+		t.Fatal(err)
+	}
+	claim := dbtest.Claim(t, pool, source.JobID)
+	slot, err := ledger.Reserve(ctx, outbounddomain.ReserveInput{ClaimToken: claim, JobID: source.JobID, BotID: bot, ConversationID: source.ConversationID, Text: invitation, ToolCallID: "final"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const receipt = -1702
+	if _, err := outboundapp.Deliver(ctx, ledger, slot.ID, func(context.Context) (int64, error) { return receipt, nil }, claim); err != nil {
+		t.Fatal(err)
+	}
+	next := ingest(1703, question)
+	task := intentdomain.Task{Kind: "group", BotID: bot, TargetID: group, ConversationID: next.ConversationID, Message: intentdomain.Message{RowID: next.MessageID, SenderID: owner, Text: question}}
+	if err := pool.QueryRow(ctx, `SELECT created_at FROM messages WHERE id=$1`, next.MessageID).Scan(&task.Message.CreatedAt); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := (confirmedFocusReader{pool}).ConfirmedFocus(ctx, task)
+	if err != nil || turn == nil || turn.SourceText != "nagi 你能进行联网搜索嘛？" || turn.Text != invitation || turn.MessageID != receipt {
+		t.Fatalf("focus=%+v err=%v", turn, err)
+	}
+	in := intentdomain.Input{Task: task, Now: task.Message.CreatedAt, Focus: turn}
+	in.Policy.Enabled, in.Policy.AllowHistoryRead, in.Policy.StoreMessages = true, true, true
+	cls := intentdomain.Classification{Available: true, PrimaryScene: "C01", Target: intentdomain.TargetSelfAgent, FocusRelation: intentdomain.FocusRelationInvitedQuestion, Control: "none", MessageState: "complete", Confidence: 0.64, AlreadyResolved: 0.27}
+	rule := intentdomain.EvaluateHardRules(in, cls, intentdomain.MetadataSignals{})
+	if rule.Action != intentdomain.DecisionReply || rule.ReasonCode != intentdomain.ReasonFocusQuestion {
+		t.Fatalf("decision=%+v", rule)
+	}
 }
