@@ -257,6 +257,77 @@ func TestEngineExplicitQuestionReplies(t *testing.T) {
 	}
 }
 
+func TestEngineAtTargetConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		mentions   []int64
+		text       string
+		scene      string
+		trailing   bool
+		incomplete bool
+		control    domain.ControlIntent
+		want       domain.Decision
+		reason     string
+	}{
+		{name: "self", mentions: []int64{100}, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
+		{name: "trailing self mention", mentions: []int64{100}, trailing: true, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
+		{name: "other human", mentions: []int64{200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "ambiguous", mentions: []int64{100, 200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "incomplete", mentions: []int64{100}, incomplete: true, want: domain.DecisionDefer, reason: domain.ReasonWaitMerge},
+		{name: "stop", mentions: []int64{100}, control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonStopRequested},
+		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
+		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "thanks", text: "@TestGroupCard 谢谢", scene: "H01", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonStopRequested},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			task := groupTask(70)
+			task.Message.Text = "看看这个视频 https://example.test/video"
+			if tc.text != "" {
+				h.decider.groupNickname = func(context.Context, int64, string, int64) string { return "TestGroupCard" }
+				task.Message.Text = tc.text
+			}
+			for _, userID := range tc.mentions {
+				task.Segments = append(task.Segments, atSegment(userID)...)
+			}
+			text := ob.Segment{Type: ob.SegText, Data: map[string]string{"text": task.Message.Text}}
+			if tc.trailing {
+				task.Segments = append([]ob.Segment{text}, task.Segments...)
+			} else {
+				task.Segments = append(task.Segments, text)
+			}
+			scene := tc.scene
+			if scene == "" {
+				scene = "D01"
+			}
+			h.classifier.answer = []domain.Classification{sceneAnswer(scene, func(c *domain.Classification) {
+				c.Target = domain.TargetHuman
+				if tc.incomplete {
+					c.MessageState = domain.MessageStateIncomplete
+				}
+				if tc.control != "" {
+					c.Control = tc.control
+				}
+			})}
+			err := h.decider.ProcessTask(context.Background(), task)
+			if tc.incomplete {
+				if !isWait(err) {
+					t.Fatalf("expected merge wait, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("process: %v", err)
+			}
+			last := h.recorder.decisions[len(h.recorder.decisions)-1]
+			if last.Decision != tc.want || last.ReasonCode != tc.reason || last.SceneID != scene {
+				t.Fatalf("decision = %+v", last)
+			}
+		})
+	}
+}
+
 // T02: an explicit thanks stays silent despite the @ metadata.
 // T02：即使有 @ 元数据，感谢仍保持沉默。
 func TestEngineExplicitThanksStaysSilent(t *testing.T) {

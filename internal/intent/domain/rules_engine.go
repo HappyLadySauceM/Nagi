@@ -6,6 +6,10 @@
 package domain
 
 import (
+	"strings"
+	"unicode"
+
+	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
@@ -128,7 +132,8 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R05: an active personal silence suppresses directed interaction with its
 	// issuer while group-level observation keeps working.
 	// R05：生效的个人静默抑制与签发者的定向互动；群级仅观察继续生效。
-	if meta.Silenced && (meta.Explicit || cls.Direct()) {
+	directedMention := in.Task.Kind == "group" && addressesBotWithText(in)
+	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention) {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
 	// R08 metadata fallback: a text message opening with a configured call
@@ -174,9 +179,61 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 		}
 		return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: ReasonThreadContinuation}
 	}
+	// A QQ mention or an exact text address resolves a misclassified recipient.
+	// 定向请求的目标误判时，用 QQ @ 或完整的文本称呼确认接收者。
+	if directedMention && cls.Available &&
+		(cls.Direct() || cls.PrimaryScene == "D01" || cls.PrimaryScene == "D04") {
+		if cls.Incomplete() {
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		}
+		if cls.MessageState == MessageStateComplete {
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
+		}
+	}
 	// R13: no mandatory rule hit; the scoring engine decides.
 	// R13：无强制规则命中，由评分引擎决定。
 	return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: ""}
+}
+
+func addressesBotWithText(in Input) bool {
+	bot := itoa(in.Task.BotID)
+	self, text := false, false
+	for _, segment := range in.Task.Segments {
+		switch segment.Type {
+		case obdomain.SegAt:
+			if segment.Data["qq"] != bot {
+				return false
+			}
+			self = true
+		case obdomain.SegText:
+			text = text || strings.TrimSpace(segment.Data["text"]) != ""
+		}
+	}
+	if self {
+		return text
+	}
+	message := strings.TrimSpace(in.Task.Message.Text)
+	address, ok := strings.CutPrefix(message, "@")
+	if !ok {
+		address, ok = strings.CutPrefix(message, "＠")
+		if !ok {
+			return false
+		}
+	}
+	address = strings.ToLower(address)
+	separator := func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(":：,，", r)
+	}
+	for _, name := range in.CallNames() {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(address, name); ok && strings.IndexFunc(rest, separator) == 0 && strings.TrimLeftFunc(rest, separator) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Direct reports whether the classified scene belongs to an addressed
