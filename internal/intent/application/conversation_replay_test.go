@@ -37,7 +37,7 @@ type replayPolicy struct{ fakeAuthorizer }
 
 func (r replayPolicy) Resolve(ctx context.Context, botID int64, scopeType scopedomain.ScopeType, scopeID int64) (scopedomain.Policy, error) {
 	policy, err := r.fakeAuthorizer.Resolve(ctx, botID, scopeType, scopeID)
-	policy.StoreMessages = true
+	policy.StoreMessages, policy.AllowHistoryRead = true, true
 	return policy, err
 }
 

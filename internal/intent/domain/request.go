@@ -18,14 +18,16 @@ const (
 // Request terminal reason codes recorded beside the state.
 // 随状态记录的终态原因码。
 const (
-	RequestReasonReply     = "reply"
-	RequestReasonObserved  = "observed"
-	RequestReasonTimeout   = "wait_timeout"
-	RequestReasonRecalled  = "source_recalled"
-	RequestReasonStopped   = "stop_requested"
-	RequestReasonSupersede = "superseded_by_explicit"
-	RequestReasonStale     = "stale_origin_job"
-	RequestReasonMerged    = "merged_into_request"
+	RequestReasonReply         = "reply"
+	RequestReasonObserved      = "observed"
+	RequestReasonTimeout       = "wait_timeout"
+	RequestReasonRecalled      = "source_recalled"
+	RequestReasonStopped       = "stop_requested"
+	RequestReasonSupersede     = "superseded_by_explicit"
+	RequestReasonStale         = "stale_origin_job"
+	RequestReasonNoNewEvidence = "wait_no_new_evidence"
+	RequestReasonResolved      = "resolved_by_others"
+	RequestReasonMerged        = "merged_into_request"
 )
 
 // RequestRecord is one persisted wait request. Scores keep the breakdown that
@@ -40,6 +42,8 @@ type RequestRecord struct {
 	ScopeID          int64
 	OriginJobID      int64
 	OriginSenderID   int64
+	ThreadKey        string
+	EvidenceCursor   int64
 	State            string
 	ReasonCode       string
 	SceneID          string

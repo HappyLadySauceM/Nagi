@@ -4,12 +4,17 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
 
@@ -29,7 +34,7 @@ func NewRequestsRepo(pool *db.Pool) (*RequestsRepo, error) {
 }
 
 const requestColumns = `r.id, r.bot_id, r.conversation_id::text, r.scope_type, r.scope_id, r.origin_job_id, r.origin_sender_id,
- r.state, r.reason_code, r.scene_id, r.total_score, r.scores, r.merged_message_ids, r.last_message_id,
+ r.thread_key, r.evidence_cursor, r.state, r.reason_code, r.scene_id, r.total_score, r.scores, r.merged_message_ids, r.last_message_id,
  r.wait_started_at, r.wait_expires_at, r.reevaluations, r.state_version, r.created_at, r.updated_at`
 
 // requestReturningColumns is the column list for INSERT ... RETURNING where
@@ -41,7 +46,7 @@ func scanRequest(scanner interface{ Scan(...any) error }) (domain.RequestRecord,
 	var record domain.RequestRecord
 	var scores, merged []byte
 	err := scanner.Scan(&record.ID, &record.BotID, &record.ConversationID, &record.Kind, &record.ScopeID,
-		&record.OriginJobID, &record.OriginSenderID, &record.State, &record.ReasonCode, &record.SceneID, &record.TotalScore,
+		&record.OriginJobID, &record.OriginSenderID, &record.ThreadKey, &record.EvidenceCursor, &record.State, &record.ReasonCode, &record.SceneID, &record.TotalScore,
 		&scores, &merged, &record.LastMessageID, &record.WaitStartedAt, &record.WaitExpiresAt,
 		&record.Reevaluations, &record.StateVersion, &record.CreatedAt, &record.UpdatedAt)
 	if err != nil {
@@ -56,44 +61,119 @@ func scanRequest(scanner interface{ Scan(...any) error }) (domain.RequestRecord,
 	return record, nil
 }
 
-// OpenRequest loads the open wait request of one scope, if any.
-// OpenRequest 读取一个作用域当前未决的等待请求（若存在）。
-func (r *RequestsRepo) OpenRequest(ctx context.Context, botID int64, kind string, scopeID int64) (domain.RequestRecord, bool, error) {
-	rows, err := r.pool.Client.QueryContext(ctx, `SELECT `+requestColumns+` FROM intent_requests r
-	 WHERE r.bot_id=$1 AND r.scope_type=$2 AND r.scope_id=$3 AND r.state='open'`, botID, kind, scopeID)
-	if err != nil {
-		return domain.RequestRecord{}, false, fmt.Errorf("intent: open request: %w", err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return domain.RequestRecord{}, false, err
-		}
+// OpenRequest loads the active request for one thread.
+// OpenRequest 读取指定话题的未决请求。
+func (r *RequestsRepo) OpenRequest(ctx context.Context, botID int64, kind string, scopeID int64, threadKey string, senderID int64) (domain.RequestRecord, bool, error) {
+	return readRequest(r.pool.QueryRow(ctx, `SELECT `+requestColumns+` FROM intent_requests r WHERE r.bot_id=$1 AND r.scope_type=$2 AND r.scope_id=$3 AND r.thread_key=$4 AND r.origin_sender_id=$5 AND r.state='open'`, botID, kind, scopeID, threadKey, senderID))
+}
+
+// OriginRequest includes terminal requests so a retried job keeps its original outcome.
+// OriginRequest 包含终态请求，使重试任务保留原处理结果。
+func (r *RequestsRepo) OriginRequest(ctx context.Context, jobID int64) (domain.RequestRecord, bool, error) {
+	return readRequest(r.pool.QueryRow(ctx, `SELECT `+requestColumns+` FROM intent_requests r WHERE r.origin_job_id=$1`, jobID))
+}
+
+func readRequest(row *sql.Row) (domain.RequestRecord, bool, error) {
+	record, err := scanRequest(row)
+	if errors.Is(err, sql.ErrNoRows) {
 		return domain.RequestRecord{}, false, nil
 	}
-	record, err := scanRequest(rows)
-	if err != nil {
-		return domain.RequestRecord{}, false, err
+	return record, err == nil, err
+}
+
+// threadJoins attributes a stored message using routing, quoted input, then the sender's unique open request.
+// threadJoins 按路由结果、引用入站以及发起人唯一未决请求的顺序确定归属。
+const threadJoins = `
+ LEFT JOIN group_topic_inputs route ON route.conversation_id=m.conversation_id AND route.route_id=m.id
+ LEFT JOIN LATERAL (
+   SELECT r.id,r.thread_key FROM messages quoted JOIN intent_requests r ON r.conversation_id=quoted.conversation_id
+     AND r.bot_id=quoted.bot_id
+   JOIN message_jobs origin ON origin.id=r.origin_job_id
+     AND (origin.incoming_message_id=quoted.id OR r.merged_message_ids @> jsonb_build_array(quoted.id))
+   WHERE quoted.conversation_id=m.conversation_id AND quoted.bot_id=m.bot_id AND quoted.id<m.id
+     AND quoted.direction='incoming' AND quoted.control_kind='' AND quoted.platform_message_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.segments) seg WHERE seg->>'type'='reply'
+                 AND seg->'data'->>'id'=quoted.platform_message_id::text)
+   ORDER BY quoted.id DESC LIMIT 1
+ ) ref ON true
+ LEFT JOIN LATERAL (
+   SELECT min(r.thread_key) AS thread_key FROM intent_requests r
+   WHERE r.bot_id=m.bot_id AND r.conversation_id=m.conversation_id AND r.state='open' AND r.origin_sender_id=m.sender_id
+   HAVING count(*)=1
+ ) sender ON true`
+
+const assignedThread = `COALESCE('topic:' || route.topic_id, ref.thread_key, sender.thread_key)`
+
+// LookupThreadKey prefers a routed topic; an unassigned message starts a sender thread.
+// LookupThreadKey 优先选用已归属话题，无归属的消息以发起人开题。
+func (r *RequestsRepo) LookupThreadKey(ctx context.Context, task domain.Task) (string, error) {
+	var key sql.NullString
+	err := r.pool.QueryRow(ctx, `SELECT `+assignedThread+` FROM messages m `+threadJoins+`
+ WHERE m.conversation_id=$1 AND m.id=$2 AND m.bot_id=$3`, task.ConversationID, task.Message.RowID, task.BotID).Scan(&key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
 	}
-	return record, true, nil
+	if key.Valid {
+		return key.String, nil
+	}
+	return "sender:" + strconv.FormatInt(task.Message.SenderID, 10), nil
+}
+
+// WaitMessages reads visible later rows in order, excluding evidence attributed to another thread.
+// WaitMessages 按行号读取后续可见消息，排除已归属其他话题的证据。
+func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRecord, limit int) ([]domain.Message, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx, `SELECT m.id,COALESCE(m.platform_message_id,0),m.sender_id,m.direction='outgoing',m.text_content,m.segments,m.created_at
+ FROM messages m `+threadJoins+` WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.control_kind=''
+ AND (m.direction='incoming' OR m.sent_status='sent') AND COALESCE(`+assignedThread+`,$4)=$4
+ AND (ref.id IS NULL OR ref.id=$6)
+ AND NOT EXISTS (SELECT 1 FROM intent_requests other JOIN message_jobs origin ON origin.id=other.origin_job_id
+    WHERE other.conversation_id=m.conversation_id AND other.bot_id=m.bot_id
+      AND (other.id<>$6 OR other.reason_code='source_recalled')
+      AND (origin.incoming_message_id=m.id OR other.merged_message_ids @> jsonb_build_array(m.id)))
+ ORDER BY m.id DESC LIMIT $5`, record.ConversationID, record.BotID, record.EvidenceCursor, record.ThreadKey, min(limit, domain.GroupRecentLimit), record.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Message
+	for rows.Next() {
+		var m domain.Message
+		var wire []byte
+		if err := rows.Scan(&m.RowID, &m.MessageID, &m.SenderID, &m.IsBot, &m.Text, &wire, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		m.Segments, err = ob.SegmentsFromWire(wire)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	slices.Reverse(out)
+	return out, rows.Err()
 }
 
 // CreateRequest inserts one open request. When another open request already
-// covers the scope, the existing row wins and is returned instead.
-// CreateRequest 插入一个未决请求。若该作用域已存在未决请求，
+// covers the thread for this sender, the existing row wins and is returned instead.
+// CreateRequest 插入一个未决请求。若该发起人在此话题已有未决请求，
 // 以已有行为准并原样返回。
 func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error) {
 	scores, _ := json.Marshal(record.Scores)
+	if record.MergedMessageIDs == nil {
+		record.MergedMessageIDs = []int64{}
+	}
 	merged, _ := json.Marshal(record.MergedMessageIDs)
 	rows, err := r.pool.Client.QueryContext(ctx, `INSERT INTO intent_requests
 	 (id, bot_id, conversation_id, origin_job_id, origin_sender_id, scope_type, scope_id, state, scene_id, total_score, scores,
-	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at)
-	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12)
-	 ON CONFLICT (bot_id, scope_type, scope_id) WHERE state='open'
+	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at, thread_key, evidence_cursor)
+	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12,$13,$14)
+	 ON CONFLICT (bot_id, scope_type, scope_id, thread_key, origin_sender_id) WHERE state='open'
 	 DO UPDATE SET state_version=intent_requests.state_version
 	 RETURNING `+requestReturningColumns,
 		record.BotID, record.ConversationID, record.OriginJobID, record.OriginSenderID, record.Kind, record.ScopeID,
-		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt)
+		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt, record.ThreadKey, record.EvidenceCursor)
 	if err != nil {
 		return domain.RequestRecord{}, false, fmt.Errorf("intent: create request: %w", err)
 	}
@@ -116,14 +196,22 @@ func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestR
 // MergeMessage 把一条消息并入未决请求并推进下一个等待期限；
 // 请求不再未决时失败。
 func (r *RequestsRepo) MergeMessage(ctx context.Context, requestID string, messageID int64, waitExpiresAt time.Time) error {
-	result, err := r.pool.Client.ExecContext(ctx, `UPDATE intent_requests
-	 SET merged_message_ids = COALESCE(merged_message_ids,'[]'::jsonb) || to_jsonb($2::bigint),
-	     last_message_id=$2, wait_expires_at=$3, state_version=state_version+1, updated_at=now()
-	 WHERE id=$1::uuid AND state='open'`, requestID, messageID, waitExpiresAt)
+	var open bool
+	err := r.pool.QueryRow(ctx, `WITH active AS MATERIALIZED (
+   SELECT id,merged_message_ids FROM intent_requests WHERE id=$1 AND state='open' FOR UPDATE
+ ), merged AS (
+   UPDATE intent_requests SET merged_message_ids=COALESCE(NULLIF(a.merged_message_ids,'null'::jsonb),'[]'::jsonb) || to_jsonb($2::bigint),
+      last_message_id=$2, wait_expires_at=$3, state_version=state_version+1, updated_at=now()
+   FROM active a WHERE intent_requests.id=a.id AND NOT COALESCE(a.merged_message_ids @> jsonb_build_array($2::bigint),false)
+   RETURNING origin_job_id,wait_expires_at
+ ), parked AS (
+   UPDATE message_jobs j SET next_run_at=m.wait_expires_at,updated_at=now() FROM merged m
+   WHERE j.id=m.origin_job_id AND j.source_kind='incoming' AND j.status='pending' AND j.last_error_code IS NULL
+ ) SELECT EXISTS (SELECT 1 FROM active)`, requestID, messageID, waitExpiresAt).Scan(&open)
 	if err != nil {
 		return fmt.Errorf("intent: merge message: %w", err)
 	}
-	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
+	if !open {
 		return fmt.Errorf("intent: request %s not open", requestID)
 	}
 	return nil
@@ -131,10 +219,10 @@ func (r *RequestsRepo) MergeMessage(ctx context.Context, requestID string, messa
 
 // RescheduleRequest records a finished re-evaluation and the next deadline.
 // RescheduleRequest 记录一次完成的重评估与下一个期限。
-func (r *RequestsRepo) RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time) error {
+func (r *RequestsRepo) RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error {
 	result, err := r.pool.Client.ExecContext(ctx, `UPDATE intent_requests
-	 SET reevaluations=$2, wait_expires_at=$3, state_version=state_version+1, updated_at=now()
-	 WHERE id=$1::uuid AND state='open'`, requestID, reevaluations, waitExpiresAt)
+	 SET reevaluations=$2, wait_expires_at=$3, evidence_cursor=GREATEST(evidence_cursor,$4), state_version=state_version+1, updated_at=now()
+	 WHERE id=$1::uuid AND state='open'`, requestID, reevaluations, waitExpiresAt, cursor)
 	if err != nil {
 		return fmt.Errorf("intent: reschedule request: %w", err)
 	}
@@ -152,7 +240,7 @@ func (r *RequestsRepo) FinishRequest(ctx context.Context, requestID, state, reas
 	}
 	result, err := r.pool.Client.ExecContext(ctx, `UPDATE intent_requests
 	 SET state=$2, reason_code=$3, state_version=state_version+1, updated_at=now()
-	 WHERE id=$1::uuid`, requestID, state, reasonCode)
+	 WHERE id=$1::uuid AND state='open'`, requestID, state, reasonCode)
 	if err != nil {
 		return fmt.Errorf("intent: finish request: %w", err)
 	}
@@ -204,7 +292,7 @@ func (r *RequestsRepo) CancelByMessageIDs(ctx context.Context, messageIDs []int6
 	rows, err := tx.QueryContext(ctx, `UPDATE intent_requests r
 	 SET state='cancelled', reason_code=$2, state_version=state_version+1, updated_at=now()
 	 WHERE r.state='open' AND EXISTS (
-	   SELECT 1 FROM jsonb_array_elements_text(COALESCE(r.merged_message_ids,'[]'::jsonb)) e(value)
+	   SELECT 1 FROM jsonb_array_elements_text(COALESCE(NULLIF(r.merged_message_ids,'null'::jsonb),'[]'::jsonb)) e(value)
 	   WHERE e.value::bigint = ANY(SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb)))
 	 RETURNING r.id::text, r.origin_job_id`, encoded, reasonCode)
 	if err != nil {

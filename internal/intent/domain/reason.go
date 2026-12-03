@@ -18,6 +18,7 @@ var reasonText = map[string]string{
 	"score_reply":            "回复必要性评分达到回复阈值",
 	"wait_score":             "评分处于等待区间",
 	"wait_merge":             "消息未完整，等待合并",
+	"wait_no_new_evidence":   "等待期间没有新证据，结束等待",
 	"wait_timeout":           "等待超时，取消本次回复",
 	"merged_into_request":    "并入同一会话的未决等待请求",
 	"superseded_by_explicit": "新的明确召唤取代未决等待",

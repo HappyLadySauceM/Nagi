@@ -163,6 +163,79 @@ func TestConversationIngestDedupAndJobCycle(t *testing.T) {
 	}
 }
 
+func TestClaimReadyJobsGroupWaitOrder(t *testing.T) {
+	pool := dbtest.Open(t)
+	repo, err := NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, state := range []string{"open", "cancelled"} {
+		t.Run(state, func(t *testing.T) {
+			base := time.Now().UnixNano()
+			input := domain.IngestInput{BotID: 991001, Kind: domain.KindGroup, TargetID: base, PlatformMessageID: base, SenderID: 991004, Text: "A"}
+			a, err := repo.Ingest(ctx, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input.PlatformMessageID++
+			input.Text = "B"
+			b, err := repo.Ingest(ctx, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM message_jobs WHERE id IN ($1,$2)`, a.JobID, b.JobID) })
+			claim := func(want int64) string {
+				t.Helper()
+				jobs, err := repo.ClaimReadyJobs(ctx, 500)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, job := range jobs {
+					if job.ConversationID == a.ConversationID {
+						if job.ID != want {
+							t.Fatalf("claimed %d, want %d", job.ID, want)
+						}
+						return job.ClaimToken
+					}
+				}
+				if want != 0 {
+					t.Fatalf("no group job claimed, want %d", want)
+				}
+				return ""
+			}
+			due := func() {
+				t.Helper()
+				if _, err := pool.Exec(ctx, `UPDATE message_jobs SET next_run_at=now() WHERE id=$1`, a.JobID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			until := time.Now().Add(time.Hour)
+			token := claim(a.JobID)
+			if _, err := pool.Exec(ctx, `INSERT INTO intent_requests (id,bot_id,conversation_id,origin_job_id,scope_type,scope_id,wait_expires_at)
+				VALUES (gen_random_uuid(),$1,$2,$3,'group',$4,$5)`, input.BotID, a.ConversationID, a.JobID, input.TargetID, until); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.FailJob(ctx, a.JobID, "retry", time.Hour, 3, token); err != nil {
+				t.Fatal(err)
+			}
+			claim(0)
+			due()
+			if err := repo.RescheduleJob(ctx, a.JobID, claim(a.JobID), until); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE intent_requests SET state=$2 WHERE origin_job_id=$1`, a.JobID, state); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.CompleteJob(ctx, b.JobID, claim(b.JobID)); err != nil {
+				t.Fatal(err)
+			}
+			due()
+			claim(a.JobID)
+		})
+	}
+}
+
 // TestClaimReadyJobsExclusiveAndRecovery verifies that a claimed job is not
 // handed out twice, and that RecoverStaleJobs makes it claimable again.
 // TestClaimReadyJobsExclusiveAndRecovery 验证任务不会被重复认领，
