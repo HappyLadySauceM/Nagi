@@ -775,6 +775,8 @@ var (
 		{Name: "origin_sender_id", Type: field.TypeInt64, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "scope_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "scope_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "thread_key", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "evidence_cursor", Type: field.TypeInt64, Default: 0},
 		{Name: "state", Type: field.TypeString, Default: schema.Expr("'open'::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "reason_code", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "scene_id", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
@@ -800,19 +802,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "intent_requests_bot_accounts_intent_requests_bot_id",
-				Columns:    []*schema.Column{IntentRequestsColumns[17]},
+				Columns:    []*schema.Column{IntentRequestsColumns[19]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "intent_requests_conversations_intent_requests_conversation_id",
-				Columns:    []*schema.Column{IntentRequestsColumns[18]},
+				Columns:    []*schema.Column{IntentRequestsColumns[20]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_requests_message_jobs_intent_requests",
-				Columns:    []*schema.Column{IntentRequestsColumns[19]},
+				Columns:    []*schema.Column{IntentRequestsColumns[21]},
 				RefColumns: []*schema.Column{MessageJobsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -821,12 +823,12 @@ var (
 			{
 				Name:    "intent_requests_origin_job_key",
 				Unique:  true,
-				Columns: []*schema.Column{IntentRequestsColumns[19]},
+				Columns: []*schema.Column{IntentRequestsColumns[21]},
 			},
 			{
-				Name:    "intent_requests_open_scope_key",
+				Name:    "intent_requests_open_thread_key",
 				Unique:  true,
-				Columns: []*schema.Column{IntentRequestsColumns[17], IntentRequestsColumns[2], IntentRequestsColumns[3]},
+				Columns: []*schema.Column{IntentRequestsColumns[19], IntentRequestsColumns[2], IntentRequestsColumns[3], IntentRequestsColumns[4], IntentRequestsColumns[1]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "state = 'open'",
 				},

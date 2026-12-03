@@ -86,6 +86,16 @@ func ScopeID(v int64) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldEQ(FieldScopeID, v))
 }
 
+// ThreadKey applies equality check predicate on the "thread_key" field. It's identical to ThreadKeyEQ.
+func ThreadKey(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldThreadKey, v))
+}
+
+// EvidenceCursor applies equality check predicate on the "evidence_cursor" field. It's identical to EvidenceCursorEQ.
+func EvidenceCursor(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldEvidenceCursor, v))
+}
+
 // State applies equality check predicate on the "state" field. It's identical to StateEQ.
 func State(v string) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldEQ(FieldState, v))
@@ -344,6 +354,111 @@ func ScopeIDLT(v int64) predicate.IntentRequest {
 // ScopeIDLTE applies the LTE predicate on the "scope_id" field.
 func ScopeIDLTE(v int64) predicate.IntentRequest {
 	return predicate.IntentRequest(sql.FieldLTE(FieldScopeID, v))
+}
+
+// ThreadKeyEQ applies the EQ predicate on the "thread_key" field.
+func ThreadKeyEQ(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldThreadKey, v))
+}
+
+// ThreadKeyNEQ applies the NEQ predicate on the "thread_key" field.
+func ThreadKeyNEQ(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNEQ(FieldThreadKey, v))
+}
+
+// ThreadKeyIn applies the In predicate on the "thread_key" field.
+func ThreadKeyIn(vs ...string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldIn(FieldThreadKey, vs...))
+}
+
+// ThreadKeyNotIn applies the NotIn predicate on the "thread_key" field.
+func ThreadKeyNotIn(vs ...string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNotIn(FieldThreadKey, vs...))
+}
+
+// ThreadKeyGT applies the GT predicate on the "thread_key" field.
+func ThreadKeyGT(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGT(FieldThreadKey, v))
+}
+
+// ThreadKeyGTE applies the GTE predicate on the "thread_key" field.
+func ThreadKeyGTE(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGTE(FieldThreadKey, v))
+}
+
+// ThreadKeyLT applies the LT predicate on the "thread_key" field.
+func ThreadKeyLT(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLT(FieldThreadKey, v))
+}
+
+// ThreadKeyLTE applies the LTE predicate on the "thread_key" field.
+func ThreadKeyLTE(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLTE(FieldThreadKey, v))
+}
+
+// ThreadKeyContains applies the Contains predicate on the "thread_key" field.
+func ThreadKeyContains(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldContains(FieldThreadKey, v))
+}
+
+// ThreadKeyHasPrefix applies the HasPrefix predicate on the "thread_key" field.
+func ThreadKeyHasPrefix(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldHasPrefix(FieldThreadKey, v))
+}
+
+// ThreadKeyHasSuffix applies the HasSuffix predicate on the "thread_key" field.
+func ThreadKeyHasSuffix(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldHasSuffix(FieldThreadKey, v))
+}
+
+// ThreadKeyEqualFold applies the EqualFold predicate on the "thread_key" field.
+func ThreadKeyEqualFold(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEqualFold(FieldThreadKey, v))
+}
+
+// ThreadKeyContainsFold applies the ContainsFold predicate on the "thread_key" field.
+func ThreadKeyContainsFold(v string) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldContainsFold(FieldThreadKey, v))
+}
+
+// EvidenceCursorEQ applies the EQ predicate on the "evidence_cursor" field.
+func EvidenceCursorEQ(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldEQ(FieldEvidenceCursor, v))
+}
+
+// EvidenceCursorNEQ applies the NEQ predicate on the "evidence_cursor" field.
+func EvidenceCursorNEQ(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNEQ(FieldEvidenceCursor, v))
+}
+
+// EvidenceCursorIn applies the In predicate on the "evidence_cursor" field.
+func EvidenceCursorIn(vs ...int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldIn(FieldEvidenceCursor, vs...))
+}
+
+// EvidenceCursorNotIn applies the NotIn predicate on the "evidence_cursor" field.
+func EvidenceCursorNotIn(vs ...int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldNotIn(FieldEvidenceCursor, vs...))
+}
+
+// EvidenceCursorGT applies the GT predicate on the "evidence_cursor" field.
+func EvidenceCursorGT(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGT(FieldEvidenceCursor, v))
+}
+
+// EvidenceCursorGTE applies the GTE predicate on the "evidence_cursor" field.
+func EvidenceCursorGTE(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldGTE(FieldEvidenceCursor, v))
+}
+
+// EvidenceCursorLT applies the LT predicate on the "evidence_cursor" field.
+func EvidenceCursorLT(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLT(FieldEvidenceCursor, v))
+}
+
+// EvidenceCursorLTE applies the LTE predicate on the "evidence_cursor" field.
+func EvidenceCursorLTE(v int64) predicate.IntentRequest {
+	return predicate.IntentRequest(sql.FieldLTE(FieldEvidenceCursor, v))
 }
 
 // StateEQ applies the EQ predicate on the "state" field.

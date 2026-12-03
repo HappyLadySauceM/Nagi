@@ -82,6 +82,89 @@ func TestLocalClassifiesScene(t *testing.T) {
 	}
 }
 
+func TestWaitDeltaClassificationPayload(t *testing.T) {
+	in := classificationFixture()
+	in.GroupContext = &domain.GroupContext{Current: domain.GroupEvidence{Text: "原问题"}, Messages: []domain.GroupEvidence{{Text: strings.Repeat("旧", 1200)}}}
+	history, _ := json.Marshal(in.GroupContext.Messages)
+	in.GroupContext.HistoryUnits = len(history)
+	in.Request = &domain.RequestContext{}
+	for i := range 8 {
+		in.Request.Delta = append(in.Request.Delta, domain.Message{SenderID: 9, Text: strconv.Itoa(i) + "[图片]" + strings.Repeat("补", 188)})
+	}
+	for _, provider := range []string{"chat", "jev"} {
+		t.Run(provider, func(t *testing.T) {
+			var allowed bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					State    json.RawMessage
+					Messages []struct{ Content string }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					return
+				}
+				reply := `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}}}`
+				if provider == "chat" {
+					if len(body.Messages) != 2 {
+						t.Error("missing chat messages")
+						return
+					}
+					_, state, ok := strings.Cut(body.Messages[1].Content, "\n\n状态：\n")
+					if !ok {
+						t.Error("missing classification state")
+						return
+					}
+					body.State = []byte(state)
+					reply = `{"choices":[{"message":{"content":` + strconv.Quote(classificationAnswer()) + `}}]}`
+				}
+				var state struct {
+					Delta json.RawMessage     `json:"wait_delta"`
+					Group domain.GroupContext `json:"group_context"`
+				}
+				if err := json.Unmarshal(body.State, &state); err != nil {
+					t.Error(err)
+					return
+				}
+				if state.Group.Current.Text != "原问题" {
+					t.Error("lost original message")
+				}
+				if allowed {
+					var delta []struct{ Sender, Text string }
+					if err := json.Unmarshal(state.Delta, &delta); err != nil || len(delta) != 6 {
+						t.Errorf("delta length=%d, err=%v", len(delta), err)
+						return
+					}
+					for i, m := range delta {
+						if !strings.HasPrefix(m.Text, strconv.Itoa(i+2)+"[图片]") || len([]rune(m.Text)) != 192 || m.Sender != "user_9" {
+							t.Errorf("incorrect delta at %d", i)
+						}
+					}
+					if state.Group.HistoryUnits+len(state.Delta) > domain.GroupContextBudget || !state.Group.Truncated {
+						t.Error("history and delta exceeded the shared budget")
+					}
+				} else if state.Delta != nil {
+					t.Error("delta visible without history permission")
+				}
+				_, _ = io.WriteString(w, reply)
+			}))
+			defer server.Close()
+			cfg := JevConfig{Endpoint: server.URL, Model: "test"}
+			for _, allowed = range []bool{true, false} {
+				in.Policy.AllowHistoryRead = allowed
+				var err error
+				if provider == "chat" {
+					_, err = (&LocalClient{Config: cfg}).Decide(context.Background(), in)
+				} else {
+					_, err = (&JevClient{cfg: cfg, client: server.Client()}).Decide(context.Background(), in)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // TestLocalRejectsMalformedAnswers keeps the adapter fail-closed.
 // TestLocalRejectsMalformedAnswers 保持适配器关闭式失败。
 func TestLocalRejectsMalformedAnswers(t *testing.T) {

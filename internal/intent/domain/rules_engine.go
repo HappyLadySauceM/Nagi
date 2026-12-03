@@ -136,6 +136,11 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention) {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
+	// Fresh answers during a wait can resolve the origin before direct-address rules fire.
+	// 等待期间的新增答复可能已经解决原请求，优先于定向回复规则。
+	if in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0 && cls.Available && cls.AlreadyResolved >= 0.8 {
+		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: RequestReasonResolved}
+	}
 	// R08 metadata fallback: a text message opening with a configured call
 	// name is a deterministic summon (A02 直接称呼). It outranks a low-score
 	// scene misjudgment, but still yields to silence and controls above.

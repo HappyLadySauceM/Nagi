@@ -70,6 +70,9 @@ type RequestContext struct {
 	Reevaluations    int
 	WaitStartedAt    time.Time
 	MergedMessageIDs []int64
+	// Delta holds authorized messages received during the wait, oldest first.
+	// Delta 按时间正序保存等待期间收到的已授权消息。
+	Delta []Message `json:",omitempty"`
 }
 
 // Input is the full decision input assembled by the pipeline.
