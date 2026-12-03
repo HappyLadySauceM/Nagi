@@ -65,6 +65,7 @@ type BotActivity struct {
 // RequestContext mirrors the open wait request coordinated for this scope.
 // RequestContext 镜像该作用域当前未决的等待请求。
 type RequestContext struct {
+	OriginSenderID   int64 `json:",omitempty"`
 	ID               string
 	OriginJobID      int64
 	Reevaluations    int
@@ -87,6 +88,7 @@ type Input struct {
 	Request              *RequestContext
 	GroupContext         *GroupContext
 	HistoryWindowSkipped bool
+	ClassificationSkip   string `json:",omitempty"`
 	Background           SemanticBackground
 	FrozenBackground     *BackgroundEvidence
 	FixedBackground      bool

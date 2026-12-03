@@ -61,7 +61,8 @@ type MetadataSignals struct {
 	// classifier.
 	// NameCalled 标记文本消息以配置的呼叫名开头（A02 直接称呼）：
 	// 这是确定性的召唤，不依赖分类器。
-	NameCalled bool
+	NameCalled        bool
+	NameReferenceOnly bool
 	// PrivateQuestion marks a private message carrying question evidence
 	// (question mark or 吗/么 suffix): ack/closing silencing must not apply.
 	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
@@ -80,21 +81,23 @@ type MetadataSignals struct {
 // HardRuleReason codes produced by the mandatory pass.
 // 强制规则闸门产生的稳定原因码。
 const (
-	ReasonInvalidEvent       = "invalid_event"
-	ReasonBotSender          = "bot_sender"
-	ReasonPolicyDisabled     = "policy_disabled"
-	ReasonObserveOnly        = "observe_only"
-	ReasonStopRequested      = "stop_requested"
-	ReasonMuteRequested      = "mute_requested"
-	ReasonUnmuteRequested    = "unmute_requested"
-	ReasonSilenced           = "silenced"
-	ReasonProactiveDisabled  = "proactive_disabled"
-	ReasonNotAddressed       = "not_addressed"
-	ReasonWaitMerge          = "wait_merge"
-	ReasonExplicitMention    = "explicit_mention"
-	ReasonDirectNameCall     = "direct_name_call"
-	ReasonSceneDirected      = "scene_directed"
-	ReasonThreadContinuation = "thread_continuation"
+	ReasonInvalidEvent        = "invalid_event"
+	ReasonBotSender           = "bot_sender"
+	ReasonPolicyDisabled      = "policy_disabled"
+	ReasonObserveOnly         = "observe_only"
+	ReasonStopRequested       = "stop_requested"
+	ReasonNoOwnedRequest      = "no_owned_request"
+	ReasonControlNotAddressed = "control_not_addressed"
+	ReasonMuteRequested       = "mute_requested"
+	ReasonUnmuteRequested     = "unmute_requested"
+	ReasonSilenced            = "silenced"
+	ReasonProactiveDisabled   = "proactive_disabled"
+	ReasonNotAddressed        = "not_addressed"
+	ReasonWaitMerge           = "wait_merge"
+	ReasonExplicitMention     = "explicit_mention"
+	ReasonDirectNameCall      = "direct_name_call"
+	ReasonSceneDirected       = "scene_directed"
+	ReasonThreadContinuation  = "thread_continuation"
 )
 
 // EvaluateHardRules applies the mandatory rules in priority order and returns
@@ -117,9 +120,19 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	case meta.SelfMessage || meta.KnownBotSender:
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonBotSender}
 	}
+	if cls.Available && (cls.Control == ControlStopTask || cls.Control == ControlMuteRequest || cls.Control == ControlUnmuteRequest) && !controlAddressed(in, meta) {
+		rule := "R04"
+		if cls.Control == ControlStopTask {
+			rule = "R03"
+		}
+		return HardRule{RuleID: rule, Action: DecisionSilent, ReasonCode: ReasonControlNotAddressed}
+	}
 	// R03: a stop command cancels pending output; speech stays silent.
 	// R03：停止指令取消待发送输出；发言保持沉默。
 	if cls.Available && cls.Control == ControlStopTask {
+		if in.Request == nil || in.Request.ID == "" || in.Request.OriginSenderID != in.Task.Message.SenderID {
+			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonNoOwnedRequest}
+		}
 		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested, TaskAction: TaskActionCancelRequest}
 	}
 	// R04: silence commands update the silence state without speaking.
@@ -150,6 +163,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// scene misjudgment, but still yields to silence and controls above.
 	// R08 元数据兜底：以配置呼叫名开头的文本是确定性召唤（A02 直接称呼）。
 	// 它优先于低分场景误判，但仍让位于上方的静默与控制规则。
+	if in.Task.Kind == "group" && meta.NameReferenceOnly && !meta.Explicit {
+		return HardRule{RuleID: "R08", Action: DecisionSilent, ReasonCode: "name_reference_only"}
+	}
 	if meta.NameCalled && !cls.Incomplete() {
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
 	}
@@ -208,6 +224,40 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R13: no mandatory rule hit; the scoring engine decides.
 	// R13：无强制规则命中，由评分引擎决定。
 	return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: ""}
+}
+
+func controlAddressed(in Input, meta MetadataSignals) bool {
+	if in.Task.Message.SenderID <= 0 || in.Task.BotID <= 0 || in.Task.TargetID <= 0 {
+		return false
+	}
+	if in.Task.Kind == "private" {
+		return in.Task.TargetID == in.Task.Message.SenderID
+	}
+	if in.Task.Kind != "group" {
+		return false
+	}
+	for _, segment := range in.Task.Segments {
+		switch segment.Type {
+		case obdomain.SegAt:
+			if segment.Data["qq"] != itoa(in.Task.BotID) {
+				return false
+			}
+		case obdomain.SegReply:
+			// A reply to an unknown message cannot authorize a control action.
+			// 无法确认归属的引用不能授权控制操作。
+			own := false
+			for _, message := range in.Recent {
+				if message.SenderID == in.Task.BotID && message.MessageID > 0 && itoa(message.MessageID) == segment.Data["id"] {
+					own = true
+					break
+				}
+			}
+			if !own {
+				return false
+			}
+		}
+	}
+	return meta.Explicit || meta.NameCalled || addressesBotWithText(in)
 }
 
 func addressesBotWithText(in Input) bool {

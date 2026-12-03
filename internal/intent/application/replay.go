@@ -135,6 +135,7 @@ func (s *ReplayService) frozenDecision(in domain.Input, cls domain.Classificatio
 	if decision.ReasonCode == "" {
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
 	}
+	in.ClassificationSkip = "frozen_replay"
 	decision.Steps = engineSteps(in, cls, meta, hard, decision, 0, false)
 	return decision
 }

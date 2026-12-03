@@ -27,3 +27,16 @@ go run ./cmd/nagi-eval --config configs/config.yaml --dataset nagi-intent-baseli
 ```
 
 `participation` 可选 `must_reply`（应回）、`optional`（可回可不回）和 `must_be_silent`（应沉默）。动作使用 `continue`、`open`、`close`、`wait` 或 `silent`。对象和话题 ID 取自样本输入中的假名。先保存预期，再查看线上 Trace 的实际行为，方便复核分歧。
+
+## 离线校准
+
+`go run ./cmd/nagi-eval score < labeled.jsonl` 从标准输入逐条读样本，独立于数据库、模型和上传服务。将人工填写的 Expected Output 和同一条入站的各策略实际输出放在一起，每条入站一行。下面是一条合成样本。
+
+```json
+{"id":"sample-a","metadata":{"group":"group-a","conversation":"session-a","sourceMessage":1,"split":"holdout","replyMode":"balanced"},"expectedOutput":{"participation":"must_reply","cases":["summon"],"groupPreference":"reply"},"observations":{"baseline":{"replied":false},"candidate":{"replied":true}}}
+```
+
+- 人工按上下文标 `summon`（有效召唤）和 `continuation`（应接续），两项分别计算回复数 / 对应标注数，目标 ≥99%、≥95%。`human_directed` 是明确面向人且机器人应沉默的样本，误回数 / 对应标注数须 ≤1%。每条样本在每项指标只计一次。
+- 将固定反例标为 `fixed_cross_topic`。应沉默时，任何回复均计一次错误。其他情况填写 `acceptableTopicIds` 或 `acceptableTargetMessageIds`，每项回复提供相应的 `topicId` 或 `targetMessageId`。任一标注字段不符计一次，目标是有样本且错误为零。
+- `groupPreference` 仅填来源于人工反馈的 `reply` 或 `silent`。报告按群、原始 `replyMode` 以及会话列出各候选的偏好一致率。所有指标单列分子、分母，分母为零显示 `N/A`。缺少 `expectedOutput` 的条目不计入指标。
+- 不同候选须覆盖同一组入站。整群及其会话只能归入 `tuning` 或 `holdout` 之一，在同一批输入中检查隔离。候选选择看 `tuning`，最终验收看 `holdout`。沿用同一假名密钥，旧导出缺少 `metadata.group` 时须补上稳定群假名。
