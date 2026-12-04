@@ -145,15 +145,14 @@ type decisionRunJournal interface {
 // RuntimeConfig 是可编辑配置的单次调用视图。决策器在每个任务上读取它，
 // 保存后的改动因此对下一次决策生效，无需重启进程。
 type RuntimeConfig struct {
-	GroupParticipation       bool
-	GroupParticipationShadow bool
-	SemanticV3               bool
-	Enabled                  bool
-	AIEnabled                bool
-	HistoryLimit             int
-	Provider                 string
-	Model                    string
-	Engine                   domain.EngineConfig
+	GroupParticipation bool
+	SemanticV3         bool
+	Enabled            bool
+	AIEnabled          bool
+	HistoryLimit       int
+	Provider           string
+	Model              string
+	Engine             domain.EngineConfig
 }
 
 // RuntimeConfigProvider reports the current runtime configuration; nil means
@@ -566,7 +565,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		return d.finishSimple(ctx, task, in, runID, preReason, preReason, journal, nil)
 	}
 
-	if d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
+	if !in.GroupParticipation && d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
 		var focus *domain.FocusTurn
 		if reader, ok := d.focus.(interface {
 			ConfirmedFocusCandidates(context.Context, domain.Task) ([]domain.FocusTurn, error)
@@ -620,6 +619,20 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				recordClassificationSkip(ctx, "wait_request_closed")
 				return d.finishSimple(ctx, task, in, runID, open.ReasonCode, "wait_request_closed", journal, nil)
 			}
+			if runtime.GroupParticipation && task.Kind == "group" && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
+				if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || in.Policy.ReplyMode != scopedomain.ModeIntentBased ||
+					!in.Policy.PermissionGranted("qq.reply.current") || !in.Engine.AllowProactive {
+					const reason = "wait_reply_not_granted"
+					recordClassificationSkip(ctx, reason)
+					return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+				}
+				if in.Now.Before(open.WaitExpiresAt) {
+					return &conversationdomain.WaitRescheduleError{Until: open.WaitExpiresAt}
+				}
+				const reason = "wait_policy_changed"
+				recordClassificationSkip(ctx, reason)
+				return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+			}
 			if in.SemanticV3 && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
 				if !in.Policy.PermissionGranted("qq.reply.current") {
 					const reason = "wait_reply_not_granted"
@@ -642,7 +655,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				for _, m := range window {
 					text := []rune(groupEvidence(m, in.Now, "wait_delta").Text)
 					m.Text = string(text[:min(len(text), 192)])
-					if in.GroupParticipation || in.GroupParticipationShadow {
+					if in.GroupParticipation {
 						m.Segments = slices.DeleteFunc(m.Segments, func(s obdomain.Segment) bool {
 							return s.Type != obdomain.SegAt && s.Type != obdomain.SegReply
 						})
@@ -730,22 +743,6 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	}
 
 	decision := composeDecision(in, cls, meta, hard, latency)
-	if in.GroupParticipationShadow && cls.GroupParticipation != nil {
-		candidate := domain.Classification{
-			GroupParticipation: cls.GroupParticipation,
-			Available:          cls.GroupParticipation.Status == "complete",
-			Control:            cls.GroupParticipation.ShadowControl,
-			MessageState:       cls.GroupParticipation.MessageState,
-		}
-		if cls.GroupParticipation.Resolution == "resolved" {
-			candidate.AlreadyResolved = 1
-		}
-		shadow := in
-		shadow.GroupParticipation = true
-		projected := evaluateFrozenDecision(shadow, candidate, meta)
-		cls.GroupParticipation.ShadowDecision = string(projected.Decision)
-		cls.GroupParticipation.ShadowReason = projected.ReasonCode
-	}
 	observing := in.SemanticV3 && meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer
 	if observing && hard.ReasonCode == "" && (decision.ReasonCode == domain.ReasonWaitScore || decision.ReasonCode == domain.ReasonScoreReply) {
 		eligible := quietAnswer.Available || len(in.Request.Delta) > 0 && !in.Request.EvidenceTruncated && !historyDegraded &&
@@ -1341,8 +1338,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
 	in.SemanticV3 = runtime.SemanticV3 && in.Task.Kind == "group"
-	in.GroupParticipation = runtime.GroupParticipation && in.Task.Kind == "group"
-	in.GroupParticipationShadow = runtime.GroupParticipationShadow && in.Task.Kind == "group"
+	in.GroupParticipation = runtime.GroupParticipation && in.Task.Kind == "group" && in.Policy.ReplyMode == scopedomain.ModeIntentBased
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
 	if d.groupNickname != nil && in.Task.Kind == "group" {
 		in.CallIdentity.GroupNickname = strings.TrimSpace(d.groupNickname(ctx, in.Task.BotID, in.Task.Kind, in.Task.TargetID))

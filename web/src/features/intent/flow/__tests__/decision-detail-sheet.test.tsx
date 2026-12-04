@@ -150,9 +150,11 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(card.getByText('发言指向有轻度歧义，按同一发言者已有的已送达回复接续')).toBeVisible()
   expect(card.getByText('沉默')).toBeVisible()
   if (shadow) {
-    expect(card.getByText('旁路比较')).toBeVisible()
+    expect(card.getByText('历史旁路记录')).toBeVisible()
     expect(card.getByText('旁路候选动作').nextElementSibling).toHaveTextContent('回复')
     expect(card.getByText('实际最终动作')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '按当前策略重算' })).toBeNull()
+    expect(screen.getByText('已保存的回放评估')).toBeVisible()
   }
   client.clear()
 })

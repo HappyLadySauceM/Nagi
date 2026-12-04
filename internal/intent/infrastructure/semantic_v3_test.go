@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
@@ -466,6 +467,75 @@ type fixtureImageReader []byte
 func (b fixtureImageReader) Parts(ctx context.Context, bot int64, conversation string, segments []ob.Segment, text string) ([]media.Part, error) {
 	index := 0
 	return []media.Part{{MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(b), PictureSegment: &index}}, nil
+}
+
+func TestGroupParticipationCurrentPictureWire(t *testing.T) {
+	picture, err := os.ReadFile("testdata/v3-image/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{"openai", "systemone", "systemone_preview"} {
+		t.Run(protocol, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var wire struct {
+					Image    struct{ URL string }
+					State    json.RawMessage
+					Messages []struct{ Content json.RawMessage }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+					t.Error(err)
+					return
+				}
+				state, image := string(wire.State), wire.Image.URL
+				if protocol == "openai" {
+					var parts []struct {
+						Type, Text string
+						ImageURL   struct{ URL string } `json:"image_url"`
+					}
+					if len(wire.Messages) != 2 || json.Unmarshal(wire.Messages[1].Content, &parts) != nil || len(parts) != 2 || parts[1].Type != "image_url" {
+						t.Error("missing current image part")
+						return
+					}
+					state, image = parts[0].Text, parts[1].ImageURL.URL
+					_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
+				} else {
+					_, _ = w.Write([]byte(`{"answers":{"relation":{"choice":"directed_to_nagi"}}}`))
+				}
+				if state != `{"trigger_id":"m1"}` || image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(picture) {
+					t.Error("incorrect state or current image")
+				}
+			}))
+			defer server.Close()
+			in := classificationFixture()
+			images, err := CurrentIntentImages(context.Background(), in, fixtureImageReader(picture))
+			if err != nil || len(images) != 1 {
+				t.Fatalf("current images=%d error=%v", len(images), err)
+			}
+			req := contracts.GroupParticipationRequest{State: json.RawMessage(`{"trigger_id":"m1"}`), TriggerID: "m1", CurrentImages: images, Choices: map[string][]string{"relation": {"directed_to_nagi"}}}
+			cfg := JevConfig{Endpoint: server.URL, Model: "decision-model"}
+			call := (&LocalClient{Config: cfg, Client: server.Client()}).GroupParticipation
+			if protocol != "openai" {
+				if protocol == "systemone_preview" {
+					cfg.Model = "decision-model-preview"
+				}
+				client, err := NewJevClient(cfg, slog.Default())
+				if err != nil {
+					t.Fatal(err)
+				}
+				call = client.GroupParticipation
+			}
+			_, _, err = call(context.Background(), req)
+			if protocol == "systemone_preview" {
+				if err == nil || calls != 0 {
+					t.Fatalf("preview attempted an unsupported image call: calls=%d err=%v", calls, err)
+				}
+			} else if err != nil || calls != 1 {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
 }
 
 func TestV3CurrentPictureWire(t *testing.T) {

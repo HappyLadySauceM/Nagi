@@ -27,6 +27,7 @@ import (
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
 	convo "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	ci "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	id "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
@@ -48,7 +49,6 @@ func (continuationTestCipher) Seal(string) (string, error) { return "", nil }
 func (continuationTestCipher) Open(string) (string, error) { return "", nil }
 
 type continuationTestGenerator struct {
-	declared bool
 	requests []ac.Request
 }
 
@@ -57,22 +57,18 @@ func (g *continuationTestGenerator) Run(_ context.Context, req ac.Request) (ac.R
 	if len(g.requests) > 1 {
 		return ac.Result{Text: "fixture answer", Model: "fixture-generation"}, nil
 	}
-	if g.declared {
-		return (&e4FixtureGenerator{}).Run(context.Background(), req)
-	}
 	return ac.Result{Text: invitationText, Model: "fixture-generation"}, nil
 }
 
 func TestContinuationIngressWorker(t *testing.T) {
 	for _, tc := range []struct {
-		name                                            string
-		disabled, foreign, otherOwner, invitePrediction bool
-		alternateCalls                                  int32
-		reply                                           bool
+		name                          string
+		disabled, foreign, otherOwner bool
+		alternateCalls                int32
+		reply                         bool
 	}{
-		{name: "human-none-repaired", alternateCalls: 1, reply: true},
-		{name: "trigger-only-invitation-repaired", invitePrediction: true, alternateCalls: 1, reply: true},
-		{name: "alternate-foreign", alternateCalls: 1},
+		{name: "uncertain-continuation-reviewed", alternateCalls: 1, reply: true},
+		{name: "alternate-no-response", alternateCalls: 1},
 		{name: "alternate-timeout", alternateCalls: 1},
 		{name: "structured-foreign", foreign: true},
 		{name: "other-owner", otherOwner: true},
@@ -107,7 +103,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					turn := primaryCalls.Add(1)
 					var req struct {
 						Model     string
-						State     id.SemanticV3Input
+						State     intentapp.RelationShadowInput
 						Questions map[string]struct{ Criteria map[string]string }
 					}
 					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != primaryModel {
@@ -115,36 +111,24 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "primary request", 400)
 						return
 					}
-					candidate, target, relation, topic, resolution, scene := "no_candidate", "self_agent", "none", "same_topic", "unresolved", "A01"
+					choices := map[string]string{"relation": "directed_to_nagi", "candidate_id": "none", "ambiguity_preference": "none",
+						"message_state": "complete", "resolution": "unresolved", "incremental_value": "useful", "control": "none", "turn_ref": "none", "other_ref": "none"}
 					if turn == 2 {
 						state := req.State
-						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstQuestion || state.Messages[1].Text != invitationText || state.Messages[0].Bot || !state.Messages[1].Bot || state.Messages[2].Bot || !strings.Contains(state.Messages[2].Text, nextQuestion) {
-							t.Errorf("invalid second SystemOne window: %+v", state)
-							http.Error(w, "window", 400)
-							return
+						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstQuestion || state.Messages[1].Text != invitationText ||
+							state.Messages[0].Sender == state.SelfSender || state.Messages[1].Sender != state.SelfSender || state.Messages[2].Sender == state.SelfSender ||
+							!strings.Contains(state.Messages[2].Text, nextQuestion) || (len(state.Interactions) == 1) != !tc.otherOwner {
+							t.Errorf("invalid second participation window: %+v", state)
 						}
-						wantCandidate := !tc.otherOwner
-						if (len(state.Candidates) == 1) != wantCandidate || (state.Messages[0].Sender == state.Messages[2].Sender) != wantCandidate {
-							t.Errorf("incorrect candidate ownership in second window: %+v", state)
+						choices["relation"] = "unknown"
+						if tc.foreign {
+							choices["relation"] = "directed_to_other"
 						}
-						if wantCandidate && len(state.Candidates) == 1 {
-							f := state.Candidates[0]
-							if f.ID != "f1" || f.SourceID != "m1" || f.ReplyID != "m2" || f.InteractionKind != "general" {
-								t.Errorf("invalid general candidate: %+v", f)
-							}
-							candidate = "candidate_0"
-						}
-						if tc.foreign && len(state.Messages[2].Mentions) != 1 {
-							t.Error("structured foreign mention missing from primary request")
-						}
-						target, topic, resolution, scene = "human", "new_topic_same_addressee", "partial", "B01"
-						if tc.invitePrediction {
-							relation = "invited_question"
+						if tc.otherOwner {
+							choices["relation"] = "no_response"
 						}
 					}
-					choices := map[string]string{"primary_scene": scene, "target": target, "focus_relation": relation, "focus_candidate_id": candidate, "topic_relation": topic, "resolution": resolution, "control": "none", "speech_act": "question", "message_state": "complete", "response_need": "required", "incremental_value": "useful", "evidence_1": "no_evidence", "evidence_2": "no_evidence", "evidence_3": "no_evidence"}
-					choices["evidence_0"] = fmt.Sprintf("message_%d", len(req.State.Messages)-1)
-					answers := map[string]any{"confidence": map[string]float64{"noul": 1}}
+					answers := map[string]any{}
 					for key, answer := range choices {
 						if _, ok := req.Questions[key].Criteria[answer]; !ok {
 							t.Errorf("SystemOne field %s lacks expected choice %s", key, answer)
@@ -163,7 +147,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "alternate request", 400)
 						return
 					}
-					for _, want := range []string{firstQuestion, invitationText, nextQuestion, "f1", "m1", "m2", "m3"} {
+					for _, want := range []string{firstQuestion, invitationText, nextQuestion, "i1", "m1", "m2", "m3"} {
 						if !strings.Contains(req.Messages[1].Content, want) {
 							t.Errorf("HY4 request missing %q", want)
 						}
@@ -176,9 +160,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 						}
 						return
 					}
-					answer := `{"candidate":"f1","recipient":"self_agent","relation":"invited_question","source":"m1","reply":"m2","current":"m3","response_need":"required","resolution":"unresolved"}`
-					if tc.name == "alternate-foreign" {
-						answer = strings.Replace(answer, `"self_agent"`, `"human"`, 1)
+					answer := `{"relation":"same_speaker_continuation","candidate_id":"i1","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":["m3","m1","m2"]}`
+					if tc.name == "alternate-no-response" {
+						answer = `{"relation":"no_response","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"resolved","incremental_value":"none","control":"none","refs":["m3"]}`
 					}
 					fmt.Fprintf(w, `{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, answer)
 				default:
@@ -214,15 +198,16 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 			ledger, err := out.NewCoordinator(outbound)
 			must(err)
-			gen := &continuationTestGenerator{declared: tc.otherOwner}
+			gen := &continuationTestGenerator{}
 			replier, err := agent.NewReplier(agent.Options{Runtime: gen, Scopes: scopes, Senders: accounts, Recorder: conversation, Outbound: ledger, Logger: logger})
 			must(err)
 
 			live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
+			live.Role.CallNames = map[int64]string{bot: "Nagi"}
 			live.Intent.Enabled, live.Intent.Provider, live.Intent.Model = true, "jev", primaryModel
 			live.AI.Enabled = true
 			if !tc.disabled {
-				live.ContinuationAdjudication = &cfg.ContinuationAdjudication{Enabled: true, BotID: bot, GroupID: group, PrimaryModel: primaryModel, Model: altModel}
+				live.ContinuationAdjudication = &cfg.ContinuationAdjudication{Enabled: true, ParticipationReview: true, BotID: bot, GroupID: group, PrimaryModel: primaryModel, Model: altModel}
 			}
 			now := time.Now()
 			live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
@@ -244,10 +229,11 @@ func TestContinuationIngressWorker(t *testing.T) {
 			worker, _, _, _, _, err := buildWorker(workerConfig, logger, pool, provider, catalog, nil, prompts, nil, scopes, conversation, accounts, replier, nil, recorder, nil, nil)
 			must(err)
 
-			firstJob, topic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, []ob.Segment{ob.Text(firstQuestion)}, 0)
-			// Keep strict ordering after the client projects timestamps to milliseconds.
-			_, err = pool.Exec(ctx, `UPDATE messages SET created_at=created_at-interval '1 second' WHERE bot_id=$1 AND platform_message_id IN ($2,-101)`, bot, message)
-			must(err)
+			firstJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, []ob.Segment{ob.Text(firstQuestion)}, 0, func(job int64) bool {
+				var projected bool
+				must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_interaction_turns t JOIN message_jobs j ON j.incoming_message_id=t.source_message_id WHERE j.id=$1)`, job).Scan(&projected))
+				return projected
+			})
 			sender := owner
 			segments := []ob.Segment{ob.Text(nextQuestion)}
 			if tc.foreign {
@@ -256,7 +242,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			if tc.otherOwner {
 				sender++
 			}
-			secondJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, message+1, segments, topic)
+			secondJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, message+1, segments, 0)
 			for _, job := range []int64{firstJob, secondJob} {
 				var traceID, auditStatus string
 				var configRevision int64
@@ -288,13 +274,10 @@ func TestContinuationIngressWorker(t *testing.T) {
 			}
 			var decision, reason string
 			var bound bool
-			var primaryTarget, outcome string
-			must(pool.QueryRow(ctx, `SELECT d.decision,d.reason_code,COALESCE(s.input#>>'{Focus,MessageID}'='-101',false), COALESCE(s.semantic#>>'{SemanticV3,prediction,target}',''), COALESCE(s.semantic#>>'{ContinuationRepair,outcome}','') FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decision, &reason, &bound, &primaryTarget, &outcome))
-			if primaryTarget != "human" || (tc.reply && outcome != "applied") || (tc.alternateCalls == 0 && outcome != "") || (tc.name == "alternate-foreign" && outcome != "rejected") || (tc.name == "alternate-timeout" && outcome != "timeout") {
-				t.Errorf("unexpected persisted primary target %q and alternate outcome %q", primaryTarget, outcome)
-			}
-			if tc.reply && (decision != "reply" || reason != id.ReasonFocusQuestion || !bound) || !tc.reply && (decision != "silent" || bound) {
-				t.Errorf("second decision=%s reason=%s focus bound=%t; want reply=%t", decision, reason, bound, tc.reply)
+			must(pool.QueryRow(ctx, `SELECT d.decision,d.reason_code,COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}'='-101',false)
+				FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decision, &reason, &bound))
+			if tc.reply && (decision != "reply" || reason != id.ReasonFocusFollowup || !bound) || !tc.reply && (decision != "silent" || bound) {
+				t.Errorf("second decision=%s reason=%s receipt bound=%t; want reply=%t", decision, reason, bound, tc.reply)
 			}
 		})
 	}

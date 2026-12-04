@@ -213,7 +213,6 @@ func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings,
 		return View{}, err
 	}
 	incoming.ContinuationAdjudication = current.Settings.ContinuationAdjudication
-	incoming.GroupParticipation = current.Settings.GroupParticipation
 	if incoming.SemanticV3Groups == nil {
 		incoming.SemanticV3Groups = slices.Clone(current.Settings.SemanticV3Groups)
 	}

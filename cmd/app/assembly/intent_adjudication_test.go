@@ -1,7 +1,6 @@
 package assembly
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,40 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
-	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
-	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 )
-
-func TestContinuationAdjudicationExactFrozenWorkerGroup(t *testing.T) {
-	original := settingsdomain.Settings{ContinuationAdjudication: &settingsdomain.ContinuationAdjudication{Enabled: true, BotID: 1, GroupID: 20, Model: "alternate"}}
-	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: original})
-	ctx := context.WithValue(context.Background(), runSettingsKey{}, provider.Settings())
-	provider.Store(settingsapp.Snapshot{})
-	for _, tc := range []struct {
-		name      string
-		ctx       context.Context
-		task      intentdomain.Task
-		fixed, v3 bool
-		want      bool
-	}{
-		{"enabled frozen scope", ctx, intentdomain.Task{JobID: 2, BotID: 1, TargetID: 20, Kind: "group"}, false, true, true},
-		{"wrong bot", ctx, intentdomain.Task{JobID: 2, BotID: 9, TargetID: 20, Kind: "group"}, false, true, false},
-		{"wrong group", ctx, intentdomain.Task{JobID: 2, BotID: 1, TargetID: 21, Kind: "group"}, false, true, false},
-		{"private", ctx, intentdomain.Task{JobID: 2, BotID: 1, TargetID: 20, Kind: "private"}, false, true, false},
-		{"replay", ctx, intentdomain.Task{JobID: 2, BotID: 1, TargetID: 20, Kind: "group"}, true, true, false},
-		{"simulation", context.Background(), intentdomain.Task{BotID: 1, TargetID: 20, Kind: "group"}, false, true, false},
-		{"disabled", context.WithValue(context.Background(), runSettingsKey{}, provider.Settings()), intentdomain.Task{JobID: 2, BotID: 1, TargetID: 20, Kind: "group"}, false, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, config := continuationAdjudication(tc.ctx, intentdomain.Input{Task: tc.task, FixedBackground: tc.fixed, SemanticV3: tc.v3})
-			if (config != nil) != tc.want || config != nil && config.Model != "alternate" {
-				t.Fatalf("unexpected config: %+v", config)
-			}
-		})
-	}
-}
 
 func TestContinuationRepairRequestUsesConfiguredAuthenticationAndRejectsTruncation(t *testing.T) {
 	for _, finish := range []string{"stop", "length"} {

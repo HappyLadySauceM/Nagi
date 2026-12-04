@@ -267,12 +267,10 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	classifier := &ii.LocalClient{Config: ii.JevConfig{Endpoint: server.URL, Model: "fixture-intent", Timeout: time.Second}}
 	decider, err := intent.NewDecider(intent.Options{Scopes: scopes, Focus: decisions, History: historyReader{svc: conversation}, Recorder: decisions, Executor: replier, Semantic: classifier, Logger: logger})
 	must(err)
-	live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
-	live.Intent.Enabled = true
-	live.Intent.Provider = "openai"
-	live.Intent.Model = "fixture-intent"
-	live.AI.Enabled = true
-	worker, err := ci.NewWorker(repo, intentProcessor{decider: decider, settings: settings.NewProvider(settings.Snapshot{Settings: live})}, ci.WorkerOptions{Concurrency: 1, MaxAttempts: 1, Audit: ar, PollInterval: 5 * time.Millisecond}, logger)
+	runtime := intent.RuntimeConfig{Enabled: true, AIEnabled: true, Provider: "openai", Model: "fixture-intent", SemanticV3: true, Engine: engineConfig(cfg.Settings{})}
+	decider, err = intent.NewDecider(intent.Options{Scopes: scopes, Focus: decisions, History: historyReader{svc: conversation}, Recorder: decisions, Executor: replier, Semantic: classifier, Logger: logger, Dynamic: func() intent.RuntimeConfig { return runtime }})
+	must(err)
+	worker, err := ci.NewWorker(repo, intentProcessor{decider: decider}, ci.WorkerOptions{Concurrency: 1, MaxAttempts: 1, Audit: ar, PollInterval: 5 * time.Millisecond}, logger)
 	must(err)
 	runTurn := func(platformID int64, text string) (int64, int64) {
 		return runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, platformID, []ob.Segment{ob.Text(text)}, 0)
@@ -385,12 +383,12 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 			http.Error(w, "invalid classify request", http.StatusBadRequest)
 			return
 		}
-		var state id.SemanticV3Input
+		var state intent.RelationShadowInput
 		if err := json.Unmarshal([]byte(req.Messages[1].Content), &state); err != nil || state.TriggerID == "" {
 			http.Error(w, "missing trigger", http.StatusBadRequest)
 			return
 		}
-		answer := fmt.Sprintf(`{"schema_version":"intent-semantic-v3","primary_scene":"A01","target":"self_agent","speech_act":"question","focus_relation":"none","focus_candidate_id":"","message_state":"complete","response_need":"required","topic_relation":"same_topic","resolution":"unresolved","incremental_value":"useful","control":"none","evidence_message_ids":[%q],"confidence":1}`, state.TriggerID)
+		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":[%q]}`, state.TriggerID)
 		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 	}))
 	defer upstream.Close()

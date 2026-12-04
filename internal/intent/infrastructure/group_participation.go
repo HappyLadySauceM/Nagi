@@ -3,16 +3,30 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 
+	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
-	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 )
 
 func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
 	usage := &semanticUsageCounter{}
-	out, err := c.chat(ctx, req.SystemPrompt(), string(req.State), usage)
+	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
+	if !ok {
+		return nil, domain.SemanticUsage{}, errors.New("intent: invalid current image")
+	}
+	var content any = string(req.State)
+	if len(images) != 0 {
+		parts := []map[string]any{{"type": "text", "text": string(req.State)}}
+		for _, image := range images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
+		}
+		content = parts
+	}
+	out, err := c.chat(audit.WithModelMedia(ctx, "intent.media_request", shape), req.SystemPrompt(), content, usage)
 	return []byte(out), usage.value(), err
 }
 
@@ -75,7 +89,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 	}
 	questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条直接证明转向其他人、别人已回答或者消息已解决的历史证据。如果没有请选 none。", Criteria: other}
-	answers, attempt, err := c.ask(ctx, req.State, questions, media.ModelMediaAttempt{}, true)
+	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
+	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
+		return nil, domain.SemanticUsage{}, errors.New("intent: current image unsupported")
+	}
+	answers, attempt, err := c.ask(ctx, req.State, questions, shape, true, images...)
 	if err != nil {
 		return nil, attempt.Usage, err
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
@@ -39,6 +40,28 @@ func shadowInputFixture() (domain.Input, []contracts.InteractionSnapshot) {
 		}
 	}
 	return in, []contracts.InteractionSnapshot{interaction("newer", in.Recent[4], in.Recent[5]), interaction("older", in.Recent[0], in.Recent[1])}
+}
+
+func TestGroupParticipationVoiceProjectionUsesTrustedTranscript(t *testing.T) {
+	in, active := shadowInputFixture()
+	in.GroupParticipation = true
+	in.Task.Message.Text = "[CQ:record,file=secret-ref]\n[语音转写] 请回答这个问题[CQ:image,file=secret-image]"
+	in.Task.Segments = []ob.Segment{{Type: ob.SegRecord, Data: map[string]string{"file": "secret-ref"}}}
+	window, err := BuildRelationShadowInput(in, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := window.Messages[len(window.Messages)-1].Text; got != "[语音]" {
+		t.Fatalf("unmarked transcript was projected: %q", got)
+	}
+	in.Task.Segments[0].Data[media.TranscriptMarker] = "true"
+	window, err = BuildRelationShadowInput(in, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := window.Messages[len(window.Messages)-1].Text; got != "[语音]\n[语音转写] 请回答这个问题" {
+		t.Fatalf("bad trusted transcript projection: %q", got)
+	}
 }
 
 func TestGroupParticipationProjectsAuthorizedFragments(t *testing.T) {

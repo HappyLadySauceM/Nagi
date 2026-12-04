@@ -2,7 +2,6 @@ package assembly
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 )
@@ -22,9 +22,6 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 	model, ok := decider.(groupParticipationModel)
 	if !ok || in.FixedBackground || !in.Policy.StoreMessages || in.Policy.ReplyMode != "intent_based" {
 		return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
-	}
-	if !r.groupParticipationCurrent(in) {
-		return intentdomain.Unavailable("participation_disabled", 0, 0), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -52,12 +49,12 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 
 func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intentdomain.Input, window intentapp.RelationShadowInput, primary settingscontracts.IntentDestination) ([]byte, intentdomain.Classification, error) {
 	unavailable := intentapp.ErrGroupParticipationReviewUnavailable
-	if r.adjudication == nil || !r.groupParticipationCurrent(in) {
+	if r.adjudication == nil {
 		return nil, intentdomain.Classification{}, unavailable
 	}
 	frozen := executionSettings(ctx, r.settings)
-	rollout, cfg := frozen.GroupParticipation, frozen.ContinuationAdjudication
-	if rollout == nil || !rollout.IndependentReview || cfg == nil || !cfg.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) {
+	cfg := frozen.ContinuationAdjudication
+	if cfg == nil || !cfg.ParticipationReview || !cfg.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) {
 		return nil, intentdomain.Classification{}, unavailable
 	}
 	first, dest, ok := settingsapp.ContinuationDestinations(frozen, *cfg)
@@ -73,10 +70,7 @@ func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intent
 	resolved.Profile.Model = cfg.Model
 	req := intentapp.GroupParticipationRequest(window, true)
 	background := intentapp.IntentBackground{Scopes: r.background.Scopes, Grants: r.adjudication.ContinuationDisclosure(*cfg, primary, dest)}
-	background.AllowDispatch = func() bool {
-		current := r.settings.Settings().GroupParticipation
-		return current != nil && current.IndependentReview && r.groupParticipationCurrent(in)
-	}
+
 	in.ContinuationRepair = true
 	var raw string
 	result, err := background.Dispatch(ctx, in, dest, nil, func(run context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
@@ -92,15 +86,6 @@ func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intent
 	return []byte(raw), result, err
 }
 
-func (r *semanticRouter) groupParticipationCurrent(in intentdomain.Input) bool {
-	if r.settings == nil {
-		return false
-	}
-	g := r.settings.Settings().GroupParticipation
-	return g != nil && g.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) &&
-		(g.Enabled && in.GroupParticipation || g.Shadow && in.GroupParticipationShadow)
-}
-
 func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, build func() (intentapp.RelationShadowInput, error)) (intentdomain.Classification, error) {
 	window, err := build()
 	if err != nil {
@@ -109,21 +94,31 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	evidence := &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: dest.Fingerprint, MemoryOutcome: "not_allowed"}
 	var reviewResult intentdomain.Classification
 	background := r.background
-	background.AllowDispatch = func() bool { return r.groupParticipationCurrent(in) }
 	answer, err := background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
+		if slices.ContainsFunc(in.Task.Segments, func(segment ob.Segment) bool { return segment.Type == ob.SegImage }) {
+			if reason := background.CheckDispatch(runCtx, in, dest, dest.Endpoint, evidence); reason != "" {
+				return intentdomain.Classification{BackgroundFailure: reason}, nil
+			}
+		}
+		images, err := intentinfra.CurrentIntentImages(runCtx, in, r.currentImageReader)
+		if err != nil {
+			return intentdomain.Unavailable("participation_media_unavailable", 0, 0), err
+		}
+		req := intentapp.GroupParticipationRequest(window, false)
+		req.CurrentImages = images
 		var total intentdomain.SemanticUsage
 		answer, err := intentapp.RunGroupParticipation(window, func(review bool) ([]byte, error) {
-			if !r.groupParticipationCurrent(in) {
-				return nil, errors.New("intent: group participation disabled")
-			}
 			if review {
+				if len(images) > 0 {
+					return nil, intentapp.ErrGroupParticipationReviewUnavailable
+				}
 				var raw []byte
 				var err error
 				raw, reviewResult, err = r.reviewGroupParticipation(runCtx, in, window, dest)
 				return raw, err
 			}
 			guard := makeGuard(runCtx)
-			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(runCtx, guard), intentapp.GroupParticipationRequest(window, false))
+			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(runCtx, guard), req)
 			total.InputTokens += usage.InputTokens
 			total.OutputTokens += usage.OutputTokens
 			total.Responses += usage.Responses

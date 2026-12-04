@@ -24,11 +24,10 @@ type intentBackgroundRoles interface {
 }
 
 type IntentBackground struct {
-	AllowDispatch func() bool
-	Roles         intentBackgroundRoles
-	Facts         memorycontracts.IntentFactReader
-	Grants        settingscontracts.IntentMemoryDisclosure
-	Scopes        scopecontracts.Authorizer
+	Roles  intentBackgroundRoles
+	Facts  memorycontracts.IntentFactReader
+	Grants settingscontracts.IntentMemoryDisclosure
+	Scopes scopecontracts.Authorizer
 }
 
 func (b IntentBackground) CheckRoute(ctx context.Context, dest settingscontracts.IntentDestination) string {
@@ -58,7 +57,7 @@ func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input)
 	if err != nil || ctx.Err() != nil || !policy.Enabled || policy.ReplyMode == "observe_only" {
 		return "background_scope_denied"
 	}
-	if (in.GroupParticipation || in.GroupParticipationShadow) && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead && !policy.AllowHistoryRead) {
+	if in.GroupParticipation && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead && !policy.AllowHistoryRead) {
 		return "background_history_denied"
 	}
 	if in.ContinuationRepair && (!policy.StoreMessages || !policy.AllowHistoryRead || policy.ReplyMode != "intent_based" || !policy.PermissionGranted("qq.reply.current")) {
@@ -269,9 +268,6 @@ func (b IntentBackground) VerifyFacts(ctx context.Context, task intentdomain.Tas
 }
 
 func (b IntentBackground) CheckDispatch(ctx context.Context, in intentdomain.Input, dest settingscontracts.IntentDestination, endpoint string, evidence *intentdomain.BackgroundEvidence) string {
-	if b.AllowDispatch != nil && !b.AllowDispatch() {
-		return "participation_disabled"
-	}
 	if endpoint != dest.Endpoint {
 		return "background_destination_changed"
 	}

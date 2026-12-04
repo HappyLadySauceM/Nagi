@@ -15,6 +15,7 @@ import type { toInboundMessage } from '../../../lib/api/adapters/intent'
 import { DECISION_KIND_LABELS, type DecisionDetailEntry } from '../../../lib/api/contracts'
 import { DeliveryPanel } from './delivery-panel'
 import { ReplayControls } from './replay-controls'
+import { ReplayEvaluationsPanel } from './replay-evaluations-panel'
 import { FlowRunView } from './flow-run-view'
 import { jobStatus, segmentLabels } from './inbound-labels'
 import { isSceneEngineRun } from './flow-versions'
@@ -47,7 +48,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
     <Card className="space-y-3 p-5 text-sm" aria-label="群聊参与归属">
       <div className="flex items-center gap-2">
         <h3 className="font-semibold">群聊参与归属</h3>
-        {shadow && <Badge variant="outline">旁路比较</Badge>}
+        {shadow && <Badge variant="outline">历史旁路记录</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
@@ -223,7 +224,11 @@ export function DecisionDetailSheet({
             {!inbound && run && run.snapshotStatus !== 'legacy'
               ? <DeliveryPanel run={run} />
               : <OutboundTimeline botId={formal.botId} jobId={formal.jobId} />}
-            {run && run.snapshotStatus !== 'legacy' && <ReplayControls decisionId={formal.id} />}
+            {run && run.snapshotStatus !== 'legacy' && (
+              formal.groupParticipation?.shadowDecision
+                ? <ReplayEvaluationsPanel decisionId={formal.id} />
+                : <ReplayControls decisionId={formal.id} />
+            )}
           </>}
         </div>
       </SheetContent>

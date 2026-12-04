@@ -309,22 +309,7 @@ func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (int
 		}
 		return answer, err
 	}
-	baseline := in
-	baseline.GroupParticipationShadow = false
-	answer, err := r.dispatch(ctx, decider, baseline, dest, evidence)
-	deadline, bounded := ctx.Deadline()
-	if in.GroupParticipationShadow && !in.FixedBackground && ctx.Err() == nil && (!bounded || time.Until(deadline) > 10*time.Second) {
-		candidate, _ := r.decideGroupParticipation(ctx, decider, in, dest)
-		answer.GroupParticipation = candidate.GroupParticipation
-		answer.GroupParticipationHistory = candidate.GroupParticipationHistory
-		if answer.GroupParticipation != nil {
-			answer.GroupParticipation.ShadowControl = candidate.Control
-		}
-		if answer.GroupParticipation == nil {
-			answer.GroupParticipation = &intentdomain.GroupParticipationResult{Status: "unavailable"}
-		}
-	}
-	return answer, err
+	return r.dispatch(ctx, decider, in, dest, evidence)
 }
 
 func (r *semanticRouter) resolveCurrent(ctx context.Context) (intentapp.SemanticDecider, settingscontracts.IntentDestination, error) {

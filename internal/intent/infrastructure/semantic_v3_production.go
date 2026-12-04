@@ -193,39 +193,54 @@ func (g *v3WindowGuard) Complete(written, partial, uncertain bool, reason string
 	g.dispatched = g.dispatched || written || uncertain
 }
 
+// CurrentIntentImages prepares bounded images from the current trigger only.
+func CurrentIntentImages(ctx context.Context, in domain.Input, reader media.MessageReader) ([]domain.SemanticV3Image, error) {
+	if !slices.ContainsFunc(in.Task.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
+		return nil, nil
+	}
+	if reader == nil || in.FixedBackground {
+		return nil, errCurrentIntentImage
+	}
+	parts, err := reader.Parts(ctx, in.Task.BotID, in.Task.ConversationID, in.Task.Segments, in.Task.Message.Text)
+	if err != nil {
+		return nil, err
+	}
+	var images []domain.SemanticV3Image
+	total := 0
+	for _, part := range parts {
+		if part.PictureSegment == nil {
+			continue
+		}
+		index := *part.PictureSegment
+		if index < 0 || index >= len(in.Task.Segments) || in.Task.Segments[index].Type != ob.SegImage || len(part.Base64) > base64.StdEncoding.EncodedLen(10<<20) || part.Base64 == "" {
+			return nil, errCurrentIntentImage
+		}
+		data, err := base64.StdEncoding.DecodeString(part.Base64)
+		total += len(data)
+		if err != nil || total > 10<<20 || len(images) == 4 {
+			return nil, errCurrentIntentImage
+		}
+		images = append(images, domain.SemanticV3Image{MIME: part.MIME, Data: data, Segment: index})
+	}
+	if len(images) == 0 {
+		return nil, errCurrentIntentImage
+	}
+	return images, nil
+}
+
 func classifyV3(ctx context.Context, in domain.Input, reader media.MessageReader, call v3Classify) (domain.Classification, error) {
 	window, err := productionV3(in)
 	if err != nil {
 		return domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{"invalid_input"}}}, err
 	}
-	if slices.ContainsFunc(in.Task.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
-		// Frozen replay needs a separately reauthorized persisted image. Never resolve its old locator.
-		// 冻结回放需要重新授权的持久化图片，不使用快照中的旧资源定位符。
-		if reader == nil || in.FixedBackground {
-			return unavailableV3Image()
-		}
-		parts, err := reader.Parts(ctx, in.Task.BotID, in.Task.ConversationID, in.Task.Segments, in.Task.Message.Text)
-		if err != nil {
-			return domain.Classification{}, err
-		}
-		for _, part := range parts {
-			if part.PictureSegment == nil {
-				continue
-			}
-			index := *part.PictureSegment
-			if index < 0 || index >= len(in.Task.Segments) || in.Task.Segments[index].Type != ob.SegImage || len(part.Base64) > base64.StdEncoding.EncodedLen(10<<20) || part.Base64 == "" {
-				return unavailableV3Image()
-			}
-			data, err := base64.StdEncoding.DecodeString(part.Base64)
-			if err != nil {
-				return unavailableV3Image()
-			}
-			window.CurrentImages = append(window.CurrentImages, domain.SemanticV3Image{MIME: part.MIME, Data: data, Segment: index})
-		}
-		if len(window.CurrentImages) == 0 {
-			return unavailableV3Image()
-		}
+	window.CurrentImages, err = CurrentIntentImages(ctx, in, reader)
+	if errors.Is(err, errCurrentIntentImage) {
+		return unavailableV3Image()
 	}
+	if err != nil {
+		return domain.Classification{}, err
+	}
+
 	var observe v3WindowGuard
 	if guard, ok := ctx.Value(requestGuardKey{}).(RequestGuard); ok && !in.FixedBackground {
 		observe.RequestGuard = guard
@@ -297,6 +312,8 @@ func classifyV3(ctx context.Context, in domain.Input, reader media.MessageReader
 	return out, nil
 }
 
+var errCurrentIntentImage = errors.New("intent: current image unavailable")
+
 func unavailableV3Image() (domain.Classification, error) {
-	return domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{"image_unavailable"}}}, errors.New("semantic v3: current image unavailable")
+	return domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{"image_unavailable"}}}, errCurrentIntentImage
 }

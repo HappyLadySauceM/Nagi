@@ -1,6 +1,6 @@
-# 合成群聊分类实验
+# 历史群聊分类对照实验
 
-`nagi-eval experiment` 内嵌 [12 条合成输入](testdata/semantic-pilot/inputs.jsonl)。每条调用生产 OpenAI 兼容 `LocalClient` 的默认场景分类 Prompt，再由 `ReplayService.ReplayModel` 对实际分类执行强制规则和评分。`target` 来自模型，`action` 来自生产决策。当前目标与收话人使用[五类评分口径](../semantic-metrics/README.md)。实验只报告模型返回的目标类别。需要测具体账号时，另锁定带 `recipient` 的独立预测。此命令输出预测 JSONL，人工标注只在后续对照时读取。
+`nagi-eval experiment` 内嵌 [12 条合成输入](testdata/semantic-pilot/inputs.jsonl)，用于复现历史场景分类和 V3 策略。`target` 来自模型，`action` 来自对应历史规则的重放。目标与收话人使用[五类评分口径](../semantic-metrics/README.md)。实验只报告模型返回的目标类别。需要测具体账号时，另锁定带 `recipient` 的独立预测。此命令输出预测 JSONL，人工标注只在后续对照时读取。
 
 ## 运行
 
@@ -25,7 +25,7 @@ python3 cmd/nagi-eval/testdata/semantic-pilot/compare.py \
 - 每行包含样本与运行 ID、整批共享的 UTC 开始时刻 `startedAt`、实验变体、来源和分区、输入文件 SHA-256、构建 revision 与工作树状态、Prompt 来源、模型、目的地 URL 摘要、策略、请求/输出预算。构建缺少 VCS 信息时显示 `unknown`。
 - 实际请求另报适配器发出的完整 JSON 请求体 SHA-256、HTTP 状态、耗时和供应商返回的 token 数。摘要覆盖模型、Prompt 和可见消息。未提供用量时 token 为 `null`。
 - `complete` 有有效分类和决定。`partial` 保留已解析的模型目标。`invalid_answer`、`request_failed`、`cancelled`、`budget_skipped` 逐项保留，缺失目标或动作输出 `unavailable`。有未完成行则进程返回 1，JSONL 仍可独立对照。全部完成返回 0，正确率由对照器计算。
-- 策略固定为允许主动参与的 intent_based 群聊、balanced 阈值。样本时间、引用与说话人映射为隔离的合成上下文。样本缺少生产焦点归属、等待记录和收据，实验只覆盖单次分类与规则回放。现有生产 Prompt 的时间粒度也限制了 1 毫秒边界的可见性。
+- 策略固定为允许主动参与的 intent_based 群聊、balanced 阈值。样本时间、引用与说话人映射为隔离的合成上下文。样本缺少生产焦点归属、等待记录和收据，实验只覆盖单次分类与规则回放。历史 Prompt 的时间粒度也限制了 1 毫秒边界的可见性。
 
 ## E0、E2 与冻结外部输入
 
