@@ -1,6 +1,6 @@
 # 用平行对话片段判断当前发言的归属
 
-真实决策 #17 中，用户在 Nagi 回答能力问题后换题提问，分类返回 `human`（自报 0.92），策略以 `target_other_recipient` 静默。#19 的同文联调仍返回 `human`，且没有出站。原文由来源方保管。见[恢复记录](../../docs/v3-progress.md#持续交互恢复点)和[第 19 轮联调](../../docs/v3-evaluation.md#第-19-轮联调与四窗关系试验)。
+真实决策 #17 中，用户在 Nagi 回答能力问题后换题提问，分类返回 `human`（自报 0.92），策略以 `target_other_recipient` 静默。#19 的同文联调仍返回 `human`，且没有出站。原文由来源方保管。见[恢复记录](https://github.com/HappyLadySauceM/Nagi/blob/521d1ac/docs/v3-progress.md#持续交互恢复点)和[第 19 轮联调](https://github.com/HappyLadySauceM/Nagi/blob/521d1ac/docs/v3-evaluation.md#第-19-轮联调与四窗关系试验)。
 
 [生产来源](../../internal/intent/infrastructure/relation_shadow_source.go)以只读 Repeatable Read 事务查询同一授权群内的消息和当前发言人拥有的交互，提交后再校验授权和新鲜度。[生产投影](../../internal/intent/application/relation_shadow.go)核对来源属于当前发言人、回复来自机器人、时间匹配、交互未过期且存在出站回执。已验证边能证明机器人确实回应过当前人。独立人类发言如果没有可信引用，其前件保持缺失。模型仍需判断当前发言是否承接相应片段，已完成回合本身不证明当前收话人。#17 的真实生产链路能否取得这样的边尚无对应快照。
 
