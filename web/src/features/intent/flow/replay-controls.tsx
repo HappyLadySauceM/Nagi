@@ -9,6 +9,7 @@ import { describeError } from '../../../lib/errors'
 import type { IntentCost, IntentRun, ReplayEstimate } from '../../../lib/api/contracts'
 import { ReplaySourcePanel, ReplayUsagePanel } from './replay-source-panel'
 import { ReplayEvaluationsPanel } from './replay-evaluations-panel'
+import { reasonText } from './reason-text'
 import {
   useRecalculateDecision,
   useReplayDecisionModel,
@@ -19,7 +20,10 @@ import {
 const DECISION_LABELS: Record<string, string> = { reply: '回复', silent: '沉默', defer: '延后', not_comparable: '不可比较' }
 
 function summaryLabel(run: IntentRun) {
-  return `${DECISION_LABELS[run.summary.decision] ?? run.summary.decision} · ${run.summary.reasonText || run.summary.reasonCode}`
+  const reason = run.replay?.status === 'not_comparable'
+    ? reasonText(run.replay.reasonCode || run.summary.reasonCode)
+    : reasonText(run.summary.reasonCode, run.summary.reasonText)
+  return `${DECISION_LABELS[run.summary.decision] ?? run.summary.decision} · ${reason}`
 }
 
 function costText(cost?: IntentCost): string {
@@ -111,7 +115,7 @@ export function ReplayControls({ decisionId }: { decisionId: number }) {
         </div>
         {estimate.data?.status === 'not_comparable' ? (
           <p role="status" className="text-xs text-muted-foreground">
-            本次回放不可比较，外部请求 0 次。原因：{estimate.data.reasonCode}
+            本次回放不可比较，外部请求 0 次。{reasonText(estimate.data.reasonCode ?? '')}
           </p>
         ) : null}
         {estimate.isError ? (
@@ -130,8 +134,8 @@ export function ReplayControls({ decisionId }: { decisionId: number }) {
           <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">策略重算结果</span>
-              <Badge variant={recalc.data.changed ? 'warning' : 'success'}>
-                {recalc.data.changed ? '结论有变化' : '结论一致'}
+              <Badge variant={recalc.data.after.replay?.status === 'not_comparable' || recalc.data.changed ? 'warning' : 'success'}>
+                {recalc.data.after.replay?.status === 'not_comparable' ? '不可比较' : recalc.data.changed ? '结论有变化' : '结论一致'}
               </Badge>
               <span className="text-xs text-muted-foreground">不调用模型 · 不写库 · 不发送</span>
               <Button

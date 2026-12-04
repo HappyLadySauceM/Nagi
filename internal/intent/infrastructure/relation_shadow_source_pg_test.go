@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -86,7 +87,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	row(conv, owner, 302, "incoming", "AFTER TRIGGER TIME", `[]`, "", "", now.Add(time.Second))
 	trigger := row(conv, owner, 303, "incoming", "stored trigger", `[{"type":"reply","data":{"id":101}},{"type":"at","data":{"qq":"102"}},{"type":"text","data":{"text":"trigger segment"}}]`, "", "", now)
 	row(conv, peer, 304, "incoming", "AFTER TRIGGER ROW", `[]`, "", "", now.Add(-2*time.Second))
-	peerTrigger := row(conv, peer, 305, "incoming", "peer trigger", `[]`, "", "", now)
+	peerTrigger := row(conv, peer, 305, "incoming", "peer trigger\n[语音转写] 请帮我看看", `[{"type":"record","data":{"file":"private-audio","url":"https://example.invalid/voice","`+media.TranscriptMarker+`":"true"}}]`, "", "", now)
 	otherTrigger := row(otherConv, owner, 308, "incoming", "OTHER TRIGGER", `[]`, "", "", now)
 	source := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: owner, CurrentMessageRowID: trigger}
 	read := func(source RelationShadowSource) error {
@@ -106,9 +107,12 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	}
 	p := source
 	p.OwnerSenderID, p.CurrentMessageRowID = peer, peerTrigger
-	_, active, err = repo.ReadRelationShadowSource(ctx, p, 10*time.Minute, 25)
+	peerInput, active, err := repo.ReadRelationShadowSource(ctx, p, 10*time.Minute, 25)
 	if err != nil || len(active) != 1 || active[0].OwnerSenderID != peer || active[0].CompletedTurns[0].ReplyMessageRowID != peerReply {
 		t.Fatalf("peer interaction %+v / %v", active, err)
+	}
+	if voice := peerInput.Task.Message.Segments; len(voice) != 1 || len(voice[0].Data) != 1 || voice[0].Data[media.TranscriptMarker] != "true" {
+		t.Fatalf("voice projection must preserve only the trusted transcript marker: %+v", voice)
 	}
 	p.OwnerSenderID, p.CurrentMessageRowID = owner, peerTrigger
 	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
@@ -135,19 +139,19 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	}
 
 	// Commit a revoke after the repeatable-read capture, before the final read.
-	_, _, fence, err := repo.readRelationShadowSource(ctx, source, 10*time.Minute, 25)
+	_, _, fence, err := repo.readRelationShadowSource(ctx, source, 10*time.Minute, 25, relationShadowScopeSQL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	exec(`UPDATE scope_policies SET allow_history_read=false,version=version+1 WHERE bot_id=$1 AND scope_id=$2`, bot, group)
-	if err := repo.verifyRelationShadowSource(ctx, source, fence); !errors.Is(err, ErrRelationShadowUnavailable) {
+	if err := repo.verifyRelationShadowSource(ctx, source, fence, relationShadowScopeSQL); !errors.Is(err, ErrRelationShadowUnavailable) {
 		t.Fatalf("late revoke %v", err)
 	}
 	if err := read(source); !errors.Is(err, ErrRelationShadowUnavailable) {
 		t.Fatalf("opt-out %v", err)
 	}
 	exec(`UPDATE scope_policies SET allow_history_read=true,version=version+1 WHERE bot_id=$1 AND scope_id=$2`, bot, group)
-	if err := repo.verifyRelationShadowSource(ctx, source, fence); !errors.Is(err, ErrRelationShadowUnavailable) {
+	if err := repo.verifyRelationShadowSource(ctx, source, fence, relationShadowScopeSQL); !errors.Is(err, ErrRelationShadowUnavailable) {
 		t.Fatalf("regrant resurrected captured input %v", err)
 	}
 }

@@ -15,6 +15,8 @@
 用户当前明确要求决定任务范围。技能用于约束实现质量与改动范围，不构成增加功能、
 修改无关文件或扩大执行权限的授权。
 
+替换既有功能时直接采用新策略。仅在用户明确要求时保留旁路或双轨，功能回退通过 Git 完成。
+
 每次完成编码相关任务后执行 **`just verify`**（Fast Tier：无 PostgreSQL）。改 **Repository / 迁移**
 时追加 **`just verify-repo`**（真库 integration，PR/CI 必需）。带 `dbtest.Open` 的文件为
 `//go:build integration`；Application 用 `internal/testsupport` Fake，**不**用 Fake 代替仓储真库测。

@@ -171,6 +171,19 @@ func (s *ReplayService) currentEngine(ctx context.Context) domain.EngineConfig {
 	return s.decider.runtimeFor(ctx).Engine
 }
 
+func (s *ReplayService) groupReplayReason(ctx context.Context, snapshot domain.DecisionSnapshot, model bool) string {
+	if !s.decider.runtimeFor(ctx).GroupParticipation || snapshot.Input.Task.Kind != "group" || (snapshot.Input.Policy.ReplyMode != scopedomain.ModeIntentBased && !snapshot.Input.SemanticV3 && snapshot.Classification.SemanticV3 == nil && !snapshot.Input.GroupParticipation) {
+		return ""
+	}
+	if !snapshot.Input.GroupParticipation {
+		return "group_participation_reclassification_required"
+	}
+	if model {
+		return "group_participation_model_input_missing"
+	}
+	return ""
+}
+
 // Recalculate re-runs mandatory rules and scoring from the stored classification
 // with the current engine configuration. It never calls the model.
 // Recalculate 用已保存的分类与当前引擎配置重跑强制规则与评分；绝不调用模型。
@@ -187,6 +200,9 @@ func (s *ReplayService) Recalculate(ctx context.Context, decisionID int64) (cont
 		return contracts.Run{}, contracts.Run{}, false, err
 	}
 	in, reason := frozenInput(snapshot)
+	if reason == "" {
+		reason = s.groupReplayReason(ctx, snapshot, false)
+	}
 	if reason != "" {
 		before := BuildRunFromRecord(record, contracts.Delivery{})
 		after := notComparableRun(reason, snapshot)
@@ -227,6 +243,9 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 		return contracts.Run{}, domain.Classification{}, err
 	}
 	in, reason := frozenInput(snapshot)
+	if reason == "" {
+		reason = s.groupReplayReason(ctx, snapshot, true)
+	}
 	if reason != "" {
 		return notComparableRun(reason, snapshot), domain.Classification{}, nil
 	}
@@ -508,6 +527,9 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 	}
 	if snapshot.Version != domain.SnapshotVersion || snapshotMissingField(snapshot.MissingFields, "classification") {
 		return contracts.ReplayParameters{}, ErrSnapshotMissing
+	}
+	if reason := s.groupReplayReason(ctx, snapshot, true); reason != "" {
+		return contracts.ReplayParameters{BackgroundReason: reason, SampleCount: 1}, nil
 	}
 	runtime := s.decider.runtimeFor(ctx)
 	requests := 0

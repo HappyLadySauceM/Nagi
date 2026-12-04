@@ -80,3 +80,43 @@ func TestE3ObservationWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestCurrentParticipationFinishesLegacyObservation(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "retains deadline", false: "cancelled on revocation"}[allowed], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				h := newEngineHarness(t)
+				cfg := h.decider.runtimeFor(ctx)
+				cfg.GroupParticipation, cfg.Enabled, cfg.AIEnabled = true, true, true
+				h.decider.dynamic = func() RuntimeConfig { return cfg }
+				h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: allowed}
+				task := groupTask(10)
+				deadline := time.Now().Add(4 * time.Second)
+				h.requests.open["legacy"] = domain.RequestRecord{
+					ID: "legacy", State: domain.RequestStateOpen, ReasonCode: string(domain.WaitObserveHumanAnswer),
+					BotID: task.BotID, ConversationID: task.ConversationID, Kind: task.Kind, ScopeID: task.TargetID,
+					OriginJobID: task.JobID, OriginSenderID: task.Message.SenderID, WaitExpiresAt: deadline,
+				}
+				err := h.decider.ProcessTask(ctx, task)
+				reason := "wait_reply_not_granted"
+				if allowed {
+					var wait *conversation.WaitRescheduleError
+					if !errors.As(err, &wait) || !wait.Until.Equal(deadline) || h.classifier.calls != 0 {
+						t.Fatalf("legacy observation before deadline: wait=%v err=%v", wait, err)
+					}
+					time.Sleep(time.Until(deadline))
+					err = h.decider.ProcessTask(ctx, task)
+					reason = "wait_policy_changed"
+				}
+				if err != nil || len(h.recorder.decisions) != 1 || h.classifier.calls != 0 {
+					t.Fatalf("terminal legacy observation: decisions=%d calls=%d err=%v", len(h.recorder.decisions), h.classifier.calls, err)
+				}
+				got := h.recorder.decisions[0]
+				if got.Decision != domain.DecisionSilent || got.ReasonCode != reason || got.WaitFinish == nil || got.WaitFinish.State != domain.RequestStateCancelled {
+					t.Fatalf("legacy observation decision=%+v", got)
+				}
+			})
+		})
+	}
+}

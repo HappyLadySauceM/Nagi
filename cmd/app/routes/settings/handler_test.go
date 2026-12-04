@@ -743,36 +743,3 @@ func TestPatchSemanticV3Rollout(t *testing.T) {
 		t.Fatal("rollback retained groups")
 	}
 }
-
-func TestPatchGroupParticipationRollout(t *testing.T) {
-	h, repo := newTestHandler(t)
-	mux := http.NewServeMux()
-	h.Register(mux)
-	authed := middleware.Auth("admin-fixture-token")(mux)
-	patch := func(version int64, config string, want int) {
-		t.Helper()
-		body := fmt.Sprintf(`{"Version":%d,"Sections":{"GroupParticipation":%s}}`, version, config)
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/v1/settings", strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer admin-fixture-token")
-		authed.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("status %d, want %d: %s", w.Code, want, w.Body.String())
-		}
-	}
-	start := repo.revision.Version
-	patch(start, `{"Enabled":true,"Shadow":true,"BotID":1,"GroupID":20}`, 400)
-	patch(start, `{"Shadow":true,"BotID":1,"GroupID":20}`, 200)
-	if g := repo.revision.Settings.GroupParticipation; g == nil || !g.Shadow || !g.Matches(1, "group", 20) || g.Matches(2, "group", 20) || g.Matches(1, "group", 21) || g.Matches(1, "private", 20) {
-		t.Fatalf("unexpected shadow scope %+v", g)
-	}
-	patch(repo.revision.Version, `{"Enabled":true,"BotID":1,"GroupID":20}`, 200)
-	if g := repo.revision.Settings.GroupParticipation; g == nil || !g.Enabled || g.Shadow {
-		t.Fatalf("unexpected active mode %+v", g)
-	}
-	patch(start, `null`, 409)
-	patch(repo.revision.Version, `null`, 200)
-	if repo.revision.Settings.GroupParticipation != nil {
-		t.Fatal("rollback retained rollout")
-	}
-}

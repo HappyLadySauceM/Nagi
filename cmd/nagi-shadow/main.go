@@ -28,7 +28,7 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	enabled := flags.Bool("enable", false, "enable one offline shadow decision")
 	bot := flags.Int64("bot", 0, "selected bot account")
 	group := flags.Int64("group", 0, "selected group")
-	compare := flags.Bool("compare-participation", false, "compare existing policy with a captured group participation candidate")
+	compare := flags.Bool("compare-participation", false, "inspect a historical group participation shadow result")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -43,29 +43,37 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	var item struct {
 		Snapshot domain.DecisionSnapshot
 		Metadata *domain.MetadataSignals
+		Observed *shadowDecision
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&item); err != nil || decoder.Decode(new(any)) != io.EOF || item.Metadata == nil {
-		return errors.New("expected one frozen snapshot and metadata object")
-	}
-	// Old frozen role labels still constrain participation. They do not identify a recipient.
-	if item.Snapshot.Classification.Target == "other_agent" {
-		item.Snapshot.Classification.Target = domain.TargetHuman
-	}
-	decision, reason, err := application.ShadowGroupDecision(*bot, *group, item.Snapshot, *item.Metadata)
-	if err != nil {
-		return err
+	if err := decoder.Decode(&item); err != nil || decoder.Decode(new(any)) != io.EOF {
+		return errors.New("expected one frozen snapshot object")
 	}
 	if *compare {
+		task := item.Snapshot.Input.Task
+		if task.Kind != "group" || task.BotID != *bot || task.TargetID != *group {
+			return errors.New("snapshot outside selected group")
+		}
 		candidate := item.Snapshot.Classification.GroupParticipation
-		if item.Snapshot.Input.GroupParticipation || candidate == nil || candidate.ShadowDecision == "" || candidate.ShadowReason == "" {
-			return errors.New("expected a baseline snapshot with an evaluated group participation shadow result")
+		if item.Snapshot.Input.GroupParticipation || candidate == nil || item.Observed == nil ||
+			!validObserved(*item.Observed) || !validObserved(shadowDecision{domain.Decision(candidate.ShadowDecision), candidate.ShadowReason}) {
+			return errors.New("expected a historical shadow snapshot and its recorded Observed action")
 		}
 		return json.NewEncoder(output).Encode(struct {
 			Baseline  shadowDecision
 			Candidate shadowDecision
-		}{shadowDecision{decision, reason}, shadowDecision{domain.Decision(candidate.ShadowDecision), candidate.ShadowReason}})
+		}{*item.Observed, shadowDecision{domain.Decision(candidate.ShadowDecision), candidate.ShadowReason}})
+	}
+	if !item.Snapshot.Input.GroupParticipation {
+		return errors.New("historical snapshot lacks current group participation classification")
+	}
+	if item.Metadata == nil {
+		return errors.New("expected frozen metadata for reevaluation")
+	}
+	decision, reason, err := application.ShadowGroupDecision(*bot, *group, item.Snapshot, *item.Metadata)
+	if err != nil {
+		return err
 	}
 	return json.NewEncoder(output).Encode(shadowDecision{decision, reason})
 }
@@ -73,4 +81,9 @@ func run(args []string, input io.Reader, output io.Writer) error {
 type shadowDecision struct {
 	Decision   domain.Decision
 	ReasonCode string
+}
+
+func validObserved(action shadowDecision) bool {
+	return action.ReasonCode != "" && (action.Decision == domain.DecisionReply ||
+		action.Decision == domain.DecisionSilent || action.Decision == domain.DecisionDefer)
 }

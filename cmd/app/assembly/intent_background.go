@@ -10,7 +10,7 @@ import (
 )
 
 func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence) (intentdomain.Classification, error) {
-	answer, err := r.background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
+	return r.background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
 		guard := makeGuard(runCtx)
 		answer, err := decider.Decide(intentinfra.WithRequestGuard(runCtx, guard), in)
 		if accountErr := account(0, guard, answer.Usage, err); accountErr != nil {
@@ -33,17 +33,9 @@ func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.Semanti
 		}
 		return answer, nil
 	})
-	if err == nil && answer.Available {
-		r.adjudicateContinuation(ctx, in, dest, &answer)
-	}
-	return answer, err
 }
 
 func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
-	if in.GroupParticipation && !r.groupParticipationCurrent(in) {
-		return "participation_disabled", nil
-	}
-	in.GroupParticipationShadow = false
 	_, dest, _ := r.resolve(ctx)
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

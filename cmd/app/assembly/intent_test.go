@@ -653,7 +653,7 @@ func (f rolloutClassifier) Decide(_ context.Context, in intentdomain.Input) (int
 	return intentdomain.Unavailable("classification_call_failed", 0, 0), nil
 }
 
-func TestWorkerSemanticV3Rollout(t *testing.T) {
+func TestWorkerUsesOnlyGroupParticipation(t *testing.T) {
 	live := settingsdomain.Settings{}
 	live.Intent.Enabled = true
 	live.AI.Enabled = true
@@ -663,7 +663,7 @@ func TestWorkerSemanticV3Rollout(t *testing.T) {
 		bot, group   int64
 		listed, want bool
 	}{
-		{"default", "group", 1, 20, false, false}, {"listed", "group", 1, 20, true, true}, {"other account", "group", 2, 20, true, false}, {"other group", "group", 1, 21, true, false}, {"private", "private", 1, 20, true, false}, {"rollback", "group", 1, 20, false, false},
+		{"default", "group", 1, 20, false, true}, {"listed", "group", 1, 20, true, true}, {"other account", "group", 2, 20, true, true}, {"other group", "group", 1, 21, true, true}, {"private", "private", 1, 20, true, false}, {"legacy list removed", "group", 1, 20, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.listed {
@@ -678,8 +678,8 @@ func TestWorkerSemanticV3Rollout(t *testing.T) {
 				if in.Task.Message.IsSelf(in.Task.BotID) || in.Task.Message.SenderID != 3-tc.bot {
 					t.Fatalf("user identity was not preserved: %+v", in.Task.Message)
 				}
-				if in.SemanticV3 != tc.want {
-					t.Errorf("v3=%v want %v", in.SemanticV3, tc.want)
+				if in.GroupParticipation != tc.want || in.SemanticV3 {
+					t.Errorf("participation=%v want %v; legacy=%v", in.GroupParticipation, tc.want, in.SemanticV3)
 				}
 			})
 			scopes, err := scopeapp.NewService(&mutableScopeRepo{policy: scopedomain.Policy{ScopeType: scopedomain.ScopeType(tc.kind), ScopeID: tc.group, Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}})

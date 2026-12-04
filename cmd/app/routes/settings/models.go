@@ -110,8 +110,7 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := middleware.ActorFrom(r.Context())
 	_, adjudication := body.Sections["ContinuationAdjudication"]
-	_, participation := body.Sections["GroupParticipation"]
-	if (adjudication || participation) && actor != "admin" && actor != "local" {
+	if adjudication && actor != "admin" && actor != "local" {
 		common.WriteFailure(w, http.StatusForbidden, "需要系统设置管理权限")
 		return
 	}
@@ -138,15 +137,6 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 				target = &next.Context
 			case "SemanticV3Groups":
 				target = &next.SemanticV3Groups
-			case "GroupParticipation":
-				var config *settingsdomain.GroupParticipation
-				decoder := json.NewDecoder(strings.NewReader(string(raw)))
-				decoder.DisallowUnknownFields()
-				if err := decoder.Decode(&config); err != nil {
-					return invalidSection
-				}
-				next.GroupParticipation = config
-				continue
 			case "ContinuationAdjudication":
 				var config *settingsdomain.ContinuationAdjudication
 				decoder := json.NewDecoder(strings.NewReader(string(raw)))

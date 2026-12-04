@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
 // InteractionQuery binds a shadow read to an actual incoming group message.
@@ -47,6 +49,7 @@ type GroupParticipationRequest struct {
 	Refs                 []string
 	FollowupIDs          []string
 	WaitingForMaterial   bool
+	CurrentImages        []domain.SemanticV3Image
 }
 
 func (r GroupParticipationRequest) SystemPrompt() string {

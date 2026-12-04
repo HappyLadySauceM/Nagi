@@ -58,12 +58,6 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			http.Error(w, "invalid fixture", http.StatusBadRequest)
 			return
 		}
-		if n == 6 || n == 8 {
-			// The rollback restores the existing classifier wire.
-			content := `{"primary_scene":"B01","target":"human","message_state":"complete","control":"none","already_resolved":0,"confidence":1}`
-			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
-			return
-		}
 		var window intent.RelationShadowInput
 		if err := json.Unmarshal([]byte(request.Messages[1].Content), &window); err != nil {
 			t.Errorf("window invalid: %v", err)
@@ -111,7 +105,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	must(err)
 	scopeRepo, err := si.NewRepo(pool)
 	must(err)
-	policy := sd.Default(sd.ScopeGroup, group)
+	policy := sd.Default(sd.ScopeGroup, 0)
 	policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead, policy.ReplyMode = true, true, true, sd.ModeIntentBased
 	policy.MessageIntervalMS = 0
 	policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
@@ -136,7 +130,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	}), Scopes: scopes, Senders: accounts, Recorder: conv, Outbound: ledger, Logger: logger})
 	must(err)
 
-	live := cfg.Settings{GroupParticipation: &cfg.GroupParticipation{Enabled: true, BotID: bot, GroupID: group}}
+	live := cfg.Settings{}
 	live.Intent.Enabled, live.AI.Enabled, live.Role.CallNames = true, true, map[int64]string{bot: "Nagi"}
 	live.Role.BotName = "Nagi"
 	live.Intent.Provider, live.Intent.Model = "openai", "fixture"
@@ -230,27 +224,6 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		t.Fatalf("interactions=%d turns=%d outbound=%d requests=%d", interactions, turns, len(wire.actions), requests.Load())
 	}
 
-	live.GroupParticipation = &cfg.GroupParticipation{Shadow: true, BotID: bot, GroupID: group}
-	revision, err = settingsRepo.Insert(ctx, live, "participation-shadow")
-	must(err)
-	provider.Store(settings.Snapshot{Settings: live, Version: revision.Version})
-	shadowJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7504, []ob.Segment{ob.Text("Nagi，能解释这个概念吗？")}, 0)
-	var baseline, candidate string
-	must(pool.QueryRow(ctx, `SELECT d.decision,s.semantic#>>'{group_participation,shadow_decision}' FROM intent_decision_snapshots s JOIN intent_decisions d ON d.id=s.decision_id WHERE d.job_id=$1`, shadowJob).Scan(&baseline, &candidate))
-	if baseline != "silent" || candidate != "reply" || len(wire.actions) != 3 || requests.Load() != 7 {
-		t.Fatalf("shadow baseline=%s candidate=%s outbound=%d requests=%d", baseline, candidate, len(wire.actions), requests.Load())
-	}
-
-	live.GroupParticipation = &cfg.GroupParticipation{}
-	revision, err = settingsRepo.Insert(ctx, live, "participation-rollback")
-	must(err)
-	provider.Store(settings.Snapshot{Settings: live, Version: revision.Version})
-	job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7505, []ob.Segment{ob.Text("群内闲聊")}, 0)
-	var rollout bool
-	must(pool.QueryRow(ctx, `SELECT s.input @> '{"GroupParticipation":true}' FROM intent_decision_snapshots s JOIN intent_decisions d ON d.id=s.decision_id WHERE d.job_id=$1`, job).Scan(&rollout))
-	if rollout || hasTurn(job) || len(wire.actions) != 3 || requests.Load() != 8 {
-		t.Fatalf("rollback rollout=%t outbound=%d requests=%d", rollout, len(wire.actions), requests.Load())
-	}
 	// All three tasks have valid decisions referring to the same outbound receipt.
 	// 三条有效决策同时引用同一送达回执。
 	type attempt struct {

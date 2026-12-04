@@ -9,6 +9,7 @@
 - 运维层：管理 HTTP API、Bearer 鉴权与审计、聚合指标、可选 Langfuse 追踪
 
 当前优化路线见[群聊参与、记忆与画像质量计划](docs/intent-memory-quality-plan.md)。
+群聊在启用意图参与的会话中直接使用群聊归属策略。可选的独立复核需要为指定账号和群单独授权。历史决策的查看方法见[冻结决策重算说明](cmd/nagi-shadow/README.md)。
 开发和运维可查阅[架构与运行约定](docs/architecture.md)。历次设计和验收记录见[文档归档](docs/archive/README.md)。
 
 ## 前置条件

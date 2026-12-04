@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-const groupSnapshot = `{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2,"Segments":[],"Message":{"SenderID":3,"Text":"private fixture text"}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true}},"Classification":{"Available":true,"PrimaryScene":"A01","Target":"self_agent"}},"Metadata":{"Explicit":true}}`
+const groupSnapshot = `{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2,"Segments":[],"Message":{"SenderID":3,"Text":"private fixture text"}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true},"GroupParticipation":true},"Classification":{"Available":true,"group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}},"Metadata":{"Explicit":true}}`
 
 func TestShadowProjectsDecisionOnly(t *testing.T) {
 	const atSelf = `[{"Type":"at","Data":{"qq":"1"}}]`
 	const atPeer = `[{"Type":"at","Data":{"qq":"4"}}]`
 	for _, tc := range []struct{ name, fields, segments, action, reason string }{
 		{"reply", ``, `[]`, "reply", "scene_directed"},
-		{"wait", `,"MessageState":"incomplete"`, `[]`, "defer", "wait_merge"},
+		{"wait", ``, `[]`, "defer", "wait_merge"},
 		{"mute", `,"Control":"mute_request"`, atSelf, "silent", "mute_requested"},
 		{"unmute", `,"Control":"unmute_request"`, atSelf, "silent", "unmute_requested"},
 		{"mute metadata alone", `,"Control":"mute_request"`, `[]`, "silent", "control_not_addressed"},
@@ -22,6 +22,9 @@ func TestShadowProjectsDecisionOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := strings.Replace(groupSnapshot, `"Available":true`, `"Available":true`+tc.fields, 1)
+			if tc.name == "wait" {
+				in = strings.Replace(in, `"message_state":"complete"`, `"message_state":"incomplete"`, 1)
+			}
 			in = strings.Replace(in, `"Segments":[]`, `"Segments":`+tc.segments, 1)
 			var out bytes.Buffer
 			if err := run([]string{"-enable", "-bot=1", "-group=2"}, strings.NewReader(in), &out); err != nil {
@@ -35,18 +38,20 @@ func TestShadowProjectsDecisionOnly(t *testing.T) {
 	}
 }
 
-func TestShadowAcceptsArchivedOtherAgentAsHumanGuard(t *testing.T) {
-	for _, target := range []string{"human", "other_agent"} {
-		input := strings.Replace(groupSnapshot, `"Target":"self_agent"`, `"Target":"`+target+`"`, 1)
-		input = strings.Replace(input, `"Explicit":true`, `"Explicit":false`, 1)
-		var out bytes.Buffer
-		if err := run([]string{"-enable", "-bot=1", "-group=2"}, strings.NewReader(input), &out); err != nil {
-			t.Fatal(err)
-		}
-		var got map[string]string
-		if err := json.Unmarshal(out.Bytes(), &got); err != nil || got["Decision"] != "silent" || got["ReasonCode"] != "target_other_recipient" {
-			t.Fatalf("target %q: %s", target, out.Bytes())
-		}
+func TestShadowReadsRecordedHistoricalActions(t *testing.T) {
+	const input = `{"Snapshot":{"Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2}},"Classification":{"Target":"other_agent","group_participation":{"shadow_decision":"reply","shadow_reason":"focus_followup"}}},"Observed":{"Decision":"silent","ReasonCode":"target_other_recipient"}}`
+	args := []string{"-enable", "-bot=1", "-group=2"}
+	var out bytes.Buffer
+	if err := run(args, strings.NewReader(input), &out); err == nil || out.Len() != 0 {
+		t.Fatalf("historical recalculation: err=%v output=%q", err, out.String())
+	}
+	if err := run(append(args, "-compare-participation"), strings.NewReader(input), &out); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]shadowDecision
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got["Baseline"] != (shadowDecision{"silent", "target_other_recipient"}) ||
+		got["Candidate"] != (shadowDecision{"reply", "focus_followup"}) {
+		t.Fatalf("historical actions: %s", out.Bytes())
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
@@ -115,7 +116,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		return senders[id]
 	}
 	messages := append(slices.Clone(history), trigger)
-	if (in.GroupParticipation || in.GroupParticipationShadow) && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
+	if in.GroupParticipation && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
 		followups := slices.Concat(in.Request.Accumulated, in.Request.Delta)
 		slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
 		out.WaitingRelation = in.Request.ParticipationRelation
@@ -255,18 +256,30 @@ func shadowMessageText(msg domain.Message) string {
 		return msg.Text
 	}
 	var text strings.Builder
+	var transcribed bool
 	for _, part := range msg.Segments {
 		switch part.Type {
 		case ob.SegText:
 			text.WriteString(shadowClip(part.Data["text"], shadowTextLimit+1))
 		case ob.SegAt, ob.SegReply:
 			continue
+		case ob.SegImage:
+			text.WriteString("[图片]")
+		case ob.SegRecord:
+			text.WriteString("[语音]")
+			transcribed = transcribed || part.Data[media.TranscriptMarker] == "true"
 		default:
 			text.WriteString("[附件]")
 		}
 		// Stop only when the byte count proves the rune limit was exceeded.
 		if text.Len() > 4*shadowTextLimit {
 			break
+		}
+	}
+	if transcribed {
+		if _, transcript, found := strings.Cut(msg.Text, "\n[语音转写] "); found {
+			text.WriteString("\n[语音转写] ")
+			text.WriteString(shadowClip(ob.PlainText(ob.ParseCQ(transcript)), shadowTextLimit+1))
 		}
 	}
 	return text.String()
