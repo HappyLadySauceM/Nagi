@@ -121,7 +121,7 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   把记录推进为 `sending`，发送后 `Settle` 落定 `sent`/`failed`/`unknown`，
   `HasDelivered` 阻止重试后的重复发送，`RecoverStale` 把遗留 `sending` 改为 `unknown`。
   预算字符数按 Unicode 字符计，阈值来自 `agent.sending`。
-- `internal/intent`：场景分类引擎（`docs/group-chat-agent-response-design.md`）。入站消息按
+- `internal/intent`：场景分类引擎（[group-chat-agent-response-design.md@521d1ac](https://github.com/HappyLadySauceM/Nagi/blob/521d1ac/docs/group-chat-agent-response-design.md)）。入站消息按
   固定流程 `preprocess → context → classify → rules → score → decision` 处理：
   一次结构化语义调用输出场景编号（12 大类 56 场景 + UNKNOWN）、接收者、消息完整度与
   控制意图；确定性强制规则 R01-R13 拥有否决权并独立执行静默/取消等控制副作用；

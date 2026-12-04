@@ -1,7 +1,7 @@
 // Fixed scene catalog for group-chat response decisions, transcribed from
-// docs/group-chat-agent-response-design.md §3. Vectors are initial engineering
-// suggestions pending calibration against real data.
-// 群聊发言决策的固定场景目录，转写自 docs/group-chat-agent-response-design.md 第 3 节。
+// docs/group-chat-agent-response-design.md §3 at 521d1ac. Vectors are initial
+// engineering suggestions pending calibration against real data.
+// 群聊发言决策的固定场景目录，转写自 521d1ac 的 docs/group-chat-agent-response-design.md 第 3 节。
 // 各维量为初始工程建议，尚待真实群聊数据校准。
 package domain
 
