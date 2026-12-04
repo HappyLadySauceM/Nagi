@@ -10,6 +10,7 @@ import (
 
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	oc "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	pa "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
@@ -86,6 +87,9 @@ func (p publicProvider) invoke(ctx context.Context, s publicSpec, d pc.ToolDescr
 		}
 	}
 	for name, value := range args {
+		if name == "interaction_focus" {
+			continue
+		}
 		if name == "type" && s.name == ob.ActionSetGroupAddRequest {
 			if _, ok := args["sub_type"]; ok {
 				continue
@@ -260,6 +264,9 @@ func (p publicProvider) invoke(ctx context.Context, s publicSpec, d pc.ToolDescr
 			return "", fmt.Errorf("public tool: sender unavailable")
 		}
 		var receipt pc.SendReceipt
+		if raw := args["interaction_focus"]; len(raw) > 0 {
+			ctx = oc.WithFocusSuggestion(ctx, raw)
+		}
 		receipt, err = p.opts.Send(ctx, c)
 		if errors.Is(err, outbound.ErrContinuation) {
 			return "", err

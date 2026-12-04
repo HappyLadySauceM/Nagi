@@ -11,15 +11,21 @@ import (
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
 	einoTools "github.com/HappyLadySauceM/Nagi/internal/plugins/infrastructure/eino"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components"
 	"github.com/cloudwego/eino/components/tool"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/protobuf/proto"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -583,6 +589,161 @@ func TestValidateSendCallIDsRequiresUniqueIdentity(t *testing.T) {
 			if err := validateSendCallIDs(tc.messages); (err == nil) != tc.accept {
 				t.Fatalf("call identity validation: %v", err)
 			}
+		})
+	}
+}
+
+// TestRunExportsOTLPContent verifies model and Guard observations on the wire.
+func TestRunExportsOTLPContent(t *testing.T) {
+	const question = "田中花子今天在做什么？"
+	const argument = "查询田中花子"
+	const answer = "田中花子正在练琴。"
+	const private = "opaque-test-credential"
+	for _, tc := range []struct {
+		name                     string
+		sensitive, protectResult bool
+	}{
+		{name: "ordinary"}, {name: "credentials", sensitive: true}, {name: "protected memory", protectResult: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(observability.WithContentState(context.Background()), 5*time.Second)
+			defer cancel()
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			oldProvider, oldPropagator, oldContent := otel.GetTracerProvider(), otel.GetTextMapPropagator(), observability.ContentEnabled()
+			t.Cleanup(func() {
+				otel.SetTracerProvider(oldProvider)
+				otel.SetTextMapPropagator(oldPropagator)
+				_, _ = observability.Setup(context.Background(), observability.Config{ExportRawContent: oldContent}, logger)
+			})
+			payloads := make(chan *collectortrace.ExportTraceServiceRequest, 8)
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/public/otel/v1/traces" {
+					b, err := io.ReadAll(r.Body)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					payload := new(collectortrace.ExportTraceServiceRequest)
+					if err = proto.Unmarshal(b, payload); err != nil {
+						t.Error(err)
+						return
+					}
+					payloads <- payload
+					w.Header().Set("Content-Type", "application/x-protobuf")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					args, _ := json.Marshal(map[string]string{"query": argument})
+					if tc.sensitive {
+						args, _ = json.Marshal(map[string]string{"query": private})
+					}
+					fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_fixture","type":"function","function":{"name":"lookup","arguments":%q}}]},"finish_reason":"tool_calls"}]}`, args)
+					return
+				}
+				text := answer
+				if tc.sensitive || tc.protectResult {
+					text = private
+				}
+				fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","content":%q},"finish_reason":"stop"}]}`, text)
+			}))
+			defer server.Close()
+			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "none")
+			telemetry, err := observability.Setup(ctx, observability.Config{BaseURL: server.URL, Dashboard: true, ExportRawContent: true, PublicKey: "fixture-public", SecretKey: "fixture-secret"}, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer telemetry.Shutdown(ctx)
+			cbConfig := LangfuseConfig{BaseURL: server.URL, PublicKey: "fixture-public", SecretKey: "fixture-secret"}
+			raw, err := NewLangfuseHandler(ctx, telemetry.Provider, cbConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cbConfig.RedactContent = true
+			redacted, err := NewLangfuseHandler(ctx, telemetry.Provider, cbConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			desc := pc.ToolDescriptor{ID: "lookup", Description: "fixture lookup", Sensitive: tc.sensitive, ReadOnly: true}
+			runtime, err := NewRuntime(ctx, Config{BaseURL: server.URL, APIKey: "fixture-model-key", Model: "fixture-model", Handlers: []callbacks.Handler{raw}, SensitiveHandlers: []callbacks.Handler{redacted}, Tools: func(context.Context, contracts.Request) []tool.BaseTool {
+				invoke := pluginsapp.Guard(pluginsapp.Scope{}, desc, func(ctx context.Context, _ string) (string, error) {
+					if tc.protectResult {
+						observability.SuppressContent(ctx)
+					}
+					if tc.protectResult || tc.sensitive {
+						return private, nil
+					}
+					return answer, nil
+				})
+				return einoTools.ToBaseTools([]pc.RegisteredTool{{Descriptor: desc, Invoke: invoke}})
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := testRequest()
+			req.Messages = []contracts.Message{{Role: "user", Content: question}}
+			req.AllowMemoryRead = true
+			const in, out = "langfuse.observation.input", "langfuse.observation.output"
+			runCtx, span := telemetry.Provider.Tracer("test").Start(ctx, "nagi.agent.run")
+			result, err := runtime.Run(runCtx, req)
+			if err != nil {
+				span.End()
+				t.Fatal(err)
+			}
+			observability.RecordObservationSecure(runCtx, span, in, req.Messages)
+			observability.RecordObservationSecure(runCtx, span, out, result.Text)
+			span.End()
+			for _, handler := range []*LangfuseHandler{raw, redacted} {
+				if err := handler.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			seen := map[string][]map[string]string{}
+			for len(payloads) > 0 {
+				for _, resource := range (<-payloads).GetResourceSpans() {
+					for _, scope := range resource.GetScopeSpans() {
+						for _, span := range scope.GetSpans() {
+							if strings.Contains(span.String(), private) {
+								t.Errorf("protected text in exported %s span", span.GetName())
+							}
+							attrs := map[string]string{}
+							for _, attr := range span.GetAttributes() {
+								attrs[attr.GetKey()] = attr.GetValue().GetStringValue()
+							}
+							name := span.GetName()
+							if attrs["langfuse.observation.type"] == "generation" {
+								name = "nagi.generation"
+							}
+							seen[name] = append(seen[name], attrs)
+						}
+					}
+				}
+			}
+			check := func(name, key, want string) {
+				t.Helper()
+				for _, attrs := range seen[name] {
+					if json.Valid([]byte(attrs[key])) && strings.Contains(attrs[key], want) {
+						return
+					}
+				}
+				t.Errorf("%s %s omitted %q (span count %d)", name, key, want, len(seen[name]))
+			}
+			if tc.sensitive || tc.protectResult {
+				check("nagi.agent.run", in, redactedValue)
+				check("nagi.agent.run", out, redactedValue)
+				check("nagi.generation", in, redactedValue)
+				check("nagi.generation", out, redactedValue)
+				check("nagi.tool", out, redactedValue)
+				return
+			}
+			check("nagi.agent.run", in, question)
+			check("nagi.agent.run", out, answer)
+			check("nagi.generation", in, question)
+			check("nagi.generation", in, answer)
+			check("nagi.generation", out, answer)
+			check("nagi.tool", in, argument)
+			check("nagi.tool", out, answer)
 		})
 	}
 }

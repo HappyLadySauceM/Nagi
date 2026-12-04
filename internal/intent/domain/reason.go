@@ -13,6 +13,7 @@ var reasonText = map[string]string{
 	ReasonFocusQuestion:      "应机器人邀请提出问题",
 	ReasonFocusFollowup:      "接续当前对话中的追问或补充",
 	ReasonFocusClosed:        "发送者已确认或结束本轮对话",
+	ReasonTargetOther:        "当前消息面向其他接收者",
 	ReasonFocusOther:         "当前消息明确指向其他接收者",
 	"thread_continuation":    "隐式延续与机器人的对话",
 	"score_reply":            "回复必要性评分达到回复阈值",

@@ -21,6 +21,7 @@ import (
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
@@ -86,6 +87,12 @@ type WorkerOptions struct {
 	// ResumeDelivery 独立于生成池续办持久化的出站槽。
 	ResumeDelivery        func(context.Context) (bool, error)
 	InterruptDecisionRuns func(context.Context) error
+	// AfterJobDone observes successful, committed jobs under a shutdown-bound deadline.
+	// AfterJobDone 在受停机取消和时限约束的上下文中观测成功提交的任务。
+	AfterJobDone func(context.Context, domain.Job) error
+	// OnJobCommitted may schedule diagnostic work using the shutdown context.
+	// OnJobCommitted 可使用停机上下文调度仅观察的诊断任务。
+	OnJobCommitted func(jobCtx, shutdown context.Context, job domain.Job)
 }
 
 // Worker polls pending jobs from the database and processes them with per-conversation
@@ -285,7 +292,7 @@ func (w *Worker) Run(ctx context.Context) error {
 						defer w.pending.Add(-1)
 						defer cancel()
 						defer func() { mu.Lock(); delete(active, job.ClaimToken); mu.Unlock() }()
-						w.process(jobCtx, job)
+						w.process(jobCtx, ctx, job)
 					}(job)
 				}
 			}
@@ -303,21 +310,20 @@ func (w *Worker) Run(ctx context.Context) error {
 // and their terminal state writes instead of severing them.
 // process 执行流水线并记录结果；panic 转为任务失败。
 // 任务在脱离取消的上下文上执行，优雅关停会等待在途任务及其终态回写完成。
-func (w *Worker) process(ctx context.Context, job domain.Job) {
-	// Trace context must be restored on the detached context so shutdown does
-	// not sever the parent chain while the job is still finishing.
-	// 追踪上下文必须在脱离取消的上下文上还原，避免关停期间切断父链。
-	jobCtx := observability.TraceContext{TraceParent: job.TraceParent, TraceState: job.TraceState}.
-		Restore(ctx)
-	jobCtx = observability.WithTraceName(jobCtx, "nagi.message.process")
-	link := trace.SpanContextFromContext(jobCtx)
-	startOpts := []trace.SpanStartOption{trace.WithNewRoot()}
-	if link.IsValid() {
-		startOpts = append(startOpts, trace.WithLinks(trace.Link{SpanContext: link}))
+func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
+	committed := false
+	// Only the persisted handoff can parent an attempt, even if the worker has an ambient span.
+	// 即使工作器带有上下文 span，也只有已持久化的交接 span 能作为本次处理的父级。
+	jobCtx := trace.ContextWithSpanContext(ctx, trace.SpanContext{})
+	jobCtx = observability.TraceContext{TraceParent: job.TraceParent, TraceState: job.TraceState}.Restore(jobCtx)
+	traceName := "nagi.message.process"
+	if trace.SpanContextFromContext(jobCtx).IsValid() {
+		traceName = "nagi.message.receive"
 	}
-	jobCtx, span := tracer().Start(jobCtx, "nagi.message.process", startOpts...)
+	jobCtx = observability.WithTraceName(jobCtx, traceName)
+	jobCtx, span := tracer().Start(jobCtx, "nagi.message.process", trace.WithSpanKind(trace.SpanKindConsumer))
 	defer span.End()
-	observability.SetTraceName(span, "nagi.message.process")
+	observability.SetTraceName(span, traceName)
 	// A job without a stored context predates trace propagation; marking it
 	// keeps legacy traffic distinguishable from broken propagation.
 	// 没有存储上下文的任务早于追踪传播；标注后可将其与传播故障区分开。
@@ -378,6 +384,10 @@ func (w *Worker) process(ctx context.Context, job domain.Job) {
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
+			if committed {
+				w.logger.Error("post-completion observer panicked", "job_id", job.ID, "panic", fmt.Sprint(rec))
+				return
+			}
 			w.logger.Error("job processor panicked", "job_id", job.ID, "panic", fmt.Sprint(rec))
 			span.RecordError(fmt.Errorf("panic: %v", rec))
 			span.SetStatus(codes.Error, "panic")
@@ -498,8 +508,14 @@ func (w *Worker) process(ctx context.Context, job domain.Job) {
 		if errors.As(err, &noRetry) && noRetry.StopJobRetry() {
 			failureCode, maxAttempts = "decision_persistence_failed", 1
 		}
+		var resume interface{ ResumeWaitDecision() bool }
+		if errors.As(err, &resume) && resume.ResumeWaitDecision() {
+			failureCode, maxAttempts = "decision_resume", w.opts.MaxAttempts
+		}
 		var uncertain *auditcontracts.SideEffectUncertainError
-		if errors.Is(err, auditcontracts.ErrModelMediaStart) {
+		if errors.Is(err, intentcontracts.ErrReplyResultUnknown) {
+			failureCode, maxAttempts = intentcontracts.ReplyResultUnknownCode, 1
+		} else if errors.Is(err, auditcontracts.ErrModelMediaStart) {
 			failureCode = auditcontracts.ModelMediaStartFailureCode
 			maxAttempts = 1
 		} else if errors.As(err, &uncertain) || auditcontracts.SideEffectOccurred(jobCtx) {
@@ -558,13 +574,34 @@ func (w *Worker) process(ctx context.Context, job domain.Job) {
 	observability.RecordObservation(span, "langfuse.observation.output", map[string]any{
 		"status": "done",
 	})
-	w.finish(jobCtx, job.ID, job.ClaimToken, "done", "")
+	if w.finish(jobCtx, job.ID, job.ClaimToken, "done", "") != nil {
+		return
+	}
+	committed = true
+	if w.opts.OnJobCommitted != nil && shutdown.Err() == nil {
+		w.opts.OnJobCommitted(jobCtx, shutdown, job)
+	}
+	if w.opts.AfterJobDone == nil {
+		return
+	}
+	// Claim renewal can cancel jobCtx after the commit releases the claim.
+	// 提交释放认领后，续租流程可能取消 jobCtx。
+	observeCtx, cancel := context.WithTimeout(context.WithoutCancel(jobCtx), 2*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(shutdown, cancel)
+	defer stop()
+	if shutdown.Err() != nil {
+		cancel()
+	}
+	if err := w.opts.AfterJobDone(observeCtx, job); err != nil {
+		w.logger.Warn("post-completion observation failed", "job_id", job.ID, "error", err)
+	}
 }
 
 // finish records the terminal job state inside its own span so a completed job
 // is never mistaken for a delivered message.
 // finish 在独立 span 中记录任务终态，避免把任务完成误认为消息已送达。
-func (w *Worker) finish(ctx context.Context, jobID int64, claim, status, code string, maxAttempts ...int) {
+func (w *Worker) finish(ctx context.Context, jobID int64, claim, status, code string, maxAttempts ...int) error {
 	ctx, span := tracer().Start(ctx, "nagi.message.finalize")
 	defer span.End()
 	span.SetAttributes(attribute.String("nagi.job.status", status))
@@ -590,4 +627,5 @@ func (w *Worker) finish(ctx context.Context, jobID int64, claim, status, code st
 		span.SetStatus(codes.Error, "persist_terminal_state")
 		w.logger.Warn("record job outcome failed", "job_id", jobID, "status", status, "error", err)
 	}
+	return err
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,19 +122,24 @@ func (r *RequestsRepo) LookupThreadKey(ctx context.Context, task domain.Task) (s
 
 // WaitMessages reads visible later rows in order, excluding evidence attributed to another thread.
 // WaitMessages 按行号读取后续可见消息，排除已归属其他话题的证据。
-func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRecord, limit int) ([]domain.Message, error) {
+func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRecord, afterRow int64, asOf time.Time, limit int) ([]domain.Message, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 	rows, err := r.pool.Query(ctx, `SELECT m.id,COALESCE(m.platform_message_id,0),m.sender_id,m.direction='outgoing',m.text_content,m.segments,m.created_at
- FROM messages m `+threadJoins+` WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.control_kind=''
+ FROM messages m `+threadJoins+` WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.created_at<=$7 AND m.control_kind=''
  AND (m.direction='incoming' OR m.sent_status='sent') AND COALESCE(`+assignedThread+`,$4)=$4
  AND (ref.id IS NULL OR ref.id=$6)
+ AND (ref.id=$6 OR (m.sender_id=$8 AND sender.thread_key=$4) OR NOT EXISTS (
+    SELECT 1 FROM intent_requests rival JOIN message_jobs job ON job.id=rival.origin_job_id
+    WHERE rival.id<>$6 AND rival.bot_id=m.bot_id AND rival.conversation_id=m.conversation_id
+      AND job.incoming_message_id<m.id AND (rival.state='open' OR rival.updated_at>=m.created_at)
+      AND (route.topic_id IS NULL OR rival.thread_key='topic:' || route.topic_id)))
  AND NOT EXISTS (SELECT 1 FROM intent_requests other JOIN message_jobs origin ON origin.id=other.origin_job_id
     WHERE other.conversation_id=m.conversation_id AND other.bot_id=m.bot_id
       AND (other.id<>$6 OR other.reason_code='source_recalled')
       AND (origin.incoming_message_id=m.id OR other.merged_message_ids @> jsonb_build_array(m.id)))
- ORDER BY m.id DESC LIMIT $5`, record.ConversationID, record.BotID, record.EvidenceCursor, record.ThreadKey, min(limit, domain.GroupRecentLimit), record.ID)
+ ORDER BY m.id DESC LIMIT $5`, record.ConversationID, record.BotID, afterRow, record.ThreadKey, min(limit, domain.GroupRecentLimit+1), record.ID, asOf, record.OriginSenderID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +161,33 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
 	return out, rows.Err()
 }
 
+// QuietObservation reads the last classification only for a still-current, untouched observation.
+// QuietObservation 只在原观察请求仍有效且期间无人发言时读取上次分类。
+func (r *RequestsRepo) QuietObservation(ctx context.Context, record domain.RequestRecord, asOf time.Time) (domain.Classification, error) {
+	var raw []byte
+	err := r.pool.QueryRow(ctx, `SELECT s.semantic FROM intent_requests r CROSS JOIN (SELECT $5::timestamptz AS at) quiet_clock
+ JOIN message_jobs j ON j.id=r.origin_job_id
+ JOIN group_topic_inputs i ON i.route_id=j.incoming_message_id AND i.conversation_id=r.conversation_id
+ JOIN group_topics t ON t.id=i.topic_id AND t.conversation_id=i.conversation_id
+ CROSS JOIN (SELECT '[]'::jsonb AS delta) observed
+ JOIN LATERAL (SELECT id,decision,reason_code FROM intent_decisions WHERE job_id=j.id ORDER BY id DESC LIMIT 1) d ON true
+ JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ WHERE r.id=$1 AND r.bot_id=$2 AND r.conversation_id=$3 AND r.state='open' AND r.state_version=$4
+ AND r.reason_code='observe_human_answer' AND r.reevaluations=0 AND r.wait_expires_at<=$5
+ AND r.thread_key='topic:' || t.id AND NOT t.closed AND t.expires_at>$5
+ AND d.decision='defer' AND d.reason_code IN ('wait_score','observe_human_answer')
+`+conversation.QuietEvidenceSQL,
+		record.ID, record.BotID, record.ConversationID, record.StateVersion, asOf).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Classification{}, nil
+	}
+	var cls domain.Classification
+	if err == nil {
+		err = json.Unmarshal(raw, &cls)
+	}
+	return cls, err
+}
+
 // CreateRequest inserts one open request. When another open request already
 // covers the thread for this sender, the existing row wins and is returned instead.
 // CreateRequest 插入一个未决请求。若该发起人在此话题已有未决请求，
@@ -167,13 +200,13 @@ func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestR
 	merged, _ := json.Marshal(record.MergedMessageIDs)
 	rows, err := r.pool.Client.QueryContext(ctx, `INSERT INTO intent_requests
 	 (id, bot_id, conversation_id, origin_job_id, origin_sender_id, scope_type, scope_id, state, scene_id, total_score, scores,
-	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at, thread_key, evidence_cursor)
-	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12,$13,$14)
+	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at, thread_key, evidence_cursor, reason_code)
+	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12,$13,$14,$15)
 	 ON CONFLICT (bot_id, scope_type, scope_id, thread_key, origin_sender_id) WHERE state='open'
 	 DO UPDATE SET state_version=intent_requests.state_version
 	 RETURNING `+requestReturningColumns,
 		record.BotID, record.ConversationID, record.OriginJobID, record.OriginSenderID, record.Kind, record.ScopeID,
-		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt, record.ThreadKey, record.EvidenceCursor)
+		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt, record.ThreadKey, record.EvidenceCursor, record.ReasonCode)
 	if err != nil {
 		return domain.RequestRecord{}, false, fmt.Errorf("intent: create request: %w", err)
 	}
@@ -219,10 +252,10 @@ func (r *RequestsRepo) MergeMessage(ctx context.Context, requestID string, messa
 
 // RescheduleRequest records a finished re-evaluation and the next deadline.
 // RescheduleRequest 记录一次完成的重评估与下一个期限。
-func (r *RequestsRepo) RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error {
+func (r *RequestsRepo) RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64, reason domain.WaitReason) error {
 	result, err := r.pool.Client.ExecContext(ctx, `UPDATE intent_requests
-	 SET reevaluations=$2, wait_expires_at=$3, evidence_cursor=GREATEST(evidence_cursor,$4), state_version=state_version+1, updated_at=now()
-	 WHERE id=$1::uuid AND state='open'`, requestID, reevaluations, waitExpiresAt, cursor)
+	 SET reason_code=$5, reevaluations=$2, wait_expires_at=$3, evidence_cursor=GREATEST(evidence_cursor,$4), state_version=state_version+1, updated_at=now()
+	 WHERE id=$1::uuid AND state='open'`, requestID, reevaluations, waitExpiresAt, cursor, reason)
 	if err != nil {
 		return fmt.Errorf("intent: reschedule request: %w", err)
 	}

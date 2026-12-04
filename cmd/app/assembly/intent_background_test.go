@@ -2,13 +2,16 @@ package assembly
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -481,5 +484,53 @@ func TestIntentFactSubjectRequiresExplicitIdentity(t *testing.T) {
 	task.Message.Text = "请称呼我阿白"
 	if got := intentapp.IntentFactSubjects(task); len(got) != 1 || got[0] != "22" {
 		t.Fatalf("self reference unavailable: %v", got)
+	}
+}
+
+type currentPictureFixture struct {
+	data  []byte
+	reads atomic.Int32
+}
+
+func (f *currentPictureFixture) Parts(context.Context, int64, string, []ob.Segment, string) ([]media.Part, error) {
+	f.reads.Add(1)
+	index := 0
+	return []media.Part{{MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(f.data), PictureSegment: &index}}, nil
+}
+
+func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
+	picture, err := os.ReadFile("../../../internal/intent/infrastructure/testdata/v3-image/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{"jev", "openai"} {
+		t.Run(protocol, func(t *testing.T) {
+			var received atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { received.Add(1); w.WriteHeader(http.StatusNoContent) }))
+			defer server.Close()
+			router, probe, in := newBackgroundFixture(protocol, server.URL)
+			reader := &currentPictureFixture{data: picture}
+			router.currentImageReader = reader
+			in.SemanticV3 = true
+			in.Policy = scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}
+			probe.policy = in.Policy
+			in.Now = time.Now()
+			in.Task.Message.CreatedAt = in.Now
+			in.Task.Segments = []ob.Segment{{Type: ob.SegImage}}
+			in.GroupContext = &intentdomain.GroupContext{Current: intentdomain.GroupEvidence{MessageID: in.Task.Message.MessageID, SenderID: in.Task.Message.SenderID}}
+			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if err == nil {
+					policy := in.Policy
+					policy.StoreMessages = false
+					probe.currentPolicy.Store(&policy)
+				}
+				return conn, err
+			}
+			out, _ := router.Decide(context.Background(), in)
+			if reader.reads.Load() != 1 || received.Load() != 0 || out.ExternalRequests != 0 || out.UnknownRequests != 0 || out.BackgroundFailure != "background_history_denied" {
+				t.Fatalf("read=%d received=%d classified=%+v", reader.reads.Load(), received.Load(), out)
+			}
+		})
 	}
 }

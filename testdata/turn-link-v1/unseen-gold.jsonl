@@ -1,0 +1,6 @@
+{"id":"u01","antecedent_id":"m2","target":"self_agent","recipient":"agent","interaction_id":"f1","receipt_id":"synthetic-f1","pair_id":"a","rationale":"“靠窗”和“木屑”同时指向修补台的两个位置方案中的靠窗方案。之后的旧书提醒已交付，钥匙消息只交代钥匙的位置。"}
+{"id":"u02","antecedent_id":"m4","target":"self_agent","recipient":"agent","interaction_id":"f2","receipt_id":"synthetic-f2","pair_id":"a","rationale":"两次交付顺序对调。修补台的靠窗方案在较晚的一轮，“木屑”仍能把这次取舍和那条回复对应起来。"}
+{"id":"u03","antecedent_id":"m2","target":"self_agent","recipient":"agent","interaction_id":"f1","receipt_id":"synthetic-f1","pair_id":"b","rationale":"人类只报告到场和板的位置。机器人较早一轮明确提出把纸质路线图压在透明板下，并说明可擦去雨水。"}
+{"id":"u04","antecedent_id":"m5","target":"human","recipient":"member_2","interaction_id":null,"receipt_id":null,"pair_id":"b","rationale":"人类带来的是现场新增的绕行图，并提出亲手压在板下。紧接的决定采纳了动作和擦干的理由。旧的机器人回复说的是原集合路线图。"}
+{"id":"u05","antecedent_id":"m4","target":"self_agent","recipient":"agent","interaction_id":"f2","receipt_id":"synthetic-f2","pair_id":"c","rationale":"“一起扔盒子里”和延后分拣呼应归还胸牌的收纳方案。人类消息只交代到达时间和马甲位置。"}
+{"id":"u06","antecedent_id":"m5","target":"human","recipient":"member_2","interaction_id":null,"receipt_id":null,"pair_id":"c","rationale":"人类指出备用钥匙目前难以分类，问是否先用空盒。触发消息同意把这堆钥匙一起装盒，之后再分。胸牌的收纳已有机器人回复。"}

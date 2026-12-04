@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,6 +37,9 @@ type LocalClient struct {
 // Decide answers the fixed classification contract with one chat request.
 // Decide 用一次对话请求回答固定分类契约。
 func (c *LocalClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	if in.SemanticV3 {
+		return classifyV3(ctx, in, c.Config.CurrentImageReader, c.DecideV3)
+	}
 	return c.classify(ctx, in)
 }
 
@@ -76,6 +78,7 @@ func (c *LocalClient) classify(ctx context.Context, in domain.Input) (domain.Cla
 	answer.ExternalRequests = 1
 	answer.Usage = usage.value()
 	if err != nil {
+		answer.ModelEvidence.CallFailed = true
 		return answer, err
 	}
 	return answer, parseErr
@@ -94,7 +97,7 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 	recent := make([]map[string]any, 0, len(history))
 	for _, m := range history {
 		entry := map[string]any{"sender": fmt.Sprintf("user_%d", m.SenderID), "text": semanticText(m.Text)}
-		if m.IsBot {
+		if m.IsSelf(in.Task.BotID) {
 			entry["sender"] = "bot"
 		}
 		if !m.CreatedAt.IsZero() && !currentTime.IsZero() {
@@ -111,7 +114,7 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 		"mentions_bot":               in.MentionsBot(),
 		"replies_to_bot":             in.RepliesToBot(),
 	}
-	if in.Task.Message.IsBot {
+	if in.Task.Message.IsSelf(in.Task.BotID) {
 		payload["current_message"].(map[string]any)["sender"] = "bot"
 	}
 	if in.CallIdentity != nil && in.CallIdentity.BotID == in.Task.BotID {
@@ -171,7 +174,7 @@ func classificationUserPrompt(state string, requireFocus bool) string {
 
 // chat performs one OpenAI-compatible chat completion request.
 // chat 执行一次 OpenAI 兼容的对话补全请求。
-func (c *LocalClient) chat(ctx context.Context, systemPrompt, userContent string, usage *semanticUsageCounter) (string, error) {
+func (c *LocalClient) chat(ctx context.Context, systemPrompt string, userContent any, usage *semanticUsageCounter) (string, error) {
 	effort := "none"
 	if c.Config.Thinking {
 		effort = c.Config.ReasoningEffort
@@ -185,7 +188,7 @@ func (c *LocalClient) chat(ctx context.Context, systemPrompt, userContent string
 	}
 	requestBody := map[string]any{
 		"model": c.Config.Model,
-		"messages": []map[string]string{
+		"messages": []map[string]any{
 			{"role": "system", "content": systemPrompt},
 			{"role": "user", "content": userContent},
 		},
@@ -265,36 +268,43 @@ func parseClassificationJSON(content string, requireFocus bool) (domain.Classifi
 	if err := json.Unmarshal([]byte(content[start:end+1]), &raw); err != nil {
 		return out, fmt.Errorf("local: invalid answer JSON: %w", err)
 	}
-	if _, ok := domain.SceneByID(raw.PrimaryScene); !ok {
-		return out, fmt.Errorf("local: answer %s out of range: %s", domain.QuestionSceneKey, raw.PrimaryScene)
+	var firstErr error
+	check := func(valid bool, key string) {
+		if valid {
+			out.ModelEvidence.Partial = true
+		} else if firstErr == nil {
+			firstErr = fmt.Errorf("local: invalid %s answer", key)
+		}
 	}
-	switch domain.SceneTarget(raw.Target) {
-	case domain.TargetSelfAgent, domain.TargetOtherAgent, domain.TargetHuman, domain.TargetGroup, domain.TargetUnknown, domain.TargetNone:
-	default:
-		return out, fmt.Errorf("local: answer %s out of range: %s", domain.QuestionTargetKey, raw.Target)
+	check(domain.SelectableScene(raw.PrimaryScene), domain.QuestionSceneKey)
+	target := domain.SceneTarget(raw.Target)
+	check(target.Valid(), domain.QuestionTargetKey)
+	if target.Valid() {
+		out.ModelEvidence.Target = target
 	}
-	if raw.MessageState != domain.MessageStateComplete && raw.MessageState != domain.MessageStateIncomplete {
-		return out, fmt.Errorf("local: answer %s out of range: %s", domain.QuestionStateKey, raw.MessageState)
-	}
-	switch domain.ControlIntent(raw.Control) {
+	check(raw.MessageState == domain.MessageStateComplete || raw.MessageState == domain.MessageStateIncomplete, domain.QuestionStateKey)
+	control := domain.ControlIntent(raw.Control)
+	switch control {
 	case domain.ControlNone, domain.ControlMuteRequest, domain.ControlUnmuteRequest, domain.ControlStopTask, domain.ControlOverreach:
+		check(true, domain.QuestionControlKey)
 	default:
-		return out, fmt.Errorf("local: answer %s out of range: %s", domain.QuestionControlKey, raw.Control)
+		check(false, domain.QuestionControlKey)
 	}
-	// Null or missing noul answers are malformed, not zero.
-	// noul 回答缺失或为 null 属于畸形，而不是零值。
-	if raw.AlreadyResolved == nil || raw.Confidence == nil ||
-		math.IsNaN(*raw.AlreadyResolved) || *raw.AlreadyResolved < 0 || *raw.AlreadyResolved > 1 ||
-		math.IsNaN(*raw.Confidence) || *raw.Confidence < 0 || *raw.Confidence > 1 {
-		return out, fmt.Errorf("local: noul answers out of range")
-	}
+	validNoul := func(value *float64) bool { return value != nil && *value >= 0 && *value <= 1 }
+	check(validNoul(raw.AlreadyResolved), domain.QuestionResolvedKey)
+	check(validNoul(raw.Confidence), domain.QuestionConfidenceKey)
 	if requireFocus {
 		var relation domain.FocusRelation
-		if err := json.Unmarshal(raw.FocusRelation, &relation); err != nil || !relation.Valid() {
-			return out, fmt.Errorf("local: invalid %s answer", domain.QuestionFocusRelationKey)
+		valid := json.Unmarshal(raw.FocusRelation, &relation) == nil && relation.Valid()
+		check(valid, domain.QuestionFocusRelationKey)
+		if valid {
+			out.ModelEvidence.FocusRelation = relation
 		}
-		out.FocusRelation = relation
 	}
+	if firstErr != nil {
+		return out, firstErr
+	}
+	out.FocusRelation = out.ModelEvidence.FocusRelation
 	out.PrimaryScene = raw.PrimaryScene
 	out.Scenes = []string{raw.PrimaryScene}
 	out.Target = domain.SceneTarget(raw.Target)
@@ -302,6 +312,7 @@ func parseClassificationJSON(content string, requireFocus bool) (domain.Classifi
 	out.Control = domain.ControlIntent(raw.Control)
 	out.AlreadyResolved = *raw.AlreadyResolved
 	out.Confidence = *raw.Confidence
+	out.ModelEvidence.Partial = false
 	out.Available = true
 	out.FailureCode = ""
 	return out, nil

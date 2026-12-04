@@ -5,7 +5,10 @@
 // Prompt 不能改变输出结构。
 package domain
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Classification question keys of the fixed classification contract.
 // 固定分类契约的分类问题键。
@@ -55,7 +58,7 @@ func FocusRelationQuestion() PromptQuestion {
 		string(FocusRelationInvitedQuestion): "接受机器人继续提问或提交查询的邀请，可更换话题",
 		string(FocusRelationFollowup):        "延续上一轮的追问、纠正或补充",
 		string(FocusRelationClosure):         "表示感谢或结束对话，无需继续回应",
-		string(FocusRelationOther):           "明确向其他人、其他机器人或群体发话",
+		string(FocusRelationOther):           "明确向其他用户或群体发话",
 	}}
 }
 
@@ -66,12 +69,11 @@ type SceneTarget string
 // Supported targets mirror the design document.
 // 取值与设计文档一致。
 const (
-	TargetSelfAgent  SceneTarget = "self_agent"
-	TargetOtherAgent SceneTarget = "other_agent"
-	TargetHuman      SceneTarget = "human"
-	TargetGroup      SceneTarget = "group"
-	TargetUnknown    SceneTarget = "unknown"
-	TargetNone       SceneTarget = "none"
+	TargetSelfAgent SceneTarget = "self_agent"
+	TargetHuman     SceneTarget = "human"
+	TargetGroup     SceneTarget = "group"
+	TargetUnknown   SceneTarget = "unknown"
+	TargetNone      SceneTarget = "none"
 )
 
 // ControlIntent is the control action detected inside the message. Control
@@ -96,13 +98,49 @@ const (
 	MessageStateIncomplete = "incomplete"
 )
 
+// ClassificationEvidence holds validated wire values before decision defaults are applied.
+// ClassificationEvidence 保留赋予决策默认值之前的合规模型回答。
+type ClassificationEvidence struct {
+	CallFailed    bool
+	Target        SceneTarget
+	FocusRelation FocusRelation
+	Partial       bool
+}
+
+func (t SceneTarget) Valid() bool {
+	switch t {
+	case TargetSelfAgent, TargetHuman, TargetGroup, TargetUnknown, TargetNone:
+		return true
+	}
+	return false
+}
+
+// UnmarshalJSON reads legacy stored targets as human; live model parsers validate raw strings first.
+// UnmarshalJSON 将历史存储的旧目标读作 human；实时模型解析器先校验原始字符串。
+func (t *SceneTarget) UnmarshalJSON(raw []byte) error {
+	value := string(*t)
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	switch value {
+	case "other_agent", "other_bot":
+		value = string(TargetHuman)
+	}
+	*t = SceneTarget(value)
+	return nil
+}
+
 // Classification is the structured answer of one scene-classification call.
 // Available=false means the answer is unusable and the pipeline degrades.
 // Classification 是一次场景分类调用的结构化回答。
 // Available=false 表示回答不可用，流水线随之降级。
 type Classification struct {
+	SemanticV3         *SemanticV3Result           `json:",omitempty"`
+	SemanticV3Window   *SemanticV3WindowEvidence   `json:",omitempty"`
+	ContinuationRepair *ContinuationRepairEvidence `json:",omitempty"`
 	disclosureRevision int64
-	FocusRelation      FocusRelation `json:",omitempty"`
+	ModelEvidence      ClassificationEvidence `json:"-"`
+	FocusRelation      FocusRelation          `json:",omitempty"`
 	PrimaryScene       string
 	Scenes             []string
 	Target             SceneTarget
@@ -146,7 +184,7 @@ func Unavailable(failureCode string, external, unknown int) Classification {
 // sceneCriteria 渲染 primary_scene 问题的固定条件表。
 func sceneCriteria() map[string]string {
 	out := make(map[string]string, len(sceneCatalog))
-	for _, scene := range sceneCatalog {
+	for _, scene := range SceneCatalog() {
 		out[scene.ID] = string(scene.Class) + "类 " + scene.Title
 	}
 	return out
@@ -168,14 +206,13 @@ func classificationQuestion(key string) PromptQuestion {
 		return PromptQuestion{
 			Type: "choice",
 			Instructions: "判断本条消息实际的接收者。区分被谈论的对象与被叫来回答的人；" +
-				"仅提及、引用或转述机器人不等于面向机器人。",
+				"仅提及、引用或转述机器人不等于面向机器人。除本机器人外，每个具体账号都是独立的用户。",
 			Criteria: map[string]string{
-				string(TargetSelfAgent):  "正在向本机器人发话并期待回应",
-				string(TargetOtherAgent): "正在向另一位机器人或智能体发话",
-				string(TargetHuman):      "正在向某位人类成员发话",
-				string(TargetGroup):      "面向全体成员的开放发言",
-				string(TargetUnknown):    "接收者不明，可能面向任何人",
-				string(TargetNone):       "没有明确接收者，如自言自语",
+				string(TargetSelfAgent): "正在向本机器人发话并期待回应",
+				string(TargetHuman):     "正在向本机器人之外的具体用户发话",
+				string(TargetGroup):     "面向全体成员的开放发言",
+				string(TargetUnknown):   "接收者不明，可能面向任何人",
+				string(TargetNone):      "没有明确接收者，如自言自语",
 			},
 		}
 	case QuestionStateKey:

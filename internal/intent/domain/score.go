@@ -83,13 +83,14 @@ const (
 // ScoreBreakdown is the explainable five-dimension result of one decision.
 // ScoreBreakdown 是单次决策可解释的五维结果。
 type ScoreBreakdown struct {
-	Addressing int      `json:"addressing"`
-	Intent     int      `json:"intent"`
-	Context    int      `json:"context"`
-	Value      int      `json:"value"`
-	Penalty    int      `json:"penalty"`
-	Total      int      `json:"total"`
-	Reasons    []string `json:"reasons,omitempty"`
+	PolicyVersion string   `json:"policy_version,omitempty"`
+	Addressing    int      `json:"addressing"`
+	Intent        int      `json:"intent"`
+	Context       int      `json:"context"`
+	Value         int      `json:"value"`
+	Penalty       int      `json:"penalty"`
+	Total         int      `json:"total"`
+	Reasons       []string `json:"reasons,omitempty"`
 }
 
 // ScoreDecision computes the breakdown and maps the total to a decision.
@@ -98,6 +99,12 @@ type ScoreBreakdown struct {
 // ScoreDecision 计算细目并把总分映射为决策。强制闸门已给出结论时调用方
 // 跳过本函数；评分只在兜底路径运行。
 func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBreakdown, Decision, string) {
+	if usesV3Participation(in, cls) {
+		if hard := EvaluateHardRules(in, cls, meta); hard.ReasonCode != "" {
+			return ScoreBreakdown{PolicyVersion: v3ParticipationVersion}, hard.Action, hard.ReasonCode
+		}
+		return scoreV3Proactive(in, cls)
+	}
 	scene, ok := SceneByID(cls.PrimaryScene)
 	breakdown := ScoreBreakdown{}
 	if !ok || !SceneHasVector(cls.PrimaryScene) {
@@ -118,7 +125,7 @@ func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBre
 		breakdown.Addressing = 20
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyConflict)
 	}
-	open := in.Task.Kind == "group" && cls.Proactive() && cls.Target != TargetHuman && cls.Target != TargetOtherAgent && cls.Target != TargetNone
+	open := in.Task.Kind == "group" && cls.Proactive() && cls.Target != TargetHuman && cls.Target != TargetNone
 	if open && cls.Available {
 		if meta.Explicit {
 			breakdown.Addressing = 40

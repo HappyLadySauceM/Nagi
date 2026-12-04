@@ -52,6 +52,10 @@ type AgentOutboundMessage struct {
 	PlatformMessageID *int64 `json:"platform_message_id,omitempty"`
 	// ErrorCode holds the value of the "error_code" field.
 	ErrorCode *string `json:"error_code,omitempty"`
+	// FocusClaimJobID holds the value of the "focus_claim_job_id" field.
+	FocusClaimJobID *int64 `json:"focus_claim_job_id,omitempty"`
+	// FocusConsumedBy holds the value of the "focus_consumed_by" field.
+	FocusConsumedBy *uuid.UUID `json:"focus_consumed_by,omitempty"`
 	// ResumeDigest holds the value of the "resume_digest" field.
 	ResumeDigest *string `json:"resume_digest,omitempty"`
 	// MemoryDependencies holds the value of the "memory_dependencies" field.
@@ -134,9 +138,11 @@ func (*AgentOutboundMessage) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case agentoutboundmessage.FieldFocusConsumedBy:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case agentoutboundmessage.FieldPayload, agentoutboundmessage.FieldMemoryDependencies, agentoutboundmessage.FieldSendPermit, agentoutboundmessage.FieldResumeResult:
 			values[i] = new([]byte)
-		case agentoutboundmessage.FieldJobID, agentoutboundmessage.FieldBotID, agentoutboundmessage.FieldSequence, agentoutboundmessage.FieldTargetID, agentoutboundmessage.FieldChargeChars, agentoutboundmessage.FieldPlatformMessageID:
+		case agentoutboundmessage.FieldJobID, agentoutboundmessage.FieldBotID, agentoutboundmessage.FieldSequence, agentoutboundmessage.FieldTargetID, agentoutboundmessage.FieldChargeChars, agentoutboundmessage.FieldPlatformMessageID, agentoutboundmessage.FieldFocusClaimJobID:
 			values[i] = new(sql.NullInt64)
 		case agentoutboundmessage.FieldRunID, agentoutboundmessage.FieldToolCallID, agentoutboundmessage.FieldTextContent, agentoutboundmessage.FieldTargetKind, agentoutboundmessage.FieldAction, agentoutboundmessage.FieldStatus, agentoutboundmessage.FieldErrorCode, agentoutboundmessage.FieldResumeDigest:
 			values[i] = new(sql.NullString)
@@ -259,6 +265,20 @@ func (_m *AgentOutboundMessage) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.ErrorCode = new(string)
 				*_m.ErrorCode = value.String
+			}
+		case agentoutboundmessage.FieldFocusClaimJobID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field focus_claim_job_id", values[i])
+			} else if value.Valid {
+				_m.FocusClaimJobID = new(int64)
+				*_m.FocusClaimJobID = value.Int64
+			}
+		case agentoutboundmessage.FieldFocusConsumedBy:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field focus_consumed_by", values[i])
+			} else if value.Valid {
+				_m.FocusConsumedBy = new(uuid.UUID)
+				*_m.FocusConsumedBy = *value.S.(*uuid.UUID)
 			}
 		case agentoutboundmessage.FieldResumeDigest:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -414,6 +434,16 @@ func (_m *AgentOutboundMessage) String() string {
 	if v := _m.ErrorCode; v != nil {
 		builder.WriteString("error_code=")
 		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.FocusClaimJobID; v != nil {
+		builder.WriteString("focus_claim_job_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.FocusConsumedBy; v != nil {
+		builder.WriteString("focus_consumed_by=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	if v := _m.ResumeDigest; v != nil {

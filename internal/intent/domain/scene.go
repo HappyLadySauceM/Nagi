@@ -69,7 +69,7 @@ var sceneCatalog = []Scene{
 	{ID: "D01", Class: SceneClassD, Title: "@其他用户", A: 0, I: 25, P: 20},
 	{ID: "D02", Class: SceneClassD, Title: "称呼其他用户", A: 0, I: 25, P: 20},
 	{ID: "D03", Class: SceneClassD, Title: "引用其他用户", A: 0, I: 5, C: 5, P: 20},
-	{ID: "D04", Class: SceneClassD, Title: "向其他角色提问", A: 0, I: 25, C: 5, P: 20},
+	{ID: "D04", Class: SceneClassD, Title: "向其他用户提问", A: 0, I: 25, C: 5, P: 20},
 	{ID: "D05", Class: SceneClassD, Title: "人类连续交流", A: 0, I: 5, P: 40},
 	{ID: "E01", Class: SceneClassE, Title: "日常闲聊", A: 10, I: 5, V: 5},
 	{ID: "E02", Class: SceneClassE, Title: "玩笑、调侃", A: 0, I: 5, V: 5, P: 15},
@@ -127,13 +127,24 @@ func SceneByID(id string) (Scene, bool) {
 	return scene, ok
 }
 
-// SceneCatalog returns the scenes in stable id order.
-// SceneCatalog 按稳定的 ID 顺序返回场景目录。
+// SceneCatalog returns the model-selectable scenes. Retired J entries are only for historical lookup.
+// SceneCatalog 返回模型可选场景；退役的 J 类仅供历史查询。
 func SceneCatalog() []Scene {
-	out := make([]Scene, len(sceneCatalog))
-	copy(out, sceneCatalog)
+	out := make([]Scene, 0, len(sceneCatalog))
+	for _, scene := range sceneCatalog {
+		if scene.Class != SceneClassJ {
+			out = append(out, scene)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// SelectableScene reports whether a live model may choose this scene.
+// SelectableScene 报告实时模型是否可以选择此场景。
+func SelectableScene(id string) bool {
+	scene, ok := SceneByID(id)
+	return ok && scene.Class != SceneClassJ
 }
 
 // SceneHasVector reports whether the scene carries a score vector; rule-only

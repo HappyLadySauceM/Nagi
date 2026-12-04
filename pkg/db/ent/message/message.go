@@ -41,6 +41,12 @@ const (
 	FieldOutboundID = "outbound_id"
 	// FieldMemoryAuthorizationEventID holds the string denoting the memory_authorization_event_id field in the database.
 	FieldMemoryAuthorizationEventID = "memory_authorization_event_id"
+	// EdgeInteractionRoots holds the string denoting the interaction_roots edge name in mutations.
+	EdgeInteractionRoots = "interaction_roots"
+	// EdgeInteractionSources holds the string denoting the interaction_sources edge name in mutations.
+	EdgeInteractionSources = "interaction_sources"
+	// EdgeInteractionReplies holds the string denoting the interaction_replies edge name in mutations.
+	EdgeInteractionReplies = "interaction_replies"
 	// EdgeMemoryFactSources holds the string denoting the memory_fact_sources edge name in mutations.
 	EdgeMemoryFactSources = "memory_fact_sources"
 	// EdgeConversationIDRef holds the string denoting the conversation_id_ref edge name in mutations.
@@ -61,6 +67,27 @@ const (
 	MemoryFieldID = "memory_id"
 	// Table holds the table name of the message in the database.
 	Table = "messages"
+	// InteractionRootsTable is the table that holds the interaction_roots relation/edge.
+	InteractionRootsTable = "intent_interaction_turns"
+	// InteractionRootsInverseTable is the table name for the IntentInteractionTurn entity.
+	// It exists in this package in order to avoid circular dependency with the "intentinteractionturn" package.
+	InteractionRootsInverseTable = "intent_interaction_turns"
+	// InteractionRootsColumn is the table column denoting the interaction_roots relation/edge.
+	InteractionRootsColumn = "root_message_id"
+	// InteractionSourcesTable is the table that holds the interaction_sources relation/edge.
+	InteractionSourcesTable = "intent_interaction_turns"
+	// InteractionSourcesInverseTable is the table name for the IntentInteractionTurn entity.
+	// It exists in this package in order to avoid circular dependency with the "intentinteractionturn" package.
+	InteractionSourcesInverseTable = "intent_interaction_turns"
+	// InteractionSourcesColumn is the table column denoting the interaction_sources relation/edge.
+	InteractionSourcesColumn = "source_message_id"
+	// InteractionRepliesTable is the table that holds the interaction_replies relation/edge.
+	InteractionRepliesTable = "intent_interaction_turns"
+	// InteractionRepliesInverseTable is the table name for the IntentInteractionTurn entity.
+	// It exists in this package in order to avoid circular dependency with the "intentinteractionturn" package.
+	InteractionRepliesInverseTable = "intent_interaction_turns"
+	// InteractionRepliesColumn is the table column denoting the interaction_replies relation/edge.
+	InteractionRepliesColumn = "reply_message_id"
 	// MemoryFactSourcesTable is the table that holds the memory_fact_sources relation/edge.
 	MemoryFactSourcesTable = "memory_fact_sources"
 	// MemoryFactSourcesInverseTable is the table name for the MemoryFactSource entity.
@@ -214,6 +241,48 @@ func ByMemoryAuthorizationEventID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMemoryAuthorizationEventID, opts...).ToFunc()
 }
 
+// ByInteractionRootsCount orders the results by interaction_roots count.
+func ByInteractionRootsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newInteractionRootsStep(), opts...)
+	}
+}
+
+// ByInteractionRoots orders the results by interaction_roots terms.
+func ByInteractionRoots(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newInteractionRootsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByInteractionSourcesCount orders the results by interaction_sources count.
+func ByInteractionSourcesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newInteractionSourcesStep(), opts...)
+	}
+}
+
+// ByInteractionSources orders the results by interaction_sources terms.
+func ByInteractionSources(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newInteractionSourcesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByInteractionRepliesCount orders the results by interaction_replies count.
+func ByInteractionRepliesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newInteractionRepliesStep(), opts...)
+	}
+}
+
+// ByInteractionReplies orders the results by interaction_replies terms.
+func ByInteractionReplies(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newInteractionRepliesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByMemoryFactSourcesCount orders the results by memory_fact_sources count.
 func ByMemoryFactSourcesCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -289,6 +358,27 @@ func ByMemoryExtractionJobsMessageID(term sql.OrderTerm, terms ...sql.OrderTerm)
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newMemoryExtractionJobsMessageIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
+}
+func newInteractionRootsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(InteractionRootsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, InteractionRootsTable, InteractionRootsColumn),
+	)
+}
+func newInteractionSourcesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(InteractionSourcesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, InteractionSourcesTable, InteractionSourcesColumn),
+	)
+}
+func newInteractionRepliesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(InteractionRepliesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, InteractionRepliesTable, InteractionRepliesColumn),
+	)
 }
 func newMemoryFactSourcesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

@@ -38,17 +38,24 @@ type Message struct {
 	CreatedAt time.Time
 }
 
+// IsSelf identifies the receiving account by ID, even when a stored role flag is stale.
+// IsSelf 按 ID 识别接收账号，也适用于旧角色标记不准确的记录。
+func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == botID }
+
 // Task is one decision task derived from an inbound message job.
 // Task 是从入站消息任务派生的决策任务。
 type Task struct {
-	ClaimToken     string
-	JobID          int64
-	BotID          int64
-	Kind           string
-	TargetID       int64
-	ConversationID string
-	Message        Message
-	Segments       []obdomain.Segment
+	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
+	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
+	ReplySemanticV3 bool `json:"-"`
+	ClaimToken      string
+	JobID           int64
+	BotID           int64
+	Kind            string
+	TargetID        int64
+	ConversationID  string
+	Message         Message
+	Segments        []obdomain.Segment
 }
 
 // BotActivity holds storage-derived bot reply metadata used by rate rules.
@@ -65,7 +72,8 @@ type BotActivity struct {
 // RequestContext mirrors the open wait request coordinated for this scope.
 // RequestContext 镜像该作用域当前未决的等待请求。
 type RequestContext struct {
-	OriginSenderID   int64 `json:",omitempty"`
+	WaitReason       WaitReason `json:",omitempty"`
+	OriginSenderID   int64      `json:",omitempty"`
 	ID               string
 	OriginJobID      int64
 	Reevaluations    int
@@ -73,20 +81,25 @@ type RequestContext struct {
 	MergedMessageIDs []int64
 	// Delta holds authorized messages received during the wait, oldest first.
 	// Delta 按时间正序保存等待期间收到的已授权消息。
-	Delta []Message `json:",omitempty"`
+	Delta             []Message `json:",omitempty"`
+	Accumulated       []Message `json:",omitempty"`
+	EvidenceTruncated bool      `json:",omitempty"`
 }
 
 // Input is the full decision input assembled by the pipeline.
 // Input 是流水线组装的完整决策输入。
 type Input struct {
-	Task         Task
-	BotName      string
-	CallIdentity *CallIdentity
+	SemanticV3         bool `json:"-"`
+	ContinuationRepair bool `json:"-"`
+	Task               Task
+	BotName            string
+	CallIdentity       *CallIdentity
 	// Recent is chronological authorized history including bot replies.
 	// Recent 是按时间正序的授权历史，包含机器人回复。
 	Recent []Message
 	// Request is the open wait request of this scope; nil when none exists.
 	// Request 是该作用域的未决等待请求；不存在时为 nil。
+	FocusCandidates      []FocusTurn `json:"-"`
 	Focus                *FocusTurn
 	Request              *RequestContext
 	GroupContext         *GroupContext
@@ -164,7 +177,7 @@ func (in Input) RepliesToBot() bool {
 		return false
 	}
 	for _, m := range in.Recent {
-		if m.IsBot && itoa(m.MessageID) == replyID {
+		if m.IsSelf(in.Task.BotID) && itoa(m.MessageID) == replyID {
 			return true
 		}
 	}
@@ -184,7 +197,7 @@ func (in Input) BotLastSpoke() int64 {
 		return int64(in.Now.Sub(in.Activity.LastReplyAt).Seconds())
 	}
 	for i := len(in.Recent) - 1; i >= 0; i-- {
-		if in.Recent[i].IsBot {
+		if in.Recent[i].IsSelf(in.Task.BotID) {
 			return int64(in.Now.Sub(in.Recent[i].CreatedAt).Seconds())
 		}
 	}
@@ -199,7 +212,7 @@ func (in Input) BotRepliesLastHour() int {
 	}
 	count := 0
 	for _, m := range in.Recent {
-		if m.IsBot && in.Now.Sub(m.CreatedAt) <= time.Hour {
+		if m.IsSelf(in.Task.BotID) && in.Now.Sub(m.CreatedAt) <= time.Hour {
 			count++
 		}
 	}
@@ -324,8 +337,9 @@ type FinalDecision struct {
 	HardRule      string `json:",omitempty"`
 	ControlIntent string `json:",omitempty"`
 	LatencyMS     int64
-	WaitTimeMS    int64  `json:",omitempty"`
-	RequestID     string `json:",omitempty"`
+	WaitTimeMS    int64       `json:",omitempty"`
+	RequestID     string      `json:",omitempty"`
+	WaitFinish    *WaitFinish `json:",omitempty"`
 	RunID         string
 	FlowVersion   string
 	Steps         []Step

@@ -35,6 +35,35 @@ func classificationFixture() domain.Input {
 	}
 }
 
+func TestLiveClassificationRejectsRetiredChoices(t *testing.T) {
+	user := classificationUserPrompt("{}", true)
+	questions := v3Questions(v3Fixture())
+	for _, retired := range []string{"other_agent", "other_bot", "J01", "J02", "J03", "J04", "J05"} {
+		t.Run(retired, func(t *testing.T) {
+			if strings.Contains(user, retired) || strings.Contains(v3Prompt, retired) || questions[domain.QuestionTargetKey].Criteria[retired] != "" || questions[domain.QuestionSceneKey].Criteria[retired] != "" {
+				t.Fatal("retired choice advertised")
+			}
+			key, current := "target", "self_agent"
+			if strings.HasPrefix(retired, "J") {
+				key, current = "primary_scene", "A01"
+			}
+			legacy := strings.Replace(classificationAnswer(), strconv.Quote(current), strconv.Quote(retired), 1)
+			result, err := parseClassificationJSON(legacy, false)
+			if err == nil || result.Available || result.ModelEvidence.Target == domain.TargetHuman {
+				t.Fatal("retired OpenAI choice accepted")
+			}
+			v3 := strings.Replace(v3Answer, strconv.Quote(current), strconv.Quote(retired), 1)
+			if key == "primary_scene" {
+				v3 = strings.Replace(v3Answer, `"B01"`, strconv.Quote(retired), 1)
+			}
+			answer := parseV3(v3Fixture(), []byte(v3))
+			if answer.Status != "partial" || len(answer.Issues) != 1 || answer.Issues[0] != key || answer.Prediction.Target == domain.TargetHuman {
+				t.Fatalf("retired V3 choice accepted: %+v", answer)
+			}
+		})
+	}
+}
+
 func classificationAnswer() string {
 	return `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":0,"confidence":0.9}`
 }
@@ -89,7 +118,12 @@ func TestWaitDeltaClassificationPayload(t *testing.T) {
 	in.GroupContext.HistoryUnits = len(history)
 	in.Request = &domain.RequestContext{}
 	for i := range 8 {
-		in.Request.Delta = append(in.Request.Delta, domain.Message{SenderID: 9, Text: strconv.Itoa(i) + "[图片]" + strings.Repeat("补", 188)})
+		m := domain.Message{SenderID: 9, Text: strconv.Itoa(i) + "[图片]" + strings.Repeat("补", 188)}
+		if i < 4 {
+			in.Request.Accumulated = append(in.Request.Accumulated, m)
+		} else {
+			in.Request.Delta = append(in.Request.Delta, m)
+		}
 	}
 	for _, provider := range []string{"chat", "jev"} {
 		t.Run(provider, func(t *testing.T) {
@@ -118,8 +152,10 @@ func TestWaitDeltaClassificationPayload(t *testing.T) {
 					reply = `{"choices":[{"message":{"content":` + strconv.Quote(classificationAnswer()) + `}}]}`
 				}
 				var state struct {
-					Delta json.RawMessage     `json:"wait_delta"`
-					Group domain.GroupContext `json:"group_context"`
+					Delta     json.RawMessage     `json:"wait_delta"`
+					Prior     json.RawMessage     `json:"accumulated_evidence"`
+					Truncated bool                `json:"wait_evidence_truncated"`
+					Group     domain.GroupContext `json:"group_context"`
 				}
 				if err := json.Unmarshal(body.State, &state); err != nil {
 					t.Error(err)
@@ -129,20 +165,24 @@ func TestWaitDeltaClassificationPayload(t *testing.T) {
 					t.Error("lost original message")
 				}
 				if allowed {
-					var delta []struct{ Sender, Text string }
-					if err := json.Unmarshal(state.Delta, &delta); err != nil || len(delta) != 6 {
+					var delta, prior []struct{ Sender, Text string }
+					if err := json.Unmarshal(state.Prior, &prior); err != nil || len(prior) != 2 || !state.Truncated {
+						t.Errorf("prior=%d truncated=%v err=%v", len(prior), state.Truncated, err)
+						return
+					}
+					if err := json.Unmarshal(state.Delta, &delta); err != nil || len(delta) != 4 {
 						t.Errorf("delta length=%d, err=%v", len(delta), err)
 						return
 					}
-					for i, m := range delta {
+					for i, m := range append(prior, delta...) {
 						if !strings.HasPrefix(m.Text, strconv.Itoa(i+2)+"[图片]") || len([]rune(m.Text)) != 192 || m.Sender != "user_9" {
 							t.Errorf("incorrect delta at %d", i)
 						}
 					}
-					if state.Group.HistoryUnits+len(state.Delta) > domain.GroupContextBudget || !state.Group.Truncated {
+					if state.Group.HistoryUnits+len(state.Delta)+len(state.Prior) > domain.GroupContextBudget || !state.Group.Truncated {
 						t.Error("history and delta exceeded the shared budget")
 					}
-				} else if state.Delta != nil {
+				} else if state.Delta != nil || state.Prior != nil {
 					t.Error("delta visible without history permission")
 				}
 				_, _ = io.WriteString(w, reply)
@@ -329,10 +369,27 @@ func TestSemanticFocusWire(t *testing.T) {
 				} else {
 					answer, err = (&JevClient{cfg: cfg, client: server.Client()}).Decide(context.Background(), in)
 				}
+				wantRelation := domain.FocusRelation("")
+				if tc.active && !tc.invalid {
+					wantRelation = domain.FocusRelation(tc.relation)
+				}
+				if got := answer.ModelEvidence; got.Target != domain.TargetSelfAgent || got.FocusRelation != wantRelation || got.Partial != tc.invalid {
+					t.Errorf("wire evidence = %+v", got)
+				}
 				if requests.Load() != 1 || (err != nil) != tc.invalid || answer.Available == tc.invalid || tc.active && !tc.invalid && string(answer.FocusRelation) != tc.relation || !tc.active && answer.FocusRelation != "" {
 					t.Fatalf("answer=%+v err=%v requests=%d", answer, err, requests.Load())
 				}
 			})
 		}
+	}
+}
+
+func TestLocalCallErrorEvidence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer server.Close()
+	client := LocalClient{Config: JevConfig{Endpoint: server.URL}, Client: server.Client()}
+	answer, err := client.Decide(context.Background(), classificationFixture())
+	if err == nil || answer.Available || answer.FailureCode != ClassificationInvalidAnswer || answer.ModelEvidence != (domain.ClassificationEvidence{CallFailed: true}) {
+		t.Fatalf("answer=%+v err=%v", answer, err)
 	}
 }

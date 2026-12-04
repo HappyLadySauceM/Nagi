@@ -5,13 +5,22 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
+	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -46,6 +55,7 @@ func (f *fakeClassifier) Decide(_ context.Context, in domain.Input) (domain.Clas
 }
 
 type fakeRequests struct {
+	quiet     domain.Classification
 	waitReads int
 	mu        sync.Mutex
 	open      map[string]domain.RequestRecord
@@ -98,15 +108,19 @@ func (f *fakeRequests) threadKey(msg domain.Message) string {
 	return "sender:" + strconv.FormatInt(msg.SenderID, 10)
 }
 
-func (f *fakeRequests) WaitMessages(_ context.Context, record domain.RequestRecord, limit int) ([]domain.Message, error) {
+func (f *fakeRequests) WaitMessages(_ context.Context, record domain.RequestRecord, afterRow int64, asOf time.Time, limit int) ([]domain.Message, error) {
 	f.waitReads++
 	var delta []domain.Message
 	for _, msg := range f.messages[record.ConversationID] {
-		if msg.RowID > record.EvidenceCursor && f.threadKey(msg) == record.ThreadKey && len(delta) < limit {
+		if !msg.CreatedAt.After(asOf) && msg.RowID > afterRow && f.threadKey(msg) == record.ThreadKey {
 			delta = append(delta, msg)
 		}
 	}
-	return delta, nil
+	return delta[max(0, len(delta)-limit):], nil
+}
+
+func (f *fakeRequests) QuietObservation(_ context.Context, _ domain.RequestRecord, _ time.Time) (domain.Classification, error) {
+	return f.quiet, nil
 }
 
 func (f *fakeRequests) CreateRequest(_ context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error) {
@@ -139,13 +153,14 @@ func (f *fakeRequests) MergeMessage(_ context.Context, requestID string, message
 	return nil
 }
 
-func (f *fakeRequests) RescheduleRequest(_ context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error {
+func (f *fakeRequests) RescheduleRequest(_ context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64, reason domain.WaitReason) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	record, ok := f.open[requestID]
 	if !ok || !record.Open() {
 		return errors.New("request closed")
 	}
+	record.ReasonCode = string(reason)
 	record.EvidenceCursor = cursor
 	record.Reevaluations = reevaluations
 	record.WaitExpiresAt = waitExpiresAt
@@ -202,13 +217,19 @@ func (f *fakeSilences) Silenced(_ context.Context, _ int64, _ string, _ int64, u
 }
 
 type recordingRecorder struct {
+	requests  *fakeRequests
 	mu        sync.Mutex
 	decisions []domain.FinalDecision
 }
 
-func (r *recordingRecorder) Record(_ context.Context, _ int64, decision domain.FinalDecision, _ ...string) error {
+func (r *recordingRecorder) Record(ctx context.Context, _ int64, decision domain.FinalDecision, _ ...string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if f := decision.WaitFinish; f != nil {
+		if err := r.requests.FinishRequest(ctx, f.RequestID, f.State, f.Reason); err != nil {
+			return err
+		}
+	}
 	r.decisions = append(r.decisions, decision)
 	return nil
 }
@@ -240,6 +261,7 @@ func newEngineHarness(t *testing.T) *engineHarness {
 		recorder:   &recordingRecorder{},
 		activity:   &fakeActivity{},
 	}
+	h.recorder.requests = h.requests
 	decider, err := NewDecider(Options{
 		Logger: testLogger(), Scopes: &fakeAuthorizer{allowHistoryRead: true}, Recorder: h.recorder,
 		Semantic: h.classifier, Requests: h.requests, Silences: h.silences, Activity: h.activity,
@@ -258,11 +280,14 @@ func newEngineHarness(t *testing.T) *engineHarness {
 	return h
 }
 
-type fakeAuthorizer struct{ allowHistoryRead bool }
+type fakeAuthorizer struct {
+	allowHistoryRead bool
+	allowReply       bool
+}
 
 func (f *fakeAuthorizer) Resolve(_ context.Context, _ int64, scopeType scopedomain.ScopeType, _ int64) (scopedomain.Policy, error) {
 	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, AllowHistoryRead: f.allowHistoryRead, StoreMessages: true,
-		Source: "test", Version: 1, ScopeType: scopeType}, nil
+		ToolPermissions: map[string]bool{"qq.reply.current": f.allowReply}, Source: "test", Version: 1, ScopeType: scopeType}, nil
 }
 
 func sceneAnswer(scene string, mutate ...func(*domain.Classification)) domain.Classification {
@@ -315,16 +340,16 @@ func TestEngineAtTargetConflict(t *testing.T) {
 	}{
 		{name: "self", mentions: []int64{100}, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
 		{name: "trailing self mention", mentions: []int64{100}, trailing: true, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
-		{name: "other human", mentions: []int64{200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "ambiguous", mentions: []int64{100, 200}, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "other human", mentions: []int64{200}, want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "ambiguous", mentions: []int64{100, 200}, want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
 		{name: "incomplete", mentions: []int64{100}, incomplete: true, want: domain.DecisionDefer, reason: domain.ReasonWaitMerge},
 		{name: "stop", mentions: []int64{100}, control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonNoOwnedRequest},
-		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
-		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "thanks", text: "@TestGroupCard 谢谢", scene: "H01", want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
-		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonNoOwnedRequest},
+		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "thanks", text: "@TestGroupCard 谢谢", scene: "H01", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonControlNotAddressed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEngineHarness(t)
@@ -438,6 +463,117 @@ func TestEngineWaitWithoutNewEvidence(t *testing.T) {
 	}
 }
 
+type staleQuietJournal struct {
+	*recordingRecorder
+	decisionRunJournal
+}
+
+func (*staleQuietJournal) StartDecisionRun(context.Context, domain.Task) (string, bool, error) {
+	return "quiet-run", true, nil
+}
+func (*staleQuietJournal) AppendDecisionStep(context.Context, domain.Task, string, int, string, intentcontracts.LiveDecisionFacts) error {
+	return nil
+}
+func (r *staleQuietJournal) RecordDecisionRun(ctx context.Context, job int64, d domain.FinalDecision, claim string) error {
+	d.Decision, d.ReasonCode = domain.DecisionSilent, "wait_observation_stale"
+	return r.Record(ctx, job, d, claim)
+}
+func (r *staleQuietJournal) CommittedDecision(ctx context.Context, job int64, run string) (domain.Decision, string, error) {
+	d := r.decisions[len(r.decisions)-1]
+	return d.Decision, d.ReasonCode, nil
+}
+
+type quietDecisionAudit struct {
+	audit.AIRecorder
+	output []byte
+}
+
+func (r *quietDecisionAudit) RecordEvent(_ context.Context, e auditdomain.AIEvent) (auditdomain.AIEvent, error) {
+	e.ID = e.Stage
+	return e, nil
+}
+func (r *quietDecisionAudit) FinishEvent(_ context.Context, id, status, code string, b []byte) error {
+	if id == "intent.decision" {
+		r.output = b
+	}
+	return nil
+}
+
+func TestQuietObservationReusesOnlyCompleteRequiredAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, resolution, need string
+		allow                  bool
+		want                   domain.Decision
+	}{
+		{"unanswered", "unresolved", "required", true, domain.DecisionReply},
+		{"stale-at-commit", "unresolved", "required", true, domain.DecisionSilent},
+		{"answered", "resolved", "required", true, domain.DecisionSilent},
+		{"optional", "unresolved", "optional", true, domain.DecisionSilent},
+		{"revoked", "unresolved", "required", false, domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			task := groupTask(10)
+			task.Message.Text = "一个开放问题"
+			runtime := h.decider.runtimeFor(context.Background())
+			runtime.SemanticV3 = true
+			runtime.Enabled = true
+			runtime.Engine.Thresholds.Reply = 80
+			h.decider.dynamic = func() RuntimeConfig { return runtime }
+			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: tc.allow}
+			cls := sceneAnswer("C01", func(c *domain.Classification) { c.Target = domain.TargetGroup })
+			cls.SemanticV3 = &domain.SemanticV3Result{Status: "complete", Prediction: domain.SemanticV3Prediction{SchemaVersion: domain.SemanticV3Schema, PrimaryScene: "C01", Target: domain.TargetGroup, Control: domain.ControlNone, FocusRelation: domain.FocusRelationNone, SpeechAct: "question", MessageState: domain.MessageStateComplete, ResponseNeed: tc.need, Resolution: tc.resolution, IncrementalValue: "useful", Confidence: &cls.Confidence, EvidenceMessageIDs: []string{"m1"}}}
+			cls.SemanticV3Window = &domain.SemanticV3WindowEvidence{SchemaVersion: domain.SemanticV3Schema, Outcome: "answered", TriggerID: "m3", Candidates: []domain.SemanticV3CandidateAlias{{ID: "f1", SourceID: "m1", ReplyID: "m2"}}}
+			h.classifier.answer = []domain.Classification{cls}
+			h.requests.quiet = cls
+			err := h.decider.ProcessTask(context.Background(), task)
+			if tc.resolution == "resolved" {
+				if err != nil || len(h.requests.created) != 0 || h.recorder.decisions[0].Decision != domain.DecisionSilent {
+					t.Fatalf("resolved request should end immediately: %v", err)
+				}
+				return
+			}
+			if !isWait(err) {
+				t.Fatalf("initial decision = %v", err)
+			}
+			open := h.requests.created[0]
+			open.WaitStartedAt = time.Now().Add(-15 * time.Second)
+			open.WaitExpiresAt = time.Now().Add(-time.Second)
+			h.requests.open[open.ID] = open
+			a := &quietDecisionAudit{}
+			ctx := context.Background()
+			executor := &focusReplyCapture{}
+			if tc.name == "stale-at-commit" {
+				h.decider.recorder = &staleQuietJournal{recordingRecorder: h.recorder}
+				runtime.AIEnabled = true
+				h.decider.executor = executor
+				ctx = audit.WithRun(ctx, a, "worker-audit")
+			}
+			if err := h.decider.ProcessTask(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			last := h.recorder.decisions[len(h.recorder.decisions)-1]
+			if h.recorder.decisions[0].Snapshot.Classification.SemanticV3Window == nil || (last.Snapshot != nil && last.Snapshot.Classification.SemanticV3Window != nil) || h.requests.quiet.SemanticV3Window == nil {
+				t.Fatal("quiet observation must omit the reused window without changing the original")
+			}
+			if tc.name == "stale-at-commit" {
+				var output struct {
+					Decision struct{ Decision, ReasonCode string }
+				}
+				if err := json.Unmarshal(a.output, &output); err != nil {
+					t.Fatal(err)
+				}
+				if output.Decision.Decision != string(last.Decision) || output.Decision.ReasonCode != last.ReasonCode || len(executor.turns) != 0 {
+					t.Fatalf("stored=%s/%s audit=%+v executor calls=%d", last.Decision, last.ReasonCode, output.Decision, len(executor.turns))
+				}
+			}
+			if last.Decision != tc.want || h.classifier.calls != 1 || (tc.want == domain.DecisionReply && (last.RequestID != open.ID || last.ReasonCode != "wait_unanswered" || last.Snapshot.Classification.ExternalRequests != 0)) {
+				t.Fatalf("last=%+v calls=%d", last, h.classifier.calls)
+			}
+		})
+	}
+}
+
 func TestEngineWaitHistoryRevoked(t *testing.T) {
 	h := newEngineHarness(t)
 	task := groupTask(10)
@@ -505,8 +641,17 @@ func TestEngineWaitBudgetExhausts(t *testing.T) {
 			t.Fatalf("reeval %d = %v", i, err)
 		}
 		request := h.classifier.inputs[i+1].Request
-		if request == nil || len(request.Delta) != 1 || request.Delta[0].RowID != msg.RowID || h.requests.open[h.requests.created[0].ID].EvidenceCursor != msg.RowID {
+		if request == nil || len(request.Accumulated) != i || len(request.Delta) != 1 || request.Delta[0].RowID != msg.RowID || h.requests.open[h.requests.created[0].ID].EvidenceCursor != msg.RowID {
 			t.Fatalf("reeval %d request = %+v records = %+v", i, request, h.requests.open)
+		}
+		history := replyHistory(h.classifier.inputs[i+1], domain.FinalDecision{Decision: domain.DecisionReply})
+		if len(history) < i+1 {
+			t.Fatalf("missing merged evidence: %+v", history)
+		}
+		for j, m := range history[len(history)-i-1:] {
+			if m.RowID != int64(12+j) {
+				t.Fatalf("out of order reply history: %+v", history)
+			}
 		}
 	}
 	// The fourth re-evaluation attempt exceeds the cap and cancels instead.
@@ -548,6 +693,36 @@ func TestEngineMergesIntoOpenRequest(t *testing.T) {
 	last = h.recorder.decisions[len(h.recorder.decisions)-1]
 	if last.Decision != domain.DecisionReply || h.requests.finished[h.requests.created[0].ID] != domain.RequestStateDone+":"+domain.RequestReasonReply {
 		t.Fatalf("origin decision = %+v finished = %v", last, h.requests.finished)
+	}
+}
+
+func TestForeignRecipientDoesNotJoinPendingRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cls      domain.Classification
+		segments []ob.Segment
+		reason   string
+	}{
+		{"A04 to human", sceneAnswer("A04", func(c *domain.Classification) { c.Target = domain.TargetHuman }), nil, domain.ReasonTargetOther},
+		{"model unavailable with unknown quote and self mention", domain.Classification{}, []ob.Segment{ob.At(100), ob.Reply(-931)}, domain.ReasonFocusOther},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			h.requests.threads[6], h.requests.threads[7] = "topic:first", "topic:first"
+			h.classifier.answer = []domain.Classification{sceneAnswer("C01"), tc.cls}
+			if err := h.decider.ProcessTask(context.Background(), groupTask(6)); !isWait(err) {
+				t.Fatalf("origin wait: %v", err)
+			}
+			other := groupTask(7)
+			other.Segments = tc.segments
+			if err := h.decider.ProcessTask(context.Background(), other); err != nil {
+				t.Fatal(err)
+			}
+			last := h.recorder.decisions[len(h.recorder.decisions)-1]
+			if last.Decision != domain.DecisionSilent || last.ReasonCode != tc.reason || len(h.requests.merged) != 0 || len(h.requests.finished) != 0 {
+				t.Fatalf("decision=%s/%s merged=%v ended=%v", last.Decision, last.ReasonCode, h.requests.merged, h.requests.finished)
+			}
+		})
 	}
 }
 
@@ -831,5 +1006,151 @@ func TestClassifierSkipReasons(t *testing.T) {
 	_, steps = h.decider.EvaluateSimulation(ctx, in, false)
 	if h.classifier.calls != 0 || steps[2].ReasonCode != "simulation_rules_only" {
 		t.Fatalf("calls=%d step=%+v", h.classifier.calls, steps[2])
+	}
+}
+
+type traceClassifier func(context.Context, domain.Input) (domain.Classification, error)
+
+func (f traceClassifier) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	return f(ctx, in)
+}
+
+func TestClassificationTrace(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	for _, tc := range []struct {
+		name, status, skip, failure, background string
+		answer                                  domain.Classification
+		bot                                     bool
+	}{
+		{name: "complete", status: "complete", answer: domain.Classification{Available: true, ModelEvidence: domain.ClassificationEvidence{Target: domain.TargetUnknown, FocusRelation: domain.FocusRelationNone}}},
+		{name: "partial", status: "partial", failure: "classification_invalid", answer: domain.Classification{FailureCode: "classification_invalid", ModelEvidence: domain.ClassificationEvidence{Target: domain.TargetGroup, Partial: true}}},
+		{name: "provider failure", status: "failed", failure: "classification_call_failed", answer: domain.Classification{FailureCode: "classification_invalid", ModelEvidence: domain.ClassificationEvidence{CallFailed: true}}},
+		{name: "failed", status: "failed", failure: "classification_call_failed"},
+		{name: "denied before send", status: "skipped", skip: "background_history_denied", answer: domain.Classification{BackgroundFailure: "background_history_denied"}},
+		{name: "denied after send", status: "failed", background: "background_history_denied", answer: domain.Classification{BackgroundFailure: "background_history_denied", ExternalRequests: 1}},
+		{name: "uncertain send", status: "failed", background: "semantic_dispatch_unknown", answer: domain.Classification{BackgroundFailure: "semantic_dispatch_unknown", UnknownRequests: 1}},
+		{name: "untrusted codes", status: "failed", answer: domain.Classification{FailureCode: "private-fixture-content", BackgroundFailure: "private-fixture-content", ModelEvidence: domain.ClassificationEvidence{Target: "private-fixture-content", FocusRelation: "private-fixture-content"}}},
+		{name: "preprocess", status: "skipped", skip: domain.ReasonBotSender, bot: true},
+		{name: "rules only", status: "skipped", skip: "intent_disabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			task := groupTask(12345678)
+			task.Message.Text = "private-fixture-content"
+			task.Message.CreatedAt = time.Now()
+			if tc.bot {
+				task.Message.SenderID = task.BotID
+			}
+			calls := 0
+			h.decider.semantic = traceClassifier(func(context.Context, domain.Input) (domain.Classification, error) {
+				calls++
+				if tc.name == "failed" {
+					return domain.Unavailable("", 0, 0), errors.New(task.Message.Text)
+				}
+				return tc.answer, nil
+			})
+			h.decider.focus = focusReaderFunc(func(context.Context, domain.Task) (*domain.FocusTurn, error) {
+				return &domain.FocusTurn{SentAt: task.Message.CreatedAt.Add(-time.Second)}, nil
+			})
+			ctx := context.Background()
+			if tc.name == "rules only" {
+				cfg := h.decider.runtimeFor(ctx)
+				cfg.AIEnabled = false
+				ctx = WithRuntimeConfig(ctx, cfg)
+			}
+			start := len(recorder.Ended())
+			if err := h.decider.ProcessTask(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			count := 0
+			for _, span := range recorder.Ended()[start:] {
+				if span.Name() != "nagi.intent.classify" {
+					continue
+				}
+				count++
+				attrs := map[string]string{}
+				for _, attr := range span.Attributes() {
+					value := attr.Value.Emit()
+					if strings.Contains(value, task.Message.Text) || strings.Contains(value, "12345678") || strings.Contains(value, task.ConversationID) {
+						t.Errorf("sensitive attribute %s", attr.Key)
+					}
+					attrs[strings.TrimPrefix(string(attr.Key), classifyMetadata)] = value
+				}
+				target, relation := tc.answer.ModelEvidence.Target, tc.answer.ModelEvidence.FocusRelation
+				if tc.name == "untrusted codes" {
+					target, relation = "", ""
+				}
+				for key, want := range map[string]string{"model_status": tc.status, "background_failure": tc.background, "skip_reason": tc.skip, "failure_code": tc.failure, "target": string(target), "focus_relation": string(relation)} {
+					if got, ok := attrs[key]; got != want || ok != (want != "") {
+						t.Errorf("%s = %q (present=%t), want %q", key, got, ok, want)
+					}
+				}
+			}
+			if count != 1 || (calls == 0) != (tc.bot || tc.name == "rules only") {
+				t.Fatalf("classify spans=%d, calls=%d", count, calls)
+			}
+		})
+	}
+}
+
+type lateDenialClassifier struct {
+	*fakeClassifier
+	checked bool
+}
+
+func (c *lateDenialClassifier) WithSemanticResult(_ context.Context, _ domain.Input, _ domain.Classification, _ func() error) (string, error) {
+	c.checked = true
+	return "background_destination_changed", nil
+}
+
+func TestV3WindowSurvivesLateDisclosureDenial(t *testing.T) {
+	h := newEngineHarness(t)
+	classifier := &lateDenialClassifier{fakeClassifier: h.classifier}
+	h.decider.semantic = classifier
+	window := &domain.SemanticV3WindowEvidence{SchemaVersion: domain.SemanticV3Schema, Outcome: "answered", TriggerID: "m1", Candidates: []domain.SemanticV3CandidateAlias{}}
+	classifier.answer = []domain.Classification{sceneAnswer("E01", func(c *domain.Classification) {
+		c.BackgroundEvidence = &domain.BackgroundEvidence{}
+		c.SemanticV3 = &domain.SemanticV3Result{Status: "partial"}
+		c.SemanticV3Window = window
+	})}
+	cfg := h.decider.runtimeFor(context.Background())
+	cfg.SemanticV3 = true
+	if err := h.decider.ProcessTask(WithRuntimeConfig(context.Background(), cfg), groupTask(7)); err != nil {
+		t.Fatal(err)
+	}
+	if !classifier.checked || len(h.recorder.decisions) != 1 || h.recorder.decisions[0].Snapshot == nil {
+		t.Fatal("expected a decision snapshot after the disclosure fence refused the answer")
+	}
+	got := h.recorder.decisions[0].Snapshot.Classification
+	if got.SemanticV3Window != window || got.Available || got.SemanticV3 != nil || got.BackgroundEvidence != nil || got.FailureCode != "background_destination_changed" {
+		t.Fatalf("classification after denial = %+v", got)
+	}
+}
+
+func TestV3QuestionProvenanceReachesDecision(t *testing.T) {
+	h := newEngineHarness(t)
+	wire := &domain.SystemOneWire{QuestionHash: strings.Repeat("a", 64), CallNamePresent: true}
+	h.classifier.answer = []domain.Classification{sceneAnswer("E01", func(c *domain.Classification) {
+		c.SemanticV3 = &domain.SemanticV3Result{Status: "partial", SystemOneWire: wire}
+	})}
+	a := &quietDecisionAudit{}
+	ctx := audit.WithRun(context.Background(), a, "worker-audit")
+	cfg := h.decider.runtimeFor(ctx)
+	cfg.SemanticV3 = true
+	if err := h.decider.ProcessTask(WithRuntimeConfig(ctx, cfg), groupTask(7)); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Decision struct{ SystemOneWire *domain.SystemOneWire }
+	}
+	if err := json.Unmarshal(a.output, &out); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := h.recorder.decisions[0].Snapshot
+	if out.Decision.SystemOneWire == nil || *out.Decision.SystemOneWire != *wire || snapshot.Classification.SemanticV3.SystemOneWire == nil || *snapshot.Classification.SemanticV3.SystemOneWire != *wire {
+		t.Fatal("lost effective SystemOne question provenance")
 	}
 }

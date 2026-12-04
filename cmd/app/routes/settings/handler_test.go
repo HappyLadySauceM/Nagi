@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/cmd/app/middleware"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
@@ -459,6 +461,144 @@ func TestWebSearchSettingsCredentialLifecycle(t *testing.T) {
 	}
 }
 
+func TestLangfuseSettingsLifecycle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	vault, err := modelinfra.NewVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	repo := &memoryRepo{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	newService := func() *settingsapp.Service {
+		t.Helper()
+		s, err := settingsapp.NewService(settingsapp.Options{
+			Repository: repo, Provider: settingsapp.NewProvider(settingsapp.Snapshot{Settings: defaults()}),
+			Defaults: defaults(), Cipher: vault, Logger: logger,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Ensure(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	service := newService()
+	mux := http.NewServeMux()
+	NewHandler(&svc.ServiceContext{Settings: service, Logger: logger}).Register(mux)
+	authed := middleware.Auth("fixture-admin-token")(mux)
+	key := "fixture-tracing-secret"
+	var ciphertext string
+	call := func(handler http.Handler, method, suffix string, req updateRequest, wantStatus int, authenticated bool) settingsapp.View {
+		t.Helper()
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := repo.revision.Version
+		request := httptest.NewRequest(method, "/api/v1/settings"+suffix, bytes.NewReader(body))
+		if authenticated {
+			request.Header.Set("Authorization", "Bearer fixture-admin-token")
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, request)
+		if rec.Code != wantStatus {
+			t.Fatalf("%s status=%d want=%d body=%s", method, rec.Code, wantStatus, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), key) || strings.Contains(rec.Body.String(), `"Secret"`) ||
+			(ciphertext != "" && strings.Contains(rec.Body.String(), ciphertext)) {
+			t.Fatal("response exposed a credential")
+		}
+		if wantStatus != http.StatusOK && (repo.revision.Version != before || service.View().Version != before) {
+			t.Fatal("rejected request changed the revision")
+		}
+		var envelope struct{ Data settingsapp.View }
+		if wantStatus == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return envelope.Data
+	}
+	initial := call(authed, http.MethodGet, "", updateRequest{}, http.StatusOK, true)
+	if config, secret, err := service.LangfuseConfig(); initial.Settings.Langfuse != nil || config != nil || secret != "" || err != nil {
+		t.Fatal("legacy settings must inherit runtime defaults")
+	}
+	req := updateRequest{UpdateRequest: v1.UpdateRequest{Version: initial.Version, Settings: defaults()}}
+	req.Settings.Langfuse = &settingsdomain.Langfuse{
+		Enabled: true, BaseURL: " https://trace.example/ ", PublicKey: " fixture-public ",
+		ExportRawContent: true, Secret: "client-controlled-ciphertext", SecretKeyConfigured: true,
+	}
+	call(authed, http.MethodPut, "", req, http.StatusUnauthorized, false)
+	call(mux, http.MethodPut, "", req, http.StatusForbidden, false)
+	call(authed, http.MethodPut, "", req, http.StatusBadRequest, true)
+	req.LangfuseSecretKey = &key
+	saved := call(authed, http.MethodPut, "", req, http.StatusOK, true)
+	tracing := saved.Settings.Langfuse
+	if tracing == nil || !tracing.Enabled || !tracing.ExportRawContent || !tracing.SecretKeyConfigured || tracing.BaseURL != "https://trace.example" || tracing.PublicKey != "fixture-public" {
+		t.Fatalf("invalid public trace configuration: %+v", tracing)
+	}
+	stored := repo.revision.Settings.Langfuse
+	ciphertext = stored.Secret
+	payload, err := json.Marshal(repo.revision.Settings)
+	if err != nil || ciphertext == "" || stored.SecretKeyConfigured || !bytes.Contains(payload, []byte(ciphertext)) || bytes.Contains(payload, []byte(key)) {
+		t.Fatal("persisted JSON must contain only the encrypted credential")
+	}
+	var legacySettings settingsdomain.Settings
+	if err := json.Unmarshal(bytes.Replace(payload, []byte(`"ExportRawContent":true,`), nil, 1), &legacySettings); err != nil {
+		t.Fatal(err)
+	}
+	if legacySettings.Langfuse == nil || !legacySettings.Langfuse.Enabled || legacySettings.Langfuse.ExportRawContent {
+		t.Fatal("older persisted tracing configuration must default to metadata only")
+	}
+	var reloaded settingsdomain.Settings
+	if err := json.Unmarshal(payload, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	repo.revision.Settings = reloaded
+	restarted := newService()
+	if config, secret, err := restarted.LangfuseConfig(); err != nil || config == nil || !config.ExportRawContent || config.Secret != "" || secret != key {
+		t.Fatal("reload did not resolve the saved content opt-in and project credential")
+	}
+	restartedMux := http.NewServeMux()
+	NewHandler(&svc.ServiceContext{Settings: restarted, Logger: logger}).Register(restartedMux)
+	refreshed := call(middleware.Auth("fixture-admin-token")(restartedMux), http.MethodGet, "", updateRequest{}, http.StatusOK, true)
+	if refreshed.Settings.Langfuse == nil || !refreshed.Settings.Langfuse.ExportRawContent {
+		t.Fatal("GET did not return the persisted content opt-in")
+	}
+	call(authed, http.MethodPut, "", req, http.StatusConflict, true)
+	req.Version, req.Settings, req.LangfuseSecretKey = saved.Version, saved.Settings, nil
+	req.Settings.Langfuse.BaseURL = "https://different.example"
+	call(authed, http.MethodPut, "", req, http.StatusBadRequest, true)
+	blank := " "
+	req.LangfuseSecretKey = &blank
+	req.Settings.Langfuse.BaseURL = "HTTPS://TRACE.EXAMPLE:443/path/"
+	changedPath := call(authed, http.MethodPut, "", req, http.StatusOK, true)
+	legacy := updateRequest{UpdateRequest: v1.UpdateRequest{Version: changedPath.Version, Settings: defaults()}}
+	preserved := call(authed, http.MethodPut, "", legacy, http.StatusOK, true)
+	reset := call(authed, http.MethodPost, "/reset", updateRequest{}, http.StatusOK, true)
+	if !preserved.Settings.Langfuse.SecretKeyConfigured || !reset.Settings.Langfuse.SecretKeyConfigured || repo.revision.Settings.Langfuse.Secret != ciphertext {
+		t.Fatal("omitted or blank credential did not retain the stored value")
+	}
+	req.Version, req.Settings = reset.Version, reset.Settings
+	req.ClearLangfuseSecretKey = true
+	call(authed, http.MethodPut, "", req, http.StatusBadRequest, true)
+	req.Settings.Langfuse.Enabled = false
+	req.Settings.Langfuse.ExportRawContent = false
+	req.Settings.Langfuse.BaseURL = "https://different.example"
+	cleared := call(authed, http.MethodPut, "", req, http.StatusOK, true)
+	if cleared.Settings.Langfuse.SecretKeyConfigured || repo.revision.Settings.Langfuse.Secret != "" {
+		t.Fatal("explicit clear left the credential stored")
+	}
+	if cleared.Settings.Langfuse.ExportRawContent || repo.revision.Settings.Langfuse.ExportRawContent {
+		t.Fatal("explicit opt-out did not clear raw content export")
+	}
+	if config, secret, err := service.LangfuseConfig(); err != nil || config == nil || config.Enabled || secret != "" {
+		t.Fatal("disabled settings must override runtime defaults")
+	}
+}
+
 func TestPutSettingsUsesPersistedRevisionAcrossReplicas(t *testing.T) {
 	writer, repo := newTestHandler(t)
 	patch := func(version int64, name string) {
@@ -515,5 +655,91 @@ func TestPutSettingsUsesPersistedRevisionAcrossReplicas(t *testing.T) {
 		len(repo.revision.Settings.Role.CallNames) != 0 || repo.revision.Settings.Agent.MaxSteps != 8 {
 		t.Fatalf("explicit clear status=%d stored version=%d names=%v max steps=%d", status,
 			repo.revision.Version, repo.revision.Settings.Role.CallNames, repo.revision.Settings.Agent.MaxSteps)
+	}
+}
+
+func TestPatchContinuationAdjudication(t *testing.T) {
+	h, repo := newTestHandler(t)
+	mux := http.NewServeMux()
+	h.Register(mux)
+	authed := middleware.Auth("admin-fixture-token")(mux)
+	call := func(handler http.Handler, authorized bool, version int64, section string, want int) {
+		t.Helper()
+		payload := fmt.Sprintf(`{"Version":%d,"Sections":{"ContinuationAdjudication":%s}}`, version, section)
+		r := httptest.NewRequest(http.MethodPatch, "/api/v1/settings", strings.NewReader(payload))
+		if authorized {
+			r.Header.Set("Authorization", "Bearer admin-fixture-token")
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("status=%d want=%d body=%s", w.Code, want, w.Body.String())
+		}
+	}
+	first := repo.revision.Version
+	if h.svcCtx.Settings.View().Settings.ContinuationAdjudication != nil {
+		t.Fatal("adjudication must default off")
+	}
+	const enable = `{"Enabled":true,"BotID":1,"GroupID":20,"PrimaryModel":"jev","Model":"repair"}`
+	call(authed, false, first, enable, http.StatusUnauthorized)
+	call(mux, false, first, enable, http.StatusForbidden)
+	call(authed, true, first, enable, http.StatusBadRequest)
+	s := &repo.revision.Settings
+	s.Intent.Enabled = true
+	s.SemanticV3Groups = []settingsdomain.SemanticV3Group{{BotID: 1, GroupID: 20}}
+	profile := func(id, usage, protocol, endpoint string) models.Profile {
+		return models.Profile{ID: id, Usage: usage, Protocol: protocol, BaseURL: endpoint, Model: id, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 3}
+	}
+	s.Models = models.Catalog{Initialized: true, Defaults: map[string]string{"intent": "jev", "generation": "gen"}, Profiles: []models.Profile{
+		profile("jev", "intent", "jev", "https://intent.example/systemone"),
+		profile("gen", "generation", "openai", "https://generation.example/v1"),
+	}}
+	call(authed, true, first, strings.Replace(enable, `"jev"`, `"wrong"`, 1), http.StatusBadRequest)
+	call(authed, true, first, enable, http.StatusOK)
+	saved := repo.revision
+	if saved.Settings.ContinuationAdjudication == nil || !saved.Settings.ContinuationAdjudication.Enabled || saved.UpdatedBy != "admin" || saved.Settings.ContinuationAdjudication.Model != "repair" || saved.Settings.Models.Defaults["generation"] != "gen" {
+		t.Fatalf("unexpected saved switch: %+v", saved.Settings.ContinuationAdjudication)
+	}
+	call(authed, true, first, `{"Enabled":false}`, http.StatusConflict)
+	older := saved.Settings.Clone()
+	older.ContinuationAdjudication = nil
+	if _, err := h.svcCtx.Settings.Replace(context.Background(), older, saved.Version, "admin", settingsapp.WebSearchCredentialEdit{}, settingsapp.LangfuseCredentialEdit{}); err != nil || !repo.revision.Settings.ContinuationAdjudication.Enabled {
+		t.Fatalf("older console lost opt-in: %v", err)
+	}
+	call(authed, true, repo.revision.Version, `{"Enabled":false}`, http.StatusOK)
+	if repo.revision.Settings.ContinuationAdjudication.Enabled || len(repo.revision.Settings.SemanticV3Groups) != 1 {
+		t.Fatal("disable must preserve Semantic V3 rollout")
+	}
+}
+
+func TestPatchSemanticV3Rollout(t *testing.T) {
+	h, repo := newTestHandler(t)
+	mux := http.NewServeMux()
+	h.Register(mux)
+	patch := func(version int64, groups string, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"Version":%d,"Sections":{"SemanticV3Groups":%s}}`, version, groups)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/v1/settings", strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	}
+	first := repo.revision.Version
+	patch(first, `[{"bot_id":1,"group_id":0}]`, 400)
+	patch(first, `[{"bot_id":1,"group_id":20},{"bot_id":1,"group_id":20}]`, 400)
+	patch(first, `[{"bot_id":1,"group_id":20}]`, 200)
+	if repo.revision.Version != first+1 || !slices.Equal(repo.revision.Settings.SemanticV3Groups, []settingsdomain.SemanticV3Group{{BotID: 1, GroupID: 20}}) {
+		t.Fatalf("rollout=%+v", repo.revision.Settings.SemanticV3Groups)
+	}
+	patch(first, `[]`, 409)
+	older := repo.revision.Settings.Clone()
+	older.SemanticV3Groups = nil
+	if _, err := h.svcCtx.Settings.Replace(context.Background(), older, repo.revision.Version, "test", settingsapp.WebSearchCredentialEdit{}, settingsapp.LangfuseCredentialEdit{}); err != nil || len(repo.revision.Settings.SemanticV3Groups) != 1 {
+		t.Fatalf("older console lost rollout: %v", err)
+	}
+	patch(repo.revision.Version, `[]`, 200)
+	if len(repo.revision.Settings.SemanticV3Groups) != 0 {
+		t.Fatal("rollback retained groups")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -19,14 +20,52 @@ import (
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/migrations"
 )
+
+func isolatedInboundArchivePool(t *testing.T, ctx context.Context) *db.Pool {
+	t.Helper()
+	shared := dbtest.Open(t)
+	// Claim and purge scan the entire queue, including rows left by other packages.
+	// 领取和清理会扫描整个队列，包括其他测试包留下的记录。
+	id := uuid.New()
+	schema := fmt.Sprintf("inbound_archive_%x", id[:])
+	if _, err := shared.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if _, err := shared.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("PGOPTIONS", "-c search_path="+schema)
+	pool, err := db.Connect(ctx, dbtest.DSN(t), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	var currentSchema string
+	if err := pool.QueryRow(ctx, "SELECT current_schema()").Scan(&currentSchema); err != nil {
+		t.Fatal(err)
+	}
+	if currentSchema != schema {
+		t.Fatalf("archive schema = %q, want %q", currentSchema, schema)
+	}
+	if _, err := db.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
 
 func TestInboundArchiveStoresOnceAndRevokesAccess(t *testing.T) {
 	s3, endpoint := newMemoryS3(t)
-	pool := dbtest.Open(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	pool := isolatedInboundArchivePool(t, ctx)
 	auth := &inboundArchiveAuth{allowed: true}
 	bucket := "nagi-inbound-test-" + uuid.NewString()[:8]
 	archive, err := NewInboundArchive(pool, NewService(nil, nil, t.TempDir()), auth, InboundArchiveOptions{

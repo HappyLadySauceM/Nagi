@@ -32,6 +32,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionsnapshot"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
@@ -136,6 +137,7 @@ func checkColumn(t, c string) error {
 			intentdecisionrun.Table:             intentdecisionrun.ValidColumn,
 			intentdecisionsnapshot.Table:        intentdecisionsnapshot.ValidColumn,
 			intentdecisionstep.Table:            intentdecisionstep.ValidColumn,
+			intentinteractionturn.Table:         intentinteractionturn.ValidColumn,
 			intentpromptversion.Table:           intentpromptversion.ValidColumn,
 			intentreplayevaluation.Table:        intentreplayevaluation.ValidColumn,
 			intentrequest.Table:                 intentrequest.ValidColumn,

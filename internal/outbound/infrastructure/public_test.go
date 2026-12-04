@@ -4,10 +4,14 @@ package infrastructure
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	oc "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
+	pc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/plugins/infrastructure/builtin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 	"io/fs"
 	"strings"
@@ -348,5 +352,71 @@ func TestSendingPermissionMatrixWithLedger(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestSendToolInteractionFocusMatchesDeliveredText(t *testing.T) {
+	f := newLedgerFixture(t)
+	ctx := context.Background()
+	var target int64
+	if err := f.pool.QueryRow(ctx, `SELECT target_id FROM conversations WHERE id=$1`, f.conversationID).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	f.grantScope(t, "group", target)
+	ledger, err := application.NewCoordinator(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = pa.WithScope(ctx, pa.Scope{ClaimToken: f.claim, JobID: f.jobID, BotID: f.botID, ConversationID: f.conversationID, Kind: "group", TargetID: target, Permissions: map[string]bool{"qq.reply.current": true}})
+	calls := 0
+	tools, err := builtin.NewPublicProvider(builtin.PublicOptions{Send: func(call context.Context, command ob.PublicCommand) (pc.SendReceipt, error) {
+		return rt.SendPublic(call, rt.Options{Ledger: ledger, Limits: domain.Limits{MaxMessages: 3}}, command, func(_ context.Context, c ob.PublicCommand) (ob.PublicResult, error) {
+			calls++
+			action, err := c.Action()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, leaked := action.Params["interaction_focus"]; leaked {
+				t.Fatal("metadata sent to platform")
+			}
+			return ob.PublicResult{MessageID: int64(-10 - calls)}, nil
+		})
+	}}).Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var send pc.RegisteredTool
+	for _, tool := range tools {
+		if tool.Descriptor.ID == "qq.send_msg" {
+			send = tool
+			break
+		}
+	}
+	if _, ok := send.Descriptor.Parameters["interaction_focus"]; !ok {
+		t.Fatal("missing model parameter")
+	}
+	for i, tc := range []struct {
+		args, text string
+		want       bool
+	}{
+		{`{"message":[{"type":"text","data":{"text":"请提供日志。"}}],"interaction_focus":{"kind":"material","anchor":"请提供日志。","expected_slots":["日志"]}}`, "请提供日志。", true},
+		{`{"message":"你好","interaction_focus":{"kind":"material","anchor":"请提供日志。","expected_slots":["日志"]}}`, "你好", false},
+		{`{"message":"早上好"}`, "早上好", false},
+	} {
+		if _, err := send.Invoke(pa.WithToolCallID(ctx, fmt.Sprint(i)), tc.args); err != nil {
+			t.Fatal(err)
+		}
+		var text string
+		var raw []byte
+		if err := f.pool.QueryRow(ctx, `SELECT m.text_content,o.payload->'interaction_focus' FROM agent_outbound_messages o JOIN messages m ON m.outbound_id=o.id AND m.platform_message_id=o.platform_message_id WHERE o.job_id=$1 AND o.status='sent' AND o.platform_message_id=$2 AND o.text_content=m.text_content`, f.jobID, -11-i).Scan(&text, &raw); err != nil {
+			t.Fatal(err)
+		}
+		focus, valid := oc.ParseInteractionFocus(raw, text)
+		if text != tc.text || valid != tc.want || (!tc.want && raw != nil) || (tc.want && (focus.Kind != "material" || len(focus.ExpectedSlots) != 1 || focus.ExpectedSlots[0] != "日志")) {
+			t.Fatalf("text=%q focus=%s", text, json.RawMessage(raw))
+		}
+	}
+	if calls != 3 {
+		t.Fatalf("platform sends=%d", calls)
 	}
 }

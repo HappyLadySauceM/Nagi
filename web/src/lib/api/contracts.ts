@@ -296,6 +296,14 @@ export interface SettingsTools {
   }
 }
 
+export interface SettingsLangfuse {
+  enabled: boolean
+  baseURL: string
+  publicKey: string
+  exportRawContent: boolean
+  secretKeyConfigured: boolean
+}
+
 /** Mutable, process-wide configuration managed from the console. */
 export interface SystemSettings {
   role: SettingsRole
@@ -305,6 +313,7 @@ export interface SystemSettings {
   agent: SettingsAgent
   messages: SettingsMessages
   tools: SettingsTools
+  langfuse?: SettingsLangfuse
 }
 
 /** Secret-bearing sections only report presence; values never leave the server. */

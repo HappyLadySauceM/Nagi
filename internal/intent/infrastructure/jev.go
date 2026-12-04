@@ -45,17 +45,18 @@ const (
 )
 
 type JevConfig struct {
-	HTTPHeaders     map[string]string
-	Transport       http.RoundTripper
-	MaxOutputTokens int
-	Thinking        bool
-	ReasoningEffort string
-	ContextWindow   int
-	Endpoint        string // 形如 https://api.typesafe.ai/v1/systemone
-	APIKey          string // Bearer 凭据；来自环境变量
-	Model           string
-	BotName         string
-	Timeout         time.Duration
+	CurrentImageReader media.MessageReader
+	HTTPHeaders        map[string]string
+	Transport          http.RoundTripper
+	MaxOutputTokens    int
+	Thinking           bool
+	ReasoningEffort    string
+	ContextWindow      int
+	Endpoint           string // 形如 https://api.typesafe.ai/v1/systemone
+	APIKey             string // Bearer 凭据；来自环境变量
+	Model              string
+	BotName            string
+	Timeout            time.Duration
 }
 
 // JevClient calls the Jev SystemOne API; any malformed or out-of-range response
@@ -120,9 +121,8 @@ func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuest
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	wire, _ := json.Marshal(wireQuestions)
 	span.SetAttributes(
-		attribute.String("langfuse.observation.metadata.systemone_question_hash", domain.PromptTextHash(string(wire))),
+		attribute.String("langfuse.observation.metadata.systemone_question_hash", systemOneQuestionHash(wireQuestions)),
 		attribute.StringSlice("langfuse.observation.metadata.systemone_request_keys", keys),
 	)
 }
@@ -130,6 +130,9 @@ func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuest
 // Decide builds the state payload, calls the API and parses answers defensively.
 // Decide 构建状态负载、调用 API 并防御性地解析回答。
 func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	if in.SemanticV3 {
+		return classifyV3(ctx, in, c.cfg.CurrentImageReader, c.DecideV3)
+	}
 	state, shape := c.buildState(in)
 	specs := classificationSpecs(in)
 	wireQuestions := questionsFromSpecs(specs)
@@ -138,7 +141,7 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 		wireQuestions[domain.QuestionFocusRelationKey] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
 		target := wireQuestions[domain.QuestionTargetKey]
 		target.Instructions += " 群聊是消息的发送渠道。请结合 focus_dialogue 判断最后发言者在跟谁说话。承接机器人上一条提问或邀请时，接收者为 self_agent；明确向大家发问时，接收者为 group；明确向其他人发问时为 human。"
-		target.Criteria = map[string]string{"self_agent": "向上一轮发言的机器人提问、回答或继续对话（隐含的你也是机器人）", "human": "当前发言主动点名或转向群里的第三方人类，不包括当前发言者本人", "group": "当前发言明确面向整个群寻求回应", "other_agent": "当前发言转向另一个机器人", "none": "当前发言是自言自语", "unknown": "无法从对话判断收件人"}
+		target.Criteria = map[string]string{"self_agent": "向上一轮发言的机器人提问、回答或继续对话（隐含的你也是机器人）", "human": "当前发言主动点名或转向本机器人之外的具体用户", "group": "当前发言明确面向整个群寻求回应", "none": "当前发言是自言自语", "unknown": "无法从对话判断收件人"}
 		wireQuestions[domain.QuestionTargetKey] = target
 		relation := wireQuestions[domain.QuestionFocusRelationKey]
 		relation.Instructions += " 你是对话中的机器人。阅读 focus_dialogue，判断当前用户相对于机器人上一句发言的回应关系。"
@@ -169,18 +172,35 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 		)
 		recordSystemOneQuestions(span, wireQuestions)
 	}
+	answers, attempt, err := c.ask(ctx, state, wireQuestions, shape, in.FixedBackground)
+	if err != nil {
+		return attempt, err
+	}
+	answer, err := parseClassification(answers, in.ActiveFocus())
+	answer.ExternalRequests = attempt.ExternalRequests
+	answer.UnknownRequests = attempt.UnknownRequests
+	answer.Usage = attempt.Usage
+	return answer, err
+}
+
+func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string]jevQuestion, shape media.ModelMediaAttempt, strict bool, images ...map[string]string) (map[string]json.RawMessage, domain.Classification, error) {
 	payload := map[string]any{
 		"model":     c.cfg.Model,
 		"state":     state,
 		"questions": wireQuestions,
 	}
+	if len(images) == 1 {
+		payload["image"] = images[0]
+	} else if len(images) > 1 {
+		payload["images"] = images
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return domain.Classification{}, fmt.Errorf("jev: encode request: %w", err)
+		return nil, domain.Classification{}, fmt.Errorf("jev: encode request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return domain.Classification{}, fmt.Errorf("jev: build request: %w", err)
+		return nil, domain.Classification{}, fmt.Errorf("jev: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.cfg.APIKey != "" {
@@ -189,11 +209,11 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 	req.GetBody = nil
 	resp, err := intentMediaClient(c.client, c.cfg.HTTPHeaders).Do(req.WithContext(audit.WithModelMedia(ctx, "intent.media_request", shape)))
 	if errors.Is(err, audit.ErrModelMediaStart) {
-		return domain.Classification{}, audit.ErrModelMediaStart
+		return nil, domain.Classification{}, audit.ErrModelMediaStart
 	}
 	attempt := domain.Classification{ExternalRequests: 1}
 	if err != nil {
-		return attempt, fmt.Errorf("jev: call: %w", err)
+		return nil, attempt, fmt.Errorf("jev: call: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -204,24 +224,20 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure)
 		if failure.Error.Code == "invalidModelIdentifier" {
-			return attempt, ErrDecisionModelUnavailable
+			return nil, attempt, ErrDecisionModelUnavailable
 		}
 		c.logger.Warn("jev request failed", "status", resp.StatusCode)
-		return attempt, fmt.Errorf("jev: unexpected status %d", resp.StatusCode)
+		return nil, attempt, fmt.Errorf("jev: unexpected status %d", resp.StatusCode)
 	}
 	var parsed struct {
 		Answers map[string]json.RawMessage `json:"answers"`
 		Usage   json.RawMessage            `json:"usage"`
 	}
-	if err := decodeSemanticResponse(resp.Body, &parsed, in.FixedBackground); err != nil {
-		return attempt, fmt.Errorf("jev: decode response: %w", err)
+	if err := decodeSemanticResponse(resp.Body, &parsed, strict); err != nil {
+		return nil, attempt, fmt.Errorf("jev: decode response: %w", err)
 	}
 	attempt.Usage = parseSemanticUsage(parsed.Usage)
-	answer, err := parseClassification(parsed.Answers, in.ActiveFocus())
-	answer.ExternalRequests = attempt.ExternalRequests
-	answer.UnknownRequests = attempt.UnknownRequests
-	answer.Usage = attempt.Usage
-	return answer, err
+	return parsed.Answers, attempt, nil
 }
 
 // buildState maps the decision input into the documented state shape.
@@ -234,7 +250,7 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 	recent := make([]map[string]any, 0, len(history))
 	for _, m := range history {
 		sender := "bot"
-		if !m.IsBot {
+		if !m.IsSelf(in.Task.BotID) {
 			sender = fmt.Sprintf("user_%d", m.SenderID)
 		}
 		entry := map[string]any{"sender": sender, "text": semanticText(m.Text)}
@@ -244,7 +260,7 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 		recent = append(recent, entry)
 	}
 	sender := "bot"
-	if !in.Task.Message.IsBot {
+	if !in.Task.Message.IsSelf(in.Task.BotID) {
 		sender = fmt.Sprintf("user_%d", in.Task.Message.SenderID)
 	}
 	text, shape := renderIntentMessage(in.Task, true)
@@ -441,16 +457,15 @@ func parseClassification(answers map[string]json.RawMessage, requireFocus bool) 
 		}
 		return *v.Noul, nil
 	}
+	invalidFields := 0
 	var firstErr error
 	fail := func(err error) {
+		invalidFields++
 		if firstErr == nil {
 			firstErr = err
 		}
 	}
-	scene, err := choice(domain.QuestionSceneKey, func(value string) bool {
-		_, ok := domain.SceneByID(value)
-		return ok
-	}, ClassificationInvalidScene)
+	scene, err := choice(domain.QuestionSceneKey, domain.SelectableScene, ClassificationInvalidScene)
 	if err != nil {
 		fail(err)
 	} else {
@@ -458,16 +473,13 @@ func parseClassification(answers map[string]json.RawMessage, requireFocus bool) 
 		out.Scenes = []string{scene}
 	}
 	target, err := choice(domain.QuestionTargetKey, func(value string) bool {
-		switch domain.SceneTarget(value) {
-		case domain.TargetSelfAgent, domain.TargetOtherAgent, domain.TargetHuman, domain.TargetGroup, domain.TargetUnknown, domain.TargetNone:
-			return true
-		}
-		return false
+		return domain.SceneTarget(value).Valid()
 	}, ClassificationInvalidTarget)
 	if err != nil {
 		fail(err)
 	} else {
 		out.Target = domain.SceneTarget(target)
+		out.ModelEvidence.Target = out.Target
 	}
 	state, err := choice(domain.QuestionStateKey, func(value string) bool {
 		return value == domain.MessageStateComplete || value == domain.MessageStateIncomplete
@@ -507,9 +519,15 @@ func parseClassification(answers map[string]json.RawMessage, requireFocus bool) 
 			fail(err)
 		} else {
 			out.FocusRelation = domain.FocusRelation(relation)
+			out.ModelEvidence.FocusRelation = out.FocusRelation
 		}
 	}
 	if firstErr != nil {
+		expected := len(domain.ClassificationQuestionOrder())
+		if requireFocus {
+			expected++
+		}
+		out.ModelEvidence.Partial = invalidFields < expected
 		out.FailureCode = ClassificationInvalidAnswer
 		return out, firstErr
 	}

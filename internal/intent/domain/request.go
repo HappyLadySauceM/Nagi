@@ -62,3 +62,16 @@ type RequestRecord struct {
 // Open reports whether the request still coordinates a pending wait.
 // Open 报告请求是否仍在协调一次未决等待。
 func (r RequestRecord) Open() bool { return r.State == RequestStateOpen }
+
+// WaitFinish binds a terminal decision to the open request version it evaluated.
+// WaitFinish 将终态决策绑定到评估时的未决请求版本。
+type WaitFinish struct {
+	RequestID string
+	State     string
+	Reason    string
+	Version   int64
+}
+
+func (r RequestRecord) Finish(state, reason string) *WaitFinish {
+	return &WaitFinish{RequestID: r.ID, Version: r.StateVersion, State: state, Reason: reason}
+}

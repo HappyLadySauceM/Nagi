@@ -4,9 +4,9 @@ package infrastructure
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
-	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -122,7 +122,8 @@ func TestIngressSkipsOwnMessages(t *testing.T) {
 	ingest := &fakeIngestor{}
 	h := newTestIngress(t, auth, ingest)
 
-	event := groupEvent(100, 100) // sender == self
+	event := groupEvent(100, 100)
+	event.Sender = obdomain.Sender{}
 	if err := h.Handle(context.Background(), 100, event); err != nil {
 		t.Fatalf("handle: %v", err)
 	}
@@ -150,52 +151,58 @@ func TestIngressDropsUnauthorizedContent(t *testing.T) {
 	}
 }
 
-// TestIngressObservationOmitsBodyBeforeConsent verifies that enabling raw
-// content export never puts the message body on the ingress span: consent is
-// only granted after the scope gate, so an unauthorized conversation must not
-// reach the trace.
-// TestIngressObservationOmitsBodyBeforeConsent 验证开启正文导出后入站 span 仍不携带
-// 消息正文：同意只在作用域判定通过后成立，未授权会话不得进入 trace。
-func TestIngressObservationOmitsBodyBeforeConsent(t *testing.T) {
-	recorder := recordingProvider(t)
-	// Setup is the only exported path that flips the content switch; it stays a
-	// global, so the test restores the default when it ends.
-	// Setup 是唯一可切换正文导出的公开入口；它是全局状态，测试结束后恢复默认。
-	telemetry, err := observability.Setup(context.Background(),
-		observability.Config{ExportRawContent: true}, discardLogger())
-	if err != nil {
-		t.Fatalf("setup observability: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = observability.Setup(context.Background(), observability.Config{}, discardLogger())
-		_ = telemetry.Shutdown(context.Background())
-	})
-
-	auth := &fakeAuthorizer{policies: map[string]scopedomain.Policy{
-		scopedomainScopeKey(100, "group", 700): {Enabled: true, StoreMessages: true},
-	}}
-	ingest := &fakeIngestor{}
-	h := newTestIngress(t, auth, ingest)
-
-	if err := h.Handle(context.Background(), 100, groupEvent(200, 100)); err != nil {
-		t.Fatalf("handle: %v", err)
-	}
-	if len(ingest.inputs) != 1 {
-		t.Fatalf("expected one ingest, got %d", len(ingest.inputs))
-	}
-
-	for _, span := range recorder.Ended() {
-		if span.Name() != "nagi.message.receive" {
-			continue
-		}
-		for _, kv := range span.Attributes() {
-			if string(kv.Key) != "langfuse.observation.input" {
-				continue
+func TestIngressObservationContentGate(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		raw, store, suppressed bool
+		want                   string
+	}{
+		{name: "authorized", raw: true, store: true, want: "你好"},
+		{name: "no storage consent", raw: true},
+		{name: "raw disabled", store: true},
+		{name: "content suppressed", raw: true, store: true, suppressed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := recordingProvider(t)
+			_, err := observability.Setup(context.Background(), observability.Config{ExportRawContent: tc.raw}, discardLogger())
+			if err != nil {
+				t.Fatal(err)
 			}
-			if strings.Contains(kv.Value.AsString(), "你好") {
-				t.Fatalf("ingress observation leaked the message body: %s", kv.Value.AsString())
+			t.Cleanup(func() { _, _ = observability.Setup(context.Background(), observability.Config{}, discardLogger()) })
+			auth := &fakeAuthorizer{policies: map[string]scopedomain.Policy{
+				scopedomainScopeKey(100, "group", 700): {Enabled: true, StoreMessages: tc.store},
+			}}
+			h := newTestIngress(t, auth, &fakeIngestor{})
+			ctx := observability.WithContentState(context.Background())
+			if tc.suppressed {
+				observability.SuppressContent(ctx)
 			}
-		}
+			event := groupEvent(200, 100)
+			event.Segments = []obdomain.Segment{obdomain.Text("你好")}
+			event.RawMessage = "unexpected fallback"
+			if err := h.Handle(ctx, 100, event); err != nil {
+				t.Fatal(err)
+			}
+			for _, span := range recorder.Ended() {
+				if span.Name() != "nagi.message.receive" {
+					continue
+				}
+				for _, kv := range span.Attributes() {
+					if kv.Key != "langfuse.observation.input" {
+						continue
+					}
+					var input struct {
+						Text     string
+						Redacted bool
+					}
+					if err := json.Unmarshal([]byte(kv.Value.AsString()), &input); err != nil || input.Text != tc.want || input.Redacted != (!tc.raw || tc.suppressed) {
+						t.Fatalf("unexpected receive input %s: %v", kv.Value.AsString(), err)
+					}
+					return
+				}
+			}
+			t.Fatal("receive input missing")
+		})
 	}
 }
 
@@ -226,6 +233,7 @@ func TestIngressIngestsAuthorizedGroupMessage(t *testing.T) {
 	h := newTestIngress(t, auth, ingest)
 
 	event := groupEvent(200, 100)
+	event.Sender = obdomain.Sender{}
 	if !h.Match(event) {
 		t.Fatal("message event should match")
 	}
@@ -264,18 +272,22 @@ func TestIngressPersistsTraceContext(t *testing.T) {
 		t.Fatalf("ingest must persist a valid traceparent, got %+v", in)
 	}
 
-	var root sdktrace.ReadOnlySpan
+	var root, producer sdktrace.ReadOnlySpan
 	for _, span := range recorder.Ended() {
-		if span.Name() == "nagi.message.receive" {
+		switch span.Name() {
+		case "nagi.message.receive":
 			root = span
+		case "nagi.message.persist":
+			producer = span
 		}
 	}
-	if root == nil {
-		t.Fatal("nagi.message.receive span not recorded")
+	if root == nil || producer == nil {
+		t.Fatal("receive or persist span missing")
 	}
 	restored := trace.SpanContextFromContext(stored.Restore(context.Background()))
-	if restored.TraceID() != root.SpanContext().TraceID() {
-		t.Fatalf("persisted trace id = %s, want %s", restored.TraceID(), root.SpanContext().TraceID())
+	if restored.TraceID() != root.SpanContext().TraceID() || restored.SpanID() != producer.SpanContext().SpanID() ||
+		!producer.Parent().Equal(root.SpanContext()) || producer.SpanKind() != trace.SpanKindProducer {
+		t.Fatalf("persisted parent = %v; want producer %v beneath receive %v", restored, producer.SpanContext(), root.SpanContext())
 	}
 	attrs := map[string]string{}
 	for _, kv := range root.Attributes() {

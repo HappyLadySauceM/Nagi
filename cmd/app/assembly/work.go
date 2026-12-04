@@ -16,12 +16,13 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-
 	"github.com/cloudwego/eino/components/tool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	svc "github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	replytool "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/replytool"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditinfra "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
@@ -122,6 +123,7 @@ type Runtime struct {
 	// ShutdownLangfuse flushes the Eino callback; nil when it is not wired.
 	// ShutdownLangfuse 刷新 Eino 回调；未接入时为 nil。
 	ShutdownLangfuse func(context.Context) error
+	Telemetry        *observability.Telemetry
 	// CloseTools releases registered tool providers; nil when none are wired.
 	// CloseTools 释放已注册的工具提供方；未接入时为 nil。
 	CloseTools func(context.Context) error
@@ -145,7 +147,7 @@ type Runtime struct {
 // builds the directory, scope, conversation and memory services.
 // Assemble 为每个已配置端点装配一条连接，把共享处理器注册到每个分发器，
 // 并在提供数据库连接池时装配目录、作用域、会话与记忆服务。
-func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *sdktrace.TracerProvider) (*Runtime, error) {
+func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool *db.Pool) (_ *Runtime, err error) {
 	registry := svc.NewAccounts()
 	accounts := make([]*AccountRuntime, 0, len(cfg.Onebot.Endpoints))
 	for _, endpoint := range cfg.Onebot.Endpoints {
@@ -179,22 +181,24 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 		return nil, err
 	}
 
-	// Without raw identifiers or a usable secret the traces keep working but
-	// expose no user dimension; the warning fires once at startup instead of per
-	// message and always states the reason.
-	// 既未启用原始标识也没有可用密钥时，追踪仍可用但不暴露用户维度；
-	// 告警只在启动时输出一次，并始终说明原因。
-	identities := observability.NewIdentities(cfg.Observability.UserIDSecret, cfg.Observability.RawIdentifiers)
-	if cfg.Observability.Enabled {
-		switch {
-		case cfg.Observability.RawIdentifiers:
-			logger.Warn("observability exports raw QQ identifiers; restrict Langfuse access accordingly")
-		case identities == nil:
-			logger.Warn("observability identity disabled; traces carry no user dimension",
-				"reason", observability.ValidateSecret(cfg.Observability.UserIDSecret).Error(),
-				"hint", "set observability.user-id-secret to `openssl rand -hex 32` or use NAGI_OBSERVABILITY_USER_ID_SECRET")
-		}
+	var traceConfig observability.Config
+	startTracing := func(settings *settingsapp.Service) error {
+		var setupErr error
+		traceConfig, rt.Telemetry, setupErr = setupTracing(ctx, cfg.Observability, settings, logger)
+		return setupErr
 	}
+	defer func() {
+		if err != nil && rt.Telemetry != nil {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if rt.ShutdownLangfuse != nil {
+				_ = rt.ShutdownLangfuse(shutdownCtx)
+			}
+			_ = rt.Telemetry.Shutdown(shutdownCtx)
+		}
+	}()
+
+	identities := observability.NewIdentities(cfg.Observability.UserIDSecret, cfg.Observability.RawIdentifiers)
 
 	if pool != nil {
 		if rt.Directory, err = buildDirectory(registry, pool, logger); err != nil {
@@ -238,10 +242,6 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 			return nil, membershipErr
 		}
 		handlers = append(handlers, membership)
-		callbacks := buildLangfuseCallback(cfg, logger, provider)
-		sensitiveConfig := *cfg
-		sensitiveConfig.Observability.ExportRawContent = false
-		sensitiveCallbacks := buildLangfuseCallback(&sensitiveConfig, logger, provider)
 		outboundRepo, outboundErr := outboundinfra.NewRepo(pool)
 		if outboundErr != nil {
 			return nil, outboundErr
@@ -407,6 +407,30 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 		})
 		rt.Settings = settingsService
 		rt.SettingsProvider = settingsProvider
+		if err := startTracing(settingsService); err != nil {
+			return nil, err
+		}
+		var callbacks, sensitiveCallbacks *einoinfra.LangfuseHandler
+		if rt.Telemetry != nil && rt.Telemetry.Provider != nil {
+			callbacks = buildLangfuseCallback(traceConfig, logger, rt.Telemetry.Provider)
+			if traceConfig.ExportRawContent {
+				sensitiveConfig := traceConfig
+				sensitiveConfig.ExportRawContent = false
+				sensitiveCallbacks = buildLangfuseCallback(sensitiveConfig, logger, rt.Telemetry.Provider)
+			} else {
+				sensitiveCallbacks = callbacks
+			}
+			rt.ShutdownLangfuse = func(ctx context.Context) error {
+				var errs []error
+				if sensitiveCallbacks != nil && sensitiveCallbacks != callbacks {
+					errs = append(errs, sensitiveCallbacks.Shutdown(ctx))
+				}
+				if callbacks != nil {
+					errs = append(errs, callbacks.Shutdown(ctx))
+				}
+				return errors.Join(errs...)
+			}
+		}
 		promptService, promptErr := buildPromptService(cfg, logger, pool, settingsProvider)
 		if promptErr != nil {
 			return nil, promptErr
@@ -473,17 +497,6 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 			}, toolsResolver)
 		if executorErr != nil {
 			return nil, executorErr
-		}
-		if callbacks != nil {
-			handler := callbacks
-			rt.ShutdownLangfuse = func(ctx context.Context) error {
-				if sensitiveCallbacks != nil {
-					if err := sensitiveCallbacks.Shutdown(ctx); err != nil {
-						return err
-					}
-				}
-				return handler.Shutdown(ctx)
-			}
 		}
 		consentRepo, consentErr := memoryinfra.NewRepo(pool)
 		if consentErr != nil {
@@ -557,11 +570,14 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 	// 没有数据库时仍提供快照，各消费方因此可以无条件读取配置；
 	// 此时它只承载配置文件基线。
 	if rt.SettingsProvider == nil {
-		_, provider, settingsErr := buildSettings(cfg, logger, nil, nil)
+		settingsService, provider, settingsErr := buildSettings(cfg, logger, nil, nil)
 		if settingsErr != nil {
 			return nil, settingsErr
 		}
 		rt.SettingsProvider = provider
+		if err := startTracing(settingsService); err != nil {
+			return nil, err
+		}
 	}
 
 	// Every connection shares the same handler set; the dispatcher supplies the
@@ -580,6 +596,11 @@ func Assemble(cfg *config.Config, logger *slog.Logger, pool *db.Pool, provider *
 		}
 	}
 	rt.Handlers = handlers
+	if traceConfig.Dashboard && rt.Telemetry != nil && rt.Telemetry.Provider != nil {
+		_, span := rt.Telemetry.Provider.Tracer("nagi").Start(ctx, "nagi.startup",
+			trace.WithNewRoot(), trace.WithAttributes(attribute.String("langfuse.observation.type", "span")))
+		span.End()
+	}
 	return rt, nil
 }
 

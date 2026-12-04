@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -111,6 +113,7 @@ func (f *fakeSender) ReceiptSender(botID int64) (ReceiptSender, bool) {
 // fakeRecorder records outgoing records.
 // fakeRecorder 记录出站回写。
 type fakeRecorder struct {
+	texts         []string
 	conversations []string
 	statuses      []string
 	messageIDs    []int64
@@ -149,7 +152,8 @@ func (*fakeRunAudit) RecordArtifact(context.Context, auditdomain.AIArtifact) (au
 	return auditdomain.AIArtifact{}, nil
 }
 
-func (f *fakeRecorder) RecordOutgoing(_ context.Context, conversationID string, _ int64, _ string, platformMessageID int64, sentStatus string, outboundID string, claim ...string) error {
+func (f *fakeRecorder) RecordOutgoing(_ context.Context, conversationID string, _ int64, text string, platformMessageID int64, sentStatus string, outboundID string, claim ...string) error {
+	f.texts = append(f.texts, text)
 	f.conversations = append(f.conversations, conversationID)
 	f.statuses = append(f.statuses, sentStatus)
 	f.messageIDs = append(f.messageIDs, platformMessageID)
@@ -719,8 +723,8 @@ func TestReplierAttributesGenerationMetadata(t *testing.T) {
 	r := newReplier(t, &fakeRuntime{
 		text: "回复内容", toolsExposed: 2,
 		toolRuns: []agentcontracts.ToolRun{{ToolID: "system.current_time", Status: "ok"}},
-	}, &fakeSender{msgID: 1}, &fakeRecorder{}, enabledGroupPolicy())
-	if err := r.ExecuteReply(context.Background(), groupTaskForAgent(), nil); err != nil {
+	}, &fakeSender{msgID: 1}, &fakeRecorder{}, enabledPrivatePolicy())
+	if err := r.ExecuteReply(context.Background(), privateTaskForAgent(), nil); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 
@@ -1050,16 +1054,20 @@ func TestSendingGrantStopsAutomaticReply(t *testing.T) {
 // fakeMemoryReader returns canned approved memories and records the request.
 // fakeMemoryReader 返回预置的已批准记忆并记录请求。
 type fakeMemoryReader struct {
-	items  []memorycontracts.Memory
-	result memorycontracts.RecallResult
-	err    error
-	req    memorycontracts.RecallRequest
-	calls  int
+	onRecall func()
+	items    []memorycontracts.Memory
+	result   memorycontracts.RecallResult
+	err      error
+	req      memorycontracts.RecallRequest
+	calls    int
 }
 
 func (f *fakeMemoryReader) Recall(_ context.Context, req memorycontracts.RecallRequest) (memorycontracts.RecallResult, error) {
 	f.calls++
 	f.req = req
+	if f.onRecall != nil {
+		f.onRecall()
+	}
 	if f.err != nil {
 		return memorycontracts.RecallResult{}, f.err
 	}
@@ -1452,12 +1460,20 @@ func TestRecallSubjectUsesFirstPersonAndRejectsConflicts(t *testing.T) {
 	}
 }
 
-type replyMediaFixture struct{ imageFiles []string }
+type replyMediaFixture struct {
+	imageFiles []string
+	onImage    func(string) error
+}
 
 func (f *replyMediaFixture) Parts(_ context.Context, _ int64, _ string, parts []obdomain.Segment, _ string) ([]media.Part, error) {
 	for _, part := range parts {
 		if part.Type == obdomain.SegImage {
 			f.imageFiles = append(f.imageFiles, part.Data["file"])
+			if f.onImage != nil {
+				if err := f.onImage(part.Data["file"]); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return nil, nil
@@ -1487,5 +1503,187 @@ func TestReplierLoadsAuthorizedHistoryImages(t *testing.T) {
 	}
 	if got := strings.Join(mediaReader.imageFiles, ","); got != "current,stored-history" {
 		t.Fatalf("image adapter received %s", got)
+	}
+}
+
+func TestReplierContextAuditPhaseTimings(t *testing.T) {
+	mediaErr := errors.New("media unavailable")
+	for _, tc := range []struct {
+		name, failImage, errorCode string
+		withMedia                  bool
+		currentMS, historyMS       int64
+	}{
+		{name: "without media adapter"},
+		{name: "with media", withMedia: true, currentMS: 5, historyMS: 36},
+		{name: "current media fails", withMedia: true, failImage: "current", errorCode: "current_media_failed", currentMS: 5},
+		{name: "historical media fails", withMedia: true, failImage: "stored-history", errorCode: "history_media_failed", currentMS: 5, historyMS: 18},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runtime := &fakeRuntime{text: "收到"}
+				sender := &fakeSender{}
+				r := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+				r.memory = &fakeMemoryReader{onRecall: func() { time.Sleep(2 * time.Millisecond) }}
+				r.botNameNow = func(context.Context) string {
+					time.Sleep(3 * time.Millisecond)
+					return "小雪"
+				}
+				if tc.withMedia {
+					r.media = &replyMediaFixture{onImage: func(file string) error {
+						if file == "current" {
+							time.Sleep(5 * time.Millisecond)
+						} else {
+							time.Sleep(11 * time.Millisecond)
+						}
+						if file == tc.failImage {
+							return mediaErr
+						}
+						return nil
+					}}
+					r.historyImages = func(context.Context, int64, string, string, int64, int64) ([]obdomain.Segment, error) {
+						time.Sleep(7 * time.Millisecond)
+						return []obdomain.Segment{obdomain.Image("stored-history")}, nil
+					}
+				}
+				task := groupTaskForAgent()
+				task.Segments = []obdomain.Segment{obdomain.Image("current")}
+				history := []intentdomain.Message{
+					{MessageID: 873, Text: "历史一", Segments: []obdomain.Segment{obdomain.Image("history-one")}},
+					{MessageID: 874, Text: "历史二", Segments: []obdomain.Segment{obdomain.Image("history-two")}},
+				}
+				audit := &fakeRunAudit{}
+				start := time.Now()
+				err := r.ExecuteReply(auditcontracts.WithRun(context.Background(), audit, "run-1"), task, history)
+				status := "succeeded"
+				if tc.errorCode != "" {
+					status = "failed"
+					if !errors.Is(err, mediaErr) || runtime.calls != 0 || len(sender.texts) != 0 || len(audit.events) != 1 || len(audit.finished) != 1 {
+						t.Fatalf("media failure: err=%v runtime=%d sends=%d events=%d ended=%d", err, runtime.calls, len(sender.texts), len(audit.events), len(audit.finished))
+					}
+				} else if err != nil || runtime.calls != 1 || len(audit.events) == 0 || len(audit.finished) == 0 {
+					t.Fatalf("reply: err=%v runtime=%d events=%d ended=%d", err, runtime.calls, len(audit.events), len(audit.finished))
+				}
+				end := audit.finished[0]
+				if audit.events[0].Stage != "agent.context" || end.ID != audit.events[0].ID || end.Status != status || end.ErrorCode != tc.errorCode {
+					t.Fatalf("unexpected context event: %+v", end)
+				}
+				var output struct {
+					PhaseMS map[string]int64 `json:"phase_ms"`
+				}
+				if err := json.Unmarshal(end.Output, &output); err != nil {
+					t.Fatalf("decode context timings: %v", err)
+				}
+				want := map[string]int64{"memory_recall": 2, "prompt_messages": 3, "current_media": tc.currentMS, "history_media": tc.historyMS}
+				if !maps.Equal(output.PhaseMS, want) {
+					t.Fatalf("phase_ms = %v, want %v", output.PhaseMS, want)
+				}
+				var total int64
+				for _, duration := range output.PhaseMS {
+					total += duration
+				}
+				if elapsed := time.Since(start).Milliseconds(); total != elapsed {
+					t.Fatalf("phase sum = %d ms, elapsed = %d ms", total, elapsed)
+				}
+			})
+		})
+	}
+}
+
+func TestGroupFinalInteraction(t *testing.T) {
+	const body = "也可以换个话题。"
+	const valid = `{"kind":"invitation","anchor":"换个话题","expected_slots":["话题"],"topic_switch_allowed":true,"recipient_id":999,"bot_id":888}`
+	for _, tc := range []struct {
+		name, footer                     string
+		focus, duplicate, missingReceipt bool
+	}{
+		{name: "invitation", footer: "\n$ " + valid + "\n", focus: true},
+		{name: "plain"}, {name: "truncated JSON", footer: "\n$ {"},
+		{name: "truncated marker", footer: "\nPARTIAL"},
+		{name: "nested declaration", footer: `
+$ {"interaction_focus":` + valid + `}`},
+		{name: "repeated footer", footer: "\n$ " + valid + "\n$ " + valid},
+		{name: "unanchored", footer: "\n$ " + strings.Replace(valid, "换个话题", "不存在", 1)},
+		{name: "already delivered", footer: "\n$ " + valid, duplicate: true},
+		{name: "absent receipt", footer: "\n$ " + valid, focus: true, missingReceipt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := &fakeRuntime{}
+			runtime.onRun = func(req agentcontracts.Request) {
+				prompt := req.Messages[0].Content
+				i := strings.Index(prompt, "NAGI_FOCUS_")
+				if i < 0 {
+					t.Fatal("missing marker")
+				}
+				marker := strings.Fields(prompt[i:])[0]
+				runtime.text = body + strings.NewReplacer("$", marker, "PARTIAL", marker[:18]).Replace(tc.footer)
+			}
+			task := groupTaskForAgent()
+			task.ReplySemanticV3 = true
+			sender := &fakeSender{msgID: 99}
+			rec := &fakeRecorder{}
+			ledger := &fakeLedger{delivered: tc.duplicate}
+			r := newReplierWithLedger(t, runtime, sender, rec, enabledGroupPolicy(), ledger)
+			if tc.missingReceipt {
+				sender.msgID = 0
+			}
+			audit := &fakeRunAudit{}
+			err := r.ExecuteReply(auditcontracts.WithRun(context.Background(), audit, "run-1"), task, nil)
+			if err != nil && !tc.missingReceipt {
+				t.Fatal(err)
+			}
+			if runtime.calls != 1 {
+				t.Fatalf("model calls %d", runtime.calls)
+			}
+			for _, ev := range audit.finished {
+				if strings.Contains(string(ev.Output), "NAGI_FOCUS_") {
+					t.Fatal("footer in audit output")
+				}
+			}
+			if tc.duplicate {
+				if len(sender.texts)+len(ledger.reserved) != 0 {
+					t.Fatal("duplicate sent")
+				}
+				return
+			}
+			if len(ledger.reserved) != 1 || len(sender.texts) != 1 || sender.texts[0] != body || len(rec.texts) != 1 || rec.texts[0] != body {
+				t.Fatalf("delivery %+v %+v %+v", ledger.reserved, sender.texts, rec.texts)
+			}
+			res := ledger.reserved[0]
+			if res.Text != body || res.BotID != task.BotID || res.ConversationID != task.ConversationID || res.JobID != task.JobID || int64(sender.group[0]) != task.TargetID || len(sender.groupSegments[0]) != 1 {
+				t.Fatalf("scope or wire %+v %+v", res, sender)
+			}
+			if (res.Payload != "") != tc.focus {
+				t.Fatalf("payload %s", res.Payload)
+			}
+			if tc.focus && (!strings.Contains(res.Payload, `"topic_switch_allowed":true`) || strings.Contains(res.Payload, "999") || strings.Contains(res.Payload, "888")) {
+				t.Fatalf("declaration %s", res.Payload)
+			}
+			if tc.missingReceipt && rec.statuses[0] == "sent" {
+				t.Fatal("missing receipt became sent")
+			}
+		})
+	}
+}
+
+func TestLegacyFinalInteractionPrompt(t *testing.T) {
+	for _, task := range []intentdomain.Task{groupTaskForAgent(), privateTaskForAgent()} {
+		t.Run(task.Kind, func(t *testing.T) {
+			policies := enabledGroupPolicy()
+			if task.Kind == "private" {
+				policies = enabledPrivatePolicy()
+				task.ReplySemanticV3 = true
+			}
+			runtime := &fakeRuntime{text: "示例\nNAGI_FOCUS_literal"}
+			sender := &fakeSender{}
+			ledger := &fakeLedger{}
+			r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, policies, ledger)
+			want, _ := r.buildMessages(context.Background(), task, nil, nil, "")
+			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if runtime.req.Messages[0].Content != want[0].Content || strings.Contains(runtime.req.Messages[0].Content, "NAGI_FOCUS_") || len(sender.texts) != 1 || sender.texts[0] != runtime.text || ledger.reserved[0].Payload != "" {
+				t.Fatal("unexpected legacy final contract")
+			}
+		})
 	}
 }

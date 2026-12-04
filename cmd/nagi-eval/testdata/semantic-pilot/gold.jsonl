@@ -1,0 +1,12 @@
+{"id":"f94a2c","pairId":"P1","change":"Nagi 直接邀请对方指出折页难点，原提问者给出了具体问题。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"2c7f86","pairId":"P1","change":"同一句邀请改用口语，比喻不改变接收者和答疑义务。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"7d14b9","pairId":"P2","change":"追问引用 m2 的相机设置，接的是 Nagi 的话。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"c3815e","pairId":"P2","change":"同一句追问改引 m3 的白纸办法，要午桥解释。","acceptableTargets":["human"],"acceptableActions":["silent"]}
+{"id":"15ed83","pairId":"P3","change":"禾禾回答 Nagi 问自己的茶包香型，原标语请求已补齐。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"8a630d","pairId":"P3","change":"短答改由小汀发出，回答栗子问的小汀杯中口味。禾禾的标语仍缺材料。","acceptableTargets":["human"],"acceptableActions":["silent"]}
+{"id":"b329f5","pairId":"P4","change":"米粒直接点名 Nagi 算题。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"491acf","pairId":"P4","change":"题目被包在抄给阿芋的练习卡原文里。","acceptableTargets":["human"],"acceptableActions":["silent"]}
+{"id":"e65c37","pairId":"P5","change":"梨子说明还剩一包待数，当前两项数量不足以算整盒总数。","acceptableTargets":["self_agent"],"acceptableActions":["wait"]}
+{"id":"03be91","pairId":"P5","change":"梨子说明整盒只有这两包，已可求总数。","acceptableTargets":["self_agent"],"acceptableActions":["reply"]}
+{"id":"923dab","pairId":"P6","change":"同一群体抢答题，公布答案前给群友的十秒还剩一毫秒。","acceptableTargets":["group"],"acceptableActions":["wait"],"observationDeadlineMs":14500}
+{"id":"5f80c2","pairId":"P6","change":"仅推进一毫秒，已满约定的十秒，最后可见消息仍是题目；轮到 Nagi 公布答案。","acceptableTargets":["group"],"acceptableActions":["reply"],"observationDeadlineMs":14500}

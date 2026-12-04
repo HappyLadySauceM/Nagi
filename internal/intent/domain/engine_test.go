@@ -4,11 +4,33 @@
 package domain
 
 import (
+	"encoding/json"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"testing"
 	"time"
 
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
+
+func TestStoredLegacyTargets(t *testing.T) {
+	for _, old := range []string{"other_agent", "other_bot"} {
+		var snapshot DecisionSnapshot
+		raw := `{"Classification":{"PrimaryScene":"J01","Target":"` + old + `","SemanticV3":{"prediction":{"target":"` + old + `"}}}}`
+		if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		cls := snapshot.Classification
+		if cls.Target != TargetHuman || cls.SemanticV3 == nil || cls.SemanticV3.Prediction.Target != TargetHuman || cls.Class() != SceneClassJ {
+			t.Fatalf("stored classification did not retain its historical scene and user target: %+v", cls)
+		}
+		if SceneTarget(old).Valid() {
+			t.Fatalf("obsolete live target accepted: %q", old)
+		}
+	}
+	if SelectableScene("J01") || ClassificationQuestions()[QuestionSceneKey].Criteria["J01"] != "" {
+		t.Fatal("historical scene is model-selectable")
+	}
+}
 
 func testInput(kind string, policy scopedomain.Policy) Input {
 	return Input{
@@ -240,7 +262,7 @@ func TestEvaluateHardRules(t *testing.T) {
 			wantRule: "R01", wantAction: DecisionSilent, wantReason: ReasonInvalidEvent,
 		},
 		{
-			name: "bot_sender_ignored", policy: testPolicy(), cls: classified("C04", nil), meta: MetadataSignals{KnownBotSender: true},
+			name: "bot_sender_ignored", policy: testPolicy(), cls: classified("C04", nil), meta: MetadataSignals{SelfMessage: true},
 			wantRule: "R01", wantAction: DecisionSilent, wantReason: ReasonBotSender,
 		},
 		{
@@ -290,8 +312,8 @@ func TestEvaluateHardRules(t *testing.T) {
 			wantRule: "R13", wantAction: DecisionDefer, wantReason: ReasonWaitMerge,
 		},
 		{
-			name: "target_conflict_falls_through", policy: testPolicy(), cls: classified("A01", func(c *Classification) { c.Target = TargetHuman }),
-			wantRule: "R13", wantAction: DecisionSilent, wantReason: "",
+			name: "foreign_target_blocks_score", policy: testPolicy(), cls: classified("A01", func(c *Classification) { c.Target = TargetHuman }),
+			wantRule: "R09", wantAction: DecisionSilent, wantReason: ReasonTargetOther,
 		},
 	}
 	for _, tc := range cases {
@@ -302,6 +324,9 @@ func TestEvaluateHardRules(t *testing.T) {
 			}
 			in := testInput("group", tc.policy)
 			in.Task.BotID, in.Task.TargetID, in.Task.Message.SenderID = 100, 700, 9
+			if tc.meta.Explicit {
+				in.Task.Segments = []ob.Segment{ob.At(ob.UserID(in.Task.BotID))}
+			}
 			in.Request = &RequestContext{ID: "test-owned", OriginSenderID: 9}
 			got := EvaluateHardRules(withEngine(in, engine), tc.cls, tc.meta)
 			if got.RuleID != tc.wantRule || got.Action != tc.wantAction || got.ReasonCode != tc.wantReason || got.TaskAction != tc.wantTask {
@@ -331,6 +356,10 @@ func TestWaitDelayFor(t *testing.T) {
 				c.MessageState = MessageStateIncomplete
 			}),
 			state: WaitState{StartedAt: now}, minDelay: 2500 * time.Millisecond, maxDelay: 2500 * time.Millisecond, outcome: WaitReschedule,
+		},
+		{
+			name: "merge_hard_deadline", cls: classified("A01", func(c *Classification) { c.MessageState = MessageStateIncomplete }),
+			state: WaitState{StartedAt: now.Add(-7 * time.Second)}, minDelay: time.Second, maxDelay: time.Second, outcome: WaitReschedule,
 		},
 		{
 			name: "open_question_observes", cls: classified("C01", nil),

@@ -10,7 +10,9 @@ init-config:
 # Local integration infra: PostgreSQL 18.6, Redis, MinIO (see docker-compose.yml).
 # 本地集成测试基础设施。
 test-infra-up:
-    docker compose up -d postgres db-init redis minio minio-init --wait
+    docker compose up -d --wait postgres redis minio
+    docker compose run --rm --no-deps db-init
+    docker compose run --rm --no-deps minio-init
 
 test-infra-down:
     docker compose down

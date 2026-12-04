@@ -28,7 +28,7 @@ func seedRequest(t *testing.T, pool *db.Pool, messageID int64) (domain.RequestRe
 	}
 	record, ok, err := repo.CreateRequest(context.Background(), domain.RequestRecord{
 		BotID: botID, ConversationID: conversationID, OriginJobID: jobID,
-		Kind: "private", ScopeID: jobID, SceneID: "C01", TotalScore: 60,
+		Kind: "private", ScopeID: jobID, SceneID: "C01", ReasonCode: string(domain.WaitObserveHumanAnswer), TotalScore: 60,
 		Scores:           map[string]int{"addressing": 20, "intent": 25, "context": 0, "value": 15, "penalty": 0, "total": 60},
 		MergedMessageIDs: []int64{messageID},
 		LastMessageID:    messageID,
@@ -59,7 +59,7 @@ func TestRequestLifecycle(t *testing.T) {
 		t.Fatalf("new requests repo: %v", err)
 	}
 	open, found, err := repo.OpenRequest(ctx, record.BotID, "private", record.ScopeID, record.ThreadKey, record.OriginSenderID)
-	if err != nil || !found || open.ID != record.ID || open.MergedMessageIDs[0] != messageID || open.Scores["total"] != 60 {
+	if err != nil || !found || open.ID != record.ID || open.MergedMessageIDs[0] != messageID || open.Scores["total"] != 60 || open.ReasonCode != string(domain.WaitObserveHumanAnswer) {
 		t.Fatalf("open request = %+v found=%v err=%v", open, found, err)
 	}
 	// A second create for the same scope must return the existing row.
@@ -74,14 +74,14 @@ func TestRequestLifecycle(t *testing.T) {
 	if err := repo.MergeMessage(ctx, record.ID, 555002, time.Now().Add(3*time.Second)); err != nil {
 		t.Fatalf("merge message: %v", err)
 	}
-	if err := repo.RescheduleRequest(ctx, record.ID, 1, time.Now().Add(5*time.Second), 555002); err != nil {
+	if err := repo.RescheduleRequest(ctx, record.ID, 1, time.Now().Add(5*time.Second), 555002, domain.WaitCollectFragments); err != nil {
 		t.Fatalf("reschedule request: %v", err)
 	}
 	open, found, err = repo.OpenRequest(ctx, record.BotID, "private", record.ScopeID, record.ThreadKey, record.OriginSenderID)
 	if err != nil || !found {
 		t.Fatalf("open after merge: found=%v err=%v", found, err)
 	}
-	if len(open.MergedMessageIDs) != 2 || open.LastMessageID != 555002 || open.Reevaluations != 1 || open.EvidenceCursor != 555002 {
+	if len(open.MergedMessageIDs) != 2 || open.LastMessageID != 555002 || open.Reevaluations != 1 || open.EvidenceCursor != 555002 || open.ReasonCode != string(domain.WaitCollectFragments) {
 		t.Fatalf("merged request = %+v", open)
 	}
 	if err := repo.FinishRequest(ctx, record.ID, domain.RequestStateCancelled, domain.RequestReasonTimeout); err != nil {
@@ -190,6 +190,14 @@ func TestWaitThreadEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	insert(bot, "outgoing", "failed", "", `[]`)
+	insert(bot, "outgoing", "sent", "memory_consent_reply", `[]`)
+	sent := insert(bot, "outgoing", "sent", "", `[]`)
+	beforeRival, err := repo.WaitMessages(ctx, record, record.EvidenceCursor, time.Now(), 1000)
+	if err != nil || len(beforeRival) != 1 || beforeRival[0].RowID != sent || !beforeRival[0].IsBot || beforeRival[0].Text != "answer" {
+		t.Fatalf("single wait evidence=%+v err=%v", beforeRival, err)
+	}
+	record.EvidenceCursor = sent
 	otherJob, _, _ := seedJob(t, pool)
 	other := record
 	other.OriginJobID = otherJob
@@ -202,7 +210,8 @@ func TestWaitThreadEvidence(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, _, err := repo.CreateRequest(ctx, other, time.Now()); err != nil {
+	other, _, err = repo.CreateRequest(ctx, other, time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
 	lookup := func(row, sender int64, want string) {
@@ -235,15 +244,25 @@ func TestWaitThreadEvidence(t *testing.T) {
 	lookup(routed, 19, fmt.Sprintf("topic:%d", otherJob))
 	insert(bot, "outgoing", "failed", "", `[]`)
 	insert(bot, "outgoing", "sent", "memory_consent_reply", `[]`)
-	sent := insert(bot, "outgoing", "sent", "", `[{"type":"text","data":{"text":"answer"}}]`)
-	got, err := repo.WaitMessages(ctx, record, 1000)
-	if err != nil || len(got) != 3 || got[0].RowID != unassigned || got[1].RowID != reply || got[1].IsBot || got[1].SenderID != 19 || len(got[1].Segments) != 1 || got[1].Segments[0].Data["id"] != fmt.Sprint(platform) || got[2].RowID != sent || !got[2].IsBot || got[2].Text != "answer" || got[2].CreatedAt.IsZero() {
+	insert(bot, "outgoing", "sent", "", `[{"type":"text","data":{"text":"answer"}}]`)
+	asOf := time.Now().UTC().Truncate(time.Microsecond)
+	owner := insert(17, "incoming", "", "", `[]`)
+	future := insert(17, "incoming", "", "", `[]`)
+	if _, err := pool.Exec(ctx, `UPDATE messages SET created_at=CASE WHEN id=$1 THEN $3::timestamptz + interval '1 second' ELSE $3 END WHERE id IN ($1,$2,$4)`, future, owner, asOf, reply); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.WaitMessages(ctx, record, record.EvidenceCursor, asOf, 1000)
+	if err != nil || len(got) != 2 || got[0].RowID != reply || got[0].SenderID != 19 || len(got[0].Segments) != 1 || got[0].Segments[0].Data["id"] != fmt.Sprint(platform) || got[1].RowID != owner {
 		t.Fatalf("wait delta=%+v err=%v", got, err)
 	}
-	record.EvidenceCursor = unassigned
-	got, err = repo.WaitMessages(ctx, record, 1)
-	if err != nil || len(got) != 1 || got[0].RowID != sent {
-		t.Fatalf("increment=%+v err=%v", got, err)
+	got, err = repo.WaitMessages(ctx, other, other.EvidenceCursor, asOf, 1000)
+	if err != nil || len(got) != 1 || got[0].RowID != foreign {
+		t.Fatalf("rival delta=%+v err=%v", got, err)
+	}
+	record.EvidenceCursor = reply
+	got, err = repo.WaitMessages(ctx, record, record.EvidenceCursor, asOf, 1)
+	if err != nil || len(got) != 1 || got[0].RowID != owner {
+		t.Fatalf("same-time increment=%+v err=%v", got, err)
 	}
 	siblingJob, _, _ := seedJob(t, pool)
 	sibling := record
@@ -265,7 +284,7 @@ func TestWaitThreadEvidence(t *testing.T) {
 		t.Fatalf("wrong owner request: %+v %v %v", open, found, err)
 	}
 	sibling.EvidenceCursor = first
-	got, err = repo.WaitMessages(ctx, sibling, 6)
+	got, err = repo.WaitMessages(ctx, sibling, sibling.EvidenceCursor, asOf, 6)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,20 +295,79 @@ func TestWaitThreadEvidence(t *testing.T) {
 	}
 	var latest []int64
 	for i := 0; i < domain.GroupRecentLimit+3; i++ {
-		latest = append(latest, insert(21, "incoming", "", "", `[]`))
+		latest = append(latest, insert(17, "incoming", "", "", `[]`))
 	}
-	got, err = repo.WaitMessages(ctx, record, 1000)
-	if err != nil || len(got) != domain.GroupRecentLimit {
+	got, err = repo.WaitMessages(ctx, record, record.EvidenceCursor, time.Now(), 1000)
+	if err != nil || len(got) != domain.GroupRecentLimit+1 {
 		t.Fatalf("latest window=%+v err=%v", got, err)
 	}
 	for i, m := range got {
-		if m.RowID != latest[i+3] {
-			t.Fatalf("window[%d]=%d want %d", i, m.RowID, latest[i+3])
+		if m.RowID != latest[i+2] {
+			t.Fatalf("window[%d]=%d want %d", i, m.RowID, latest[i+2])
 		}
 	}
 
 	verifyThreadMigration(t, pool, record, sibling, first)
 
+}
+
+func TestQuietObservationRequiresCurrentTopicAndEmptyWindow(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	repo, err := NewRequestsRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, bot, conv := seedJob(t, pool)
+	var origin int64
+	if err := pool.QueryRow(ctx, `SELECT incoming_message_id FROM message_jobs WHERE id=$1`, job).Scan(&origin); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO group_topics(id,conversation_id,version,expires_at) VALUES ($1,$2,1,$3)`, job, conv, now.Add(time.Minute))
+	exec(`INSERT INTO group_topic_routes(id,conversation_id,deadline,status) VALUES ($1,$2,$3,'resolved')`, origin, conv, now)
+	exec(`INSERT INTO group_topic_inputs(id,conversation_id,topic_id,version,route_id,action) VALUES(gen_random_uuid(),$1,$2,1,$3,'opened')`, conv, job, origin)
+	exec(`WITH d AS (INSERT INTO intent_decisions(job_id,provider,decision,reason_code) VALUES ($1,'test','defer','wait_score') RETURNING id) INSERT INTO intent_decision_snapshots(decision_id,semantic) SELECT id,'{"Available":true,"PrimaryScene":"C01"}' FROM d`, job)
+	r, _, err := repo.CreateRequest(ctx, domain.RequestRecord{OriginJobID: job, BotID: bot, ConversationID: conv, Kind: "group", ScopeID: job, ThreadKey: fmt.Sprintf("topic:%d", job), ReasonCode: string(domain.WaitObserveHumanAnswer)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(at time.Time, want bool) {
+		t.Helper()
+		cls, err := repo.QuietObservation(ctx, r, at)
+		if err != nil || cls.Available != want {
+			t.Fatalf("available=%v want %v err=%v", cls.Available, want, err)
+		}
+	}
+	check(now.Add(-time.Millisecond), false)
+	check(now, true)
+	at := now.Add(time.Second)
+	var later int64
+	if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,sender_id,direction,created_at) VALUES($1,$2,42,'incoming',$3) RETURNING id`, conv, bot, at).Scan(&later); err != nil {
+		t.Fatal(err)
+	}
+	check(now, true)
+	check(at, false)
+	otherJob, _, _ := seedJob(t, pool)
+	exec(`INSERT INTO group_topics(id,conversation_id,version,expires_at) VALUES ($1,$2,1,$3)`, otherJob, conv, now.Add(time.Minute))
+	exec(`INSERT INTO group_topic_routes(id,conversation_id,deadline,status) VALUES ($1,$2,$3,'pending')`, later, conv, at)
+	check(at, false)
+	exec(`UPDATE group_topic_routes SET status='resolved' WHERE id=$1`, later)
+	exec(`INSERT INTO group_topic_inputs(id,conversation_id,topic_id,version,route_id,action) VALUES(gen_random_uuid(),$1,$2,1,$3,'opened')`, conv, otherJob, later)
+	check(at, true)
+	exec(`UPDATE messages SET segments='[{"type":"reply","data":{"id":"123"}}]' WHERE id=$1`, later)
+	check(at, false)
+	exec(`UPDATE messages SET segments='[]' WHERE id=$1`, later)
+	exec(`UPDATE group_topic_inputs SET topic_id=$2,version=2 WHERE route_id=$1`, later, job)
+	check(at, false)
+	exec(`UPDATE group_topics SET closed=true WHERE id=$1`, job)
+	check(now, false)
 }
 
 func TestMergeSchedulesParkedOriginOnce(t *testing.T) {

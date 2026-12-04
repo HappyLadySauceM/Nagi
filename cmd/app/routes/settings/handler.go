@@ -52,21 +52,35 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	common.WriteSuccess(w, h.svcCtx.Settings.View())
 }
 
+type updateRequest struct {
+	v1.UpdateRequest
+	LangfuseSecretKey      *string `json:"LangfuseSecretKey,omitempty"`
+	ClearLangfuseSecretKey bool    `json:"ClearLangfuseSecretKey,omitempty"`
+}
+
 // Put validates and persists a new revision; the response is the stored one.
 // Put 校验并持久化新修订；响应返回已存储的修订。
 func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 	if !h.requireService(w) {
 		return
 	}
-	var body v1.UpdateRequest
+	var body updateRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	if err := decoder.Decode(&body); err != nil {
 		common.WriteFailure(w, http.StatusBadRequest, "请求体不是合法的 JSON")
 		return
 	}
-	view, err := h.svcCtx.Settings.Replace(r.Context(), body.Settings, body.Version, middleware.ActorFrom(r.Context()), settingsapp.WebSearchCredentialEdit{
+	actor := middleware.ActorFrom(r.Context())
+	if (body.Settings.Langfuse != nil || body.LangfuseSecretKey != nil || body.ClearLangfuseSecretKey) && actor != "admin" && actor != "local" {
+		common.WriteFailure(w, http.StatusForbidden, "需要系统设置管理权限")
+		return
+	}
+	view, err := h.svcCtx.Settings.Replace(r.Context(), body.Settings, body.Version, actor, settingsapp.WebSearchCredentialEdit{
 		Credential: body.WebSearchCredential,
 		Clear:      body.ClearWebSearchCredential,
+	}, settingsapp.LangfuseCredentialEdit{
+		SecretKey: body.LangfuseSecretKey,
+		Clear:     body.ClearLangfuseSecretKey,
 	})
 	if err != nil {
 		h.writeError(w, err)

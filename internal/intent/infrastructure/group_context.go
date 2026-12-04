@@ -15,6 +15,12 @@ func addGroupState(state map[string]any, in domain.Input) {
 		evidence.Truncated = false
 		evidence.HistoryUnits = 0
 	}
+	evidence.Current.Bot = evidence.Current.SenderID > 0 && evidence.Current.SenderID == in.Task.BotID
+	evidence.Messages = slices.Clone(evidence.Messages)
+	for j := range evidence.Messages {
+		m := &evidence.Messages[j]
+		m.Bot = m.SenderID > 0 && m.SenderID == in.Task.BotID
+	}
 	state["group_context"] = evidence
 }
 
@@ -28,14 +34,14 @@ func addWaitDelta(state map[string]any, in domain.Input) {
 		Sender string `json:"sender"`
 		Text   string `json:"text"`
 	}
-	delta := in.Request.Delta
-	delta = delta[max(0, len(delta)-domain.GroupRecentLimit):]
+	delta := slices.Concat(in.Request.Accumulated, in.Request.Delta)
+	window := delta[max(0, len(delta)-domain.GroupRecentLimit):]
 	var entries []entry
-	units := 2
-	for _, m := range slices.Backward(delta) {
+	units := 4
+	for _, m := range slices.Backward(window) {
 		text := []rune(semanticText(m.Text))
 		sender := "bot"
-		if !m.IsBot {
+		if !m.IsSelf(in.Task.BotID) {
 			sender = "user_" + strconv.FormatInt(m.SenderID, 10)
 		}
 		e := entry{sender, string(text[:min(len(text), 192)])}
@@ -47,7 +53,14 @@ func addWaitDelta(state map[string]any, in domain.Input) {
 		units += len(encoded) + 1
 	}
 	slices.Reverse(entries)
-	state["wait_delta"] = entries
+	newCount := min(len(entries), len(in.Request.Delta))
+	state["wait_delta"] = entries[len(entries)-newCount:]
+	if len(entries) > newCount {
+		state["accumulated_evidence"] = entries[:len(entries)-newCount]
+	}
+	if in.Request.EvidenceTruncated || len(entries) < len(delta) {
+		state["wait_evidence_truncated"] = true
+	}
 	if group, ok := state["group_context"].(domain.GroupContext); ok {
 		for len(group.Messages) > 0 && group.HistoryUnits+units > domain.GroupContextBudget {
 			group.Messages = group.Messages[1:]

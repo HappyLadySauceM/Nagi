@@ -28,7 +28,7 @@ func recentGroupMessages(in domain.Input, retained bool) ([]domain.Message, bool
 	if retained {
 		for i := newest - 1; i >= 0; i-- {
 			m, reply := history[i], history[i+1]
-			if m.IsBot || m.SenderID != in.Task.Message.SenderID || !reply.IsBot || !callsAccount(in, m) {
+			if m.IsSelf(in.Task.BotID) || m.SenderID != in.Task.Message.SenderID || !reply.IsSelf(in.Task.BotID) || !callsAccount(in, m) {
 				continue
 			}
 			return append([]domain.Message{m, reply}, history[newest+2:]...), true
@@ -117,6 +117,7 @@ func buildGroupContext(in domain.Input) *domain.GroupContext {
 	out := &domain.GroupContext{Version: "group-context-c-v1", Meter: domain.GroupContextMeter, HistoryLimit: domain.GroupContextBudget}
 	current := in.Task.Message
 	current.Segments = in.Task.Segments
+	current.IsBot = current.IsSelf(in.Task.BotID)
 	out.Current = groupEvidence(current, current.CreatedAt, "pending_judgment")
 	if !in.Policy.AllowHistoryRead {
 		return out
@@ -127,6 +128,7 @@ func buildGroupContext(in domain.Input) *domain.GroupContext {
 	}
 	seen := make(map[evidenceKey]int)
 	add := func(m domain.Message, source string) {
+		m.IsBot = m.IsSelf(in.Task.BotID)
 		current := in.Task.Message
 		if (m.RowID > 0 && current.RowID > 0 && m.RowID >= current.RowID) || (!current.CreatedAt.IsZero() && m.CreatedAt.After(current.CreatedAt)) || (m.MessageID != 0 && !m.IsBot && m.MessageID == current.MessageID) {
 			return
@@ -185,7 +187,7 @@ func sourceFor(in domain.Input, m domain.Message) string {
 			return "quote"
 		}
 	}
-	if m.IsBot {
+	if m.IsSelf(in.Task.BotID) {
 		return "bot_reply"
 	}
 	return "history"

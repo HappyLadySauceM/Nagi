@@ -56,6 +56,41 @@ const (
 	WaitExhausted  WaitOutcome = "exhausted"
 )
 
+type WaitReason string
+
+const (
+	WaitCollectFragments   WaitReason = "collect_fragments"
+	WaitObserveHumanAnswer WaitReason = "observe_human_answer"
+	WaitUncertainTarget    WaitReason = "uncertain_target"
+	WaitTurnGap            WaitReason = "wait_turn_gap"
+)
+
+func WaitReasonFor(cls Classification) WaitReason {
+	if cls.Incomplete() {
+		return WaitCollectFragments
+	}
+	if cls.Available && cls.Class() == SceneClassC && cls.Target == TargetGroup {
+		return WaitObserveHumanAnswer
+	}
+	if !cls.Available || cls.Target != TargetSelfAgent {
+		return WaitUncertainTarget
+	}
+	return WaitTurnGap
+}
+
+// MayIntervene requires affirmative semantic evidence and current participation capacity.
+// MayIntervene 要求肯定的语义证据以及当前仍有效的参与额度。
+func MayIntervene(in Input, cls Classification) bool {
+	if !in.SemanticV3 || !in.Engine.AllowProactive || !in.Activity.Known || recentProactivePenalty(in) || !cls.Available || cls.SemanticV3 == nil || cls.SemanticV3.Status != "complete" {
+		return false
+	}
+	p := cls.SemanticV3.Prediction
+	return p.SchemaVersion == SemanticV3Schema && p.Target == TargetGroup && cls.Target == TargetGroup && p.PrimaryScene == cls.PrimaryScene && cls.Class() == SceneClassC && p.Control == ControlNone &&
+		p.FocusRelation == FocusRelationNone && (p.SpeechAct == "question" || p.SpeechAct == "request") && p.MessageState == MessageStateComplete &&
+		p.ResponseNeed == "required" && (p.Resolution == "unresolved" || p.Resolution == "partial" && in.Request != nil && len(in.Request.Delta) > 0) &&
+		p.IncrementalValue == "useful" && len(p.EvidenceMessageIDs) > 0
+}
+
 // WaitDelayFor computes the next wait delay for a WAIT decision. The result is
 // always positive and bounded by the request's total wait budget.
 // WaitDelayFor 为 WAIT 决策计算下一次等待延迟。结果始终为正，
@@ -70,6 +105,9 @@ func WaitDelayFor(in Input, cls Classification, state WaitState, now time.Time) 
 		return 0, WaitExhausted
 	}
 	delay := waitDelayForClass(in, cls)
+	if cls.Incomplete() && in.Engine.Wait.MergeMaxMS > 0 {
+		remaining = min(remaining, started.Add(time.Duration(in.Engine.Wait.MergeMaxMS)*time.Millisecond).Sub(now))
+	}
 	if delay > remaining {
 		delay = remaining
 	}
@@ -93,7 +131,7 @@ func waitDelayForClass(in Input, cls Classification) time.Duration {
 		history, _ := in.HistoryBeforeCurrent()
 		var speaker int64
 		for _, m := range history {
-			if m.IsBot || m.SenderID <= 0 || m.CreatedAt.IsZero() || m.CreatedAt.After(in.Now) || in.Now.Sub(m.CreatedAt) > 15*time.Second {
+			if m.IsSelf(in.Task.BotID) || m.SenderID <= 0 || m.CreatedAt.IsZero() || m.CreatedAt.After(in.Now) || in.Now.Sub(m.CreatedAt) > 15*time.Second {
 				continue
 			}
 			if speaker != 0 && m.SenderID != speaker {

@@ -9,6 +9,7 @@ import (
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/shadowcapture"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
@@ -80,7 +82,7 @@ func intentHistory(msgs []conversationdomain.Message, err error) ([]intentdomain
 			Segments:  m.Segments,
 			MessageID: m.PlatformMessageID,
 			SenderID:  m.SenderID,
-			IsBot:     m.Direction == conversationdomain.Outgoing,
+			IsBot:     m.BotID > 0 && m.SenderID == m.BotID,
 			Text:      m.Text,
 			CreatedAt: m.CreatedAt,
 		})
@@ -108,6 +110,11 @@ func executionSettings(ctx context.Context, provider *settingsapp.Provider) sett
 	return provider.Settings()
 }
 
+func semanticV3ForJob(s settingsdomain.Settings, job conversationdomain.Job) bool {
+	return job.Kind == conversationdomain.KindGroup && job.BotID > 0 && job.TargetID > 0 &&
+		slices.Contains(s.SemanticV3Groups, settingsdomain.SemanticV3Group{BotID: job.BotID, GroupID: job.TargetID})
+}
+
 // Process converts the job into an intent task and runs the decision pipeline.
 // Process 将任务转换为意图任务并执行决策流水线。
 func (p intentProcessor) Process(ctx context.Context, job conversationdomain.Job) error {
@@ -131,6 +138,12 @@ func (p intentProcessor) Process(ctx context.Context, job conversationdomain.Job
 	defer cancel()
 	if p.models != nil {
 		ctx = p.models.ModelSnapshot(ctx)
+	}
+	if p.settings != nil {
+		live := executionSettings(ctx, p.settings)
+		cfg := intentRuntime(live)
+		cfg.SemanticV3 = semanticV3ForJob(live, job)
+		ctx = intentapp.WithRuntimeConfig(ctx, cfg)
 	}
 	return p.decider.ProcessTask(ctx, intentdomain.Task{
 		JobID:          job.ID,
@@ -339,27 +352,16 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 // buildLangfuseCallback 在遥测开启时接入 Eino 回调。
 // 即使正文导出关闭，模型与工具 span 仍属于 trace：此时回调脱敏取值，
 // 而不是整体消失。
-func buildLangfuseCallback(cfg *config.Config, logger *slog.Logger, provider *sdktrace.TracerProvider) *einoinfra.LangfuseHandler {
-	// Generation may be switched on later from the console, so the callback is
-	// wired whenever telemetry is on; an idle callback costs nothing.
-	// 生成模型可能稍后在控制台开启，因此只要遥测开启就接入回调；
-	// 空闲的回调没有额外开销。
-	if provider == nil || !cfg.Observability.Enabled {
-		return nil
-	}
-	if !cfg.Observability.ExportRawContent {
-		logger.Info("eino langfuse callback redacts model and tool content",
-			"hint", "set observability.export-raw-content=true to export prompts and replies")
-	}
+func buildLangfuseCallback(cfg observability.Config, logger *slog.Logger, provider *sdktrace.TracerProvider) *einoinfra.LangfuseHandler {
 	handler, err := einoinfra.NewLangfuseHandler(context.Background(), provider, einoinfra.LangfuseConfig{
-		BaseURL:       cfg.Observability.BaseURL,
-		PublicKey:     cfg.Observability.PublicKey,
-		SecretKey:     cfg.Observability.SecretKey,
-		Environment:   cfg.Observability.Environment,
-		RedactContent: !cfg.Observability.ExportRawContent,
+		BaseURL:       cfg.BaseURL,
+		PublicKey:     cfg.PublicKey,
+		SecretKey:     cfg.SecretKey,
+		Environment:   cfg.Environment,
+		RedactContent: !cfg.ExportRawContent,
 	})
 	if err != nil {
-		logger.Warn("eino langfuse callback disabled", "error", err)
+		logger.Warn("eino langfuse callback disabled")
 		return nil
 	}
 	return handler
@@ -519,6 +521,8 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	}
 
 	semantic := newSemanticRouter(settings, catalog, logger)
+	semantic.adjudication = catalog
+	semantic.currentImageReader, _ = mediaService.(media.MessageReader)
 	facts, err := memoryinfra.NewRepo(pool)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
@@ -548,14 +552,13 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		Prompts: promptService,
 		Media:   mediaService, Transcripts: transcripts, Semantic: semantic,
 		History:  historyReader{svc: conv},
-		Focus:    confirmedFocusReader{pool},
+		Focus:    decisionsRepo,
 		Activity: activityReader{svc: conv},
 		Scopes:   scope,
 		Recorder: decisionsRepo,
 		Executor: executor,
 		Requests: requestsRepo,
 		Silences: silencesRepo,
-		BotIDs:   accounts.BotIDs,
 		Engine: intentdomain.EngineConfig{
 			Mode:           intentdomain.ModeBalanced,
 			Thresholds:     intentdomain.ThresholdsForMode(intentdomain.ModeBalanced),
@@ -574,15 +577,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		// them per task instead of freezing the startup values.
 		// 控制台可不停机修改这些值，因此决策器按任务读取，而不是固化启动值。
 		Dynamic: func() intentapp.RuntimeConfig {
-			current := settings.Settings()
-			return intentapp.RuntimeConfig{
-				Enabled:      current.Intent.Enabled,
-				AIEnabled:    current.AI.Enabled,
-				HistoryLimit: current.Context.HistoryLimit,
-				Provider:     current.Intent.Provider,
-				Model:        current.Intent.Model,
-				Engine:       engineConfig(current),
-			}
+			return intentRuntime(settings.Settings())
 		},
 		Logger: logger,
 	})
@@ -606,20 +601,40 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		Identity:              identity,
 		Audit:                 audit,
 		ResumeDelivery:        resume,
+		OnJobCommitted: relationShadowObserver(cfg.Observability.RelationShadowCapture, settings,
+			func(ctx context.Context, source intentinfra.RelationShadowSource) (intentapp.RelationShadowInput, error) {
+				return shadowcapture.Capture(ctx, decisionsRepo, source)
+			}),
+		AfterJobDone: func(ctx context.Context, job conversationdomain.Job) error {
+			if job.ConsentProposalID != "" || !semanticV3ForJob(executionSettings(ctx, settings), job) || !semanticV3ForJob(settings.Settings(), job) {
+				return nil
+			}
+			ids, err := repo.ConfirmedJobOutboundIDs(ctx, job)
+			if err != nil {
+				return err
+			}
+			var projectionErr error
+			for _, id := range ids {
+				if _, err := decisionsRepo.ProjectConfirmedInteraction(ctx, id); err != nil {
+					projectionErr = errors.Join(projectionErr, fmt.Errorf("project outbound %s: %w", id, err))
+				}
+			}
+			return projectionErr
+		},
 		PrepareRun: func(ctx context.Context) (context.Context, int64) {
 			snapshot := settings.Current()
 			current := snapshot.Settings
 			ctx = context.WithValue(ctx, runSettingsKey{}, current)
 			ctx = settingsapp.WithModelCatalog(ctx, current.Models)
 			ctx = context.WithValue(ctx, runTimeoutKey{}, time.Duration(current.Agent.MaxRunDurationSeconds)*time.Second)
-			return intentapp.WithRuntimeConfig(ctx, intentapp.RuntimeConfig{
-				Enabled: current.Intent.Enabled, AIEnabled: current.AI.Enabled,
-				HistoryLimit: current.Context.HistoryLimit, Provider: current.Intent.Provider, Model: current.Intent.Model,
-				Engine: engineConfig(current),
-			}), snapshot.Version
+			return ctx, snapshot.Version
 		},
 	}, logger)
 	return worker, decisionsRepo, decider, promptService, replayService, err
+}
+
+func intentRuntime(s settingsdomain.Settings) intentapp.RuntimeConfig {
+	return intentapp.RuntimeConfig{Enabled: s.Intent.Enabled, AIEnabled: s.AI.Enabled, HistoryLimit: s.Context.HistoryLimit, Provider: s.Intent.Provider, Model: s.Intent.Model, Engine: engineConfig(s)}
 }
 
 // engineConfig maps the editable settings onto the scene-engine configuration.

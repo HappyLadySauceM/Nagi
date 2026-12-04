@@ -45,7 +45,7 @@ func TestMultiAccountGroupIngressPreservesEndpointObservations(t *testing.T) {
 		t.Cleanup(server.Close)
 		cfg.Onebot.Endpoints = append(cfg.Onebot.Endpoints, config.OnebotEndpoint{URL: "ws" + strings.TrimPrefix(server.URL, "http"), ExpectQQ: bot})
 	}
-	rt, err := assembly.Assemble(cfg, slog.Default(), nil, nil)
+	rt, err := assembly.Assemble(context.Background(), cfg, slog.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

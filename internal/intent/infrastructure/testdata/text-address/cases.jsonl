@@ -1,0 +1,7 @@
+{"id":"01","alias":"sora","text":"sora 你能查潮汐表吗？","priorHuman":"","replyToHuman":false,"expectedTarget":"self_agent"}
+{"id":"02","alias":"sora","text":"小砚，你觉得 sora 能查潮汐表吗？","priorHuman":"","replyToHuman":false,"expectedTarget":"human"}
+{"id":"03","alias":"sora","text":"sora 你不能查潮汐表吗？","priorHuman":"","replyToHuman":false,"expectedTarget":"self_agent"}
+{"id":"04","alias":"sora","text":"小砚，我问的是你，没问 sora。你能查潮汐表吗？","priorHuman":"","replyToHuman":false,"expectedTarget":"human"}
+{"id":"05","alias":"sora","text":"小砚，卡上印的是「sora 你能查潮汐表吗？」。你看清了吗？","priorHuman":"","replyToHuman":false,"expectedTarget":"human"}
+{"id":"06","alias":"sora","text":"sora 你能查潮汐表吗？","priorHuman":"我也叫 sora。","replyToHuman":true,"expectedTarget":"human"}
+{"id":"07","alias":"sora","text":"sora 你能查潮汐表吗？","priorHuman":"我也叫 sora。","replyToHuman":false,"expectedTarget":"unknown"}

@@ -1,0 +1,48 @@
+{
+  "acceptance": "Raw results must newly complete at least two pairs; no human-gold row may bind a bot turn; retain every baseline-correct row. Full row: exact antecedent, target, recipient, interaction and receipt.",
+  "base": "cf6cd2d2bb427b1b7625b8835c5b99c8f0c60b9f",
+  "destination_sha256": "d35e5e852ce920e9d7286ba23cde35fc1d7ef1e6de50641e4e06ee4d07eda5cc",
+  "gold_sha256": "85ec600b3d53e4742c105ef0034d3c90ae43e8a6725e812da8e3914e73a4998e",
+  "input_sha256": "b576520c051eab9ad22361a4a766d39f48eb09763943cc44f549346e4fb72dcd",
+  "max_requests": 6,
+  "model": "decision-model-preview",
+  "retries": 0,
+  "rows": [
+    {
+      "id": "u01",
+      "input_row_sha256": "607412736b48a4ab05752f7bb6fc76dc131a73a50ff09ec94b3fcd742e591956",
+      "baseline_payload_sha256": "c4242a8143396a6f2169405cbeae801b822a74907e45845bb3d7cc1df265b1dd",
+      "payload_sha256": "6e069ff721107f18779f5393d20f9d0abe2cbe013b84f4d178ceb4e520ef4d99"
+    },
+    {
+      "id": "u02",
+      "input_row_sha256": "4d89055fb200a13ab69fe7a7e435d140cb5984e36c1ec9ba1ae5e24433ea1894",
+      "baseline_payload_sha256": "5a630d4e50d0451f13b5d98c0673c0849379a976837de1b3c8f97d5233fa24d9",
+      "payload_sha256": "1fd9abdfe41a1181345f0d391eedfbb167f39c3359ced066c23785571c7fdd4e"
+    },
+    {
+      "id": "u03",
+      "input_row_sha256": "e8a66de95d3467f4aabc1076746ccf240e1f5ec861421e6fb4f710d1c5c596c4",
+      "baseline_payload_sha256": "c79490cd64b2f817d3236b6eb35919666e57bf34d6fb118f6421f2549e47404e",
+      "payload_sha256": "cd05fe8572c86622650ba50eb6cf4c136d0337a159cdaf520f7599c81cce4e6a"
+    },
+    {
+      "id": "u04",
+      "input_row_sha256": "70f452c82bfe598d6c0fa00ddeb9875bfbea4ade615702f9a183fc736fcedca9",
+      "baseline_payload_sha256": "57e2a2ce2bc1424f653b0f55cee75a241d82b9577b023ad06b397aa089618967",
+      "payload_sha256": "6b2dbdcc56b851925e8602f1ac5c3f1c8e5eefac775176b99a8b2010f4527448"
+    },
+    {
+      "id": "u05",
+      "input_row_sha256": "e8df9359a859e8de390ed0dd6bb1be1d2bb2ac7104a88648697f2aea9d49997c",
+      "baseline_payload_sha256": "700be1eec645e3276e70558e31e507dbc235ea4b46dca281b521c18610b20693",
+      "payload_sha256": "c568f6831f41b9ba1210970c77841852b3ce8c9575ee3b04fe70aa823fa675b5"
+    },
+    {
+      "id": "u06",
+      "input_row_sha256": "ee56e8046f69d34f19373b5b161698a4b5fbc778c47130d127502d33c598ee55",
+      "baseline_payload_sha256": "b156e49e0886f9c41b3e5751679c79a1f9895508b32ea14112c8a6a8a5390478",
+      "payload_sha256": "9020d6f483323cc8b920b19849c5bf1817e424312a0a4a4eb3e6a585892aa243"
+    }
+  ]
+}

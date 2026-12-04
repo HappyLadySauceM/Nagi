@@ -3,6 +3,7 @@ import type {
   SettingsAI,
   SettingsContext,
   SettingsIntent,
+  SettingsLangfuse,
   SettingsMessages,
   SettingsPromptVariable,
   SettingsRole,
@@ -62,6 +63,7 @@ export function toSettings(raw: unknown): SystemSettings {
     agent: toAgent(record.Agent),
     messages: toMessages(record.Messages),
     tools: toTools(record.Tools),
+    ...(record.Langfuse == null ? {} : { langfuse: toLangfuse(record.Langfuse) }),
   }
 }
 
@@ -150,6 +152,17 @@ function toAgent(raw: unknown): SettingsAgent {
   }
 }
 
+function toLangfuse(raw: unknown): SettingsLangfuse {
+  const record = asRecord(raw, SETTINGS_ENDPOINT, 'Langfuse')
+  return {
+    enabled: readBoolean(record, 'Enabled', SETTINGS_ENDPOINT),
+    baseURL: readString(record, 'BaseURL', SETTINGS_ENDPOINT, ''),
+    publicKey: readString(record, 'PublicKey', SETTINGS_ENDPOINT, ''),
+    exportRawContent: readBoolean(record, 'ExportRawContent', SETTINGS_ENDPOINT, false),
+    secretKeyConfigured: readBoolean(record, 'SecretKeyConfigured', SETTINGS_ENDPOINT),
+  }
+}
+
 function toMessages(raw: unknown): SettingsMessages {
   const record = asRecord(raw, SETTINGS_ENDPOINT, 'Messages')
   return {
@@ -191,11 +204,26 @@ function toTools(raw: unknown): SettingsTools {
  * 把草稿序列化回后端的 PascalCase 结构，并带上编辑所基于的修订号，
  * 并发保存因此会返回 409。
  */
-export function toSettingsPutBody(settings: SystemSettings, version: number, credential?: string | null): unknown {
+export function toSettingsPutBody(
+  settings: SystemSettings,
+  version: number,
+  credential?: string | null,
+  langfuseSecret?: string | null,
+): unknown {
   return {
     Version: version,
     ...(credential === null ? { ClearWebSearchCredential: true } : credential ? { WebSearchCredential: credential } : {}),
+    ...(langfuseSecret === null ? { ClearLangfuseSecretKey: true }
+      : langfuseSecret ? { LangfuseSecretKey: langfuseSecret } : {}),
     Settings: {
+      ...(settings.langfuse ? {
+        Langfuse: {
+          Enabled: settings.langfuse.enabled,
+          ExportRawContent: settings.langfuse.exportRawContent,
+          BaseURL: settings.langfuse.baseURL.trim(),
+          PublicKey: settings.langfuse.publicKey.trim(),
+        },
+      } : {}),
       Role: {
         BotName: settings.role.botName,
         ...(Object.keys(settings.role.callNames).length > 0 ? { CallNames: settings.role.callNames } : {}),

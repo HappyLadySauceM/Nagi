@@ -447,6 +447,30 @@ func (r *Repo) CompleteJob(ctx context.Context, jobID int64, claim ...string) er
 	return tx.Commit(ctx)
 }
 
+// ConfirmedJobOutboundIDs finds settled deliveries back to the source group of a completed job.
+// ConfirmedJobOutboundIDs 查找已完成任务中已确认送达来源群的出站记录。
+func (r *Repo) ConfirmedJobOutboundIDs(ctx context.Context, job domain.Job) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `SELECT o.id FROM message_jobs j
+ JOIN messages src ON src.id=j.incoming_message_id AND src.direction='incoming' AND src.control_kind=''
+ JOIN agent_outbound_messages o ON o.job_id=j.id AND o.bot_id=src.bot_id AND o.conversation_id=src.conversation_id
+ WHERE j.id=$1 AND j.status='done' AND j.source_kind='incoming' AND src.id=$2 AND src.bot_id=$3 AND src.conversation_id=$4
+   AND o.target_kind='group' AND o.target_id=$5 AND o.claim_token=$6 AND o.status='sent' AND o.platform_message_id<>0
+ ORDER BY o.sequence,o.id`, job.ID, job.MessageID, job.BotID, job.ConversationID, job.TargetID, job.ClaimToken)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // FailJob records a failure for a claimed job; jobs are retried with backoff
 // until maxAttempts. A job whose outbound ledger already holds a sent or
 // unknown record is never retried: replaying it would resend a delivered
@@ -504,6 +528,10 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 		return err
 	}
 
+	if _, err := tx.Exec(ctx, recoverFocusReceiptsSQL, fmt.Sprintf("[%d]", jobID)); err != nil {
+		return err
+	}
+
 	result, err := tx.Exec(ctx, `
 		WITH delivered AS (
 			SELECT j.id, EXISTS (
@@ -513,7 +541,10 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 			j.source_kind='incoming' AND EXISTS (
 				SELECT 1 FROM intent_decision_runs r WHERE r.job_id=j.id AND r.state='completed'
 				AND r.decision_id IS NOT NULL AND (r.claim_token=j.claim_token OR j.last_error_code='decision_resume')
-			) AS decided
+			) AS decided,
+            ($2='decision_resume' AND EXISTS(SELECT 1 FROM intent_decision_runs r WHERE r.job_id=j.id AND r.state='running'
+               AND r.recovery_decision->'WaitFinish'->>'RequestID' IS NOT NULL AND NOT r.reply_started
+               AND (r.claim_token=j.claim_token OR j.last_error_code='decision_resume'))) AS resumable_wait
 			FROM message_jobs j
 			WHERE j.id = $1 AND j.status = 'processing' AND j.claim_token=$5::uuid AND j.lease_expires_at>clock_timestamp()
 		)
@@ -521,7 +552,7 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 			claim_token=NULL,lease_expires_at=NULL,attempts = j.attempts + 1,
 			last_error_code = CASE WHEN j.delivery_outcome='blocked' THEN 'blocked' WHEN delivered.has_delivered THEN 'partial' ELSE $2 END,
 			status = CASE
-				WHEN delivered.has_delivered OR delivered.decided OR j.attempts + 1 >= $3 THEN 'failed'
+				WHEN delivered.has_delivered OR delivered.decided OR j.attempts + 1 >= $3 OR ($2='decision_resume' AND NOT delivered.resumable_wait) THEN 'failed'
 				ELSE 'pending'
 			END,
 			next_run_at = CASE
@@ -630,6 +661,9 @@ func (r *Repo) RecoverStaleJobs(ctx context.Context, policies ...domain.Recovery
 	}
 	_, err = tx.Exec(ctx, recoverExpiredJobsSQL, encoded, policy.MaxAttempts, policy.RetryBackoff.Seconds(), audit.ModelMediaStartFailureCode)
 	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, recoverFocusReceiptsSQL, encoded); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

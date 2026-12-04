@@ -380,7 +380,7 @@ it.each([
   if (reply) {
     expect(screen.getByText('回执 -1832829040')).toBeVisible()
   } else {
-    expect(screen.getByText('未发送', { exact: true })).toBeVisible()
+    expect(screen.getByText('无法确认此任务是否发送。', { exact: true })).toBeVisible()
   }
   client.clear()
 })

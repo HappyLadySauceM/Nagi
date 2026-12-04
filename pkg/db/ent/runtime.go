@@ -186,15 +186,15 @@ func init() {
 	// agentoutboundmessage.DefaultChargeChars holds the default value on creation for the charge_chars field.
 	agentoutboundmessage.DefaultChargeChars = agentoutboundmessageDescChargeChars.Default.(int64)
 	// agentoutboundmessageDescCreatedAt is the schema descriptor for created_at field.
-	agentoutboundmessageDescCreatedAt := agentoutboundmessageFields[20].Descriptor()
+	agentoutboundmessageDescCreatedAt := agentoutboundmessageFields[22].Descriptor()
 	// agentoutboundmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	agentoutboundmessage.DefaultCreatedAt = agentoutboundmessageDescCreatedAt.Default.(func() time.Time)
 	// agentoutboundmessageDescUpdatedAt is the schema descriptor for updated_at field.
-	agentoutboundmessageDescUpdatedAt := agentoutboundmessageFields[21].Descriptor()
+	agentoutboundmessageDescUpdatedAt := agentoutboundmessageFields[23].Descriptor()
 	// agentoutboundmessage.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	agentoutboundmessage.DefaultUpdatedAt = agentoutboundmessageDescUpdatedAt.Default.(func() time.Time)
 	// agentoutboundmessageDescClaimToken is the schema descriptor for claim_token field.
-	agentoutboundmessageDescClaimToken := agentoutboundmessageFields[22].Descriptor()
+	agentoutboundmessageDescClaimToken := agentoutboundmessageFields[24].Descriptor()
 	// agentoutboundmessage.DefaultClaimToken holds the default value on creation for the claim_token field.
 	agentoutboundmessage.DefaultClaimToken = agentoutboundmessageDescClaimToken.Default.(func() uuid.UUID)
 	agentrunbudgetFields := nagi.AgentRunBudget{}.Fields()

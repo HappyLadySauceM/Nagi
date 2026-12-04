@@ -103,7 +103,7 @@ func snapshotMissingField(missing []string, field string) bool {
 // frozenInput rebuilds the exact decision input from a v2 snapshot and reports
 // why a snapshot cannot be replayed when it cannot.
 // frozenInput 从 v2 快照重建精确决策输入；无法回放时给出原因。
-func (s *ReplayService) frozenInput(ctx context.Context, snapshot domain.DecisionSnapshot) (domain.Input, string) {
+func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
 	if snapshot.Version != domain.SnapshotVersion {
 		return domain.Input{}, "snapshot_legacy"
 	}
@@ -114,6 +114,12 @@ func (s *ReplayService) frozenInput(ctx context.Context, snapshot domain.Decisio
 		Activity: snapshot.Input.Activity, Policy: snapshot.Input.Policy,
 		Engine: snapshot.Input.Engine, Now: snapshot.Input.Now, Prompt: snapshot.Prompt,
 	}
+	in.SemanticV3 = snapshot.Input.SemanticV3 || snapshot.Classification.SemanticV3 != nil
+	in.FocusCandidates = snapshot.Input.FocusCandidates
+	if in.SemanticV3 && len(in.FocusCandidates) == 0 && in.Focus != nil {
+		in.FocusCandidates = []domain.FocusTurn{*in.Focus}
+	}
+	in.BindV3Focus(snapshot.Classification)
 	if snapshotMissingField(snapshot.MissingFields, "classification") {
 		return in, "snapshot_partial"
 	}
@@ -126,10 +132,13 @@ func (s *ReplayService) frozenInput(ctx context.Context, snapshot domain.Decisio
 
 // frozenDecision recomputes rules and scoring with a frozen classification.
 // frozenDecision 用冻结的分类重算规则与评分。
-func (s *ReplayService) frozenDecision(in domain.Input, cls domain.Classification) domain.FinalDecision {
-	meta := s.decider.metadataSignals(ctxValue(in), in.Task, in)
+func (s *ReplayService) frozenDecision(ctx context.Context, in domain.Input, cls domain.Classification) domain.FinalDecision {
+	return evaluateFrozenDecision(in, cls, s.decider.metadataSignals(ctx, in.Task, in))
+}
+
+func evaluateFrozenDecision(in domain.Input, cls domain.Classification, meta domain.MetadataSignals) domain.FinalDecision {
 	hard := domain.EvaluateHardRules(in, cls, meta)
-	decision := s.decider.composeDecision(in, cls, meta, hard, 0)
+	decision := composeDecision(in, cls, meta, hard, 0)
 	decision.HardRule = hard.RuleID
 	decision.SceneID = cls.PrimaryScene
 	if decision.ReasonCode == "" {
@@ -140,7 +149,20 @@ func (s *ReplayService) frozenDecision(in domain.Input, cls domain.Classificatio
 	return decision
 }
 
-func ctxValue(in domain.Input) context.Context { return context.Background() }
+// ShadowGroupDecision evaluates one complete frozen snapshot without live dependencies.
+// ShadowGroupDecision 对指定群的一份完整冻结快照求值，所有输入均来自调用方。
+func ShadowGroupDecision(botID, groupID int64, snapshot domain.DecisionSnapshot, meta domain.MetadataSignals) (domain.Decision, string, error) {
+	task := snapshot.Input.Task
+	if botID <= 0 || groupID <= 0 || task.Kind != "group" || task.BotID != botID || task.TargetID != groupID {
+		return "", "", errors.New("intent: snapshot outside selected group")
+	}
+	in, reason := frozenInput(snapshot)
+	if reason != "" || len(snapshot.MissingFields) > 0 || snapshot.Input.Now.IsZero() {
+		return "", "", ErrSnapshotMissing
+	}
+	decision := evaluateFrozenDecision(in, snapshot.Classification, meta)
+	return decision.Decision, decision.ReasonCode, nil
+}
 
 // engineFromContext uses the decider's current engine config for recalcs.
 // engineFromContext 让重算使用决策器当前的引擎配置。
@@ -163,7 +185,7 @@ func (s *ReplayService) Recalculate(ctx context.Context, decisionID int64) (cont
 	if err != nil {
 		return contracts.Run{}, contracts.Run{}, false, err
 	}
-	in, reason := s.frozenInput(ctx, snapshot)
+	in, reason := frozenInput(snapshot)
 	if reason != "" {
 		before := BuildRunFromRecord(record, contracts.Delivery{})
 		after := notComparableRun(reason, snapshot)
@@ -173,7 +195,7 @@ func (s *ReplayService) Recalculate(ctx context.Context, decisionID int64) (cont
 	// engine config is replaced by the current one.
 	// 配置漂移正是该回放要暴露的内容：冻结的引擎配置被当前配置替换。
 	in.Engine = s.currentEngine(ctx)
-	decision := s.frozenDecision(in, snapshot.Classification)
+	decision := s.frozenDecision(ctx, in, snapshot.Classification)
 	before := BuildRunFromRecord(record, contracts.Delivery{})
 	after := BuildRunFromDecision(decision, contracts.Delivery{})
 	changed := changed(before, after)
@@ -203,12 +225,15 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 	if err != nil {
 		return contracts.Run{}, domain.Classification{}, err
 	}
-	in, reason := s.frozenInput(ctx, snapshot)
+	in, reason := frozenInput(snapshot)
 	if reason != "" {
 		return notComparableRun(reason, snapshot), domain.Classification{}, nil
 	}
 	if !s.decider.runtimeFor(ctx).AIEnabled {
 		return notComparableRun("intent_disabled", snapshot), domain.Classification{}, nil
+	}
+	if in.SemanticV3 {
+		in.Focus = nil
 	}
 	answer, err := s.decider.semantic.Decide(ctx, in)
 	if err != nil && !errors.Is(err, auditcontracts.ErrModelMediaStart) {
@@ -228,8 +253,9 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 	// 用新回答重跑强制规则与评分，镜像在线流水线分类节点之后的路径。
 	in.Engine = s.currentEngine(ctx)
 	meta := s.decider.metadataSignals(ctx, in.Task, in)
+	in.BindV3Focus(answer)
 	hard := domain.EvaluateHardRules(in, answer, meta)
-	decision := s.decider.composeDecision(in, answer, meta, hard, 0)
+	decision := composeDecision(in, answer, meta, hard, 0)
 	decision.HardRule = hard.RuleID
 	decision.SceneID = answer.PrimaryScene
 	if decision.ReasonCode == "" {

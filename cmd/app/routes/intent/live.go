@@ -320,7 +320,8 @@ func (h *Handler) allowedHistorySources(ctx context.Context, record contracts.De
 }
 
 func (h *Handler) auditReplayAllowed(ctx context.Context, decision int64) bool {
-	if _, ok := h.svcCtx.Decisions.(contracts.LiveDecisionReader); !ok {
+	repo, ok := h.svcCtx.Decisions.(contracts.LiveDecisionReader)
+	if !ok {
 		return true
 	}
 	record, err := h.svcCtx.Decisions.Get(ctx, decision)
@@ -341,6 +342,48 @@ func (h *Handler) auditReplayAllowed(ctx context.Context, decision int64) bool {
 		// 由回放服务保留已有的缺快照响应。
 		return errors.Is(err, domain.ErrSnapshotNotFound)
 	}
-	messages := snapshotContextMessages(snapshot.Input)
-	return len(h.allowedHistorySources(ctx, record, messages)) == len(messages)
+	return snapshotSourcesRetained(ctx, repo, record.BotID, record.ConversationID, snapshot.Input)
+}
+
+func snapshotSourcesRetained(ctx context.Context, live contracts.LiveDecisionReader, bot int64, conversation string, in domain.SnapshotInput) bool {
+	if len(in.FocusCandidates) > 3 {
+		return false
+	}
+	ids := []int64{in.Task.Message.MessageID}
+	if f := in.Focus; f != nil {
+		ids = append(ids, f.MessageID)
+		if f.SourceMessageID != 0 || f.SourceText != "" || len(f.ExpectedSlots) > 0 {
+			ids = append(ids, f.SourceMessageID)
+		}
+	}
+	for _, candidate := range in.FocusCandidates {
+		ids = append(ids, candidate.SourceMessageID, candidate.MessageID)
+	}
+	for _, msg := range in.Recent {
+		ids = append(ids, msg.MessageID)
+	}
+	if in.Request != nil {
+		for _, msg := range in.Request.Accumulated {
+			ids = append(ids, msg.MessageID)
+		}
+		for _, msg := range in.Request.Delta {
+			ids = append(ids, msg.MessageID)
+		}
+	}
+	if in.GroupContext != nil {
+		ids = append(ids, in.GroupContext.Current.MessageID)
+		for _, msg := range in.GroupContext.Messages {
+			ids = append(ids, msg.MessageID)
+		}
+	}
+	retained, err := live.DecisionHistorySources(ctx, bot, conversation, ids)
+	if err != nil {
+		return false
+	}
+	for _, source := range ids {
+		if source == 0 || !retained[source] {
+			return false
+		}
+	}
+	return true
 }

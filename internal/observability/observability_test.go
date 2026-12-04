@@ -5,10 +5,19 @@ package observability
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -117,5 +126,104 @@ func TestRecordObservationRedactsWithoutContentExport(t *testing.T) {
 	attrs := recorder.Ended()[0].Attributes()
 	if len(attrs) != 1 || attrs[0].Value.AsString() != `{"redacted":true}` {
 		t.Fatalf("attributes = %v", attrs)
+	}
+}
+
+func TestMetadataOnlyExportsSafeOTLP(t *testing.T) {
+	previousProvider, previousPropagator, previousContent := otel.GetTracerProvider(), otel.GetTextMapPropagator(), ContentEnabled()
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		otel.SetTextMapPropagator(previousPropagator)
+		exportRawContent.Store(previousContent)
+	})
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/json")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "none")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "x-legacy-header=private-header")
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "private.resource=private-resource")
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/public/otel/v1/traces" {
+			t.Errorf("unexpected OTLP request %s %s", r.Method, r.URL.Path)
+		}
+		if username, password, ok := r.BasicAuth(); !ok || username != "fixture-public" || password != "fixture-secret" {
+			t.Error("expected dashboard Basic authentication")
+		}
+		if r.Header.Get("x-legacy-header") != "" {
+			t.Error("unexpected legacy OTLP header")
+		}
+		payload, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		select {
+		case requests <- string(payload):
+		default:
+			t.Error("unexpected additional OTLP request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer server.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://"+strings.TrimPrefix(server.URL, "http://")+"/wrong")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_INSECURE", "false")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	telemetry, err := Setup(ctx, Config{BaseURL: server.URL, PublicKey: "fixture-public", SecretKey: "fixture-secret",
+		MetadataOnly: true, ExportRawContent: true, Environment: "private-environment"}, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer telemetry.Shutdown(ctx)
+	if ContentEnabled() {
+		t.Fatal("dashboard exporter must disable raw capture")
+	}
+	tracer := telemetry.Provider.Tracer("private-scope", trace.WithInstrumentationAttributes(attribute.String("private.scope", "private-scope-attribute")))
+	parent, startup := tracer.Start(ctx, "nagi.startup")
+	_, span := tracer.Start(parent, "tool-private-name", trace.WithAttributes(
+		attribute.String("langfuse.observation.type", "generation"),
+		attribute.String("langfuse.observation.input", "private-prompt"),
+		attribute.String("langfuse.observation.output", "private-reply"),
+		attribute.String("nagi.tool.arguments", "private-arguments"),
+		attribute.String("langfuse.observation.model.name", "private-model-name"),
+		attribute.String(UserIDKey, "private-qq-number"),
+		attribute.String(SessionIDKey, "private-session-id"),
+		attribute.String(TraceNameKey, "private-trace-name"),
+		attribute.Int("gen_ai.usage.input_tokens", 13),
+		attribute.String("gen_ai.usage.output_tokens", "private-fake-count"),
+	))
+	span.RecordError(errors.New("private-error"))
+	span.AddEvent("private-event", trace.WithAttributes(attribute.String("user", "private-event-data")))
+	span.AddLink(trace.Link{SpanContext: startup.SpanContext(), Attributes: []attribute.KeyValue{attribute.String("user", "private-link-data")}})
+	span.SetStatus(codes.Error, "private-status-message")
+	span.End()
+	_, unknown := tracer.Start(parent, "private-other-name", trace.WithAttributes(attribute.String("langfuse.observation.type", "private-type")))
+	unknown.End()
+	_, capture := tracer.Start(parent, RelationShadowCaptureSpan, trace.WithAttributes(
+		attribute.String("nagi.relation_shadow.result", "captured"),
+		attribute.Int("nagi.relation_shadow.message_count", 2),
+		attribute.Int64Slice("nagi.relation_shadow.offset_ms", []int64{-234, 0}),
+		attribute.String("langfuse.observation.input", "private-capture-body"),
+	))
+	capture.End()
+	startup.End()
+	if err := telemetry.Provider.ForceFlush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case payload := <-requests:
+		if !json.Valid([]byte(payload)) || strings.Contains(payload, "private-") || strings.Contains(payload, "fixture-secret") {
+			t.Fatalf("invalid or sensitive OTLP payload: %s", payload)
+		}
+		for _, want := range []string{`"nagi.startup"`, `"nagi.model.generate"`, `"nagi.operation"`, `"parentSpanId"`,
+			`"startTimeUnixNano"`, `"endTimeUnixNano"`, `"status":{"code":2}`, `"service.name"`,
+			`"gen_ai.usage.input_tokens"`, `"intValue":"13"`,
+			`"nagi.intent.relation_shadow.capture"`, `"nagi.relation_shadow.message_count"`, `"nagi.relation_shadow.offset_ms"`, `"-234"`} {
+			if !strings.Contains(payload, want) {
+				t.Errorf("missing %s from %s", want, payload)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatal("collector did not receive OTLP spans")
 	}
 }

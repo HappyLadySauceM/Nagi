@@ -126,6 +126,16 @@ func ErrorCode(v string) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldErrorCode, v))
 }
 
+// FocusClaimJobID applies equality check predicate on the "focus_claim_job_id" field. It's identical to FocusClaimJobIDEQ.
+func FocusClaimJobID(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldFocusClaimJobID, v))
+}
+
+// FocusConsumedBy applies equality check predicate on the "focus_consumed_by" field. It's identical to FocusConsumedByEQ.
+func FocusConsumedBy(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldFocusConsumedBy, v))
+}
+
 // ResumeDigest applies equality check predicate on the "resume_digest" field. It's identical to ResumeDigestEQ.
 func ResumeDigest(v string) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldResumeDigest, v))
@@ -849,6 +859,106 @@ func ErrorCodeEqualFold(v string) predicate.AgentOutboundMessage {
 // ErrorCodeContainsFold applies the ContainsFold predicate on the "error_code" field.
 func ErrorCodeContainsFold(v string) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldContainsFold(FieldErrorCode, v))
+}
+
+// FocusClaimJobIDEQ applies the EQ predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDEQ(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDNEQ applies the NEQ predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDNEQ(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNEQ(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDIn applies the In predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDIn(vs ...int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIn(FieldFocusClaimJobID, vs...))
+}
+
+// FocusClaimJobIDNotIn applies the NotIn predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDNotIn(vs ...int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotIn(FieldFocusClaimJobID, vs...))
+}
+
+// FocusClaimJobIDGT applies the GT predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDGT(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGT(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDGTE applies the GTE predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDGTE(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGTE(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDLT applies the LT predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDLT(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLT(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDLTE applies the LTE predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDLTE(v int64) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLTE(FieldFocusClaimJobID, v))
+}
+
+// FocusClaimJobIDIsNil applies the IsNil predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDIsNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIsNull(FieldFocusClaimJobID))
+}
+
+// FocusClaimJobIDNotNil applies the NotNil predicate on the "focus_claim_job_id" field.
+func FocusClaimJobIDNotNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotNull(FieldFocusClaimJobID))
+}
+
+// FocusConsumedByEQ applies the EQ predicate on the "focus_consumed_by" field.
+func FocusConsumedByEQ(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByNEQ applies the NEQ predicate on the "focus_consumed_by" field.
+func FocusConsumedByNEQ(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNEQ(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByIn applies the In predicate on the "focus_consumed_by" field.
+func FocusConsumedByIn(vs ...uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIn(FieldFocusConsumedBy, vs...))
+}
+
+// FocusConsumedByNotIn applies the NotIn predicate on the "focus_consumed_by" field.
+func FocusConsumedByNotIn(vs ...uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotIn(FieldFocusConsumedBy, vs...))
+}
+
+// FocusConsumedByGT applies the GT predicate on the "focus_consumed_by" field.
+func FocusConsumedByGT(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGT(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByGTE applies the GTE predicate on the "focus_consumed_by" field.
+func FocusConsumedByGTE(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGTE(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByLT applies the LT predicate on the "focus_consumed_by" field.
+func FocusConsumedByLT(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLT(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByLTE applies the LTE predicate on the "focus_consumed_by" field.
+func FocusConsumedByLTE(v uuid.UUID) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLTE(FieldFocusConsumedBy, v))
+}
+
+// FocusConsumedByIsNil applies the IsNil predicate on the "focus_consumed_by" field.
+func FocusConsumedByIsNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIsNull(FieldFocusConsumedBy))
+}
+
+// FocusConsumedByNotNil applies the NotNil predicate on the "focus_consumed_by" field.
+func FocusConsumedByNotNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotNull(FieldFocusConsumedBy))
 }
 
 // ResumeDigestEQ applies the EQ predicate on the "resume_digest" field.

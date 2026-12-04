@@ -604,6 +604,16 @@ func (r *Repo) Settle(ctx context.Context, id string, outcome application.Outcom
 	if err := tx.QueryRow(ctx, `SELECT j.id,j.delivery_continuation FROM message_jobs j JOIN agent_outbound_messages o ON o.job_id=j.id WHERE o.id=$1 AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp()`, id, claim[0]).Scan(&job, &continued); err != nil {
 		return err
 	}
+	if outcome.Status == domain.StatusSent && outcome.PlatformMessageID != 0 {
+		_, err := tx.Exec(ctx, `UPDATE agent_outbound_messages focus SET focus_consumed_by=sent.id
+ FROM agent_outbound_messages sent JOIN messages visible ON visible.outbound_id=sent.id AND visible.control_kind=''
+ WHERE sent.id=$1 AND focus.focus_claim_job_id=sent.job_id AND focus.focus_consumed_by IS NULL
+ AND visible.conversation_id=focus.conversation_id AND sent.bot_id=focus.bot_id AND sent.target_kind=focus.target_kind AND sent.target_id=focus.target_id
+ AND sent.action IN ('send_group_msg','send_msg','qq.send_voice_current')`, id)
+		if err != nil {
+			return err
+		}
+	}
 	if continued {
 		if err := saveContinuationResult(ctx, tx, id); err != nil {
 			return err

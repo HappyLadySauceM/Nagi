@@ -10,7 +10,8 @@ import (
 func TestCompoundScoreEvidence(t *testing.T) {
 	in := withEngine(testInput("group", testPolicy()), testEngine())
 	in.Policy.AllowHistoryRead = true
-	in.Recent = []Message{{MessageID: 93, IsBot: true}}
+	in.Task.BotID = 100
+	in.Recent = []Message{{MessageID: 93, SenderID: in.Task.BotID}}
 	in.Task.Segments = []ob.Segment{{Type: ob.SegReply, Data: map[string]string{"id": "93"}}}
 	in.Task.Message.Text = "为什么？"
 	cls := classified("C03", nil)

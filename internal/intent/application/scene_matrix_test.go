@@ -18,6 +18,10 @@ func (h sceneHistory) RecentIntentMessages(context.Context, string, int) ([]doma
 	return h, nil
 }
 
+func (h sceneHistory) RecentGroupIntentMessages(context.Context, domain.Task, time.Duration, int) ([]domain.Message, error) {
+	return h, nil
+}
+
 // TestSceneSpeechMatrix freezes classifier answers and exercises the group decision pipeline.
 // TestSceneSpeechMatrix 冻结分类器答案，通过群聊决策入口验证发言行为。
 func TestSceneSpeechMatrix(t *testing.T) {
@@ -28,7 +32,6 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		self   = domain.TargetSelfAgent
 		group  = domain.TargetGroup
 		human  = domain.TargetHuman
-		other  = domain.TargetOtherAgent
 	)
 	type example struct {
 		id, text, prior string
@@ -81,11 +84,6 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		{"I03", "", "", group, silent},
 		{"I04", "", "", group, silent},
 		{"I05", "我想问一下……", "", self, wait},
-		{"J01", "查天气", "", other, silent},
-		{"J02", "分别给出建议", "", self, reply},
-		{"J03", "谁能帮我分析数据？", "", group, reply},
-		{"J04", "请继续分析", "", self, silent},
-		{"J05", "谢谢", "", other, silent},
 		{"K01", "你先别说话，我们自己讨论", "", self, silent},
 		{"K02", "停止执行", "", self, silent},
 		{"K03", "你的个人地址我私聊给你", "", human, silent},
@@ -106,9 +104,10 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			h := newEngineHarness(t)
 			task := groupTask(2)
+			task.Message.CreatedAt = time.Now()
 			task.Message.Text = tc.text
 			if tc.prior != "" {
-				prev := domain.Message{RowID: 1, MessageID: 1001, SenderID: task.BotID, IsBot: true, Text: tc.prior}
+				prev := domain.Message{RowID: 1, MessageID: 1001, SenderID: task.BotID, IsBot: true, CreatedAt: task.Message.CreatedAt.Add(-time.Second), Text: tc.prior}
 				if tc.target == human {
 					prev.SenderID = 200
 					prev.IsBot = false
@@ -125,13 +124,8 @@ func TestSceneSpeechMatrix(t *testing.T) {
 				task.Segments = []ob.Segment{ob.Reply(1001)}
 			case "C03":
 				task.Segments = []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "all"}}}
-			case "D01", "J01":
+			case "D01":
 				task.Segments = atSegment(200)
-			case "J02":
-				task.Segments = []ob.Segment{ob.At(100), ob.At(200)}
-			case "J04", "J05":
-				task.Message.SenderID = 200
-				h.decider.botIDs = func() []int64 { return []int64{200} }
 			case "I02":
 				task.Segments = []ob.Segment{{Type: "file", Data: map[string]string{"name": "meeting.pdf"}}}
 			case "I03":
@@ -181,12 +175,6 @@ func TestSceneSpeechMatrix(t *testing.T) {
 			if got.Decision != tc.want {
 				t.Fatalf("%q: %s (%s), want %s", tc.text, got.Decision, got.ReasonCode, tc.want)
 			}
-			if tc.id == "J04" || tc.id == "J05" {
-				if got.ReasonCode != domain.ReasonBotSender {
-					t.Errorf("bot sender reason=%s", got.ReasonCode)
-				}
-				return
-			}
 			if got.SceneID != cls.PrimaryScene {
 				t.Errorf("scene=%q, want %q", got.SceneID, cls.PrimaryScene)
 			}
@@ -208,6 +196,9 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		})
 	}
 	for class := 'A'; class <= 'L'; class++ {
+		if class == 'J' {
+			continue
+		}
 		for n := 1; n <= 5; n++ {
 			id := fmt.Sprintf("%c%02d", class, n)
 			if !seen[id] {

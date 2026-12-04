@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
@@ -267,6 +268,51 @@ func (_u *MessageUpdate) ClearMemoryAuthorizationEventID() *MessageUpdate {
 	return _u
 }
 
+// AddInteractionRootIDs adds the "interaction_roots" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdate) AddInteractionRootIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.AddInteractionRootIDs(ids...)
+	return _u
+}
+
+// AddInteractionRoots adds the "interaction_roots" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) AddInteractionRoots(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionRootIDs(ids...)
+}
+
+// AddInteractionSourceIDs adds the "interaction_sources" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdate) AddInteractionSourceIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.AddInteractionSourceIDs(ids...)
+	return _u
+}
+
+// AddInteractionSources adds the "interaction_sources" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) AddInteractionSources(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionSourceIDs(ids...)
+}
+
+// AddInteractionReplyIDs adds the "interaction_replies" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdate) AddInteractionReplyIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.AddInteractionReplyIDs(ids...)
+	return _u
+}
+
+// AddInteractionReplies adds the "interaction_replies" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) AddInteractionReplies(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionReplyIDs(ids...)
+}
+
 // AddMemoryFactSourceIDs adds the "memory_fact_sources" edge to the MemoryFactSource entity by IDs.
 func (_u *MessageUpdate) AddMemoryFactSourceIDs(ids ...uuid.UUID) *MessageUpdate {
 	_u.mutation.AddMemoryFactSourceIDs(ids...)
@@ -371,6 +417,69 @@ func (_u *MessageUpdate) AddMemoryExtractionJobsMessageID(v ...*MemoryExtraction
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdate) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearInteractionRoots clears all "interaction_roots" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) ClearInteractionRoots() *MessageUpdate {
+	_u.mutation.ClearInteractionRoots()
+	return _u
+}
+
+// RemoveInteractionRootIDs removes the "interaction_roots" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdate) RemoveInteractionRootIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.RemoveInteractionRootIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionRoots removes "interaction_roots" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdate) RemoveInteractionRoots(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionRootIDs(ids...)
+}
+
+// ClearInteractionSources clears all "interaction_sources" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) ClearInteractionSources() *MessageUpdate {
+	_u.mutation.ClearInteractionSources()
+	return _u
+}
+
+// RemoveInteractionSourceIDs removes the "interaction_sources" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdate) RemoveInteractionSourceIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.RemoveInteractionSourceIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionSources removes "interaction_sources" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdate) RemoveInteractionSources(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionSourceIDs(ids...)
+}
+
+// ClearInteractionReplies clears all "interaction_replies" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdate) ClearInteractionReplies() *MessageUpdate {
+	_u.mutation.ClearInteractionReplies()
+	return _u
+}
+
+// RemoveInteractionReplyIDs removes the "interaction_replies" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdate) RemoveInteractionReplyIDs(ids ...int64) *MessageUpdate {
+	_u.mutation.RemoveInteractionReplyIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionReplies removes "interaction_replies" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdate) RemoveInteractionReplies(v ...*IntentInteractionTurn) *MessageUpdate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionReplyIDs(ids...)
 }
 
 // ClearMemoryFactSources clears all "memory_fact_sources" edges to the MemoryFactSource entity.
@@ -585,6 +694,141 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.InteractionRootsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionRootsIDs(); len(nodes) > 0 && !_u.mutation.InteractionRootsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionRootsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.InteractionSourcesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionSourcesIDs(); len(nodes) > 0 && !_u.mutation.InteractionSourcesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionSourcesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.InteractionRepliesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionRepliesIDs(); len(nodes) > 0 && !_u.mutation.InteractionRepliesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionRepliesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.MemoryFactSourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1102,6 +1346,51 @@ func (_u *MessageUpdateOne) ClearMemoryAuthorizationEventID() *MessageUpdateOne 
 	return _u
 }
 
+// AddInteractionRootIDs adds the "interaction_roots" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdateOne) AddInteractionRootIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.AddInteractionRootIDs(ids...)
+	return _u
+}
+
+// AddInteractionRoots adds the "interaction_roots" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) AddInteractionRoots(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionRootIDs(ids...)
+}
+
+// AddInteractionSourceIDs adds the "interaction_sources" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdateOne) AddInteractionSourceIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.AddInteractionSourceIDs(ids...)
+	return _u
+}
+
+// AddInteractionSources adds the "interaction_sources" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) AddInteractionSources(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionSourceIDs(ids...)
+}
+
+// AddInteractionReplyIDs adds the "interaction_replies" edge to the IntentInteractionTurn entity by IDs.
+func (_u *MessageUpdateOne) AddInteractionReplyIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.AddInteractionReplyIDs(ids...)
+	return _u
+}
+
+// AddInteractionReplies adds the "interaction_replies" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) AddInteractionReplies(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionReplyIDs(ids...)
+}
+
 // AddMemoryFactSourceIDs adds the "memory_fact_sources" edge to the MemoryFactSource entity by IDs.
 func (_u *MessageUpdateOne) AddMemoryFactSourceIDs(ids ...uuid.UUID) *MessageUpdateOne {
 	_u.mutation.AddMemoryFactSourceIDs(ids...)
@@ -1206,6 +1495,69 @@ func (_u *MessageUpdateOne) AddMemoryExtractionJobsMessageID(v ...*MemoryExtract
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdateOne) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearInteractionRoots clears all "interaction_roots" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) ClearInteractionRoots() *MessageUpdateOne {
+	_u.mutation.ClearInteractionRoots()
+	return _u
+}
+
+// RemoveInteractionRootIDs removes the "interaction_roots" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdateOne) RemoveInteractionRootIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.RemoveInteractionRootIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionRoots removes "interaction_roots" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdateOne) RemoveInteractionRoots(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionRootIDs(ids...)
+}
+
+// ClearInteractionSources clears all "interaction_sources" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) ClearInteractionSources() *MessageUpdateOne {
+	_u.mutation.ClearInteractionSources()
+	return _u
+}
+
+// RemoveInteractionSourceIDs removes the "interaction_sources" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdateOne) RemoveInteractionSourceIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.RemoveInteractionSourceIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionSources removes "interaction_sources" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdateOne) RemoveInteractionSources(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionSourceIDs(ids...)
+}
+
+// ClearInteractionReplies clears all "interaction_replies" edges to the IntentInteractionTurn entity.
+func (_u *MessageUpdateOne) ClearInteractionReplies() *MessageUpdateOne {
+	_u.mutation.ClearInteractionReplies()
+	return _u
+}
+
+// RemoveInteractionReplyIDs removes the "interaction_replies" edge to IntentInteractionTurn entities by IDs.
+func (_u *MessageUpdateOne) RemoveInteractionReplyIDs(ids ...int64) *MessageUpdateOne {
+	_u.mutation.RemoveInteractionReplyIDs(ids...)
+	return _u
+}
+
+// RemoveInteractionReplies removes "interaction_replies" edges to IntentInteractionTurn entities.
+func (_u *MessageUpdateOne) RemoveInteractionReplies(v ...*IntentInteractionTurn) *MessageUpdateOne {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionReplyIDs(ids...)
 }
 
 // ClearMemoryFactSources clears all "memory_fact_sources" edges to the MemoryFactSource entity.
@@ -1450,6 +1802,141 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.InteractionRootsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionRootsIDs(); len(nodes) > 0 && !_u.mutation.InteractionRootsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionRootsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRootsTable,
+			Columns: []string{message.InteractionRootsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.InteractionSourcesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionSourcesIDs(); len(nodes) > 0 && !_u.mutation.InteractionSourcesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionSourcesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionSourcesTable,
+			Columns: []string{message.InteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.InteractionRepliesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionRepliesIDs(); len(nodes) > 0 && !_u.mutation.InteractionRepliesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionRepliesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.InteractionRepliesTable,
+			Columns: []string{message.InteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionturn.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.MemoryFactSourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{

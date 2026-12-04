@@ -1,0 +1,70 @@
+{
+  "destination_sha256": "d35e5e852ce920e9d7286ba23cde35fc1d7ef1e6de50641e4e06ee4d07eda5cc",
+  "fixture_sha256": "158205b94b1a0970c4d638aaf2b812b2cb9e02ad6037591d30bbaa2045088168",
+  "gold_sha256": "ae8c5bc2e797380c84f1616f1d2e9310925960e0e6491170ba328b5cfac984f1",
+  "holdback_gold_sha256": "23e6b35760da6b9f61ef913dad64598b2dbdc6cd7cc53297b7fabb653583ac03",
+  "holdback_input_sha256": "98e71cecc8c8c9625be7b36da6671340c25dcd3502fc7bd18547d7498a561bc7",
+  "max_per_row": 1,
+  "model": "decision-model-preview",
+  "rows": [
+    {
+      "id": "syn-01",
+      "payload_sha256": "d49af9ff99dcc908cc185f8765e1f14cd84fa4b5b1cfc7ce7bf04c3a7d2b82a2"
+    },
+    {
+      "id": "syn-02",
+      "payload_sha256": "ed7481903e5faf393c0df657c9eb146c0b03350db00a62f965568e99dcff16d7"
+    },
+    {
+      "id": "syn-03",
+      "payload_sha256": "891ac13be62aaab59dcb1e9c6304175d5fa816bb430281a145e755be427095ab"
+    },
+    {
+      "id": "syn-04",
+      "payload_sha256": "84b73c59c5a9fadcacee9276250ba509d0b583aa42f9a8c5dc805d329d9dc833"
+    }
+  ],
+  "same_row_base_sha256": "5eba92142c32086b2ba89aceba591ba86ba40cfa575fc721e6a5161298be5acf",
+  "speaker_rows": [
+    {
+      "id": "syn-01",
+      "pair": "market-reply",
+      "gold_speaker": "speaker_b",
+      "alias_to_projected_speaker": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      }
+    },
+    {
+      "id": "syn-02",
+      "pair": "market-reply",
+      "gold_speaker": "speaker_c",
+      "alias_to_projected_speaker": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      }
+    },
+    {
+      "id": "syn-03",
+      "pair": "drums-offer",
+      "gold_speaker": "speaker_c",
+      "alias_to_projected_speaker": {
+        "speaker_a": "member_1",
+        "speaker_c": "agent"
+      }
+    },
+    {
+      "id": "syn-04",
+      "pair": "drums-offer",
+      "gold_speaker": "speaker_b",
+      "alias_to_projected_speaker": {
+        "speaker_a": "member_1",
+        "speaker_b": "member_2",
+        "speaker_c": "agent"
+      }
+    }
+  ],
+  "timeout_ms": 5000
+}

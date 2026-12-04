@@ -90,3 +90,14 @@ const recoverExpiredJobsSQL = `WITH expired AS MATERIALIZED (
   ELSE 'lease_expired' END,
  attempts=j.attempts+1,next_run_at=clock_timestamp()+make_interval(secs=>$3),claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp()
  FROM outcomes o WHERE j.id=o.id AND j.claim_token=o.claim_token`
+
+// A recovered receipt consumes the same claimed turn as ordinary settlement.
+// 已恢复回执与常规投递落定消费同一条已认领焦点。
+const recoverFocusReceiptsSQL = `UPDATE agent_outbound_messages focus SET focus_consumed_by=(
+ SELECT sent.id FROM agent_outbound_messages sent JOIN messages visible ON visible.outbound_id=sent.id
+ WHERE sent.job_id=focus.focus_claim_job_id AND sent.status='sent' AND sent.platform_message_id<>0
+ AND visible.sent_status='sent' AND visible.platform_message_id=sent.platform_message_id AND visible.control_kind=''
+ AND sent.bot_id=focus.bot_id AND visible.conversation_id=focus.conversation_id
+ AND sent.target_kind=focus.target_kind AND sent.target_id=focus.target_id
+ AND sent.action IN ('send_group_msg','send_msg','qq.send_voice_current') ORDER BY sent.sequence LIMIT 1
+) WHERE focus.focus_consumed_by IS NULL AND focus.focus_claim_job_id IN (SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb))`

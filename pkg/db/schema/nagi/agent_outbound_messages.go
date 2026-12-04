@@ -31,6 +31,8 @@ func (AgentOutboundMessage) Fields() []ent.Field {
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}),
 		field.Int64("platform_message_id").SchemaType(map[string]string{"postgres": "bigint"}).Optional().Nillable(),
 		field.String("error_code").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
+		field.Int64("focus_claim_job_id").Optional().Nillable(),
+		field.UUID("focus_consumed_by", uuid.UUID{}).Optional().Nillable(),
 		field.String("resume_digest").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
 		field.JSON("memory_dependencies", []map[string]any{}).Optional(),
 		field.JSON("send_permit", []map[string]any{}).Optional(),
@@ -44,7 +46,7 @@ func (AgentOutboundMessage) Annotations() []schema.Annotation {
 	return []schema.Annotation{entsql.Annotation{Table: "agent_outbound_messages", Checks: map[string]string{"agent_outbound_messages_send_permit_check": "send_permit IS NULL OR CASE WHEN jsonb_typeof(send_permit) = 'array' THEN jsonb_array_length(send_permit) > 0 ELSE false END", "agent_outbound_messages_sequence_check": "((sequence > 0))", "agent_outbound_messages_status_check": "((status = ANY (ARRAY['prepared'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'unknown'::text, 'denied'::text, 'cancelled'::text])))"}}}
 }
 func (AgentOutboundMessage) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("job_id", "sequence").Unique().StorageKey("agent_outbound_messages_job_id_sequence_key"), index.Fields("job_id", "tool_call_id").Unique().StorageKey("agent_outbound_job_tool_call_uidx").Annotations(entsql.IndexWhere("(tool_call_id IS NOT NULL)")), index.Fields("conversation_id", "created_at", "sequence").StorageKey("agent_outbound_conversation_timeline")}
+	return []ent.Index{index.Fields("focus_claim_job_id").Unique().StorageKey("agent_outbound_focus_claim_job").Annotations(entsql.IndexWhere("(focus_claim_job_id IS NOT NULL)")), index.Fields("job_id", "sequence").Unique().StorageKey("agent_outbound_messages_job_id_sequence_key"), index.Fields("job_id", "tool_call_id").Unique().StorageKey("agent_outbound_job_tool_call_uidx").Annotations(entsql.IndexWhere("(tool_call_id IS NOT NULL)")), index.Fields("conversation_id", "created_at", "sequence").StorageKey("agent_outbound_conversation_timeline")}
 }
 
 func (AgentOutboundMessage) Edges() []ent.Edge {

@@ -879,7 +879,7 @@ func renderPreviewSample(p intentdomain.Prompt, sample map[string]any) intentdom
 		values["state"] = string(raw)
 	}
 	if _, ok := values["question"]; !ok && hasCurrentMessage {
-		values["question"] = "当前消息是否在向机器人说话？A=是，B=否。"
+		values["question"] = "当前消息实际说给 Nagi 自己吗？A=是，B=否。区分群内各个具体用户，群体、无对象和对象不明各自独立。"
 	}
 	if _, ok := values["messages_json"]; !ok && hasCurrentMessage {
 		raw, _ := json.Marshal(sample)

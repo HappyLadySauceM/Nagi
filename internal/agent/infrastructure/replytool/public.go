@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	mc "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	oa "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	oc "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	od "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	pa "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
@@ -133,11 +135,23 @@ func SendPublic(ctx context.Context, opts Options, c ob.PublicCommand, send func
 	if c.Text == nil {
 		action.Params["message"] = ob.WireSegments(c.Segments)
 	}
-	payload, err := json.Marshal(map[string]any{"params": action.Params, "segments": ob.WireSegments(segments)})
+	text := ob.PlainText(segments)
+	metadata := map[string]any{"params": action.Params, "segments": ob.WireSegments(segments)}
+	if kind == scope.Kind && target == scope.TargetID && c.Name == ob.ActionSendMessage && !mc.CrossGroupReadUsed(ctx) {
+		if focus, ok := oc.FocusSuggestion(ctx, text); ok {
+			for _, segment := range segments {
+				if segment.Type == ob.SegText && strings.Contains(segment.Data["text"], focus.Anchor) {
+					metadata["interaction_focus"] = focus
+					break
+				}
+			}
+		}
+	}
+	payload, err := json.Marshal(metadata)
 	if err != nil || len(payload) > 65536 {
 		return pc.SendReceipt{}, fmt.Errorf("public send: payload too large")
 	}
-	record, err := opts.Ledger.Reserve(ctx, oa.Request{ClaimToken: scope.ClaimToken, JobID: scope.JobID, BotID: scope.BotID, ConversationID: scope.ConversationID, RunID: fmt.Sprintf("job-%d", scope.JobID), ToolCallID: slot, Text: ob.PlainText(segments), TargetKind: kind, TargetID: target, Action: string(c.Name), Payload: string(payload), ChargeChars: cost, Limits: limits})
+	record, err := opts.Ledger.Reserve(ctx, oa.Request{ClaimToken: scope.ClaimToken, JobID: scope.JobID, BotID: scope.BotID, ConversationID: scope.ConversationID, RunID: fmt.Sprintf("job-%d", scope.JobID), ToolCallID: slot, Text: text, TargetKind: kind, TargetID: target, Action: string(c.Name), Payload: string(payload), ChargeChars: cost, Limits: limits})
 	if err != nil {
 		var budget *od.BudgetError
 		if errors.As(err, &budget) {
@@ -224,5 +238,5 @@ func explicitSlot(ctx context.Context, scope pa.Scope) (string, error) {
 	if mc.CrossGroupReadUsed(ctx) {
 		return fmt.Sprintf("explicit:consent:v1:%x", sha256.Sum256([]byte(id))), nil
 	}
-	return fmt.Sprintf("explicit:v1:%x", sha256.Sum256([]byte(scope.ClaimToken+"\x00"+id))), nil
+	return pa.ExplicitSendSlot(ctx, scope.ClaimToken), nil
 }

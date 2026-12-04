@@ -146,6 +146,23 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 			return err
 		}
 	}
+	if reason == "" && incoming && scope.sourceKind == "group" {
+		var stale bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) d
+ LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(s.input#>'{Request,Delta}','null'::jsonb),'[]'::jsonb) AS delta) observed
+ WHERE d.reason_code='wait_unanswered' AND NOT EXISTS (
+ SELECT 1 FROM intent_requests r JOIN message_jobs j ON j.id=r.origin_job_id
+ JOIN group_topics t ON t.id=$2 AND t.conversation_id=r.conversation_id AND NOT t.closed AND t.expires_at>$3
+ CROSS JOIN (SELECT $3::timestamptz AS at) quiet_clock
+ WHERE j.id=$1 AND r.thread_key='topic:' || t.id`+ordering.QuietEvidenceSQL+`))`, delivery.job, delivery.topic, now).Scan(&stale)
+		if err != nil {
+			return err
+		}
+		if stale {
+			reason = domain.GateStale
+		}
+	}
 	if reason == "" && incoming && scope.sourceKind == "group" && scope.targetKind == "group" && scope.targetID == scope.sourceTarget {
 		if toolCallID == "final" && !derived {
 			// The final text is the fallback reply for a run whose agent never
@@ -293,17 +310,18 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 	var current int64
 	var active bool
 	var decidedTopic int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((
- SELECT CASE WHEN jsonb_typeof(s.input->'TopicChange')='object' THEN (s.input->'TopicChange'->>'ID')::bigint END
- FROM intent_decisions i LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id
- WHERE i.job_id=$1 ORDER BY i.id DESC LIMIT 1),0)`, d.job).Scan(&decidedTopic); err != nil {
+	var evaluatedContributions bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(CASE WHEN jsonb_typeof(s.input->'TopicChange')='object' THEN (s.input#>>'{TopicChange,ID}')::bigint END,0),
+ COALESCE(i.reason_code='wait_unanswered' AND jsonb_typeof(s.input#>'{Request,Delta}')='array' AND s.input#>'{Request,Delta}'<>'[]'::jsonb,false)
+ FROM (SELECT 1) anchor LEFT JOIN LATERAL (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) i ON true
+ LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id`, d.job).Scan(&decidedTopic, &evaluatedContributions); err != nil {
 		return d, "", err
 	}
 	if decidedTopic != 0 && decidedTopic != d.topic {
 		return d, domain.GateStale, nil
 	}
 	err = tx.QueryRow(ctx, `SELECT version,NOT closed AND expires_at>(SELECT created_at FROM messages WHERE id=$3) FROM group_topics WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, d.topic, scope.sourceID, d.input).Scan(&current, &active)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (!active || current != d.version) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (!active || current != d.version && !evaluatedContributions) {
 		return d, domain.GateStale, nil
 	}
 	if err != nil {
