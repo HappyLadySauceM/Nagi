@@ -114,6 +114,7 @@ func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
 		Activity: snapshot.Input.Activity, Policy: snapshot.Input.Policy,
 		Engine: snapshot.Input.Engine, Now: snapshot.Input.Now, Prompt: snapshot.Prompt,
 	}
+	in.GroupParticipation = snapshot.Input.GroupParticipation
 	in.SemanticV3 = snapshot.Input.SemanticV3 || snapshot.Classification.SemanticV3 != nil
 	in.FocusCandidates = snapshot.Input.FocusCandidates
 	if in.SemanticV3 && len(in.FocusCandidates) == 0 && in.Focus != nil {

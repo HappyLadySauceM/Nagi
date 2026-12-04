@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -33,4 +34,22 @@ type InteractionTurn struct {
 // InteractionReader 按交互最新活动时间返回用户归属候选，每个候选最多包含四条按时间正序排列的回合。
 type InteractionReader interface {
 	ActiveInteractions(context.Context, InteractionQuery) ([]InteractionSnapshot, error)
+}
+
+// GroupParticipationRequest carries the same bounded evidence and choices across model protocols.
+type GroupParticipationRequest struct {
+	State                json.RawMessage
+	Instructions         string
+	EvidenceInstructions string
+	Choices              map[string][]string
+	TriggerID            string
+	Turns                map[string]string
+	Refs                 []string
+	FollowupIDs          []string
+	WaitingForMaterial   bool
+}
+
+func (r GroupParticipationRequest) SystemPrompt() string {
+	choices, _ := json.Marshal(r.Choices)
+	return r.Instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。refs 字段是证据消息的别名数组。"
 }

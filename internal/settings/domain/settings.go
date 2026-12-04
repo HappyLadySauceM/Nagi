@@ -53,6 +53,18 @@ type SemanticV3Group struct {
 	GroupID int64 `json:"group_id"`
 }
 
+type GroupParticipation struct {
+	Enabled           bool
+	Shadow            bool
+	IndependentReview bool
+	BotID             int64
+	GroupID           int64
+}
+
+func (g GroupParticipation) Matches(botID int64, kind string, groupID int64) bool {
+	return (g.Enabled || g.Shadow) && kind == "group" && g.BotID > 0 && g.GroupID > 0 && g.BotID == botID && g.GroupID == groupID
+}
+
 // ContinuationAdjudication opts one bot and group into an alternate model on its generation endpoint.
 // ContinuationAdjudication 为单个机器人及群启用生成端点上的替代模型。
 type ContinuationAdjudication struct {
@@ -68,6 +80,7 @@ func (c ContinuationAdjudication) Matches(botID int64, kind string, groupID int6
 }
 
 type Settings struct {
+	GroupParticipation       *GroupParticipation       `json:"GroupParticipation,omitempty"`
 	ContinuationAdjudication *ContinuationAdjudication `json:"ContinuationAdjudication,omitempty"`
 	Langfuse                 *Langfuse                 `json:"Langfuse,omitempty"`
 	SemanticV3Groups         []SemanticV3Group         `json:"SemanticV3Groups,omitempty"`
@@ -413,6 +426,10 @@ func (s Settings) Clone() Settings {
 		cfg := *s.ContinuationAdjudication
 		clone.ContinuationAdjudication = &cfg
 	}
+	if s.GroupParticipation != nil {
+		cfg := *s.GroupParticipation
+		clone.GroupParticipation = &cfg
+	}
 	clone.SemanticV3Groups = slices.Clone(s.SemanticV3Groups)
 	clone.IntentMemoryGrants = slices.Clone(s.IntentMemoryGrants)
 	clone.Models = s.Models.Clone()
@@ -569,6 +586,9 @@ func (s Settings) validateAI(problems *ValidationError) {
 }
 
 func (s Settings) validateIntent(problems *ValidationError) {
+	if g := s.GroupParticipation; g != nil && ((g.Enabled || g.Shadow) && (g.BotID <= 0 || g.GroupID <= 0) || g.Enabled && g.Shadow) {
+		problems.Add("GroupParticipation", "须选择单个有效账号和群，影子与正式模式互斥")
+	}
 	seen := make(map[SemanticV3Group]bool, len(s.SemanticV3Groups))
 	for _, group := range s.SemanticV3Groups {
 		if group.BotID <= 0 || group.GroupID <= 0 || seen[group] {

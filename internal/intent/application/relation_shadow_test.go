@@ -41,6 +41,47 @@ func shadowInputFixture() (domain.Input, []contracts.InteractionSnapshot) {
 	return in, []contracts.InteractionSnapshot{interaction("newer", in.Recent[4], in.Recent[5]), interaction("older", in.Recent[0], in.Recent[1])}
 }
 
+func TestGroupParticipationProjectsAuthorizedFragments(t *testing.T) {
+	in, active := shadowInputFixture()
+	in.GroupParticipation = true
+	in.Task.JobID = 42
+	trigger := in.Task.Message
+	in.Now = trigger.CreatedAt.Add(10 * time.Second)
+	fragment := func(row, sender int64, text string) domain.Message {
+		return domain.Message{RowID: row, SenderID: sender, MessageID: 100 + row, Text: text, CreatedAt: trigger.CreatedAt.Add(time.Duration(row-trigger.RowID) * time.Second)}
+	}
+	last := fragment(15, trigger.SenderID, "接着说 @456")
+	last.Segments = []ob.Segment{ob.At(456)}
+	in.Request = &domain.RequestContext{
+		OriginJobID: 42,
+		Accumulated: []domain.Message{fragment(10, trigger.SenderID, "较早片段"), fragment(11, trigger.SenderID, "第一条")},
+		Delta: []domain.Message{fragment(12, 555, "他人的闲聊"), fragment(13, trigger.SenderID, "第二条"), last,
+			fragment(14, trigger.SenderID, "第三条")},
+	}
+	window, err := BuildRelationShadowInput(in, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !window.HistoryGap || len(window.FollowupIDs) != 4 || window.TriggerID != "m7" {
+		t.Fatalf("unexpected evidence window: %+v", window)
+	}
+	tail := window.Messages[len(window.Messages)-len(window.FollowupIDs):]
+	want := []string{"第一条", "第二条", "第三条", "接着说 "}
+	for i, m := range tail {
+		if m.ID != window.FollowupIDs[i] || m.Sender != window.Messages[6].Sender || m.Text != want[i] {
+			t.Fatalf("fragment %d = %+v", i, m)
+		}
+	}
+	if facts := tail[len(tail)-1].QQ; len(facts.Mentions) != 1 || facts.Mentions[0] == "456" {
+		t.Fatalf("mention must be represented by a local alias: %+v", facts)
+	}
+	in.Policy.AllowHistoryRead = false
+	window, err = BuildRelationShadowInput(in, active)
+	if err != nil || len(window.FollowupIDs) != 0 || len(window.Messages) != 1 {
+		t.Fatalf("unapproved followup history disclosed: %+v, %v", window, err)
+	}
+}
+
 func TestRelationShadowSameWordsDifferentRecipient(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

@@ -693,6 +693,15 @@ export interface DecisionDetailEntry extends DecisionEntry {
   controlTask?: string
   waitTimeMs?: number
   requestId?: string
+  groupParticipation?: {
+    status: string
+    relation: string
+    candidateId?: string
+    ambiguityPreference: string
+    evidence: { ref: string; text: string }[]
+    shadowDecision?: IntentDecisionKind
+    shadowReason?: string
+  }
   ingress?: {
     attachments?: { id: string; kind: string; status: string; filename: string; failureCode: string; size: number }[]
     messageId: number

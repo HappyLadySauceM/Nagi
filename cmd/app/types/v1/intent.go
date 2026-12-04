@@ -63,6 +63,23 @@ type DecisionDetail struct {
 	Steps   []StepInfo
 	Run     intentcontracts.Run
 	Ingress *MessageIngress `json:",omitempty"`
+
+	GroupParticipation *GroupParticipationDetail `json:",omitempty"`
+}
+
+type GroupParticipationDetail struct {
+	Status              string
+	Relation            string
+	CandidateID         string `json:",omitempty"`
+	AmbiguityPreference string
+	Evidence            []GroupParticipationEvidence
+	ShadowDecision      string `json:",omitempty"`
+	ShadowReason        string `json:",omitempty"`
+}
+
+type GroupParticipationEvidence struct {
+	Ref  string
+	Text string
 }
 
 // MessageIngress describes the stored message that created a decision job.

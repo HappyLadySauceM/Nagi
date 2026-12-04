@@ -40,6 +40,10 @@ func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.Semanti
 }
 
 func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
+	if in.GroupParticipation && !r.groupParticipationCurrent(in) {
+		return "participation_disabled", nil
+	}
+	in.GroupParticipationShadow = false
 	_, dest, _ := r.resolve(ctx)
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

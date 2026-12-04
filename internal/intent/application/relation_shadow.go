@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 )
 
 const (
+	participationFragmentLimit = 4
 	RelationShadowHistoryLimit = 24
 	RelationShadowHistoryAge   = 10 * time.Minute
 	shadowTextLimit            = 256
@@ -22,20 +24,24 @@ const (
 // RelationShadowInput is the evidence-only model input, with request-local aliases.
 // RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
 type RelationShadowInput struct {
-	SelfSender   string                      `json:"self_sender"`
-	SelfNames    map[string]string           `json:"self_names,omitempty"`
-	TriggerID    string                      `json:"trigger_id"`
-	Messages     []RelationShadowMessage     `json:"messages"`
-	Interactions []RelationShadowInteraction `json:"interactions"`
-	HistoryGap   bool                        `json:"history_gap"`
+	SelfSender      string                      `json:"self_sender"`
+	SelfNames       map[string]string           `json:"self_names,omitempty"`
+	TriggerID       string                      `json:"trigger_id"`
+	Messages        []RelationShadowMessage     `json:"messages"`
+	Interactions    []RelationShadowInteraction `json:"interactions"`
+	FollowupIDs     []string                    `json:"followup_ids,omitempty"`
+	WaitingRelation string                      `json:"waiting_relation,omitempty"`
+	waitingReplyID  int64
+	HistoryGap      bool `json:"history_gap"`
 }
 
 type RelationShadowMessage struct {
-	ID     string                `json:"id"`
-	Sender string                `json:"sender"`
-	Text   string                `json:"text"`
-	AtMS   int64                 `json:"at_ms"`
-	QQ     RelationShadowQQFacts `json:"qq"`
+	ID                string                `json:"id"`
+	Sender            string                `json:"sender"`
+	Text              string                `json:"text"`
+	AtMS              int64                 `json:"at_ms"`
+	QQ                RelationShadowQQFacts `json:"qq"`
+	PlatformMessageID int64                 `json:"-"`
 }
 
 type RelationShadowQQFacts struct {
@@ -109,13 +115,40 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		return senders[id]
 	}
 	messages := append(slices.Clone(history), trigger)
+	if (in.GroupParticipation || in.GroupParticipationShadow) && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
+		followups := slices.Concat(in.Request.Accumulated, in.Request.Delta)
+		slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
+		out.WaitingRelation = in.Request.ParticipationRelation
+		out.waitingReplyID = in.Request.ParticipationReplyID
+		var waitEvidence []domain.Message
+		prior := trigger
+		for _, msg := range followups {
+			if (msg.SenderID == trigger.SenderID || out.WaitingRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
+				waitEvidence = append(waitEvidence, msg)
+				prior = msg
+			}
+		}
+		if len(waitEvidence) > participationFragmentLimit {
+			waitEvidence = waitEvidence[len(waitEvidence)-participationFragmentLimit:]
+			out.HistoryGap = true
+		}
+		out.HistoryGap = out.HistoryGap || in.Request.EvidenceTruncated
+		for _, msg := range waitEvidence {
+			idCounts[msg.MessageID]++
+			messages = append(messages, msg)
+		}
+	}
 	out.Messages = make([]RelationShadowMessage, len(messages))
 	byPlatform := map[int64]int{}
 	byRow := map[int64]int{}
 	for i, msg := range messages {
 		out.Messages[i] = RelationShadowMessage{ID: "m" + strconv.Itoa(i+1), Sender: sender(msg.SenderID), AtMS: msg.CreatedAt.Sub(trigger.CreatedAt).Milliseconds()}
+		if i > len(history) && msg.SenderID == trigger.SenderID {
+			out.FollowupIDs = append(out.FollowupIDs, out.Messages[i].ID)
+		}
 		if msg.MessageID != 0 && idCounts[msg.MessageID] == 1 {
 			byPlatform[msg.MessageID] = i
+			out.Messages[i].PlatformMessageID = msg.MessageID
 		}
 		byRow[msg.RowID] = i
 	}
@@ -123,6 +156,14 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	for i, msg := range messages {
 		item := &out.Messages[i]
 		text := shadowMessageText(msg)
+		if i > len(history) {
+			text = msg.Text
+			for _, seg := range msg.Segments {
+				if target := seg.Data["qq"]; seg.Type == ob.SegAt && target != "" {
+					text = strings.ReplaceAll(text, "@"+target, "")
+				}
+			}
+		}
 		item.Text = shadowClip(text, shadowTextLimit)
 		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
 		facts := &item.QQ

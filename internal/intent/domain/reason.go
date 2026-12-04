@@ -47,6 +47,9 @@ var reasonText = map[string]string{
 	"stale_origin_job":       "来源任务已终止，清理未决等待",
 	"resolved_by_others":     "问题已被其他成员解决",
 
+	ReasonOpenGroupReply:         "群内有尚待回应的开放需求，机器人可以提供有效补充",
+	ReasonParticipationUncertain: "对话归属未确定",
+
 	// Degradation codes.
 	// 降级原因码。
 	"jev_unavailable":              "场景分类不可用，群聊保持安静",

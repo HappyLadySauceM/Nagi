@@ -1,0 +1,111 @@
+package domain
+
+import scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+
+const (
+	GroupParticipationVersion = "participation-group.1"
+
+	GroupRelationContinuation = "same_speaker_continuation"
+	GroupRelationDirected     = "directed_to_nagi"
+	GroupRelationOther        = "directed_to_other"
+	GroupRelationOpen         = "open_group"
+	GroupRelationNoResponse   = "no_response"
+
+	ReasonOpenGroupReply         = "open_group_reply"
+	ReasonParticipationUncertain = "participation_ambiguous"
+)
+
+type GroupParticipationResult struct {
+	Status              string        `json:"status"`
+	Relation            string        `json:"relation,omitempty"`
+	CandidateBound      bool          `json:"candidate_bound,omitempty"`
+	CandidateID         string        `json:"candidate_id,omitempty"`
+	Refs                []string      `json:"refs,omitempty"`
+	AmbiguityPreference string        `json:"ambiguity_preference,omitempty"`
+	EvidenceMessageIDs  []int64       `json:"evidence_message_ids,omitempty"`
+	BoundReplyMessageID int64         `json:"bound_reply_message_id,omitempty"`
+	ShadowControl       ControlIntent `json:"-"`
+	ShadowDecision      string        `json:"shadow_decision,omitempty"`
+	ShadowReason        string        `json:"shadow_reason,omitempty"`
+	MessageState        string        `json:"message_state,omitempty"`
+	Resolution          string        `json:"resolution,omitempty"`
+	IncrementalValue    string        `json:"incremental_value,omitempty"`
+}
+
+func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
+	silent := func(reason string) HardRule {
+		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: reason}
+	}
+	direct, foreign := v3Address(in)
+	switch {
+	case foreign:
+		return silent(ReasonFocusOther)
+	case meta.Silenced:
+		return silent(ReasonSilenced)
+	case in.Policy.ReplyMode == scope.ModeMentionOnly && !direct:
+		return silent(ReasonNotAddressed)
+	}
+	if in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == in.Task.JobID {
+		fragmentInput := in
+		for _, batch := range [][]Message{in.Request.Accumulated, in.Request.Delta} {
+			for _, fragment := range batch {
+				if fragment.SenderID != in.Task.Message.SenderID {
+					continue
+				}
+				fragmentInput.Task.Segments = fragment.Segments
+				if _, foreign := v3Address(fragmentInput); foreign {
+					return silent(ReasonFocusOther)
+				}
+			}
+		}
+	}
+	p := cls.GroupParticipation
+	if !cls.Available || p == nil || p.Status != "complete" {
+		if direct && (in.Request == nil || in.Request.OriginJobID != in.Task.JobID || in.Request.ParticipationRelation == "") {
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
+		}
+		if cls.FailureCode == ReasonParticipationUncertain {
+			return silent(ReasonParticipationUncertain)
+		}
+		return silent(ReasonClassifierDown)
+	}
+	switch {
+	case p.Relation == GroupRelationOther:
+		return silent(ReasonFocusOther)
+	case p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:
+		return silent(RequestReasonResolved)
+	case p.Resolution == "resolved", p.IncrementalValue == "redundant", p.Relation == GroupRelationNoResponse,
+		cls.Control != "" && cls.Control != ControlNone:
+		return silent(ReasonNoResponseNeeded)
+	}
+	rule, reason := "R08", ""
+	switch {
+	case direct:
+		reason = ReasonExplicitMention
+	case p.Relation == GroupRelationContinuation && p.CandidateBound && p.CandidateID != "" && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
+		rule, reason = "R09", ReasonFocusFollowup
+	case p.Relation == GroupRelationDirected:
+		reason = ReasonSceneDirected
+	case p.Relation == GroupRelationOpen:
+		switch {
+		case !in.Engine.AllowProactive:
+			return silent(ReasonProactiveDisabled)
+		case proactiveRateExceeded(in):
+			return silent(ReasonRateLimited)
+		case p.MessageState == MessageStateIncomplete:
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		case p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
+			rule, reason = "R13", ReasonOpenGroupReply
+		}
+	}
+	switch {
+	case reason == "":
+		return silent(ReasonNoResponseNeeded)
+	case p.MessageState == MessageStateIncomplete:
+		return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+	case p.MessageState == MessageStateComplete:
+		return HardRule{RuleID: rule, Action: DecisionReply, ReasonCode: reason}
+	default:
+		return silent(ReasonNoResponseNeeded)
+	}
+}

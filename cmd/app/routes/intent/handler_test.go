@@ -141,6 +141,49 @@ func TestGetReturnsSteps(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T) {
+	snapshot := intentdomain.DecisionSnapshot{
+		Input: intentdomain.SnapshotInput{
+			GroupParticipation: true,
+			Task:               intentdomain.Task{Message: intentdomain.Message{MessageID: 30, RowID: 3, Text: "Current question"}},
+			Recent: []intentdomain.Message{
+				{MessageID: 10, RowID: 1, Text: "Unreferenced history"},
+				{MessageID: 20, RowID: 2, Text: "Expired history"},
+			},
+			GroupParticipationEvidence: []intentdomain.Message{
+				{MessageID: 15, RowID: 5, Text: "Evidence outside the baseline window"},
+			},
+		},
+		Classification: intentdomain.Classification{GroupParticipation: &intentdomain.GroupParticipationResult{
+			Status: "complete", Relation: intentdomain.GroupRelationContinuation, AmbiguityPreference: "same_speaker_confirmed_reply",
+			CandidateBound: true, CandidateID: "i2",
+			Refs: []string{"m1", "m2", "m3"}, EvidenceMessageIDs: []int64{20, 15, 30},
+		}},
+	}
+	filter := func(messages []map[string]any) []map[string]any {
+		if len(messages) != 3 || messages[0]["MessageID"] != int64(20) || messages[1]["MessageID"] != int64(15) || messages[2]["MessageID"] != int64(30) {
+			t.Fatalf("expected authorization lookup for the verified evidence only, got %+v", messages)
+		}
+		return messages[1:]
+	}
+	out := groupParticipationDetail(snapshot, filter)
+	if out == nil || out.Relation != intentdomain.GroupRelationContinuation || out.CandidateID != "i2" || out.AmbiguityPreference != "same_speaker_confirmed_reply" {
+		t.Fatalf("participation detail lost verified metadata: %+v", out)
+	}
+	if len(out.Evidence) != 2 || out.Evidence[0].Ref != "m2" || out.Evidence[0].Text != "Evidence outside the baseline window" || out.Evidence[1].Ref != "m3" || out.Evidence[1].Text != "Current question" {
+		t.Fatalf("participation detail returned unauthorized or incorrect evidence: %+v", out.Evidence)
+	}
+	snapshot.Input.GroupParticipation = false
+	if out := groupParticipationDetail(snapshot, filter); out != nil {
+		t.Fatalf("participation detail rendered for an inactive path: %+v", out)
+	}
+	snapshot.Classification.GroupParticipation.ShadowDecision = "reply"
+	snapshot.Classification.GroupParticipation.ShadowReason = "focus_followup"
+	if out := groupParticipationDetail(snapshot, filter); out == nil || out.ShadowDecision != "reply" || out.ShadowReason != "focus_followup" {
+		t.Fatalf("participation detail lost the shadow decision: %+v", out)
+	}
+}
+
 func TestGetAttachesSnapshotContext(t *testing.T) {
 	reader := &snapshotReader{fakeReader: fakeReader{detail: intentcontracts.DecisionRecord{
 		ID: 5, Decision: "reply", ReasonCode: "explicit_mention",

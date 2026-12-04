@@ -58,6 +58,8 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
   const record = asRecord(raw, DECISIONS_ENDPOINT, 'detail')
   const ingress = record.Ingress == null ? undefined : asRecord(record.Ingress, DECISIONS_ENDPOINT, 'Ingress')
   const steps = asArray(record.Steps ?? [], DECISIONS_ENDPOINT, 'Steps').map(toStep)
+  const participation = record.GroupParticipation == null ? undefined : asRecord(record.GroupParticipation, DECISIONS_ENDPOINT, 'GroupParticipation')
+  const shadowDecision = DECISION_KINDS.find(kind => kind === participation?.ShadowDecision)
   const detail: DecisionDetailEntry = {
     ...toDecisionEntry(record),
     ingress: ingress && {
@@ -74,6 +76,21 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
     },
     scores: toScores(record.Scores),
     steps,
+    groupParticipation: participation && {
+      status: readString(participation, 'Status', DECISIONS_ENDPOINT),
+      relation: readString(participation, 'Relation', DECISIONS_ENDPOINT, ''),
+      candidateId: readOptionalString(participation, 'CandidateID', DECISIONS_ENDPOINT),
+      ambiguityPreference: readString(participation, 'AmbiguityPreference', DECISIONS_ENDPOINT, ''),
+      shadowDecision,
+      shadowReason: readOptionalString(participation, 'ShadowReason', DECISIONS_ENDPOINT),
+      evidence: asArray(participation.Evidence ?? [], DECISIONS_ENDPOINT, 'Evidence').map(value => {
+        const item = asRecord(value, DECISIONS_ENDPOINT, 'Evidence item')
+        return {
+          ref: readString(item, 'Ref', DECISIONS_ENDPOINT),
+          text: readString(item, 'Text', DECISIONS_ENDPOINT, ''),
+        }
+      }),
+    },
     run: record.Run == null ? undefined : toIntentRun(record.Run),
   }
   return withSceneFields(detail, steps)

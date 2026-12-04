@@ -81,9 +81,11 @@ type RequestContext struct {
 	MergedMessageIDs []int64
 	// Delta holds authorized messages received during the wait, oldest first.
 	// Delta 按时间正序保存等待期间收到的已授权消息。
-	Delta             []Message `json:",omitempty"`
-	Accumulated       []Message `json:",omitempty"`
-	EvidenceTruncated bool      `json:",omitempty"`
+	Delta                 []Message `json:",omitempty"`
+	Accumulated           []Message `json:",omitempty"`
+	EvidenceTruncated     bool      `json:",omitempty"`
+	ParticipationRelation string    `json:",omitempty"`
+	ParticipationReplyID  int64     `json:",omitempty"`
 }
 
 // Input is the full decision input assembled by the pipeline.
@@ -127,6 +129,9 @@ type Input struct {
 	// Prompt is the immutable prompt snapshot selected before the semantic call.
 	// Prompt 是语义调用前选定的不可变 Prompt 快照。
 	Prompt Prompt
+
+	GroupParticipation       bool `json:",omitempty"`
+	GroupParticipationShadow bool `json:"-"`
 }
 
 // HistoryBeforeCurrent returns authorized history preceding the current message and its timestamp.

@@ -160,11 +160,18 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	}
 	// Bind a continuation to its delivered turn in the same transaction as reply startup.
 	// 接续回复的启动标记和已送达焦点的认领必须同时提交。
-	var focus sql.NullString
+	var focus, participation sql.NullString
 	var quiet bool
-	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered',CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END
+	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered',
+ CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) AND NOT COALESCE(s.input @> '{"GroupParticipation":true}',false) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END,
+ CASE WHEN COALESCE(s.input @> '{"GroupParticipation":true}',false) AND (d.reason_code=$6 OR
+   s.semantic @> '{"group_participation":{"relation":"same_speaker_continuation"}}') THEN
+   CASE WHEN s.semantic @> '{"Available":true,"group_participation":{"status":"complete","relation":"same_speaker_continuation","candidate_bound":true,"message_state":"complete"}}'
+     AND jsonb_typeof(s.semantic#>'{group_participation,bound_reply_message_id}')='number'
+     THEN s.semantic#>>'{group_participation,bound_reply_message_id}' ELSE '' END
+ END
  FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &focus)
+ WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &focus, &participation)
 	if err != nil {
 		return false, err
 	}
@@ -174,6 +181,43 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 			return false, err
 		}
 	}
+	if participation.Valid {
+		if participation.String == "" {
+			return false, nil
+		}
+		active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery{
+			BotID: task.BotID, GroupID: task.TargetID, ConversationID: task.ConversationID,
+			OwnerSenderID: task.Message.SenderID, CurrentMessageRowID: task.Message.RowID,
+		}, nil)
+		if err != nil {
+			return false, err
+		}
+		var anchorRow int64
+		err = tx.QueryRow(ctx, `SELECT COALESCE(min(id),0) FROM messages WHERE bot_id=$1 AND conversation_id=$2 AND platform_message_id::text=$3 HAVING count(*)=1`, task.BotID, task.ConversationID, participation.String).Scan(&anchorRow)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		var outboundID string
+		for _, interaction := range active {
+			for _, turn := range interaction.CompletedTurns {
+				if turn.ReplyMessageRowID == anchorRow {
+					outboundID = turn.OutboundID
+				}
+			}
+		}
+		if outboundID == "" {
+			return false, nil
+		}
+		claim, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET focus_claim_job_id=$2
+		 WHERE id=$1 AND focus_claim_job_id IS NULL AND status='sent'`, outboundID, job)
+		if err != nil || claim.RowsAffected() != 1 {
+			return false, err
+		}
+	}
+
 	if focus.Valid {
 		if focus.String == "" {
 			return false, nil
