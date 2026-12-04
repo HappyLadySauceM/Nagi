@@ -182,6 +182,34 @@ func (_c *AgentOutboundMessageCreate) SetNillableErrorCode(v *string) *AgentOutb
 	return _c
 }
 
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (_c *AgentOutboundMessageCreate) SetFocusClaimJobID(v int64) *AgentOutboundMessageCreate {
+	_c.mutation.SetFocusClaimJobID(v)
+	return _c
+}
+
+// SetNillableFocusClaimJobID sets the "focus_claim_job_id" field if the given value is not nil.
+func (_c *AgentOutboundMessageCreate) SetNillableFocusClaimJobID(v *int64) *AgentOutboundMessageCreate {
+	if v != nil {
+		_c.SetFocusClaimJobID(*v)
+	}
+	return _c
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (_c *AgentOutboundMessageCreate) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageCreate {
+	_c.mutation.SetFocusConsumedBy(v)
+	return _c
+}
+
+// SetNillableFocusConsumedBy sets the "focus_consumed_by" field if the given value is not nil.
+func (_c *AgentOutboundMessageCreate) SetNillableFocusConsumedBy(v *uuid.UUID) *AgentOutboundMessageCreate {
+	if v != nil {
+		_c.SetFocusConsumedBy(*v)
+	}
+	return _c
+}
+
 // SetResumeDigest sets the "resume_digest" field.
 func (_c *AgentOutboundMessageCreate) SetResumeDigest(v string) *AgentOutboundMessageCreate {
 	_c.mutation.SetResumeDigest(v)
@@ -507,6 +535,14 @@ func (_c *AgentOutboundMessageCreate) createSpec() (*AgentOutboundMessage, *sqlg
 	if value, ok := _c.mutation.ErrorCode(); ok {
 		_spec.SetField(agentoutboundmessage.FieldErrorCode, field.TypeString, value)
 		_node.ErrorCode = &value
+	}
+	if value, ok := _c.mutation.FocusClaimJobID(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64, value)
+		_node.FocusClaimJobID = &value
+	}
+	if value, ok := _c.mutation.FocusConsumedBy(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusConsumedBy, field.TypeUUID, value)
+		_node.FocusConsumedBy = &value
 	}
 	if value, ok := _c.mutation.ResumeDigest(); ok {
 		_spec.SetField(agentoutboundmessage.FieldResumeDigest, field.TypeString, value)
@@ -874,6 +910,48 @@ func (u *AgentOutboundMessageUpsert) UpdateErrorCode() *AgentOutboundMessageUpse
 // ClearErrorCode clears the value of the "error_code" field.
 func (u *AgentOutboundMessageUpsert) ClearErrorCode() *AgentOutboundMessageUpsert {
 	u.SetNull(agentoutboundmessage.FieldErrorCode)
+	return u
+}
+
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsert) SetFocusClaimJobID(v int64) *AgentOutboundMessageUpsert {
+	u.Set(agentoutboundmessage.FieldFocusClaimJobID, v)
+	return u
+}
+
+// UpdateFocusClaimJobID sets the "focus_claim_job_id" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsert) UpdateFocusClaimJobID() *AgentOutboundMessageUpsert {
+	u.SetExcluded(agentoutboundmessage.FieldFocusClaimJobID)
+	return u
+}
+
+// AddFocusClaimJobID adds v to the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsert) AddFocusClaimJobID(v int64) *AgentOutboundMessageUpsert {
+	u.Add(agentoutboundmessage.FieldFocusClaimJobID, v)
+	return u
+}
+
+// ClearFocusClaimJobID clears the value of the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsert) ClearFocusClaimJobID() *AgentOutboundMessageUpsert {
+	u.SetNull(agentoutboundmessage.FieldFocusClaimJobID)
+	return u
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsert) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageUpsert {
+	u.Set(agentoutboundmessage.FieldFocusConsumedBy, v)
+	return u
+}
+
+// UpdateFocusConsumedBy sets the "focus_consumed_by" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsert) UpdateFocusConsumedBy() *AgentOutboundMessageUpsert {
+	u.SetExcluded(agentoutboundmessage.FieldFocusConsumedBy)
+	return u
+}
+
+// ClearFocusConsumedBy clears the value of the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsert) ClearFocusConsumedBy() *AgentOutboundMessageUpsert {
+	u.SetNull(agentoutboundmessage.FieldFocusConsumedBy)
 	return u
 }
 
@@ -1289,6 +1367,55 @@ func (u *AgentOutboundMessageUpsertOne) UpdateErrorCode() *AgentOutboundMessageU
 func (u *AgentOutboundMessageUpsertOne) ClearErrorCode() *AgentOutboundMessageUpsertOne {
 	return u.Update(func(s *AgentOutboundMessageUpsert) {
 		s.ClearErrorCode()
+	})
+}
+
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertOne) SetFocusClaimJobID(v int64) *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetFocusClaimJobID(v)
+	})
+}
+
+// AddFocusClaimJobID adds v to the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertOne) AddFocusClaimJobID(v int64) *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.AddFocusClaimJobID(v)
+	})
+}
+
+// UpdateFocusClaimJobID sets the "focus_claim_job_id" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertOne) UpdateFocusClaimJobID() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdateFocusClaimJobID()
+	})
+}
+
+// ClearFocusClaimJobID clears the value of the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertOne) ClearFocusClaimJobID() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearFocusClaimJobID()
+	})
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsertOne) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetFocusConsumedBy(v)
+	})
+}
+
+// UpdateFocusConsumedBy sets the "focus_consumed_by" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertOne) UpdateFocusConsumedBy() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdateFocusConsumedBy()
+	})
+}
+
+// ClearFocusConsumedBy clears the value of the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsertOne) ClearFocusConsumedBy() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearFocusConsumedBy()
 	})
 }
 
@@ -1889,6 +2016,55 @@ func (u *AgentOutboundMessageUpsertBulk) UpdateErrorCode() *AgentOutboundMessage
 func (u *AgentOutboundMessageUpsertBulk) ClearErrorCode() *AgentOutboundMessageUpsertBulk {
 	return u.Update(func(s *AgentOutboundMessageUpsert) {
 		s.ClearErrorCode()
+	})
+}
+
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertBulk) SetFocusClaimJobID(v int64) *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetFocusClaimJobID(v)
+	})
+}
+
+// AddFocusClaimJobID adds v to the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertBulk) AddFocusClaimJobID(v int64) *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.AddFocusClaimJobID(v)
+	})
+}
+
+// UpdateFocusClaimJobID sets the "focus_claim_job_id" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertBulk) UpdateFocusClaimJobID() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdateFocusClaimJobID()
+	})
+}
+
+// ClearFocusClaimJobID clears the value of the "focus_claim_job_id" field.
+func (u *AgentOutboundMessageUpsertBulk) ClearFocusClaimJobID() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearFocusClaimJobID()
+	})
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsertBulk) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetFocusConsumedBy(v)
+	})
+}
+
+// UpdateFocusConsumedBy sets the "focus_consumed_by" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertBulk) UpdateFocusConsumedBy() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdateFocusConsumedBy()
+	})
+}
+
+// ClearFocusConsumedBy clears the value of the "focus_consumed_by" field.
+func (u *AgentOutboundMessageUpsertBulk) ClearFocusConsumedBy() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearFocusConsumedBy()
 	})
 }
 

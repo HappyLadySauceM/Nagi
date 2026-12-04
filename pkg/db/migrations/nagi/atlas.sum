@@ -1,4 +1,4 @@
-h1:+zPZ/Q/PUzfD6O/eIOtI66DNV10ZU/DqKMK1uA4GGCI=
+h1:Mi+rN2WGkcSSMYeOvEu0KCA9YND/JiXUbb97sCXKDag=
 20261031051405_initial.up.sql h1:ui1KVhKPw3ur6U4JMg6iI3Usnv8olY+uJbVrY4jjc4w=
 20261031091021_public_api_delivery.up.sql h1:9iOaOQh+SHnOzNUDp0tZNCaGMRy4/dJWUlFpB9AEZzE=
 20261104071100_ai_audit.up.sql h1:XN0rhBKsjUWhA1/uGwYIKpA2nQad6Do2ES54YqiHELw=
@@ -24,3 +24,5 @@ h1:+zPZ/Q/PUzfD6O/eIOtI66DNV10ZU/DqKMK1uA4GGCI=
 20261127135034_add_intent_requests_origin_sender.up.sql h1:LKX84v/2VeL4/xtvy6I47W9u8NfLuZ+4zyglOvC6YPo=
 20261127142948_drop_always_reply.up.sql h1:KqrWdjFIUPBLi7bmZamvHNh+iq8IQMyaPCVkrsMSTHs=
 20261203072641_intent_request_threads.up.sql h1:3thT65/+YSqFMKYGjYhl/gaKvmWwVQ8Nci3HLuX6db0=
+20261203140000_intent_focus_claim.up.sql h1:j35TY7JndiuNt+3dAHPr0Q/IpShqDYY9fGy0rqE++r4=
+20261204120000_intent_interaction_turns.up.sql h1:/RRO9RMrcdcb519qKcdDTOzzB+juQZAvwRSWSSOHdQc=

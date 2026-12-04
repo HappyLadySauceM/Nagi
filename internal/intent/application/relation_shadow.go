@@ -1,0 +1,430 @@
+package application
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+)
+
+const (
+	RelationShadowHistoryLimit = 24
+	RelationShadowHistoryAge   = 10 * time.Minute
+	shadowTextLimit            = 256
+	shadowFactLimit            = 8
+)
+
+// RelationShadowInput is the evidence-only model input, with request-local aliases.
+// RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
+type RelationShadowInput struct {
+	SelfSender   string                      `json:"self_sender"`
+	SelfNames    map[string]string           `json:"self_names,omitempty"`
+	TriggerID    string                      `json:"trigger_id"`
+	Messages     []RelationShadowMessage     `json:"messages"`
+	Interactions []RelationShadowInteraction `json:"interactions"`
+	HistoryGap   bool                        `json:"history_gap"`
+}
+
+type RelationShadowMessage struct {
+	ID     string                `json:"id"`
+	Sender string                `json:"sender"`
+	Text   string                `json:"text"`
+	AtMS   int64                 `json:"at_ms"`
+	QQ     RelationShadowQQFacts `json:"qq"`
+}
+
+type RelationShadowQQFacts struct {
+	Replies    []string `json:"replies,omitempty"`
+	Mentions   []string `json:"mentions,omitempty"`
+	Incomplete bool     `json:"incomplete,omitempty"`
+}
+
+type RelationShadowInteraction struct {
+	ID    string               `json:"id"`
+	Turns []RelationShadowTurn `json:"turns"`
+}
+
+type RelationShadowTurn struct {
+	SourceID string `json:"source_id"`
+	ReplyID  string `json:"reply_id"`
+}
+
+// BuildRelationShadowInput projects the caller's authorized, chronological group
+// window (Input.Recent) and ActiveInteractions for the same persisted trigger.
+// Recent has no scope fields; the caller must bind its read to Task's account and conversation.
+// BuildRelationShadowInput 投影调用方已授权、按时间正序读取的群聊窗口及同一触发消息的 ActiveInteractions。
+// Recent 没有作用域字段，调用方须按 Task 的账号和会话读取。
+func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSnapshot) (RelationShadowInput, error) {
+	task := in.Task
+	trigger := task.Message
+	if task.Kind != "group" || task.BotID <= 0 || task.TargetID <= 0 || task.ConversationID == "" ||
+		trigger.RowID <= 0 || trigger.SenderID <= 0 || trigger.IsSelf(task.BotID) || trigger.CreatedAt.IsZero() ||
+		!in.Policy.Enabled || !in.Policy.StoreMessages {
+		return RelationShadowInput{}, errors.New("relation shadow: unavailable group trigger")
+	}
+	if len(task.Segments) > 0 {
+		trigger.Segments = task.Segments
+	}
+	out := RelationShadowInput{SelfSender: "agent", SelfNames: in.CallNames(), Interactions: []RelationShadowInteraction{}, HistoryGap: !in.Policy.AllowHistoryRead || in.HistoryWindowSkipped}
+	for k, name := range out.SelfNames {
+		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
+	}
+	var history []domain.Message
+	idCounts := map[int64]int{trigger.MessageID: 1}
+	if in.Policy.AllowHistoryRead {
+		rows := map[int64]bool{}
+		for _, msg := range in.Recent {
+			if msg.RowID >= trigger.RowID || msg.CreatedAt.After(trigger.CreatedAt) {
+				continue
+			}
+			if msg.RowID <= 0 || msg.SenderID <= 0 || msg.CreatedAt.IsZero() || rows[msg.RowID] {
+				out.HistoryGap = true
+				continue
+			}
+			rows[msg.RowID] = true
+			idCounts[msg.MessageID]++
+			if !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
+				history = append(history, msg)
+			}
+		}
+		if len(history) > RelationShadowHistoryLimit {
+			out.HistoryGap = true
+			history = history[len(history)-RelationShadowHistoryLimit:]
+		}
+	} else {
+		active = nil
+	}
+	// An incoming @ may name someone absent from the window. Give it a speaker alias without adding a message.
+	// 入站 @ 可能指向窗口外的成员，此时为该成员分配说话者别名，但不添加消息。
+	senders := map[int64]string{task.BotID: out.SelfSender}
+	sender := func(id int64) string {
+		if senders[id] == "" {
+			senders[id] = "member_" + strconv.Itoa(len(senders))
+		}
+		return senders[id]
+	}
+	messages := append(slices.Clone(history), trigger)
+	out.Messages = make([]RelationShadowMessage, len(messages))
+	byPlatform := map[int64]int{}
+	byRow := map[int64]int{}
+	for i, msg := range messages {
+		out.Messages[i] = RelationShadowMessage{ID: "m" + strconv.Itoa(i+1), Sender: sender(msg.SenderID), AtMS: msg.CreatedAt.Sub(trigger.CreatedAt).Milliseconds()}
+		if msg.MessageID != 0 && idCounts[msg.MessageID] == 1 {
+			byPlatform[msg.MessageID] = i
+		}
+		byRow[msg.RowID] = i
+	}
+	out.TriggerID = out.Messages[len(history)].ID
+	for i, msg := range messages {
+		item := &out.Messages[i]
+		text := shadowMessageText(msg)
+		item.Text = shadowClip(text, shadowTextLimit)
+		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
+		facts := &item.QQ
+		for _, seg := range msg.Segments {
+			switch seg.Type {
+			case ob.SegReply:
+				id, err := strconv.ParseInt(seg.Data["id"], 10, 64)
+				index, ok := byPlatform[id]
+				if err != nil || !ok || index >= i || !shadowBefore(messages[index], msg) || len(facts.Replies) == shadowFactLimit {
+					facts.Incomplete = true
+					continue
+				}
+				facts.Replies = append(facts.Replies, out.Messages[index].ID)
+			case ob.SegAt:
+				mention := seg.Data["qq"]
+				id, err := strconv.ParseInt(mention, 10, 64)
+				if (mention != "all" && (err != nil || id <= 0)) || len(facts.Mentions) == shadowFactLimit {
+					facts.Incomplete = true
+					continue
+				}
+				if mention != "all" {
+					mention = sender(id)
+				}
+				facts.Mentions = append(facts.Mentions, mention)
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, interaction := range active {
+		if interaction.BotID != task.BotID || interaction.GroupID != task.TargetID || interaction.ConversationID != task.ConversationID || interaction.OwnerSenderID != trigger.SenderID {
+			continue
+		}
+		if interaction.ID == "" || seen[interaction.ID] || interaction.OpenedAt.IsZero() || interaction.LastActivityAt.Before(interaction.OpenedAt) ||
+			interaction.LastActivityAt.After(trigger.CreatedAt) || !trigger.CreatedAt.Before(interaction.ExpiresAt) {
+			out.HistoryGap = true
+			continue
+		}
+		seen[interaction.ID] = true
+		if len(out.Interactions) == 3 {
+			out.HistoryGap = true
+			break
+		}
+		candidate := RelationShadowInteraction{ID: "i" + strconv.Itoa(len(out.Interactions)+1)}
+		turns := interaction.CompletedTurns
+		if len(turns) > 4 {
+			out.HistoryGap = true
+			turns = turns[len(turns)-4:]
+		}
+		for _, turn := range turns {
+			src, hasSource := byRow[turn.SourceMessageRowID]
+			reply, hasReply := byRow[turn.ReplyMessageRowID]
+			if !hasSource || !hasReply || src >= reply || reply >= len(history) || turn.OutboundID == "" ||
+				messages[src].SenderID != trigger.SenderID || !messages[reply].IsSelf(task.BotID) ||
+				!shadowBefore(messages[src], messages[reply]) || !turn.SourceAt.Equal(messages[src].CreatedAt) || !turn.RepliedAt.Equal(messages[reply].CreatedAt) ||
+				turn.RepliedAt.Before(interaction.OpenedAt) || turn.RepliedAt.After(interaction.LastActivityAt) {
+				out.HistoryGap = true
+				continue
+			}
+			candidate.Turns = append(candidate.Turns, RelationShadowTurn{SourceID: out.Messages[src].ID, ReplyID: out.Messages[reply].ID})
+		}
+		if len(candidate.Turns) > 0 {
+			out.Interactions = append(out.Interactions, candidate)
+		} else {
+			out.HistoryGap = true
+		}
+	}
+	return out, nil
+}
+
+func shadowBefore(prior, next domain.Message) bool {
+	return prior.RowID < next.RowID && !prior.CreatedAt.After(next.CreatedAt)
+}
+
+func shadowClip(text string, limit int) string {
+	count := 0
+	for i := range text {
+		if count == limit {
+			return text[:i]
+		}
+		count++
+	}
+	return text
+}
+
+// Keep a prefix beyond the visible limit so the caller can detect truncation.
+func shadowMessageText(msg domain.Message) string {
+	if len(msg.Segments) == 0 {
+		return msg.Text
+	}
+	var text strings.Builder
+	for _, part := range msg.Segments {
+		switch part.Type {
+		case ob.SegText:
+			text.WriteString(shadowClip(part.Data["text"], shadowTextLimit+1))
+		case ob.SegAt, ob.SegReply:
+			continue
+		default:
+			text.WriteString("[附件]")
+		}
+		// Stop only when the byte count proves the rune limit was exceeded.
+		if text.Len() > 4*shadowTextLimit {
+			break
+		}
+	}
+	return text.String()
+}
+
+// RelationShadowSelection is one model decision with evidence aliases. A history
+// anchor is a message ID. An interaction selection requires a cited reply in that interaction.
+// RelationShadowSelection 是带证据别名的一次模型判定。历史锚点为消息 ID，选择交互须引用其中的回复。
+type RelationShadowSelection struct {
+	Relation      string   `json:"relation"`
+	InteractionID string   `json:"interaction_id,omitempty"`
+	AnchorID      string   `json:"anchor_id,omitempty"`
+	Refs          []string `json:"refs"`
+}
+
+type RelationShadowResolution struct {
+	Recipient string `json:"recipient,omitempty"`
+	Status    string `json:"status"`
+}
+
+// ProtocolAddressee records explicit QQ evidence without inferring a relationship or permission to reply.
+// ProtocolAddressee 记录明确的 QQ 证据，不推断对话关系或回复权限。
+type ProtocolAddressee struct {
+	Recipient string   `json:"recipient"`
+	Source    string   `json:"source"`
+	Refs      []string `json:"refs"`
+}
+
+func observeProtocolAddressee(in RelationShadowInput) *ProtocolAddressee {
+	index := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+	if index < 0 || in.TriggerID == "" {
+		return nil
+	}
+	trigger := in.Messages[index]
+	if trigger.Sender == "" || trigger.QQ.Incomplete {
+		return nil
+	}
+	observed := ProtocolAddressee{Source: "at", Refs: []string{trigger.ID}}
+	if replies := trigger.QQ.Replies; len(replies) > 0 {
+		ref := replies[0]
+		if ref == "" || slices.ContainsFunc(replies, func(id string) bool { return id != ref }) {
+			return nil
+		}
+		quoted := -1
+		for i, m := range in.Messages {
+			if m.ID == ref {
+				if quoted >= 0 || i >= index || m.AtMS > trigger.AtMS || m.Sender == "" {
+					return nil
+				}
+				quoted = i
+			}
+		}
+		if quoted < 0 {
+			return nil
+		}
+		observed = ProtocolAddressee{Recipient: in.Messages[quoted].Sender, Source: "reply", Refs: []string{trigger.ID, ref}}
+	}
+	for _, alias := range trigger.QQ.Mentions {
+		if alias == "" || observed.Recipient != "" && alias != observed.Recipient {
+			return nil
+		}
+		observed.Recipient = alias
+	}
+	if observed.Recipient == "" || observed.Recipient == "all" || observed.Recipient == trigger.Sender {
+		return nil
+	}
+	return &observed
+}
+
+// RelationShadowTurnBinding identifies one completed turn using request-local aliases.
+// RelationShadowTurnBinding 以本次请求内的别名标识一个已完成回合。
+type RelationShadowTurnBinding struct {
+	InteractionID string `json:"interaction_id"`
+	RelationShadowTurn
+}
+
+// ResolveRelationShadow derives a recipient alias only from a supported relation
+// and verified references in the exact input shown to the model.
+// ResolveRelationShadow 仅从已支持的关系及模型实际可见输入中通过核验的引用导出收话人别名。
+func ResolveRelationShadow(in RelationShadowInput, selection RelationShadowSelection) RelationShadowResolution {
+	resolution, _ := resolveRelationShadow(in, selection)
+	return resolution
+}
+
+func resolveRelationShadow(in RelationShadowInput, selection RelationShadowSelection) (RelationShadowResolution, *RelationShadowTurnBinding) {
+	status := func(value string) (RelationShadowResolution, *RelationShadowTurnBinding) {
+		return RelationShadowResolution{Status: value}, nil
+	}
+	switch selection.Relation {
+	case "continue", "new_topic", "answer", "supplement", "correct", "complete", "switch_recipient", "broadcast", "unrelated", "uncertain":
+	default:
+		return status("invalid_selection")
+	}
+	if (selection.InteractionID != "" && selection.AnchorID != "") || len(selection.Refs) > len(in.Messages) {
+		return status("invalid_selection")
+	}
+	msgs := map[string]RelationShadowMessage{}
+	for _, message := range in.Messages {
+		msgs[message.ID] = message
+	}
+	trigger, ok := msgs[in.TriggerID]
+	if !ok || !slices.Contains(selection.Refs, in.TriggerID) {
+		return status("insufficient_evidence")
+	}
+	for _, ref := range selection.Refs {
+		if _, ok := msgs[ref]; !ok {
+			return status("invalid_selection")
+		}
+	}
+	if selection.Relation == "uncertain" || selection.Relation == "unrelated" {
+		return status("no_recipient")
+	}
+	if trigger.QQ.Incomplete {
+		return status("insufficient_evidence")
+	}
+	address := ""
+	collect := func(alias string) bool {
+		if address != "" && address != alias {
+			return false
+		}
+		address = alias
+		return true
+	}
+	for _, alias := range trigger.QQ.Mentions {
+		if !collect(alias) {
+			return status("conflicting_evidence")
+		}
+	}
+	for _, ref := range trigger.QQ.Replies {
+		if !collect(msgs[ref].Sender) {
+			return status("conflicting_evidence")
+		}
+	}
+
+	var recipient string
+	var binding *RelationShadowTurnBinding
+	switch {
+	case selection.Relation == "broadcast":
+		if selection.InteractionID != "" || selection.AnchorID != "" || (address != "" && address != "all") {
+			return status("conflicting_evidence")
+		}
+		recipient = "all"
+	case selection.InteractionID != "":
+		var matched RelationShadowTurn
+		for _, interaction := range in.Interactions {
+			for _, turn := range interaction.Turns {
+				if !slices.Contains(selection.Refs, turn.ReplyID) {
+					continue
+				}
+				if interaction.ID != selection.InteractionID || matched.ReplyID != "" {
+					return status("conflicting_evidence")
+				}
+				matched = turn
+			}
+		}
+		if matched.ReplyID == "" || len(trigger.QQ.Replies) > 0 && !slices.Contains(trigger.QQ.Replies, matched.ReplyID) {
+			return status("insufficient_evidence")
+		}
+		recipient = in.SelfSender
+		// Only a paired source proves a turn. Other sources can be context.
+		// 只有配对的来源能证实回合。其他来源可能只是上下文。
+		if matched.SourceID != in.TriggerID && slices.Contains(selection.Refs, matched.SourceID) &&
+			msgs[matched.SourceID].Sender == trigger.Sender && msgs[matched.ReplyID].Sender == in.SelfSender &&
+			!slices.ContainsFunc(trigger.QQ.Replies, func(ref string) bool { return ref != matched.ReplyID }) {
+			binding = &RelationShadowTurnBinding{InteractionID: selection.InteractionID, RelationShadowTurn: matched}
+		}
+	case selection.AnchorID != "":
+		anchor := msgs[selection.AnchorID]
+		if anchor.Sender == "" || anchor.Sender == trigger.Sender || !slices.Contains(selection.Refs, anchor.ID) {
+			return status("insufficient_evidence")
+		}
+		quoted := slices.Contains(trigger.QQ.Replies, anchor.ID)
+		if len(trigger.QQ.Replies) > 0 && !quoted {
+			return status("conflicting_evidence")
+		}
+		if !quoted && anchor.Sender == in.SelfSender && address != in.SelfSender {
+			return status("insufficient_evidence")
+		}
+		recipient = anchor.Sender
+	case len(trigger.QQ.Replies) == 0 && address != "all":
+		recipient = address
+	}
+	if recipient == "" || recipient == trigger.Sender {
+		return status("insufficient_evidence")
+	}
+	if address != "" && address != recipient {
+		return status("conflicting_evidence")
+	}
+	if selection.Relation == "continue" && recipient != in.SelfSender ||
+		selection.Relation == "switch_recipient" && (recipient == in.SelfSender || recipient == "all") {
+		return status("conflicting_evidence")
+	}
+	if address == "" && recipient != "all" {
+		for _, ref := range selection.Refs {
+			other := msgs[ref].Sender
+			if other != trigger.Sender && other != recipient {
+				return status("conflicting_evidence")
+			}
+		}
+	}
+	return RelationShadowResolution{Recipient: recipient, Status: "bound"}, binding
+}

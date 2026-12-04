@@ -459,3 +459,104 @@ it('uses a saved key, forgets unsaved replacements, and removes the key only whe
   expect(puts[0]).not.toHaveProperty('WebSearchCredential')
   expect(key).toHaveValue('')
 })
+
+
+it('preserves inherited tracing during unrelated saves', async () => {
+  const puts = mockSearchSettings()
+  renderPage()
+  expect(await screen.findByText('未在此页配置，继承服务端配置。')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('最大推理步数'), { target: { value: '7' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
+  await screen.findByText('已是最新配置')
+  expect(puts[0].Settings).not.toHaveProperty('Langfuse')
+})
+
+it('keeps raw tracing off for older settings and reloads an explicitly saved opt-in', async () => {
+  const initial = settingsView()
+  const tracing = { Enabled: true, BaseURL: 'https://tracing.example.org', PublicKey: 'fixture-public', SecretKeyConfigured: true }
+  let stored = settingsView({ Settings: { ...initial.Settings, Langfuse: tracing } })
+  mockedRequest.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
+    if (path === '/api/v1/models') {
+      return Promise.resolve({ Catalog: { Profiles: [], Defaults: {}, Selections: {} }, Version: 1 })
+    }
+    if (options?.method === 'PUT') {
+      expect(options.body).toMatchObject({ Version: 1, Settings: { Langfuse: { ExportRawContent: true } } })
+      const body = options.body as { Settings: typeof initial.Settings & { Langfuse: { ExportRawContent: boolean } } }
+      stored = settingsView({ Version: 2, Settings: { ...body.Settings, Langfuse: { ...tracing, ...body.Settings.Langfuse } } })
+    }
+    return Promise.resolve(stored)
+  })
+  const rendered = renderPage()
+  const optIn = await screen.findByRole('switch', { name: '上传消息和工具调用正文' })
+  const save = screen.getByRole('button', { name: '保存配置' })
+  expect(optIn).not.toBeChecked()
+  expect(save).toBeDisabled()
+  fireEvent.click(optIn)
+  fireEvent.click(save)
+  expect(await screen.findByText('配置已保存，追踪配置需重启 Nagi 后生效')).toBeVisible()
+  rendered.unmount()
+  renderPage()
+  expect(await screen.findByRole('switch', { name: '上传消息和工具调用正文' })).toBeChecked()
+  expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
+})
+
+it('writes the tracing secret once and keeps it out of the caches and displayed values', async () => {
+  const initial = settingsView()
+  const puts: unknown[] = []
+  const client = new QueryClient()
+  let stored = initial
+  mockedRequest.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
+    if (path === '/api/v1/models') {
+      return Promise.resolve({ Catalog: { Profiles: [], Defaults: {}, Selections: {} }, Version: 1 })
+    }
+    if (options?.method === 'PUT') {
+      puts.push(options.body)
+      const body = options.body as { Version: number; Settings: typeof initial.Settings & { Langfuse: { Enabled: boolean; BaseURL: string; PublicKey: string } }; ClearLangfuseSecretKey?: boolean }
+      stored = settingsView({
+        Version: body.Version + 1,
+        Settings: {
+          ...body.Settings,
+          Langfuse: { ...body.Settings.Langfuse, SecretKeyConfigured: !body.ClearLangfuseSecretKey, SecretKey: 'example-write-only-value' },
+        },
+      })
+    }
+    return Promise.resolve(stored)
+  })
+  renderPage(client)
+  const section = within(await screen.findByRole('group', { name: 'Langfuse 配置' }))
+  const secret = section.getByLabelText('Langfuse 密钥')
+  const save = screen.getByRole('button', { name: '保存配置' })
+  const enabled = section.getByRole('switch', { name: '启用 Langfuse 追踪' })
+  expect(secret).toHaveAttribute('type', 'password')
+  expect(secret).toHaveValue('')
+  fireEvent.click(enabled)
+  fireEvent.change(section.getByLabelText('Langfuse 站点地址'), { target: { value: 'https://tracing.example.org' } })
+  fireEvent.change(section.getByLabelText('Langfuse 公钥'), { target: { value: 'example-public-key' } })
+  expect(save).toBeDisabled()
+  fireEvent.change(secret, { target: { value: ' example-write-only-value ' } })
+  fireEvent.click(save)
+  expect(await section.findByText('已保存配置 · 启用 · 已配置密钥')).toBeVisible()
+  expect(screen.getByText('配置已保存，追踪配置需重启 Nagi 后生效')).toBeVisible()
+  expect(secret).toHaveValue('')
+  expect(puts[0]).toMatchObject({
+    Version: 1,
+    LangfuseSecretKey: 'example-write-only-value',
+    Settings: { Langfuse: { Enabled: true, BaseURL: 'https://tracing.example.org', PublicKey: 'example-public-key' } },
+  })
+  expect(puts[0]).not.toHaveProperty('Settings.Langfuse.SecretKeyConfigured')
+  expect(JSON.stringify(client.getMutationCache().getAll().map((mutation) => mutation.state))).not.toContain('example-write-only-value')
+  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain('example-write-only-value')
+
+  fireEvent.click(enabled)
+  fireEvent.click(save)
+  await section.findByText('已保存配置 · 停用 · 已配置密钥')
+  expect(puts[1]).toMatchObject({ Version: 2, Settings: { Langfuse: { Enabled: false } } })
+  expect(puts[1]).not.toHaveProperty('LangfuseSecretKey')
+  expect(puts[1]).not.toHaveProperty('ClearLangfuseSecretKey')
+
+  fireEvent.click(section.getByRole('button', { name: '移除 Langfuse 密钥' }))
+  fireEvent.click(save)
+  await section.findByText('已保存配置 · 停用 · 未配置密钥')
+  expect(puts[2]).toMatchObject({ Version: 3, ClearLangfuseSecretKey: true })
+  expect(puts[2]).not.toHaveProperty('LangfuseSecretKey')
+})

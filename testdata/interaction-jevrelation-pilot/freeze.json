@@ -1,0 +1,25 @@
+{
+  "fixture_sha256": "158205b94b1a0970c4d638aaf2b812b2cb9e02ad6037591d30bbaa2045088168",
+  "gold_sha256": "ae8c5bc2e797380c84f1616f1d2e9310925960e0e6491170ba328b5cfac984f1",
+  "max_per_row": 1,
+  "model": "decision-model-preview",
+  "rows": [
+    {
+      "id": "syn-01",
+      "payload_sha256": "cf78f50ba6b75e2af4f7a61e72072cc10f62c5c5720f714187ad163641cacb5b"
+    },
+    {
+      "id": "syn-02",
+      "payload_sha256": "207ef5a173baebd9c717bfb550cca7064d797c999dbb812e36eb68cc3fe3a524"
+    },
+    {
+      "id": "syn-03",
+      "payload_sha256": "efa96d75a4dc7985172b68fd2e16efbeff585f5608d38ec285545763eb71a4a6"
+    },
+    {
+      "id": "syn-04",
+      "payload_sha256": "931ea6cbb62719d0767f6f8057daaeaed95d08dc12f7c9baf7558e55c00650b5"
+    }
+  ],
+  "timeout_ms": 5000
+}

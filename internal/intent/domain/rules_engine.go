@@ -46,15 +46,13 @@ type MetadataSignals struct {
 	// SelfMessage marks a message sent by this bot account itself.
 	// SelfMessage 标记由本机器人账号自己发出的消息。
 	SelfMessage bool
-	// KnownBotSender marks a sender that is another configured bot account.
-	// KnownBotSender 标记发送者是另一个已配置的机器人账号。
-	KnownBotSender bool
 	// Explicit marks trusted @ or reply metadata targeting this bot.
 	// Explicit 标记可信的 @ 或引用元数据指向本机器人。
 	Explicit bool
 	// Silenced marks an active personal silence for this sender.
 	// Silenced 标记该发送者存在生效的个人静默。
-	Silenced bool
+	Silenced       bool
+	SilenceUnknown bool
 	// NameCalled marks a text message that opens with a configured call name
 	// (A02 直接称呼): a deterministic summon that must not depend on the
 	// classifier.
@@ -111,15 +109,15 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if in.Policy.ReplyMode == scopedomain.ModeObserveOnly {
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonObserveOnly}
 	}
-	// R01: duplicates, self messages and other bot accounts never trigger a reply.
-	// R01：重复事件、自身消息与其他机器人账号不触发回复。
+	// R01: duplicates and self messages never trigger a reply.
+	// R01：重复事件和自身消息不触发回复。
 	switch {
 	case meta.Duplicate:
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonInvalidEvent}
-	case meta.SelfMessage || meta.KnownBotSender:
+	case meta.SelfMessage:
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonBotSender}
 	}
-	if cls.Available && (cls.Control == ControlStopTask || cls.Control == ControlMuteRequest || cls.Control == ControlUnmuteRequest) && !controlAddressed(in, meta) {
+	if cls.Available && (cls.Control == ControlStopTask || cls.Control == ControlMuteRequest || cls.Control == ControlUnmuteRequest) && !controlAddressed(in) {
 		rule := "R04"
 		if cls.Control == ControlStopTask {
 			rule = "R03"
@@ -150,6 +148,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if blocked != "" {
 		return HardRule{RuleID: "R09", Action: DecisionSilent, ReasonCode: blocked}
 	}
+	if in.Task.Kind == "group" && cls.Available && cls.Target == TargetHuman && !meta.Explicit {
+		return HardRule{RuleID: "R09", Action: DecisionSilent, ReasonCode: ReasonTargetOther}
+	}
 	focus := FocusContinuation(in, cls)
 	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention || focus != "") {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
@@ -158,6 +159,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// 等待期间的新增答复可能已经解决原请求，优先于定向回复规则。
 	if in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0 && cls.Available && cls.AlreadyResolved >= 0.8 {
 		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: RequestReasonResolved}
+	}
+	if usesV3Participation(in, cls) {
+		return v3Participation(in, cls, meta)
 	}
 	// R08 metadata fallback: a text message opening with a configured call
 	// name is a deterministic summon (A02 直接称呼). It outranks a low-score
@@ -230,7 +234,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: ""}
 }
 
-func controlAddressed(in Input, meta MetadataSignals) bool {
+func controlAddressed(in Input) bool {
 	if in.Task.Message.SenderID <= 0 || in.Task.BotID <= 0 || in.Task.TargetID <= 0 {
 		return false
 	}
@@ -240,28 +244,22 @@ func controlAddressed(in Input, meta MetadataSignals) bool {
 	if in.Task.Kind != "group" {
 		return false
 	}
+	addressed := false
 	for _, segment := range in.Task.Segments {
 		switch segment.Type {
 		case obdomain.SegAt:
 			if segment.Data["qq"] != itoa(in.Task.BotID) {
 				return false
 			}
+			addressed = true
 		case obdomain.SegReply:
-			// A reply to an unknown message cannot authorize a control action.
-			// 无法确认归属的引用不能授权控制操作。
-			own := false
-			for _, message := range in.Recent {
-				if message.SenderID == in.Task.BotID && message.MessageID > 0 && itoa(message.MessageID) == segment.Data["id"] {
-					own = true
-					break
-				}
-			}
-			if !own {
+			if !in.verifiedBotQuote(segment.Data["id"]) {
 				return false
 			}
+			addressed = true
 		}
 	}
-	return meta.Explicit || meta.NameCalled || addressesBotWithText(in)
+	return addressed
 }
 
 func addressesBotWithText(in Input) bool {

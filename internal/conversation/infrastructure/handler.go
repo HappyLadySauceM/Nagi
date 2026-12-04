@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/trace"
 
 	botcontracts "github.com/HappyLadySauceM/Nagi/internal/bot/contracts"
@@ -86,7 +87,10 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 			return nil
 		}
 	} else {
-		if int64(event.Sender.ID) == botID {
+		if event.Sender.ID <= 0 {
+			event.Sender.ID = event.UserID
+		}
+		if event.Sender.ID <= 0 || int64(event.Sender.ID) == botID {
 			return nil
 		}
 		switch event.Type {
@@ -114,23 +118,22 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 			return nil
 		}
 	}
-	// No message content is recorded on spans, only ids and kinds.
-	// span 只记录 ID 与类型，不记录消息内容。
+	// OneBot events begin a server-owned trace rather than inheriting a caller's span.
+	// OneBot 事件开启服务端自己的 trace，不继承调用方的 span。
+	ctx = trace.ContextWithSpanContext(baggage.ContextWithoutBaggage(ctx), trace.SpanContext{})
 	ctx = observability.WithTraceName(ctx, "nagi.message.receive")
 	ctx, span := tracer().Start(ctx, "nagi.message.receive")
 	defer span.End()
 	observability.SetTraceName(span, "nagi.message.receive")
 	span.SetAttributes(attribute.Bool("in_group", event.InGroup()))
-	// Listener-side identity only: the message body is excluded until the scope
-	// grants storage consent, so an unauthorized conversation never reaches the
-	// trace. The authorized body is recorded by the worker instead.
-	// 载荷只含监听侧标识：在作用域同意存储之前不包含消息正文，
-	// 未授权会话因此不会进入 trace；已授权正文由工作器记录。
-	observability.RecordObservation(span, "langfuse.observation.input", map[string]any{
+	observation := map[string]any{
 		"message_id": int64(event.MessageID),
 		"in_group":   event.InGroup(),
 		"segments":   len(event.Segments),
-	})
+	}
+	defer func() {
+		observability.RecordObservationSecure(ctx, span, "langfuse.observation.input", observation)
+	}()
 
 	// Account, sender and target are known before persistence, so they are
 	// attached here and ride the context into the scope/persist children. The
@@ -167,7 +170,8 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		return nil
 	}
 
-	_, control, _ := memorydomain.ParseConsentCommand(botID, event.Segments, event.Text())
+	text := event.Text()
+	_, control, _ := memorydomain.ParseConsentCommand(botID, event.Segments, text)
 	input := domain.IngestInput{
 		ConsentControl:    !archiveOnly && control,
 		ArchiveOnly:       archiveOnly,
@@ -176,18 +180,18 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		TargetID:          targetID,
 		PlatformMessageID: int64(event.MessageID),
 		SenderID:          int64(event.Sender.ID),
-		Text:              event.Text(),
+		Text:              text,
 		Segments:          event.Segments,
 	}
-	// Persist the receive span context so the worker can link its independent
-	// processing trace back to this short, synchronous receipt trace.
-	// 持久化接收 span 上下文，让工作器独立的处理 trace 可链接回这条短接收 trace。
-	if traceCtx := observability.Current(ctx); traceCtx.Valid() {
-		input.TraceParent = traceCtx.TraceParent
-		input.TraceState = traceCtx.TraceState
+	kind := trace.SpanKindInternal
+	if !input.ConsentControl && !input.ArchiveOnly {
+		kind = trace.SpanKindProducer
 	}
-
-	persistCtx, persistSpan := tracer().Start(ctx, "nagi.message.persist")
+	persistCtx, persistSpan := tracer().Start(ctx, "nagi.message.persist", trace.WithSpanKind(kind))
+	// Store the producer span in the same transaction as the message and job.
+	// 在消息和任务的同一事务中保存生产者 span。
+	traceCtx := observability.Current(persistCtx)
+	input.TraceParent, input.TraceState = traceCtx.TraceParent, traceCtx.TraceState
 	observability.SetIdentity(persistSpan, identity)
 	result, err := h.ingest.Ingest(persistCtx, input)
 	if err != nil {
@@ -207,6 +211,16 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		"duplicate":  result.Duplicate,
 	})
 	persistSpan.End()
+	if !result.Duplicate && !archiveOnly && observability.ContentEnabled() {
+		// Export text without CQ metadata such as inline attachments.
+		// 仅导出文本，排除内联附件等 CQ 元数据。
+		if len(event.Segments) > 0 {
+			text = obdomain.PlainText(event.Segments)
+		} else {
+			text = obdomain.PlainText(obdomain.ParseCQ(text))
+		}
+		observation["text"] = text
+	}
 
 	// Session and message ids are only known after the row exists; attributes
 	// can still be added to the open receive span, and Langfuse keeps them for

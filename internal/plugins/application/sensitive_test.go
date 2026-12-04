@@ -31,7 +31,7 @@ func TestSensitiveToolReturnsCredentialWithoutExportingContent(t *testing.T) {
 	scope := Scope{Permissions: map[string]bool{"qq.api.get_credentials": true}, MaxResultBytes: 1024}
 	d := contracts.ToolDescriptor{ID: "qq.get_credentials", Permission: "qq.api.get_credentials", Sensitive: true, ReadOnly: true}
 	secret := "fixture-secret-cookie"
-	out, err := Guard(scope, d, func(context.Context, string) (string, error) { return `{"cookies":"` + secret + `"}`, nil })(ctx, `{}`)
+	out, err := Guard(scope, d, func(context.Context, string) (string, error) { return `{"cookies":"` + secret + `"}`, nil })(ctx, `{"domain":"`+secret+`"}`)
 	if err != nil || !strings.Contains(out, secret) {
 		t.Fatalf("credential unavailable: %s %v", out, err)
 	}

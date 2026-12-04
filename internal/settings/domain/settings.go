@@ -9,11 +9,14 @@ import (
 	"fmt"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"maps"
+	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -45,17 +48,39 @@ type IntentMemoryGrant struct {
 	Generation  int64  `json:"generation,omitempty"`
 }
 
+type SemanticV3Group struct {
+	BotID   int64 `json:"bot_id"`
+	GroupID int64 `json:"group_id"`
+}
+
+// ContinuationAdjudication opts one bot and group into an alternate model on its generation endpoint.
+// ContinuationAdjudication 为单个机器人及群启用生成端点上的替代模型。
+type ContinuationAdjudication struct {
+	Enabled      bool
+	BotID        int64
+	GroupID      int64
+	PrimaryModel string
+	Model        string
+}
+
+func (c ContinuationAdjudication) Matches(botID int64, kind string, groupID int64) bool {
+	return c.Enabled && kind == "group" && botID > 0 && groupID > 0 && c.BotID == botID && c.GroupID == groupID
+}
+
 type Settings struct {
-	IntentMemoryGrants []IntentMemoryGrant `json:"intent_memory_grants,omitempty"`
-	Extraction         *Extraction         `json:"Extraction,omitempty"`
-	Models             models.Catalog      `json:"Models"`
-	Role               Role                `json:"Role"`
-	Context            Context             `json:"Context"`
-	AI                 AI                  `json:"AI"`
-	Intent             Intent              `json:"Intent"`
-	Agent              Agent               `json:"Agent"`
-	Messages           Messages            `json:"Messages"`
-	Tools              Tools               `json:"Tools"`
+	ContinuationAdjudication *ContinuationAdjudication `json:"ContinuationAdjudication,omitempty"`
+	Langfuse                 *Langfuse                 `json:"Langfuse,omitempty"`
+	SemanticV3Groups         []SemanticV3Group         `json:"SemanticV3Groups,omitempty"`
+	IntentMemoryGrants       []IntentMemoryGrant       `json:"intent_memory_grants,omitempty"`
+	Extraction               *Extraction               `json:"Extraction,omitempty"`
+	Models                   models.Catalog            `json:"Models"`
+	Role                     Role                      `json:"Role"`
+	Context                  Context                   `json:"Context"`
+	AI                       AI                        `json:"AI"`
+	Intent                   Intent                    `json:"Intent"`
+	Agent                    Agent                     `json:"Agent"`
+	Messages                 Messages                  `json:"Messages"`
+	Tools                    Tools                     `json:"Tools"`
 }
 
 // PromptVariable is one user-defined prompt variable substituted at runtime.
@@ -210,6 +235,45 @@ type WebSearch struct {
 	Secret                string   `json:"Secret,omitempty"`
 }
 
+// Langfuse holds the tracing destination and its encrypted project credential.
+// Langfuse 保存追踪目的地及其加密后的项目密钥。
+type Langfuse struct {
+	Enabled             bool   `json:"Enabled"`
+	BaseURL             string `json:"BaseURL"`
+	PublicKey           string `json:"PublicKey"`
+	ExportRawContent    bool   `json:"ExportRawContent"`
+	SecretKeyConfigured bool   `json:"SecretKeyConfigured"`
+	Secret              string `json:"Secret,omitempty"`
+}
+
+// Origin identifies a valid tracing endpoint without its deployment path.
+// Origin 标识有效追踪端点的来源，不含部署路径。
+func (l Langfuse) Origin() string {
+	u, err := url.Parse(l.BaseURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(l.BaseURL, "?#") {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	switch u.Scheme {
+	case "https":
+		if port == "" {
+			port = "443"
+		}
+	case "http":
+		ip, _ := netip.ParseAddr(host)
+		if host != "localhost" && !ip.IsLoopback() {
+			return ""
+		}
+		if port == "" {
+			port = "80"
+		}
+	default:
+		return ""
+	}
+	return u.Scheme + "://" + net.JoinHostPort(host, port)
+}
+
 // Field limits double as API validation rules and as the hints the console
 // shows next to every number input.
 // 字段边界同时作为接口校验规则与界面上的数值提示。
@@ -290,6 +354,12 @@ func (e *ValidationError) Add(field, message string) {
 // Normalize 去空格并补全权限映射，
 // 使语义相同的两份配置始终可以逐字段比较。
 func (s *Settings) Normalize() {
+	if s.Langfuse != nil {
+		tracing := *s.Langfuse
+		tracing.BaseURL = strings.TrimRight(strings.TrimSpace(tracing.BaseURL), "/")
+		tracing.PublicKey = strings.TrimSpace(tracing.PublicKey)
+		s.Langfuse = &tracing
+	}
 	s.AI.BaseURL = strings.TrimSpace(s.AI.BaseURL)
 	s.AI.Model = strings.TrimSpace(s.AI.Model)
 	s.Intent.Provider = strings.ToLower(strings.TrimSpace(s.Intent.Provider))
@@ -335,6 +405,15 @@ func (s *Settings) Normalize() {
 // Clone 返回深拷贝，默认基线因此不会被进行中的编辑改动。
 func (s Settings) Clone() Settings {
 	clone := s
+	if s.Langfuse != nil {
+		tracing := *s.Langfuse
+		clone.Langfuse = &tracing
+	}
+	if s.ContinuationAdjudication != nil {
+		cfg := *s.ContinuationAdjudication
+		clone.ContinuationAdjudication = &cfg
+	}
+	clone.SemanticV3Groups = slices.Clone(s.SemanticV3Groups)
 	clone.IntentMemoryGrants = slices.Clone(s.IntentMemoryGrants)
 	clone.Models = s.Models.Clone()
 	clone.Role.CallNames = maps.Clone(s.Role.CallNames)
@@ -388,8 +467,23 @@ func (r Role) PromptVariableMap() map[string]string {
 func (s Settings) Validate(knownPermissions map[string]bool) error {
 	problems := &ValidationError{}
 	s.validateAI(problems)
+	s.validateLangfuse(problems)
 	s.validateContext(problems)
 	s.validateIntent(problems)
+	if c := s.ContinuationAdjudication; c != nil && c.Enabled {
+		const field = "ContinuationAdjudication"
+		if c.BotID <= 0 || c.GroupID <= 0 || !slices.Contains(s.SemanticV3Groups, SemanticV3Group{BotID: c.BotID, GroupID: c.GroupID}) {
+			problems.Add(field+".GroupID", "请选择已启用语义 V3 的单一账号与群号配对")
+		}
+		for name, value := range map[string]string{"PrimaryModel": c.PrimaryModel, "Model": c.Model} {
+			if value == "" || len(value) > 160 || strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+				problems.Add(field+"."+name, "模型名须为不含空白或控制字符的非空字符串，最多 160 字节")
+			}
+		}
+		if c.Model == c.PrimaryModel {
+			problems.Add(field+".Model", "复核模型必须与首次判定模型不同")
+		}
+	}
 	s.validateRole(problems)
 	s.validateAgent(problems)
 	s.validateMessages(problems)
@@ -435,6 +529,22 @@ func (s Settings) validateRole(problems *ValidationError) {
 	}
 }
 
+func (s Settings) validateLangfuse(problems *ValidationError) {
+	l := s.Langfuse
+	if l == nil {
+		return
+	}
+	if (l.Enabled || l.BaseURL != "" || l.Secret != "") && l.Origin() == "" {
+		problems.Add("Langfuse.BaseURL", "请输入不含凭据、查询参数或片段的 HTTPS 地址；回环地址可使用 HTTP")
+	}
+	if (l.Enabled && l.PublicKey == "") || strings.IndexFunc(l.PublicKey, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		problems.Add("Langfuse.PublicKey", "请输入有效的项目公钥")
+	}
+	if l.Enabled && l.Secret == "" {
+		problems.Add("LangfuseSecretKey", "启用追踪前请配置项目密钥")
+	}
+}
+
 func (s Settings) validateAI(problems *ValidationError) {
 	if !s.AI.Enabled {
 		return
@@ -459,6 +569,14 @@ func (s Settings) validateAI(problems *ValidationError) {
 }
 
 func (s Settings) validateIntent(problems *ValidationError) {
+	seen := make(map[SemanticV3Group]bool, len(s.SemanticV3Groups))
+	for _, group := range s.SemanticV3Groups {
+		if group.BotID <= 0 || group.GroupID <= 0 || seen[group] {
+			problems.Add("SemanticV3Groups", "每项须为唯一的正数账号与群号配对")
+			break
+		}
+		seen[group] = true
+	}
 	if s.Intent.TopicIdleSeconds != 0 && !inRange(s.Intent.TopicIdleSeconds, 30, 3600) {
 		problems.Add("Intent.TopicIdleSeconds", rangeHint(30, 3600))
 	}

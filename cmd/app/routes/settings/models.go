@@ -108,8 +108,13 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeModelBody(w, r, &body) {
 		return
 	}
+	actor := middleware.ActorFrom(r.Context())
+	if _, present := body.Sections["ContinuationAdjudication"]; present && actor != "admin" && actor != "local" {
+		common.WriteFailure(w, http.StatusForbidden, "需要系统设置管理权限")
+		return
+	}
 	invalidSection := fmt.Errorf("invalid settings section")
-	view, err := h.svcCtx.Settings.Patch(r.Context(), body.Version, middleware.ActorFrom(r.Context()), func(next *settingsdomain.Settings) error {
+	view, err := h.svcCtx.Settings.Patch(r.Context(), body.Version, actor, func(next *settingsdomain.Settings) error {
 		for section, raw := range body.Sections {
 			var target any
 			switch section {
@@ -129,6 +134,17 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 				target = &next.Role
 			case "Context":
 				target = &next.Context
+			case "SemanticV3Groups":
+				target = &next.SemanticV3Groups
+			case "ContinuationAdjudication":
+				var config *settingsdomain.ContinuationAdjudication
+				decoder := json.NewDecoder(strings.NewReader(string(raw)))
+				decoder.DisallowUnknownFields()
+				if err := decoder.Decode(&config); err != nil {
+					return invalidSection
+				}
+				next.ContinuationAdjudication = config
+				continue
 			case "Intent":
 				target = &next.Intent
 			case "Agent":

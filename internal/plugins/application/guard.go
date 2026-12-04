@@ -6,6 +6,7 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,16 +104,20 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 		ctx, span := tracer().Start(ctx, "nagi.tool")
 		defer span.End()
 		span.SetAttributes(attribute.String("nagi.tool_id", descriptor.ID))
-		// Arguments stay metadata: they are JSON and bounded by the model's own
-		// tool-call budget, and the content gate decides whether they are shown.
-		// 参数属于元数据：本身是 JSON 且受模型的调用预算约束，
-		// 是否可见由正文开关决定。
-		observability.RecordObservationSecure(ctx, span, "langfuse.observation.input", map[string]any{
-			"tool":      descriptor.ID,
-			"arguments": toolArguments(argumentsInJSON),
-		})
+		var traceInput any
+		if !descriptor.Sensitive {
+			traceInput = map[string]any{"tool": descriptor.ID, "arguments": toolArguments(argumentsInJSON)}
+		}
+		observability.RecordObservationSecure(ctx, span, "langfuse.observation.input", traceInput)
 		auditInput := map[string]any{"tool": descriptor.ID, "permission": descriptor.Permission, "sensitive": descriptor.Sensitive}
-		if observability.ContentEnabled() && !observability.ContentSuppressed(ctx) {
+		slot := ""
+		if descriptor.ID == "qq.send_msg" && !memory.CrossGroupReadUsed(ctx) {
+			slot = ExplicitSendSlot(ctx, scope.ClaimToken)
+			if slot != "" {
+				auditInput["outbound_slot"] = slot
+			}
+		}
+		if !descriptor.Sensitive && observability.ContentEnabled() && !observability.ContentSuppressed(ctx) {
 			auditInput["arguments"] = toolArguments(argumentsInJSON)
 		} else {
 			auditInput["content_redacted"] = "observability_export_disabled"
@@ -139,6 +144,18 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 				code = resultCodes[0]
 			}
 			auditOutput := map[string]any{"status": status, "bytes": bytes}
+			if slot != "" && status == StatusOK {
+				var receipt struct {
+					Sequence int    `json:"sequence"`
+					Status   string `json:"status"`
+					Data     struct {
+						MessageID int64 `json:"message_id"`
+					} `json:"data"`
+				}
+				if json.Unmarshal([]byte(text), &receipt) == nil && receipt.Sequence > 0 && receipt.Status == "sent" && receipt.Data.MessageID != 0 {
+					auditOutput["outbound_receipt"] = map[string]any{"sequence": receipt.Sequence, "status": receipt.Status, "message_id": receipt.Data.MessageID}
+				}
+			}
 			if observability.ContentEnabled() && !observability.ContentSuppressed(ctx) {
 				auditOutput["result"] = text
 			} else {
@@ -314,3 +331,13 @@ func WithToolCallID(ctx context.Context, id string) context.Context {
 // ToolCallID reads the current tool invocation identity.
 // ToolCallID 读取当前工具调用标识。
 func ToolCallID(ctx context.Context) string { id, _ := ctx.Value(toolCallIDKey{}).(string); return id }
+
+// ExplicitSendSlot binds an ordinary send to its claim and framework call without storing the call ID.
+// ExplicitSendSlot 以领取令牌和框架调用绑定普通发送，无需记录调用标识本身。
+func ExplicitSendSlot(ctx context.Context, claim string) string {
+	id := ToolCallID(ctx)
+	if claim == "" || id == "" {
+		return ""
+	}
+	return fmt.Sprintf("explicit:v1:%x", sha256.Sum256([]byte(claim+"\x00"+id)))
+}

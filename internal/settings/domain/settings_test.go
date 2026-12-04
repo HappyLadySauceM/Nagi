@@ -45,6 +45,37 @@ func fieldsOf(t *testing.T, err error) map[string]string {
 	return invalid.Fields
 }
 
+func TestValidateLangfuseEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		url   string
+		valid bool
+	}{
+		{"https://tracing.example/path", true},
+		{"http://localhost:3000", true},
+		{"http://127.0.0.1:3000", true},
+		{"http://[::1]:3000", true},
+		{"http://tracing.example", false},
+		{"https://user:pass@tracing.example", false},
+		{"https://tracing.example?", false},
+		{"https://tracing.example#", false},
+		{"https:///path", false},
+		{"", false},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			s := validSettings()
+			s.Langfuse = &Langfuse{Enabled: true, BaseURL: tc.url, PublicKey: "fixture-public", Secret: "fixture-ciphertext"}
+			err := s.Validate(nil)
+			if tc.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if fieldsOf(t, err)["Langfuse.BaseURL"] == "" {
+				t.Fatal("expected a base URL validation error")
+			}
+		})
+	}
+}
+
 func TestValidateAcceptsCompleteSettings(t *testing.T) {
 	// 验证完整配置通过校验。
 	settings := validSettings()

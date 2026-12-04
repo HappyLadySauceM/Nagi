@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
@@ -32,6 +33,9 @@ type MessageQuery struct {
 	order                             []message.OrderOption
 	inters                            []Interceptor
 	predicates                        []predicate.Message
+	withInteractionRoots              *IntentInteractionTurnQuery
+	withInteractionSources            *IntentInteractionTurnQuery
+	withInteractionReplies            *IntentInteractionTurnQuery
 	withMemoryFactSources             *MemoryFactSourceQuery
 	withConversationIDRef             *ConversationQuery
 	withBotIDRef                      *BotAccountQuery
@@ -74,6 +78,72 @@ func (_q *MessageQuery) Unique(unique bool) *MessageQuery {
 func (_q *MessageQuery) Order(o ...message.OrderOption) *MessageQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryInteractionRoots chains the current query on the "interaction_roots" edge.
+func (_q *MessageQuery) QueryInteractionRoots() *IntentInteractionTurnQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteractionturn.Table, intentinteractionturn.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.InteractionRootsTable, message.InteractionRootsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryInteractionSources chains the current query on the "interaction_sources" edge.
+func (_q *MessageQuery) QueryInteractionSources() *IntentInteractionTurnQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteractionturn.Table, intentinteractionturn.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.InteractionSourcesTable, message.InteractionSourcesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryInteractionReplies chains the current query on the "interaction_replies" edge.
+func (_q *MessageQuery) QueryInteractionReplies() *IntentInteractionTurnQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteractionturn.Table, intentinteractionturn.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.InteractionRepliesTable, message.InteractionRepliesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryMemoryFactSources chains the current query on the "memory_fact_sources" edge.
@@ -422,6 +492,9 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		order:                             append([]message.OrderOption{}, _q.order...),
 		inters:                            append([]Interceptor{}, _q.inters...),
 		predicates:                        append([]predicate.Message{}, _q.predicates...),
+		withInteractionRoots:              _q.withInteractionRoots.Clone(),
+		withInteractionSources:            _q.withInteractionSources.Clone(),
+		withInteractionReplies:            _q.withInteractionReplies.Clone(),
 		withMemoryFactSources:             _q.withMemoryFactSources.Clone(),
 		withConversationIDRef:             _q.withConversationIDRef.Clone(),
 		withBotIDRef:                      _q.withBotIDRef.Clone(),
@@ -433,6 +506,39 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithInteractionRoots tells the query-builder to eager-load the nodes that are connected to
+// the "interaction_roots" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithInteractionRoots(opts ...func(*IntentInteractionTurnQuery)) *MessageQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withInteractionRoots = query
+	return _q
+}
+
+// WithInteractionSources tells the query-builder to eager-load the nodes that are connected to
+// the "interaction_sources" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithInteractionSources(opts ...func(*IntentInteractionTurnQuery)) *MessageQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withInteractionSources = query
+	return _q
+}
+
+// WithInteractionReplies tells the query-builder to eager-load the nodes that are connected to
+// the "interaction_replies" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithInteractionReplies(opts ...func(*IntentInteractionTurnQuery)) *MessageQuery {
+	query := (&IntentInteractionTurnClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withInteractionReplies = query
+	return _q
 }
 
 // WithMemoryFactSources tells the query-builder to eager-load the nodes that are connected to
@@ -590,7 +696,10 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	var (
 		nodes       = []*Message{}
 		_spec       = _q.querySpec()
-		loadedTypes = [7]bool{
+		loadedTypes = [10]bool{
+			_q.withInteractionRoots != nil,
+			_q.withInteractionSources != nil,
+			_q.withInteractionReplies != nil,
 			_q.withMemoryFactSources != nil,
 			_q.withConversationIDRef != nil,
 			_q.withBotIDRef != nil,
@@ -620,6 +729,33 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withInteractionRoots; query != nil {
+		if err := _q.loadInteractionRoots(ctx, query, nodes,
+			func(n *Message) { n.Edges.InteractionRoots = []*IntentInteractionTurn{} },
+			func(n *Message, e *IntentInteractionTurn) {
+				n.Edges.InteractionRoots = append(n.Edges.InteractionRoots, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withInteractionSources; query != nil {
+		if err := _q.loadInteractionSources(ctx, query, nodes,
+			func(n *Message) { n.Edges.InteractionSources = []*IntentInteractionTurn{} },
+			func(n *Message, e *IntentInteractionTurn) {
+				n.Edges.InteractionSources = append(n.Edges.InteractionSources, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withInteractionReplies; query != nil {
+		if err := _q.loadInteractionReplies(ctx, query, nodes,
+			func(n *Message) { n.Edges.InteractionReplies = []*IntentInteractionTurn{} },
+			func(n *Message, e *IntentInteractionTurn) {
+				n.Edges.InteractionReplies = append(n.Edges.InteractionReplies, e)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withMemoryFactSources; query != nil {
 		if err := _q.loadMemoryFactSources(ctx, query, nodes,
@@ -678,6 +814,96 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	return nodes, nil
 }
 
+func (_q *MessageQuery) loadInteractionRoots(ctx context.Context, query *IntentInteractionTurnQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionTurn)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteractionturn.FieldRootMessageID)
+	}
+	query.Where(predicate.IntentInteractionTurn(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.InteractionRootsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.RootMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "root_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *MessageQuery) loadInteractionSources(ctx context.Context, query *IntentInteractionTurnQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionTurn)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteractionturn.FieldSourceMessageID)
+	}
+	query.Where(predicate.IntentInteractionTurn(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.InteractionSourcesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.SourceMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "source_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *MessageQuery) loadInteractionReplies(ctx context.Context, query *IntentInteractionTurnQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionTurn)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteractionturn.FieldReplyMessageID)
+	}
+	query.Where(predicate.IntentInteractionTurn(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.InteractionRepliesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.ReplyMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "reply_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *MessageQuery) loadMemoryFactSources(ctx context.Context, query *MemoryFactSourceQuery, nodes []*Message, init func(*Message), assign func(*Message, *MemoryFactSource)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[int64]*Message)

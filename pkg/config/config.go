@@ -299,6 +299,9 @@ type Tools struct {
 // Observability 是 OpenTelemetry/Langfuse 观测配置域；地址与凭据直接写在配置文件中。
 // Observability is the OpenTelemetry/Langfuse config domain; endpoint and credentials are plain values.
 type Observability struct {
+	// RelationShadowCapture opts one group into worker capture summaries.
+	// RelationShadowCapture 仅允许一个群导出工作器采集摘要。
+	RelationShadowCapture *RelationShadowCapture `yaml:"relation-shadow-capture,omitempty"`
 	// Enabled 为 false 时不初始化任何导出器，业务零开销。
 	// When Enabled is false no exporter is initialized; business runs at zero cost.
 	Enabled bool `yaml:"enabled"`
@@ -334,6 +337,11 @@ type Observability struct {
 	// short-lived administrator replay URLs.
 	// MediaArchive 在兼容 S3 的存储中保留已授权媒体，并签发短时管理员回放 URL。
 	MediaArchive MediaArchive `yaml:"media-archive"`
+}
+
+type RelationShadowCapture struct {
+	BotID   int64 `yaml:"bot-id"`
+	GroupID int64 `yaml:"group-id"`
 }
 
 // MediaArchive configures the S3-compatible store used for audit media.

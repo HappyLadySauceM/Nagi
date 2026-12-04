@@ -126,6 +126,12 @@ func publicSpecs() []publicSpec {
 		s := &specs[i]
 		if s.send {
 			s.params["message"] = message
+			s.params["interaction_focus"] = pc.Parameter{Type: "object", Description: "仅当本条当前会话正文明确请求对方提供具体信息、确认、材料或参与时填写。纯问候、客套或无待答事项时省略。", Properties: map[string]pc.Parameter{
+				"kind":                 {Type: "string", Required: true, Enum: []string{"clarification", "confirmation", "material", "invitation"}},
+				"anchor":               {Type: "string", Required: true, Description: "逐字摘录本条正文中提出请求的连续片段（至多160字）"},
+				"topic_switch_allowed": {Type: "boolean", Description: "仅当邀请明确允许原发言人换一个话题时填写 true"},
+				"expected_slots":       {Type: "array", Required: true, Items: &pc.Parameter{Type: "string"}, Description: "1至4个对方应补充的信息项，每项逐字摘自 anchor，至多32字，不能重复"},
+			}}
 		}
 		if s.name == ob.ActionSendMessage {
 			p := s.params["user_id"]

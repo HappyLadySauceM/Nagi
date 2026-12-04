@@ -144,6 +144,8 @@ var (
 		{Name: "status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "platform_message_id", Type: field.TypeInt64, Nullable: true, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "error_code", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "focus_claim_job_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "focus_consumed_by", Type: field.TypeUUID, Nullable: true},
 		{Name: "resume_digest", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "memory_dependencies", Type: field.TypeJSON, Nullable: true},
 		{Name: "send_permit", Type: field.TypeJSON, Nullable: true},
@@ -163,33 +165,41 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "agent_outbound_messages_bot_accounts_agent_outbound_messages_bot_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[20]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[22]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "agent_outbound_messages_conversations_agent_outbound_messages_conversation_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[21]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[23]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "agent_outbound_messages_message_jobs_agent_outbound_messages_job_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[22]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[24]},
 				RefColumns: []*schema.Column{MessageJobsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "agent_outbound_focus_claim_job",
+				Unique:  true,
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[13]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(focus_claim_job_id IS NOT NULL)",
+				},
+			},
+			{
 				Name:    "agent_outbound_messages_job_id_sequence_key",
 				Unique:  true,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[22], AgentOutboundMessagesColumns[2]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[24], AgentOutboundMessagesColumns[2]},
 			},
 			{
 				Name:    "agent_outbound_job_tool_call_uidx",
 				Unique:  true,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[22], AgentOutboundMessagesColumns[3]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[24], AgentOutboundMessagesColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(tool_call_id IS NOT NULL)",
 				},
@@ -197,7 +207,7 @@ var (
 			{
 				Name:    "agent_outbound_conversation_timeline",
 				Unique:  false,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[21], AgentOutboundMessagesColumns[17], AgentOutboundMessagesColumns[2]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[23], AgentOutboundMessagesColumns[19], AgentOutboundMessagesColumns[2]},
 			},
 		},
 	}
@@ -684,6 +694,66 @@ var (
 				Name:    "intent_decision_steps_decision",
 				Unique:  false,
 				Columns: []*schema.Column{IntentDecisionStepsColumns[13], IntentDecisionStepsColumns[1]},
+			},
+		},
+	}
+	// IntentInteractionTurnsColumns holds the columns for the "intent_interaction_turns" table.
+	IntentInteractionTurnsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "interaction_id", Type: field.TypeUUID},
+		{Name: "policy_instance", Type: field.TypeUUID},
+		{Name: "policy_version", Type: field.TypeInt64},
+		{Name: "opened_at", Type: field.TypeTime},
+		{Name: "replied_at", Type: field.TypeTime},
+		{Name: "root_message_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "source_message_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "reply_message_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+	}
+	// IntentInteractionTurnsTable holds the schema information for the "intent_interaction_turns" table.
+	IntentInteractionTurnsTable = &schema.Table{
+		Name:       "intent_interaction_turns",
+		Columns:    IntentInteractionTurnsColumns,
+		PrimaryKey: []*schema.Column{IntentInteractionTurnsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "intent_interaction_turns_messages_interaction_roots",
+				Columns:    []*schema.Column{IntentInteractionTurnsColumns[6]},
+				RefColumns: []*schema.Column{MessagesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "intent_interaction_turns_messages_interaction_sources",
+				Columns:    []*schema.Column{IntentInteractionTurnsColumns[7]},
+				RefColumns: []*schema.Column{MessagesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "intent_interaction_turns_messages_interaction_replies",
+				Columns:    []*schema.Column{IntentInteractionTurnsColumns[8]},
+				RefColumns: []*schema.Column{MessagesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "intent_interaction_turns_source_key",
+				Unique:  true,
+				Columns: []*schema.Column{IntentInteractionTurnsColumns[7]},
+			},
+			{
+				Name:    "intent_interaction_turns_root",
+				Unique:  false,
+				Columns: []*schema.Column{IntentInteractionTurnsColumns[6]},
+			},
+			{
+				Name:    "intent_interaction_turns_reply_key",
+				Unique:  true,
+				Columns: []*schema.Column{IntentInteractionTurnsColumns[8]},
+			},
+			{
+				Name:    "intent_interaction_turns_timeline",
+				Unique:  false,
+				Columns: []*schema.Column{IntentInteractionTurnsColumns[1], IntentInteractionTurnsColumns[5]},
 			},
 		},
 	}
@@ -1720,6 +1790,7 @@ var (
 		IntentDecisionRunsTable,
 		IntentDecisionSnapshotsTable,
 		IntentDecisionStepsTable,
+		IntentInteractionTurnsTable,
 		IntentPromptVersionsTable,
 		IntentReplayEvaluationsTable,
 		IntentRequestsTable,
@@ -1856,6 +1927,12 @@ func init() {
 	}
 	IntentDecisionStepsTable.Annotation.Checks = map[string]string{
 		"intent_decision_steps_step_index_check": "((step_index >= 0))",
+	}
+	IntentInteractionTurnsTable.ForeignKeys[0].RefTable = MessagesTable
+	IntentInteractionTurnsTable.ForeignKeys[1].RefTable = MessagesTable
+	IntentInteractionTurnsTable.ForeignKeys[2].RefTable = MessagesTable
+	IntentInteractionTurnsTable.Annotation = &entsql.Annotation{
+		Table: "intent_interaction_turns",
 	}
 	IntentPromptVersionsTable.Annotation = &entsql.Annotation{
 		Table: "intent_prompt_versions",

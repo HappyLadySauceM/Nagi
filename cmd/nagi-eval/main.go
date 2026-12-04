@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -21,13 +22,44 @@ func main() {
 	defer cancel()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(evalExitCode(err))
+	}
+}
+
+func evalExitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errG6Failed):
+		return 2
+	case errors.Is(err, errG6Insufficient):
+		return 3
+	default:
+		return 1
 	}
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "evidence" {
+		if len(args) > 1 && args[1] == "cohort" {
+			return runCohort(args[2:])
+		}
+		return runEvidence(args[1:], os.Stdin, os.Stdout, []byte(os.Getenv("NAGI_EVAL_HMAC_KEY")))
+	}
+	if len(args) > 0 && args[0] == "freeze" {
+		return runFreeze(args[1:], os.Stdin, os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "g6" {
+		return runG6(args[1:], os.Stdin, os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "publish" {
+		return runPublication(ctx, args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "score" {
 		return runScore(args[1:], os.Stdin, os.Stdout)
+	}
+	if len(args) > 0 && args[0] == "experiment" {
+		return runExperiment(ctx, args[1:], os.Stdout)
 	}
 	flags := flag.NewFlagSet("nagi-eval", flag.ContinueOnError)
 	configFile := flags.String("config", "", "Nagi config file")

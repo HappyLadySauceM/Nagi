@@ -82,10 +82,8 @@ type IngestInput struct {
 	SenderID          int64
 	Text              string
 	Segments          []obdomain.Segment
-	// TraceParent and TraceState carry the W3C context of the ingress span so
-	// the worker continues the same trace; empty values mean a new trace.
-	// TraceParent 与 TraceState 携带入站 span 的 W3C 上下文，供工作器延续
-	// 同一条 trace；为空表示开启新的 trace。
+	// TraceParent and TraceState carry the W3C context of the enqueue span.
+	// TraceParent 与 TraceState 携带入队 span 的 W3C 上下文。
 	TraceParent string
 	TraceState  string
 }

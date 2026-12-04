@@ -31,6 +31,10 @@ func publicSettings(s settingsdomain.Settings) settingsdomain.Settings {
 	out.IntentMemoryGrants = nil
 	applyModelConnections(&out)
 	out.Models = out.Models.Public()
+	if tracing := out.Langfuse; tracing != nil {
+		tracing.SecretKeyConfigured = tracing.Secret != ""
+		tracing.Secret = ""
+	}
 	if search := out.Tools.WebSearch; search != nil {
 		search.DeepSeekCredentialSet = search.Secret != ""
 		search.Secret = ""

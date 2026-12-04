@@ -17,7 +17,7 @@
 | --- | --- |
 | Go 1.27.4+ | `go.mod` 要求 1.27.4；CI 使用 `GOTOOLCHAIN=auto` 按需拉取补丁工具链 |
 | SnowLuma | 已登录目标 QQ 账号，并在 WebUI 中配置 OneBot v11 **正向 WS 服务端** |
-| Docker + Compose | `just test-infra-up` 或 `docker compose up -d` 启动 PostgreSQL **18.6**、Redis、MinIO |
+| Docker + Compose | `just test-infra-up` 启动 PostgreSQL **18.6**、Redis、MinIO，并等待初始化完成 |
 | PostgreSQL（可选） | 未配置 DSN 时仍可连接 OneBot 并提供状态接口，群聊和私聊入站默认拒绝 |
 
 ## 快速开始
@@ -277,11 +277,17 @@ ASR 通过 WebSocket 上传服务器持有的音频，TTS 通过 HTTP 合成，�
 
 | 命令 | 作用 |
 | --- | --- |
-| `just test-infra-up` | `docker compose up -d postgres db-init redis minio minio-init --wait` |
+| `just test-infra-up` | 等待 PostgreSQL、Redis、MinIO 健康后运行一次性初始化 |
 | `just test-infra-down` | 停止 compose 栈 |
 | `just dev-init` | `test-infra-up` + `init-config` |
 | `just run` | 拉起 compose 后后台启动后端与前端；PID 与日志在 `.run/` |
 | `just exit` | 停止 `just run` 启动的后端与前端 |
+
+如果本地 PostgreSQL 18 因旧挂载路径反复重启，先确认原 Compose 项目及卷 `nagi-pgdata`。
+卷根目录为空或 `PG_VERSION` 为 `18` 时，从原项目目录用更新后的配置运行
+`docker compose up -d --wait postgres`，再用 `docker compose run --rm --no-deps db-init` 创建测试库。
+两条命令均应成功退出。该操作会复用同一具名卷，勿用 `down -v`。
+如果 `PG_VERSION` 是其他主版本，或卷非空却没有 `PG_VERSION`，先查明卷布局并备份，再按需迁移。
 
 ## 验证
 

@@ -23,7 +23,8 @@ export function OutboundTimeline({ botId, jobId }: { botId: number; jobId: numbe
   if (query.isLoading) return <p role="status">正在读取投递记录…</p>
   const rows = query.data?.rows ?? []
   const sent = rows.filter(row=>row.status==='sent').length
-  const outcomes: Record<string,string> = { completed:'完整送达', partial:'部分完成', failed:'投递失败', unknown:'存在结果不明的投递', blocked:'已被阻止', no_output:'没有输出', processing:'处理中，投递尚未结束' }
+  const outcomes: Record<string,string> = { restricted:'仅展示获准查看的投递记录', completed:'完整送达', partial:'部分完成', failed:'投递失败', unknown:'存在结果不明的投递', blocked:'已被阻止', no_output:'没有输出', processing:'处理中，投递尚未结束' }
+  if (['unavailable', 'restricted'].includes(query.data?.outcome ?? '') && !rows.length) return <p role="status">无法确认此任务是否发送。</p>
   const reasons: Record<string, string> = {
     topic_routing_pending: '等待同群新消息归属',
     topic_version_stale: '话题已更新，旧稿已取消',

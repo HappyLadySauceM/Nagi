@@ -282,6 +282,53 @@ func (_u *AgentOutboundMessageUpdate) ClearErrorCode() *AgentOutboundMessageUpda
 	return _u
 }
 
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdate) SetFocusClaimJobID(v int64) *AgentOutboundMessageUpdate {
+	_u.mutation.ResetFocusClaimJobID()
+	_u.mutation.SetFocusClaimJobID(v)
+	return _u
+}
+
+// SetNillableFocusClaimJobID sets the "focus_claim_job_id" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdate) SetNillableFocusClaimJobID(v *int64) *AgentOutboundMessageUpdate {
+	if v != nil {
+		_u.SetFocusClaimJobID(*v)
+	}
+	return _u
+}
+
+// AddFocusClaimJobID adds value to the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdate) AddFocusClaimJobID(v int64) *AgentOutboundMessageUpdate {
+	_u.mutation.AddFocusClaimJobID(v)
+	return _u
+}
+
+// ClearFocusClaimJobID clears the value of the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdate) ClearFocusClaimJobID() *AgentOutboundMessageUpdate {
+	_u.mutation.ClearFocusClaimJobID()
+	return _u
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (_u *AgentOutboundMessageUpdate) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageUpdate {
+	_u.mutation.SetFocusConsumedBy(v)
+	return _u
+}
+
+// SetNillableFocusConsumedBy sets the "focus_consumed_by" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdate) SetNillableFocusConsumedBy(v *uuid.UUID) *AgentOutboundMessageUpdate {
+	if v != nil {
+		_u.SetFocusConsumedBy(*v)
+	}
+	return _u
+}
+
+// ClearFocusConsumedBy clears the value of the "focus_consumed_by" field.
+func (_u *AgentOutboundMessageUpdate) ClearFocusConsumedBy() *AgentOutboundMessageUpdate {
+	_u.mutation.ClearFocusConsumedBy()
+	return _u
+}
+
 // SetResumeDigest sets the "resume_digest" field.
 func (_u *AgentOutboundMessageUpdate) SetResumeDigest(v string) *AgentOutboundMessageUpdate {
 	_u.mutation.SetResumeDigest(v)
@@ -593,6 +640,21 @@ func (_u *AgentOutboundMessageUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if _u.mutation.ErrorCodeCleared() {
 		_spec.ClearField(agentoutboundmessage.FieldErrorCode, field.TypeString)
+	}
+	if value, ok := _u.mutation.FocusClaimJobID(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFocusClaimJobID(); ok {
+		_spec.AddField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64, value)
+	}
+	if _u.mutation.FocusClaimJobIDCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.FocusConsumedBy(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusConsumedBy, field.TypeUUID, value)
+	}
+	if _u.mutation.FocusConsumedByCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldFocusConsumedBy, field.TypeUUID)
 	}
 	if value, ok := _u.mutation.ResumeDigest(); ok {
 		_spec.SetField(agentoutboundmessage.FieldResumeDigest, field.TypeString, value)
@@ -1037,6 +1099,53 @@ func (_u *AgentOutboundMessageUpdateOne) ClearErrorCode() *AgentOutboundMessageU
 	return _u
 }
 
+// SetFocusClaimJobID sets the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdateOne) SetFocusClaimJobID(v int64) *AgentOutboundMessageUpdateOne {
+	_u.mutation.ResetFocusClaimJobID()
+	_u.mutation.SetFocusClaimJobID(v)
+	return _u
+}
+
+// SetNillableFocusClaimJobID sets the "focus_claim_job_id" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdateOne) SetNillableFocusClaimJobID(v *int64) *AgentOutboundMessageUpdateOne {
+	if v != nil {
+		_u.SetFocusClaimJobID(*v)
+	}
+	return _u
+}
+
+// AddFocusClaimJobID adds value to the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdateOne) AddFocusClaimJobID(v int64) *AgentOutboundMessageUpdateOne {
+	_u.mutation.AddFocusClaimJobID(v)
+	return _u
+}
+
+// ClearFocusClaimJobID clears the value of the "focus_claim_job_id" field.
+func (_u *AgentOutboundMessageUpdateOne) ClearFocusClaimJobID() *AgentOutboundMessageUpdateOne {
+	_u.mutation.ClearFocusClaimJobID()
+	return _u
+}
+
+// SetFocusConsumedBy sets the "focus_consumed_by" field.
+func (_u *AgentOutboundMessageUpdateOne) SetFocusConsumedBy(v uuid.UUID) *AgentOutboundMessageUpdateOne {
+	_u.mutation.SetFocusConsumedBy(v)
+	return _u
+}
+
+// SetNillableFocusConsumedBy sets the "focus_consumed_by" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdateOne) SetNillableFocusConsumedBy(v *uuid.UUID) *AgentOutboundMessageUpdateOne {
+	if v != nil {
+		_u.SetFocusConsumedBy(*v)
+	}
+	return _u
+}
+
+// ClearFocusConsumedBy clears the value of the "focus_consumed_by" field.
+func (_u *AgentOutboundMessageUpdateOne) ClearFocusConsumedBy() *AgentOutboundMessageUpdateOne {
+	_u.mutation.ClearFocusConsumedBy()
+	return _u
+}
+
 // SetResumeDigest sets the "resume_digest" field.
 func (_u *AgentOutboundMessageUpdateOne) SetResumeDigest(v string) *AgentOutboundMessageUpdateOne {
 	_u.mutation.SetResumeDigest(v)
@@ -1378,6 +1487,21 @@ func (_u *AgentOutboundMessageUpdateOne) sqlSave(ctx context.Context) (_node *Ag
 	}
 	if _u.mutation.ErrorCodeCleared() {
 		_spec.ClearField(agentoutboundmessage.FieldErrorCode, field.TypeString)
+	}
+	if value, ok := _u.mutation.FocusClaimJobID(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFocusClaimJobID(); ok {
+		_spec.AddField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64, value)
+	}
+	if _u.mutation.FocusClaimJobIDCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldFocusClaimJobID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.FocusConsumedBy(); ok {
+		_spec.SetField(agentoutboundmessage.FieldFocusConsumedBy, field.TypeUUID, value)
+	}
+	if _u.mutation.FocusConsumedByCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldFocusConsumedBy, field.TypeUUID)
 	}
 	if value, ok := _u.mutation.ResumeDigest(); ok {
 		_spec.SetField(agentoutboundmessage.FieldResumeDigest, field.TypeString, value)

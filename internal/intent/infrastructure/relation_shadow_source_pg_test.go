@@ -1,0 +1,153 @@
+//go:build integration
+
+package infrastructure
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
+)
+
+func TestRelationShadowSourcePG(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := t.Context()
+	repo, _ := NewDecisionsRepo(pool)
+	bot := time.Now().UnixNano()
+	const owner, peer, group, other = int64(101), int64(102), int64(401), int64(402)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO bot_accounts(bot_id) VALUES($1)`, bot)
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM agent_outbound_messages WHERE bot_id=$1`,
+			`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`,
+			`DELETE FROM messages WHERE bot_id=$1`,
+			`DELETE FROM conversations WHERE bot_id=$1`,
+			`DELETE FROM scope_policies WHERE bot_id=$1`,
+			`DELETE FROM bot_accounts WHERE bot_id=$1`,
+		} {
+			if _, err := pool.Exec(context.Background(), q, bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	var conv, otherConv string
+	for id, ptr := range map[int64]*string{group: &conv, other: &otherConv} {
+		if err := pool.QueryRow(ctx, `INSERT INTO conversations(id,bot_id,kind,target_id) VALUES(gen_random_uuid(),$1,'group',$2) RETURNING id`, bot, id).Scan(ptr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read,updated_at)
+ VALUES($1,'group',0,true,true,true,now()-interval '1 hour'),($1,'group',$2,true,true,true,now()-interval '1 hour')`, bot, group)
+	var now time.Time
+	if err := pool.QueryRow(ctx, `SELECT statement_timestamp()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	row := func(room string, who, platform int64, direction, text, segments, control, status string, at time.Time) int64 {
+		t.Helper()
+		var id int64
+		err := pool.QueryRow(ctx, `INSERT INTO messages(bot_id,conversation_id,sender_id,platform_message_id,direction,text_content,segments,control_kind,sent_status,created_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,NULLIF($9,''),$10) RETURNING id`, bot, room, who, platform, direction, text, segments, control, status, at).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	proof := func(room string, where, who, platform int64, at time.Time) int64 {
+		t.Helper()
+		source := row(room, who, platform, "incoming", "question", `[]`, "", "", at.Add(-time.Second))
+		reply := row(room, bot, platform+1, "outgoing", "confirmed answer", `[{"type":"text","data":{"text":"confirmed answer"}}]`, "", "sent", at)
+		var job int64
+		if err := pool.QueryRow(ctx, `INSERT INTO message_jobs(incoming_message_id,status) VALUES($1,'done') RETURNING id`, source).Scan(&job); err != nil {
+			t.Fatal(err)
+		}
+		var outbound string
+		if err := pool.QueryRow(ctx, `INSERT INTO agent_outbound_messages(id,bot_id,conversation_id,job_id,sequence,status,text_content,target_kind,target_id,platform_message_id)
+ VALUES(gen_random_uuid(),$1,$2,$3,1,'sent','confirmed answer','group',$4,$5) RETURNING id`, bot, room, job, where, platform+1).Scan(&outbound); err != nil {
+			t.Fatal(err)
+		}
+		exec(`UPDATE messages SET outbound_id=$2 WHERE id=$1`, reply, outbound)
+		exec(`INSERT INTO intent_interaction_turns(source_message_id,root_message_id,reply_message_id,interaction_id,policy_instance,policy_version,opened_at,replied_at)
+ SELECT $1,$1,$2,gen_random_uuid(),send_permit_instance,version,$3,$3 FROM scope_policies WHERE bot_id=$4 AND scope_type='group' AND scope_id=$5`, source, reply, at, bot, where)
+		return reply
+	}
+	ownerReply := proof(conv, group, owner, 100, now.Add(-4*time.Second))
+	peerReply := proof(conv, group, peer, 200, now.Add(-3*time.Second))
+	row(otherConv, owner, 101, "incoming", "OTHER ROOM", `[]`, "", "", now.Add(-3*time.Second))
+	row(conv, bot, 300, "outgoing", "CONTROL", `[]`, "memory_consent_reply", "sent", now.Add(-3*time.Second))
+	row(conv, bot, 301, "outgoing", "NOT CONFIRMED", `[]`, "", "unknown", now.Add(-3*time.Second))
+	row(conv, owner, 302, "incoming", "AFTER TRIGGER TIME", `[]`, "", "", now.Add(time.Second))
+	trigger := row(conv, owner, 303, "incoming", "stored trigger", `[{"type":"reply","data":{"id":101}},{"type":"at","data":{"qq":"102"}},{"type":"text","data":{"text":"trigger segment"}}]`, "", "", now)
+	row(conv, peer, 304, "incoming", "AFTER TRIGGER ROW", `[]`, "", "", now.Add(-2*time.Second))
+	peerTrigger := row(conv, peer, 305, "incoming", "peer trigger", `[]`, "", "", now)
+	otherTrigger := row(otherConv, owner, 308, "incoming", "OTHER TRIGGER", `[]`, "", "", now)
+	source := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: owner, CurrentMessageRowID: trigger}
+	read := func(source RelationShadowSource) error {
+		_, _, err := repo.ReadRelationShadowSource(ctx, source, 10*time.Minute, 25)
+		return err
+	}
+	in, active, err := repo.ReadRelationShadowSource(ctx, source, 10*time.Minute, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := in.Task.Message
+	if msg.RowID != trigger || msg.Text != "stored trigger" || len(msg.Segments) != 3 || msg.Segments[0].Data["id"] != "101" || msg.Segments[1].Data["qq"] != "102" || msg.Segments[2].Data["text"] != "trigger segment" || len(in.Recent) != 4 {
+		t.Fatalf("wrong row or history %+v / %+v", msg, in.Recent)
+	}
+	if len(active) != 1 || active[0].OwnerSenderID != owner || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].ReplyMessageRowID != ownerReply {
+		t.Fatalf("owner interaction %+v", active)
+	}
+	p := source
+	p.OwnerSenderID, p.CurrentMessageRowID = peer, peerTrigger
+	_, active, err = repo.ReadRelationShadowSource(ctx, p, 10*time.Minute, 25)
+	if err != nil || len(active) != 1 || active[0].OwnerSenderID != peer || active[0].CompletedTurns[0].ReplyMessageRowID != peerReply {
+		t.Fatalf("peer interaction %+v / %v", active, err)
+	}
+	p.OwnerSenderID, p.CurrentMessageRowID = owner, peerTrigger
+	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("wrong owner %v", err)
+	}
+	p.GroupID, p.ConversationID, p.CurrentMessageRowID = other, otherConv, trigger
+	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("wrong group %v", err)
+	}
+	p.CurrentMessageRowID = otherTrigger
+	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("template alone authorized capture %v", err)
+	}
+	p = source
+	p.CurrentMessageRowID = row(conv, owner, 306, "incoming", "old", `[]`, "", "", now.Add(-91*time.Second))
+	if err := read(p); !errors.Is(err, ErrRelationShadowStale) {
+		t.Fatalf("stale trigger %v", err)
+	}
+	p.OwnerSenderID = 103
+	proof(conv, group, p.OwnerSenderID, 400, now.Add(-91*time.Second))
+	p.CurrentMessageRowID = row(conv, p.OwnerSenderID, 402, "incoming", "expired proof", `[]`, "", "", now.Add(-2*time.Second))
+	if err := read(p); !errors.Is(err, ErrRelationShadowStale) {
+		t.Fatalf("expired since trigger %v", err)
+	}
+
+	// Commit a revoke after the repeatable-read capture, before the final read.
+	_, _, fence, err := repo.readRelationShadowSource(ctx, source, 10*time.Minute, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE scope_policies SET allow_history_read=false,version=version+1 WHERE bot_id=$1 AND scope_id=$2`, bot, group)
+	if err := repo.verifyRelationShadowSource(ctx, source, fence); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("late revoke %v", err)
+	}
+	if err := read(source); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("opt-out %v", err)
+	}
+	exec(`UPDATE scope_policies SET allow_history_read=true,version=version+1 WHERE bot_id=$1 AND scope_id=$2`, bot, group)
+	if err := repo.verifyRelationShadowSource(ctx, source, fence); !errors.Is(err, ErrRelationShadowUnavailable) {
+		t.Fatalf("regrant resurrected captured input %v", err)
+	}
+}

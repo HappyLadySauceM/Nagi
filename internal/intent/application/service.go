@@ -89,11 +89,11 @@ type RequestCoordinator interface {
 	OpenRequest(ctx context.Context, botID int64, kind string, scopeID int64, threadKey string, senderID int64) (domain.RequestRecord, bool, error)
 	OriginRequest(ctx context.Context, jobID int64) (domain.RequestRecord, bool, error)
 	LookupThreadKey(ctx context.Context, task domain.Task) (string, error)
-	WaitMessages(ctx context.Context, request domain.RequestRecord, limit int) ([]domain.Message, error)
+	WaitMessages(ctx context.Context, request domain.RequestRecord, afterRow int64, asOf time.Time, limit int) ([]domain.Message, error)
+	QuietObservation(ctx context.Context, request domain.RequestRecord, asOf time.Time) (domain.Classification, error)
 	CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error)
 	MergeMessage(ctx context.Context, requestID string, messageID int64, waitExpiresAt time.Time) error
-	RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64) error
-	FinishRequest(ctx context.Context, requestID, state, reasonCode string) error
+	RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64, reason domain.WaitReason) error
 	CancelStaleForScope(ctx context.Context, botID int64, kind string, scopeID int64) (bool, error)
 }
 
@@ -119,6 +119,12 @@ func (e decisionPersistenceError) Error() string    { return e.cause.Error() }
 func (e decisionPersistenceError) Unwrap() error    { return e.cause }
 func (decisionPersistenceError) StopJobRetry() bool { return true }
 
+// waitResumeError allows the worker to resume a durable terminal wait plan after a failed commit.
+// waitResumeError 允许工作器在提交失败后继续已持久化的等待终态计划。
+type waitResumeError struct{ error }
+
+func (waitResumeError) ResumeWaitDecision() bool { return true }
+
 type decisionRecoveryJournal interface {
 	SaveDecisionRecovery(context.Context, domain.Task, domain.FinalDecision) error
 	LoadDecisionRecovery(context.Context, domain.Task) (domain.FinalDecision, bool, error)
@@ -129,6 +135,7 @@ type decisionRunJournal interface {
 	StartDecisionRun(context.Context, domain.Task) (string, bool, error)
 	AppendDecisionStep(context.Context, domain.Task, string, int, string, contracts.LiveDecisionFacts) error
 	RecordDecisionRun(context.Context, int64, domain.FinalDecision, string) error
+	CommittedDecision(context.Context, int64, string) (domain.Decision, string, error)
 	FailDecisionRun(context.Context, domain.Task, string, string, string) error
 }
 
@@ -138,6 +145,7 @@ type decisionRunJournal interface {
 // RuntimeConfig 是可编辑配置的单次调用视图。决策器在每个任务上读取它，
 // 保存后的改动因此对下一次决策生效，无需重启进程。
 type RuntimeConfig struct {
+	SemanticV3   bool
 	Enabled      bool
 	AIEnabled    bool
 	HistoryLimit int
@@ -177,11 +185,7 @@ type Options struct {
 	Requests RequestCoordinator
 	// Silences is optional; without it personal silence is never active.
 	// Silences 可选；缺失时个人静默永不生效。
-	Silences SilenceStore
-	// BotIDs reports every configured bot account so cross-account loops are
-	// ignored as mandatory-rule bot senders.
-	// BotIDs 报告所有已配置的机器人账号，跨账号循环按强制规则的机器人发送者忽略。
-	BotIDs       func() []int64
+	Silences     SilenceStore
 	Engine       domain.EngineConfig
 	HistoryLimit int
 	Provider     string
@@ -214,7 +218,6 @@ type Decider struct {
 	executor      ReplyExecutor
 	requests      RequestCoordinator
 	silences      SilenceStore
-	botIDs        func() []int64
 	engine        domain.EngineConfig
 	historyLimit  int
 	provider      string
@@ -238,7 +241,7 @@ func NewDecider(opts Options) (*Decider, error) {
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
 		prompts: opts.Prompts, history: opts.History, focus: opts.Focus, activity: opts.Activity,
 		executor: opts.Executor, requests: opts.Requests, silences: opts.Silences,
-		botIDs: opts.BotIDs, engine: opts.Engine, historyLimit: opts.HistoryLimit,
+		engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
 		callName: opts.CallName, botNickname: opts.BotNickname, groupNickname: opts.GroupNickname, dynamic: opts.Dynamic,
 	}, nil
@@ -290,11 +293,8 @@ func (d *Decider) currentCallIdentity(ctx context.Context, botID int64) *domain.
 // MetadataSignals 组装。
 func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in domain.Input) domain.MetadataSignals {
 	meta := domain.MetadataSignals{Explicit: in.MentionsBot() || in.RepliesToBot()}
-	if task.Message.IsBot || task.Message.SenderID == task.BotID {
+	if task.Message.IsSelf(task.BotID) {
 		meta.SelfMessage = true
-	}
-	if d.botIDs != nil && !meta.SelfMessage {
-		meta.KnownBotSender = slices.Contains(d.botIDs(), task.Message.SenderID)
 	}
 	if d.silences != nil && task.Message.SenderID > 0 {
 		silenced, err := d.silences.Silenced(ctx, task.BotID, task.Kind, task.TargetID, task.Message.SenderID)
@@ -302,6 +302,7 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 			d.logger.Warn("load personal silence failed", "error", err, "job_id", task.JobID)
 		}
 		meta.Silenced = silenced
+		meta.SilenceUnknown = err != nil
 	}
 	meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
 	meta.PrivateQuestion = task.Kind == "private" && questionEvidence(task.Message.Text)
@@ -419,11 +420,17 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if recovery != nil {
 		decision, found, err := recovery.LoadDecisionRecovery(ctx, task)
 		if err != nil {
+			if found && decision.WaitFinish != nil {
+				return waitResumeError{err}
+			}
 			return decisionPersistenceError{cause: err}
 		}
 		if found {
 			if decision.Snapshot == nil || !decision.Snapshot.Input.GenerationEligible || !policy.Enabled || !policy.StoreMessages ||
 				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode {
+				return nil
+			}
+			if decision.ReasonCode == "wait_unanswered" && (!runtime.SemanticV3 || !runtime.Enabled || !runtime.Engine.AllowProactive || !policy.AllowHistoryRead || !policy.PermissionGranted("qq.reply.current") || policy.ReplyMode != scopedomain.ModeIntentBased) {
 				return nil
 			}
 			snapshot := decision.Snapshot.Input
@@ -456,15 +463,15 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			task.Message.Text += " [语音未能转写]"
 		}
 	}
+	journal, _ := d.recorder.(decisionRunJournal)
 	if !runtime.Enabled {
-		// The worker keeps consuming jobs while the pipeline is off so nothing
-		// piles up in the queue; the decision itself is skipped.
-		// 关闭流水线期间工作器仍消费任务，避免队列堆积；决策本身被跳过。
+		recordClassificationSkip(ctx, "pipeline_disabled")
 		d.logger.Debug("intent pipeline disabled; job skipped", "job_id", task.JobID)
-		return nil
+		if !runtime.SemanticV3 || task.Kind != "group" || journal == nil || auditcontracts.RunID(ctx) == "" {
+			return nil
+		}
 	}
 	runID := uuid.NewString()
-	journal, _ := d.recorder.(decisionRunJournal)
 	modelReturned := false
 	semanticStarted := false
 	persist := func(op func(context.Context) error) error {
@@ -488,7 +495,8 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		}
 		runID = id
 		defer func() {
-			if runErr == nil {
+			var resume waitResumeError
+			if runErr == nil || errors.As(runErr, &resume) {
 				return
 			}
 			state, reason := "failed", "decision_failed"
@@ -518,6 +526,14 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		})
 	}
 
+	if !runtime.Enabled {
+		if err := step(2, domain.StepPreprocess, contracts.LiveDecisionFacts{ReasonCode: "pipeline_disabled"}); err != nil {
+			return err
+		}
+		in := domain.Input{SemanticV3: true, Provider: runtime.Provider, Model: runtime.Model}
+		return d.finishSimple(ctx, task, in, runID, "pipeline_disabled", "pipeline_disabled", journal, nil)
+	}
+
 	in, historyDegraded, err := d.prepareDecisionInput(ctx, domain.Input{
 		Task: task, Policy: policy, Now: time.Now(), Engine: runtime.Engine,
 	}, runtime)
@@ -532,7 +548,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		preReason = domain.ReasonObserveOnly
 	} else if meta.Duplicate {
 		preReason = domain.ReasonInvalidEvent
-	} else if meta.SelfMessage || meta.KnownBotSender {
+	} else if meta.SelfMessage {
 		preReason = domain.ReasonBotSender
 	}
 	if err := step(2, domain.StepPreprocess, contracts.LiveDecisionFacts{ReasonCode: preReason}); err != nil {
@@ -541,11 +557,27 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// Mandatory gates that need no classification end the pass early.
 	// 无需分类的强制闸门直接结束本次处理。
 	if preReason != "" {
-		return d.finishSimple(ctx, task, in, runID, preReason, journal)
+		recordClassificationSkip(ctx, preReason)
+		return d.finishSimple(ctx, task, in, runID, preReason, preReason, journal, nil)
 	}
 
 	if d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
-		focus, err := d.focus.ConfirmedFocus(ctx, task)
+		var focus *domain.FocusTurn
+		if reader, ok := d.focus.(interface {
+			ConfirmedFocusCandidates(context.Context, domain.Task) ([]domain.FocusTurn, error)
+		}); in.SemanticV3 && ok {
+			var candidates []domain.FocusTurn
+			candidates, err = reader.ConfirmedFocusCandidates(ctx, task)
+			if err == nil && len(candidates) <= 3 {
+				in.FocusCandidates = candidates
+			}
+		} else {
+			focus, err = d.focus.ConfirmedFocus(ctx, task)
+			if in.SemanticV3 && err == nil && focus != nil {
+				in.FocusCandidates = []domain.FocusTurn{*focus}
+				focus = nil
+			}
+		}
 		if err != nil {
 			d.logger.Warn("load confirmed conversation focus failed", "error", err, "job_id", task.JobID)
 			historyDegraded = true
@@ -563,32 +595,62 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if found && ((!open.Open() && open.OriginJobID != task.JobID) || open.ID == "" || open.BotID != task.BotID || open.Kind != task.Kind || open.ScopeID != task.TargetID || open.ConversationID != task.ConversationID) {
 		return fmt.Errorf("intent: wait request scope mismatch")
 	}
+	var quietAnswer domain.Classification
 	if found {
-		in.Request = &domain.RequestContext{ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
+		in.Request = &domain.RequestContext{WaitReason: domain.WaitReason(open.ReasonCode), ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
 			WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs}
 		meta.Reevaluation = open.OriginJobID == task.JobID
 		meta.MergeCandidate = !meta.Reevaluation && open.OriginSenderID == task.Message.SenderID
 		if meta.Reevaluation {
 			if !open.Open() {
-				return d.finishSimple(ctx, task, in, runID, open.ReasonCode, journal)
+				recordClassificationSkip(ctx, "wait_request_closed")
+				return d.finishSimple(ctx, task, in, runID, open.ReasonCode, "wait_request_closed", journal, nil)
+			}
+			if in.SemanticV3 && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
+				if !in.Policy.PermissionGranted("qq.reply.current") {
+					const reason = "wait_reply_not_granted"
+					recordClassificationSkip(ctx, reason)
+					return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+				}
+				if in.Now.Before(open.WaitExpiresAt) {
+					return &conversationdomain.WaitRescheduleError{Until: open.WaitExpiresAt}
+				}
 			}
 			if in.Policy.AllowHistoryRead && in.Policy.StoreMessages {
-				in.Request.Delta, err = d.requests.WaitMessages(ctx, open, domain.GroupRecentLimit)
+				window, err := d.requests.WaitMessages(ctx, open, task.Message.RowID, in.Now, domain.GroupRecentLimit+1)
 				if err != nil {
 					return fmt.Errorf("intent: load wait evidence: %w", err)
 				}
-				for i := range in.Request.Delta {
-					m := &in.Request.Delta[i]
-					text := []rune(groupEvidence(*m, in.Now, "wait_delta").Text)
+				if len(window) > domain.GroupRecentLimit {
+					in.Request.EvidenceTruncated = true
+					window = window[len(window)-domain.GroupRecentLimit:]
+				}
+				for _, m := range window {
+					text := []rune(groupEvidence(m, in.Now, "wait_delta").Text)
 					m.Text, m.Segments = string(text[:min(len(text), 192)]), nil
+					if m.RowID <= open.EvidenceCursor {
+						in.Request.Accumulated = append(in.Request.Accumulated, m)
+					} else {
+						in.Request.Delta = append(in.Request.Delta, m)
+					}
 				}
 			}
-			if len(in.Request.Delta) == 0 {
-				reason := domain.RequestReasonNoNewEvidence
-				if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, reason); err != nil {
-					return err
+			if len(in.Request.Delta) == 0 && open.ReasonCode == string(domain.WaitObserveHumanAnswer) && open.Reevaluations == 0 &&
+				in.SemanticV3 && in.Engine.AllowProactive && runtime.Enabled && d.classificationSkip(in, runtime) == "" && !historyDegraded &&
+				d.silences != nil && !meta.Silenced && !meta.SilenceUnknown && in.Policy.AllowHistoryRead && in.Policy.StoreMessages &&
+				in.Policy.ReplyMode == scopedomain.ModeIntentBased && in.Policy.PermissionGranted("qq.reply.current") &&
+				!slices.ContainsFunc(task.Segments, func(s obdomain.Segment) bool { return s.Type != obdomain.SegText }) {
+				if in.Now.Sub(open.WaitStartedAt) <= time.Duration(in.Engine.Wait.MaxWaitMS)*time.Millisecond {
+					quietAnswer, err = d.requests.QuietObservation(ctx, open, in.Now)
+					if err != nil {
+						return fmt.Errorf("intent: load quiet observation: %w", err)
+					}
 				}
-				return d.finishSimple(ctx, task, in, runID, reason, journal)
+			}
+			if len(in.Request.Delta) == 0 && !domain.MayIntervene(in, quietAnswer) {
+				reason := domain.RequestReasonNoNewEvidence
+				recordClassificationSkip(ctx, domain.RequestReasonNoNewEvidence)
+				return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
 			}
 		}
 	}
@@ -600,8 +662,15 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// rules-only.
 	// 场景分类：除非作用域只运行规则，否则执行一次结构化语义调用。
 	in.ClassificationSkip = d.classificationSkip(in, runtime)
+	if quietAnswer.Available {
+		in.ClassificationSkip = "wait_observation_elapsed"
+	}
 	asked := in.ClassificationSkip == ""
-	var cls domain.Classification
+	cls := quietAnswer
+	if quietAnswer.Available {
+		cls.ExternalRequests, cls.UnknownRequests, cls.Usage, cls.Attempts = 0, 0, domain.SemanticUsage{}, nil
+		cls.SemanticV3Window = nil
+	}
 	var latency int64
 	pictures := d.pictures(ctx, task)
 	in.Prompt = d.classificationPrompt(ctx, in, runtime)
@@ -610,7 +679,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		if err := step(4, domain.StepClassify, contracts.LiveDecisionFacts{}); err != nil {
 			return decisionPersistenceError{cause: err}
 		}
-		cls, latency = d.decideSemantic(ctx, in, runtime)
+		cls, latency = d.decideSemantic(ctx, in)
 		modelReturned = true
 		if startFailed := cls.FailureCode == auditcontracts.ModelMediaStartFailureCode; startFailed {
 			if journal != nil {
@@ -620,20 +689,45 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			}
 			return auditcontracts.ErrModelMediaStart
 		}
+	} else {
+		if quietAnswer.Available {
+			if err := step(4, domain.StepClassify, contracts.LiveDecisionFacts{Branch: "skipped", ReasonCode: in.ClassificationSkip}); err != nil {
+				return err
+			}
+		}
+		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
+	in.BindV3Focus(cls)
 	hard := domain.EvaluateHardRules(in, cls, meta)
 	if err := step(5, domain.StepRules, contracts.LiveDecisionFacts{RuleID: hard.RuleID, Branch: string(hard.Action), ReasonCode: hard.ReasonCode}); err != nil {
 		return err
 	}
 	// Control side effects run regardless of the speech outcome.
 	// 控制副作用与发言结论无关地执行。
-	if err := d.applyControl(ctx, task, hard, open, found); err != nil {
+	if err := d.applyControl(ctx, task, hard); err != nil {
 		return err
 	}
 
-	decision := d.composeDecision(in, cls, meta, hard, latency)
+	decision := composeDecision(in, cls, meta, hard, latency)
+	observing := in.SemanticV3 && meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer
+	if observing && hard.ReasonCode == "" && (decision.ReasonCode == domain.ReasonWaitScore || decision.ReasonCode == domain.ReasonScoreReply) {
+		eligible := quietAnswer.Available || len(in.Request.Delta) > 0 && !in.Request.EvidenceTruncated && !historyDegraded &&
+			in.Policy.ReplyMode == scopedomain.ModeIntentBased && !in.Now.Before(open.WaitExpiresAt) &&
+			in.Now.Sub(open.WaitStartedAt) <= time.Duration(in.Engine.Wait.MaxWaitMS)*time.Millisecond &&
+			domain.MayIntervene(in, cls) && cls.SemanticV3.WaitEvidenceBound
+		if eligible {
+			decision.Decision, decision.ReasonCode, decision.RequestID = domain.DecisionReply, "wait_unanswered", open.ID
+		} else {
+			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.ReasonNoResponseNeeded
+		}
+	} else if quietAnswer.Available && decision.Decision == domain.DecisionDefer {
+		decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.RequestReasonNoNewEvidence
+	}
 	if hard.TaskAction != "" {
 		decision.ControlTask = hard.TaskAction
+		if hard.TaskAction == domain.TaskActionCancelRequest && found {
+			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonStopped)
+		}
 	}
 
 	decision.Decision = finalizeDecision(in, decision, meta)
@@ -642,14 +736,18 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && d.requests != nil && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" {
+	if meta.MergeCandidate && found && d.requests != nil && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
 		switch {
 		case decision.Decision == domain.DecisionReply:
-			if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, domain.RequestReasonSupersede); err != nil {
-				d.logger.Warn("supersede wait request failed", "error", err, "request_id", open.ID)
-			}
+			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonSupersede)
 		default:
 			deadline := open.WaitStartedAt.Add(time.Duration(runtime.Engine.Wait.MaxWaitMS) * time.Millisecond)
+			if domain.WaitReason(open.ReasonCode) == domain.WaitCollectFragments && runtime.Engine.Wait.MergeMaxMS > 0 {
+				mergeEnd := open.WaitStartedAt.Add(time.Duration(runtime.Engine.Wait.MergeMaxMS) * time.Millisecond)
+				if mergeEnd.Before(deadline) {
+					deadline = mergeEnd
+				}
+			}
 			waitUntil := in.Now.Add(time.Duration(runtime.Engine.Wait.MergeIdleMS) * time.Millisecond)
 			if waitUntil.After(deadline) {
 				waitUntil = deadline
@@ -665,7 +763,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 
 	// WAIT decisions hand the job back to the queue for a bounded re-evaluation.
 	// WAIT 决策把任务交还队列做有界重评估。
-	record := func(final domain.FinalDecision) error {
+	record := func(final *domain.FinalDecision) error {
 		return d.commitDecision(ctx, task, in, runtime, final, cls, meta, hard, asked, pictures, latency, runID, journal, persist, step)
 	}
 	if decision.Decision == domain.DecisionDefer {
@@ -674,34 +772,31 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 
 	// Close the wait request on any terminal outcome of its origin job.
 	// 来源任务的任何终态都关闭等待请求。
-	if found && open.OriginJobID == task.JobID && d.requests != nil && decision.ReasonCode != domain.RequestReasonMerged {
+	if decision.WaitFinish == nil && found && open.OriginJobID == task.JobID && d.requests != nil && decision.ReasonCode != domain.RequestReasonMerged {
 		state, reason := domain.RequestStateCancelled, domain.RequestReasonObserved
 		if decision.ReasonCode == domain.RequestReasonResolved {
 			reason = domain.RequestReasonResolved
 		} else if decision.Decision == domain.DecisionReply {
 			state, reason = domain.RequestStateDone, domain.RequestReasonReply
 		}
-		if err := d.requests.FinishRequest(ctx, open.ID, state, reason); err != nil {
-			return fmt.Errorf("intent: finish wait request: %w", err)
-		}
+		decision.WaitFinish = open.Finish(state, reason)
 	}
 
-	if err := record(decision); err != nil {
+	if err := record(&decision); err != nil {
 		return err
 	}
 	d.logger.Info("intent decided",
 		"job_id", task.JobID, "decision", string(decision.Decision),
 		"reason", decision.ReasonCode, "latency_ms", latency)
-	decision.RunID = runID
 	return d.executeDecidedReply(ctx, task, decision, runtime, recovery, replyHistory(in, decision))
 }
 
 // finishSimple records a decision that ended before classification.
 // finishSimple 记录在分类前结束的决策。
 func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.Input,
-	runID string, reason string, journal decisionRunJournal,
+	runID, reason, skipReason string, journal decisionRunJournal, finish *domain.WaitFinish,
 ) error {
-	decision := domain.FinalDecision{Decision: domain.DecisionSilent, ReasonCode: reason, RunID: runID, FlowVersion: domain.FlowVersion}
+	decision := domain.FinalDecision{WaitFinish: finish, Decision: domain.DecisionSilent, ReasonCode: reason, RunID: runID, FlowVersion: domain.FlowVersion}
 	if in.Request != nil {
 		decision.RequestID = in.Request.ID
 	}
@@ -710,6 +805,24 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 		Status: domain.NodeStatusExecuted, Branch: "blocked", ReasonCode: reason,
 		Summary: domain.ReasonText(reason),
 	}}
+	var finishAudit func(string, string, any) error
+	if worker := auditcontracts.RunID(ctx); worker != "" && in.SemanticV3 && journal != nil {
+		event, err := auditcontracts.StartEvent(ctx, "intent.decision", map[string]any{"schema_version": domain.SemanticV3Schema, "skip_reason": skipReason})
+		if err != nil {
+			return err
+		}
+		if event != nil {
+			finishAudit = func(status, code string, output any) error {
+				return auditcontracts.FinishEvent(ctx, event, status, code, output)
+			}
+			decision.Provider, decision.Model = in.Provider, in.Model
+			decision.Snapshot = &domain.DecisionSnapshot{RunID: runID, Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion,
+				Input:          domain.SnapshotInput{WorkerAuditRunID: worker, SemanticV3: true},
+				Classification: domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{skipReason}}},
+				MissingFields:  []string{"input", "classification"},
+			}
+		}
+	}
 	var recordErr error
 	if journal != nil {
 		recordErr = journal.RecordDecisionRun(ctx, task.JobID, decision, task.ClaimToken)
@@ -717,7 +830,21 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 		recordErr = d.recorder.Record(ctx, task.JobID, decision, task.ClaimToken)
 	}
 	if recordErr != nil {
+		if finishAudit != nil {
+			_ = finishAudit("failed", "decision_record_failed", nil)
+		}
 		return fmt.Errorf("intent: record decision: %w", recordErr)
+	}
+	if finishAudit != nil {
+		committed, committedReason, err := journal.CommittedDecision(ctx, task.JobID, runID)
+		if err != nil {
+			_ = finishAudit("failed", "decision_read_failed", nil)
+			return decisionPersistenceError{cause: err}
+		}
+		output := map[string]any{"decision": map[string]any{"Decision": string(committed), "ReasonCode": committedReason, "RunID": runID, "FlowVersion": domain.FlowVersion, "IntentAsked": false}}
+		if err := finishAudit("succeeded", "", output); err != nil {
+			return decisionPersistenceError{cause: err}
+		}
 	}
 	d.logger.Info("intent decided",
 		"job_id", task.JobID, "decision", string(decision.Decision),
@@ -754,14 +881,8 @@ func (d *Decider) openRequest(ctx context.Context, task domain.Task) (domain.Req
 
 // applyControl executes the control side effects of mandatory rules.
 // applyControl 执行强制规则的控制副作用。
-func (d *Decider) applyControl(ctx context.Context, task domain.Task, hard domain.HardRule, open domain.RequestRecord, found bool) error {
+func (d *Decider) applyControl(ctx context.Context, task domain.Task, hard domain.HardRule) error {
 	switch hard.TaskAction {
-	case domain.TaskActionCancelRequest:
-		if found && d.requests != nil {
-			if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, domain.RequestReasonStopped); err != nil {
-				return fmt.Errorf("intent: cancel wait request: %w", err)
-			}
-		}
 	case domain.TaskActionMute:
 		if d.silences != nil {
 			if err := d.silences.Silence(ctx, task.BotID, task.Kind, task.TargetID, task.Message.SenderID, silenceTTL); err != nil {
@@ -784,7 +905,7 @@ const silenceTTL = 4 * time.Hour
 
 // composeDecision runs mandatory rules and scoring into the final decision.
 // composeDecision 把强制规则与评分合成为最终决策。
-func (d *Decider) composeDecision(in domain.Input, cls domain.Classification, meta domain.MetadataSignals,
+func composeDecision(in domain.Input, cls domain.Classification, meta domain.MetadataSignals,
 	hard domain.HardRule, latency int64,
 ) domain.FinalDecision {
 	decision := domain.FinalDecision{
@@ -857,29 +978,59 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 	if !in.Policy.AllowHistoryRead {
 		return nil
 	}
-	if in.Request != nil && len(in.Request.Delta) > 0 {
-		in.Recent = append(slices.Clone(in.Recent), in.Request.Delta...)
+	if req := in.Request; req != nil && len(req.Accumulated)+len(req.Delta) > 0 {
+		// A private history window can already contain wait evidence. Keep its position and use the bounded evidence text.
+		// 私聊历史窗口可能已包含等待证据，保留其位置并使用限长后的证据正文。
+		positions := make(map[int64]int, len(in.Recent))
+		history := slices.Clone(in.Recent)
+		for i, m := range history {
+			if m.RowID > 0 {
+				positions[m.RowID] = i
+			}
+		}
+		for _, batch := range [][]domain.Message{req.Accumulated, req.Delta} {
+			for _, m := range batch {
+				if m.RowID > 0 {
+					if i, seen := positions[m.RowID]; seen {
+						history[i] = m
+						continue
+					}
+					positions[m.RowID] = len(history)
+				}
+				history = append(history, m)
+			}
+		}
+		in.Recent = history
 	}
 	focus := in.Focus
 	if focus == nil || decision.Decision != domain.DecisionReply || !strings.HasPrefix(decision.ReasonCode, "focus_") || focus.MessageID == 0 {
 		return in.Recent
 	}
-	for _, m := range in.Recent {
-		if m.IsBot && m.MessageID == focus.MessageID {
-			return in.Recent
+	insert := func(message domain.Message) {
+		for _, m := range in.Recent {
+			if m.IsSelf(in.Task.BotID) == message.IsSelf(in.Task.BotID) && m.MessageID == message.MessageID {
+				return
+			}
 		}
+		idx := 0
+		for idx < len(in.Recent) && !in.Recent[idx].CreatedAt.After(message.CreatedAt) {
+			idx++
+		}
+		in.Recent = slices.Insert(slices.Clone(in.Recent), idx, message)
 	}
-	idx := 0
-	for idx < len(in.Recent) && !in.Recent[idx].CreatedAt.After(focus.SentAt) {
-		idx++
+	if in.SemanticV3 && !in.FixedBackground && !focus.InvitationSourceAt.IsZero() && focus.InteractionKind == "invitation" &&
+		focus.OwnerSenderID == in.Task.Message.SenderID && focus.SourceMessageID != 0 && focus.OutboundID != "" && in.ActiveFocus() {
+		text := []rune(groupEvidence(domain.Message{Text: focus.SourceText}, in.Now, "confirmed_invitation").Text)
+		insert(domain.Message{MessageID: focus.SourceMessageID, SenderID: focus.OwnerSenderID, Text: string(text[:min(len(text), 192)]), CreatedAt: focus.InvitationSourceAt})
 	}
-	return slices.Insert(slices.Clone(in.Recent), idx, domain.Message{MessageID: focus.MessageID, SenderID: in.Task.BotID, IsBot: true, Text: focus.Text, CreatedAt: focus.SentAt})
+	insert(domain.Message{MessageID: focus.MessageID, SenderID: in.Task.BotID, IsBot: true, Text: focus.Text, CreatedAt: focus.SentAt})
+	return in.Recent
 }
 
 // handOffToWait creates or advances the wait request and parks the job.
 // handOffToWait 创建或推进等待请求并把任务停回队列。
 func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain.Input, cls domain.Classification,
-	decision domain.FinalDecision, open domain.RequestRecord, found bool, record func(domain.FinalDecision) error,
+	decision domain.FinalDecision, open domain.RequestRecord, found bool, record func(*domain.FinalDecision) error,
 ) error {
 	if d.requests == nil {
 		// Without coordination a WAIT is a terminal silence: nothing would
@@ -887,7 +1038,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 		// 没有协调机制时 WAIT 就是终态沉默：没有任何机制会重评估它。
 		decision.Decision = domain.DecisionSilent
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
-		if err := record(decision); err != nil {
+		if err := record(&decision); err != nil {
 			return err
 		}
 		return nil
@@ -903,13 +1054,11 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 	delay, outcome := domain.WaitDelayFor(in, cls, domain.WaitState{StartedAt: startedAt, Reevaluations: reevaluations}, in.Now)
 	if outcome == domain.WaitExhausted {
 		if found && open.OriginJobID == task.JobID {
-			if err := d.requests.FinishRequest(ctx, open.ID, domain.RequestStateCancelled, domain.RequestReasonTimeout); err != nil {
-				d.logger.Warn("expire wait request failed", "error", err, "request_id", open.ID)
-			}
+			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonTimeout)
 		}
 		decision.Decision = domain.DecisionSilent
 		decision.ReasonCode = domain.RequestReasonTimeout
-		if err := record(decision); err != nil {
+		if err := record(&decision); err != nil {
 			return err
 		}
 		d.logger.Info("intent decided", "job_id", task.JobID, "decision", "silent", "reason", decision.ReasonCode)
@@ -918,14 +1067,14 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 	waitUntil := in.Now.Add(delay)
 	if found && open.OriginJobID == task.JobID {
 		cursor := in.Request.Delta[len(in.Request.Delta)-1].RowID
-		if err := d.requests.RescheduleRequest(ctx, open.ID, reevaluations+1, waitUntil, cursor); err != nil {
+		if err := d.requests.RescheduleRequest(ctx, open.ID, reevaluations+1, waitUntil, cursor, domain.WaitReasonFor(cls)); err != nil {
 			return fmt.Errorf("intent: reschedule wait request: %w", err)
 		}
 	} else {
 		created, exists, err := d.requests.CreateRequest(ctx, domain.RequestRecord{
 			BotID: task.BotID, ConversationID: task.ConversationID, OriginJobID: task.JobID,
 			OriginSenderID: task.Message.SenderID, ThreadKey: open.ThreadKey, EvidenceCursor: task.Message.RowID,
-			Kind: task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID,
+			Kind: task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID, ReasonCode: string(domain.WaitReasonFor(cls)),
 			TotalScore: int(decision.Scores["total"]), Scores: flatInt(decision.Scores),
 			MergedMessageIDs: []int64{task.Message.RowID}, LastMessageID: task.Message.RowID,
 		}, waitUntil)
@@ -948,7 +1097,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 				Summary: "并入未决等待请求",
 			}}
 			decision.WaitTimeMS = 0
-			if err := record(decision); err != nil {
+			if err := record(&decision); err != nil {
 				return err
 			}
 			d.logger.Info("intent decided", "job_id", task.JobID, "decision", "silent", "reason", domain.RequestReasonMerged)
@@ -960,7 +1109,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 	if decision.RequestID == "" {
 		decision.RequestID = open.ID
 	}
-	if err := record(decision); err != nil {
+	if err := record(&decision); err != nil {
 		return err
 	}
 	d.logger.Info("intent decided",
@@ -993,35 +1142,92 @@ func (d *Decider) classificationSkip(in domain.Input, runtime RuntimeConfig) str
 	}
 }
 
+const classifyMetadata = "langfuse.observation.metadata."
+
+func recordClassificationSkip(ctx context.Context, reason string) {
+	_, span := tracer().Start(ctx, "nagi.intent.classify")
+	span.SetAttributes(attribute.String(classifyMetadata+"model_status", "skipped"), attribute.String(classifyMetadata+"skip_reason", reason))
+	span.End()
+}
+
 // decideSemantic runs the classification call with prompt snapshot and usage.
 // decideSemantic 执行分类调用，附带 Prompt 快照与用量。
-func (d *Decider) decideSemantic(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Classification, int64) {
+func (d *Decider) decideSemantic(ctx context.Context, in domain.Input) (domain.Classification, int64) {
 	ctx, span := tracer().Start(ctx, "nagi.intent.classify")
 	defer span.End()
 	start := time.Now()
 	answer, err := d.semantic.Decide(ctx, in)
 	latency := time.Since(start).Milliseconds()
-	span.SetAttributes(
-		attribute.Int64("nagi.intent.latency_ms", latency),
-		attribute.Bool("nagi.intent.available", answer.Available),
-		attribute.String("nagi.intent.scene", answer.PrimaryScene),
-	)
-	observability.RecordObservation(span, "langfuse.observation.output", map[string]any{
-		"scene": answer.PrimaryScene, "target": string(answer.Target),
-		"available": answer.Available, "failure": answer.FailureCode,
-	})
-	if err != nil {
-		if errors.Is(err, auditcontracts.ErrModelMediaStart) {
-			answer.FailureCode = auditcontracts.ModelMediaStartFailureCode
-			return answer, latency
-		}
-		d.logger.Warn("scene classification failed", "error", err, "job_id", in.Task.JobID)
+	if errors.Is(err, auditcontracts.ErrModelMediaStart) {
+		answer.FailureCode = auditcontracts.ModelMediaStartFailureCode
+	} else if err != nil {
 		if answer.FailureCode == "" {
 			answer.FailureCode = "classification_call_failed"
 		}
+		d.logger.Warn("scene classification failed")
 	}
-	provider := runtime.Provider
-	_ = provider
+	status := "failed"
+	if answer.ModelEvidence.Partial {
+		status = "partial"
+	} else if answer.Available && err == nil {
+		status = "complete"
+	}
+	if v3 := answer.SemanticV3; v3 != nil {
+		span.SetAttributes(attribute.String(classifyMetadata+"schema_version", domain.SemanticV3Schema))
+		if wire := v3.SystemOneWire; wire != nil {
+			span.SetAttributes(attribute.String(classifyMetadata+"systemone_question_hash", wire.QuestionHash), attribute.Bool(classifyMetadata+"systemone_call_name_present", wire.CallNamePresent))
+		}
+		if v3.Status == "skipped" {
+			status = "skipped"
+			if len(v3.Issues) == 1 {
+				switch v3.Issues[0] {
+				case "invalid_input", "invalid_image", "unsupported_image", "image_unavailable", "cancelled", auditcontracts.ModelMediaStartFailureCode:
+					span.SetAttributes(attribute.String(classifyMetadata+"skip_reason", v3.Issues[0]))
+				}
+			}
+		}
+	}
+	switch reason := answer.BackgroundFailure; reason {
+	case "background_destination_unavailable", "background_destination_changed", "background_scope_denied", "background_history_denied", "background_disclosure_denied", "background_role_unavailable", "background_memory_unavailable", "background_evidence_missing", "semantic_replay_budget_exhausted":
+		if answer.ExternalRequests == 0 && answer.UnknownRequests == 0 {
+			status = "skipped"
+			span.SetAttributes(attribute.String(classifyMetadata+"skip_reason", reason))
+		} else {
+			span.SetAttributes(attribute.String(classifyMetadata+"background_failure", reason))
+		}
+	case "semantic_dispatch_unknown", "semantic_response_unusable":
+		span.SetAttributes(attribute.String(classifyMetadata+"background_failure", reason))
+	}
+	span.SetAttributes(
+		attribute.Int64("nagi.intent.latency_ms", latency),
+		attribute.Bool("nagi.intent.available", answer.Available),
+		attribute.String(classifyMetadata+"model_status", status),
+		attribute.Bool(classifyMetadata+"focus_relation_required", in.ActiveFocus()),
+	)
+	output := map[string]any{"available": answer.Available, "model_status": status}
+	if scene, ok := domain.SceneByID(answer.PrimaryScene); answer.Available && ok {
+		span.SetAttributes(attribute.String("nagi.intent.scene", scene.ID))
+		output["scene"] = scene.ID
+	}
+	if target := answer.ModelEvidence.Target; target.Valid() {
+		span.SetAttributes(attribute.String(classifyMetadata+"target", string(target)))
+		output["target"] = string(target)
+	}
+	if relation := answer.ModelEvidence.FocusRelation; relation.Valid() && in.ActiveFocus() {
+		span.SetAttributes(attribute.String(classifyMetadata+"focus_relation", string(relation)))
+		output["focus_relation"] = string(relation)
+	}
+
+	failureCode := answer.FailureCode
+	if answer.ModelEvidence.CallFailed {
+		failureCode = "classification_call_failed"
+	}
+	switch failureCode {
+	case "classification_call_failed", "classification_invalid", auditcontracts.ModelMediaStartFailureCode:
+		span.SetAttributes(attribute.String(classifyMetadata+"failure_code", failureCode))
+		output["failure"] = failureCode
+	}
+	observability.RecordObservation(span, "langfuse.observation.output", output)
 	return answer, latency
 }
 
@@ -1075,6 +1281,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				return nil
 			}
 		}
+		task.ReplySemanticV3 = decision.Snapshot != nil && decision.Snapshot.Input.SemanticV3
 		return d.executor.ExecuteReply(ctx, task, history)
 	}
 	return nil
@@ -1083,6 +1290,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput assembles context within authorization boundaries.
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
+	in.SemanticV3 = runtime.SemanticV3 && in.Task.Kind == "group"
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
 	if d.groupNickname != nil && in.Task.Kind == "group" {
 		in.CallIdentity.GroupNickname = strings.TrimSpace(d.groupNickname(ctx, in.Task.BotID, in.Task.Kind, in.Task.TargetID))
@@ -1181,7 +1389,7 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 // snapshot and keeps the audit projection aligned.
 // commitDecision 镜像可解释事实，记录决策与快照，并保持审计投影一致。
 func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domain.Input, runtime RuntimeConfig,
-	decision domain.FinalDecision, cls domain.Classification, meta domain.MetadataSignals, hard domain.HardRule,
+	decision *domain.FinalDecision, cls domain.Classification, meta domain.MetadataSignals, hard domain.HardRule,
 	asked bool, pictures *media.PictureSummary, latency int64, runID string,
 	journal decisionRunJournal, persist func(func(context.Context) error) error,
 	step func(int, string, contracts.LiveDecisionFacts) error,
@@ -1197,7 +1405,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	commit := func() error {
 		decision.RunID = runID
 		decision.FlowVersion = domain.FlowVersion
-		decision.Steps = engineSteps(in, cls, meta, hard, decision, latency, asked)
+		decision.Steps = engineSteps(in, cls, meta, hard, *decision, latency, asked)
 		if err := step(6, domain.StepScore, contracts.LiveDecisionFacts{ReasonCode: decision.ReasonCode, Decision: string(decision.Decision)}); err != nil {
 			return errOrStartFailure(err)
 		}
@@ -1208,7 +1416,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
-				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus,
+				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3,
 				HistoryWindowSkipped: in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
@@ -1239,7 +1447,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		}
 		if recovery, _ := d.recorder.(decisionRecoveryJournal); recovery != nil && !startFailed {
 			if err := persist(func(writeCtx context.Context) error {
-				return recovery.SaveDecisionRecovery(writeCtx, task, decision)
+				return recovery.SaveDecisionRecovery(writeCtx, task, *decision)
 			}); err != nil {
 				return err
 			}
@@ -1247,13 +1455,26 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		var recordErr error
 		if journal != nil {
 			recordErr = persist(func(writeCtx context.Context) error {
-				return journal.RecordDecisionRun(writeCtx, task.JobID, decision, task.ClaimToken)
+				if err := journal.RecordDecisionRun(writeCtx, task.JobID, *decision, task.ClaimToken); err != nil {
+					return err
+				}
+				if decision.ReasonCode == "wait_unanswered" {
+					final, reason, err := journal.CommittedDecision(writeCtx, task.JobID, runID)
+					if err != nil {
+						return err
+					}
+					decision.Decision, decision.ReasonCode = final, reason
+				}
+				return nil
 			})
 		} else {
-			recordErr = d.recorder.Record(ctx, task.JobID, decision, task.ClaimToken)
+			recordErr = d.recorder.Record(ctx, task.JobID, *decision, task.ClaimToken)
 		}
 		if recordErr != nil {
 			_ = finishAudit(ctx, "failed", "decision_record_failed", nil)
+			if _, ok := d.recorder.(decisionRecoveryJournal); ok && decision.WaitFinish != nil && !startFailed {
+				return waitResumeError{recordErr}
+			}
 			return errOrStartFailure(fmt.Errorf("intent: record decision: %w", recordErr))
 		}
 		return nil
@@ -1264,7 +1485,15 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 			return decisionPersistenceError{cause: err}
 		}
 		if reason != "" {
-			cls = domain.Unavailable(reason, cls.ExternalRequests, cls.UnknownRequests)
+			if in.SemanticV3 && len(in.FocusCandidates) > 0 {
+				return fmt.Errorf("intent: focus evidence no longer authorized: %s", reason)
+			}
+			if decision.ReasonCode == "wait_unanswered" {
+				return fmt.Errorf("intent: expired observation no longer authorized: %s", reason)
+			}
+			unavailable := domain.Unavailable(reason, cls.ExternalRequests, cls.UnknownRequests)
+			unavailable.SemanticV3Window = cls.SemanticV3Window
+			cls = unavailable
 			if err := commit(); err != nil {
 				return err
 			}
@@ -1286,6 +1515,12 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		"Pictures":             pictures,
 		"MediaEvidenceVersion": media.ModelMediaVersion,
 		"IntentAsked":          asked,
+	}
+	if asked && cls.SemanticV3 != nil && cls.SemanticV3.SystemOneWire != nil {
+		auditDecision["SystemOneWire"] = cls.SemanticV3.SystemOneWire
+	}
+	if cls.ContinuationRepair != nil {
+		auditDecision["ContinuationRepair"] = cls.ContinuationRepair
 	}
 	if evidence := cls.BackgroundEvidence; evidence != nil {
 		auditDecision["SemanticBackground"] = map[string]any{
@@ -1336,7 +1571,7 @@ func engineSteps(in domain.Input, cls domain.Classification, meta domain.Metadat
 		Status: domain.NodeStatusExecuted, Branch: "accepted",
 		Summary: "事件有效", Detail: map[string]any{
 			"Explicit": meta.Explicit, "SelfMessage": meta.SelfMessage,
-			"KnownBotSender": meta.KnownBotSender, "Silenced": meta.Silenced,
+			"Silenced":  meta.Silenced,
 			"Duplicate": meta.Duplicate,
 		},
 	}, {
@@ -1447,8 +1682,9 @@ func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full 
 	meta := d.metadataSignals(ctx, in.Task, in)
 	in.ClassificationSkip = d.classificationSkip(in, runtime)
 	if in.ClassificationSkip != "" {
+		recordClassificationSkip(ctx, in.ClassificationSkip)
 		hard := domain.EvaluateHardRules(in, domain.Classification{}, meta)
-		decision := d.composeDecision(in, domain.Classification{}, meta, hard, 0)
+		decision := composeDecision(in, domain.Classification{}, meta, hard, 0)
 		return decision, engineSteps(in, domain.Classification{}, meta, hard, decision, 0, false)
 	}
 	var cls domain.Classification
@@ -1457,10 +1693,13 @@ func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full 
 		in.ClassificationSkip = "simulation_rules_only"
 	}
 	if full {
-		cls, latency = d.decideSemantic(ctx, in, runtime)
+		cls, latency = d.decideSemantic(ctx, in)
+	} else {
+		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
+	in.BindV3Focus(cls)
 	hard := domain.EvaluateHardRules(in, cls, meta)
-	decision := d.composeDecision(in, cls, meta, hard, latency)
+	decision := composeDecision(in, cls, meta, hard, latency)
 	decision.SceneID = cls.PrimaryScene
 	decision.HardRule = hard.RuleID
 	decision.LatencyMS = latency

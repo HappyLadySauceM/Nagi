@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
@@ -28,6 +29,7 @@ import (
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
@@ -102,6 +104,51 @@ func buildSettings(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		return nil, nil, err
 	}
 	return service, provider, nil
+}
+
+// setupTracing resolves one startup configuration. A saved dashboard setting
+// owns the destination even when disabled or unusable.
+// setupTracing 解析启动时的追踪配置。控制台配置一旦保存即接管追踪，
+// 即使已关闭或无法使用也是如此。
+func setupTracing(ctx context.Context, legacy config.Observability, settings *settingsapp.Service, logger *slog.Logger) (observability.Config, *observability.Telemetry, error) {
+	cfg := observability.Config{BaseURL: legacy.BaseURL, PublicKey: legacy.PublicKey, SecretKey: legacy.SecretKey,
+		IngestionVersion: legacy.IngestionVersion, ExportRawContent: legacy.ExportRawContent, Environment: legacy.Environment}
+	saved, secretKey, err := settings.LangfuseConfig()
+	if err != nil {
+		logger.Warn("dashboard langfuse credentials unavailable; tracing disabled")
+		return observability.Config{}, nil, nil
+	}
+	if saved != nil {
+		if !saved.Enabled {
+			return observability.Config{}, nil, nil
+		}
+		cfg = observability.Config{BaseURL: saved.BaseURL, PublicKey: saved.PublicKey, SecretKey: secretKey,
+			IngestionVersion: legacy.IngestionVersion, Dashboard: true,
+			ExportRawContent: saved.ExportRawContent, MetadataOnly: !saved.ExportRawContent}
+	} else if !legacy.Enabled {
+		return observability.Config{}, nil, nil
+	}
+
+	telemetry, err := observability.Setup(ctx, cfg, logger)
+	if err != nil && cfg.Dashboard {
+		logger.Warn("dashboard langfuse setup failed; tracing disabled")
+		return cfg, nil, nil
+	}
+	if cfg.ExportRawContent && err == nil {
+		logger.Warn("observability exports raw message content; restrict trace project access accordingly")
+	}
+	if !cfg.Dashboard && err == nil {
+		switch {
+		case legacy.RawIdentifiers:
+			logger.Warn("observability exports raw QQ identifiers; restrict Langfuse access accordingly")
+		default:
+			if err := observability.ValidateSecret(legacy.UserIDSecret); err != nil {
+				logger.Warn("observability identity disabled; traces carry no user dimension", "reason", err.Error(),
+					"hint", "set observability.user-id-secret to `openssl rand -hex 32` or use NAGI_OBSERVABILITY_USER_ID_SECRET")
+			}
+		}
+	}
+	return cfg, telemetry, err
 }
 
 // modelRuntime rebuilds the Eino runtime when the model-related settings
@@ -193,14 +240,16 @@ func modelFingerprint(settings settingsdomain.Settings) string {
 // semanticRouter 依据实时配置选择 jev 或 openai 客户端，
 // 端点、模型或超时变化时重建。
 type semanticRouter struct {
-	transport   intentinfra.RequestTransport
-	mu          sync.Mutex
-	settings    *settingsapp.Provider
-	models      models.Resolver
-	logger      *slog.Logger
-	current     intentapp.SemanticDecider
-	fingerprint string
-	background  intentapp.IntentBackground
+	adjudication       *settingsapp.Service
+	currentImageReader media.MessageReader
+	transport          intentinfra.RequestTransport
+	mu                 sync.Mutex
+	settings           *settingsapp.Provider
+	models             models.Resolver
+	logger             *slog.Logger
+	current            intentapp.SemanticDecider
+	fingerprint        string
+	background         intentapp.IntentBackground
 }
 
 func newSemanticRouter(settings *settingsapp.Provider, resolver models.Resolver, logger *slog.Logger) *semanticRouter {
@@ -230,7 +279,11 @@ func (r *semanticRouter) CheckFrozenBackground(ctx context.Context, in intentdom
 func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (intentdomain.Classification, error) {
 	if !in.Policy.AllowHistoryRead {
 		in.Recent = nil
-		in.GroupContext = nil
+		if in.SemanticV3 && in.GroupContext != nil {
+			in.GroupContext = &intentdomain.GroupContext{Current: in.GroupContext.Current}
+		} else {
+			in.GroupContext = nil
+		}
 	}
 	decider, dest, err := r.resolve(ctx)
 	if err != nil {
@@ -290,7 +343,7 @@ func (r *semanticRouter) clientFor(ctx context.Context, resolved models.Resolved
 		return r.current, dest, nil
 	}
 	timeout := time.Duration(p.TimeoutSeconds) * time.Second
-	cfg := intentinfra.JevConfig{Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
+	cfg := intentinfra.JevConfig{CurrentImageReader: r.currentImageReader, Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
 	var decider intentapp.SemanticDecider
 	if p.Protocol == "openai" {
 		decider = &intentinfra.LocalClient{Config: cfg, Client: &http.Client{Timeout: timeout, Transport: r.transport}}

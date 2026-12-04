@@ -59,7 +59,7 @@ func TestFocusHardRulePriority(t *testing.T) {
 		}, ReasonFocusOther},
 		{"semantic closure", func(_ *Input, c *Classification, _ *MetadataSignals) { c.FocusRelation = FocusRelationClosure }, ReasonFocusClosed},
 		{"semantic other", func(_ *Input, c *Classification, _ *MetadataSignals) { c.FocusRelation = FocusRelationOther }, ReasonFocusOther},
-		{"contradictory recipient", func(_ *Input, c *Classification, _ *MetadataSignals) { c.Target = TargetHuman }, ReasonNoResponseNeeded},
+		{"contradictory recipient", func(_ *Input, c *Classification, _ *MetadataSignals) { c.Target = TargetHuman }, ReasonTargetOther},
 		{"silence", func(_ *Input, _ *Classification, m *MetadataSignals) { m.Silenced = true }, ReasonSilenced},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,7 +128,6 @@ func TestGroupTargetFocusRelation(t *testing.T) {
 		{"unrelated", TargetGroup, FocusRelationNone, nil, DecisionSilent, ReasonNoResponseNeeded},
 		{"addresses crowd", TargetGroup, FocusRelationOther, nil, DecisionSilent, ReasonFocusOther},
 		{"mentions everyone", TargetGroup, FocusRelationInvitedQuestion, []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "all"}}}, DecisionSilent, ReasonFocusOther},
-		{"addresses another agent", TargetOtherAgent, FocusRelationInvitedQuestion, nil, DecisionSilent, ReasonNoResponseNeeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := focusInput(time.Minute)
@@ -137,6 +136,30 @@ func TestGroupTargetFocusRelation(t *testing.T) {
 			hard := EvaluateHardRules(in, cls, MetadataSignals{})
 			if hard.Action != tc.want || hard.ReasonCode != tc.reason || hard.RuleID != "R09" {
 				t.Fatal(hard)
+			}
+		})
+	}
+}
+
+func TestControlRequiresVerifiedAccountTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		segments []ob.Segment
+		recent   []Message
+		want     bool
+	}{
+		{"untrusted text", []ob.Segment{ob.Text("@Bot stop")}, nil, false},
+		{"own negative receipt", []ob.Segment{ob.Reply(-91)}, []Message{{SenderID: 100, MessageID: -91, IsBot: true}}, true},
+		{"other bot", []ob.Segment{ob.Reply(-91)}, []Message{{SenderID: 200, MessageID: -91, IsBot: true}}, false},
+		{"mixed reference", []ob.Segment{ob.At(100), ob.Reply(-91)}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := focusInput(time.Second)
+			in.Task.Segments = tc.segments
+			in.Task.TargetID, in.Task.Message.SenderID = 700, 9
+			in.Recent = tc.recent
+			if got := controlAddressed(in); got != tc.want {
+				t.Fatalf("addressed=%v want=%v", got, tc.want)
 			}
 		})
 	}

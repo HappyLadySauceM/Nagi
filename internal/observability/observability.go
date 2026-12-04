@@ -11,15 +11,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -36,6 +39,8 @@ type Config struct {
 	SecretKey        string
 	IngestionVersion string
 	ExportRawContent bool
+	MetadataOnly     bool
+	Dashboard        bool
 	// Environment labels the deployment; empty omits the resource attribute.
 	// Environment 标记部署环境；为空时不写该资源属性。
 	Environment string
@@ -132,7 +137,7 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 	if logger == nil {
 		return nil, fmt.Errorf("observability: logger required")
 	}
-	exportRawContent.Store(cfg.ExportRawContent)
+	exportRawContent.Store(cfg.ExportRawContent && !cfg.MetadataOnly)
 	if cfg.BaseURL == "" || cfg.PublicKey == "" || cfg.SecretKey == "" {
 		logger.Warn("observability enabled but langfuse credentials missing; telemetry stays local no-op")
 		return &Telemetry{Shutdown: func(context.Context) error { return nil }}, nil
@@ -155,26 +160,41 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		otlptracehttp.WithURLPath(endpoint.Path),
 		otlptracehttp.WithHeaders(headers),
 	}
-	if endpoint.Scheme == "http" {
+	if cfg.Dashboard || cfg.MetadataOnly {
+		if (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Hostname() == "" ||
+			endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return nil, errors.New("observability: invalid langfuse endpoint")
+		}
+		// Use the configured scheme even when OTLP environment variables set a different one.
+		// 即使 OTLP 环境变量设置了其它协议，也使用控制台配置的协议。
+		opts = append(opts, otlptracehttp.WithEndpointURL(endpoint.String()), otlptracehttp.WithHTTPClient(&http.Client{
+			Timeout:       10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}))
+	} else if endpoint.Scheme == "http" {
 		opts = append(opts, otlptracehttp.WithInsecure())
-	}
-	exporter, err := otlptracehttp.New(ctx, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("observability: create exporter: %w", err)
 	}
 	attrs := []attribute.KeyValue{
 		semconv.ServiceName("nagi"),
 		semconv.ServiceVersion(version.Version),
 	}
-	if cfg.Environment != "" {
-		attrs = append(attrs, attribute.String("deployment.environment", cfg.Environment))
+	resource := sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...)
+	if !cfg.MetadataOnly {
+		if cfg.Environment != "" {
+			attrs = append(attrs, attribute.String("deployment.environment", cfg.Environment))
+		}
+		resource, err = sdkresource.Merge(sdkresource.Default(), sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...))
+		if err != nil {
+			return nil, fmt.Errorf("observability: build resource: %w", err)
+		}
 	}
-	resource, err := sdkresource.Merge(sdkresource.Default(), sdkresource.NewWithAttributes(
-		semconv.SchemaURL,
-		attrs...,
-	))
+	otlp, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("observability: build resource: %w", err)
+		return nil, fmt.Errorf("observability: create exporter: %w", err)
+	}
+	var exporter sdktrace.SpanExporter = spanNameExporter{SpanExporter: otlp}
+	if cfg.MetadataOnly {
+		exporter = metadataExporter{SpanExporter: otlp, resource: resource}
 	}
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
@@ -200,6 +220,76 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		},
 	}, nil
 }
+
+// metadataExporter projects each finished span onto a closed set of metadata
+// before serialization, including spans from callbacks and future producers.
+// metadataExporter 在序列化前对每个已结束 span 使用封闭的元数据白名单，
+// 包括回调及将来新增的埋点。
+type metadataExporter struct {
+	sdktrace.SpanExporter
+	resource *sdkresource.Resource
+}
+
+func (e metadataExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	filtered := make([]sdktrace.ReadOnlySpan, len(spans))
+	for i, span := range spans {
+		filtered[i] = metadataSpan{ReadOnlySpan: span, resource: e.resource}
+	}
+	return e.SpanExporter.ExportSpans(ctx, filtered)
+}
+
+type metadataSpan struct {
+	sdktrace.ReadOnlySpan
+	resource *sdkresource.Resource
+}
+
+func (s metadataSpan) Resource() *sdkresource.Resource { return s.resource }
+
+func (s metadataSpan) Name() string { return safeSpanName(s.ReadOnlySpan) }
+
+func (s metadataSpan) Attributes() []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for _, attr := range s.ReadOnlySpan.Attributes() {
+		switch attr.Key {
+		case "nagi.relation_shadow.result", "nagi.relation_shadow.capture_delay_ms",
+			"nagi.relation_shadow.message_count", "nagi.relation_shadow.interaction_count",
+			"nagi.relation_shadow.turn_count", "nagi.relation_shadow.offset_ms", "nagi.relation_shadow.history_gap":
+			if s.ReadOnlySpan.Name() == RelationShadowCaptureSpan {
+				attrs = append(attrs, attr)
+			}
+		case "nagi.relation_shadow.dropped_busy":
+			if s.ReadOnlySpan.Name() == "nagi.message.process" && attr.Value.Type() == attribute.BOOL {
+				attrs = append(attrs, attr)
+			}
+		case "langfuse.observation.type":
+			switch attr.Value.AsString() {
+			case "generation", "span", "event", "agent", "tool", "chain", "retriever", "embedding":
+				attrs = append(attrs, attr)
+			}
+		case "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.total_tokens",
+			"gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.reasoning.output_tokens":
+			if attr.Value.Type() == attribute.INT64 && attr.Value.AsInt64() >= 0 {
+				attrs = append(attrs, attr)
+			}
+		}
+	}
+	return attrs
+}
+
+func (s metadataSpan) Status() sdktrace.Status {
+	return sdktrace.Status{Code: s.ReadOnlySpan.Status().Code}
+}
+
+func (s metadataSpan) SpanContext() trace.SpanContext {
+	return s.ReadOnlySpan.SpanContext().WithTraceState(trace.TraceState{})
+}
+
+func (s metadataSpan) InstrumentationScope() instrumentation.Scope {
+	return instrumentation.Scope{Name: "nagi"}
+}
+
+func (metadataSpan) Events() []sdktrace.Event { return nil }
+func (metadataSpan) Links() []sdktrace.Link   { return nil }
 
 type contentStateKey struct{}
 

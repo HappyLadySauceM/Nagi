@@ -1,0 +1,10 @@
+{"id":"syn-01","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-01-m2"}]}
+{"id":"syn-02","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-02-m2"}]}
+{"id":"syn-03","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-03-m2"},{"source":"m1","reply":"m3","synthetic_receipt":"synthetic-receipt-syn-03-m3"}]}
+{"id":"syn-04","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-04-m2"}]}
+{"id":"syn-05","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-05-m2"}]}
+{"id":"syn-06","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-06-m2"}]}
+{"id":"syn-07","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-07-m2"},{"source":"m1","reply":"m3","synthetic_receipt":"synthetic-receipt-syn-07-m3"}]}
+{"id":"syn-08","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-08-m2"}]}
+{"id":"syn-cross-agent","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-cross-agent-m2"}]}
+{"id":"syn-cross-human","turns":[{"source":"m1","reply":"m2","synthetic_receipt":"synthetic-receipt-syn-cross-human-m2"}]}

@@ -5,18 +5,32 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
-	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
+	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	otlptrace "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -159,6 +173,178 @@ func TestConversationIngestDedupAndJobCycle(t *testing.T) {
 	for _, j := range jobs {
 		if j.ID == first.JobID {
 			t.Fatal("completed job must not be claimed again")
+		}
+	}
+}
+
+func TestQQIngressWorkerOTLP(t *testing.T) {
+	pool := dbtest.Open(t)
+	repo, err := NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := discardLogger()
+	service, err := application.NewService(repo, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var spans []*otlptrace.Span
+	var mu sync.Mutex
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/public/otel/v1/traces" {
+			t.Errorf("unexpected OTLP request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		var payload collector.ExportTraceServiceRequest
+		if err != nil || proto.Unmarshal(body, &payload) != nil {
+			t.Error("invalid OTLP protobuf")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if requests.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, resource := range payload.GetResourceSpans() {
+			for _, scope := range resource.GetScopeSpans() {
+				spans = append(spans, scope.GetSpans()...)
+			}
+		}
+	}))
+	defer server.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "none")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+	previous := otel.GetTracerProvider()
+	telemetry, err := observability.Setup(context.Background(), observability.Config{
+		BaseURL: server.URL, PublicKey: "fixture-public", SecretKey: "fixture-secret", Dashboard: true, ExportRawContent: true,
+	}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = telemetry.Shutdown(shutdownCtx)
+		otel.SetTracerProvider(previous)
+		_, _ = observability.Setup(context.Background(), observability.Config{}, logger)
+	}()
+
+	const text = "来自 QQ 的测试消息"
+	const untrusted = "forged observation"
+	bot := obdomain.BotID(time.Now().UnixNano())
+	event := groupEvent(200, bot)
+	event.RawMessage = untrusted
+	event.Segments = []obdomain.Segment{obdomain.Text(text)}
+	const foreignParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	event.Extra = map[string]any{"traceparent": foreignParent, "langfuse.observation.input": untrusted}
+	parent := observability.TraceContext{TraceParent: foreignParent}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ingressCtx := parent.Restore(ctx)
+	auth := &fakeAuthorizer{policies: map[string]scopedomain.Policy{
+		scopedomainScopeKey(int64(bot), "group", int64(event.GroupID)): {Enabled: true, StoreMessages: true},
+	}}
+	ingress, err := NewIngress(service, auth, nil, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ingress.Handle(ingressCtx, bot, event); err != nil {
+		t.Fatal(err)
+	}
+	event.Segments = []obdomain.Segment{obdomain.Text(untrusted)}
+	if err := ingress.Handle(ingressCtx, bot, event); err != nil {
+		t.Fatal(err)
+	}
+	if err := ingress.Handle(ingressCtx, bot+1, event); err != nil {
+		t.Fatal(err)
+	}
+
+	var jobID int64
+	var persisted string
+	if err := pool.QueryRow(ctx, `SELECT j.id, j.traceparent FROM message_jobs j JOIN messages m ON j.incoming_message_id = m.id WHERE m.bot_id = $1`, int64(bot)).Scan(&jobID, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM messages WHERE bot_id IN ($1, $2)`, int64(bot), int64(bot+1)).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("ingress rows = %d, err = %v", count, err)
+	}
+	worker, err := NewWorker(repo, newTrackingProcessor(nil), WorkerOptions{PollInterval: 5 * time.Millisecond}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(workerCtx) }()
+	defer func() {
+		if done != nil {
+			stopWorker()
+			<-done
+		}
+	}()
+	waitFor(t, func() bool {
+		status, _, _ := jobState(t, pool, jobID)
+		return status == "done"
+	})
+	stopWorker()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	done = nil
+	if err := telemetry.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if requests.Load() < 2 {
+		t.Fatal("collector did not observe the transient-error retry")
+	}
+	stored := trace.SpanContextFromContext((observability.TraceContext{TraceParent: persisted}).Restore(ctx))
+	foreign := trace.SpanContextFromContext(ingressCtx).TraceID()
+	storedTraceID, storedSpanID := stored.TraceID(), stored.SpanID()
+	seen := map[string]*otlptrace.Span{}
+	for _, span := range spans {
+		if bytes.Contains([]byte(span.String()), []byte(untrusted)) || bytes.Equal(span.GetTraceId(), foreign[:]) {
+			t.Fatalf("untrusted payload or trace context reached OTLP span %s", span.GetName())
+		}
+		if !bytes.Equal(span.GetTraceId(), storedTraceID[:]) {
+			continue
+		}
+		if seen[span.GetName()] != nil {
+			t.Fatalf("span exported more than once: %s", span.GetName())
+		}
+		seen[span.GetName()] = span
+	}
+	receive, producer, consumer := seen["nagi.message.receive"], seen["nagi.message.persist"], seen["nagi.message.process"]
+	if !stored.IsValid() || receive == nil || producer == nil || consumer == nil || len(receive.GetParentSpanId()) != 0 ||
+		producer.GetKind() != otlptrace.Span_SPAN_KIND_PRODUCER || !bytes.Equal(producer.GetSpanId(), storedSpanID[:]) ||
+		!bytes.Equal(producer.GetParentSpanId(), receive.GetSpanId()) ||
+		consumer.GetKind() != otlptrace.Span_SPAN_KIND_CONSUMER || !bytes.Equal(consumer.GetParentSpanId(), producer.GetSpanId()) {
+		t.Fatalf("broken OTLP ancestry for job %d: %v", jobID, seen)
+	}
+	for _, span := range []*otlptrace.Span{receive, consumer} {
+		var input struct{ Text string }
+		var traceName string
+		for _, attr := range span.GetAttributes() {
+			switch attr.GetKey() {
+			case "langfuse.observation.input":
+				if err := json.Unmarshal([]byte(attr.GetValue().GetStringValue()), &input); err != nil {
+					t.Fatal(err)
+				}
+			case observability.TraceNameKey:
+				traceName = attr.GetValue().GetStringValue()
+			}
+		}
+		if input.Text != text || traceName != receive.GetName() {
+			t.Fatalf("%s input text = %q, trace name = %q, want %q and %q", span.GetName(), input.Text, traceName, text, receive.GetName())
 		}
 	}
 }

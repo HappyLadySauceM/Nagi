@@ -54,6 +54,8 @@ type Tx struct {
 	IntentDecisionSnapshot *IntentDecisionSnapshotClient
 	// IntentDecisionStep is the client for interacting with the IntentDecisionStep builders.
 	IntentDecisionStep *IntentDecisionStepClient
+	// IntentInteractionTurn is the client for interacting with the IntentInteractionTurn builders.
+	IntentInteractionTurn *IntentInteractionTurnClient
 	// IntentPromptVersion is the client for interacting with the IntentPromptVersion builders.
 	IntentPromptVersion *IntentPromptVersionClient
 	// IntentReplayEvaluation is the client for interacting with the IntentReplayEvaluation builders.
@@ -253,6 +255,7 @@ func (tx *Tx) init() {
 	tx.IntentDecisionRun = NewIntentDecisionRunClient(tx.config)
 	tx.IntentDecisionSnapshot = NewIntentDecisionSnapshotClient(tx.config)
 	tx.IntentDecisionStep = NewIntentDecisionStepClient(tx.config)
+	tx.IntentInteractionTurn = NewIntentInteractionTurnClient(tx.config)
 	tx.IntentPromptVersion = NewIntentPromptVersionClient(tx.config)
 	tx.IntentReplayEvaluation = NewIntentReplayEvaluationClient(tx.config)
 	tx.IntentRequest = NewIntentRequestClient(tx.config)

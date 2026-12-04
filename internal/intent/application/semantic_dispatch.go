@@ -142,7 +142,7 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 				}
 				var reason string
 				var err error
-				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead {
+				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
 						reason = b.CheckScope(writeCtx, in)
 						if reason != "" {
@@ -231,7 +231,7 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 }
 
 func stoppedIntent(fixed bool, answer intentdomain.Classification, reason string) (intentdomain.Classification, error) {
-	out := intentdomain.Classification{BackgroundFailure: reason, BackgroundEvidence: answer.BackgroundEvidence, ExternalRequests: answer.ExternalRequests, UnknownRequests: answer.UnknownRequests, Attempts: answer.Attempts, Usage: answer.Usage}
+	out := intentdomain.Classification{BackgroundFailure: reason, BackgroundEvidence: answer.BackgroundEvidence, ExternalRequests: answer.ExternalRequests, UnknownRequests: answer.UnknownRequests, Attempts: answer.Attempts, Usage: answer.Usage, SemanticV3Window: answer.SemanticV3Window}
 	if fixed {
 		return out, nil
 	}
@@ -248,6 +248,7 @@ func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomai
 	if !in.Policy.AllowHistoryRead {
 		in.Recent = nil
 		in.Focus = nil
+		in.FocusCandidates = nil
 		in.GroupContext = nil
 	}
 	in.Background.Memories = make([]string, len(answer.BackgroundEvidence.Memories))

@@ -528,7 +528,6 @@ function PreprocessDetail({ detail }: { detail: Record<string, unknown> }) {
         rows={[
           ['明确指向机器人', detail.Explicit],
           ['机器人自身消息', detail.SelfMessage],
-          ['已知机器人发送者', detail.KnownBotSender],
           ['处于静默范围', detail.Silenced],
           ['重复事件', detail.Duplicate],
         ]}

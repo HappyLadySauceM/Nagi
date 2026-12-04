@@ -5,6 +5,7 @@ package contracts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -15,6 +16,12 @@ import (
 // one provider request. It is deliberately not a promise of one billable call.
 // SemanticCostEstimate 描述一次语义判定可能发出多次提供方请求，不承诺只有一次计费调用。
 const SemanticCostEstimate = "一次语义判定，可能包含多次模型请求，费用依提供方"
+
+// ReplyResultUnknownCode identifies an interrupted reply without a completion receipt.
+// ReplyResultUnknownCode 标识回复已中断且缺少完成回执。
+const ReplyResultUnknownCode = "reply_result_unknown"
+
+var ErrReplyResultUnknown = errors.New("intent: previously started reply has no completion receipt")
 
 // ReplyExecutor acts on reply decisions, e.g. generating and sending a response.
 // ReplyExecutor 对回复决策执行动作，例如生成并发送回复。

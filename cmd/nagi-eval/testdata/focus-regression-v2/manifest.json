@@ -1,0 +1,15 @@
+{
+  "schema": "nagi.freeze.v1",
+  "datasetSHA256": "72da81928400f678bde9973a392e1747e815b69d90dbf70cf9da0fe5eb828075",
+  "aliasVersion": "local-v2",
+  "labelVersion": "author-v2",
+  "rows": 16,
+  "pairs": 5,
+  "coverage": {
+    "synthetic/regression": {
+      "rows": 16,
+      "labeled": 16,
+      "doubleReviewed": 0
+    }
+  }
+}

@@ -12,8 +12,6 @@ import (
 	"sync"
 	"time"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-
 	"github.com/HappyLadySauceM/Nagi/cmd/app/assembly"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/options"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/router"
@@ -21,7 +19,6 @@ import (
 	botapp "github.com/HappyLadySauceM/Nagi/internal/bot/application"
 	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
-	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 
@@ -73,41 +70,6 @@ func Run(ctx context.Context, opts options.Options) error {
 			"hint", "set echo.enabled=false when ai.enabled=true")
 	}
 
-	// Telemetry setup happens first so early spans are captured; its shutdown is
-	// deferred and never fails the app. The provider is handed to the assembly
-	// so Eino callbacks export through the same pipeline.
-	// 观测初始化先执行以捕获早期 span；其关闭被 defer 且不影响应用退出。
-	// Provider 传给组装根，使 Eino 回调复用同一条管线。
-	var tracerProvider *sdktrace.TracerProvider
-	if cfg.Observability.Enabled {
-		telemetry, telemetryErr := observability.Setup(ctx, observability.Config{
-			BaseURL:          cfg.Observability.BaseURL,
-			PublicKey:        cfg.Observability.PublicKey,
-			SecretKey:        cfg.Observability.SecretKey,
-			IngestionVersion: cfg.Observability.IngestionVersion,
-			ExportRawContent: cfg.Observability.ExportRawContent,
-			Environment:      cfg.Observability.Environment,
-		}, logger)
-		if telemetryErr != nil {
-			return telemetryErr
-		}
-		tracerProvider = telemetry.Provider
-		// Raw content is exported by default; the warning makes the resulting
-		// access-control requirement explicit at every start.
-		// 正文默认导出；该告警在每次启动时明确随之而来的访问控制要求。
-		if cfg.Observability.ExportRawContent {
-			logger.Warn("observability exports raw message content; restrict Langfuse access accordingly",
-				"hint", "set observability.export-raw-content=false to redact content")
-		}
-		defer func() {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := telemetry.Shutdown(shutdownCtx); err != nil {
-				logger.Warn("telemetry shutdown failed", "error", err)
-			}
-		}()
-	}
-
 	pool, err := connectDatabase(ctx, cfg, logger)
 	if err != nil {
 		return err
@@ -115,9 +77,18 @@ func Run(ctx context.Context, opts options.Options) error {
 	if pool != nil {
 		defer pool.Close()
 	}
-	rt, err := assembly.Assemble(cfg, logger, pool, tracerProvider)
+	rt, err := assembly.Assemble(ctx, cfg, logger, pool)
 	if err != nil {
 		return err
+	}
+	if rt.Telemetry != nil {
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := rt.Telemetry.Shutdown(shutdownCtx); err != nil {
+				logger.Warn("telemetry shutdown failed", "error", err)
+			}
+		}()
 	}
 	// The Eino callback must flush before the shared provider shuts down.
 	// Eino 回调必须先于共享 Provider 关闭完成刷新。

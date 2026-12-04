@@ -47,7 +47,11 @@ function isHttpURL(value: string): boolean {
  * 发送前校验草稿。后端会再次校验；这里的副本只是让错误立刻落在输入框旁，
  * 而不是等一次往返。出站预算已不在此编辑，因此客户端不再校验。
  */
-export function validateSettings(draft: SystemSettings, hasWebSearchCredential = draft.tools.webSearch.deepSeekCredentialSet): SettingsErrors {
+export function validateSettings(
+  draft: SystemSettings,
+  hasWebSearchCredential = draft.tools.webSearch.deepSeekCredentialSet,
+  hasLangfuseSecret = draft.langfuse?.secretKeyConfigured === true,
+): SettingsErrors {
   const errors: SettingsErrors = {}
 
   if (draft.ai.enabled) {
@@ -108,6 +112,11 @@ export function validateSettings(draft: SystemSettings, hasWebSearchCredential =
   }
   checkRange(errors, 'Messages.RetentionDays', draft.messages.retentionDays)
 
+  if (draft.langfuse?.enabled) {
+    if (!draft.langfuse.baseURL.trim()) add(errors, 'Langfuse.BaseURL', '启用追踪前请填写站点地址')
+    if (!draft.langfuse.publicKey.trim()) add(errors, 'Langfuse.PublicKey', '启用追踪前请填写公钥')
+    if (!hasLangfuseSecret) add(errors, 'LangfuseSecretKey', '启用追踪前请填写密钥')
+  }
   return errors
 }
 

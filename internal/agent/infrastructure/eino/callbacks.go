@@ -19,6 +19,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
 )
@@ -187,4 +188,17 @@ func (h privateErrorHandler) Needed(ctx context.Context, info *callbacks.RunInfo
 		return checker.Needed(ctx, info, timing)
 	}
 	return true
+}
+
+type memoryRunHandler struct {
+	privateErrorHandler
+	redacted bool
+}
+
+func (h memoryRunHandler) Needed(ctx context.Context, info *callbacks.RunInfo, timing callbacks.CallbackTiming) bool {
+	if !isChatGeneration(info) {
+		return false
+	}
+	protected := observability.ContentSuppressed(ctx) || memorycontracts.CrossGroupReadUsed(ctx)
+	return protected == h.redacted && h.privateErrorHandler.Needed(ctx, info, timing)
 }

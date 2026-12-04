@@ -249,6 +249,18 @@ func (f IntentDecisionStepFunc) Mutate(ctx context.Context, m ent.Mutation) (ent
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentDecisionStepMutation", m)
 }
 
+// The IntentInteractionTurnFunc type is an adapter to allow the use of ordinary
+// function as IntentInteractionTurn mutator.
+type IntentInteractionTurnFunc func(context.Context, *ent.IntentInteractionTurnMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f IntentInteractionTurnFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.IntentInteractionTurnMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentInteractionTurnMutation", m)
+}
+
 // The IntentPromptVersionFunc type is an adapter to allow the use of ordinary
 // function as IntentPromptVersion mutator.
 type IntentPromptVersionFunc func(context.Context, *ent.IntentPromptVersionMutation) (ent.Value, error)

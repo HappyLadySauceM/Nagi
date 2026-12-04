@@ -82,6 +82,7 @@
     },
     "public-key": "",
     "raw-identifiers": false,
+    "relation-shadow-capture": null,
     "secret-key": "",
     "user-id-secret": ""
   },

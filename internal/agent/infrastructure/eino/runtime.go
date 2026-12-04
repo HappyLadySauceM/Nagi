@@ -331,10 +331,20 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	// Sensitive runs keep metrics while their model and tool contents stay redacted.
 	// 敏感运行继续记录指标，但隐藏模型及工具内容。
 	handlers := r.cfg.Handlers
-	if credentialTools || hasImages || memorycontracts.CrossGroupReadUsed(ctx) || req.AllowMemoryRead && exposed > 0 {
+	if credentialTools || hasImages || observability.ContentSuppressed(ctx) || memorycontracts.CrossGroupReadUsed(ctx) {
 		handlers = make([]callbacks.Handler, len(r.cfg.SensitiveHandlers))
 		for i, h := range r.cfg.SensitiveHandlers {
 			handlers[i] = privateErrorHandler{h}
+		}
+	} else if req.AllowMemoryRead && exposed > 0 {
+		// A later tool call can introduce protected memory. Guard traces tools
+		// with its own content check; Eino only traces individual model calls.
+		handlers = make([]callbacks.Handler, 0, len(r.cfg.Handlers)+len(r.cfg.SensitiveHandlers))
+		for _, h := range r.cfg.Handlers {
+			handlers = append(handlers, memoryRunHandler{privateErrorHandler: privateErrorHandler{h}})
+		}
+		for _, h := range r.cfg.SensitiveHandlers {
+			handlers = append(handlers, memoryRunHandler{privateErrorHandler: privateErrorHandler{h}, redacted: true})
 		}
 	}
 	if len(handlers) > 0 {

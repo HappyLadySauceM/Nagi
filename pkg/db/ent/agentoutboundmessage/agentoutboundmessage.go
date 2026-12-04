@@ -45,6 +45,10 @@ const (
 	FieldPlatformMessageID = "platform_message_id"
 	// FieldErrorCode holds the string denoting the error_code field in the database.
 	FieldErrorCode = "error_code"
+	// FieldFocusClaimJobID holds the string denoting the focus_claim_job_id field in the database.
+	FieldFocusClaimJobID = "focus_claim_job_id"
+	// FieldFocusConsumedBy holds the string denoting the focus_consumed_by field in the database.
+	FieldFocusConsumedBy = "focus_consumed_by"
 	// FieldResumeDigest holds the string denoting the resume_digest field in the database.
 	FieldResumeDigest = "resume_digest"
 	// FieldMemoryDependencies holds the string denoting the memory_dependencies field in the database.
@@ -119,6 +123,8 @@ var Columns = []string{
 	FieldStatus,
 	FieldPlatformMessageID,
 	FieldErrorCode,
+	FieldFocusClaimJobID,
+	FieldFocusConsumedBy,
 	FieldResumeDigest,
 	FieldMemoryDependencies,
 	FieldSendPermit,
@@ -235,6 +241,16 @@ func ByPlatformMessageID(opts ...sql.OrderTermOption) OrderOption {
 // ByErrorCode orders the results by the error_code field.
 func ByErrorCode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldErrorCode, opts...).ToFunc()
+}
+
+// ByFocusClaimJobID orders the results by the focus_claim_job_id field.
+func ByFocusClaimJobID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFocusClaimJobID, opts...).ToFunc()
+}
+
+// ByFocusConsumedBy orders the results by the focus_consumed_by field.
+func ByFocusConsumedBy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFocusConsumedBy, opts...).ToFunc()
 }
 
 // ByResumeDigest orders the results by the resume_digest field.

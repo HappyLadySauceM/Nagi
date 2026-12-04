@@ -307,12 +307,9 @@ func TestWorkerProcessesJobsWithConversationOrdering(t *testing.T) {
 	}
 }
 
-// TestWorkerLinksReceiveTrace verifies that the worker starts an independent
-// processing trace linked to the persisted receive trace, marks legacy jobs,
-// and attaches session/user attributes.
-// TestWorkerLinksReceiveTrace 验证工作器开启独立处理 trace 并链接到持久化的接收 trace，
-// 标注无上下文的历史任务，并附加会话与用户属性。
-func TestWorkerLinksReceiveTrace(t *testing.T) {
+// TestWorkerContinuesReceiveTrace covers stored parentage and legacy jobs.
+// TestWorkerContinuesReceiveTrace 覆盖已存父级上下文与历史任务。
+func TestWorkerContinuesReceiveTrace(t *testing.T) {
 	recorder := recordingProvider(t)
 	withTrace := makeJob(21, "conv-traced")
 	withTrace.Message.SenderID = 200
@@ -330,7 +327,9 @@ func TestWorkerLinksReceiveTrace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new worker: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ambientCtx, ambient := tracer().Start(context.Background(), "ambient")
+	defer ambient.End()
+	ctx, cancel := context.WithCancel(ambientCtx)
 	go func() {
 		waitFor(t, func() bool {
 			proc.mu.Lock()
@@ -343,9 +342,9 @@ func TestWorkerLinksReceiveTrace(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 
-	wantTraceID := trace.SpanContextFromContext(
+	wantParent := trace.SpanContextFromContext(
 		observability.TraceContext{TraceParent: withTrace.TraceParent}.Restore(context.Background()),
-	).TraceID()
+	)
 	seen := map[string]sdktrace.ReadOnlySpan{}
 	for _, span := range recorder.Ended() {
 		if span.Name() == "nagi.message.process" {
@@ -360,11 +359,10 @@ func TestWorkerLinksReceiveTrace(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker span for the traced job missing: %v", seen)
 	}
-	if got := traced.SpanContext().TraceID(); got == wantTraceID {
-		t.Fatalf("worker trace id must be independent from receive trace: %s", got)
-	}
-	if len(traced.Links()) != 1 || traced.Links()[0].SpanContext.TraceID() != wantTraceID {
-		t.Fatalf("worker trace links = %+v, want receive trace %s", traced.Links(), wantTraceID)
+	if traced.SpanContext().TraceID() != wantParent.TraceID() || !traced.Parent().Equal(wantParent) ||
+		traced.SpanKind() != trace.SpanKindConsumer {
+		t.Fatalf("worker span = %s, parent = %v, kind = %v; want consumer under %v",
+			traced.SpanContext().TraceID(), traced.Parent(), traced.SpanKind(), wantParent)
 	}
 	tracedAttrs := map[string]string{}
 	for _, kv := range traced.Attributes() {
@@ -373,7 +371,7 @@ func TestWorkerLinksReceiveTrace(t *testing.T) {
 	if tracedAttrs[observability.SessionIDKey] != "conv-traced" {
 		t.Fatalf("session attribute = %q", tracedAttrs[observability.SessionIDKey])
 	}
-	if tracedAttrs[observability.TraceNameKey] != "nagi.message.process" {
+	if tracedAttrs[observability.TraceNameKey] != "nagi.message.receive" {
 		t.Fatalf("trace name = %q", tracedAttrs[observability.TraceNameKey])
 	}
 	if tracedAttrs[observability.UserIDKey] == "" {
@@ -385,6 +383,9 @@ func TestWorkerLinksReceiveTrace(t *testing.T) {
 	legacySpan, ok := seen["conv-legacy"]
 	if !ok {
 		t.Fatal("worker span for the legacy job missing")
+	}
+	if legacySpan.Parent().IsValid() || legacySpan.SpanContext().TraceID() == ambient.SpanContext().TraceID() {
+		t.Fatal("legacy job must start an independent trace")
 	}
 	legacyAttrs := map[string]string{}
 	for _, kv := range legacySpan.Attributes() {

@@ -82,6 +82,7 @@
     },
     "public-key": "pk-lf-nagi-local",
     "raw-identifiers": false,
+    "relation-shadow-capture": null,
     "secret-key": "sk-lf-nagi-local",
     "user-id-secret": ""
   },

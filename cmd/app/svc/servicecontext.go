@@ -316,7 +316,7 @@ var ErrDecisionDeliveryJob = errors.New("decision delivery: job not found")
 // DecisionDelivery reads and summarizes one owned job's authorized delivery records.
 // DecisionDelivery 读取并汇总本账号任务中获准查看的投递记录。
 func (s *ServiceContext) DecisionDelivery(ctx context.Context, bot, job int64) ([]outbounddomain.Record, DecisionDeliverySummary, error) {
-	summary := DecisionDeliverySummary{Outcome: "no_output"}
+	summary := DecisionDeliverySummary{Outcome: "unavailable"}
 	if s.Outbound == nil {
 		return nil, summary, nil
 	}
@@ -335,6 +335,7 @@ func (s *ServiceContext) DecisionDelivery(ctx context.Context, bot, job int64) (
 	if err != nil {
 		return nil, summary, err
 	}
+	summary.Outcome = "no_output"
 	records := make([]outbounddomain.Record, 0, len(rows))
 	for _, row := range rows {
 		visible, ok := s.projectDecisionDelivery(ctx, bot, row)
@@ -355,10 +356,13 @@ func (s *ServiceContext) DecisionDelivery(ctx context.Context, bot, job int64) (
 	// 任务级拒绝缺少持久目标归属，不能依据其他可见投递行公开。
 	if _, live := s.Decisions.(intentcontracts.LiveDecisionReader); live && (len(records) != len(rows) || denied > 0 || outcome == "blocked") {
 		outcome, reason, denied = "", "", 0
+		summary.Outcome = "restricted"
 	}
 	summary.Attempted = summary.Sent + summary.Failed + summary.Unknown
 	summary.Reason, summary.Denied = reason, denied
 	switch {
+	case summary.Outcome == "restricted":
+		return records, summary, nil
 	case summary.Sent > 0 && (summary.Unknown > 0 || summary.Failed > 0 || denied > 0 || outcome == "failed" || outcome == "blocked"):
 		summary.Outcome = "partial"
 	case summary.Unknown > 0:

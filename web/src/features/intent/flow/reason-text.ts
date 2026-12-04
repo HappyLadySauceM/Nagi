@@ -115,7 +115,7 @@ export const SCENE_CLASS_TEXT: Record<string, string> = {
   G: '任务型协作',
   H: '反馈与结束',
   I: '非标准消息与分享',
-  J: '多 Agent 协作',
+  J: '历史协作场景',
   K: '边界、权限与安全',
   L: '系统事件与时序',
   U: '未识别',
@@ -123,8 +123,8 @@ export const SCENE_CLASS_TEXT: Record<string, string> = {
 
 export const SCENE_TARGET_TEXT: Record<string, string> = {
   self_agent: '本机器人',
-  other_agent: '另一位机器人',
-  human: '人类成员',
+  other_agent: '其他参与者（旧标签）',
+  human: '用户',
   group: '全体成员',
   unknown: '接收者不明',
   none: '无明确接收者',
@@ -155,7 +155,7 @@ export const HARD_RULE_TEXT: Record<string, string> = {
   R03: '停止或取消已启动任务',
   R04: '静默与解除静默指令',
   R05: '静默期间禁止发言',
-  R06: '其他 Agent 已独占请求',
+  R06: '历史规则：请求已由其他参与者处理',
   R07: '人类之间定向交流',
   R08: '明确向本机器人提问或求助',
   R09: '属于机器人的追问、修正或任务信息',

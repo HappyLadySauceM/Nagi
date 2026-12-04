@@ -31,14 +31,15 @@ const maxDecisionPageSize = 100
 // Handler serves the decision log endpoints.
 // Handler 提供决策记录接口。
 type Handler struct {
-	svcCtx    *svc.ServiceContext
-	liveSlots chan struct{}
+	svcCtx      *svc.ServiceContext
+	liveSlots   chan struct{}
+	shadowSlots chan struct{}
 }
 
 // NewHandler builds the intent handler.
 // NewHandler 构建意图处理器。
 func NewHandler(svcCtx *svc.ServiceContext) *Handler {
-	return &Handler{svcCtx: svcCtx, liveSlots: make(chan struct{}, 12)}
+	return &Handler{svcCtx: svcCtx, liveSlots: make(chan struct{}, 12), shadowSlots: make(chan struct{}, 2)}
 }
 
 // Register wires routes using Go 1.22 method+path patterns.
@@ -48,6 +49,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/intent/inbound/{message_id}", h.Inbound)
 	mux.HandleFunc("GET /api/v1/intent/inbound/{message_id}/attachments/{attachment_id}", h.DownloadAttachment)
 	mux.HandleFunc("POST /api/v1/intent/inbound/{message_id}/attachments/backfill", h.BackfillAttachments)
+	mux.HandleFunc("GET /api/v1/intent/shadow/next", h.nextShadow)
 	mux.HandleFunc("GET /api/v1/intent/overview", h.Overview)
 	mux.HandleFunc("GET /api/v1/intent/flow", h.Flow)
 	mux.HandleFunc("GET /api/v1/intent/decision-runs/snapshot", h.liveSnapshot)
@@ -349,6 +351,10 @@ func (h *Handler) deliveryFor(ctx context.Context, botID, jobID int64) intentcon
 	out := intentcontracts.Delivery{Items: []intentcontracts.DeliveryItem{}}
 	rows, summary, err := h.svcCtx.DecisionDelivery(ctx, botID, jobID)
 	if err != nil {
+		out.Outcome = "query_failed"
+		if errors.Is(err, svc.ErrDecisionDeliveryJob) {
+			out.Outcome = "restricted"
+		}
 		return out
 	}
 	out.Outcome, out.Reason, out.Denied = summary.Outcome, summary.Reason, summary.Denied

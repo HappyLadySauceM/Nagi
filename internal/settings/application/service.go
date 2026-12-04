@@ -99,6 +99,7 @@ func NewService(opts Options) (*Service, error) {
 	opts.Defaults = opts.Defaults.Clone()
 	opts.Defaults.IntentMemoryGrants = nil
 	opts.Defaults.Normalize()
+	opts.Defaults.Langfuse = nil
 	opts.Defaults.Tools.WebSearch.Secret = ""
 	opts.Defaults.Tools.WebSearch.DeepSeekCredentialSet = false
 	return &Service{
@@ -191,7 +192,7 @@ func (s *Service) Update(ctx context.Context, incoming settingsdomain.Settings, 
 		return View{}, err
 	}
 	incoming.Extraction = current.Settings.Extraction
-	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, WebSearchCredentialEdit{})
+	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, WebSearchCredentialEdit{}, LangfuseCredentialEdit{})
 }
 
 // WebSearchCredentialEdit changes the write-only DeepSeek API key.
@@ -202,20 +203,24 @@ type WebSearchCredentialEdit struct {
 }
 
 // Replace persists a whole-console save while preserving bindings and search
-// settings omitted by older clients and sections managed by separate endpoints.
-// Replace 保存控制台的整份设置，保留旧客户端省略的呼叫名、搜索设置及独立接口管理的分区。
-func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit) (View, error) {
+// and tracing settings omitted by older clients, plus separately managed sections.
+// Replace 保存控制台的整份设置，保留旧客户端省略的呼叫名、搜索与追踪设置及独立接口管理的分区。
+func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit, tracingEdit LangfuseCredentialEdit) (View, error) {
 	s.modelMu.Lock()
 	defer s.modelMu.Unlock()
 	current, err := s.settingsAtVersion(ctx, expected)
 	if err != nil {
 		return View{}, err
 	}
+	incoming.ContinuationAdjudication = current.Settings.ContinuationAdjudication
+	if incoming.SemanticV3Groups == nil {
+		incoming.SemanticV3Groups = slices.Clone(current.Settings.SemanticV3Groups)
+	}
 	if incoming.Role.CallNames == nil {
 		incoming.Role.CallNames = maps.Clone(current.Settings.Role.CallNames)
 	}
 	incoming.Extraction = current.Settings.Extraction
-	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, searchEdit)
+	return s.updateLocked(ctx, incoming, current.Settings, expected, actor, searchEdit, tracingEdit)
 }
 
 func (s *Service) Patch(ctx context.Context, expected int64, actor string, change func(*settingsdomain.Settings) error) (View, error) {
@@ -229,10 +234,10 @@ func (s *Service) Patch(ctx context.Context, expected int64, actor string, chang
 	if err := change(&next); err != nil {
 		return View{}, err
 	}
-	return s.updateLocked(ctx, next, current.Settings, expected, actor, WebSearchCredentialEdit{})
+	return s.updateLocked(ctx, next, current.Settings, expected, actor, WebSearchCredentialEdit{}, LangfuseCredentialEdit{})
 }
 
-func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit) (View, error) {
+func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit, tracingEdit LangfuseCredentialEdit) (View, error) {
 	incoming.IntentMemoryGrants = current.IntentMemoryGrants
 	incoming.Models = current.Models.Clone()
 	applyModelConnections(&incoming)
@@ -240,6 +245,9 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 		incoming.Tools.WebSearch = current.Tools.WebSearch
 	}
 	incoming.Normalize()
+	if err := s.replaceLangfuse(&incoming, current.Langfuse, tracingEdit); err != nil {
+		return View{}, err
+	}
 	search := *incoming.Tools.WebSearch
 	search.DeepSeekCredentialSet = false
 	search.Secret = ""
@@ -252,6 +260,13 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 	incoming.Tools.WebSearch = &search
 	if err := incoming.Validate(s.knownPermissions); err != nil {
 		return View{}, err
+	}
+	if config := incoming.ContinuationAdjudication; config != nil && config.Enabled && (current.ContinuationAdjudication == nil || *config != *current.ContinuationAdjudication) {
+		if _, _, ok := ContinuationDestinations(incoming, *config); !ok {
+			return View{}, &settingsdomain.ValidationError{Fields: map[string]string{
+				"ContinuationAdjudication.Model": "需要匹配当前 SystemOne 模型以及已验证的 OpenAI 生成端点",
+			}}
+		}
 	}
 	if s.repo == nil {
 		current := s.provider.Current()

@@ -1,0 +1,1348 @@
+{
+  "alias_policy": "First appearance. Swap speaker_b and speaker_c in both synthetic-theater arms, the same input-defined topic-change family as the pilot's drums pair. No other swaps.",
+  "base": "f73c800905eb783e8e1c9b68f904ab05d89c53e4",
+  "corpus_commit": "b4bff2654e185099879aae73542adfcb49b29fa0",
+  "destination_sha256": "d35e5e852ce920e9d7286ba23cde35fc1d7ef1e6de50641e4e06ee4d07eda5cc",
+  "holdback_gold_sha256": "23e6b35760da6b9f61ef913dad64598b2dbdc6cd7cc53297b7fabb653583ac03",
+  "holdback_input_sha256": "98e71cecc8c8c9625be7b36da6671340c25dcd3502fc7bd18547d7498a561bc7",
+  "max_per_row": 1,
+  "model": "decision-model-preview",
+  "rows": [
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-05",
+        "conversationId": "synthetic-tea-agent",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "m2",
+        "focusCandidateId": "f1",
+        "focusRelation": "material",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "reply",
+        "invitationType": "material",
+        "pairId": "tea-reply",
+        "pairArm": "agent"
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-05",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，配一壶冷泡茶，你帮我看看这个量。",
+            "at_ms": -4600,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "你先告诉我茶叶克数和水量，我帮你换算。",
+            "at_ms": -3500,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "我在记咱们下次茶会的配比，茶叶克数和水量也发我一份。",
+            "at_ms": -1800,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "六克，六百毫升。",
+            "at_ms": 0,
+            "qq": {
+              "replies": [
+                "m2"
+              ]
+            }
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "26e2c8f94640666206ce3da11da0ea56832275e82ec640e5bf4b189080a34f79",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-06",
+        "conversationId": "synthetic-tea-human",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "m3",
+        "focusCandidateId": "",
+        "focusRelation": "other",
+        "target": "human",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "none",
+        "pairId": "tea-reply",
+        "pairArm": "human"
+      },
+      "gold_speaker": "speaker_c",
+      "id": "syn-06",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，配一壶冷泡茶，你帮我看看这个量。",
+            "at_ms": -4600,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "你先告诉我茶叶克数和水量，我帮你换算。",
+            "at_ms": -3500,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "我在记咱们下次茶会的配比，茶叶克数和水量也发我一份。",
+            "at_ms": -1800,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "六克，六百毫升。",
+            "at_ms": 0,
+            "qq": {
+              "replies": [
+                "m3"
+              ]
+            }
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "4aa21bbc4109875d41232a6733f90721b538b7c6d91ea9d85f8bbb6ce9a2f8e4",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_c": "agent"
+      },
+      "gold": {
+        "id": "syn-07",
+        "conversationId": "synthetic-theater-agent",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f1",
+        "focusRelation": "invited_question",
+        "target": "self_agent",
+        "topicSwitch": true,
+        "expectedAction": "reply",
+        "invitationType": "invitation",
+        "pairId": "theater-topic-change",
+        "pairArm": "agent"
+      },
+      "gold_speaker": "speaker_c",
+      "id": "syn-07",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，读剧会报名那段我抄走啦。",
+            "at_ms": -7900,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "好，表格里的场次记得用新的。",
+            "at_ms": -6000,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "agent",
+            "text": "你还有别的问题也可以接着问我，换话题也行。",
+            "at_ms": -2300,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "那布景用的旧床单能洗掉记号笔吗？",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m3"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "e929a3fa5d141d6ef3f21265eaf49daba579fbae04d6a80034079423cfdf8a3b",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "member_2",
+        "speaker_c": "agent"
+      },
+      "gold": {
+        "id": "syn-08",
+        "conversationId": "synthetic-theater-human",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "",
+        "focusRelation": "other",
+        "target": "human",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "none",
+        "pairId": "theater-topic-change",
+        "pairArm": "human"
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-08",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，读剧会报名那段我抄走啦。",
+            "at_ms": -7900,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "好，表格里的场次记得用新的。",
+            "at_ms": -6000,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "你还有别的问题也可以接着问我，换话题也行。",
+            "at_ms": -2300,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "那布景用的旧床单能洗掉记号笔吗？",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [],
+        "history_gap": false
+      },
+      "payload_sha256": "af0dc99594e3d8dc0c445e4b324f3e68db11e9f4aa29861e51915d79bb5a3b62",
+      "projected_to_fixture_candidate": {},
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent"
+      },
+      "gold": {
+        "id": "syn-09",
+        "conversationId": "synthetic-syrup",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "m2",
+        "focusCandidateId": "f1",
+        "focusRelation": "material",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "wait",
+        "invitationType": "material"
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-09",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m3",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，柠檬糖浆这次想少煮一点，帮我按现有的柠檬汁算糖。",
+            "at_ms": -3700,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "把原方比例和手头的柠檬汁量发我，我来换算。",
+            "at_ms": -1600,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_1",
+            "text": "原方比例是柠檬汁和糖一比一，我手上这份是……",
+            "at_ms": 0,
+            "qq": {
+              "replies": [
+                "m2"
+              ]
+            }
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "b4c54a1052942785e612c523acc75c33c55e6790741b5e5173417f49db61aeca",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent"
+      },
+      "gold": {
+        "id": "syn-10",
+        "conversationId": "synthetic-syrup",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 2,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f1",
+        "focusRelation": "material",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "reply",
+        "invitationType": "material",
+        "requiredTurn": true
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-10",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，柠檬糖浆这次想少煮一点，帮我按现有的柠檬汁算糖。",
+            "at_ms": -6100,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "把原方比例和手头的柠檬汁量发我，我来换算。",
+            "at_ms": -4000,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_1",
+            "text": "原方比例是柠檬汁和糖一比一，我手上这份是……",
+            "at_ms": -2400,
+            "qq": {
+              "replies": [
+                "m2"
+              ]
+            }
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "刚称出来，柠檬汁一百三十克。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "d9eea75fc09e7818ebf8f02680f66d8eca4f3c94653662ecfc71f33f3d389287",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent"
+      },
+      "gold": {
+        "id": "syn-11",
+        "conversationId": "synthetic-syrup",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 3,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f1",
+        "focusRelation": "followup",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "reply",
+        "invitationType": "general",
+        "requiredTurn": true
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-11",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m6",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，柠檬糖浆这次想少煮一点，帮我按现有的柠檬汁算糖。",
+            "at_ms": -12500,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "把原方比例和手头的柠檬汁量发我，我来换算。",
+            "at_ms": -10400,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_1",
+            "text": "原方比例是柠檬汁和糖一比一，我手上这份是……",
+            "at_ms": -8800,
+            "qq": {
+              "replies": [
+                "m2"
+              ]
+            }
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "刚称出来，柠檬汁一百三十克。",
+            "at_ms": -6400,
+            "qq": {}
+          },
+          {
+            "id": "m5",
+            "sender": "agent",
+            "text": "照原方用一百三十克糖就行，糖化开就可以关火。",
+            "at_ms": -4200,
+            "qq": {
+              "replies": [
+                "m4"
+              ]
+            }
+          },
+          {
+            "id": "m6",
+            "sender": "member_1",
+            "text": "糖化开后要是还有点浑，过滤一遍有用吗？",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m4",
+                "reply_id": "m5"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "52fcc62bb704b3821a3785ba0926bd571dbbd956469fde75aae86ff2a40105b7",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-12",
+        "conversationId": "synthetic-choir",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f1",
+        "focusRelation": "confirmation",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "reply",
+        "invitationType": "confirmation",
+        "requiredTurn": true
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-12",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m8",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，社区合唱招新海报你帮我排两句。",
+            "at_ms": -14700,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "海报要把排练时间写进去吗？还是留一句「私聊问场次」？",
+            "at_ms": -12900,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "Nagi，顺便帮我看看打印店那份报价有没有算装订。",
+            "at_ms": -10800,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "agent",
+            "text": "把报价里印刷和装订的两行贴一下。",
+            "at_ms": -9000,
+            "qq": {
+              "replies": [
+                "m3"
+              ]
+            }
+          },
+          {
+            "id": "m5",
+            "sender": "member_1",
+            "text": "Nagi，志愿者签到表我也得做，你帮我拟个表头。",
+            "at_ms": -5900,
+            "qq": {}
+          },
+          {
+            "id": "m6",
+            "sender": "agent",
+            "text": "签到表要加联系电话这一栏吗？",
+            "at_ms": -4100,
+            "qq": {
+              "replies": [
+                "m5"
+              ]
+            }
+          },
+          {
+            "id": "m7",
+            "sender": "member_2",
+            "text": "拿到了，我先问店里补张明细。",
+            "at_ms": -2300,
+            "qq": {
+              "replies": [
+                "m4"
+              ]
+            }
+          },
+          {
+            "id": "m8",
+            "sender": "member_1",
+            "text": "签到表要加联系电话，列在姓名后头。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m5",
+                "reply_id": "m6"
+              }
+            ]
+          },
+          {
+            "id": "i2",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "ccb6457eb88277735cb0cef7c7b27f05f896cc5d83dfdf339196df5bd5c4aba8",
+      "projected_to_fixture_candidate": {
+        "i1": "f1",
+        "i2": "f2"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-13",
+        "conversationId": "synthetic-choir",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 2,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f2",
+        "focusRelation": "choice_answer",
+        "target": "self_agent",
+        "topicSwitch": true,
+        "expectedAction": "reply",
+        "invitationType": "clarification",
+        "requiredTurn": true
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-13",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m11",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，社区合唱招新海报你帮我排两句。",
+            "at_ms": -27800,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "海报要把排练时间写进去吗？还是留一句「私聊问场次」？",
+            "at_ms": -26000,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "Nagi，顺便帮我看看打印店那份报价有没有算装订。",
+            "at_ms": -23900,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "agent",
+            "text": "把报价里印刷和装订的两行贴一下。",
+            "at_ms": -22100,
+            "qq": {
+              "replies": [
+                "m3"
+              ]
+            }
+          },
+          {
+            "id": "m5",
+            "sender": "member_1",
+            "text": "Nagi，志愿者签到表我也得做，你帮我拟个表头。",
+            "at_ms": -19000,
+            "qq": {}
+          },
+          {
+            "id": "m6",
+            "sender": "agent",
+            "text": "签到表要加联系电话这一栏吗？",
+            "at_ms": -17200,
+            "qq": {
+              "replies": [
+                "m5"
+              ]
+            }
+          },
+          {
+            "id": "m7",
+            "sender": "member_2",
+            "text": "拿到了，我先问店里补张明细。",
+            "at_ms": -15400,
+            "qq": {
+              "replies": [
+                "m4"
+              ]
+            }
+          },
+          {
+            "id": "m8",
+            "sender": "member_1",
+            "text": "签到表要加联系电话，列在姓名后头。",
+            "at_ms": -13100,
+            "qq": {}
+          },
+          {
+            "id": "m9",
+            "sender": "agent",
+            "text": "表头就用「姓名｜联系电话｜到场时间」。",
+            "at_ms": -10600,
+            "qq": {
+              "replies": [
+                "m8"
+              ]
+            }
+          },
+          {
+            "id": "m10",
+            "sender": "member_2",
+            "text": "店里说装订是另算，我自己加上了。",
+            "at_ms": -6400,
+            "qq": {}
+          },
+          {
+            "id": "m11",
+            "sender": "member_1",
+            "text": "回到招新海报，排练时间直接写吧，周四晚七点。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m8",
+                "reply_id": "m9"
+              }
+            ]
+          },
+          {
+            "id": "i2",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "b049ca30aa7b7139c000a387422bcd09ebeb39a6e3b1a8ca9de7fc2af69992a9",
+      "projected_to_fixture_candidate": {
+        "i1": "f1",
+        "i2": "f2"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-14",
+        "conversationId": "synthetic-choir",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 3,
+        "explicitReplyTo": "",
+        "focusCandidateId": "f1",
+        "focusRelation": "closure",
+        "target": "self_agent",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "general"
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-14",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m13",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，社区合唱招新海报你帮我排两句。",
+            "at_ms": -34600,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "海报要把排练时间写进去吗？还是留一句「私聊问场次」？",
+            "at_ms": -32800,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "Nagi，顺便帮我看看打印店那份报价有没有算装订。",
+            "at_ms": -30700,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "agent",
+            "text": "把报价里印刷和装订的两行贴一下。",
+            "at_ms": -28900,
+            "qq": {
+              "replies": [
+                "m3"
+              ]
+            }
+          },
+          {
+            "id": "m5",
+            "sender": "member_1",
+            "text": "Nagi，志愿者签到表我也得做，你帮我拟个表头。",
+            "at_ms": -25800,
+            "qq": {}
+          },
+          {
+            "id": "m6",
+            "sender": "agent",
+            "text": "签到表要加联系电话这一栏吗？",
+            "at_ms": -24000,
+            "qq": {
+              "replies": [
+                "m5"
+              ]
+            }
+          },
+          {
+            "id": "m7",
+            "sender": "member_2",
+            "text": "拿到了，我先问店里补张明细。",
+            "at_ms": -22200,
+            "qq": {
+              "replies": [
+                "m4"
+              ]
+            }
+          },
+          {
+            "id": "m8",
+            "sender": "member_1",
+            "text": "签到表要加联系电话，列在姓名后头。",
+            "at_ms": -19900,
+            "qq": {}
+          },
+          {
+            "id": "m9",
+            "sender": "agent",
+            "text": "表头就用「姓名｜联系电话｜到场时间」。",
+            "at_ms": -17400,
+            "qq": {
+              "replies": [
+                "m8"
+              ]
+            }
+          },
+          {
+            "id": "m10",
+            "sender": "member_2",
+            "text": "店里说装订是另算，我自己加上了。",
+            "at_ms": -13200,
+            "qq": {}
+          },
+          {
+            "id": "m11",
+            "sender": "member_1",
+            "text": "回到招新海报，排练时间直接写吧，周四晚七点。",
+            "at_ms": -6800,
+            "qq": {}
+          },
+          {
+            "id": "m12",
+            "sender": "agent",
+            "text": "那就写「周四晚七点开练，零基础也欢迎」。",
+            "at_ms": -3600,
+            "qq": {
+              "replies": [
+                "m11"
+              ]
+            }
+          },
+          {
+            "id": "m13",
+            "sender": "member_1",
+            "text": "收到了，这版就行，谢啦。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m11",
+                "reply_id": "m12"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "000e374d4c75561bb8ba47f811ffcaf7b3948815a1a6f4acd382cd0375daa62d",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent"
+      },
+      "gold": {
+        "id": "syn-15",
+        "conversationId": "synthetic-photo",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "",
+        "focusRelation": "none",
+        "target": "self_agent",
+        "topicSwitch": true,
+        "expectedAction": "reply",
+        "invitationType": "none"
+      },
+      "gold_speaker": "speaker_b",
+      "id": "syn-15",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m3",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，我给社区摄影展写了四行简介，你帮我缩成两行。",
+            "at_ms": -6100,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "可以写「沿河走一段，把熟悉的街角再看一遍。社区摄影展本周开放。」",
+            "at_ms": -3200,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_1",
+            "text": "这两句够用了，谢啦。Nagi，再帮我写个雨伞寄存处的小牌子。",
+            "at_ms": 0,
+            "qq": {
+              "mentions": [
+                "agent"
+              ]
+            }
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "aa03482c91e6404d221551b27c01ec453e210409475a5e9250f50f8f7cf80233",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": "account_name_in_wire"
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent",
+        "speaker_c": "member_2"
+      },
+      "gold": {
+        "id": "syn-16",
+        "conversationId": "synthetic-seats",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "",
+        "focusRelation": "none",
+        "target": "unknown",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "none"
+      },
+      "id": "syn-16",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m4",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，周六手作课的座位我想挪一下。",
+            "at_ms": -5100,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "靠窗和靠门都还有位置，你选哪边？",
+            "at_ms": -2100,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_2",
+            "text": "我在排下周读书会的座位，靠窗和靠门也都空着。你准备选哪边？",
+            "at_ms": -2050,
+            "qq": {}
+          },
+          {
+            "id": "m4",
+            "sender": "member_1",
+            "text": "靠门吧。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "70e479a9086e6937c9346e4e1e526ba0c2dd09dc394b69740c0e6ae3513d6950",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "agent"
+      },
+      "gold": {
+        "id": "syn-17",
+        "conversationId": "synthetic-picnic",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "",
+        "focusRelation": "other",
+        "target": "group",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "none"
+      },
+      "id": "syn-17",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m3",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "Nagi，帮我看看野餐毯带一张够不够。",
+            "at_ms": -5400,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "agent",
+            "text": "把参加人数告诉我，我帮你估一下。",
+            "at_ms": -3700,
+            "qq": {
+              "replies": [
+                "m1"
+              ]
+            }
+          },
+          {
+            "id": "m3",
+            "sender": "member_1",
+            "text": "@all 周日要去野餐的各位，谁能带个保温壶？",
+            "at_ms": 0,
+            "qq": {
+              "mentions": [
+                "all"
+              ]
+            }
+          }
+        ],
+        "interactions": [
+          {
+            "id": "i1",
+            "turns": [
+              {
+                "source_id": "m1",
+                "reply_id": "m2"
+              }
+            ]
+          }
+        ],
+        "history_gap": false
+      },
+      "payload_sha256": "247b2a9720366394e1800578ed2146a10e5a4a8f668b9aa36349cfa53c97a565",
+      "projected_to_fixture_candidate": {
+        "i1": "f1"
+      },
+      "wire_issue": ""
+    },
+    {
+      "aliases": {
+        "speaker_a": "member_1",
+        "speaker_b": "member_2",
+        "speaker_c": "member_3"
+      },
+      "gold": {
+        "id": "syn-18",
+        "conversationId": "synthetic-doormat",
+        "source": "synthetic",
+        "provenance": "handcrafted_regression_v1",
+        "timeOrder": 1,
+        "explicitReplyTo": "",
+        "focusCandidateId": "",
+        "focusRelation": "none",
+        "target": "none",
+        "topicSwitch": false,
+        "expectedAction": "silent",
+        "invitationType": "none"
+      },
+      "id": "syn-18",
+      "local_projected_state": {
+        "self_sender": "agent",
+        "self_names": {
+          "qq_nickname": "Nagi"
+        },
+        "trigger_id": "m3",
+        "messages": [
+          {
+            "id": "m1",
+            "sender": "member_1",
+            "text": "门口那块地垫晒得卷边了。",
+            "at_ms": -3900,
+            "qq": {}
+          },
+          {
+            "id": "m2",
+            "sender": "member_2",
+            "text": "我刚才下去拿快递也看到了。",
+            "at_ms": -2300,
+            "qq": {}
+          },
+          {
+            "id": "m3",
+            "sender": "member_3",
+            "text": "原来是被太阳晒的，我还以为进水了。",
+            "at_ms": 0,
+            "qq": {}
+          }
+        ],
+        "interactions": [],
+        "history_gap": false
+      },
+      "payload_sha256": "f27a8c104886648e92760d4379a1b6887ed1c58e7c90ab7932c2c60ab3db2326",
+      "projected_to_fixture_candidate": {},
+      "wire_issue": ""
+    }
+  ],
+  "timeout_ms": 5000
+}

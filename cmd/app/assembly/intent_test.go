@@ -35,6 +35,38 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
 
+func TestSetupTracingUsesLegacyOnlyWhenDashboardConfigIsAbsent(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	legacy := config.Observability{Enabled: true, BaseURL: "http://legacy.invalid", ExportRawContent: false}
+	for _, tc := range []struct {
+		name  string
+		saved *settingsdomain.Langfuse
+	}{
+		{name: "inherited"},
+		{name: "explicitly disabled", saved: &settingsdomain.Langfuse{}},
+		{name: "unusable credentials", saved: &settingsdomain.Langfuse{Enabled: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: tc.saved}})
+			service, err := settingsapp.NewService(settingsapp.Options{Provider: provider, Logger: logger})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, telemetry, err := setupTracing(context.Background(), legacy, service, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.saved == nil {
+				if telemetry == nil || telemetry.Provider != nil || cfg.BaseURL != legacy.BaseURL || cfg.MetadataOnly {
+					t.Fatal("absent dashboard config should inherit legacy no-credential mode")
+				}
+			} else if telemetry != nil || cfg.BaseURL != "" {
+				t.Fatal("disabled or unusable dashboard config must not inherit the legacy destination")
+			}
+		})
+	}
+}
+
 // fakeProvider exposes canned tools without touching any external system.
 // fakeProvider 暴露预置工具，不接触任何外部系统。
 type fakeProvider struct {
@@ -612,4 +644,57 @@ func TestAccountCallNameRequiresConfiguredOrVerifiedOwner(t *testing.T) {
 	ctx := context.WithValue(context.Background(), runSettingsKey{}, provider.Settings())
 	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Role: settingsdomain.Role{BotName: "Renamed"}}})
 	check(executionSettings(ctx, provider).Role, frozenAccount, 1, "RoleName", "role")
+}
+
+type rolloutClassifier func(intentdomain.Input)
+
+func (f rolloutClassifier) Decide(_ context.Context, in intentdomain.Input) (intentdomain.Classification, error) {
+	f(in)
+	return intentdomain.Unavailable("classification_call_failed", 0, 0), nil
+}
+
+func TestWorkerSemanticV3Rollout(t *testing.T) {
+	live := settingsdomain.Settings{}
+	live.Intent.Enabled = true
+	live.AI.Enabled = true
+	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: live})
+	for _, tc := range []struct {
+		name, kind   string
+		bot, group   int64
+		listed, want bool
+	}{
+		{"default", "group", 1, 20, false, false}, {"listed", "group", 1, 20, true, true}, {"other account", "group", 2, 20, true, false}, {"other group", "group", 1, 21, true, false}, {"private", "private", 1, 20, true, false}, {"rollback", "group", 1, 20, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.listed {
+				live.SemanticV3Groups = []settingsdomain.SemanticV3Group{{BotID: 1, GroupID: 20}}
+			} else {
+				live.SemanticV3Groups = nil
+			}
+			provider.Store(settingsapp.Snapshot{Settings: live})
+			calls := 0
+			classifier := rolloutClassifier(func(in intentdomain.Input) {
+				calls++
+				if in.Task.Message.IsSelf(in.Task.BotID) || in.Task.Message.SenderID != 3-tc.bot {
+					t.Fatalf("user identity was not preserved: %+v", in.Task.Message)
+				}
+				if in.SemanticV3 != tc.want {
+					t.Errorf("v3=%v want %v", in.SemanticV3, tc.want)
+				}
+			})
+			scopes, err := scopeapp.NewService(&mutableScopeRepo{policy: scopedomain.Policy{ScopeType: scopedomain.ScopeType(tc.kind), ScopeID: tc.group, Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := intentapp.NewDecider(intentapp.Options{Scopes: scopes, Semantic: classifier, Recorder: &intentProcessorProbe{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			processor := intentProcessor{decider: d, settings: provider}
+			job := conversationdomain.Job{ID: 7, BotID: tc.bot, Kind: conversationdomain.Kind(tc.kind), TargetID: tc.group, Message: conversationdomain.Message{ID: 12, SenderID: 3 - tc.bot, CreatedAt: time.Now(), Text: "fixture"}}
+			if err := processor.Process(context.Background(), job); err != nil || calls != 1 {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
 }
