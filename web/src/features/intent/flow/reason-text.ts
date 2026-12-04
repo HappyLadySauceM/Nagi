@@ -56,6 +56,8 @@ const REASON_TEXT: Record<string, string> = {
   // Scene engine codes (intent-flow-v2).
   // 场景引擎原因码（intent-flow-v2）。
   scene_directed: '场景分类为指向本机器人',
+  open_group_reply: '群内有尚待回应的开放需求，机器人可以提供有效补充',
+  participation_ambiguous: '对话归属未确定',
   thread_continuation: '隐式延续与机器人的对话',
   score_reply: '回复必要性评分达到回复阈值',
   wait_score: '评分处于等待区间',

@@ -800,6 +800,75 @@ func TestEngineIncompleteExplicitWaits(t *testing.T) {
 	}
 }
 
+type participationMaterialFunc func(domain.Input) domain.Classification
+
+func (f participationMaterialFunc) Decide(_ context.Context, in domain.Input) (domain.Classification, error) {
+	return f(in), nil
+}
+
+func TestEngineReevaluationRetainsOriginalGroupRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply, wireMaterial, resolution string
+		sender                                int64
+		want                                  domain.Decision
+	}{
+		{"material delivered", "完整日志：go.mod file not found", "delivered", "unresolved", 0, domain.DecisionReply},
+		{"other subject", "周末打算去哪儿？", "unrelated", "unresolved", 0, domain.DecisionDefer},
+		{"already answered", "进项目根目录再执行，那里有 go.mod。", "awaiting", "resolved", 42, domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			ctx := context.Background()
+			cfg := h.decider.runtimeFor(ctx)
+			cfg.GroupParticipation, cfg.Enabled = true, true
+			ctx = WithRuntimeConfig(ctx, cfg)
+			task := groupTask(12)
+			task.Message.CreatedAt = time.Now().Add(-time.Second)
+			task.Message.Text = "小助手，下一条贴完整报错，请帮我看看。"
+			h.decider.semantic = participationMaterialFunc(func(in domain.Input) domain.Classification {
+				window, err := BuildRelationShadowInput(in, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if in.Request == nil {
+					raw, _ := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, CandidateID: "none",
+						AmbiguityPreference: "none", MessageState: domain.MessageStateIncomplete, Resolution: "unresolved",
+						IncrementalValue: "none", Control: "none", Refs: []string{window.TriggerID}})
+					return ParseGroupParticipation(window, raw)
+				}
+				if window.WaitingRelation != domain.GroupRelationDirected || !GroupParticipationRequest(window, false).WaitingForMaterial || len(window.Messages) != 2 {
+					t.Fatalf("incorrect re-evaluation projection: %+v", window)
+				}
+				raw, _ := json.Marshal(map[string]any{"material": tc.wireMaterial, "resolution": tc.resolution, "refs": []string{window.TriggerID, window.Messages[1].ID}})
+				return ParseGroupParticipation(window, raw)
+			})
+			if err := h.decider.ProcessTask(ctx, task); !isWait(err) {
+				t.Fatalf("initial request must wait: %v", err)
+			}
+			if len(h.requests.created) != 1 || h.requests.created[0].Scores["participation_wait_recipient"] != 1 {
+				t.Fatalf("original recipient was not saved: %+v", h.requests.created)
+			}
+			followup := groupTask(13).Message
+			if tc.sender != 0 {
+				followup.SenderID = tc.sender
+			}
+			followup.Text = tc.reply
+			followup.CreatedAt = time.Now()
+			thread := h.requests.created[0].ThreadKey
+			h.requests.threads[followup.RowID] = thread
+			h.requests.messages[task.ConversationID] = []domain.Message{followup}
+			err := h.decider.ProcessTask(ctx, task)
+			if (tc.want == domain.DecisionDefer && !isWait(err)) || (tc.want != domain.DecisionDefer && err != nil) {
+				t.Fatalf("re-evaluation: %v", err)
+			}
+			last := h.recorder.decisions[len(h.recorder.decisions)-1]
+			if last.Decision != tc.want {
+				t.Fatalf("got %s (%s), want %s", last.Decision, last.ReasonCode, tc.want)
+			}
+		})
+	}
+}
+
 // Control intents: mute, unmute and stop cancel pending output.
 // 控制意图：静默、解除与停止取消待发送输出。
 func TestEngineControlIntents(t *testing.T) {

@@ -115,6 +115,11 @@ func semanticV3ForJob(s settingsdomain.Settings, job conversationdomain.Job) boo
 		slices.Contains(s.SemanticV3Groups, settingsdomain.SemanticV3Group{BotID: job.BotID, GroupID: job.TargetID})
 }
 
+func participationForJob(s settingsdomain.Settings, job conversationdomain.Job) bool {
+	g := s.GroupParticipation
+	return g != nil && g.Enabled && g.Matches(job.BotID, string(job.Kind), job.TargetID)
+}
+
 // Process converts the job into an intent task and runs the decision pipeline.
 // Process 将任务转换为意图任务并执行决策流水线。
 func (p intentProcessor) Process(ctx context.Context, job conversationdomain.Job) error {
@@ -143,6 +148,10 @@ func (p intentProcessor) Process(ctx context.Context, job conversationdomain.Job
 		live := executionSettings(ctx, p.settings)
 		cfg := intentRuntime(live)
 		cfg.SemanticV3 = semanticV3ForJob(live, job)
+		if g := live.GroupParticipation; g != nil && g.Matches(job.BotID, string(job.Kind), job.TargetID) {
+			cfg.GroupParticipation = g.Enabled
+			cfg.GroupParticipationShadow = g.Shadow
+		}
 		ctx = intentapp.WithRuntimeConfig(ctx, cfg)
 	}
 	return p.decider.ProcessTask(ctx, intentdomain.Task{
@@ -532,6 +541,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	semantic.relationSource = decisionsRepo.ReadRelationShadowSource
 	if promptService == nil {
 		return nil, nil, nil, nil, nil, fmt.Errorf("assembly: prompt service required")
 	}
@@ -606,7 +616,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 				return shadowcapture.Capture(ctx, decisionsRepo, source)
 			}),
 		AfterJobDone: func(ctx context.Context, job conversationdomain.Job) error {
-			if job.ConsentProposalID != "" || !semanticV3ForJob(executionSettings(ctx, settings), job) || !semanticV3ForJob(settings.Settings(), job) {
+			frozen, live := executionSettings(ctx, settings), settings.Settings()
+			if job.ConsentProposalID != "" || !(semanticV3ForJob(frozen, job) && semanticV3ForJob(live, job) ||
+				participationForJob(frozen, job) && participationForJob(live, job)) {
 				return nil
 			}
 			ids, err := repo.ConfirmedJobOutboundIDs(ctx, job)

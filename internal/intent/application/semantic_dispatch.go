@@ -135,14 +135,21 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 					return reason, nil
 				}
 				dispatch := func() (string, error) {
-					if fence == nil {
-						return "", write()
+					guardedWrite := func() error {
+						if b.AllowDispatch != nil && !b.AllowDispatch() {
+							stopRun("participation_disabled")
+							return ErrIntentBackgroundDenied
+						}
+						return write()
 					}
-					return fence.WithIntentDisclosure(writeCtx, in.Task.BotID, in.Task.TargetID, dest, withMemory, revision, write)
+					if fence == nil {
+						return "", guardedWrite()
+					}
+					return fence.WithIntentDisclosure(writeCtx, in.Task.BotID, in.Task.TargetID, dest, withMemory, revision, guardedWrite)
 				}
 				var reason string
 				var err error
-				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
+				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupParticipation || in.GroupParticipationShadow || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
 						reason = b.CheckScope(writeCtx, in)
 						if reason != "" {

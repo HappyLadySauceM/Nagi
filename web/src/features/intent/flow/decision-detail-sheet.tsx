@@ -12,16 +12,80 @@ import { formatDateTime } from '../../../lib/format'
 import { Select } from '../../../components/ui/select'
 import { Card } from '../../../components/ui/card'
 import type { toInboundMessage } from '../../../lib/api/adapters/intent'
-import type { DecisionDetailEntry } from '../../../lib/api/contracts'
+import { DECISION_KIND_LABELS, type DecisionDetailEntry } from '../../../lib/api/contracts'
 import { DeliveryPanel } from './delivery-panel'
 import { ReplayControls } from './replay-controls'
 import { FlowRunView } from './flow-run-view'
 import { jobStatus, segmentLabels } from './inbound-labels'
 import { isSceneEngineRun } from './flow-versions'
 import { LegacyStepTimeline } from './legacy-step-timeline'
-import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT } from './reason-text'
+import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT, reasonText } from './reason-text'
 
 const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
+const GROUP_RELATIONS: Record<string, string> = {
+  same_speaker_continuation: '同一发言者接续与 Nagi 的对话',
+  directed_to_nagi: '本轮发言指向 Nagi',
+  directed_to_other: '本轮发言指向其他群友',
+  open_group: '对全群开放',
+  no_response: '无需参与',
+}
+const GROUP_STATUSES: Record<string, string> = {
+  complete: '判定完成',
+  failed: '判定失败',
+  skipped: '跳过判定',
+  unavailable: '归属未确认',
+}
+const AMBIGUITY_PREFERENCES: Record<string, string> = {
+  same_speaker_confirmed_reply: '发言指向有轻度歧义，按同一发言者已有的已送达回复接续',
+}
+
+function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) {
+  const participation = detail.groupParticipation
+  if (!participation) return null
+  const shadow = participation.shadowDecision
+  return (
+    <Card className="space-y-3 p-5 text-sm" aria-label="群聊参与归属">
+      <div className="flex items-center gap-2">
+        <h3 className="font-semibold">群聊参与归属</h3>
+        {shadow && <Badge variant="outline">旁路比较</Badge>}
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
+        <dd>{GROUP_RELATIONS[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
+        {participation.candidateId && <>
+          <dt className="text-muted-foreground">{shadow ? '旁路所选对话' : '所选对话'}</dt>
+          <dd className="font-mono">{participation.candidateId}</dd>
+        </>}
+        {participation.ambiguityPreference && <>
+          <dt className="text-muted-foreground">{shadow ? '旁路歧义偏好' : '歧义偏好'}</dt>
+          <dd>{AMBIGUITY_PREFERENCES[participation.ambiguityPreference] ?? participation.ambiguityPreference}</dd>
+        </>}
+        {shadow && <>
+          <dt className="text-muted-foreground">旁路候选动作</dt>
+          <dd>
+            {DECISION_KIND_LABELS[shadow]}
+            {participation.shadowReason && <span className="text-muted-foreground"> · {reasonText(participation.shadowReason)}</span>}
+          </dd>
+        </>}
+        <dt className="text-muted-foreground">{shadow ? '实际最终动作' : '最终动作'}</dt>
+        <dd>{DECISION_KIND_LABELS[detail.decision]}</dd>
+      </dl>
+      <div className="space-y-2">
+        <h4 className="font-medium">{shadow ? '旁路服务端证据消息' : '服务端证据消息'}</h4>
+        {participation.evidence.length > 0 ? (
+          <ul className="space-y-2">
+            {participation.evidence.map(({ ref, text }) => (
+              <li key={ref} className="rounded-lg border border-border p-2">
+                <span className="font-mono text-xs text-muted-foreground">{ref}</span>
+                {text && <p className="whitespace-pre-wrap break-words">{text}</p>}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-muted-foreground">暂无可查看的证据消息</p>}
+      </div>
+    </Card>
+  )
+}
 
 /** One-screen scene-engine answer: scene tag, matched hard rule, wait state and the five-dimension score. */
 function SceneSummary({ detail }: { detail: DecisionDetailEntry }) {
@@ -150,6 +214,7 @@ export function DecisionDetailSheet({
               )}
             </>
           ) : null}
+          {formal && <GroupParticipationSummary detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && <>
             {run && isSceneEngineRun(run) && <SceneSummary detail={formal} />}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -148,8 +149,9 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	if stamp != "" {
 		record = projectDecisionSteps(record)
 	}
+	var participation *v1.GroupParticipationDetail
 	if history {
-		record = attachSnapshotContext(r.Context(), h.svcCtx.Decisions, record, func(messages []map[string]any) []map[string]any {
+		participation = attachSnapshotDetails(r.Context(), h.svcCtx.Decisions, record, func(messages []map[string]any) []map[string]any {
 			return h.allowedHistorySources(r.Context(), record, messages)
 		})
 	} else {
@@ -171,7 +173,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			delivery.Items[i].Text = ""
 		}
 	}
-	detail := v1.DecisionDetail{DecisionInfo: toInfo(record), Scores: record.Scores, Run: intentapp.BuildRunFromRecord(record, delivery)}
+	detail := v1.DecisionDetail{
+		DecisionInfo: toInfo(record), Scores: record.Scores, Run: intentapp.BuildRunFromRecord(record, delivery),
+		GroupParticipation: participation,
+	}
 	if h.svcCtx.Conversation != nil {
 		ingress, err := h.svcCtx.Conversation.JobIngress(r.Context(), record.BotID, record.JobID)
 		if err != nil {
@@ -248,24 +253,18 @@ type snapshotSource interface {
 	Snapshot(context.Context, int64) (intentdomain.DecisionSnapshot, error)
 }
 
-// attachSnapshotContext copies the saved history into the context step so the
-// console can show the exact messages the decision used. A missing snapshot
-// leaves the step unchanged.
-// attachSnapshotContext 把已保存的历史写入上下文步骤，控制台因此能展示决策当时
-// 使用的消息。没有快照时保持步骤原样。
-func attachSnapshotContext(ctx context.Context, decisions intentcontracts.DecisionReader, record intentcontracts.DecisionRecord, filter ...func([]map[string]any) []map[string]any) intentcontracts.DecisionRecord {
+// attachSnapshotDetails projects retained history and participation evidence from the saved decision.
+// attachSnapshotDetails 从已保存决策中投影仍留存且获准读取的历史和参与证据。
+func attachSnapshotDetails(ctx context.Context, decisions intentcontracts.DecisionReader, record intentcontracts.DecisionRecord, filter func([]map[string]any) []map[string]any) *v1.GroupParticipationDetail {
 	source, ok := decisions.(snapshotSource)
 	if !ok {
-		return record
+		return nil
 	}
 	snapshot, err := source.Snapshot(ctx, record.ID)
 	if err != nil {
-		return record
+		return nil
 	}
-	messages := snapshotContextMessages(snapshot.Input)
-	if len(filter) > 0 {
-		messages = filter[0](messages)
-	}
+	messages := filter(snapshotContextMessages(snapshot.Input))
 	for i := range record.Steps {
 		step := &record.Steps[i]
 		if step.NodeID != intentdomain.NodeContext && step.Phase != intentdomain.StepContext {
@@ -276,7 +275,52 @@ func attachSnapshotContext(ctx context.Context, decisions intentcontracts.Decisi
 		}
 		step.Detail["Messages"] = messages
 	}
-	return record
+	return groupParticipationDetail(snapshot, filter)
+}
+
+func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter func([]map[string]any) []map[string]any) *v1.GroupParticipationDetail {
+	result := snapshot.Classification.GroupParticipation
+	if !snapshot.Input.GroupParticipation && (result == nil || result.ShadowDecision == "") {
+		return nil
+	}
+	if result == nil {
+		return &v1.GroupParticipationDetail{Status: "unavailable"}
+	}
+	out := &v1.GroupParticipationDetail{
+		Status: result.Status, Relation: result.Relation, AmbiguityPreference: result.AmbiguityPreference,
+		ShadowDecision: result.ShadowDecision, ShadowReason: result.ShadowReason,
+	}
+	if result.CandidateBound {
+		out.CandidateID = result.CandidateID
+	}
+	if len(result.Refs) == 0 || len(result.Refs) != len(result.EvidenceMessageIDs) {
+		return out
+	}
+	trigger := snapshot.Input.Task.Message
+	messages := map[int64]intentdomain.Message{trigger.MessageID: trigger}
+	duplicate := map[int64]bool{}
+	history := slices.Concat(snapshot.Input.Recent, snapshot.Input.GroupParticipationEvidence)
+	if request := snapshot.Input.Request; request != nil {
+		history = append(history, request.Accumulated...)
+		history = append(history, request.Delta...)
+	}
+	for _, message := range history {
+		if prior, exists := messages[message.MessageID]; exists && prior.RowID != message.RowID {
+			duplicate[message.MessageID] = true
+		} else if !exists {
+			messages[message.MessageID] = message
+		}
+	}
+	evidence := make([]map[string]any, 0, len(result.Refs))
+	for i, id := range result.EvidenceMessageIDs {
+		if id != 0 && !duplicate[id] {
+			evidence = append(evidence, map[string]any{"MessageID": id, "Ref": result.Refs[i], "Text": boundContextText(messages[id].Text)})
+		}
+	}
+	for _, item := range filter(evidence) {
+		out.Evidence = append(out.Evidence, v1.GroupParticipationEvidence{Ref: item["Ref"].(string), Text: item["Text"].(string)})
+	}
+	return out
 }
 
 // snapshotContextMessages returns the authorized history and marks the message

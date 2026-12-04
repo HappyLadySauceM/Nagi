@@ -99,6 +99,10 @@ type ScoreBreakdown struct {
 // ScoreDecision 计算细目并把总分映射为决策。强制闸门已给出结论时调用方
 // 跳过本函数；评分只在兜底路径运行。
 func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBreakdown, Decision, string) {
+	if in.Task.Kind == "group" && in.GroupParticipation {
+		hard := EvaluateHardRules(in, cls, meta)
+		return ScoreBreakdown{PolicyVersion: GroupParticipationVersion}, hard.Action, hard.ReasonCode
+	}
 	if usesV3Participation(in, cls) {
 		if hard := EvaluateHardRules(in, cls, meta); hard.ReasonCode != "" {
 			return ScoreBreakdown{PolicyVersion: v3ParticipationVersion}, hard.Action, hard.ReasonCode

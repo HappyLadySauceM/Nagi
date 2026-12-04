@@ -156,6 +156,9 @@ type Classification struct {
 	BackgroundFailure  string              `json:",omitempty"`
 	FailureCode        string
 	Available          bool
+
+	GroupParticipation        *GroupParticipationResult `json:"group_participation,omitempty"`
+	GroupParticipationHistory []Message                 `json:"-"`
 }
 
 // DisclosureRevision exposes the disclosure revision bound to this answer.

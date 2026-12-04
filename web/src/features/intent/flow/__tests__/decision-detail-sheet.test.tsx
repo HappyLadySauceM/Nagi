@@ -103,6 +103,7 @@ it('opens a second-level node drawer and Escape closes only the topmost layer', 
 
   expect(await screen.findByText('决策详情')).toBeVisible()
   fireEvent.click(await screen.findByRole('button', { name: '策略与权限 实际执行' }))
+  expect(screen.queryByLabelText('群聊参与归属')).toBeNull()
   expect(await screen.findByText('节点结论')).toBeVisible()
   const drawers = screen.getAllByRole('dialog', { hidden: true })
   expect(drawers).toHaveLength(2)
@@ -115,6 +116,44 @@ it('opens a second-level node drawer and Escape closes only the topmost layer', 
 
   fireEvent.keyDown(document, { key: 'Escape' })
   await waitFor(() => expect(screen.queryByText('决策详情')).toBeNull())
+  client.clear()
+})
+
+it.each([false, true])('shows verified group participation and the stored final decision (shadow=%s)', async shadow => {
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/v1/intent/decisions/42') {
+      return Promise.resolve(response({
+        ...detail,
+        Decision: 'silent',
+        GroupParticipation: {
+          Status: 'complete',
+          Relation: 'same_speaker_continuation',
+          CandidateID: 'i2',
+          AmbiguityPreference: 'same_speaker_confirmed_reply',
+          Evidence: [{ Ref: 'm2', Text: '可以继续帮你确认。' }],
+          ...(shadow ? { ShadowDecision: 'reply', ShadowReason: 'focus_followup' } : {}),
+        },
+      }))
+    }
+    if (url.pathname === '/api/v1/intent/flow') return Promise.resolve(response(flow))
+    return Promise.resolve(response({ Items: [], Limit: 20 }))
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
+
+  const card = within(await screen.findByLabelText('群聊参与归属'))
+  expect(card.getByText('同一发言者接续与 Nagi 的对话')).toBeVisible()
+  expect(card.getByText('可以继续帮你确认。')).toBeVisible()
+  expect(card.getByText(shadow ? '旁路所选对话' : '所选对话').nextElementSibling).toHaveTextContent('i2')
+  expect(card.getByText(shadow ? '旁路歧义偏好' : '歧义偏好')).toBeVisible()
+  expect(card.getByText('发言指向有轻度歧义，按同一发言者已有的已送达回复接续')).toBeVisible()
+  expect(card.getByText('沉默')).toBeVisible()
+  if (shadow) {
+    expect(card.getByText('旁路比较')).toBeVisible()
+    expect(card.getByText('旁路候选动作').nextElementSibling).toHaveTextContent('回复')
+    expect(card.getByText('实际最终动作')).toBeVisible()
+  }
   client.clear()
 })
 

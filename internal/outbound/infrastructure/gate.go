@@ -321,13 +321,50 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 		return d, domain.GateStale, nil
 	}
 	err = tx.QueryRow(ctx, `SELECT version,NOT closed AND expires_at>(SELECT created_at FROM messages WHERE id=$3) FROM group_topics WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, d.topic, scope.sourceID, d.input).Scan(&current, &active)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (!active || current != d.version && !evaluatedContributions) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !active {
 		return d, domain.GateStale, nil
 	}
 	if err != nil {
 		return d, "", err
 	}
+	if current != d.version && !evaluatedContributions {
+		currentMaterial, err := participationMaterialCurrent(ctx, tx, d, scope.sourceID, current)
+		if err != nil {
+			return d, "", err
+		}
+		if !currentMaterial {
+			return d, domain.GateStale, nil
+		}
+		d.version = current
+	}
+
 	return d, "", nil
+}
+
+// participationMaterialCurrent accepts only topic revisions represented by cited, merged material.
+// participationMaterialCurrent 仅接纳由已引用并合并的分条材料形成的话题版本。
+func participationMaterialCurrent(ctx context.Context, tx *db.Tx, d preparedDelivery, conversation string, current int64) (bool, error) {
+	var valid bool
+	err := tx.QueryRow(ctx, `WITH chosen AS (
+ SELECT s.input, s.semantic FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ WHERE d.job_id=$1 AND d.id=(SELECT max(id) FROM intent_decisions WHERE job_id=$1) AND d.decision='reply'
+ AND s.input @> '{"GroupParticipation":true,"Request":{"WaitReason":"collect_fragments"}}'
+ AND s.input#>'{Request,OriginJobID}'=to_jsonb($1::bigint)
+ AND NOT (s.input @> '{"Request":{"EvidenceTruncated":true}}')
+ AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","message_state":"complete"}}'
+ ) SELECT EXISTS(
+ SELECT 1 FROM chosen s JOIN messages origin ON origin.id=$2 AND origin.conversation_id=$3
+ WHERE $6::bigint>$5::bigint AND (
+  SELECT count(DISTINCT i.version) FROM group_topic_inputs i JOIN messages m ON m.id=i.route_id AND m.conversation_id=i.conversation_id
+  WHERE i.conversation_id=$3 AND i.topic_id=$4 AND i.version>$5 AND i.version<=$6
+  AND i.action IN ('follow_up','contribution') AND m.id>origin.id AND m.sender_id=origin.sender_id AND m.bot_id=origin.bot_id
+  AND m.direction='incoming' AND m.control_kind=''
+  AND s.input#>'{Request,MergedMessageIDs}' @> jsonb_build_array(m.id)
+  AND (s.input#>'{Request,Delta}' @> jsonb_build_array(jsonb_build_object('RowID',m.id))
+       OR s.input#>'{Request,Accumulated}' @> jsonb_build_array(jsonb_build_object('RowID',m.id)))
+  AND s.semantic#>'{group_participation,evidence_message_ids}' @> jsonb_build_array(m.platform_message_id)
+ )=$6-$5)`, d.job, d.input, conversation, d.topic, d.version, current).Scan(&valid)
+	return valid, err
 }
 
 func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now time.Time) (string, error) {

@@ -27,6 +27,7 @@ import (
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
@@ -240,6 +241,7 @@ func modelFingerprint(settings settingsdomain.Settings) string {
 // semanticRouter 依据实时配置选择 jev 或 openai 客户端，
 // 端点、模型或超时变化时重建。
 type semanticRouter struct {
+	relationSource     func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error)
 	adjudication       *settingsapp.Service
 	currentImageReader media.MessageReader
 	transport          intentinfra.RequestTransport
@@ -292,6 +294,9 @@ func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (int
 		}
 		return intentdomain.Classification{}, err
 	}
+	if in.GroupParticipation {
+		return r.decideGroupParticipation(ctx, decider, in, dest)
+	}
 	projection, evidence, reason := r.background.Prepare(ctx, in, dest)
 	if reason != "" {
 		return intentdomain.Classification{BackgroundFailure: reason}, nil
@@ -304,7 +309,22 @@ func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (int
 		}
 		return answer, err
 	}
-	return r.dispatch(ctx, decider, in, dest, evidence)
+	baseline := in
+	baseline.GroupParticipationShadow = false
+	answer, err := r.dispatch(ctx, decider, baseline, dest, evidence)
+	deadline, bounded := ctx.Deadline()
+	if in.GroupParticipationShadow && !in.FixedBackground && ctx.Err() == nil && (!bounded || time.Until(deadline) > 10*time.Second) {
+		candidate, _ := r.decideGroupParticipation(ctx, decider, in, dest)
+		answer.GroupParticipation = candidate.GroupParticipation
+		answer.GroupParticipationHistory = candidate.GroupParticipationHistory
+		if answer.GroupParticipation != nil {
+			answer.GroupParticipation.ShadowControl = candidate.Control
+		}
+		if answer.GroupParticipation == nil {
+			answer.GroupParticipation = &intentdomain.GroupParticipationResult{Status: "unavailable"}
+		}
+	}
+	return answer, err
 }
 
 func (r *semanticRouter) resolveCurrent(ctx context.Context) (intentapp.SemanticDecider, settingscontracts.IntentDestination, error) {

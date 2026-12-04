@@ -70,6 +70,10 @@ const projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
         h.id AS reply_id, h.created_at AS replied_at, o.id AS outbound_id, j.id AS job_id, d.reason_code,
         s.input->'Focus'->>'OutboundID' AS focus,
+        CASE WHEN s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
+          AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","relation":"same_speaker_continuation","candidate_bound":true,"message_state":"complete"}}'::jsonb
+          AND jsonb_typeof(s.semantic#>'{group_participation,bound_reply_message_id}')='number'
+          THEN s.semantic#>>'{group_participation,bound_reply_message_id}' END AS participation_anchor,
         (s.input#>'{CallIdentity,BotID}'=to_jsonb(c.bot_id) AND
          EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(s.input->'CallIdentity')='object'
                         THEN s.input->'CallIdentity' ELSE '{}'::jsonb END) AS name(key,value)
@@ -84,7 +88,10 @@ const projectInteractionSQL = `WITH proof AS (
            AND s.semantic#>>'{SemanticV3,prediction,speech_act}' IN ('question','request')
            AND s.semantic#>>'{SemanticV3,prediction,resolution}' IN ('unresolved','partial')
            AND COALESCE(s.semantic#>>'{SemanticV3,prediction,focus_candidate_id}','')=''
-           AND s.semantic#>>'{SemanticV3Window,outcome}'='answered'))) AS text_direct,
+           AND s.semantic#>>'{SemanticV3Window,outcome}'='answered')
+           OR (d.reason_code=$5 AND s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
+             AND s.semantic @> '{"Available":true,"Control":"none","group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}'::jsonb)
+           )) AS text_direct,
         p.send_permit_instance AS policy_instance, p.version AS policy_version
  FROM agent_outbound_messages o
  JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND j.status='done'
@@ -176,7 +183,11 @@ const projectInteractionSQL = `WITH proof AS (
            SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=p.conversation_id AND ambiguous.bot_id=p.bot_id
              AND ambiguous.platform_message_id=anchor.platform_message_id AND ambiguous.id<>anchor.id))
       OR (p.quote_count=0 AND p.reason_code=$4 AND prior.id::text=p.focus
-          AND prior.focus_claim_job_id=p.job_id AND prior.focus_consumed_by=p.outbound_id))
+          AND prior.focus_claim_job_id=p.job_id AND prior.focus_consumed_by=p.outbound_id)
+      OR (p.quote_count=0 AND p.reason_code IN ($3,$4) AND anchor.platform_message_id::text=p.participation_anchor
+          AND prior.focus_claim_job_id=p.job_id AND prior.focus_consumed_by=p.outbound_id
+          AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=p.conversation_id AND ambiguous.bot_id=p.bot_id
+                          AND ambiguous.platform_message_id=anchor.platform_message_id AND ambiguous.id<>anchor.id)))
  ) prev ON true
  WHERE prev.interaction_id IS NOT NULL OR (p.quote_count=0 AND ((p.self_at AND p.reason_code=$3) OR p.text_direct))
 )

@@ -140,6 +140,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if cls.Available && cls.Control == ControlUnmuteRequest {
 		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonUnmuteRequested, TaskAction: TaskActionUnmute}
 	}
+	if in.Task.Kind == "group" && in.GroupParticipation {
+		return groupParticipation(in, cls, meta)
+	}
 	// R05: an active personal silence suppresses directed interaction with its
 	// issuer while group-level observation keeps working.
 	// R05：生效的个人静默抑制与签发者的定向互动；群级仅观察继续生效。

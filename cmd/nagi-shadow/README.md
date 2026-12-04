@@ -23,3 +23,20 @@ JSON
 受信决策审计启用后，管理员可携带现有 Bearer 凭据调用 `GET /api/v1/intent/shadow/next?enable=true&bot_id=1&group_id=2`。一次请求从已提交日志的当前位置开始，最多等待 8 秒，返回该群下一次已完成决策的 `DecisionID`、`Observed`、`Candidate` 与动作是否变化的 `Changed`。每个服务实例最多同时处理两次采样，超限返回 429，等待期内无样本返回 204。关闭请求即停止本次采样，再次调用从新的日志位置开始。
 
 服务端使用生产 `Recalculate`，以已记录的语义分类、当前引擎配置和当前静默状态重新计算。每次读取都受账号、群策略及留存版本约束，重算前核对每条来源消息，返回前再次核对授权。来源无法完整验证的焦点或记忆样本返回 409，权限或留存变更同样结束本次采样。使用 `go test ./cmd/app/routes/intent -run TestShadowNext` 验证管理请求及撤销路径。
+
+
+## 群聊参与策略发布
+
+管理员可用 `PATCH /api/v1/settings` 更新单个账号和群的 `GroupParticipation` 分区。请求包含当前设置版本 `Version` 与 `Sections`，例如：
+
+```json
+{"Version":12,"Sections":{"GroupParticipation":{"BotID":1,"GroupID":2,"Shadow":true}}}
+```
+
+`Shadow:true` 保留生产决策与投递，额外评估同一群消息的候选关系，并把候选动作与原因写进决策快照。设置 `Enabled:true` 开启该群策略，两个模式互斥。将分区值设为 `null` 可回滚。未配置时继续原策略。只有该账号和群同时满足已配置的独立复核模型、路由与授权，且候选不确定时，`IndependentReview:true` 才允许复核一次。
+
+可把旁路决策的冻结快照和元数据交给以下命令，离线显示基线动作和实际运行的候选动作。命令不会调用模型或投递消息。
+
+```sh
+go run ./cmd/nagi-shadow -enable -bot 1 -group 2 -compare-participation < capture.json
+```

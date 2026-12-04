@@ -145,13 +145,15 @@ type decisionRunJournal interface {
 // RuntimeConfig 是可编辑配置的单次调用视图。决策器在每个任务上读取它，
 // 保存后的改动因此对下一次决策生效，无需重启进程。
 type RuntimeConfig struct {
-	SemanticV3   bool
-	Enabled      bool
-	AIEnabled    bool
-	HistoryLimit int
-	Provider     string
-	Model        string
-	Engine       domain.EngineConfig
+	GroupParticipation       bool
+	GroupParticipationShadow bool
+	SemanticV3               bool
+	Enabled                  bool
+	AIEnabled                bool
+	HistoryLimit             int
+	Provider                 string
+	Model                    string
+	Engine                   domain.EngineConfig
 }
 
 // RuntimeConfigProvider reports the current runtime configuration; nil means
@@ -317,12 +319,15 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 // 大小写不敏感。边界接受标点、空白、文本结尾，或拉丁名后直接跟非拉丁字符——
 // "nagi在不在" 与 "nagi!在不在" 同样是召唤。
 func nameCalled(in domain.Input) (summoned, referenceOnly bool) {
-	text := strings.TrimSpace(in.Task.Message.Text)
-	if text == "" || in.CallIdentity == nil || in.CallIdentity.BotID != in.Task.BotID {
+	if in.CallIdentity == nil || in.CallIdentity.BotID != in.Task.BotID {
 		return false, false
 	}
-	lower := strings.ToLower(text)
-	for _, name := range in.CallNames() {
+	return nameCall(in.Task.Message.Text, in.CallNames())
+}
+
+func nameCall(text string, names map[string]string) (summoned, referenceOnly bool) {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, name := range names {
 		candidate := strings.ToLower(strings.TrimSpace(name))
 		if candidate == "" {
 			continue
@@ -349,7 +354,7 @@ func nameCalled(in domain.Input) (summoned, referenceOnly bool) {
 	// "ssddffqxc547"。
 	token := leadingLatinToken(lower)
 	if len(token) >= 4 {
-		for _, name := range in.CallNames() {
+		for _, name := range names {
 			candidate := strings.ToLower(strings.TrimSpace(name))
 			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
 				return calledSuffix(lower[len(token):])
@@ -599,6 +604,15 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if found {
 		in.Request = &domain.RequestContext{WaitReason: domain.WaitReason(open.ReasonCode), ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
 			WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs}
+		if in.GroupParticipation && open.OriginJobID == task.JobID && open.OriginSenderID == task.Message.SenderID && in.Request.WaitReason == domain.WaitCollectFragments {
+			switch open.Scores["participation_wait_recipient"] {
+			case 1:
+				in.Request.ParticipationRelation = domain.GroupRelationDirected
+			case 2:
+				in.Request.ParticipationRelation = domain.GroupRelationOpen
+			}
+			in.Request.ParticipationReplyID = int64(open.Scores["participation_wait_reply_id"])
+		}
 		meta.Reevaluation = open.OriginJobID == task.JobID
 		meta.MergeCandidate = !meta.Reevaluation && open.OriginSenderID == task.Message.SenderID
 		if meta.Reevaluation {
@@ -627,7 +641,14 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				}
 				for _, m := range window {
 					text := []rune(groupEvidence(m, in.Now, "wait_delta").Text)
-					m.Text, m.Segments = string(text[:min(len(text), 192)]), nil
+					m.Text = string(text[:min(len(text), 192)])
+					if in.GroupParticipation || in.GroupParticipationShadow {
+						m.Segments = slices.DeleteFunc(m.Segments, func(s obdomain.Segment) bool {
+							return s.Type != obdomain.SegAt && s.Type != obdomain.SegReply
+						})
+					} else {
+						m.Segments = nil
+					}
 					if m.RowID <= open.EvidenceCursor {
 						in.Request.Accumulated = append(in.Request.Accumulated, m)
 					} else {
@@ -709,6 +730,22 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	}
 
 	decision := composeDecision(in, cls, meta, hard, latency)
+	if in.GroupParticipationShadow && cls.GroupParticipation != nil {
+		candidate := domain.Classification{
+			GroupParticipation: cls.GroupParticipation,
+			Available:          cls.GroupParticipation.Status == "complete",
+			Control:            cls.GroupParticipation.ShadowControl,
+			MessageState:       cls.GroupParticipation.MessageState,
+		}
+		if cls.GroupParticipation.Resolution == "resolved" {
+			candidate.AlreadyResolved = 1
+		}
+		shadow := in
+		shadow.GroupParticipation = true
+		projected := evaluateFrozenDecision(shadow, candidate, meta)
+		cls.GroupParticipation.ShadowDecision = string(projected.Decision)
+		cls.GroupParticipation.ShadowReason = projected.ReasonCode
+	}
 	observing := in.SemanticV3 && meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer
 	if observing && hard.ReasonCode == "" && (decision.ReasonCode == domain.ReasonWaitScore || decision.ReasonCode == domain.ReasonScoreReply) {
 		eligible := quietAnswer.Available || len(in.Request.Delta) > 0 && !in.Request.EvidenceTruncated && !historyDegraded &&
@@ -913,6 +950,9 @@ func composeDecision(in domain.Input, cls domain.Classification, meta domain.Met
 		SceneID: cls.PrimaryScene, ControlIntent: string(cls.Control), LatencyMS: latency,
 		Provider: in.Provider, Model: in.Model,
 	}
+	if in.Task.Kind == "group" && in.GroupParticipation {
+		decision.ScoreBreakdown.PolicyVersion = domain.GroupParticipationVersion
+	}
 	if scene, ok := domain.SceneByID(cls.PrimaryScene); ok {
 		decision.SceneClass = string(scene.Class)
 	}
@@ -1071,11 +1111,21 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 			return fmt.Errorf("intent: reschedule wait request: %w", err)
 		}
 	} else {
+		scores := flatInt(decision.Scores)
+		if in.GroupParticipation && cls.GroupParticipation != nil && decision.ReasonCode == domain.ReasonWaitMerge {
+			switch cls.GroupParticipation.Relation {
+			case domain.GroupRelationDirected, domain.GroupRelationContinuation:
+				scores["participation_wait_recipient"] = 1
+				scores["participation_wait_reply_id"] = int(cls.GroupParticipation.BoundReplyMessageID)
+			case domain.GroupRelationOpen:
+				scores["participation_wait_recipient"] = 2
+			}
+		}
 		created, exists, err := d.requests.CreateRequest(ctx, domain.RequestRecord{
 			BotID: task.BotID, ConversationID: task.ConversationID, OriginJobID: task.JobID,
 			OriginSenderID: task.Message.SenderID, ThreadKey: open.ThreadKey, EvidenceCursor: task.Message.RowID,
 			Kind: task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID, ReasonCode: string(domain.WaitReasonFor(cls)),
-			TotalScore: int(decision.Scores["total"]), Scores: flatInt(decision.Scores),
+			TotalScore: int(decision.Scores["total"]), Scores: scores,
 			MergedMessageIDs: []int64{task.Message.RowID}, LastMessageID: task.Message.RowID,
 		}, waitUntil)
 		if err != nil {
@@ -1291,6 +1341,8 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
 	in.SemanticV3 = runtime.SemanticV3 && in.Task.Kind == "group"
+	in.GroupParticipation = runtime.GroupParticipation && in.Task.Kind == "group"
+	in.GroupParticipationShadow = runtime.GroupParticipationShadow && in.Task.Kind == "group"
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
 	if d.groupNickname != nil && in.Task.Kind == "group" {
 		in.CallIdentity.GroupNickname = strings.TrimSpace(d.groupNickname(ctx, in.Task.BotID, in.Task.Kind, in.Task.TargetID))
@@ -1416,8 +1468,9 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
-				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3,
-				HistoryWindowSkipped: in.HistoryWindowSkipped, Activity: in.Activity,
+				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
+				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
+				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
 			Classification: cls, Prompt: in.Prompt, HardRule: hard,
@@ -1558,6 +1611,32 @@ func snapshotRecent(in domain.Input) []domain.Message {
 		recent = append(recent, m)
 	}
 	return recent
+}
+
+func snapshotGroupParticipationEvidence(in domain.Input, cls domain.Classification) []domain.Message {
+	if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || cls.GroupParticipation == nil {
+		return nil
+	}
+	known := map[int64]bool{in.Task.Message.MessageID: true}
+	for _, message := range in.Recent {
+		known[message.MessageID] = true
+	}
+	var evidence []domain.Message
+	batches := [][]domain.Message{cls.GroupParticipationHistory}
+	if in.Request != nil {
+		batches = append(batches, in.Request.Accumulated, in.Request.Delta)
+	}
+	for _, batch := range batches {
+		for _, message := range batch {
+			if message.MessageID != 0 && !known[message.MessageID] &&
+				slices.Contains(cls.GroupParticipation.EvidenceMessageIDs, message.MessageID) {
+				known[message.MessageID] = true
+				message.Segments = nil
+				evidence = append(evidence, message)
+			}
+		}
+	}
+	return evidence
 }
 
 // engineSteps renders the fixed v2 flow nodes for one decision.

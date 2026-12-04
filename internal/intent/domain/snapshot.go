@@ -53,6 +53,9 @@ type SnapshotInput struct {
 	Policy               scopedomain.Policy
 	Engine               EngineConfig
 	Now                  time.Time
+
+	GroupParticipation         bool      `json:",omitempty"`
+	GroupParticipationEvidence []Message `json:",omitempty"`
 }
 
 // DecisionSnapshot stores the original input, classification and prompt
