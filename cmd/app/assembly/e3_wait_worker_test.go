@@ -51,9 +51,9 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 		{name: "revoked_before_maturity", contribution: ack, resolution: "unresolved", final: "wait_reply_not_granted", revoke: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
-			defer cancel()
-			pool := isolatedE4WorkerPool(t, ctx)
+			setupCtx, stopSetup := context.WithTimeout(t.Context(), 30*time.Second)
+			defer stopSetup()
+			pool := isolatedE4WorkerPool(t, setupCtx)
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -62,7 +62,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 			}
 			const bot, group, asker, human, other int64 = 901, 902, 903, 904, 905
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			_, err := pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES($1)`, bot)
+			_, err := pool.Exec(setupCtx, `INSERT INTO bot_accounts(bot_id) VALUES($1)`, bot)
 			must(err)
 			sr, err := si.NewRepo(pool)
 			must(err)
@@ -72,7 +72,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 			policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead = true, true, true
 			policy.ReplyMode = sd.ModeIntentBased
 			policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
-			must(sr.Upsert(ctx, bot, policy))
+			must(sr.Upsert(setupCtx, bot, policy))
 			repo, err := ci.NewRepo(pool)
 			must(err)
 			conv, err := convo.NewService(repo, logger)
@@ -162,6 +162,9 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 			must(err)
 			worker, err := ci.NewWorker(repo, intentProcessor{decider: decider}, ci.WorkerOptions{Concurrency: 1, MaxAttempts: 1, PollInterval: 5 * time.Millisecond}, logger)
 			must(err)
+			stopSetup()
+			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+			defer cancel()
 			enqueue = func(sender, message int64, text string, topic int64) (int64, int64) {
 				must(ingress.Handle(ctx, ob.BotID(bot), ob.Event{Post: ob.PostMessage, Type: ob.TypeGroup, GroupID: ob.GroupID(group), UserID: ob.UserID(sender), Sender: ob.Sender{ID: ob.UserID(sender)}, MessageID: ob.MessageID(message), Segments: []ob.Segment{ob.Text(text)}}))
 				claim, err := repo.ClaimTopicRoute(ctx, time.Second)
@@ -188,7 +191,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 				}
 				return claim.MessageID, result.TopicID
 			}
-			runUntil := func(ready func() bool) {
+			runUntil := func(stage string, ready func() bool) {
 				workerCtx, stop := context.WithCancel(ctx)
 				done := make(chan error, 1)
 				go func() { done <- worker.Run(workerCtx) }()
@@ -201,7 +204,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 				for !ready() {
 					select {
 					case <-ctx.Done():
-						t.Fatal(ctx.Err())
+						t.Fatalf("%s: %v", stage, ctx.Err())
 					case <-time.After(5 * time.Millisecond):
 					}
 				}
@@ -210,7 +213,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 			row, topic := enqueue(asker, 1, question, 0)
 			var job int64
 			must(pool.QueryRow(ctx, `SELECT id FROM message_jobs WHERE incoming_message_id=$1`, row).Scan(&job))
-			runUntil(func() bool {
+			runUntil("waiting for the request to park", func() bool {
 				var parked bool
 				must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM message_jobs j JOIN intent_requests r ON r.origin_job_id=j.id WHERE j.id=$1 AND j.status='pending' AND j.attempts=0 AND r.state='open' AND r.reason_code='observe_human_answer' AND j.next_run_at=r.wait_expires_at AND j.next_run_at>clock_timestamp())`, job).Scan(&parked))
 				return parked
@@ -238,7 +241,7 @@ func TestWorkerObserveHumanAnswer(t *testing.T) {
 				policy.ToolPermissions["qq.reply.current"] = false
 				must(sr.Upsert(ctx, bot, policy))
 			}
-			runUntil(func() bool {
+			runUntil("waiting for the worker to settle jobs", func() bool {
 				var pending, failed int
 				must(pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('pending','processing')),count(*) FILTER (WHERE status<>'done' AND status NOT IN ('pending','processing')) FROM message_jobs`).Scan(&pending, &failed))
 				if pending != 0 {
