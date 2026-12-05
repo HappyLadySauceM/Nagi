@@ -16,6 +16,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -33,6 +35,9 @@ type MessageQuery struct {
 	order                             []message.OrderOption
 	inters                            []Interceptor
 	predicates                        []predicate.Message
+	withCurrentInteractions           *IntentInteractionQuery
+	withAdditionalInteractionSources  *IntentInteractionReceiptQuery
+	withAdditionalInteractionReplies  *IntentInteractionReceiptQuery
 	withInteractionRoots              *IntentInteractionTurnQuery
 	withInteractionSources            *IntentInteractionTurnQuery
 	withInteractionReplies            *IntentInteractionTurnQuery
@@ -78,6 +83,72 @@ func (_q *MessageQuery) Unique(unique bool) *MessageQuery {
 func (_q *MessageQuery) Order(o ...message.OrderOption) *MessageQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryCurrentInteractions chains the current query on the "current_interactions" edge.
+func (_q *MessageQuery) QueryCurrentInteractions() *IntentInteractionQuery {
+	query := (&IntentInteractionClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteraction.Table, intentinteraction.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.CurrentInteractionsTable, message.CurrentInteractionsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryAdditionalInteractionSources chains the current query on the "additional_interaction_sources" edge.
+func (_q *MessageQuery) QueryAdditionalInteractionSources() *IntentInteractionReceiptQuery {
+	query := (&IntentInteractionReceiptClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.AdditionalInteractionSourcesTable, message.AdditionalInteractionSourcesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryAdditionalInteractionReplies chains the current query on the "additional_interaction_replies" edge.
+func (_q *MessageQuery) QueryAdditionalInteractionReplies() *IntentInteractionReceiptQuery {
+	query := (&IntentInteractionReceiptClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.AdditionalInteractionRepliesTable, message.AdditionalInteractionRepliesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryInteractionRoots chains the current query on the "interaction_roots" edge.
@@ -492,6 +563,9 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		order:                             append([]message.OrderOption{}, _q.order...),
 		inters:                            append([]Interceptor{}, _q.inters...),
 		predicates:                        append([]predicate.Message{}, _q.predicates...),
+		withCurrentInteractions:           _q.withCurrentInteractions.Clone(),
+		withAdditionalInteractionSources:  _q.withAdditionalInteractionSources.Clone(),
+		withAdditionalInteractionReplies:  _q.withAdditionalInteractionReplies.Clone(),
 		withInteractionRoots:              _q.withInteractionRoots.Clone(),
 		withInteractionSources:            _q.withInteractionSources.Clone(),
 		withInteractionReplies:            _q.withInteractionReplies.Clone(),
@@ -506,6 +580,39 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithCurrentInteractions tells the query-builder to eager-load the nodes that are connected to
+// the "current_interactions" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithCurrentInteractions(opts ...func(*IntentInteractionQuery)) *MessageQuery {
+	query := (&IntentInteractionClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withCurrentInteractions = query
+	return _q
+}
+
+// WithAdditionalInteractionSources tells the query-builder to eager-load the nodes that are connected to
+// the "additional_interaction_sources" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithAdditionalInteractionSources(opts ...func(*IntentInteractionReceiptQuery)) *MessageQuery {
+	query := (&IntentInteractionReceiptClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAdditionalInteractionSources = query
+	return _q
+}
+
+// WithAdditionalInteractionReplies tells the query-builder to eager-load the nodes that are connected to
+// the "additional_interaction_replies" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithAdditionalInteractionReplies(opts ...func(*IntentInteractionReceiptQuery)) *MessageQuery {
+	query := (&IntentInteractionReceiptClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAdditionalInteractionReplies = query
+	return _q
 }
 
 // WithInteractionRoots tells the query-builder to eager-load the nodes that are connected to
@@ -696,7 +803,10 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	var (
 		nodes       = []*Message{}
 		_spec       = _q.querySpec()
-		loadedTypes = [10]bool{
+		loadedTypes = [13]bool{
+			_q.withCurrentInteractions != nil,
+			_q.withAdditionalInteractionSources != nil,
+			_q.withAdditionalInteractionReplies != nil,
 			_q.withInteractionRoots != nil,
 			_q.withInteractionSources != nil,
 			_q.withInteractionReplies != nil,
@@ -729,6 +839,33 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withCurrentInteractions; query != nil {
+		if err := _q.loadCurrentInteractions(ctx, query, nodes,
+			func(n *Message) { n.Edges.CurrentInteractions = []*IntentInteraction{} },
+			func(n *Message, e *IntentInteraction) {
+				n.Edges.CurrentInteractions = append(n.Edges.CurrentInteractions, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAdditionalInteractionSources; query != nil {
+		if err := _q.loadAdditionalInteractionSources(ctx, query, nodes,
+			func(n *Message) { n.Edges.AdditionalInteractionSources = []*IntentInteractionReceipt{} },
+			func(n *Message, e *IntentInteractionReceipt) {
+				n.Edges.AdditionalInteractionSources = append(n.Edges.AdditionalInteractionSources, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAdditionalInteractionReplies; query != nil {
+		if err := _q.loadAdditionalInteractionReplies(ctx, query, nodes,
+			func(n *Message) { n.Edges.AdditionalInteractionReplies = []*IntentInteractionReceipt{} },
+			func(n *Message, e *IntentInteractionReceipt) {
+				n.Edges.AdditionalInteractionReplies = append(n.Edges.AdditionalInteractionReplies, e)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withInteractionRoots; query != nil {
 		if err := _q.loadInteractionRoots(ctx, query, nodes,
@@ -814,6 +951,96 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	return nodes, nil
 }
 
+func (_q *MessageQuery) loadCurrentInteractions(ctx context.Context, query *IntentInteractionQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteraction)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteraction.FieldCurrentSourceMessageID)
+	}
+	query.Where(predicate.IntentInteraction(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.CurrentInteractionsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.CurrentSourceMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "current_source_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *MessageQuery) loadAdditionalInteractionSources(ctx context.Context, query *IntentInteractionReceiptQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionReceipt)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteractionreceipt.FieldSourceMessageID)
+	}
+	query.Where(predicate.IntentInteractionReceipt(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.AdditionalInteractionSourcesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.SourceMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "source_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *MessageQuery) loadAdditionalInteractionReplies(ctx context.Context, query *IntentInteractionReceiptQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionReceipt)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteractionreceipt.FieldReplyMessageID)
+	}
+	query.Where(predicate.IntentInteractionReceipt(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.AdditionalInteractionRepliesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.ReplyMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "reply_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *MessageQuery) loadInteractionRoots(ctx context.Context, query *IntentInteractionTurnQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteractionTurn)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[int64]*Message)

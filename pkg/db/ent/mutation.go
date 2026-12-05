@@ -32,6 +32,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionsnapshot"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
@@ -90,6 +92,8 @@ const (
 	TypeIntentDecisionRun             = "IntentDecisionRun"
 	TypeIntentDecisionSnapshot        = "IntentDecisionSnapshot"
 	TypeIntentDecisionStep            = "IntentDecisionStep"
+	TypeIntentInteraction             = "IntentInteraction"
+	TypeIntentInteractionReceipt      = "IntentInteractionReceipt"
 	TypeIntentInteractionTurn         = "IntentInteractionTurn"
 	TypeIntentPromptVersion           = "IntentPromptVersion"
 	TypeIntentReplayEvaluation        = "IntentReplayEvaluation"
@@ -10132,6 +10136,9 @@ type ConversationMutation struct {
 	addtarget_id                                     *int64
 	last_message_at                                  *time.Time
 	clearedFields                                    map[string]struct{}
+	interactions                                     map[uuid.UUID]struct{}
+	removedinteractions                              map[uuid.UUID]struct{}
+	clearedinteractions                              bool
 	bot_id_ref                                       *int64
 	clearedbot_id_ref                                bool
 	messages_conversation_id                         map[int64]struct{}
@@ -10436,6 +10443,60 @@ func (m *ConversationMutation) LastMessageAtCleared() bool {
 func (m *ConversationMutation) ResetLastMessageAt() {
 	m.last_message_at = nil
 	delete(m.clearedFields, conversation.FieldLastMessageAt)
+}
+
+// AddInteractionIDs adds the "interactions" edge to the IntentInteraction entity by ids.
+func (m *ConversationMutation) AddInteractionIDs(ids ...uuid.UUID) {
+	if m.interactions == nil {
+		m.interactions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.interactions[ids[i]] = struct{}{}
+	}
+}
+
+// ClearInteractions clears the "interactions" edge to the IntentInteraction entity.
+func (m *ConversationMutation) ClearInteractions() {
+	m.clearedinteractions = true
+}
+
+// InteractionsCleared reports if the "interactions" edge to the IntentInteraction entity was cleared.
+func (m *ConversationMutation) InteractionsCleared() bool {
+	return m.clearedinteractions
+}
+
+// RemoveInteractionIDs removes the "interactions" edge to the IntentInteraction entity by IDs.
+func (m *ConversationMutation) RemoveInteractionIDs(ids ...uuid.UUID) {
+	if m.removedinteractions == nil {
+		m.removedinteractions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.interactions, ids[i])
+		m.removedinteractions[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedInteractions returns the removed IDs of the "interactions" edge to the IntentInteraction entity.
+func (m *ConversationMutation) RemovedInteractionsIDs() (ids []uuid.UUID) {
+	for id := range m.removedinteractions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// InteractionsIDs returns the "interactions" edge IDs in the mutation.
+func (m *ConversationMutation) InteractionsIDs() (ids []uuid.UUID) {
+	for id := range m.interactions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetInteractions resets all changes to the "interactions" edge.
+func (m *ConversationMutation) ResetInteractions() {
+	m.interactions = nil
+	m.clearedinteractions = false
+	m.removedinteractions = nil
 }
 
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by id.
@@ -11010,7 +11071,10 @@ func (m *ConversationMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ConversationMutation) AddedEdges() []string {
-	edges := make([]string, 0, 7)
+	edges := make([]string, 0, 8)
+	if m.interactions != nil {
+		edges = append(edges, conversation.EdgeInteractions)
+	}
 	if m.bot_id_ref != nil {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -11039,6 +11103,12 @@ func (m *ConversationMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *ConversationMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case conversation.EdgeInteractions:
+		ids := make([]ent.Value, 0, len(m.interactions))
+		for id := range m.interactions {
+			ids = append(ids, id)
+		}
+		return ids
 	case conversation.EdgeBotIDRef:
 		if id := m.bot_id_ref; id != nil {
 			return []ent.Value{*id}
@@ -11085,7 +11155,10 @@ func (m *ConversationMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ConversationMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 7)
+	edges := make([]string, 0, 8)
+	if m.removedinteractions != nil {
+		edges = append(edges, conversation.EdgeInteractions)
+	}
 	if m.removedmessages_conversation_id != nil {
 		edges = append(edges, conversation.EdgeMessagesConversationID)
 	}
@@ -11111,6 +11184,12 @@ func (m *ConversationMutation) RemovedEdges() []string {
 // the given name in this mutation.
 func (m *ConversationMutation) RemovedIDs(name string) []ent.Value {
 	switch name {
+	case conversation.EdgeInteractions:
+		ids := make([]ent.Value, 0, len(m.removedinteractions))
+		for id := range m.removedinteractions {
+			ids = append(ids, id)
+		}
+		return ids
 	case conversation.EdgeMessagesConversationID:
 		ids := make([]ent.Value, 0, len(m.removedmessages_conversation_id))
 		for id := range m.removedmessages_conversation_id {
@@ -11153,7 +11232,10 @@ func (m *ConversationMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ConversationMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 7)
+	edges := make([]string, 0, 8)
+	if m.clearedinteractions {
+		edges = append(edges, conversation.EdgeInteractions)
+	}
 	if m.clearedbot_id_ref {
 		edges = append(edges, conversation.EdgeBotIDRef)
 	}
@@ -11182,6 +11264,8 @@ func (m *ConversationMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *ConversationMutation) EdgeCleared(name string) bool {
 	switch name {
+	case conversation.EdgeInteractions:
+		return m.clearedinteractions
 	case conversation.EdgeBotIDRef:
 		return m.clearedbot_id_ref
 	case conversation.EdgeMessagesConversationID:
@@ -11215,6 +11299,9 @@ func (m *ConversationMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ConversationMutation) ResetEdge(name string) error {
 	switch name {
+	case conversation.EdgeInteractions:
+		m.ResetInteractions()
+		return nil
 	case conversation.EdgeBotIDRef:
 		m.ResetBotIDRef()
 		return nil
@@ -20393,28 +20480,1445 @@ func (m *IntentDecisionStepMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown IntentDecisionStep edge %s", name)
 }
 
+// IntentInteractionMutation represents an operation that mutates the IntentInteraction nodes in the graph.
+type IntentInteractionMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *uuid.UUID
+	owner_sender_id       *int64
+	addowner_sender_id    *int64
+	state                 *string
+	version               *int64
+	addversion            *int64
+	last_activity_at      *time.Time
+	hard_deadline         *time.Time
+	clearedFields         map[string]struct{}
+	conversation          *uuid.UUID
+	clearedconversation   bool
+	current_source        *int64
+	clearedcurrent_source bool
+	done                  bool
+	oldValue              func(context.Context) (*IntentInteraction, error)
+	predicates            []predicate.IntentInteraction
+}
+
+var _ ent.Mutation = (*IntentInteractionMutation)(nil)
+
+// intentinteractionOption allows management of the mutation configuration using functional options.
+type intentinteractionOption func(*IntentInteractionMutation)
+
+// newIntentInteractionMutation creates new mutation for the IntentInteraction entity.
+func newIntentInteractionMutation(c config, op Op, opts ...intentinteractionOption) *IntentInteractionMutation {
+	m := &IntentInteractionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeIntentInteraction,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withIntentInteractionID sets the ID field of the mutation.
+func withIntentInteractionID(id uuid.UUID) intentinteractionOption {
+	return func(m *IntentInteractionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *IntentInteraction
+		)
+		m.oldValue = func(ctx context.Context) (*IntentInteraction, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().IntentInteraction.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withIntentInteraction sets the old IntentInteraction of the mutation.
+func withIntentInteraction(node *IntentInteraction) intentinteractionOption {
+	return func(m *IntentInteractionMutation) {
+		m.oldValue = func(context.Context) (*IntentInteraction, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m IntentInteractionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m IntentInteractionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of IntentInteraction entities.
+func (m *IntentInteractionMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *IntentInteractionMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *IntentInteractionMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().IntentInteraction.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *IntentInteractionMutation) SetConversationID(u uuid.UUID) {
+	m.conversation = &u
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *IntentInteractionMutation) ConversationID() (r uuid.UUID, exists bool) {
+	v := m.conversation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *IntentInteractionMutation) ResetConversationID() {
+	m.conversation = nil
+}
+
+// SetOwnerSenderID sets the "owner_sender_id" field.
+func (m *IntentInteractionMutation) SetOwnerSenderID(i int64) {
+	m.owner_sender_id = &i
+	m.addowner_sender_id = nil
+}
+
+// OwnerSenderID returns the value of the "owner_sender_id" field in the mutation.
+func (m *IntentInteractionMutation) OwnerSenderID() (r int64, exists bool) {
+	v := m.owner_sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerSenderID returns the old "owner_sender_id" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldOwnerSenderID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerSenderID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerSenderID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerSenderID: %w", err)
+	}
+	return oldValue.OwnerSenderID, nil
+}
+
+// AddOwnerSenderID adds i to the "owner_sender_id" field.
+func (m *IntentInteractionMutation) AddOwnerSenderID(i int64) {
+	if m.addowner_sender_id != nil {
+		*m.addowner_sender_id += i
+	} else {
+		m.addowner_sender_id = &i
+	}
+}
+
+// AddedOwnerSenderID returns the value that was added to the "owner_sender_id" field in this mutation.
+func (m *IntentInteractionMutation) AddedOwnerSenderID() (r int64, exists bool) {
+	v := m.addowner_sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetOwnerSenderID resets all changes to the "owner_sender_id" field.
+func (m *IntentInteractionMutation) ResetOwnerSenderID() {
+	m.owner_sender_id = nil
+	m.addowner_sender_id = nil
+}
+
+// SetCurrentSourceMessageID sets the "current_source_message_id" field.
+func (m *IntentInteractionMutation) SetCurrentSourceMessageID(i int64) {
+	m.current_source = &i
+}
+
+// CurrentSourceMessageID returns the value of the "current_source_message_id" field in the mutation.
+func (m *IntentInteractionMutation) CurrentSourceMessageID() (r int64, exists bool) {
+	v := m.current_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrentSourceMessageID returns the old "current_source_message_id" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldCurrentSourceMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrentSourceMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrentSourceMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrentSourceMessageID: %w", err)
+	}
+	return oldValue.CurrentSourceMessageID, nil
+}
+
+// ResetCurrentSourceMessageID resets all changes to the "current_source_message_id" field.
+func (m *IntentInteractionMutation) ResetCurrentSourceMessageID() {
+	m.current_source = nil
+}
+
+// SetState sets the "state" field.
+func (m *IntentInteractionMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *IntentInteractionMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *IntentInteractionMutation) ResetState() {
+	m.state = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *IntentInteractionMutation) SetVersion(i int64) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *IntentInteractionMutation) Version() (r int64, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *IntentInteractionMutation) AddVersion(i int64) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *IntentInteractionMutation) AddedVersion() (r int64, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *IntentInteractionMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetLastActivityAt sets the "last_activity_at" field.
+func (m *IntentInteractionMutation) SetLastActivityAt(t time.Time) {
+	m.last_activity_at = &t
+}
+
+// LastActivityAt returns the value of the "last_activity_at" field in the mutation.
+func (m *IntentInteractionMutation) LastActivityAt() (r time.Time, exists bool) {
+	v := m.last_activity_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastActivityAt returns the old "last_activity_at" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldLastActivityAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastActivityAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastActivityAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastActivityAt: %w", err)
+	}
+	return oldValue.LastActivityAt, nil
+}
+
+// ResetLastActivityAt resets all changes to the "last_activity_at" field.
+func (m *IntentInteractionMutation) ResetLastActivityAt() {
+	m.last_activity_at = nil
+}
+
+// SetHardDeadline sets the "hard_deadline" field.
+func (m *IntentInteractionMutation) SetHardDeadline(t time.Time) {
+	m.hard_deadline = &t
+}
+
+// HardDeadline returns the value of the "hard_deadline" field in the mutation.
+func (m *IntentInteractionMutation) HardDeadline() (r time.Time, exists bool) {
+	v := m.hard_deadline
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHardDeadline returns the old "hard_deadline" field's value of the IntentInteraction entity.
+// If the IntentInteraction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionMutation) OldHardDeadline(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHardDeadline is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHardDeadline requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHardDeadline: %w", err)
+	}
+	return oldValue.HardDeadline, nil
+}
+
+// ResetHardDeadline resets all changes to the "hard_deadline" field.
+func (m *IntentInteractionMutation) ResetHardDeadline() {
+	m.hard_deadline = nil
+}
+
+// ClearConversation clears the "conversation" edge to the Conversation entity.
+func (m *IntentInteractionMutation) ClearConversation() {
+	m.clearedconversation = true
+	m.clearedFields[intentinteraction.FieldConversationID] = struct{}{}
+}
+
+// ConversationCleared reports if the "conversation" edge to the Conversation entity was cleared.
+func (m *IntentInteractionMutation) ConversationCleared() bool {
+	return m.clearedconversation
+}
+
+// ConversationIDs returns the "conversation" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ConversationID instead. It exists only for internal usage by the builders.
+func (m *IntentInteractionMutation) ConversationIDs() (ids []uuid.UUID) {
+	if id := m.conversation; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetConversation resets all changes to the "conversation" edge.
+func (m *IntentInteractionMutation) ResetConversation() {
+	m.conversation = nil
+	m.clearedconversation = false
+}
+
+// SetCurrentSourceID sets the "current_source" edge to the Message entity by id.
+func (m *IntentInteractionMutation) SetCurrentSourceID(id int64) {
+	m.current_source = &id
+}
+
+// ClearCurrentSource clears the "current_source" edge to the Message entity.
+func (m *IntentInteractionMutation) ClearCurrentSource() {
+	m.clearedcurrent_source = true
+	m.clearedFields[intentinteraction.FieldCurrentSourceMessageID] = struct{}{}
+}
+
+// CurrentSourceCleared reports if the "current_source" edge to the Message entity was cleared.
+func (m *IntentInteractionMutation) CurrentSourceCleared() bool {
+	return m.clearedcurrent_source
+}
+
+// CurrentSourceID returns the "current_source" edge ID in the mutation.
+func (m *IntentInteractionMutation) CurrentSourceID() (id int64, exists bool) {
+	if m.current_source != nil {
+		return *m.current_source, true
+	}
+	return
+}
+
+// CurrentSourceIDs returns the "current_source" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// CurrentSourceID instead. It exists only for internal usage by the builders.
+func (m *IntentInteractionMutation) CurrentSourceIDs() (ids []int64) {
+	if id := m.current_source; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetCurrentSource resets all changes to the "current_source" edge.
+func (m *IntentInteractionMutation) ResetCurrentSource() {
+	m.current_source = nil
+	m.clearedcurrent_source = false
+}
+
+// Where appends a list predicates to the IntentInteractionMutation builder.
+func (m *IntentInteractionMutation) Where(ps ...predicate.IntentInteraction) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the IntentInteractionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *IntentInteractionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.IntentInteraction, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *IntentInteractionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *IntentInteractionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (IntentInteraction).
+func (m *IntentInteractionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *IntentInteractionMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.conversation != nil {
+		fields = append(fields, intentinteraction.FieldConversationID)
+	}
+	if m.owner_sender_id != nil {
+		fields = append(fields, intentinteraction.FieldOwnerSenderID)
+	}
+	if m.current_source != nil {
+		fields = append(fields, intentinteraction.FieldCurrentSourceMessageID)
+	}
+	if m.state != nil {
+		fields = append(fields, intentinteraction.FieldState)
+	}
+	if m.version != nil {
+		fields = append(fields, intentinteraction.FieldVersion)
+	}
+	if m.last_activity_at != nil {
+		fields = append(fields, intentinteraction.FieldLastActivityAt)
+	}
+	if m.hard_deadline != nil {
+		fields = append(fields, intentinteraction.FieldHardDeadline)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *IntentInteractionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case intentinteraction.FieldConversationID:
+		return m.ConversationID()
+	case intentinteraction.FieldOwnerSenderID:
+		return m.OwnerSenderID()
+	case intentinteraction.FieldCurrentSourceMessageID:
+		return m.CurrentSourceMessageID()
+	case intentinteraction.FieldState:
+		return m.State()
+	case intentinteraction.FieldVersion:
+		return m.Version()
+	case intentinteraction.FieldLastActivityAt:
+		return m.LastActivityAt()
+	case intentinteraction.FieldHardDeadline:
+		return m.HardDeadline()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *IntentInteractionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case intentinteraction.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case intentinteraction.FieldOwnerSenderID:
+		return m.OldOwnerSenderID(ctx)
+	case intentinteraction.FieldCurrentSourceMessageID:
+		return m.OldCurrentSourceMessageID(ctx)
+	case intentinteraction.FieldState:
+		return m.OldState(ctx)
+	case intentinteraction.FieldVersion:
+		return m.OldVersion(ctx)
+	case intentinteraction.FieldLastActivityAt:
+		return m.OldLastActivityAt(ctx)
+	case intentinteraction.FieldHardDeadline:
+		return m.OldHardDeadline(ctx)
+	}
+	return nil, fmt.Errorf("unknown IntentInteraction field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentInteractionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case intentinteraction.FieldConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case intentinteraction.FieldOwnerSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerSenderID(v)
+		return nil
+	case intentinteraction.FieldCurrentSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrentSourceMessageID(v)
+		return nil
+	case intentinteraction.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case intentinteraction.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case intentinteraction.FieldLastActivityAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastActivityAt(v)
+		return nil
+	case intentinteraction.FieldHardDeadline:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHardDeadline(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteraction field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *IntentInteractionMutation) AddedFields() []string {
+	var fields []string
+	if m.addowner_sender_id != nil {
+		fields = append(fields, intentinteraction.FieldOwnerSenderID)
+	}
+	if m.addversion != nil {
+		fields = append(fields, intentinteraction.FieldVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *IntentInteractionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case intentinteraction.FieldOwnerSenderID:
+		return m.AddedOwnerSenderID()
+	case intentinteraction.FieldVersion:
+		return m.AddedVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentInteractionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case intentinteraction.FieldOwnerSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOwnerSenderID(v)
+		return nil
+	case intentinteraction.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteraction numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *IntentInteractionMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *IntentInteractionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *IntentInteractionMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown IntentInteraction nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *IntentInteractionMutation) ResetField(name string) error {
+	switch name {
+	case intentinteraction.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case intentinteraction.FieldOwnerSenderID:
+		m.ResetOwnerSenderID()
+		return nil
+	case intentinteraction.FieldCurrentSourceMessageID:
+		m.ResetCurrentSourceMessageID()
+		return nil
+	case intentinteraction.FieldState:
+		m.ResetState()
+		return nil
+	case intentinteraction.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case intentinteraction.FieldLastActivityAt:
+		m.ResetLastActivityAt()
+		return nil
+	case intentinteraction.FieldHardDeadline:
+		m.ResetHardDeadline()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteraction field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *IntentInteractionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.conversation != nil {
+		edges = append(edges, intentinteraction.EdgeConversation)
+	}
+	if m.current_source != nil {
+		edges = append(edges, intentinteraction.EdgeCurrentSource)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *IntentInteractionMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case intentinteraction.EdgeConversation:
+		if id := m.conversation; id != nil {
+			return []ent.Value{*id}
+		}
+	case intentinteraction.EdgeCurrentSource:
+		if id := m.current_source; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *IntentInteractionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *IntentInteractionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *IntentInteractionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedconversation {
+		edges = append(edges, intentinteraction.EdgeConversation)
+	}
+	if m.clearedcurrent_source {
+		edges = append(edges, intentinteraction.EdgeCurrentSource)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *IntentInteractionMutation) EdgeCleared(name string) bool {
+	switch name {
+	case intentinteraction.EdgeConversation:
+		return m.clearedconversation
+	case intentinteraction.EdgeCurrentSource:
+		return m.clearedcurrent_source
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *IntentInteractionMutation) ClearEdge(name string) error {
+	switch name {
+	case intentinteraction.EdgeConversation:
+		m.ClearConversation()
+		return nil
+	case intentinteraction.EdgeCurrentSource:
+		m.ClearCurrentSource()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteraction unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *IntentInteractionMutation) ResetEdge(name string) error {
+	switch name {
+	case intentinteraction.EdgeConversation:
+		m.ResetConversation()
+		return nil
+	case intentinteraction.EdgeCurrentSource:
+		m.ResetCurrentSource()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteraction edge %s", name)
+}
+
+// IntentInteractionReceiptMutation represents an operation that mutates the IntentInteractionReceipt nodes in the graph.
+type IntentInteractionReceiptMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int64
+	replied_at    *time.Time
+	clearedFields map[string]struct{}
+	source        *int64
+	clearedsource bool
+	reply         *int64
+	clearedreply  bool
+	done          bool
+	oldValue      func(context.Context) (*IntentInteractionReceipt, error)
+	predicates    []predicate.IntentInteractionReceipt
+}
+
+var _ ent.Mutation = (*IntentInteractionReceiptMutation)(nil)
+
+// intentinteractionreceiptOption allows management of the mutation configuration using functional options.
+type intentinteractionreceiptOption func(*IntentInteractionReceiptMutation)
+
+// newIntentInteractionReceiptMutation creates new mutation for the IntentInteractionReceipt entity.
+func newIntentInteractionReceiptMutation(c config, op Op, opts ...intentinteractionreceiptOption) *IntentInteractionReceiptMutation {
+	m := &IntentInteractionReceiptMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeIntentInteractionReceipt,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withIntentInteractionReceiptID sets the ID field of the mutation.
+func withIntentInteractionReceiptID(id int64) intentinteractionreceiptOption {
+	return func(m *IntentInteractionReceiptMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *IntentInteractionReceipt
+		)
+		m.oldValue = func(ctx context.Context) (*IntentInteractionReceipt, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().IntentInteractionReceipt.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withIntentInteractionReceipt sets the old IntentInteractionReceipt of the mutation.
+func withIntentInteractionReceipt(node *IntentInteractionReceipt) intentinteractionreceiptOption {
+	return func(m *IntentInteractionReceiptMutation) {
+		m.oldValue = func(context.Context) (*IntentInteractionReceipt, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m IntentInteractionReceiptMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m IntentInteractionReceiptMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of IntentInteractionReceipt entities.
+func (m *IntentInteractionReceiptMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *IntentInteractionReceiptMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *IntentInteractionReceiptMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().IntentInteractionReceipt.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetSourceMessageID sets the "source_message_id" field.
+func (m *IntentInteractionReceiptMutation) SetSourceMessageID(i int64) {
+	m.source = &i
+}
+
+// SourceMessageID returns the value of the "source_message_id" field in the mutation.
+func (m *IntentInteractionReceiptMutation) SourceMessageID() (r int64, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceMessageID returns the old "source_message_id" field's value of the IntentInteractionReceipt entity.
+// If the IntentInteractionReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionReceiptMutation) OldSourceMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceMessageID: %w", err)
+	}
+	return oldValue.SourceMessageID, nil
+}
+
+// ResetSourceMessageID resets all changes to the "source_message_id" field.
+func (m *IntentInteractionReceiptMutation) ResetSourceMessageID() {
+	m.source = nil
+}
+
+// SetReplyMessageID sets the "reply_message_id" field.
+func (m *IntentInteractionReceiptMutation) SetReplyMessageID(i int64) {
+	m.reply = &i
+}
+
+// ReplyMessageID returns the value of the "reply_message_id" field in the mutation.
+func (m *IntentInteractionReceiptMutation) ReplyMessageID() (r int64, exists bool) {
+	v := m.reply
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReplyMessageID returns the old "reply_message_id" field's value of the IntentInteractionReceipt entity.
+// If the IntentInteractionReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionReceiptMutation) OldReplyMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReplyMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReplyMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReplyMessageID: %w", err)
+	}
+	return oldValue.ReplyMessageID, nil
+}
+
+// ResetReplyMessageID resets all changes to the "reply_message_id" field.
+func (m *IntentInteractionReceiptMutation) ResetReplyMessageID() {
+	m.reply = nil
+}
+
+// SetRepliedAt sets the "replied_at" field.
+func (m *IntentInteractionReceiptMutation) SetRepliedAt(t time.Time) {
+	m.replied_at = &t
+}
+
+// RepliedAt returns the value of the "replied_at" field in the mutation.
+func (m *IntentInteractionReceiptMutation) RepliedAt() (r time.Time, exists bool) {
+	v := m.replied_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRepliedAt returns the old "replied_at" field's value of the IntentInteractionReceipt entity.
+// If the IntentInteractionReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionReceiptMutation) OldRepliedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRepliedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRepliedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRepliedAt: %w", err)
+	}
+	return oldValue.RepliedAt, nil
+}
+
+// ResetRepliedAt resets all changes to the "replied_at" field.
+func (m *IntentInteractionReceiptMutation) ResetRepliedAt() {
+	m.replied_at = nil
+}
+
+// SetSourceID sets the "source" edge to the Message entity by id.
+func (m *IntentInteractionReceiptMutation) SetSourceID(id int64) {
+	m.source = &id
+}
+
+// ClearSource clears the "source" edge to the Message entity.
+func (m *IntentInteractionReceiptMutation) ClearSource() {
+	m.clearedsource = true
+	m.clearedFields[intentinteractionreceipt.FieldSourceMessageID] = struct{}{}
+}
+
+// SourceCleared reports if the "source" edge to the Message entity was cleared.
+func (m *IntentInteractionReceiptMutation) SourceCleared() bool {
+	return m.clearedsource
+}
+
+// SourceID returns the "source" edge ID in the mutation.
+func (m *IntentInteractionReceiptMutation) SourceID() (id int64, exists bool) {
+	if m.source != nil {
+		return *m.source, true
+	}
+	return
+}
+
+// SourceIDs returns the "source" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SourceID instead. It exists only for internal usage by the builders.
+func (m *IntentInteractionReceiptMutation) SourceIDs() (ids []int64) {
+	if id := m.source; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSource resets all changes to the "source" edge.
+func (m *IntentInteractionReceiptMutation) ResetSource() {
+	m.source = nil
+	m.clearedsource = false
+}
+
+// SetReplyID sets the "reply" edge to the Message entity by id.
+func (m *IntentInteractionReceiptMutation) SetReplyID(id int64) {
+	m.reply = &id
+}
+
+// ClearReply clears the "reply" edge to the Message entity.
+func (m *IntentInteractionReceiptMutation) ClearReply() {
+	m.clearedreply = true
+	m.clearedFields[intentinteractionreceipt.FieldReplyMessageID] = struct{}{}
+}
+
+// ReplyCleared reports if the "reply" edge to the Message entity was cleared.
+func (m *IntentInteractionReceiptMutation) ReplyCleared() bool {
+	return m.clearedreply
+}
+
+// ReplyID returns the "reply" edge ID in the mutation.
+func (m *IntentInteractionReceiptMutation) ReplyID() (id int64, exists bool) {
+	if m.reply != nil {
+		return *m.reply, true
+	}
+	return
+}
+
+// ReplyIDs returns the "reply" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ReplyID instead. It exists only for internal usage by the builders.
+func (m *IntentInteractionReceiptMutation) ReplyIDs() (ids []int64) {
+	if id := m.reply; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetReply resets all changes to the "reply" edge.
+func (m *IntentInteractionReceiptMutation) ResetReply() {
+	m.reply = nil
+	m.clearedreply = false
+}
+
+// Where appends a list predicates to the IntentInteractionReceiptMutation builder.
+func (m *IntentInteractionReceiptMutation) Where(ps ...predicate.IntentInteractionReceipt) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the IntentInteractionReceiptMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *IntentInteractionReceiptMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.IntentInteractionReceipt, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *IntentInteractionReceiptMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *IntentInteractionReceiptMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (IntentInteractionReceipt).
+func (m *IntentInteractionReceiptMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *IntentInteractionReceiptMutation) Fields() []string {
+	fields := make([]string, 0, 3)
+	if m.source != nil {
+		fields = append(fields, intentinteractionreceipt.FieldSourceMessageID)
+	}
+	if m.reply != nil {
+		fields = append(fields, intentinteractionreceipt.FieldReplyMessageID)
+	}
+	if m.replied_at != nil {
+		fields = append(fields, intentinteractionreceipt.FieldRepliedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *IntentInteractionReceiptMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case intentinteractionreceipt.FieldSourceMessageID:
+		return m.SourceMessageID()
+	case intentinteractionreceipt.FieldReplyMessageID:
+		return m.ReplyMessageID()
+	case intentinteractionreceipt.FieldRepliedAt:
+		return m.RepliedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *IntentInteractionReceiptMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case intentinteractionreceipt.FieldSourceMessageID:
+		return m.OldSourceMessageID(ctx)
+	case intentinteractionreceipt.FieldReplyMessageID:
+		return m.OldReplyMessageID(ctx)
+	case intentinteractionreceipt.FieldRepliedAt:
+		return m.OldRepliedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown IntentInteractionReceipt field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentInteractionReceiptMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case intentinteractionreceipt.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceMessageID(v)
+		return nil
+	case intentinteractionreceipt.FieldReplyMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReplyMessageID(v)
+		return nil
+	case intentinteractionreceipt.FieldRepliedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRepliedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteractionReceipt field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *IntentInteractionReceiptMutation) AddedFields() []string {
+	var fields []string
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *IntentInteractionReceiptMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *IntentInteractionReceiptMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown IntentInteractionReceipt numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *IntentInteractionReceiptMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *IntentInteractionReceiptMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *IntentInteractionReceiptMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown IntentInteractionReceipt nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *IntentInteractionReceiptMutation) ResetField(name string) error {
+	switch name {
+	case intentinteractionreceipt.FieldSourceMessageID:
+		m.ResetSourceMessageID()
+		return nil
+	case intentinteractionreceipt.FieldReplyMessageID:
+		m.ResetReplyMessageID()
+		return nil
+	case intentinteractionreceipt.FieldRepliedAt:
+		m.ResetRepliedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteractionReceipt field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *IntentInteractionReceiptMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.source != nil {
+		edges = append(edges, intentinteractionreceipt.EdgeSource)
+	}
+	if m.reply != nil {
+		edges = append(edges, intentinteractionreceipt.EdgeReply)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *IntentInteractionReceiptMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case intentinteractionreceipt.EdgeSource:
+		if id := m.source; id != nil {
+			return []ent.Value{*id}
+		}
+	case intentinteractionreceipt.EdgeReply:
+		if id := m.reply; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *IntentInteractionReceiptMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *IntentInteractionReceiptMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *IntentInteractionReceiptMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedsource {
+		edges = append(edges, intentinteractionreceipt.EdgeSource)
+	}
+	if m.clearedreply {
+		edges = append(edges, intentinteractionreceipt.EdgeReply)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *IntentInteractionReceiptMutation) EdgeCleared(name string) bool {
+	switch name {
+	case intentinteractionreceipt.EdgeSource:
+		return m.clearedsource
+	case intentinteractionreceipt.EdgeReply:
+		return m.clearedreply
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *IntentInteractionReceiptMutation) ClearEdge(name string) error {
+	switch name {
+	case intentinteractionreceipt.EdgeSource:
+		m.ClearSource()
+		return nil
+	case intentinteractionreceipt.EdgeReply:
+		m.ClearReply()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteractionReceipt unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *IntentInteractionReceiptMutation) ResetEdge(name string) error {
+	switch name {
+	case intentinteractionreceipt.EdgeSource:
+		m.ResetSource()
+		return nil
+	case intentinteractionreceipt.EdgeReply:
+		m.ResetReply()
+		return nil
+	}
+	return fmt.Errorf("unknown IntentInteractionReceipt edge %s", name)
+}
+
 // IntentInteractionTurnMutation represents an operation that mutates the IntentInteractionTurn nodes in the graph.
 type IntentInteractionTurnMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *int64
-	interaction_id    *uuid.UUID
-	policy_instance   *uuid.UUID
-	policy_version    *int64
-	addpolicy_version *int64
-	opened_at         *time.Time
-	replied_at        *time.Time
-	clearedFields     map[string]struct{}
-	source            *int64
-	clearedsource     bool
-	root              *int64
-	clearedroot       bool
-	reply             *int64
-	clearedreply      bool
-	done              bool
-	oldValue          func(context.Context) (*IntentInteractionTurn, error)
-	predicates        []predicate.IntentInteractionTurn
+	op                   Op
+	typ                  string
+	id                   *int64
+	interaction_id       *uuid.UUID
+	policy_instance      *uuid.UUID
+	policy_version       *int64
+	addpolicy_version    *int64
+	opened_at            *time.Time
+	replied_at           *time.Time
+	state                *string
+	kind                 *string
+	expected_slots       *[]string
+	appendexpected_slots []string
+	transitions          *[]map[string]interface{}
+	appendtransitions    []map[string]interface{}
+	expires_at           *time.Time
+	claim_job_id         *int64
+	addclaim_job_id      *int64
+	claim_anchor         *uuid.UUID
+	clearedFields        map[string]struct{}
+	source               *int64
+	clearedsource        bool
+	root                 *int64
+	clearedroot          bool
+	reply                *int64
+	clearedreply         bool
+	done                 bool
+	oldValue             func(context.Context) (*IntentInteractionTurn, error)
+	predicates           []predicate.IntentInteractionTurn
 }
 
 var _ ent.Mutation = (*IntentInteractionTurnMutation)(nil)
@@ -20829,6 +22333,402 @@ func (m *IntentInteractionTurnMutation) ResetRepliedAt() {
 	m.replied_at = nil
 }
 
+// SetState sets the "state" field.
+func (m *IntentInteractionTurnMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *IntentInteractionTurnMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ClearState clears the value of the "state" field.
+func (m *IntentInteractionTurnMutation) ClearState() {
+	m.state = nil
+	m.clearedFields[intentinteractionturn.FieldState] = struct{}{}
+}
+
+// StateCleared returns if the "state" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) StateCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldState]
+	return ok
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *IntentInteractionTurnMutation) ResetState() {
+	m.state = nil
+	delete(m.clearedFields, intentinteractionturn.FieldState)
+}
+
+// SetKind sets the "kind" field.
+func (m *IntentInteractionTurnMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *IntentInteractionTurnMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ClearKind clears the value of the "kind" field.
+func (m *IntentInteractionTurnMutation) ClearKind() {
+	m.kind = nil
+	m.clearedFields[intentinteractionturn.FieldKind] = struct{}{}
+}
+
+// KindCleared returns if the "kind" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) KindCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldKind]
+	return ok
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *IntentInteractionTurnMutation) ResetKind() {
+	m.kind = nil
+	delete(m.clearedFields, intentinteractionturn.FieldKind)
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (m *IntentInteractionTurnMutation) SetExpectedSlots(s []string) {
+	m.expected_slots = &s
+	m.appendexpected_slots = nil
+}
+
+// ExpectedSlots returns the value of the "expected_slots" field in the mutation.
+func (m *IntentInteractionTurnMutation) ExpectedSlots() (r []string, exists bool) {
+	v := m.expected_slots
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpectedSlots returns the old "expected_slots" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldExpectedSlots(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpectedSlots is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpectedSlots requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpectedSlots: %w", err)
+	}
+	return oldValue.ExpectedSlots, nil
+}
+
+// AppendExpectedSlots adds s to the "expected_slots" field.
+func (m *IntentInteractionTurnMutation) AppendExpectedSlots(s []string) {
+	m.appendexpected_slots = append(m.appendexpected_slots, s...)
+}
+
+// AppendedExpectedSlots returns the list of values that were appended to the "expected_slots" field in this mutation.
+func (m *IntentInteractionTurnMutation) AppendedExpectedSlots() ([]string, bool) {
+	if len(m.appendexpected_slots) == 0 {
+		return nil, false
+	}
+	return m.appendexpected_slots, true
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (m *IntentInteractionTurnMutation) ClearExpectedSlots() {
+	m.expected_slots = nil
+	m.appendexpected_slots = nil
+	m.clearedFields[intentinteractionturn.FieldExpectedSlots] = struct{}{}
+}
+
+// ExpectedSlotsCleared returns if the "expected_slots" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) ExpectedSlotsCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldExpectedSlots]
+	return ok
+}
+
+// ResetExpectedSlots resets all changes to the "expected_slots" field.
+func (m *IntentInteractionTurnMutation) ResetExpectedSlots() {
+	m.expected_slots = nil
+	m.appendexpected_slots = nil
+	delete(m.clearedFields, intentinteractionturn.FieldExpectedSlots)
+}
+
+// SetTransitions sets the "transitions" field.
+func (m *IntentInteractionTurnMutation) SetTransitions(value []map[string]interface{}) {
+	m.transitions = &value
+	m.appendtransitions = nil
+}
+
+// Transitions returns the value of the "transitions" field in the mutation.
+func (m *IntentInteractionTurnMutation) Transitions() (r []map[string]interface{}, exists bool) {
+	v := m.transitions
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTransitions returns the old "transitions" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldTransitions(ctx context.Context) (v []map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTransitions is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTransitions requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTransitions: %w", err)
+	}
+	return oldValue.Transitions, nil
+}
+
+// AppendTransitions adds value to the "transitions" field.
+func (m *IntentInteractionTurnMutation) AppendTransitions(value []map[string]interface{}) {
+	m.appendtransitions = append(m.appendtransitions, value...)
+}
+
+// AppendedTransitions returns the list of values that were appended to the "transitions" field in this mutation.
+func (m *IntentInteractionTurnMutation) AppendedTransitions() ([]map[string]interface{}, bool) {
+	if len(m.appendtransitions) == 0 {
+		return nil, false
+	}
+	return m.appendtransitions, true
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (m *IntentInteractionTurnMutation) ClearTransitions() {
+	m.transitions = nil
+	m.appendtransitions = nil
+	m.clearedFields[intentinteractionturn.FieldTransitions] = struct{}{}
+}
+
+// TransitionsCleared returns if the "transitions" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) TransitionsCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldTransitions]
+	return ok
+}
+
+// ResetTransitions resets all changes to the "transitions" field.
+func (m *IntentInteractionTurnMutation) ResetTransitions() {
+	m.transitions = nil
+	m.appendtransitions = nil
+	delete(m.clearedFields, intentinteractionturn.FieldTransitions)
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *IntentInteractionTurnMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *IntentInteractionTurnMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *IntentInteractionTurnMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[intentinteractionturn.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *IntentInteractionTurnMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, intentinteractionturn.FieldExpiresAt)
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (m *IntentInteractionTurnMutation) SetClaimJobID(i int64) {
+	m.claim_job_id = &i
+	m.addclaim_job_id = nil
+}
+
+// ClaimJobID returns the value of the "claim_job_id" field in the mutation.
+func (m *IntentInteractionTurnMutation) ClaimJobID() (r int64, exists bool) {
+	v := m.claim_job_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaimJobID returns the old "claim_job_id" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldClaimJobID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaimJobID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaimJobID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaimJobID: %w", err)
+	}
+	return oldValue.ClaimJobID, nil
+}
+
+// AddClaimJobID adds i to the "claim_job_id" field.
+func (m *IntentInteractionTurnMutation) AddClaimJobID(i int64) {
+	if m.addclaim_job_id != nil {
+		*m.addclaim_job_id += i
+	} else {
+		m.addclaim_job_id = &i
+	}
+}
+
+// AddedClaimJobID returns the value that was added to the "claim_job_id" field in this mutation.
+func (m *IntentInteractionTurnMutation) AddedClaimJobID() (r int64, exists bool) {
+	v := m.addclaim_job_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (m *IntentInteractionTurnMutation) ClearClaimJobID() {
+	m.claim_job_id = nil
+	m.addclaim_job_id = nil
+	m.clearedFields[intentinteractionturn.FieldClaimJobID] = struct{}{}
+}
+
+// ClaimJobIDCleared returns if the "claim_job_id" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) ClaimJobIDCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldClaimJobID]
+	return ok
+}
+
+// ResetClaimJobID resets all changes to the "claim_job_id" field.
+func (m *IntentInteractionTurnMutation) ResetClaimJobID() {
+	m.claim_job_id = nil
+	m.addclaim_job_id = nil
+	delete(m.clearedFields, intentinteractionturn.FieldClaimJobID)
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (m *IntentInteractionTurnMutation) SetClaimAnchor(u uuid.UUID) {
+	m.claim_anchor = &u
+}
+
+// ClaimAnchor returns the value of the "claim_anchor" field in the mutation.
+func (m *IntentInteractionTurnMutation) ClaimAnchor() (r uuid.UUID, exists bool) {
+	v := m.claim_anchor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaimAnchor returns the old "claim_anchor" field's value of the IntentInteractionTurn entity.
+// If the IntentInteractionTurn object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IntentInteractionTurnMutation) OldClaimAnchor(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaimAnchor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaimAnchor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaimAnchor: %w", err)
+	}
+	return oldValue.ClaimAnchor, nil
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (m *IntentInteractionTurnMutation) ClearClaimAnchor() {
+	m.claim_anchor = nil
+	m.clearedFields[intentinteractionturn.FieldClaimAnchor] = struct{}{}
+}
+
+// ClaimAnchorCleared returns if the "claim_anchor" field was cleared in this mutation.
+func (m *IntentInteractionTurnMutation) ClaimAnchorCleared() bool {
+	_, ok := m.clearedFields[intentinteractionturn.FieldClaimAnchor]
+	return ok
+}
+
+// ResetClaimAnchor resets all changes to the "claim_anchor" field.
+func (m *IntentInteractionTurnMutation) ResetClaimAnchor() {
+	m.claim_anchor = nil
+	delete(m.clearedFields, intentinteractionturn.FieldClaimAnchor)
+}
+
 // SetSourceID sets the "source" edge to the Message entity by id.
 func (m *IntentInteractionTurnMutation) SetSourceID(id int64) {
 	m.source = &id
@@ -20983,7 +22883,7 @@ func (m *IntentInteractionTurnMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *IntentInteractionTurnMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 15)
 	if m.source != nil {
 		fields = append(fields, intentinteractionturn.FieldSourceMessageID)
 	}
@@ -21007,6 +22907,27 @@ func (m *IntentInteractionTurnMutation) Fields() []string {
 	}
 	if m.replied_at != nil {
 		fields = append(fields, intentinteractionturn.FieldRepliedAt)
+	}
+	if m.state != nil {
+		fields = append(fields, intentinteractionturn.FieldState)
+	}
+	if m.kind != nil {
+		fields = append(fields, intentinteractionturn.FieldKind)
+	}
+	if m.expected_slots != nil {
+		fields = append(fields, intentinteractionturn.FieldExpectedSlots)
+	}
+	if m.transitions != nil {
+		fields = append(fields, intentinteractionturn.FieldTransitions)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, intentinteractionturn.FieldExpiresAt)
+	}
+	if m.claim_job_id != nil {
+		fields = append(fields, intentinteractionturn.FieldClaimJobID)
+	}
+	if m.claim_anchor != nil {
+		fields = append(fields, intentinteractionturn.FieldClaimAnchor)
 	}
 	return fields
 }
@@ -21032,6 +22953,20 @@ func (m *IntentInteractionTurnMutation) Field(name string) (ent.Value, bool) {
 		return m.OpenedAt()
 	case intentinteractionturn.FieldRepliedAt:
 		return m.RepliedAt()
+	case intentinteractionturn.FieldState:
+		return m.State()
+	case intentinteractionturn.FieldKind:
+		return m.Kind()
+	case intentinteractionturn.FieldExpectedSlots:
+		return m.ExpectedSlots()
+	case intentinteractionturn.FieldTransitions:
+		return m.Transitions()
+	case intentinteractionturn.FieldExpiresAt:
+		return m.ExpiresAt()
+	case intentinteractionturn.FieldClaimJobID:
+		return m.ClaimJobID()
+	case intentinteractionturn.FieldClaimAnchor:
+		return m.ClaimAnchor()
 	}
 	return nil, false
 }
@@ -21057,6 +22992,20 @@ func (m *IntentInteractionTurnMutation) OldField(ctx context.Context, name strin
 		return m.OldOpenedAt(ctx)
 	case intentinteractionturn.FieldRepliedAt:
 		return m.OldRepliedAt(ctx)
+	case intentinteractionturn.FieldState:
+		return m.OldState(ctx)
+	case intentinteractionturn.FieldKind:
+		return m.OldKind(ctx)
+	case intentinteractionturn.FieldExpectedSlots:
+		return m.OldExpectedSlots(ctx)
+	case intentinteractionturn.FieldTransitions:
+		return m.OldTransitions(ctx)
+	case intentinteractionturn.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case intentinteractionturn.FieldClaimJobID:
+		return m.OldClaimJobID(ctx)
+	case intentinteractionturn.FieldClaimAnchor:
+		return m.OldClaimAnchor(ctx)
 	}
 	return nil, fmt.Errorf("unknown IntentInteractionTurn field %s", name)
 }
@@ -21122,6 +23071,55 @@ func (m *IntentInteractionTurnMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetRepliedAt(v)
 		return nil
+	case intentinteractionturn.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case intentinteractionturn.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case intentinteractionturn.FieldExpectedSlots:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpectedSlots(v)
+		return nil
+	case intentinteractionturn.FieldTransitions:
+		v, ok := value.([]map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTransitions(v)
+		return nil
+	case intentinteractionturn.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case intentinteractionturn.FieldClaimJobID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaimJobID(v)
+		return nil
+	case intentinteractionturn.FieldClaimAnchor:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaimAnchor(v)
+		return nil
 	}
 	return fmt.Errorf("unknown IntentInteractionTurn field %s", name)
 }
@@ -21133,6 +23131,9 @@ func (m *IntentInteractionTurnMutation) AddedFields() []string {
 	if m.addpolicy_version != nil {
 		fields = append(fields, intentinteractionturn.FieldPolicyVersion)
 	}
+	if m.addclaim_job_id != nil {
+		fields = append(fields, intentinteractionturn.FieldClaimJobID)
+	}
 	return fields
 }
 
@@ -21143,6 +23144,8 @@ func (m *IntentInteractionTurnMutation) AddedField(name string) (ent.Value, bool
 	switch name {
 	case intentinteractionturn.FieldPolicyVersion:
 		return m.AddedPolicyVersion()
+	case intentinteractionturn.FieldClaimJobID:
+		return m.AddedClaimJobID()
 	}
 	return nil, false
 }
@@ -21159,6 +23162,13 @@ func (m *IntentInteractionTurnMutation) AddField(name string, value ent.Value) e
 		}
 		m.AddPolicyVersion(v)
 		return nil
+	case intentinteractionturn.FieldClaimJobID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddClaimJobID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown IntentInteractionTurn numeric field %s", name)
 }
@@ -21166,7 +23176,29 @@ func (m *IntentInteractionTurnMutation) AddField(name string, value ent.Value) e
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *IntentInteractionTurnMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(intentinteractionturn.FieldState) {
+		fields = append(fields, intentinteractionturn.FieldState)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldKind) {
+		fields = append(fields, intentinteractionturn.FieldKind)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldExpectedSlots) {
+		fields = append(fields, intentinteractionturn.FieldExpectedSlots)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldTransitions) {
+		fields = append(fields, intentinteractionturn.FieldTransitions)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldExpiresAt) {
+		fields = append(fields, intentinteractionturn.FieldExpiresAt)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldClaimJobID) {
+		fields = append(fields, intentinteractionturn.FieldClaimJobID)
+	}
+	if m.FieldCleared(intentinteractionturn.FieldClaimAnchor) {
+		fields = append(fields, intentinteractionturn.FieldClaimAnchor)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -21179,6 +23211,29 @@ func (m *IntentInteractionTurnMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *IntentInteractionTurnMutation) ClearField(name string) error {
+	switch name {
+	case intentinteractionturn.FieldState:
+		m.ClearState()
+		return nil
+	case intentinteractionturn.FieldKind:
+		m.ClearKind()
+		return nil
+	case intentinteractionturn.FieldExpectedSlots:
+		m.ClearExpectedSlots()
+		return nil
+	case intentinteractionturn.FieldTransitions:
+		m.ClearTransitions()
+		return nil
+	case intentinteractionturn.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	case intentinteractionturn.FieldClaimJobID:
+		m.ClearClaimJobID()
+		return nil
+	case intentinteractionturn.FieldClaimAnchor:
+		m.ClearClaimAnchor()
+		return nil
+	}
 	return fmt.Errorf("unknown IntentInteractionTurn nullable field %s", name)
 }
 
@@ -21209,6 +23264,27 @@ func (m *IntentInteractionTurnMutation) ResetField(name string) error {
 		return nil
 	case intentinteractionturn.FieldRepliedAt:
 		m.ResetRepliedAt()
+		return nil
+	case intentinteractionturn.FieldState:
+		m.ResetState()
+		return nil
+	case intentinteractionturn.FieldKind:
+		m.ResetKind()
+		return nil
+	case intentinteractionturn.FieldExpectedSlots:
+		m.ResetExpectedSlots()
+		return nil
+	case intentinteractionturn.FieldTransitions:
+		m.ResetTransitions()
+		return nil
+	case intentinteractionturn.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case intentinteractionturn.FieldClaimJobID:
+		m.ResetClaimJobID()
+		return nil
+	case intentinteractionturn.FieldClaimAnchor:
+		m.ResetClaimAnchor()
 		return nil
 	}
 	return fmt.Errorf("unknown IntentInteractionTurn field %s", name)
@@ -40008,6 +42084,15 @@ type MessageMutation struct {
 	memory_authorization_event_id            *int64
 	addmemory_authorization_event_id         *int64
 	clearedFields                            map[string]struct{}
+	current_interactions                     map[uuid.UUID]struct{}
+	removedcurrent_interactions              map[uuid.UUID]struct{}
+	clearedcurrent_interactions              bool
+	additional_interaction_sources           map[int64]struct{}
+	removedadditional_interaction_sources    map[int64]struct{}
+	clearedadditional_interaction_sources    bool
+	additional_interaction_replies           map[int64]struct{}
+	removedadditional_interaction_replies    map[int64]struct{}
+	clearedadditional_interaction_replies    bool
 	interaction_roots                        map[int64]struct{}
 	removedinteraction_roots                 map[int64]struct{}
 	clearedinteraction_roots                 bool
@@ -40768,6 +42853,168 @@ func (m *MessageMutation) ResetMemoryAuthorizationEventID() {
 	m.memory_authorization_event_id = nil
 	m.addmemory_authorization_event_id = nil
 	delete(m.clearedFields, message.FieldMemoryAuthorizationEventID)
+}
+
+// AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by ids.
+func (m *MessageMutation) AddCurrentInteractionIDs(ids ...uuid.UUID) {
+	if m.current_interactions == nil {
+		m.current_interactions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.current_interactions[ids[i]] = struct{}{}
+	}
+}
+
+// ClearCurrentInteractions clears the "current_interactions" edge to the IntentInteraction entity.
+func (m *MessageMutation) ClearCurrentInteractions() {
+	m.clearedcurrent_interactions = true
+}
+
+// CurrentInteractionsCleared reports if the "current_interactions" edge to the IntentInteraction entity was cleared.
+func (m *MessageMutation) CurrentInteractionsCleared() bool {
+	return m.clearedcurrent_interactions
+}
+
+// RemoveCurrentInteractionIDs removes the "current_interactions" edge to the IntentInteraction entity by IDs.
+func (m *MessageMutation) RemoveCurrentInteractionIDs(ids ...uuid.UUID) {
+	if m.removedcurrent_interactions == nil {
+		m.removedcurrent_interactions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.current_interactions, ids[i])
+		m.removedcurrent_interactions[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedCurrentInteractions returns the removed IDs of the "current_interactions" edge to the IntentInteraction entity.
+func (m *MessageMutation) RemovedCurrentInteractionsIDs() (ids []uuid.UUID) {
+	for id := range m.removedcurrent_interactions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// CurrentInteractionsIDs returns the "current_interactions" edge IDs in the mutation.
+func (m *MessageMutation) CurrentInteractionsIDs() (ids []uuid.UUID) {
+	for id := range m.current_interactions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetCurrentInteractions resets all changes to the "current_interactions" edge.
+func (m *MessageMutation) ResetCurrentInteractions() {
+	m.current_interactions = nil
+	m.clearedcurrent_interactions = false
+	m.removedcurrent_interactions = nil
+}
+
+// AddAdditionalInteractionSourceIDs adds the "additional_interaction_sources" edge to the IntentInteractionReceipt entity by ids.
+func (m *MessageMutation) AddAdditionalInteractionSourceIDs(ids ...int64) {
+	if m.additional_interaction_sources == nil {
+		m.additional_interaction_sources = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.additional_interaction_sources[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAdditionalInteractionSources clears the "additional_interaction_sources" edge to the IntentInteractionReceipt entity.
+func (m *MessageMutation) ClearAdditionalInteractionSources() {
+	m.clearedadditional_interaction_sources = true
+}
+
+// AdditionalInteractionSourcesCleared reports if the "additional_interaction_sources" edge to the IntentInteractionReceipt entity was cleared.
+func (m *MessageMutation) AdditionalInteractionSourcesCleared() bool {
+	return m.clearedadditional_interaction_sources
+}
+
+// RemoveAdditionalInteractionSourceIDs removes the "additional_interaction_sources" edge to the IntentInteractionReceipt entity by IDs.
+func (m *MessageMutation) RemoveAdditionalInteractionSourceIDs(ids ...int64) {
+	if m.removedadditional_interaction_sources == nil {
+		m.removedadditional_interaction_sources = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.additional_interaction_sources, ids[i])
+		m.removedadditional_interaction_sources[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAdditionalInteractionSources returns the removed IDs of the "additional_interaction_sources" edge to the IntentInteractionReceipt entity.
+func (m *MessageMutation) RemovedAdditionalInteractionSourcesIDs() (ids []int64) {
+	for id := range m.removedadditional_interaction_sources {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AdditionalInteractionSourcesIDs returns the "additional_interaction_sources" edge IDs in the mutation.
+func (m *MessageMutation) AdditionalInteractionSourcesIDs() (ids []int64) {
+	for id := range m.additional_interaction_sources {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAdditionalInteractionSources resets all changes to the "additional_interaction_sources" edge.
+func (m *MessageMutation) ResetAdditionalInteractionSources() {
+	m.additional_interaction_sources = nil
+	m.clearedadditional_interaction_sources = false
+	m.removedadditional_interaction_sources = nil
+}
+
+// AddAdditionalInteractionReplyIDs adds the "additional_interaction_replies" edge to the IntentInteractionReceipt entity by ids.
+func (m *MessageMutation) AddAdditionalInteractionReplyIDs(ids ...int64) {
+	if m.additional_interaction_replies == nil {
+		m.additional_interaction_replies = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.additional_interaction_replies[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAdditionalInteractionReplies clears the "additional_interaction_replies" edge to the IntentInteractionReceipt entity.
+func (m *MessageMutation) ClearAdditionalInteractionReplies() {
+	m.clearedadditional_interaction_replies = true
+}
+
+// AdditionalInteractionRepliesCleared reports if the "additional_interaction_replies" edge to the IntentInteractionReceipt entity was cleared.
+func (m *MessageMutation) AdditionalInteractionRepliesCleared() bool {
+	return m.clearedadditional_interaction_replies
+}
+
+// RemoveAdditionalInteractionReplyIDs removes the "additional_interaction_replies" edge to the IntentInteractionReceipt entity by IDs.
+func (m *MessageMutation) RemoveAdditionalInteractionReplyIDs(ids ...int64) {
+	if m.removedadditional_interaction_replies == nil {
+		m.removedadditional_interaction_replies = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.additional_interaction_replies, ids[i])
+		m.removedadditional_interaction_replies[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAdditionalInteractionReplies returns the removed IDs of the "additional_interaction_replies" edge to the IntentInteractionReceipt entity.
+func (m *MessageMutation) RemovedAdditionalInteractionRepliesIDs() (ids []int64) {
+	for id := range m.removedadditional_interaction_replies {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AdditionalInteractionRepliesIDs returns the "additional_interaction_replies" edge IDs in the mutation.
+func (m *MessageMutation) AdditionalInteractionRepliesIDs() (ids []int64) {
+	for id := range m.additional_interaction_replies {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAdditionalInteractionReplies resets all changes to the "additional_interaction_replies" edge.
+func (m *MessageMutation) ResetAdditionalInteractionReplies() {
+	m.additional_interaction_replies = nil
+	m.clearedadditional_interaction_replies = false
+	m.removedadditional_interaction_replies = nil
 }
 
 // AddInteractionRootIDs adds the "interaction_roots" edge to the IntentInteractionTurn entity by ids.
@@ -41677,7 +43924,16 @@ func (m *MessageMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MessageMutation) AddedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 13)
+	if m.current_interactions != nil {
+		edges = append(edges, message.EdgeCurrentInteractions)
+	}
+	if m.additional_interaction_sources != nil {
+		edges = append(edges, message.EdgeAdditionalInteractionSources)
+	}
+	if m.additional_interaction_replies != nil {
+		edges = append(edges, message.EdgeAdditionalInteractionReplies)
+	}
 	if m.interaction_roots != nil {
 		edges = append(edges, message.EdgeInteractionRoots)
 	}
@@ -41715,6 +43971,24 @@ func (m *MessageMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MessageMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case message.EdgeCurrentInteractions:
+		ids := make([]ent.Value, 0, len(m.current_interactions))
+		for id := range m.current_interactions {
+			ids = append(ids, id)
+		}
+		return ids
+	case message.EdgeAdditionalInteractionSources:
+		ids := make([]ent.Value, 0, len(m.additional_interaction_sources))
+		for id := range m.additional_interaction_sources {
+			ids = append(ids, id)
+		}
+		return ids
+	case message.EdgeAdditionalInteractionReplies:
+		ids := make([]ent.Value, 0, len(m.additional_interaction_replies))
+		for id := range m.additional_interaction_replies {
+			ids = append(ids, id)
+		}
+		return ids
 	case message.EdgeInteractionRoots:
 		ids := make([]ent.Value, 0, len(m.interaction_roots))
 		for id := range m.interaction_roots {
@@ -41775,7 +44049,16 @@ func (m *MessageMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MessageMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 13)
+	if m.removedcurrent_interactions != nil {
+		edges = append(edges, message.EdgeCurrentInteractions)
+	}
+	if m.removedadditional_interaction_sources != nil {
+		edges = append(edges, message.EdgeAdditionalInteractionSources)
+	}
+	if m.removedadditional_interaction_replies != nil {
+		edges = append(edges, message.EdgeAdditionalInteractionReplies)
+	}
 	if m.removedinteraction_roots != nil {
 		edges = append(edges, message.EdgeInteractionRoots)
 	}
@@ -41804,6 +44087,24 @@ func (m *MessageMutation) RemovedEdges() []string {
 // the given name in this mutation.
 func (m *MessageMutation) RemovedIDs(name string) []ent.Value {
 	switch name {
+	case message.EdgeCurrentInteractions:
+		ids := make([]ent.Value, 0, len(m.removedcurrent_interactions))
+		for id := range m.removedcurrent_interactions {
+			ids = append(ids, id)
+		}
+		return ids
+	case message.EdgeAdditionalInteractionSources:
+		ids := make([]ent.Value, 0, len(m.removedadditional_interaction_sources))
+		for id := range m.removedadditional_interaction_sources {
+			ids = append(ids, id)
+		}
+		return ids
+	case message.EdgeAdditionalInteractionReplies:
+		ids := make([]ent.Value, 0, len(m.removedadditional_interaction_replies))
+		for id := range m.removedadditional_interaction_replies {
+			ids = append(ids, id)
+		}
+		return ids
 	case message.EdgeInteractionRoots:
 		ids := make([]ent.Value, 0, len(m.removedinteraction_roots))
 		for id := range m.removedinteraction_roots {
@@ -41852,7 +44153,16 @@ func (m *MessageMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MessageMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 13)
+	if m.clearedcurrent_interactions {
+		edges = append(edges, message.EdgeCurrentInteractions)
+	}
+	if m.clearedadditional_interaction_sources {
+		edges = append(edges, message.EdgeAdditionalInteractionSources)
+	}
+	if m.clearedadditional_interaction_replies {
+		edges = append(edges, message.EdgeAdditionalInteractionReplies)
+	}
 	if m.clearedinteraction_roots {
 		edges = append(edges, message.EdgeInteractionRoots)
 	}
@@ -41890,6 +44200,12 @@ func (m *MessageMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MessageMutation) EdgeCleared(name string) bool {
 	switch name {
+	case message.EdgeCurrentInteractions:
+		return m.clearedcurrent_interactions
+	case message.EdgeAdditionalInteractionSources:
+		return m.clearedadditional_interaction_sources
+	case message.EdgeAdditionalInteractionReplies:
+		return m.clearedadditional_interaction_replies
 	case message.EdgeInteractionRoots:
 		return m.clearedinteraction_roots
 	case message.EdgeInteractionSources:
@@ -41935,6 +44251,15 @@ func (m *MessageMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MessageMutation) ResetEdge(name string) error {
 	switch name {
+	case message.EdgeCurrentInteractions:
+		m.ResetCurrentInteractions()
+		return nil
+	case message.EdgeAdditionalInteractionSources:
+		m.ResetAdditionalInteractionSources()
+		return nil
+	case message.EdgeAdditionalInteractionReplies:
+		m.ResetAdditionalInteractionReplies()
+		return nil
 	case message.EdgeInteractionRoots:
 		m.ResetInteractionRoots()
 		return nil

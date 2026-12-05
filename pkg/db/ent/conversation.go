@@ -35,6 +35,8 @@ type Conversation struct {
 
 // ConversationEdges holds the relations/edges for other nodes in the graph.
 type ConversationEdges struct {
+	// Interactions holds the value of the interactions edge.
+	Interactions []*IntentInteraction `json:"interactions,omitempty"`
 	// BotIDRef holds the value of the bot_id_ref edge.
 	BotIDRef *BotAccount `json:"bot_id_ref,omitempty"`
 	// MessagesConversationID holds the value of the messages_conversation_id edge.
@@ -51,7 +53,16 @@ type ConversationEdges struct {
 	IntentSilencesConversationID []*IntentSilence `json:"intent_silences_conversation_id,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [7]bool
+	loadedTypes [8]bool
+}
+
+// InteractionsOrErr returns the Interactions value or an error if the edge
+// was not loaded in eager-loading.
+func (e ConversationEdges) InteractionsOrErr() ([]*IntentInteraction, error) {
+	if e.loadedTypes[0] {
+		return e.Interactions, nil
+	}
+	return nil, &NotLoadedError{edge: "interactions"}
 }
 
 // BotIDRefOrErr returns the BotIDRef value or an error if the edge
@@ -59,7 +70,7 @@ type ConversationEdges struct {
 func (e ConversationEdges) BotIDRefOrErr() (*BotAccount, error) {
 	if e.BotIDRef != nil {
 		return e.BotIDRef, nil
-	} else if e.loadedTypes[0] {
+	} else if e.loadedTypes[1] {
 		return nil, &NotFoundError{label: botaccount.Label}
 	}
 	return nil, &NotLoadedError{edge: "bot_id_ref"}
@@ -68,7 +79,7 @@ func (e ConversationEdges) BotIDRefOrErr() (*BotAccount, error) {
 // MessagesConversationIDOrErr returns the MessagesConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) MessagesConversationIDOrErr() ([]*Message, error) {
-	if e.loadedTypes[1] {
+	if e.loadedTypes[2] {
 		return e.MessagesConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "messages_conversation_id"}
@@ -77,7 +88,7 @@ func (e ConversationEdges) MessagesConversationIDOrErr() ([]*Message, error) {
 // AgentOutboundMessagesConversationIDOrErr returns the AgentOutboundMessagesConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) AgentOutboundMessagesConversationIDOrErr() ([]*AgentOutboundMessage, error) {
-	if e.loadedTypes[2] {
+	if e.loadedTypes[3] {
 		return e.AgentOutboundMessagesConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "agent_outbound_messages_conversation_id"}
@@ -86,7 +97,7 @@ func (e ConversationEdges) AgentOutboundMessagesConversationIDOrErr() ([]*AgentO
 // MemoryExtractionCursorsConversationIDOrErr returns the MemoryExtractionCursorsConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) MemoryExtractionCursorsConversationIDOrErr() ([]*MemoryExtractionCursor, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[4] {
 		return e.MemoryExtractionCursorsConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_cursors_conversation_id"}
@@ -95,7 +106,7 @@ func (e ConversationEdges) MemoryExtractionCursorsConversationIDOrErr() ([]*Memo
 // MemoryExtractionJobsConversationIDOrErr returns the MemoryExtractionJobsConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) MemoryExtractionJobsConversationIDOrErr() ([]*MemoryExtractionJob, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[5] {
 		return e.MemoryExtractionJobsConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_jobs_conversation_id"}
@@ -104,7 +115,7 @@ func (e ConversationEdges) MemoryExtractionJobsConversationIDOrErr() ([]*MemoryE
 // IntentRequestsConversationIDOrErr returns the IntentRequestsConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) IntentRequestsConversationIDOrErr() ([]*IntentRequest, error) {
-	if e.loadedTypes[5] {
+	if e.loadedTypes[6] {
 		return e.IntentRequestsConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "intent_requests_conversation_id"}
@@ -113,7 +124,7 @@ func (e ConversationEdges) IntentRequestsConversationIDOrErr() ([]*IntentRequest
 // IntentSilencesConversationIDOrErr returns the IntentSilencesConversationID value or an error if the edge
 // was not loaded in eager-loading.
 func (e ConversationEdges) IntentSilencesConversationIDOrErr() ([]*IntentSilence, error) {
-	if e.loadedTypes[6] {
+	if e.loadedTypes[7] {
 		return e.IntentSilencesConversationID, nil
 	}
 	return nil, &NotLoadedError{edge: "intent_silences_conversation_id"}
@@ -189,6 +200,11 @@ func (_m *Conversation) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Conversation) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryInteractions queries the "interactions" edge of the Conversation entity.
+func (_m *Conversation) QueryInteractions() *IntentInteractionQuery {
+	return NewConversationClient(_m.config).QueryInteractions(_m)
 }
 
 // QueryBotIDRef queries the "bot_id_ref" edge of the Conversation entity.

@@ -28,6 +28,20 @@ const (
 	FieldOpenedAt = "opened_at"
 	// FieldRepliedAt holds the string denoting the replied_at field in the database.
 	FieldRepliedAt = "replied_at"
+	// FieldState holds the string denoting the state field in the database.
+	FieldState = "state"
+	// FieldKind holds the string denoting the kind field in the database.
+	FieldKind = "kind"
+	// FieldExpectedSlots holds the string denoting the expected_slots field in the database.
+	FieldExpectedSlots = "expected_slots"
+	// FieldTransitions holds the string denoting the transitions field in the database.
+	FieldTransitions = "transitions"
+	// FieldExpiresAt holds the string denoting the expires_at field in the database.
+	FieldExpiresAt = "expires_at"
+	// FieldClaimJobID holds the string denoting the claim_job_id field in the database.
+	FieldClaimJobID = "claim_job_id"
+	// FieldClaimAnchor holds the string denoting the claim_anchor field in the database.
+	FieldClaimAnchor = "claim_anchor"
 	// EdgeSource holds the string denoting the source edge name in mutations.
 	EdgeSource = "source"
 	// EdgeRoot holds the string denoting the root edge name in mutations.
@@ -70,6 +84,13 @@ var Columns = []string{
 	FieldPolicyVersion,
 	FieldOpenedAt,
 	FieldRepliedAt,
+	FieldState,
+	FieldKind,
+	FieldExpectedSlots,
+	FieldTransitions,
+	FieldExpiresAt,
+	FieldClaimJobID,
+	FieldClaimAnchor,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -81,6 +102,17 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// DefaultState holds the default value on creation for the "state" field.
+	DefaultState string
+	// DefaultKind holds the default value on creation for the "kind" field.
+	DefaultKind string
+	// DefaultExpectedSlots holds the default value on creation for the "expected_slots" field.
+	DefaultExpectedSlots []string
+	// DefaultTransitions holds the default value on creation for the "transitions" field.
+	DefaultTransitions []map[string]interface{}
+)
 
 // OrderOption defines the ordering options for the IntentInteractionTurn queries.
 type OrderOption func(*sql.Selector)
@@ -128,6 +160,31 @@ func ByOpenedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByRepliedAt orders the results by the replied_at field.
 func ByRepliedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRepliedAt, opts...).ToFunc()
+}
+
+// ByState orders the results by the state field.
+func ByState(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldState, opts...).ToFunc()
+}
+
+// ByKind orders the results by the kind field.
+func ByKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldKind, opts...).ToFunc()
+}
+
+// ByExpiresAt orders the results by the expires_at field.
+func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExpiresAt, opts...).ToFunc()
+}
+
+// ByClaimJobID orders the results by the claim_job_id field.
+func ByClaimJobID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaimJobID, opts...).ToFunc()
+}
+
+// ByClaimAnchor orders the results by the claim_anchor field.
+func ByClaimAnchor(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaimAnchor, opts...).ToFunc()
 }
 
 // BySourceField orders the results by source field.

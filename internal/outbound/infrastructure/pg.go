@@ -25,10 +25,12 @@ import (
 // Repo is the Ent-backed delivery ledger.
 // Repo 是基于 Ent 的投递台账。
 type Repo struct {
-	pool        *db.Pool
-	authorize   gatePermissions
-	consentGate ConsentGate
-	memoryReads memory.DeliveryReadValidator
+	pool             *db.Pool
+	authorize        gatePermissions
+	consentGate      ConsentGate
+	memoryReads      memory.DeliveryReadValidator
+	observeConfirmed func(context.Context, string)
+	checkInteraction func(context.Context, *db.Tx, string, int64) (bool, error)
 }
 
 // ConsentGate locks consent state and validates a control dispatch inside MarkSending.
@@ -44,6 +46,12 @@ func (r *Repo) SetDeliveryReadValidator(validator memory.DeliveryReadValidator) 
 }
 
 func (r *Repo) SetConsentGate(gate ConsentGate) { r.consentGate = gate }
+
+// SetInteractionLifecycle binds the interaction send guard and confirmed-receipt observer.
+// SetInteractionLifecycle 装配交互发送保护与已送达回执观察器。
+func (r *Repo) SetInteractionLifecycle(check func(context.Context, *db.Tx, string, int64) (bool, error), observe func(context.Context, string)) {
+	r.checkInteraction, r.observeConfirmed = check, observe
+}
 
 // NewRepo builds the repository; the pool must not be nil.
 // NewRepo 构建仓库；pool 不能为 nil。
@@ -627,7 +635,13 @@ func (r *Repo) Settle(ctx context.Context, id string, outcome application.Outcom
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if r.observeConfirmed != nil && outcome.Status == domain.StatusSent && outcome.PlatformMessageID != 0 {
+		r.observeConfirmed(ctx, id)
+	}
+	return nil
 }
 
 // HasDelivered reports whether the job already has a sent or unknown record.

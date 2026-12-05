@@ -213,9 +213,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7503, []ob.Segment{ob.Text("我的偏好是科技胜利。")}, topic.TopicID, func(int64) bool { return hasTurn(waitingJob) })
 	assertSent(waitingJob, 2)
 	var claimedBy int64
-	must(pool.QueryRow(ctx, `SELECT focus_claim_job_id FROM agent_outbound_messages WHERE platform_message_id=-102`).Scan(&claimedBy))
-	if claimedBy != waitingJob {
-		t.Fatalf("wait re-evaluation claimed receipt for job %d, want %d", claimedBy, waitingJob)
+	var state string
+	var collected bool
+	must(pool.QueryRow(ctx, `SELECT t.claim_job_id,t.state,t.transitions @> '[{"State":"collecting"}]'::jsonb
+ FROM intent_interaction_turns t JOIN messages reply ON reply.id=t.reply_message_id WHERE reply.platform_message_id=-102`).Scan(&claimedBy, &state, &collected))
+	if claimedBy != waitingJob || state != "consumed" || !collected {
+		t.Fatalf("wait re-evaluation job=%d state=%s collected=%v, want job=%d consumed", claimedBy, state, collected, waitingJob)
 	}
 
 	var interactions, turns int

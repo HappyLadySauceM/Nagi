@@ -96,6 +96,31 @@ func RepliedAt(v time.Time) predicate.IntentInteractionTurn {
 	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldRepliedAt, v))
 }
 
+// State applies equality check predicate on the "state" field. It's identical to StateEQ.
+func State(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldState, v))
+}
+
+// Kind applies equality check predicate on the "kind" field. It's identical to KindEQ.
+func Kind(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldKind, v))
+}
+
+// ExpiresAt applies equality check predicate on the "expires_at" field. It's identical to ExpiresAtEQ.
+func ExpiresAt(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldExpiresAt, v))
+}
+
+// ClaimJobID applies equality check predicate on the "claim_job_id" field. It's identical to ClaimJobIDEQ.
+func ClaimJobID(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldClaimJobID, v))
+}
+
+// ClaimAnchor applies equality check predicate on the "claim_anchor" field. It's identical to ClaimAnchorEQ.
+func ClaimAnchor(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldClaimAnchor, v))
+}
+
 // SourceMessageIDEQ applies the EQ predicate on the "source_message_id" field.
 func SourceMessageIDEQ(v int64) predicate.IntentInteractionTurn {
 	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldSourceMessageID, v))
@@ -354,6 +379,326 @@ func RepliedAtLT(v time.Time) predicate.IntentInteractionTurn {
 // RepliedAtLTE applies the LTE predicate on the "replied_at" field.
 func RepliedAtLTE(v time.Time) predicate.IntentInteractionTurn {
 	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldRepliedAt, v))
+}
+
+// StateEQ applies the EQ predicate on the "state" field.
+func StateEQ(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldState, v))
+}
+
+// StateNEQ applies the NEQ predicate on the "state" field.
+func StateNEQ(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNEQ(FieldState, v))
+}
+
+// StateIn applies the In predicate on the "state" field.
+func StateIn(vs ...string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIn(FieldState, vs...))
+}
+
+// StateNotIn applies the NotIn predicate on the "state" field.
+func StateNotIn(vs ...string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotIn(FieldState, vs...))
+}
+
+// StateGT applies the GT predicate on the "state" field.
+func StateGT(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGT(FieldState, v))
+}
+
+// StateGTE applies the GTE predicate on the "state" field.
+func StateGTE(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGTE(FieldState, v))
+}
+
+// StateLT applies the LT predicate on the "state" field.
+func StateLT(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLT(FieldState, v))
+}
+
+// StateLTE applies the LTE predicate on the "state" field.
+func StateLTE(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldState, v))
+}
+
+// StateContains applies the Contains predicate on the "state" field.
+func StateContains(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldContains(FieldState, v))
+}
+
+// StateHasPrefix applies the HasPrefix predicate on the "state" field.
+func StateHasPrefix(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldHasPrefix(FieldState, v))
+}
+
+// StateHasSuffix applies the HasSuffix predicate on the "state" field.
+func StateHasSuffix(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldHasSuffix(FieldState, v))
+}
+
+// StateIsNil applies the IsNil predicate on the "state" field.
+func StateIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldState))
+}
+
+// StateNotNil applies the NotNil predicate on the "state" field.
+func StateNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldState))
+}
+
+// StateEqualFold applies the EqualFold predicate on the "state" field.
+func StateEqualFold(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEqualFold(FieldState, v))
+}
+
+// StateContainsFold applies the ContainsFold predicate on the "state" field.
+func StateContainsFold(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldContainsFold(FieldState, v))
+}
+
+// KindEQ applies the EQ predicate on the "kind" field.
+func KindEQ(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldKind, v))
+}
+
+// KindNEQ applies the NEQ predicate on the "kind" field.
+func KindNEQ(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNEQ(FieldKind, v))
+}
+
+// KindIn applies the In predicate on the "kind" field.
+func KindIn(vs ...string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIn(FieldKind, vs...))
+}
+
+// KindNotIn applies the NotIn predicate on the "kind" field.
+func KindNotIn(vs ...string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotIn(FieldKind, vs...))
+}
+
+// KindGT applies the GT predicate on the "kind" field.
+func KindGT(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGT(FieldKind, v))
+}
+
+// KindGTE applies the GTE predicate on the "kind" field.
+func KindGTE(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGTE(FieldKind, v))
+}
+
+// KindLT applies the LT predicate on the "kind" field.
+func KindLT(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLT(FieldKind, v))
+}
+
+// KindLTE applies the LTE predicate on the "kind" field.
+func KindLTE(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldKind, v))
+}
+
+// KindContains applies the Contains predicate on the "kind" field.
+func KindContains(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldContains(FieldKind, v))
+}
+
+// KindHasPrefix applies the HasPrefix predicate on the "kind" field.
+func KindHasPrefix(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldHasPrefix(FieldKind, v))
+}
+
+// KindHasSuffix applies the HasSuffix predicate on the "kind" field.
+func KindHasSuffix(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldHasSuffix(FieldKind, v))
+}
+
+// KindIsNil applies the IsNil predicate on the "kind" field.
+func KindIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldKind))
+}
+
+// KindNotNil applies the NotNil predicate on the "kind" field.
+func KindNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldKind))
+}
+
+// KindEqualFold applies the EqualFold predicate on the "kind" field.
+func KindEqualFold(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEqualFold(FieldKind, v))
+}
+
+// KindContainsFold applies the ContainsFold predicate on the "kind" field.
+func KindContainsFold(v string) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldContainsFold(FieldKind, v))
+}
+
+// ExpectedSlotsIsNil applies the IsNil predicate on the "expected_slots" field.
+func ExpectedSlotsIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldExpectedSlots))
+}
+
+// ExpectedSlotsNotNil applies the NotNil predicate on the "expected_slots" field.
+func ExpectedSlotsNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldExpectedSlots))
+}
+
+// TransitionsIsNil applies the IsNil predicate on the "transitions" field.
+func TransitionsIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldTransitions))
+}
+
+// TransitionsNotNil applies the NotNil predicate on the "transitions" field.
+func TransitionsNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldTransitions))
+}
+
+// ExpiresAtEQ applies the EQ predicate on the "expires_at" field.
+func ExpiresAtEQ(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtNEQ applies the NEQ predicate on the "expires_at" field.
+func ExpiresAtNEQ(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtIn applies the In predicate on the "expires_at" field.
+func ExpiresAtIn(vs ...time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtNotIn applies the NotIn predicate on the "expires_at" field.
+func ExpiresAtNotIn(vs ...time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtGT applies the GT predicate on the "expires_at" field.
+func ExpiresAtGT(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGT(FieldExpiresAt, v))
+}
+
+// ExpiresAtGTE applies the GTE predicate on the "expires_at" field.
+func ExpiresAtGTE(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtLT applies the LT predicate on the "expires_at" field.
+func ExpiresAtLT(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLT(FieldExpiresAt, v))
+}
+
+// ExpiresAtLTE applies the LTE predicate on the "expires_at" field.
+func ExpiresAtLTE(v time.Time) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtIsNil applies the IsNil predicate on the "expires_at" field.
+func ExpiresAtIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldExpiresAt))
+}
+
+// ExpiresAtNotNil applies the NotNil predicate on the "expires_at" field.
+func ExpiresAtNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldExpiresAt))
+}
+
+// ClaimJobIDEQ applies the EQ predicate on the "claim_job_id" field.
+func ClaimJobIDEQ(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldClaimJobID, v))
+}
+
+// ClaimJobIDNEQ applies the NEQ predicate on the "claim_job_id" field.
+func ClaimJobIDNEQ(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNEQ(FieldClaimJobID, v))
+}
+
+// ClaimJobIDIn applies the In predicate on the "claim_job_id" field.
+func ClaimJobIDIn(vs ...int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIn(FieldClaimJobID, vs...))
+}
+
+// ClaimJobIDNotIn applies the NotIn predicate on the "claim_job_id" field.
+func ClaimJobIDNotIn(vs ...int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotIn(FieldClaimJobID, vs...))
+}
+
+// ClaimJobIDGT applies the GT predicate on the "claim_job_id" field.
+func ClaimJobIDGT(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGT(FieldClaimJobID, v))
+}
+
+// ClaimJobIDGTE applies the GTE predicate on the "claim_job_id" field.
+func ClaimJobIDGTE(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGTE(FieldClaimJobID, v))
+}
+
+// ClaimJobIDLT applies the LT predicate on the "claim_job_id" field.
+func ClaimJobIDLT(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLT(FieldClaimJobID, v))
+}
+
+// ClaimJobIDLTE applies the LTE predicate on the "claim_job_id" field.
+func ClaimJobIDLTE(v int64) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldClaimJobID, v))
+}
+
+// ClaimJobIDIsNil applies the IsNil predicate on the "claim_job_id" field.
+func ClaimJobIDIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldClaimJobID))
+}
+
+// ClaimJobIDNotNil applies the NotNil predicate on the "claim_job_id" field.
+func ClaimJobIDNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldClaimJobID))
+}
+
+// ClaimAnchorEQ applies the EQ predicate on the "claim_anchor" field.
+func ClaimAnchorEQ(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldEQ(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorNEQ applies the NEQ predicate on the "claim_anchor" field.
+func ClaimAnchorNEQ(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNEQ(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorIn applies the In predicate on the "claim_anchor" field.
+func ClaimAnchorIn(vs ...uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIn(FieldClaimAnchor, vs...))
+}
+
+// ClaimAnchorNotIn applies the NotIn predicate on the "claim_anchor" field.
+func ClaimAnchorNotIn(vs ...uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotIn(FieldClaimAnchor, vs...))
+}
+
+// ClaimAnchorGT applies the GT predicate on the "claim_anchor" field.
+func ClaimAnchorGT(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGT(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorGTE applies the GTE predicate on the "claim_anchor" field.
+func ClaimAnchorGTE(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldGTE(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorLT applies the LT predicate on the "claim_anchor" field.
+func ClaimAnchorLT(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLT(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorLTE applies the LTE predicate on the "claim_anchor" field.
+func ClaimAnchorLTE(v uuid.UUID) predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldLTE(FieldClaimAnchor, v))
+}
+
+// ClaimAnchorIsNil applies the IsNil predicate on the "claim_anchor" field.
+func ClaimAnchorIsNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldIsNull(FieldClaimAnchor))
+}
+
+// ClaimAnchorNotNil applies the NotNil predicate on the "claim_anchor" field.
+func ClaimAnchorNotNil() predicate.IntentInteractionTurn {
+	return predicate.IntentInteractionTurn(sql.FieldNotNull(FieldClaimAnchor))
 }
 
 // HasSource applies the HasEdge predicate on the "source" edge.

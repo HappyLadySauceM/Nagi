@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
@@ -32,6 +33,7 @@ type ConversationQuery struct {
 	order                                     []conversation.OrderOption
 	inters                                    []Interceptor
 	predicates                                []predicate.Conversation
+	withInteractions                          *IntentInteractionQuery
 	withBotIDRef                              *BotAccountQuery
 	withMessagesConversationID                *MessageQuery
 	withAgentOutboundMessagesConversationID   *AgentOutboundMessageQuery
@@ -74,6 +76,28 @@ func (_q *ConversationQuery) Unique(unique bool) *ConversationQuery {
 func (_q *ConversationQuery) Order(o ...conversation.OrderOption) *ConversationQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryInteractions chains the current query on the "interactions" edge.
+func (_q *ConversationQuery) QueryInteractions() *IntentInteractionQuery {
+	query := (&IntentInteractionClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(conversation.Table, conversation.FieldID, selector),
+			sqlgraph.To(intentinteraction.Table, intentinteraction.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, conversation.InteractionsTable, conversation.InteractionsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryBotIDRef chains the current query on the "bot_id_ref" edge.
@@ -422,6 +446,7 @@ func (_q *ConversationQuery) Clone() *ConversationQuery {
 		order:                                   append([]conversation.OrderOption{}, _q.order...),
 		inters:                                  append([]Interceptor{}, _q.inters...),
 		predicates:                              append([]predicate.Conversation{}, _q.predicates...),
+		withInteractions:                        _q.withInteractions.Clone(),
 		withBotIDRef:                            _q.withBotIDRef.Clone(),
 		withMessagesConversationID:              _q.withMessagesConversationID.Clone(),
 		withAgentOutboundMessagesConversationID: _q.withAgentOutboundMessagesConversationID.Clone(),
@@ -433,6 +458,17 @@ func (_q *ConversationQuery) Clone() *ConversationQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithInteractions tells the query-builder to eager-load the nodes that are connected to
+// the "interactions" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ConversationQuery) WithInteractions(opts ...func(*IntentInteractionQuery)) *ConversationQuery {
+	query := (&IntentInteractionClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withInteractions = query
+	return _q
 }
 
 // WithBotIDRef tells the query-builder to eager-load the nodes that are connected to
@@ -590,7 +626,8 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	var (
 		nodes       = []*Conversation{}
 		_spec       = _q.querySpec()
-		loadedTypes = [7]bool{
+		loadedTypes = [8]bool{
+			_q.withInteractions != nil,
 			_q.withBotIDRef != nil,
 			_q.withMessagesConversationID != nil,
 			_q.withAgentOutboundMessagesConversationID != nil,
@@ -620,6 +657,13 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withInteractions; query != nil {
+		if err := _q.loadInteractions(ctx, query, nodes,
+			func(n *Conversation) { n.Edges.Interactions = []*IntentInteraction{} },
+			func(n *Conversation, e *IntentInteraction) { n.Edges.Interactions = append(n.Edges.Interactions, e) }); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withBotIDRef; query != nil {
 		if err := _q.loadBotIDRef(ctx, query, nodes, nil,
@@ -684,6 +728,36 @@ func (_q *ConversationQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	return nodes, nil
 }
 
+func (_q *ConversationQuery) loadInteractions(ctx context.Context, query *IntentInteractionQuery, nodes []*Conversation, init func(*Conversation), assign func(*Conversation, *IntentInteraction)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Conversation)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(intentinteraction.FieldConversationID)
+	}
+	query.Where(predicate.IntentInteraction(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(conversation.InteractionsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.ConversationID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "conversation_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *ConversationQuery) loadBotIDRef(ctx context.Context, query *BotAccountQuery, nodes []*Conversation, init func(*Conversation), assign func(*Conversation, *BotAccount)) error {
 	ids := make([]int64, 0, len(nodes))
 	nodeids := make(map[int64][]*Conversation)

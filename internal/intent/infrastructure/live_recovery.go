@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
@@ -185,36 +186,30 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		if participation.String == "" {
 			return false, nil
 		}
-		active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery{
-			BotID: task.BotID, GroupID: task.TargetID, ConversationID: task.ConversationID,
-			OwnerSenderID: task.Message.SenderID, CurrentMessageRowID: task.Message.RowID,
-		}, nil)
-		if err != nil {
+		if _, err := tx.Exec(ctx, lockInteractionSQL, task.ConversationID); err != nil {
 			return false, err
 		}
-		var anchorRow int64
-		err = tx.QueryRow(ctx, `SELECT COALESCE(min(id),0) FROM messages WHERE bot_id=$1 AND conversation_id=$2 AND platform_message_id::text=$3 HAVING count(*)=1`, task.BotID, task.ConversationID, participation.String).Scan(&anchorRow)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
+		ok, err := changeInteractionTurn(ctx, tx, job, participation.String, "claimed", domain.ReasonFocusFollowup, false)
+		if err != nil || !ok {
 			return false, err
 		}
-		var outboundID string
-		for _, interaction := range active {
-			for _, turn := range interaction.CompletedTurns {
-				if turn.ReplyMessageRowID == anchorRow {
-					outboundID = turn.OutboundID
+	} else if task.Kind == "group" {
+		var quoted sql.NullString
+		err := tx.QueryRow(ctx, `SELECT min(seg#>>'{data,id}') FROM messages m, jsonb_array_elements(m.segments) seg
+		  WHERE m.id=$1 AND seg->>'type'='reply' HAVING count(*)=1`, task.Message.RowID).Scan(&quoted)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		if quoted.Valid {
+			if _, err := strconv.ParseInt(quoted.String, 10, 64); err == nil {
+				if _, err := tx.Exec(ctx, lockInteractionSQL, task.ConversationID); err != nil {
+					return false, err
+				}
+				ok, err := changeInteractionTurn(ctx, tx, job, quoted.String, "claimed", "explicit_reply", true)
+				if err != nil || !ok {
+					return false, err
 				}
 			}
-		}
-		if outboundID == "" {
-			return false, nil
-		}
-		claim, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET focus_claim_job_id=$2
-		 WHERE id=$1 AND focus_claim_job_id IS NULL AND status='sent'`, outboundID, job)
-		if err != nil || claim.RowsAffected() != 1 {
-			return false, err
 		}
 	}
 

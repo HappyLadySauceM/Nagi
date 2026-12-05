@@ -14,6 +14,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
@@ -103,6 +104,21 @@ func (_u *ConversationUpdate) SetNillableLastMessageAt(v *time.Time) *Conversati
 func (_u *ConversationUpdate) ClearLastMessageAt() *ConversationUpdate {
 	_u.mutation.ClearLastMessageAt()
 	return _u
+}
+
+// AddInteractionIDs adds the "interactions" edge to the IntentInteraction entity by IDs.
+func (_u *ConversationUpdate) AddInteractionIDs(ids ...uuid.UUID) *ConversationUpdate {
+	_u.mutation.AddInteractionIDs(ids...)
+	return _u
+}
+
+// AddInteractions adds the "interactions" edges to the IntentInteraction entity.
+func (_u *ConversationUpdate) AddInteractions(v ...*IntentInteraction) *ConversationUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionIDs(ids...)
 }
 
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
@@ -209,6 +225,27 @@ func (_u *ConversationUpdate) AddIntentSilencesConversationID(v ...*IntentSilenc
 // Mutation returns the ConversationMutation object of the builder.
 func (_u *ConversationUpdate) Mutation() *ConversationMutation {
 	return _u.mutation
+}
+
+// ClearInteractions clears all "interactions" edges to the IntentInteraction entity.
+func (_u *ConversationUpdate) ClearInteractions() *ConversationUpdate {
+	_u.mutation.ClearInteractions()
+	return _u
+}
+
+// RemoveInteractionIDs removes the "interactions" edge to IntentInteraction entities by IDs.
+func (_u *ConversationUpdate) RemoveInteractionIDs(ids ...uuid.UUID) *ConversationUpdate {
+	_u.mutation.RemoveInteractionIDs(ids...)
+	return _u
+}
+
+// RemoveInteractions removes "interactions" edges to IntentInteraction entities.
+func (_u *ConversationUpdate) RemoveInteractions(v ...*IntentInteraction) *ConversationUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionIDs(ids...)
 }
 
 // ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
@@ -404,6 +441,51 @@ func (_u *ConversationUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(conversation.FieldLastMessageAt, field.TypeTime)
+	}
+	if _u.mutation.InteractionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionsIDs(); len(nodes) > 0 && !_u.mutation.InteractionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.BotIDRefCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -793,6 +875,21 @@ func (_u *ConversationUpdateOne) ClearLastMessageAt() *ConversationUpdateOne {
 	return _u
 }
 
+// AddInteractionIDs adds the "interactions" edge to the IntentInteraction entity by IDs.
+func (_u *ConversationUpdateOne) AddInteractionIDs(ids ...uuid.UUID) *ConversationUpdateOne {
+	_u.mutation.AddInteractionIDs(ids...)
+	return _u
+}
+
+// AddInteractions adds the "interactions" edges to the IntentInteraction entity.
+func (_u *ConversationUpdateOne) AddInteractions(v ...*IntentInteraction) *ConversationUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddInteractionIDs(ids...)
+}
+
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
 func (_u *ConversationUpdateOne) SetBotIDRefID(id int64) *ConversationUpdateOne {
 	_u.mutation.SetBotIDRefID(id)
@@ -897,6 +994,27 @@ func (_u *ConversationUpdateOne) AddIntentSilencesConversationID(v ...*IntentSil
 // Mutation returns the ConversationMutation object of the builder.
 func (_u *ConversationUpdateOne) Mutation() *ConversationMutation {
 	return _u.mutation
+}
+
+// ClearInteractions clears all "interactions" edges to the IntentInteraction entity.
+func (_u *ConversationUpdateOne) ClearInteractions() *ConversationUpdateOne {
+	_u.mutation.ClearInteractions()
+	return _u
+}
+
+// RemoveInteractionIDs removes the "interactions" edge to IntentInteraction entities by IDs.
+func (_u *ConversationUpdateOne) RemoveInteractionIDs(ids ...uuid.UUID) *ConversationUpdateOne {
+	_u.mutation.RemoveInteractionIDs(ids...)
+	return _u
+}
+
+// RemoveInteractions removes "interactions" edges to IntentInteraction entities.
+func (_u *ConversationUpdateOne) RemoveInteractions(v ...*IntentInteraction) *ConversationUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveInteractionIDs(ids...)
 }
 
 // ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
@@ -1122,6 +1240,51 @@ func (_u *ConversationUpdateOne) sqlSave(ctx context.Context) (_node *Conversati
 	}
 	if _u.mutation.LastMessageAtCleared() {
 		_spec.ClearField(conversation.FieldLastMessageAt, field.TypeTime)
+	}
+	if _u.mutation.InteractionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedInteractionsIDs(); len(nodes) > 0 && !_u.mutation.InteractionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.InteractionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.BotIDRefCleared() {
 		edge := &sqlgraph.EdgeSpec{

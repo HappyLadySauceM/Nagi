@@ -588,13 +588,15 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		return nil, nil, nil, nil, nil, err
 	}
 	worker, err := conversationinfra.NewWorker(repo, intentProcessor{decider: decider, models: catalog, settings: settings, consentProcessor: consentProcessor}, conversationinfra.WorkerOptions{
-		InterruptDecisionRuns: decisionsRepo.InterruptExpiredDecisionRuns,
-		Concurrency:           cfg.Worker.Concurrency,
-		MaxPending:            cfg.Worker.MaxPendingJobs,
-		PollInterval:          cfg.Worker.PollInterval.D(),
-		Identity:              identity,
-		Audit:                 audit,
-		ResumeDelivery:        resume,
+		InterruptDecisionRuns: func(ctx context.Context) error {
+			return errors.Join(decisionsRepo.InterruptExpiredDecisionRuns(ctx), decisionsRepo.RecoverInteractions(ctx))
+		},
+		Concurrency:    cfg.Worker.Concurrency,
+		MaxPending:     cfg.Worker.MaxPendingJobs,
+		PollInterval:   cfg.Worker.PollInterval.D(),
+		Identity:       identity,
+		Audit:          audit,
+		ResumeDelivery: resume,
 		OnJobCommitted: relationShadowObserver(cfg.Observability.RelationShadowCapture, settings,
 			func(ctx context.Context, source intentinfra.RelationShadowSource) (intentapp.RelationShadowInput, error) {
 				return shadowcapture.Capture(ctx, decisionsRepo, source)

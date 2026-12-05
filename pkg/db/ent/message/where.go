@@ -641,6 +641,75 @@ func MemoryAuthorizationEventIDNotNil() predicate.Message {
 	return predicate.Message(sql.FieldNotNull(FieldMemoryAuthorizationEventID))
 }
 
+// HasCurrentInteractions applies the HasEdge predicate on the "current_interactions" edge.
+func HasCurrentInteractions() predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, CurrentInteractionsTable, CurrentInteractionsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasCurrentInteractionsWith applies the HasEdge predicate on the "current_interactions" edge with a given conditions (other predicates).
+func HasCurrentInteractionsWith(preds ...predicate.IntentInteraction) predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := newCurrentInteractionsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasAdditionalInteractionSources applies the HasEdge predicate on the "additional_interaction_sources" edge.
+func HasAdditionalInteractionSources() predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AdditionalInteractionSourcesTable, AdditionalInteractionSourcesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAdditionalInteractionSourcesWith applies the HasEdge predicate on the "additional_interaction_sources" edge with a given conditions (other predicates).
+func HasAdditionalInteractionSourcesWith(preds ...predicate.IntentInteractionReceipt) predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := newAdditionalInteractionSourcesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasAdditionalInteractionReplies applies the HasEdge predicate on the "additional_interaction_replies" edge.
+func HasAdditionalInteractionReplies() predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AdditionalInteractionRepliesTable, AdditionalInteractionRepliesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAdditionalInteractionRepliesWith applies the HasEdge predicate on the "additional_interaction_replies" edge with a given conditions (other predicates).
+func HasAdditionalInteractionRepliesWith(preds ...predicate.IntentInteractionReceipt) predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := newAdditionalInteractionRepliesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasInteractionRoots applies the HasEdge predicate on the "interaction_roots" edge.
 func HasInteractionRoots() predicate.Message {
 	return predicate.Message(func(s *sql.Selector) {

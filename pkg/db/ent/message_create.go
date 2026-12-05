@@ -15,6 +15,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -170,6 +172,51 @@ func (_c *MessageCreate) SetNillableMemoryAuthorizationEventID(v *int64) *Messag
 func (_c *MessageCreate) SetID(v int64) *MessageCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by IDs.
+func (_c *MessageCreate) AddCurrentInteractionIDs(ids ...uuid.UUID) *MessageCreate {
+	_c.mutation.AddCurrentInteractionIDs(ids...)
+	return _c
+}
+
+// AddCurrentInteractions adds the "current_interactions" edges to the IntentInteraction entity.
+func (_c *MessageCreate) AddCurrentInteractions(v ...*IntentInteraction) *MessageCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddCurrentInteractionIDs(ids...)
+}
+
+// AddAdditionalInteractionSourceIDs adds the "additional_interaction_sources" edge to the IntentInteractionReceipt entity by IDs.
+func (_c *MessageCreate) AddAdditionalInteractionSourceIDs(ids ...int64) *MessageCreate {
+	_c.mutation.AddAdditionalInteractionSourceIDs(ids...)
+	return _c
+}
+
+// AddAdditionalInteractionSources adds the "additional_interaction_sources" edges to the IntentInteractionReceipt entity.
+func (_c *MessageCreate) AddAdditionalInteractionSources(v ...*IntentInteractionReceipt) *MessageCreate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAdditionalInteractionSourceIDs(ids...)
+}
+
+// AddAdditionalInteractionReplyIDs adds the "additional_interaction_replies" edge to the IntentInteractionReceipt entity by IDs.
+func (_c *MessageCreate) AddAdditionalInteractionReplyIDs(ids ...int64) *MessageCreate {
+	_c.mutation.AddAdditionalInteractionReplyIDs(ids...)
+	return _c
+}
+
+// AddAdditionalInteractionReplies adds the "additional_interaction_replies" edges to the IntentInteractionReceipt entity.
+func (_c *MessageCreate) AddAdditionalInteractionReplies(v ...*IntentInteractionReceipt) *MessageCreate {
+	ids := make([]int64, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAdditionalInteractionReplyIDs(ids...)
 }
 
 // AddInteractionRootIDs adds the "interaction_roots" edge to the IntentInteractionTurn entity by IDs.
@@ -463,6 +510,54 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(message.FieldMemoryAuthorizationEventID, field.TypeInt64, value)
 		_node.MemoryAuthorizationEventID = &value
+	}
+	if nodes := _c.mutation.CurrentInteractionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.CurrentInteractionsTable,
+			Columns: []string{message.CurrentInteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AdditionalInteractionSourcesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.AdditionalInteractionSourcesTable,
+			Columns: []string{message.AdditionalInteractionSourcesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionreceipt.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AdditionalInteractionRepliesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.AdditionalInteractionRepliesTable,
+			Columns: []string{message.AdditionalInteractionRepliesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteractionreceipt.FieldID, field.TypeInt64),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.InteractionRootsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

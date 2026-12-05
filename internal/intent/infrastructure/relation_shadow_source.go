@@ -32,6 +32,14 @@ func (r *DecisionsRepo) ReadRelationShadowSource(ctx context.Context, source Rel
 }
 
 func (r *DecisionsRepo) ReadGroupParticipationSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int) (domain.Input, []contracts.InteractionSnapshot, error) {
+	if _, err := uuid.Parse(source.ConversationID); err == nil && source.OwnerSenderID > 0 {
+		if err := r.recoverInteractionReceipts(ctx, source.ConversationID, source.OwnerSenderID); err != nil {
+			return domain.Input{}, nil, err
+		}
+		if err := r.recoverInteractionState(ctx, source.ConversationID, source.OwnerSenderID); err != nil {
+			return domain.Input{}, nil, err
+		}
+	}
 	return r.readRelationSource(ctx, source, age, limit, groupParticipationScopeSQL)
 }
 
@@ -109,14 +117,46 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 		return in, nil, fence, ErrRelationShadowStale
 	}
 
-	rows, err := tx.QueryContext(ctx, `WITH selected AS MATERIALIZED (
+	var asOf any = fence.triggerAt
+	if scopeSQL == groupParticipationScopeSQL {
+		asOf = nil
+	}
+	active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery(source), asOf)
+	if err != nil {
+		return domain.Input{}, nil, fence, err
+	}
+	anchors := map[int64]int64{}
+	if scopeSQL == groupParticipationScopeSQL {
+		for _, interaction := range active {
+			for _, receipt := range interaction.CompletedTurns {
+				anchors[receipt.ReplyMessageRowID] = receipt.SourceMessageRowID
+			}
+		}
+	}
+	quoted, err := json.Marshal(anchors)
+	if err != nil {
+		return in, nil, fence, err
+	}
+
+	rows, err := tx.QueryContext(ctx, `WITH quoted AS (
+ SELECT reply.id AS reply_id,anchor.value::bigint AS source_id
+ FROM messages trigger
+ JOIN LATERAL jsonb_array_elements(trigger.segments) segment ON segment->>'type'='reply'
+ JOIN messages reply ON reply.conversation_id=trigger.conversation_id AND reply.bot_id=trigger.bot_id
+  AND reply.platform_message_id::text=segment#>>'{data,id}'
+ JOIN LATERAL jsonb_each_text($7::jsonb) anchor ON anchor.key=reply.id::text
+ WHERE trigger.id=$1
+ LIMIT 1
+), selected AS MATERIALIZED (
  SELECT id FROM messages WHERE id=$1
- UNION ALL (SELECT id FROM messages WHERE conversation_id=$2 AND bot_id=$3 AND id<$1 AND created_at BETWEEN $4 AND $5
+ UNION SELECT reply_id FROM quoted
+ UNION SELECT source_id FROM quoted
+ UNION (SELECT id FROM messages WHERE conversation_id=$2 AND bot_id=$3 AND id<$1 AND created_at BETWEEN $4 AND $5
   AND control_kind='' AND (direction='incoming' OR sent_status='sent')
   ORDER BY created_at DESC,id DESC LIMIT $6)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,m.text_content,`+relationShadowSegmentsSQL+`
  FROM selected JOIN messages m USING(id) ORDER BY m.created_at,m.id`, source.CurrentMessageRowID, source.ConversationID, source.BotID,
-		fence.triggerAt.Add(-age), fence.triggerAt, limit)
+		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted)
 	if err != nil {
 		return in, nil, fence, err
 	}
@@ -145,10 +185,6 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	rows.Close()
 	if in.Task.Message.RowID == 0 {
 		return domain.Input{}, nil, fence, ErrRelationShadowUnavailable
-	}
-	active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery(source), fence.triggerAt)
-	if err != nil {
-		return domain.Input{}, nil, fence, err
 	}
 	for _, snapshot := range active {
 		fence.expiresAt = minTime(fence.expiresAt, snapshot.ExpiresAt)

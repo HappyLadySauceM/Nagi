@@ -52,8 +52,9 @@ type RelationShadowQQFacts struct {
 }
 
 type RelationShadowInteraction struct {
-	ID    string               `json:"id"`
-	Turns []RelationShadowTurn `json:"turns"`
+	ID            string               `json:"id"`
+	Turns         []RelationShadowTurn `json:"turns"`
+	ExpectedSlots []string             `json:"expected_slots,omitempty"`
 }
 
 type RelationShadowTurn struct {
@@ -82,6 +83,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
 	var history []domain.Message
+	protectedRows := participationQuotedRows(in, active, trigger)
 	idCounts := map[int64]int{trigger.MessageID: 1}
 	if in.Policy.AllowHistoryRead {
 		rows := map[int64]bool{}
@@ -95,13 +97,23 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			}
 			rows[msg.RowID] = true
 			idCounts[msg.MessageID]++
-			if !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
+			if protectedRows[msg.RowID] || !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
 				history = append(history, msg)
 			}
 		}
 		if len(history) > RelationShadowHistoryLimit {
 			out.HistoryGap = true
-			history = history[len(history)-RelationShadowHistoryLimit:]
+			remaining := RelationShadowHistoryLimit - len(protectedRows)
+			for idx := len(history) - 1; idx >= 0; idx-- {
+				if protectedRows[history[idx].RowID] {
+					continue
+				}
+				if remaining == 0 {
+					history = slices.Delete(history, idx, idx+1)
+					continue
+				}
+				remaining--
+			}
 		}
 	} else {
 		active = nil
@@ -209,12 +221,10 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			break
 		}
 		candidate := RelationShadowInteraction{ID: "i" + strconv.Itoa(len(out.Interactions)+1)}
-		turns := interaction.CompletedTurns
-		if len(turns) > 4 {
-			out.HistoryGap = true
-			turns = turns[len(turns)-4:]
+		if in.GroupParticipation {
+			candidate.ExpectedSlots = interaction.PendingObligations
 		}
-		for _, turn := range turns {
+		for _, turn := range interaction.CompletedTurns {
 			src, hasSource := byRow[turn.SourceMessageRowID]
 			reply, hasReply := byRow[turn.ReplyMessageRowID]
 			if !hasSource || !hasReply || src >= reply || reply >= len(history) || turn.OutboundID == "" ||
@@ -233,6 +243,39 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 	}
 	return out, nil
+}
+
+func participationQuotedRows(in domain.Input, active []contracts.InteractionSnapshot, trigger domain.Message) map[int64]bool {
+	rows := make(map[int64]bool)
+	if !in.GroupParticipation {
+		return rows
+	}
+	var quote string
+	for _, segment := range trigger.Segments {
+		if segment.Type == ob.SegReply {
+			if quote != "" {
+				return rows
+			}
+			quote = segment.Data["id"]
+		}
+	}
+	if quote == "" {
+		return rows
+	}
+	for _, msg := range in.Recent {
+		if strconv.FormatInt(msg.MessageID, 10) != quote {
+			continue
+		}
+		for _, interaction := range active {
+			for _, turn := range interaction.CompletedTurns {
+				if turn.ReplyMessageRowID == msg.RowID {
+					rows[turn.SourceMessageRowID], rows[turn.ReplyMessageRowID] = true, true
+					return rows
+				}
+			}
+		}
+	}
+	return rows
 }
 
 func shadowBefore(prior, next domain.Message) bool {

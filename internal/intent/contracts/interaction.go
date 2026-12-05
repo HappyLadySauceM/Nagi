@@ -18,7 +18,7 @@ type InteractionQuery struct {
 // InteractionSnapshot contains recent delivery evidence for the linker. Empty obligations mean none are recorded by this slice.
 // InteractionSnapshot 提供关联器所需的近期投递证据，空义务列表表示本切片未记录义务。
 type InteractionSnapshot struct {
-	ID, ConversationID                  string
+	ID, ConversationID, State           string
 	BotID, GroupID, OwnerSenderID       int64
 	OpenedAt, LastActivityAt, ExpiresAt time.Time
 	CompletedTurns                      []InteractionTurn
@@ -30,6 +30,17 @@ type InteractionTurn struct {
 	OutboundID                            string
 	TopicID                               *int64
 	SourceAt, RepliedAt                   time.Time
+}
+
+type InteractionChange struct {
+	InteractionID, Previous, State, Reason, OutboundID string
+	SourceMessageRowID, OwnerSenderID, MessageRowID    int64
+	TopicID                                            *int64
+	At                                                 time.Time
+}
+
+type InteractionChangeReader interface {
+	InteractionChanges(context.Context, int64) ([]InteractionChange, error)
 }
 
 // InteractionReader returns owner-scoped candidates newest first, with up to four turns per candidate in chronological order.

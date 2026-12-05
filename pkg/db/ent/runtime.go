@@ -25,6 +25,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionsnapshot"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
@@ -453,6 +455,30 @@ func init() {
 	intentdecisionstepDescCreatedAt := intentdecisionstepFields[13].Descriptor()
 	// intentdecisionstep.DefaultCreatedAt holds the default value on creation for the created_at field.
 	intentdecisionstep.DefaultCreatedAt = intentdecisionstepDescCreatedAt.Default.(func() time.Time)
+	intentinteractionFields := nagi.IntentInteraction{}.Fields()
+	_ = intentinteractionFields
+	// intentinteractionDescVersion is the schema descriptor for version field.
+	intentinteractionDescVersion := intentinteractionFields[5].Descriptor()
+	// intentinteraction.DefaultVersion holds the default value on creation for the version field.
+	intentinteraction.DefaultVersion = intentinteractionDescVersion.Default.(int64)
+	intentinteractionturnFields := nagi.IntentInteractionTurn{}.Fields()
+	_ = intentinteractionturnFields
+	// intentinteractionturnDescState is the schema descriptor for state field.
+	intentinteractionturnDescState := intentinteractionturnFields[9].Descriptor()
+	// intentinteractionturn.DefaultState holds the default value on creation for the state field.
+	intentinteractionturn.DefaultState = intentinteractionturnDescState.Default.(string)
+	// intentinteractionturnDescKind is the schema descriptor for kind field.
+	intentinteractionturnDescKind := intentinteractionturnFields[10].Descriptor()
+	// intentinteractionturn.DefaultKind holds the default value on creation for the kind field.
+	intentinteractionturn.DefaultKind = intentinteractionturnDescKind.Default.(string)
+	// intentinteractionturnDescExpectedSlots is the schema descriptor for expected_slots field.
+	intentinteractionturnDescExpectedSlots := intentinteractionturnFields[11].Descriptor()
+	// intentinteractionturn.DefaultExpectedSlots holds the default value on creation for the expected_slots field.
+	intentinteractionturn.DefaultExpectedSlots = intentinteractionturnDescExpectedSlots.Default.([]string)
+	// intentinteractionturnDescTransitions is the schema descriptor for transitions field.
+	intentinteractionturnDescTransitions := intentinteractionturnFields[12].Descriptor()
+	// intentinteractionturn.DefaultTransitions holds the default value on creation for the transitions field.
+	intentinteractionturn.DefaultTransitions = intentinteractionturnDescTransitions.Default.([]map[string]interface{})
 	intentpromptversionFields := nagi.IntentPromptVersion{}.Fields()
 	_ = intentpromptversionFields
 	// intentpromptversionDescPromptKind is the schema descriptor for prompt_kind field.

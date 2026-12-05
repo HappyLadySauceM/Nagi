@@ -66,6 +66,12 @@ type IntentDecisionSnapshot func(*sql.Selector)
 // IntentDecisionStep is the predicate function for intentdecisionstep builders.
 type IntentDecisionStep func(*sql.Selector)
 
+// IntentInteraction is the predicate function for intentinteraction builders.
+type IntentInteraction func(*sql.Selector)
+
+// IntentInteractionReceipt is the predicate function for intentinteractionreceipt builders.
+type IntentInteractionReceipt func(*sql.Selector)
+
 // IntentInteractionTurn is the predicate function for intentinteractionturn builders.
 type IntentInteractionTurn func(*sql.Selector)
 
