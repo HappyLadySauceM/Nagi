@@ -87,7 +87,7 @@ func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor
  JOIN messages a ON a.conversation_id=c.id AND a.bot_id=c.bot_id AND a.sender_id=c.bot_id AND a.direction='outgoing'
   AND a.sent_status='sent' AND a.control_kind='' AND a.id<cur.id AND a.created_at<=cur.created_at
  JOIN agent_outbound_messages prior ON prior.id=a.outbound_id AND prior.status='sent' AND prior.platform_message_id=a.platform_message_id
- JOIN (`+interactionReceiptSQL+`) receipt ON receipt.reply_message_id=a.id
+ JOIN (`+contracts.InteractionReceiptSQL+`) receipt ON receipt.reply_message_id=a.id
  JOIN intent_interaction_turns t ON t.source_message_id=receipt.source_message_id AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
  JOIN messages owner ON owner.id=t.source_message_id AND owner.sender_id=cur.sender_id AND owner.conversation_id=c.id AND owner.bot_id=c.bot_id
  LEFT JOIN intent_interactions i ON i.id=t.interaction_id
@@ -159,7 +159,7 @@ const closeInteractionSQL = `WITH closed AS (
  FROM intent_interactions i, message_jobs j JOIN messages m ON m.id=j.incoming_message_id
  WHERE j.id=$1 AND i.conversation_id=m.conversation_id AND i.owner_sender_id=m.sender_id AND i.state='open'
  AND t.source_message_id=i.current_source_message_id AND t.state IN ('open','collecting','claimed','frozen')
- AND ($3='' OR EXISTS(SELECT 1 FROM (` + interactionReceiptSQL + `) receipt
+ AND ($3='' OR EXISTS(SELECT 1 FROM (` + contracts.InteractionReceiptSQL + `) receipt
    JOIN messages reply ON reply.id=receipt.reply_message_id
    JOIN intent_interaction_turns anchored ON anchored.source_message_id=receipt.source_message_id
    WHERE reply.outbound_id::text=$3 AND anchored.interaction_id=i.id))
@@ -203,7 +203,7 @@ func (r *DecisionsRepo) recoverInteractionReceipts(ctx context.Context, conversa
    WHERE run.job_id=j.id AND run.reply_started AND run.state='completed' AND d.decision='reply'
    AND (d.reason_code IN ('explicit_mention','focus_followup','scene_directed','direct_name_call')
      OR EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=src.id)))
- AND NOT EXISTS(SELECT 1 FROM (`+interactionReceiptSQL+`) receipt WHERE receipt.reply_message_id=h.id)
+ AND NOT EXISTS(SELECT 1 FROM (`+contracts.InteractionReceiptSQL+`) receipt WHERE receipt.reply_message_id=h.id)
  ORDER BY h.created_at,h.id`, conversationID, owner)
 	if err != nil {
 		return err

@@ -1,5 +1,5 @@
-// Bounded worker pool with per-conversation serial processing.
-// 有界工作器池：单会话顺序处理，跨会话受控并发。
+// Bounded worker pool with database-enforced conversation ordering.
+// 有界工作器池，由数据库限制会话任务顺序。
 package infrastructure
 
 import (
@@ -95,9 +95,8 @@ type WorkerOptions struct {
 	OnJobCommitted func(jobCtx, shutdown context.Context, job domain.Job)
 }
 
-// Worker polls pending jobs from the database and processes them with per-conversation
-// ordering and a global concurrency bound.
-// Worker 从数据库轮询待处理任务，按会话保持顺序并以全局并发上限处理。
+// Worker polls pending jobs from the database and processes them within a global concurrency bound.
+// Worker 从数据库轮询待处理任务，在全局并发上限内处理。
 type Worker struct {
 	repo      application.Repository
 	processor JobProcessor

@@ -67,3 +67,10 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 	choices, _ := json.Marshal(r.Choices)
 	return r.Instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。refs 字段是证据消息的别名数组。"
 }
+
+// InteractionReceiptSQL links each confirmed reply row to the source of its round.
+// InteractionReceiptSQL 将每条已确认回复的消息行关联到所属回合的入站。
+const InteractionReceiptSQL = `
+ SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_turns
+ UNION ALL
+ SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_receipts`

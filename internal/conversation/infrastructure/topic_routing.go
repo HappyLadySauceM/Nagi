@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	ordering "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
@@ -320,6 +321,19 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
 				action = "contribution"
 			case hasQueuedReply:
 				topicID = 0
+			}
+		} else if !controlOnly && !addressedElsewhere {
+			var confirmedInteraction bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(
+ SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
+ CROSS JOIN (SELECT $3::bigint AS id,1 AS count) quote
+ JOIN LATERAL (`+ordering.GroupQuotedInteraction+`) anchor ON true
+ WHERE c.id=$1 AND m.id=$2)`, source, claim.MessageID, reference).Scan(&confirmedInteraction)
+			if err != nil {
+				return err
+			}
+			if confirmedInteraction {
+				return concludeTopicRoute(ctx, tx, claim, "unrelated", 0, "")
 			}
 		}
 		if controlOnly {

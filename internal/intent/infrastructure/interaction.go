@@ -75,11 +75,6 @@ func (r *DecisionsRepo) ProjectConfirmedInteraction(ctx context.Context, outboun
 	return true, tx.Commit(ctx)
 }
 
-const interactionReceiptSQL = `
- SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_turns
- UNION ALL
- SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_receipts`
-
 const projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
         h.id AS reply_id, h.created_at AS replied_at, o.id AS outbound_id, j.id AS job_id, d.id AS decision_id, d.reason_code,
@@ -169,7 +164,7 @@ const projectInteractionSQL = `WITH proof AS (
    AND h.created_at>statement_timestamp()-interval '10 minutes' AND src.created_at>=p.updated_at
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=c.id AND ambiguous.bot_id=c.bot_id
                    AND ambiguous.platform_message_id=h.platform_message_id AND ambiguous.id<>h.id)
-   AND NOT EXISTS (SELECT 1 FROM (` + interactionReceiptSQL + `) WHERE reply_message_id=h.id)
+   AND NOT EXISTS (SELECT 1 FROM (` + contracts.InteractionReceiptSQL + `) WHERE reply_message_id=h.id)
 ), directed AS (
  SELECT p.*, a.quote_count, a.quote_id, a.foreign_at, a.self_at
  FROM proof p CROSS JOIN LATERAL (
@@ -191,7 +186,7 @@ const projectInteractionSQL = `WITH proof AS (
  LEFT JOIN LATERAL (
   SELECT prev.interaction_id, prev.root_message_id, prev.opened_at, current_turn.source_message_id
   FROM messages anchor JOIN agent_outbound_messages prior ON prior.id=anchor.outbound_id
-  JOIN (` + interactionReceiptSQL + `) receipt ON receipt.reply_message_id=anchor.id
+  JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.reply_message_id=anchor.id
   JOIN intent_interaction_turns prev ON prev.source_message_id=receipt.source_message_id
   JOIN messages owner ON owner.id=prev.source_message_id AND owner.sender_id=p.sender_id
   LEFT JOIN intent_interactions i ON i.id=prev.interaction_id
@@ -280,7 +275,7 @@ const activeInteractionsSQL = `WITH eligible AS (
  LEFT JOIN LATERAL (SELECT e->>'State' AS state FROM jsonb_array_elements(t.transitions) e
    WHERE (e->>'At')::timestamptz<=COALESCE($6::timestamptz,cur.created_at)
    ORDER BY (e->>'At')::timestamptz DESC LIMIT 1) past ON true
- JOIN (` + interactionReceiptSQL + `) receipt ON receipt.source_message_id=t.source_message_id
+ JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.source_message_id=t.source_message_id
  JOIN messages h ON h.id=receipt.reply_message_id AND h.conversation_id=c.id AND h.bot_id=c.bot_id AND h.sender_id=c.bot_id
    AND h.direction='outgoing' AND h.sent_status='sent' AND h.control_kind='' AND h.id<cur.id AND h.created_at<=cur.created_at
  JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
