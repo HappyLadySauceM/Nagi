@@ -391,21 +391,25 @@ func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now
 }
 
 func groupDeliveryOrder(ctx context.Context, tx *db.Tx, scope deliveryPolicyScope, d preparedDelivery, sequence int) (string, error) {
-	var head int64
-	var earlierSlot bool
+	var blocked bool
 	err := tx.QueryRow(ctx, `SELECT COALESCE((
- SELECT j.id FROM messages m JOIN message_jobs j ON j.incoming_message_id=m.id`+ordering.GroupInputOrderJoins+`
- WHERE m.conversation_id=$1 AND m.direction='incoming' AND m.bot_id=$2
- AND (j.id=$3 OR (j.status IN ('pending','processing') AND (j.delivery_continuation OR
-  (SELECT decision FROM intent_decisions WHERE job_id=j.id ORDER BY id DESC LIMIT 1)='reply')))
- ORDER BY `+ordering.GroupInputOrderKey+` LIMIT 1),0), EXISTS (
+ SELECT EXISTS (
+  SELECT 1 FROM (`+ordering.GroupOrderedInputs+`) other
+  WHERE (other.root_id,other.input_id)<(candidate.root_id,candidate.input_id)
+   AND other.status IN ('pending','processing')
+   AND (other.delivery_continuation OR
+    (SELECT decision FROM intent_decisions WHERE job_id=other.job_id ORDER BY id DESC LIMIT 1)='reply')
+   AND NOT (`+ordering.GroupJobsIndependent+`)
+ ) FROM conversations c JOIN LATERAL (`+ordering.GroupOrderedInputs+` AND input_job.id=$3) candidate ON true
+ WHERE c.id=$1 AND c.bot_id=$2
+ ),true) OR EXISTS (
  SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=$3 AND o.sequence<$4
  AND (o.status IN ('prepared','sending') OR (o.status='cancelled' AND o.error_code='lease_recovered' AND o.resume_digest IS NOT NULL))
- )`, scope.sourceID, scope.botID, d.job, sequence).Scan(&head, &earlierSlot)
+ )`, scope.sourceID, scope.botID, d.job, sequence).Scan(&blocked)
 	if err != nil {
 		return "", err
 	}
-	if head != d.job || earlierSlot {
+	if blocked {
 		return domain.GatePending, nil
 	}
 	return "", nil

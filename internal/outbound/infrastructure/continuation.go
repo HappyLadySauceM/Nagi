@@ -157,13 +157,10 @@ func (r *Repo) claimContinuation(ctx context.Context) (domain.Record, error) {
 	defer tx.Rollback(ctx)
 	var conversation string
 	const readyContinuation = `SELECT j.id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
- LEFT JOIN LATERAL (` + ordering.GroupPendingHead + `) head ON c.kind='group' AND j.status='pending'
+ LEFT JOIN LATERAL (` + ordering.GroupOrderedInputs + ` AND input_job.id=j.id) candidate ON c.kind='group'
  WHERE m.conversation_id=c.id AND j.source_kind='incoming' AND j.consent_proposal_id IS NULL AND j.delivery_continuation
- AND ((j.status='pending' AND j.next_run_at<=clock_timestamp() AND (c.kind<>'group' OR j.id=head.id))
-  OR (j.status='processing' AND j.lease_expires_at<=clock_timestamp()))
- AND NOT EXISTS (SELECT 1 FROM message_jobs busy LEFT JOIN messages bm ON bm.id=busy.incoming_message_id
-  LEFT JOIN memory_consent_proposals bp ON bp.id=busy.consent_proposal_id
-  WHERE COALESCE(bm.conversation_id,bp.source_conversation_id)=c.id AND busy.id<>j.id AND busy.status='processing')`
+ AND ((j.status='pending' AND j.next_run_at<=clock_timestamp() AND (c.kind<>'group' OR candidate.job_id IS NOT NULL))
+  OR (j.status='processing' AND j.lease_expires_at<=clock_timestamp()))` + ordering.ClaimOrderGuard
 	err = tx.QueryRow(ctx, `SELECT c.id FROM conversations c WHERE EXISTS (`+readyContinuation+`)
  ORDER BY c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED`).Scan(&conversation)
 	if errors.Is(err, sql.ErrNoRows) {
