@@ -24,6 +24,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	agent "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	ac "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	eino "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	replytool "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/replytool"
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
 	convo "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
@@ -35,6 +36,7 @@ import (
 	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	out "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	od "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	oi "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	pa "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
@@ -360,11 +362,12 @@ func (f interactionFixtureRuntime) Run(ctx context.Context, req ac.Request) (ac.
 }
 
 func TestWorkerProjectsConfirmedInteraction(t *testing.T) {
-	t.Run("explicit-at-final", func(t *testing.T) { testWorkerInteraction(t, false) })
-	t.Run("text-address-guarded-send-msg", func(t *testing.T) { testWorkerInteraction(t, true) })
+	t.Run("explicit-at-final", func(t *testing.T) { testWorkerInteraction(t, false, false) })
+	t.Run("text-address-guarded-send-msg", func(t *testing.T) { testWorkerInteraction(t, true, false) })
+	t.Run("streaming receipt before tail", func(t *testing.T) { testWorkerInteraction(t, false, true) })
 }
 
-func testWorkerInteraction(t *testing.T, sendTool bool) {
+func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -377,10 +380,47 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 	}
 	const bot, group, sender, message int64 = 7214900, 7214901, 7214902, 7214903
 	const model = "fixture-interaction"
+	const firstParagraph = "二分查找每一步将有序区间缩小一半，因此寻找目标所需的比较次数按对数增长。"
+	var streamed atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Messages []struct{ Content string } }
+		var req struct {
+			Stream   bool
+			Messages []struct{ Content string }
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 {
 			http.Error(w, "invalid classify request", http.StatusBadRequest)
+			return
+		}
+		if req.Stream {
+			streamed.Add(1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", firstParagraph+"\n\n例如，")
+			w.(http.Flusher).Flush()
+			tick := time.NewTicker(5 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				var available bool
+				err := pool.QueryRow(r.Context(), `SELECT EXISTS (
+					SELECT 1 FROM intent_interaction_turns turn
+					JOIN messages reply ON reply.id=turn.reply_message_id
+					JOIN agent_outbound_messages o ON o.id=reply.outbound_id
+					WHERE o.tool_call_id='final:part:1' AND o.status='sent'
+					  AND o.platform_message_id<>0 AND o.platform_receipt_at IS NOT NULL)`).Scan(&available)
+				if err != nil {
+					t.Error("query first projected receipt:", err)
+					return
+				}
+				if available {
+					break
+				}
+				select {
+				case <-r.Context().Done():
+					t.Error("first segment was not projected before EOF")
+					return
+				case <-tick.C:
+				}
+			}
+			fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"在一百项中查找，只需比较不到十次。\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			return
 		}
 		var state intent.RelationShadowInput
@@ -388,7 +428,11 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 			http.Error(w, "missing trigger", http.StatusBadRequest)
 			return
 		}
-		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":[%q]}`, state.TriggerID)
+		path := "unknown"
+		if stream {
+			path = "ordinary"
+		}
+		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":[%q]}`, path, state.TriggerID)
 		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 	}))
 	defer upstream.Close()
@@ -454,7 +498,13 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 		firstSegments = []ob.Segment{ob.Text("Nagi，请介绍这个主题")}
 		wantReason, wantAction = id.ReasonSceneDirected, ob.ActionSendMessage
 	}
-	replier, err := agent.NewReplier(agent.Options{Runtime: gen, Scopes: scopes, Senders: accounts, Recorder: conversation, Outbound: ledger, Logger: logger})
+	var generation ac.Runtime = gen
+	if stream {
+		generation, err = eino.NewRuntime(ctx, eino.Config{BaseURL: upstream.URL, Model: model, APIKey: "fixture", Timeout: 5 * time.Second})
+		must(err)
+	}
+	replier, err := agent.NewReplier(agent.Options{Runtime: generation, Scopes: scopes, Senders: accounts, Recorder: conversation,
+		Outbound: ledger, Logger: logger, Sending: od.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000}})
 	must(err)
 	live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
 	live.Role.CallNames = map[int64]string{bot: "Nagi"}
@@ -477,6 +527,14 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 	worker, decisions, _, _, _, err := buildWorker(workerConfig, logger, pool, provider, catalog, nil, prompts, nil, scopes, conversation, accounts, replier, nil, recorder, nil, nil)
 	must(err)
 
+	if stream {
+		outbound.SetInteractionLifecycle(decisions.CheckInteractionDelivery, func(ctx context.Context, outboundID string) {
+			_, err := decisions.ProjectConfirmedInteraction(ctx, outboundID)
+			if err != nil {
+				t.Error("project confirmed stream receipt:", err)
+			}
+		})
+	}
 	projected := func(job int64) bool {
 		var exists bool
 		must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_interaction_turns t
@@ -484,6 +542,15 @@ func testWorkerInteraction(t *testing.T, sendTool bool) {
 		return exists
 	}
 	firstJob, topic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, message, firstSegments, 0, projected)
+	if stream {
+		var receipts int
+		must(pool.QueryRow(ctx, `SELECT count(*) FROM agent_outbound_messages
+		     WHERE job_id=$1 AND status='sent' AND tool_call_id IN ('final:part:1','final:part:2')`, firstJob).Scan(&receipts))
+		if receipts != 2 || streamed.Load() != 1 || len(wire.actions) != 2 {
+			t.Fatalf("streamed generation %d, receipts %d, wire deliveries %d", streamed.Load(), receipts, len(wire.actions))
+		}
+		return
+	}
 	var firstOutbound, conversationID, reason string
 	var firstReceipt, firstSource int64
 	must(pool.QueryRow(ctx, `SELECT o.id,o.platform_message_id,o.conversation_id,j.incoming_message_id,d.reason_code
