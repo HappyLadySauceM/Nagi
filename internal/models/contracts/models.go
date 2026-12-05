@@ -33,6 +33,10 @@ type Profile struct {
 	Version         int64
 	HasCredential   bool
 	Secret          string `json:",omitempty"`
+
+	// PlainReplyReasoningEffort overrides the tested profile only for ordinary group answers.
+	// PlainReplyReasoningEffort 只覆盖已测试档案在普通群聊问答中的思考级别。
+	PlainReplyReasoningEffort string `json:",omitempty"`
 }
 
 // Catalog is the versioned model catalogue persisted alongside system settings.

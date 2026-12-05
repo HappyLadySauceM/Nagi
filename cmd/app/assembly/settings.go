@@ -208,7 +208,7 @@ func (r *modelRuntime) Run(ctx context.Context, req agentcontracts.Request) (age
 	fingerprint := fmt.Sprintf("%s:%d:%s", p.ID, p.Version, modelFingerprint(live))
 	runtime := r.runtimes[fingerprint]
 	if runtime == nil {
-		runtime, err = einoinfra.NewRuntime(ctx, einoinfra.Config{HTTPHeaders: p.HTTPHeaders, ProviderDefaultOutput: p.MaxOutputTokens == 0, BaseURL: p.BaseURL, APIKey: resolved.APIKey, Model: p.Model, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, MaxOutputTokens: p.MaxOutputTokens, Timeout: time.Duration(live.Agent.MaxRunDurationSeconds) * time.Second, HTTPTimeout: time.Duration(p.TimeoutSeconds) * time.Second, MaxSteps: live.Agent.MaxSteps, Tools: r.tools, Handlers: r.handlers, SensitiveHandlers: r.sensitiveHandlers})
+		runtime, err = einoinfra.NewRuntime(ctx, einoinfra.Config{HTTPHeaders: p.HTTPHeaders, ProviderDefaultOutput: p.MaxOutputTokens == 0, BaseURL: p.BaseURL, APIKey: resolved.APIKey, Model: p.Model, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, PlainReplyReasoningEffort: p.PlainReplyReasoningEffort, ContextWindow: p.ContextWindow, MaxOutputTokens: p.MaxOutputTokens, Timeout: time.Duration(live.Agent.MaxRunDurationSeconds) * time.Second, HTTPTimeout: time.Duration(p.TimeoutSeconds) * time.Second, MaxSteps: live.Agent.MaxSteps, Tools: r.tools, Handlers: r.handlers, SensitiveHandlers: r.sensitiveHandlers})
 		if err != nil {
 			r.mu.Unlock()
 			return agentcontracts.Result{}, err

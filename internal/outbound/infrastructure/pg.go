@@ -432,7 +432,28 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 			return domain.Record{}, err
 		}
 	}
-	if !control && record.ToolCallID != "" && record.ToolCallID != "final" {
+	if record.ToolCallID == "final:part:2" {
+		// Only a confirmed first segment permits an independently resumable tail.
+		// 仅在首段确认送达后，尾段才能独立续投。
+		sealed, err := tx.Exec(ctx, `UPDATE agent_outbound_messages o SET resume_digest=`+resumeDigestSQL+`
+ WHERE o.id=$1 AND o.target_kind='group' AND o.action='send_group_msg' AND NOT (o.payload ? 'cross_group_fact')
+ AND EXISTS (SELECT 1 FROM agent_outbound_messages first
+  JOIN message_jobs j ON j.id=first.job_id
+  JOIN messages source ON source.id=j.incoming_message_id
+  WHERE first.job_id=o.job_id AND first.tool_call_id='final:part:1'
+   AND first.bot_id=o.bot_id AND first.conversation_id=o.conversation_id AND first.target_kind=o.target_kind AND first.target_id=o.target_id
+   AND first.action=o.action AND first.status='sent' AND first.platform_message_id<>0
+   AND source.platform_message_id<>0
+   AND o.payload#>>'{segments,0,type}'='reply' AND first.payload#>>'{segments,0,type}'='reply'
+   AND o.payload#>>'{segments,0,data,id}'=source.platform_message_id::text
+   AND first.payload#>>'{segments,0,data,id}'=source.platform_message_id::text)`, record.ID)
+		if err != nil {
+			return domain.Record{}, err
+		}
+		if sealed.RowsAffected() != 1 {
+			return domain.Record{}, domain.ErrInvalidSettlement
+		}
+	} else if !control && record.ToolCallID != "" && record.ToolCallID != "final" {
 		if _, err := tx.Exec(ctx, `UPDATE agent_outbound_messages o SET resume_digest=`+resumeDigestSQL+`
  WHERE o.id=$1 AND EXISTS(SELECT 1 FROM message_jobs j JOIN group_topic_inputs i ON i.route_id=j.incoming_message_id WHERE j.id=o.job_id)`, record.ID); err != nil {
 			return domain.Record{}, err

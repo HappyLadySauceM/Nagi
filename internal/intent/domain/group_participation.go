@@ -15,7 +15,16 @@ const (
 	ReasonParticipationUncertain = "participation_ambiguous"
 )
 
+type ReplyPath string
+
+const (
+	ReplyPathOrdinary  ReplyPath = "ordinary"
+	ReplyPathHistory   ReplyPath = "history_or_memory"
+	ReplyPathToolMedia ReplyPath = "tool_or_media"
+)
+
 type GroupParticipationResult struct {
+	ReplyPath           ReplyPath     `json:"reply_path,omitempty"`
 	Status              string        `json:"status"`
 	Relation            string        `json:"relation,omitempty"`
 	CandidateBound      bool          `json:"candidate_bound,omitempty"`

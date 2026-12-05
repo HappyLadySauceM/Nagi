@@ -207,8 +207,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	if !policy.AllowHistoryRead {
 		history = nil
 	}
+	plainReply := ordinaryGroupReply(task)
 	contextEvent, auditErr := auditcontracts.StartEvent(ctx, "agent.context", map[string]any{
-		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead,
+		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead, "reply_path": task.ReplyPath, "plain_reply": plainReply,
 	})
 	if auditErr != nil {
 		return auditErr
@@ -217,7 +218,10 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		"memory_recall": 0, "prompt_messages": 0, "current_media": 0, "history_media": 0,
 	}
 	phaseStart := time.Now()
-	memories := r.recallMemories(ctx, task, policy, history)
+	var memories []memorycontracts.RecallItem
+	if !plainReply {
+		memories = r.recallMemories(ctx, task, policy, history)
+	}
 	phaseMS["memory_recall"] = time.Since(phaseStart).Milliseconds()
 	for _, item := range memories {
 		if item.ConsentIdentity != "" {
@@ -246,7 +250,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
-	if r.media != nil && !memorycontracts.CrossGroupReadUsed(ctx) {
+	if !plainReply && r.media != nil && !memorycontracts.CrossGroupReadUsed(ctx) {
 		remaining := 8
 		prepare := func(mediaCtx context.Context, segments []obdomain.Segment, text string) ([]media.Part, error) {
 			bounded := make([]obdomain.Segment, 0, len(segments))
@@ -381,7 +385,45 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		genSpan.End()
 		return auditErr
 	}
+	var firstSent, earlyAttempted bool
+	var firstTextBuilder strings.Builder
+	var emittedPrefix string
+	var onText func(string) error
+	if plainReply && task.Message.MessageID != 0 {
+		limits := r.limitsFor(ctx, task)
+		if canSplitReply(limits) {
+			onText = func(chunk string) error {
+				if earlyAttempted {
+					return nil
+				}
+				firstTextBuilder.WriteString(chunk)
+				text := firstTextBuilder.String()
+				part, prefix := firstReplyParagraph(text, limits)
+				if part == "" {
+					if len(text) >= domain.MaxReplyRunes*utf8.UTFMax {
+						earlyAttempted = true
+					}
+					return nil
+				}
+				earlyAttempted = true
+				if !canSplitReply(r.limitsFor(genCtx, task)) {
+					return nil
+				}
+				already, err := r.deliveredToSource(genCtx, task)
+				if err != nil || already {
+					return err
+				}
+				firstSent, err = r.deliverReply(genCtx, task, part, "", "final:part:1")
+				if firstSent {
+					emittedPrefix = prefix
+				}
+				return err
+			}
+		}
+	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
+		PlainReply:          plainReply,
+		OnText:              onText,
 		BotID:               task.BotID,
 		ConversationID:      task.ConversationID,
 		Kind:                task.Kind,
@@ -420,6 +462,13 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	})
 	visible, suggestion := splitFinalFocus(result.Text, marker)
 	result.Text = visible
+	if firstSent && err == nil {
+		if remainder, ok := strings.CutPrefix(visible, emittedPrefix); ok {
+			visible = remainder
+		} else {
+			err = errors.New("agent: streamed reply changed after first delivery")
+		}
+	}
 	ctx = genCtx
 	if err == nil {
 		err = memorycontracts.ValidateCrossGroupOutput(ctx)
@@ -438,8 +487,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			}
 			return auditcontracts.ErrModelMediaStart
 		}
-		if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "generation_failed", map[string]any{"error": err.Error()}); auditErr != nil {
+		failure := map[string]any{"error": err.Error()}
+		if !result.FirstTextAt.IsZero() {
+			failure["first_text_at"] = result.FirstTextAt
+		}
+		if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "generation_failed", failure); auditErr != nil {
 			return auditErr
+		}
+		if firstSent {
+			err = errors.Join(outbounddomain.ErrPartialDelivery, err)
 		}
 		return fmt.Errorf("agent: generate: %w", err)
 	}
@@ -564,7 +620,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	observability.RecordObservationSecure(ctx, validateSpan, "langfuse.observation.input", map[string]any{
 		"reply": result.Text,
 	})
-	reply, err := domain.SanitizeReply(result.Text)
+	reply, err := domain.SanitizeReply(visible)
 	if err != nil {
 		// A rejected reply is a policy outcome, not a generation failure.
 		// 被拒绝的回复是策略结果，不是生成失败。
@@ -609,6 +665,10 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	// 的运行不能把用户的答复静默丢弃。
 	// 来源会话已有投递记录说明该任务已经或可能在该会话发过言；再次发送最终
 	// 文本会产生用户可见的重复消息。发往其它目标不计入。
+	if firstSent {
+		_, err := r.deliverReply(ctx, task, reply, suggestion, "final:part:2")
+		return err
+	}
 	if delivered, err := r.deliveredToSource(ctx, task); err != nil {
 		// Without the ledger nothing proves the run has not already spoken;
 		// fail closed and let the job retry instead of risking a duplicate.
@@ -619,23 +679,78 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
-	reserveCtx, reserveSpan := tracer.Start(genCtx, "nagi.outbound.reserve")
-	var payload string
-	if focus, ok := outboundcontracts.ParseInteractionFocus([]byte(suggestion), reply); ok {
-		wire, err := json.Marshal(map[string]any{"interaction_focus": focus, "message": reply, "segments": []map[string]any{{"type": "text", "data": map[string]string{"text": reply}}}})
-		if err != nil {
-			return err
+	_, err = r.deliverReply(ctx, task, reply, suggestion, "final")
+	return err
+}
+
+func ordinaryGroupReply(task intentdomain.Task) bool {
+	if task.Kind != "group" || task.ReplyPath != intentdomain.ReplyPathOrdinary {
+		return false
+	}
+	for _, segment := range task.Segments {
+		if segment.Type != obdomain.SegText && segment.Type != obdomain.SegAt {
+			return false
 		}
-		payload = string(wire)
+	}
+	return true
+}
+
+func canSplitReply(limits outbounddomain.Limits) bool {
+	return limits.MaxMessages >= 2 && (limits.MaxPerHour == 0 || limits.MaxPerHour >= 2)
+}
+
+func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefix string) {
+	first, rest, ok := strings.Cut(text, "\n\n")
+	if !ok || strings.TrimSpace(rest) == "" {
+		return "", ""
+	}
+	part = strings.TrimSpace(first)
+	length := utf8.RuneCountInString(part)
+	if length < 20 || length > min(limits.MaxCharsPerMessage, domain.MaxReplyRunes) || length >= limits.MaxTotalChars {
+		return "", ""
+	}
+	last, _ := utf8.DecodeLastRuneInString(part)
+	if !strings.ContainsRune("。！？.!?", last) || strings.ContainsAny(part, "`[]|<>") ||
+		strings.Contains(part, "NAGI_FOCUS_") || strings.HasPrefix(part, "#") {
+		return "", ""
+	}
+	if safe, err := domain.SanitizeReply(part); err != nil || safe != part {
+		return "", ""
+	}
+	return part, first + "\n\n"
+}
+
+func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, reply, suggestion, slot string) (bool, error) {
+	tracer := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/agent")
+	reserveCtx, reserveSpan := tracer.Start(ctx, "nagi.outbound.reserve")
+	readyAt := time.Now()
+	segments := []obdomain.Segment{obdomain.Text(reply)}
+	// Cross-group consent only grants delivery of one text segment.
+	// 跨群授权仅允许投递单个文字消息段。
+	if task.Kind == "group" && task.Message.MessageID != 0 && !memorycontracts.CrossGroupReadUsed(ctx) {
+		segments = append([]obdomain.Segment{obdomain.Reply(obdomain.MessageID(task.Message.MessageID))}, segments...)
+	}
+	payload := map[string]any{"message": reply, "segments": obdomain.WireSegments(segments)}
+	if focus, ok := outboundcontracts.ParseInteractionFocus([]byte(suggestion), reply); ok {
+		payload["interaction_focus"] = focus
+	}
+	var wire []byte
+	if len(segments) > 1 || payload["interaction_focus"] != nil {
+		var err error
+		wire, err = json.Marshal(payload)
+		if err != nil {
+			reserveSpan.End()
+			return false, err
+		}
 	}
 	record, err := r.outbound.Reserve(reserveCtx, outboundapp.Request{
-		Payload:        payload,
+		Payload:        string(wire),
 		JobID:          task.JobID,
 		ClaimToken:     task.ClaimToken,
 		BotID:          task.BotID,
 		ConversationID: task.ConversationID,
 		Text:           reply,
-		RunID:          fmt.Sprintf("job-%d", task.JobID), ToolCallID: "final",
+		RunID:          fmt.Sprintf("job-%d", task.JobID), ToolCallID: slot,
 		Limits: r.limitsFor(ctx, task),
 	})
 	if err != nil {
@@ -654,15 +769,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			})
 			reserveSpan.End()
 			if err := r.recordDenied(ctx, task.JobID, "budget_"+string(budget.Dimension), task.ClaimToken); err != nil {
-				return err
+				return false, err
 			}
 			r.logger.Warn("outbound denied: run budget exceeded", "job_id", task.JobID,
 				"dimension", budget.Dimension, "limit", budget.Limit, "requested", budget.Requested)
-			return nil
+			return false, nil
 		}
 		reserveSpan.RecordError(err)
 		reserveSpan.End()
-		return fmt.Errorf("agent: reserve outbound: %w", err)
+		return false, fmt.Errorf("agent: reserve outbound: %w", err)
 	}
 	reserveSpan.SetAttributes(attribute.Int("nagi.outbound.sequence", record.Sequence))
 	reserveSpan.End()
@@ -682,11 +797,16 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 	}
 	authorizationRevoked := errors.New("agent: reply authorization revoked")
+	oneMessageOnly := errors.New("agent: scope allows a single reply")
 	recheck := func() error {
+		limits := r.limitsFor(ctx, task)
+		if slot == "final:part:1" && !canSplitReply(limits) {
+			return oneMessageOnly
+		}
 		current, err := r.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
 		if err != nil {
 			return err
@@ -700,7 +820,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		if validator, ok := r.outbound.(interface {
 			ValidateReserved(context.Context, string, outbounddomain.Limits) error
 		}); ok {
-			if err := validator.ValidateReserved(ctx, record.ID, r.limitsFor(ctx, task)); err != nil {
+			if err := validator.ValidateReserved(ctx, record.ID, limits); err != nil {
 				_ = r.recordDenied(ctx, task.JobID, "budget_changed", task.ClaimToken)
 				return err
 			}
@@ -708,10 +828,10 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return memorycontracts.ValidateCrossGroupOutput(ctx)
 	}
 	if err := recheck(); err != nil {
-		if errors.Is(err, authorizationRevoked) {
-			return nil
+		if errors.Is(err, authorizationRevoked) || errors.Is(err, oneMessageOnly) {
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	// The delivery ledger is the authoritative record for an external side
 	// effect. Persist an audit start fact after the reservation is valid but
@@ -720,7 +840,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	// 投递台账是外部副作用的事实来源。预留校验通过后、MarkSending 接触 OneBot
 	// 前先写审计开始事实；若写入失败，仍可取消 prepared 记录而不会发送。
 	deliveryInput := map[string]any{
-		"outbound_id": record.ID, "sequence": record.Sequence, "job_id": task.JobID,
+		"outbound_id": record.ID, "sequence": record.Sequence, "job_id": task.JobID, "first_sendable_at": readyAt,
 		"conversation_id": task.ConversationID, "target_kind": task.Kind, "target_id": task.TargetID,
 	}
 	if observability.ContentEnabled() && !observability.ContentSuppressed(ctx) {
@@ -730,16 +850,16 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	deliveryEvent, auditErr := auditcontracts.StartEvent(ctx, "outbound.deliver", deliveryInput)
 	if auditErr != nil {
-		return auditErr
+		return false, auditErr
 	}
 	if err := memorycontracts.ValidateCrossGroupOutput(ctx); err != nil {
-		return err
+		return false, err
 	}
 	outcome, deliveryErr := outboundapp.DeliverWithRecheck(ctx, r.outbound, record.ID, recheck, func(sendCtx context.Context) (int64, error) {
 		sendCtx, sendSpan := tracer.Start(sendCtx, "nagi.onebot.send")
 		defer sendSpan.End()
 		auditcontracts.MarkSideEffect(sendCtx)
-		id, err := r.send(sendCtx, task, reply)
+		id, err := r.send(sendCtx, task, segments)
 		state := "sent"
 		if id == 0 {
 			state = "unknown"
@@ -764,18 +884,18 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		if errors.Is(deliveryErr, outbounddomain.ErrBudgetExceeded) {
 			code = "budget_changed"
 			if err := r.recordDenied(ctx, task.JobID, code, task.ClaimToken); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if auditErr := auditcontracts.FinishEvent(ctx, deliveryEvent, "failed", code, map[string]any{
 			"status": status, "error": errorText(deliveryErr),
 		}); auditErr != nil {
-			return auditErr
+			return false, auditErr
 		}
-		if errors.Is(deliveryErr, authorizationRevoked) {
-			return nil
+		if errors.Is(deliveryErr, authorizationRevoked) || errors.Is(deliveryErr, oneMessageOnly) {
+			return false, nil
 		}
-		return deliveryErr
+		return false, deliveryErr
 	}
 	auditStatus := "succeeded"
 	if status != outbounddomain.StatusSent {
@@ -788,14 +908,19 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		// worker retain a failure for review, while its delivery guard prevents a
 		// retry from sending the same reply again.
 		// 台账已经落定。返回审计错误供工作器留档；投递保护会阻止重试重复发送。
-		return auditcontracts.UnsafeToRetry("outbound.deliver", auditErr)
+		return false, auditcontracts.UnsafeToRetry("outbound.deliver", auditErr)
 	}
 	if err := r.recorder.RecordOutgoing(ctx, task.ConversationID, task.BotID, reply, messageID, string(status), record.ID, record.ClaimToken); err != nil {
 		r.logger.Warn("record outgoing reply failed", "error", err, "job_id", task.JobID)
 	}
-	r.logger.Info("reply executed", "job_id", task.JobID, "sent_status", status,
-		"prompt_tokens", result.InputUsage, "completion_tokens", result.OutputUsage)
-	return nil
+	r.logger.Info("reply executed", "job_id", task.JobID, "sent_status", status)
+	if slot != "final" && status != outbounddomain.StatusSent {
+		if slot == "final:part:2" && status == outbounddomain.StatusFailed {
+			deliveryErr = errors.Join(outbounddomain.ErrPartialDelivery, deliveryErr)
+		}
+		return false, deliveryErr
+	}
+	return status == outbounddomain.StatusSent, nil
 }
 
 func errorText(err error) string {
@@ -865,7 +990,11 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		runtimeText.WriteString("\n")
 	}
 	prompt.TargetType = task.Kind
-	prompt = intentdomain.ReplySystem(prompt, runtimeText.String())
+	if ordinaryGroupReply(task) {
+		prompt = intentdomain.ReplySystemForPath(prompt, runtimeText.String(), intentdomain.ReplyPathOrdinary)
+	} else {
+		prompt = intentdomain.ReplySystem(prompt, runtimeText.String())
+	}
 	messages := []domain.ChatMessage{{Role: "system", Content: prompt.OpenAI.SystemPrompt}}
 	for _, m := range history {
 		// The current message is already persisted, so it is part of the recent
@@ -1220,7 +1349,7 @@ func memoryHitsJSON(items []memorycontracts.RecallItem) string {
 
 // send delivers an automatic text reply and returns its platform message ID.
 // send 投递自动文字回复并返回平台消息 ID。
-func (r *Replier) send(ctx context.Context, task intentdomain.Task, reply string) (int64, error) {
+func (r *Replier) send(ctx context.Context, task intentdomain.Task, segments []obdomain.Segment) (int64, error) {
 	sender, ok := r.senders.ReceiptSender(task.BotID)
 	if !ok {
 		// Sending through another account would leak messages across identities.
@@ -1228,9 +1357,9 @@ func (r *Replier) send(ctx context.Context, task intentdomain.Task, reply string
 		return 0, fmt.Errorf("agent: bot %d is not connected", task.BotID)
 	}
 	if task.Kind == "group" {
-		return sender.SendGroupMessageReceipt(ctx, obdomain.GroupID(task.TargetID), obdomain.Text(reply))
+		return sender.SendGroupMessageReceipt(ctx, obdomain.GroupID(task.TargetID), segments...)
 	}
-	return sender.SendPrivateMessageReceipt(ctx, obdomain.UserID(task.TargetID), obdomain.Text(reply))
+	return sender.SendPrivateMessageReceipt(ctx, obdomain.UserID(task.TargetID), segments...)
 }
 
 // maxTraceMessages bounds how many chat messages are exported to the trace;

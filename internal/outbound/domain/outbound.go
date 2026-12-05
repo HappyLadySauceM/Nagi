@@ -11,6 +11,10 @@ import (
 
 var ErrConsentSendDenied = errors.New("outbound: consent dispatch denied")
 
+// ErrPartialDelivery reports a confirmed delivery followed by an unsent remainder.
+// ErrPartialDelivery 表示已有确认投递，后续内容未发出。
+var ErrPartialDelivery = errors.New("outbound: confirmed partial reply")
+
 // Status is the delivery state of one outbound message.
 // Status 是一条出站消息的投递状态。
 type Status string

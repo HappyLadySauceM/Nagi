@@ -136,8 +136,13 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	if p.ContextWindow < 0 || p.ContextWindow > 10000000 {
 		return ModelsView{}, fmt.Errorf("invalid context window")
 	}
-	if len(p.ReasoningEffort) > 64 || strings.ContainsAny(p.ReasoningEffort, "\r\n\t ") {
-		return ModelsView{}, fmt.Errorf("思考级别须为不含空白的字符串，最多64个字符")
+	for _, effort := range []string{p.ReasoningEffort, p.PlainReplyReasoningEffort} {
+		if len(effort) > 64 || strings.ContainsAny(effort, "\r\n\t ") {
+			return ModelsView{}, fmt.Errorf("思考级别须为不含空白的字符串，最多64个字符")
+		}
+	}
+	if p.PlainReplyReasoningEffort != "" && p.Usage != "generation" {
+		return ModelsView{}, fmt.Errorf("普通回复思考级别仅适用于生成模型")
 	}
 	p.Name = strings.TrimSpace(p.Name)
 	p.Model = strings.TrimSpace(p.Model)

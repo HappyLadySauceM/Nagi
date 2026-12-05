@@ -31,6 +31,8 @@ WITH jobs AS MATERIALIZED (
 ), attempts AS MATERIALIZED (
     SELECT r.job_id,
            count(*) FILTER (WHERE e.stage='tool.execute') AS tool_calls,
+           bool_or((e.input->>'plain_reply')::boolean)
+               FILTER (WHERE e.stage='agent.context') AS plain_reply,
            bool_or(e.stage='tool.execute' AND (e.input->>'tool' LIKE 'media.%'
                    OR e.input->>'tool'='qq.send_voice_current')) AS media_tool,
            sum((e.output#>>'{decision,LatencyMS}')::numeric)
@@ -46,8 +48,8 @@ WITH jobs AS MATERIALIZED (
            min(extract(epoch FROM ((e.output->>'first_text_at')::timestamptz -
                                     e.started_at)) * 1000)
                FILTER (WHERE e.stage='agent.generation') AS generation_first_text_ms,
-           min((e.output->>'first_sendable_at')::timestamptz)
-               FILTER (WHERE e.stage='agent.generation') AS first_sendable_at,
+           min((e.input->>'first_sendable_at')::timestamptz)
+               FILTER (WHERE e.stage='outbound.deliver') AS first_sendable_at,
            sum(extract(epoch FROM (e.finished_at-r.started_at)) * 1000)
                FILTER (WHERE e.stage='intent.decision' AND e.status='succeeded') AS worker_to_decision_ms,
            sum(extract(epoch FROM (e.finished_at-e.started_at)) * 1000)
@@ -101,6 +103,7 @@ WITH jobs AS MATERIALIZED (
         SELECT 'all' AS name UNION ALL
         SELECT 'ordinary_text' WHERE NOT waited AND NOT queued_while_same_group_busy
             AND NOT has_media AND NOT coalesce(media_tool,false) AND tool_calls=0 AND confirmed>0
+            AND coalesce(plain_reply,true)
         UNION ALL SELECT 'tool_media' WHERE has_media OR media_tool
         UNION ALL SELECT 'active_wait' WHERE waited
         UNION ALL SELECT 'same_group_busy_at_ingress' WHERE queued_while_same_group_busy

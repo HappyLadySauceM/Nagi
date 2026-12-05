@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -91,5 +93,49 @@ func TestProbeImageDecodes(t *testing.T) {
 	img, err := png.Decode(bytes.NewReader(probeImage))
 	if err != nil || img.Bounds().Dx() < 32 || img.Bounds().Dy() < 32 {
 		t.Fatal("invalid model probe image", err)
+	}
+}
+
+func TestHTTPTesterRequiresPlainReplyStreamOnlyWhenConfigured(t *testing.T) {
+	for _, body := range []string{
+		"data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+		"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"checking\"}}]}\n\ndata: [DONE]\n\n",
+	} {
+		var preferred atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request struct {
+				Effort string `json:"reasoning_effort"`
+				Stream bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Error(err)
+				return
+			}
+			if request.Stream {
+				preferred.Add(1)
+				if request.Effort != "no_think" {
+					t.Errorf("plain effort = %q", request.Effort)
+				}
+				fmt.Fprint(w, body)
+				return
+			}
+			if request.Effort != "high" {
+				t.Errorf("ordinary model probe effort = %q", request.Effort)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"OK"}}]}`)
+		}))
+		profile := models.Profile{Usage: "generation", BaseURL: server.URL, Model: "fixture", Thinking: true, ReasoningEffort: "high"}
+		tester := HTTPTester{Client: server.Client()}
+		err := tester.TestModel(t.Context(), models.Resolved{Profile: profile})
+		if err != nil || preferred.Load() != 0 {
+			t.Fatal("an empty override must keep existing probes")
+		}
+
+		profile.PlainReplyReasoningEffort = "no_think"
+		err = tester.TestModel(t.Context(), models.Resolved{Profile: profile})
+		server.Close()
+		if (err == nil) != strings.Contains(body, `"content":"OK"`) || preferred.Load() != 1 {
+			t.Fatalf("plain reply probe accepted=%t, calls=%d", err == nil, preferred.Load())
+		}
 	}
 }

@@ -44,6 +44,37 @@ func TestGroupParticipationEvidence(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationSelectsReplyPathIndependently(t *testing.T) {
+	in := participationTestWindow()
+	in.Messages[3].QQ.Mentions = []string{in.SelfSender}
+	var wire map[string]any
+	if err := json.Unmarshal(participationTestResponse(t, "directed_to_nagi", "none", "none", []string{"m4"}), &wire); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []any{"ordinary", "history_or_memory", "tool_or_media", "unknown", "untrusted", 42} {
+		wire["reply_path"] = input
+		raw, err := json.Marshal(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed := ParseGroupParticipation(in, raw)
+		if !parsed.Available || parsed.GroupParticipation.Relation != domain.GroupRelationDirected {
+			t.Fatalf("reply path %v altered ownership: %+v", input, parsed)
+		}
+		path := parsed.GroupParticipation.ReplyPath
+		switch input {
+		case "ordinary", "history_or_memory", "tool_or_media":
+			if string(path) != input {
+				t.Fatalf("reply path = %q, want %v", path, input)
+			}
+		default:
+			if path != "" {
+				t.Fatalf("unrecognized route %v was accepted", input)
+			}
+		}
+	}
+}
+
 func TestGroupParticipationReviewIsBounded(t *testing.T) {
 	in := participationTestWindow()
 	main := participationTestResponse(t, "unknown", "none", "none", []string{"m4"})

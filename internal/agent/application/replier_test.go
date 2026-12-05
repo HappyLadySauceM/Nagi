@@ -10,6 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -22,6 +25,7 @@ import (
 
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	agentdomain "github.com/HappyLadySauceM/Nagi/internal/agent/domain"
+	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -1649,10 +1653,10 @@ $ {"interaction_focus":` + valid + `}`},
 				t.Fatalf("delivery %+v %+v %+v", ledger.reserved, sender.texts, rec.texts)
 			}
 			res := ledger.reserved[0]
-			if res.Text != body || res.BotID != task.BotID || res.ConversationID != task.ConversationID || res.JobID != task.JobID || int64(sender.group[0]) != task.TargetID || len(sender.groupSegments[0]) != 1 {
+			if res.Text != body || res.BotID != task.BotID || res.ConversationID != task.ConversationID || res.JobID != task.JobID || int64(sender.group[0]) != task.TargetID || len(sender.groupSegments[0]) != 2 || sender.groupSegments[0][0].Type != obdomain.SegReply || sender.groupSegments[0][0].Data["id"] != "5001" {
 				t.Fatalf("scope or wire %+v %+v", res, sender)
 			}
-			if (res.Payload != "") != tc.focus {
+			if strings.Contains(res.Payload, `"interaction_focus"`) != tc.focus {
 				t.Fatalf("payload %s", res.Payload)
 			}
 			if tc.focus && (!strings.Contains(res.Payload, `"topic_switch_allowed":true`) || strings.Contains(res.Payload, "999") || strings.Contains(res.Payload, "888")) {
@@ -1681,9 +1685,132 @@ func TestLegacyFinalInteractionPrompt(t *testing.T) {
 			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
 				t.Fatal(err)
 			}
-			if runtime.req.Messages[0].Content != want[0].Content || strings.Contains(runtime.req.Messages[0].Content, "NAGI_FOCUS_") || len(sender.texts) != 1 || sender.texts[0] != runtime.text || ledger.reserved[0].Payload != "" {
+			if runtime.req.Messages[0].Content != want[0].Content || strings.Contains(runtime.req.Messages[0].Content, "NAGI_FOCUS_") || len(sender.texts) != 1 || sender.texts[0] != runtime.text || strings.Contains(ledger.reserved[0].Payload, `"interaction_focus"`) {
 				t.Fatal("unexpected legacy final contract")
 			}
 		})
+	}
+}
+
+type streamTestLedger struct {
+	fakeLedger
+	firstReceipt chan struct{}
+}
+
+func (l *streamTestLedger) Settle(ctx context.Context, id string, result outboundapp.Outcome, claim ...string) error {
+	if err := l.fakeLedger.Settle(ctx, id, result, claim...); err != nil {
+		return err
+	}
+	if len(l.settled) == 1 && result.Status == outbounddomain.StatusSent {
+		close(l.firstReceipt)
+	}
+	return nil
+}
+
+func TestOrdinaryGroupReplyDeliversWhileModelIsStillStreaming(t *testing.T) {
+	first := "把输入和输出分开验证，才能知道错误是在哪一层出现的。"
+	second := strings.Repeat("可以先给转换函数一个独立的输入样例，再对照预期检查返回结果。", 3)
+	ledger := &streamTestLedger{firstReceipt: make(chan struct{})}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Stream          bool
+			Tools           []json.RawMessage
+			ReasoningEffort string `json:"reasoning_effort"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !body.Stream || len(body.Tools) != 0 || body.ReasoningEffort != "no_think" {
+			t.Errorf("expected a tool-free SSE request, got %+v (%v)", body, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"id\":\"run\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", first+"\n\n"+second)
+		w.(http.Flusher).Flush()
+		select {
+		case <-ledger.firstReceipt:
+		case <-req.Context().Done():
+			return
+		case <-time.After(5 * time.Second):
+			t.Error("model reached timeout before the first receipt")
+			return
+		}
+		fmt.Fprint(w, "data: {\"id\":\"run\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"最后可分别检查失败和成功场景。\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{
+		BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Timeout: 8 * time.Second,
+		Thinking: true, ReasoningEffort: "high", PlainReplyReasoningEffort: "no_think",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeSender{msgID: 7}
+	memory := &fakeMemoryReader{}
+	policies := enabledGroupPolicy()
+	for key, policy := range policies {
+		policy.AllowMemoryRead = true
+		policies[key] = policy
+	}
+	r, err := NewReplier(Options{
+		Runtime: runtime, Scopes: &replierScopes{policies: policies}, Memory: memory,
+		Senders: sender, Recorder: &fakeRecorder{}, Outbound: ledger,
+		Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
+		Logger:  replierLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := groupTaskForAgent()
+	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	if err := r.ExecuteReply(ctx, task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sender.texts, []string{first, second + "最后可分别检查失败和成功场景。"}) || memory.calls != 0 {
+		t.Fatalf("sent %q, memory calls %d", sender.texts, memory.calls)
+	}
+	for i, segments := range sender.groupSegments {
+		if len(segments) != 2 || segments[0].Type != obdomain.SegReply ||
+			segments[0].Data["id"] != fmt.Sprint(task.Message.MessageID) ||
+			ledger.reserved[i].ToolCallID != fmt.Sprintf("final:part:%d", i+1) {
+			t.Fatalf("delivery %d has wrong quote or slot", i+1)
+		}
+	}
+}
+
+func TestOrdinaryGroupReplyKeepsFullReplyWhenBudgetIsOne(t *testing.T) {
+	full := "把输入和输出分开验证，才能知道错误是在哪一层出现的。\n\n" +
+		strings.Repeat("可以先给转换函数一个独立的输入样例，再对照预期检查返回结果。", 3)
+	task := groupTaskForAgent()
+	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	sender := &fakeSender{}
+	runtime := &fakeRuntime{text: full}
+	r := newReplier(t, runtime, sender, &fakeRecorder{}, enabledGroupPolicy())
+	r.sending.MaxMessages = 1
+
+	if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !runtime.req.PlainReply || runtime.req.OnText != nil || !slices.Equal(sender.texts, []string{full}) {
+		t.Fatal("a budget of one must deliver the entire ordinary reply together")
+	}
+}
+
+func TestOrdinaryGroupReplyStopsAfterUnconfirmedFirstSegment(t *testing.T) {
+	answer := "把输入和输出分开验证，才能知道错误是在哪一层出现的。\n\n然后用例子说明。"
+	sender := &fakeSender{err: obcontracts.ErrActionTimeout}
+	ledger := &fakeLedger{}
+	runtime := &fakeRuntime{text: answer}
+	runtime.onRun = func(req agentcontracts.Request) {
+		runtime.err = req.OnText(answer)
+	}
+	r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, enabledGroupPolicy(), ledger)
+	task := groupTaskForAgent()
+	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	if err := r.ExecuteReply(context.Background(), task, nil); !errors.Is(err, obcontracts.ErrActionTimeout) {
+		t.Fatalf("expected first receipt time out: %v", err)
+	}
+	if len(ledger.reserved) != 1 || len(ledger.settled) != 1 || ledger.settled[0].Status != outbounddomain.StatusUnknown {
+		t.Fatal("unconfirmed first segment must stop the stream before reserving a second")
 	}
 }
