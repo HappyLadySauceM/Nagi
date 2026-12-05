@@ -1521,7 +1521,7 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if err := outbound.RememberReceipt(ctx, row.ID, known, turn.ClaimToken); err != nil {
+					if err := outbound.RememberReceipt(ctx, row.ID, known, time.Now(), turn.ClaimToken); err != nil {
 						t.Fatal(err)
 					}
 				}

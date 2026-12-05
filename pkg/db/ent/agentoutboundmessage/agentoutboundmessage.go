@@ -41,6 +41,8 @@ const (
 	FieldChargeChars = "charge_chars"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
+	// FieldPlatformReceiptAt holds the string denoting the platform_receipt_at field in the database.
+	FieldPlatformReceiptAt = "platform_receipt_at"
 	// FieldPlatformMessageID holds the string denoting the platform_message_id field in the database.
 	FieldPlatformMessageID = "platform_message_id"
 	// FieldErrorCode holds the string denoting the error_code field in the database.
@@ -121,6 +123,7 @@ var Columns = []string{
 	FieldPayload,
 	FieldChargeChars,
 	FieldStatus,
+	FieldPlatformReceiptAt,
 	FieldPlatformMessageID,
 	FieldErrorCode,
 	FieldFocusClaimJobID,
@@ -231,6 +234,11 @@ func ByChargeChars(opts ...sql.OrderTermOption) OrderOption {
 // ByStatus orders the results by the status field.
 func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStatus, opts...).ToFunc()
+}
+
+// ByPlatformReceiptAt orders the results by the platform_receipt_at field.
+func ByPlatformReceiptAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPlatformReceiptAt, opts...).ToFunc()
 }
 
 // ByPlatformMessageID orders the results by the platform_message_id field.

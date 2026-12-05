@@ -116,6 +116,11 @@ func Status(v string) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldStatus, v))
 }
 
+// PlatformReceiptAt applies equality check predicate on the "platform_receipt_at" field. It's identical to PlatformReceiptAtEQ.
+func PlatformReceiptAt(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldPlatformReceiptAt, v))
+}
+
 // PlatformMessageID applies equality check predicate on the "platform_message_id" field. It's identical to PlatformMessageIDEQ.
 func PlatformMessageID(v int64) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldPlatformMessageID, v))
@@ -734,6 +739,56 @@ func StatusEqualFold(v string) predicate.AgentOutboundMessage {
 // StatusContainsFold applies the ContainsFold predicate on the "status" field.
 func StatusContainsFold(v string) predicate.AgentOutboundMessage {
 	return predicate.AgentOutboundMessage(sql.FieldContainsFold(FieldStatus, v))
+}
+
+// PlatformReceiptAtEQ applies the EQ predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtEQ(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldEQ(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtNEQ applies the NEQ predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtNEQ(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNEQ(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtIn applies the In predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtIn(vs ...time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIn(FieldPlatformReceiptAt, vs...))
+}
+
+// PlatformReceiptAtNotIn applies the NotIn predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtNotIn(vs ...time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotIn(FieldPlatformReceiptAt, vs...))
+}
+
+// PlatformReceiptAtGT applies the GT predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtGT(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGT(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtGTE applies the GTE predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtGTE(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldGTE(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtLT applies the LT predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtLT(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLT(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtLTE applies the LTE predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtLTE(v time.Time) predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldLTE(FieldPlatformReceiptAt, v))
+}
+
+// PlatformReceiptAtIsNil applies the IsNil predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtIsNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldIsNull(FieldPlatformReceiptAt))
+}
+
+// PlatformReceiptAtNotNil applies the NotNil predicate on the "platform_receipt_at" field.
+func PlatformReceiptAtNotNil() predicate.AgentOutboundMessage {
+	return predicate.AgentOutboundMessage(sql.FieldNotNull(FieldPlatformReceiptAt))
 }
 
 // PlatformMessageIDEQ applies the EQ predicate on the "platform_message_id" field.

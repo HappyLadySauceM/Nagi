@@ -235,6 +235,26 @@ func (_u *AgentOutboundMessageUpdate) SetNillableStatus(v *string) *AgentOutboun
 	return _u
 }
 
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (_u *AgentOutboundMessageUpdate) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageUpdate {
+	_u.mutation.SetPlatformReceiptAt(v)
+	return _u
+}
+
+// SetNillablePlatformReceiptAt sets the "platform_receipt_at" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdate) SetNillablePlatformReceiptAt(v *time.Time) *AgentOutboundMessageUpdate {
+	if v != nil {
+		_u.SetPlatformReceiptAt(*v)
+	}
+	return _u
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (_u *AgentOutboundMessageUpdate) ClearPlatformReceiptAt() *AgentOutboundMessageUpdate {
+	_u.mutation.ClearPlatformReceiptAt()
+	return _u
+}
+
 // SetPlatformMessageID sets the "platform_message_id" field.
 func (_u *AgentOutboundMessageUpdate) SetPlatformMessageID(v int64) *AgentOutboundMessageUpdate {
 	_u.mutation.ResetPlatformMessageID()
@@ -625,6 +645,12 @@ func (_u *AgentOutboundMessageUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(agentoutboundmessage.FieldStatus, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PlatformReceiptAt(); ok {
+		_spec.SetField(agentoutboundmessage.FieldPlatformReceiptAt, field.TypeTime, value)
+	}
+	if _u.mutation.PlatformReceiptAtCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldPlatformReceiptAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.PlatformMessageID(); ok {
 		_spec.SetField(agentoutboundmessage.FieldPlatformMessageID, field.TypeInt64, value)
@@ -1052,6 +1078,26 @@ func (_u *AgentOutboundMessageUpdateOne) SetNillableStatus(v *string) *AgentOutb
 	return _u
 }
 
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (_u *AgentOutboundMessageUpdateOne) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageUpdateOne {
+	_u.mutation.SetPlatformReceiptAt(v)
+	return _u
+}
+
+// SetNillablePlatformReceiptAt sets the "platform_receipt_at" field if the given value is not nil.
+func (_u *AgentOutboundMessageUpdateOne) SetNillablePlatformReceiptAt(v *time.Time) *AgentOutboundMessageUpdateOne {
+	if v != nil {
+		_u.SetPlatformReceiptAt(*v)
+	}
+	return _u
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (_u *AgentOutboundMessageUpdateOne) ClearPlatformReceiptAt() *AgentOutboundMessageUpdateOne {
+	_u.mutation.ClearPlatformReceiptAt()
+	return _u
+}
+
 // SetPlatformMessageID sets the "platform_message_id" field.
 func (_u *AgentOutboundMessageUpdateOne) SetPlatformMessageID(v int64) *AgentOutboundMessageUpdateOne {
 	_u.mutation.ResetPlatformMessageID()
@@ -1472,6 +1518,12 @@ func (_u *AgentOutboundMessageUpdateOne) sqlSave(ctx context.Context) (_node *Ag
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(agentoutboundmessage.FieldStatus, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PlatformReceiptAt(); ok {
+		_spec.SetField(agentoutboundmessage.FieldPlatformReceiptAt, field.TypeTime, value)
+	}
+	if _u.mutation.PlatformReceiptAtCleared() {
+		_spec.ClearField(agentoutboundmessage.FieldPlatformReceiptAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.PlatformMessageID(); ok {
 		_spec.SetField(agentoutboundmessage.FieldPlatformMessageID, field.TypeInt64, value)

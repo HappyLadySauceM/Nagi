@@ -142,6 +142,7 @@ var (
 		{Name: "payload", Type: field.TypeJSON, Default: schema.Expr("'{}'::jsonb")},
 		{Name: "charge_chars", Type: field.TypeInt64, Default: 0, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "platform_receipt_at", Type: field.TypeTime, Nullable: true},
 		{Name: "platform_message_id", Type: field.TypeInt64, Nullable: true, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "error_code", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "focus_claim_job_id", Type: field.TypeInt64, Nullable: true},
@@ -165,19 +166,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "agent_outbound_messages_bot_accounts_agent_outbound_messages_bot_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[22]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[23]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "agent_outbound_messages_conversations_agent_outbound_messages_conversation_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[23]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[24]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "agent_outbound_messages_message_jobs_agent_outbound_messages_job_id",
-				Columns:    []*schema.Column{AgentOutboundMessagesColumns[24]},
+				Columns:    []*schema.Column{AgentOutboundMessagesColumns[25]},
 				RefColumns: []*schema.Column{MessageJobsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -186,7 +187,7 @@ var (
 			{
 				Name:    "agent_outbound_focus_claim_job",
 				Unique:  true,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[13]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(focus_claim_job_id IS NOT NULL)",
 				},
@@ -194,12 +195,12 @@ var (
 			{
 				Name:    "agent_outbound_messages_job_id_sequence_key",
 				Unique:  true,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[24], AgentOutboundMessagesColumns[2]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[25], AgentOutboundMessagesColumns[2]},
 			},
 			{
 				Name:    "agent_outbound_job_tool_call_uidx",
 				Unique:  true,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[24], AgentOutboundMessagesColumns[3]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[25], AgentOutboundMessagesColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(tool_call_id IS NOT NULL)",
 				},
@@ -207,7 +208,7 @@ var (
 			{
 				Name:    "agent_outbound_conversation_timeline",
 				Unique:  false,
-				Columns: []*schema.Column{AgentOutboundMessagesColumns[23], AgentOutboundMessagesColumns[19], AgentOutboundMessagesColumns[2]},
+				Columns: []*schema.Column{AgentOutboundMessagesColumns[24], AgentOutboundMessagesColumns[20], AgentOutboundMessagesColumns[2]},
 			},
 		},
 	}
@@ -1564,6 +1565,7 @@ var (
 		{Name: "source_kind", Type: field.TypeString, Default: schema.Expr("'incoming'::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "status", Type: field.TypeString, Default: schema.Expr("'pending'::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "attempts", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "ingress_received_at", Type: field.TypeTime, Nullable: true},
 		{Name: "next_run_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "last_error_code", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
@@ -1586,13 +1588,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "message_jobs_memory_consent_proposals_delivery_job",
-				Columns:    []*schema.Column{MessageJobsColumns[16]},
+				Columns:    []*schema.Column{MessageJobsColumns[17]},
 				RefColumns: []*schema.Column{MemoryConsentProposalsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "message_jobs_messages_message_jobs_incoming_message_id",
-				Columns:    []*schema.Column{MessageJobsColumns[17]},
+				Columns:    []*schema.Column{MessageJobsColumns[18]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1601,22 +1603,22 @@ var (
 			{
 				Name:    "message_jobs_consent_proposal_unique",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[16]},
+				Columns: []*schema.Column{MessageJobsColumns[17]},
 			},
 			{
 				Name:    "message_jobs_incoming_message_id_key",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[17]},
+				Columns: []*schema.Column{MessageJobsColumns[18]},
 			},
 			{
 				Name:    "message_jobs_ready",
 				Unique:  false,
-				Columns: []*schema.Column{MessageJobsColumns[3], MessageJobsColumns[5], MessageJobsColumns[0]},
+				Columns: []*schema.Column{MessageJobsColumns[3], MessageJobsColumns[6], MessageJobsColumns[0]},
 			},
 			{
 				Name:    "message_jobs_expired",
 				Unique:  false,
-				Columns: []*schema.Column{MessageJobsColumns[15]},
+				Columns: []*schema.Column{MessageJobsColumns[16]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "status = 'processing'",
 				},

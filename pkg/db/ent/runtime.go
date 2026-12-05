@@ -186,15 +186,15 @@ func init() {
 	// agentoutboundmessage.DefaultChargeChars holds the default value on creation for the charge_chars field.
 	agentoutboundmessage.DefaultChargeChars = agentoutboundmessageDescChargeChars.Default.(int64)
 	// agentoutboundmessageDescCreatedAt is the schema descriptor for created_at field.
-	agentoutboundmessageDescCreatedAt := agentoutboundmessageFields[22].Descriptor()
+	agentoutboundmessageDescCreatedAt := agentoutboundmessageFields[23].Descriptor()
 	// agentoutboundmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	agentoutboundmessage.DefaultCreatedAt = agentoutboundmessageDescCreatedAt.Default.(func() time.Time)
 	// agentoutboundmessageDescUpdatedAt is the schema descriptor for updated_at field.
-	agentoutboundmessageDescUpdatedAt := agentoutboundmessageFields[23].Descriptor()
+	agentoutboundmessageDescUpdatedAt := agentoutboundmessageFields[24].Descriptor()
 	// agentoutboundmessage.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	agentoutboundmessage.DefaultUpdatedAt = agentoutboundmessageDescUpdatedAt.Default.(func() time.Time)
 	// agentoutboundmessageDescClaimToken is the schema descriptor for claim_token field.
-	agentoutboundmessageDescClaimToken := agentoutboundmessageFields[24].Descriptor()
+	agentoutboundmessageDescClaimToken := agentoutboundmessageFields[25].Descriptor()
 	// agentoutboundmessage.DefaultClaimToken holds the default value on creation for the claim_token field.
 	agentoutboundmessage.DefaultClaimToken = agentoutboundmessageDescClaimToken.Default.(func() uuid.UUID)
 	agentrunbudgetFields := nagi.AgentRunBudget{}.Fields()
@@ -836,35 +836,35 @@ func init() {
 	// messagejob.DefaultAttempts holds the default value on creation for the attempts field.
 	messagejob.DefaultAttempts = messagejobDescAttempts.Default.(int)
 	// messagejobDescNextRunAt is the schema descriptor for next_run_at field.
-	messagejobDescNextRunAt := messagejobFields[7].Descriptor()
+	messagejobDescNextRunAt := messagejobFields[8].Descriptor()
 	// messagejob.DefaultNextRunAt holds the default value on creation for the next_run_at field.
 	messagejob.DefaultNextRunAt = messagejobDescNextRunAt.Default.(func() time.Time)
 	// messagejobDescUpdatedAt is the schema descriptor for updated_at field.
-	messagejobDescUpdatedAt := messagejobFields[8].Descriptor()
+	messagejobDescUpdatedAt := messagejobFields[9].Descriptor()
 	// messagejob.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	messagejob.DefaultUpdatedAt = messagejobDescUpdatedAt.Default.(func() time.Time)
 	// messagejobDescTraceparent is the schema descriptor for traceparent field.
-	messagejobDescTraceparent := messagejobFields[10].Descriptor()
+	messagejobDescTraceparent := messagejobFields[11].Descriptor()
 	// messagejob.DefaultTraceparent holds the default value on creation for the traceparent field.
 	messagejob.DefaultTraceparent = messagejobDescTraceparent.Default.(string)
 	// messagejobDescTracestate is the schema descriptor for tracestate field.
-	messagejobDescTracestate := messagejobFields[11].Descriptor()
+	messagejobDescTracestate := messagejobFields[12].Descriptor()
 	// messagejob.DefaultTracestate holds the default value on creation for the tracestate field.
 	messagejob.DefaultTracestate = messagejobDescTracestate.Default.(string)
 	// messagejobDescDeliveryOutcome is the schema descriptor for delivery_outcome field.
-	messagejobDescDeliveryOutcome := messagejobFields[12].Descriptor()
+	messagejobDescDeliveryOutcome := messagejobFields[13].Descriptor()
 	// messagejob.DefaultDeliveryOutcome holds the default value on creation for the delivery_outcome field.
 	messagejob.DefaultDeliveryOutcome = messagejobDescDeliveryOutcome.Default.(string)
 	// messagejobDescDeliveryReason is the schema descriptor for delivery_reason field.
-	messagejobDescDeliveryReason := messagejobFields[13].Descriptor()
+	messagejobDescDeliveryReason := messagejobFields[14].Descriptor()
 	// messagejob.DefaultDeliveryReason holds the default value on creation for the delivery_reason field.
 	messagejob.DefaultDeliveryReason = messagejobDescDeliveryReason.Default.(string)
 	// messagejobDescDeniedCount is the schema descriptor for denied_count field.
-	messagejobDescDeniedCount := messagejobFields[14].Descriptor()
+	messagejobDescDeniedCount := messagejobFields[15].Descriptor()
 	// messagejob.DefaultDeniedCount holds the default value on creation for the denied_count field.
 	messagejob.DefaultDeniedCount = messagejobDescDeniedCount.Default.(int)
 	// messagejobDescDeliveryContinuation is the schema descriptor for delivery_continuation field.
-	messagejobDescDeliveryContinuation := messagejobFields[15].Descriptor()
+	messagejobDescDeliveryContinuation := messagejobFields[16].Descriptor()
 	// messagejob.DefaultDeliveryContinuation holds the default value on creation for the delivery_continuation field.
 	messagejob.DefaultDeliveryContinuation = messagejobDescDeliveryContinuation.Default.(bool)
 	qqgroupFields := nagi.QQGroup{}.Fields()

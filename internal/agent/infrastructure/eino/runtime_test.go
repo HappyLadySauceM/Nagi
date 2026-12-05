@@ -459,7 +459,7 @@ func TestGenerationTelemetryPreservesModelAndUsage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				msg, err = drainStream(stream)
+				msg, err = drainStream(stream, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

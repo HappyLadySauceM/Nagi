@@ -185,6 +185,9 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 	}
 
 	jobCreate := c.MessageJob.Create().SetIncomingMessageID(message).SetTraceparent(in.TraceParent).SetTracestate(in.TraceState)
+	if !in.ReceivedAt.IsZero() {
+		jobCreate.SetIngressReceivedAt(in.ReceivedAt)
+	}
 	if in.ArchiveOnly {
 		jobCreate.SetStatus("done").SetLastErrorCode("archive_only")
 	}
@@ -373,8 +376,8 @@ func (r *Repo) ClaimReadyJobs(ctx context.Context, limit int) ([]domain.Job, err
  FOR UPDATE OF j SKIP LOCKED
  ),claimed AS(
  UPDATE message_jobs j SET status='processing',claim_token=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '2 minutes',updated_at=clock_timestamp() FROM picked WHERE j.id=picked.id AND j.status='pending'
- RETURNING j.id,j.incoming_message_id,j.traceparent,j.tracestate,j.claim_token,j.lease_expires_at,j.consent_proposal_id
- ) SELECT cl.id,COALESCE(cl.incoming_message_id,0),cl.traceparent,cl.tracestate,c.id,c.bot_id,c.kind,c.target_id,COALESCE(m.id,0),COALESCE(m.platform_message_id,0),COALESCE(m.sender_id,0),COALESCE(m.text_content,''),COALESCE(m.segments,'[]'::jsonb),COALESCE(m.created_at,p.created_at),cl.claim_token,cl.lease_expires_at,COALESCE(p.id::text,'')
+ RETURNING j.id,j.incoming_message_id,j.traceparent,j.tracestate,j.claim_token,j.lease_expires_at,j.consent_proposal_id,j.next_run_at,j.updated_at
+ ) SELECT cl.id,COALESCE(cl.incoming_message_id,0),cl.traceparent,cl.tracestate,c.id,c.bot_id,c.kind,c.target_id,COALESCE(m.id,0),COALESCE(m.platform_message_id,0),COALESCE(m.sender_id,0),COALESCE(m.text_content,''),COALESCE(m.segments,'[]'::jsonb),COALESCE(m.created_at,p.created_at),cl.claim_token,cl.lease_expires_at,COALESCE(p.id::text,''),cl.next_run_at,cl.updated_at
  FROM claimed cl LEFT JOIN messages m ON m.id=cl.incoming_message_id LEFT JOIN memory_consent_proposals p ON p.id=cl.consent_proposal_id JOIN conversations c ON c.id=COALESCE(m.conversation_id,p.source_conversation_id) ORDER BY cl.id`, encoded)
 	if err != nil {
 		return nil, fmt.Errorf("conversation: claim ready jobs: %w", err)
@@ -389,7 +392,7 @@ func (r *Repo) ClaimReadyJobs(ctx context.Context, limit int) ([]domain.Job, err
 		if err := rows.Scan(&j.ID, &j.MessageID, &j.TraceParent, &j.TraceState,
 			&j.ConversationID, &j.BotID, &kindStr, &j.TargetID,
 			&j.Message.ID, &j.Message.PlatformMessageID, &j.Message.SenderID, &j.Message.Text,
-			&segJSON, &j.Message.CreatedAt, &j.ClaimToken, &j.LeaseExpiresAt, &j.ConsentProposalID); err != nil {
+			&segJSON, &j.Message.CreatedAt, &j.ClaimToken, &j.LeaseExpiresAt, &j.ConsentProposalID, &j.ReadyAt, &j.ClaimedAt); err != nil {
 			return nil, fmt.Errorf("conversation: scan job: %w", err)
 		}
 		j.Kind = domain.Kind(kindStr)

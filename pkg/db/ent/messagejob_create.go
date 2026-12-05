@@ -114,6 +114,20 @@ func (_c *MessageJobCreate) SetNillableAttempts(v *int) *MessageJobCreate {
 	return _c
 }
 
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (_c *MessageJobCreate) SetIngressReceivedAt(v time.Time) *MessageJobCreate {
+	_c.mutation.SetIngressReceivedAt(v)
+	return _c
+}
+
+// SetNillableIngressReceivedAt sets the "ingress_received_at" field if the given value is not nil.
+func (_c *MessageJobCreate) SetNillableIngressReceivedAt(v *time.Time) *MessageJobCreate {
+	if v != nil {
+		_c.SetIngressReceivedAt(*v)
+	}
+	return _c
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_c *MessageJobCreate) SetNextRunAt(v time.Time) *MessageJobCreate {
 	_c.mutation.SetNextRunAt(v)
@@ -512,6 +526,10 @@ func (_c *MessageJobCreate) createSpec() (*MessageJob, *sqlgraph.CreateSpec) {
 		_spec.SetField(messagejob.FieldAttempts, field.TypeInt, value)
 		_node.Attempts = value
 	}
+	if value, ok := _c.mutation.IngressReceivedAt(); ok {
+		_spec.SetField(messagejob.FieldIngressReceivedAt, field.TypeTime, value)
+		_node.IngressReceivedAt = &value
+	}
 	if value, ok := _c.mutation.NextRunAt(); ok {
 		_spec.SetField(messagejob.FieldNextRunAt, field.TypeTime, value)
 		_node.NextRunAt = value
@@ -809,6 +827,24 @@ func (u *MessageJobUpsert) UpdateAttempts() *MessageJobUpsert {
 // AddAttempts adds v to the "attempts" field.
 func (u *MessageJobUpsert) AddAttempts(v int) *MessageJobUpsert {
 	u.Add(messagejob.FieldAttempts, v)
+	return u
+}
+
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (u *MessageJobUpsert) SetIngressReceivedAt(v time.Time) *MessageJobUpsert {
+	u.Set(messagejob.FieldIngressReceivedAt, v)
+	return u
+}
+
+// UpdateIngressReceivedAt sets the "ingress_received_at" field to the value that was provided on create.
+func (u *MessageJobUpsert) UpdateIngressReceivedAt() *MessageJobUpsert {
+	u.SetExcluded(messagejob.FieldIngressReceivedAt)
+	return u
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (u *MessageJobUpsert) ClearIngressReceivedAt() *MessageJobUpsert {
+	u.SetNull(messagejob.FieldIngressReceivedAt)
 	return u
 }
 
@@ -1118,6 +1154,27 @@ func (u *MessageJobUpsertOne) AddAttempts(v int) *MessageJobUpsertOne {
 func (u *MessageJobUpsertOne) UpdateAttempts() *MessageJobUpsertOne {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateAttempts()
+	})
+}
+
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (u *MessageJobUpsertOne) SetIngressReceivedAt(v time.Time) *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetIngressReceivedAt(v)
+	})
+}
+
+// UpdateIngressReceivedAt sets the "ingress_received_at" field to the value that was provided on create.
+func (u *MessageJobUpsertOne) UpdateIngressReceivedAt() *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateIngressReceivedAt()
+	})
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (u *MessageJobUpsertOne) ClearIngressReceivedAt() *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.ClearIngressReceivedAt()
 	})
 }
 
@@ -1619,6 +1676,27 @@ func (u *MessageJobUpsertBulk) AddAttempts(v int) *MessageJobUpsertBulk {
 func (u *MessageJobUpsertBulk) UpdateAttempts() *MessageJobUpsertBulk {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateAttempts()
+	})
+}
+
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (u *MessageJobUpsertBulk) SetIngressReceivedAt(v time.Time) *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetIngressReceivedAt(v)
+	})
+}
+
+// UpdateIngressReceivedAt sets the "ingress_received_at" field to the value that was provided on create.
+func (u *MessageJobUpsertBulk) UpdateIngressReceivedAt() *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateIngressReceivedAt()
+	})
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (u *MessageJobUpsertBulk) ClearIngressReceivedAt() *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.ClearIngressReceivedAt()
 	})
 }
 

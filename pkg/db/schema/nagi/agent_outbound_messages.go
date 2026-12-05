@@ -29,6 +29,7 @@ func (AgentOutboundMessage) Fields() []ent.Field {
 		field.JSON("payload", map[string]any{}).Default(map[string]any{}).Annotations(entsql.DefaultExpr("'{}'::jsonb")),
 		field.Int64("charge_chars").SchemaType(map[string]string{"postgres": "bigint"}).Default(0),
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}),
+		field.Time("platform_receipt_at").Optional().Nillable(),
 		field.Int64("platform_message_id").SchemaType(map[string]string{"postgres": "bigint"}).Optional().Nillable(),
 		field.String("error_code").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
 		field.Int64("focus_claim_job_id").Optional().Nillable(),

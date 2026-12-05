@@ -139,6 +139,26 @@ func (_u *MessageJobUpdate) AddAttempts(v int) *MessageJobUpdate {
 	return _u
 }
 
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (_u *MessageJobUpdate) SetIngressReceivedAt(v time.Time) *MessageJobUpdate {
+	_u.mutation.SetIngressReceivedAt(v)
+	return _u
+}
+
+// SetNillableIngressReceivedAt sets the "ingress_received_at" field if the given value is not nil.
+func (_u *MessageJobUpdate) SetNillableIngressReceivedAt(v *time.Time) *MessageJobUpdate {
+	if v != nil {
+		_u.SetIngressReceivedAt(*v)
+	}
+	return _u
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (_u *MessageJobUpdate) ClearIngressReceivedAt() *MessageJobUpdate {
+	_u.mutation.ClearIngressReceivedAt()
+	return _u
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_u *MessageJobUpdate) SetNextRunAt(v time.Time) *MessageJobUpdate {
 	_u.mutation.SetNextRunAt(v)
@@ -590,6 +610,12 @@ func (_u *MessageJobUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if value, ok := _u.mutation.AddedAttempts(); ok {
 		_spec.AddField(messagejob.FieldAttempts, field.TypeInt, value)
 	}
+	if value, ok := _u.mutation.IngressReceivedAt(); ok {
+		_spec.SetField(messagejob.FieldIngressReceivedAt, field.TypeTime, value)
+	}
+	if _u.mutation.IngressReceivedAtCleared() {
+		_spec.ClearField(messagejob.FieldIngressReceivedAt, field.TypeTime)
+	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(messagejob.FieldNextRunAt, field.TypeTime, value)
 	}
@@ -1038,6 +1064,26 @@ func (_u *MessageJobUpdateOne) SetNillableAttempts(v *int) *MessageJobUpdateOne 
 // AddAttempts adds value to the "attempts" field.
 func (_u *MessageJobUpdateOne) AddAttempts(v int) *MessageJobUpdateOne {
 	_u.mutation.AddAttempts(v)
+	return _u
+}
+
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (_u *MessageJobUpdateOne) SetIngressReceivedAt(v time.Time) *MessageJobUpdateOne {
+	_u.mutation.SetIngressReceivedAt(v)
+	return _u
+}
+
+// SetNillableIngressReceivedAt sets the "ingress_received_at" field if the given value is not nil.
+func (_u *MessageJobUpdateOne) SetNillableIngressReceivedAt(v *time.Time) *MessageJobUpdateOne {
+	if v != nil {
+		_u.SetIngressReceivedAt(*v)
+	}
+	return _u
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (_u *MessageJobUpdateOne) ClearIngressReceivedAt() *MessageJobUpdateOne {
+	_u.mutation.ClearIngressReceivedAt()
 	return _u
 }
 
@@ -1521,6 +1567,12 @@ func (_u *MessageJobUpdateOne) sqlSave(ctx context.Context) (_node *MessageJob, 
 	}
 	if value, ok := _u.mutation.AddedAttempts(); ok {
 		_spec.AddField(messagejob.FieldAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.IngressReceivedAt(); ok {
+		_spec.SetField(messagejob.FieldIngressReceivedAt, field.TypeTime, value)
+	}
+	if _u.mutation.IngressReceivedAtCleared() {
+		_spec.ClearField(messagejob.FieldIngressReceivedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(messagejob.FieldNextRunAt, field.TypeTime, value)

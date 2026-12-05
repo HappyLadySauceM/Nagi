@@ -22,6 +22,7 @@ func (MessageJob) Fields() []ent.Field {
 		field.UUID("consent_proposal_id", uuid.UUID{}).Optional().Nillable(),
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("'pending'::text")).Default("pending"),
 		field.Int("attempts").SchemaType(map[string]string{"postgres": "integer"}).Annotations(entsql.DefaultExpr("0")).Default(0),
+		field.Time("ingress_received_at").Optional().Nillable(),
 		field.Time("next_run_at").Annotations(entsql.DefaultExpr("now()")).Default(time.Now),
 		field.Time("updated_at").Annotations(entsql.DefaultExpr("now()")).Default(time.Now),
 		field.String("last_error_code").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),

@@ -522,7 +522,7 @@ func (r *Repo) MarkSending(ctx context.Context, id string, claim ...string) erro
 
 // RememberReceipt persists a known platform result before updating history and the job.
 // RememberReceipt 在回写历史和任务前持久保存已知平台回执。
-func (r *Repo) RememberReceipt(ctx context.Context, id string, receipt int64, claim string) error {
+func (r *Repo) RememberReceipt(ctx context.Context, id string, receipt int64, receivedAt time.Time, claim string) error {
 	if receipt == 0 || claim == "" {
 		return domain.ErrInvalidSettlement
 	}
@@ -534,8 +534,8 @@ func (r *Repo) RememberReceipt(ctx context.Context, id string, receipt int64, cl
 	if err := lockDelivery(ctx, tx, id, claim); err != nil {
 		return err
 	}
-	res, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET platform_message_id=$2 WHERE id=$1 AND status='sending'
- AND claim_token=$3 AND (platform_message_id IS NULL OR platform_message_id=$2)`, id, receipt, claim)
+	res, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET platform_message_id=$2,platform_receipt_at=COALESCE(platform_receipt_at,$4) WHERE id=$1 AND status='sending'
+ AND claim_token=$3 AND (platform_message_id IS NULL OR platform_message_id=$2)`, id, receipt, claim, receivedAt)
 	if err != nil {
 		return err
 	}
@@ -576,7 +576,7 @@ func (r *Repo) Settle(ctx context.Context, id string, outcome application.Outcom
 	if err := lockDeliveryJob(ctx, tx, id, claim[0]); err != nil {
 		return err
 	}
-	result, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET status=$2,platform_message_id=NULLIF($3,0),error_code=NULLIF($4,''),updated_at=clock_timestamp() WHERE id=$1 AND status='sending' AND (platform_message_id IS NULL OR ($2='sent' AND platform_message_id=$3)) AND claim_token=$5::uuid AND EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=agent_outbound_messages.job_id AND j.status='processing' AND j.claim_token=agent_outbound_messages.claim_token AND j.lease_expires_at>clock_timestamp())`, id, string(outcome.Status), outcome.PlatformMessageID, outcome.ErrorCode, claim[0])
+	result, err := tx.Exec(ctx, `UPDATE agent_outbound_messages SET status=$2,platform_message_id=NULLIF($3,0),error_code=NULLIF($4,''),platform_receipt_at=COALESCE(platform_receipt_at,$6),updated_at=clock_timestamp() WHERE id=$1 AND status='sending' AND (platform_message_id IS NULL OR ($2='sent' AND platform_message_id=$3)) AND claim_token=$5::uuid AND EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=agent_outbound_messages.job_id AND j.status='processing' AND j.claim_token=agent_outbound_messages.claim_token AND j.lease_expires_at>clock_timestamp())`, id, string(outcome.Status), outcome.PlatformMessageID, outcome.ErrorCode, claim[0], outcome.ReceiptAt)
 	if err != nil {
 		return err
 	}
