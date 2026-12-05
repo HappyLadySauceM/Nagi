@@ -265,7 +265,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	toolsConfig.ExecuteSequentially = true
 	exposed := 0
 	credentialTools := false
-	if r.cfg.Tools != nil && (req.ModelTools || !req.CapabilitiesKnown) {
+	if !req.PlainReply && r.cfg.Tools != nil && (req.ModelTools || !req.CapabilitiesKnown) {
 		if snapshot := r.cfg.Tools(runCtx, req); len(snapshot) > 0 {
 			toolsConfig.ToolsNodeConfig.Tools = snapshot
 			exposed = len(snapshot)
@@ -325,7 +325,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if err != nil {
 		return contracts.Result{}, fmt.Errorf("agent: build eino agent: %w", err)
 	}
-	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent})
+	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: req.PlainReply})
 
 	opts := make([]adk.AgentRunOption, 0, 1)
 	// Sensitive runs keep metrics while their model and tool contents stay redacted.
@@ -365,9 +365,13 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
-		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt)
+		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt, req.OnText)
 		if outErr != nil {
-			return contracts.Result{}, privateRuntimeError(outErr)
+			var delivery replyDeliveryError
+			if errors.As(outErr, &delivery) {
+				return contracts.Result{FirstTextAt: result.FirstTextAt}, delivery.err
+			}
+			return contracts.Result{FirstTextAt: result.FirstTextAt}, privateRuntimeError(outErr)
 		}
 		if message == nil || message.Role != einoschema.Assistant {
 			continue
@@ -390,25 +394,30 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	return result, nil
 }
 
+type replyDeliveryError struct{ err error }
+
+func (e replyDeliveryError) Error() string { return e.err.Error() }
+
 // materialize returns the complete message for one event, draining the stream
 // when streaming is enabled.
 // materialize 返回事件对应的完整消息；开启流式时把分片读完。
-func materialize(variant *adk.TypedMessageVariant[*einoschema.Message], firstTextAt *time.Time) (*einoschema.Message, error) {
+func materialize(variant *adk.TypedMessageVariant[*einoschema.Message], firstTextAt *time.Time, onText func(string) error) (*einoschema.Message, error) {
 	if variant.IsStreaming {
 		if variant.MessageStream == nil {
 			return nil, nil
 		}
 		if variant.Role != einoschema.Assistant {
 			firstTextAt = nil
+			onText = nil
 		}
-		return drainStream(variant.MessageStream, firstTextAt)
+		return drainStream(variant.MessageStream, firstTextAt, onText)
 	}
 	return variant.Message, nil
 }
 
 // drainStream concatenates one message stream into a single message.
 // drainStream 把一个消息流拼成单条消息。
-func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstTextAt *time.Time) (*einoschema.Message, error) {
+func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstTextAt *time.Time, onText func(string) error) (*einoschema.Message, error) {
 	defer stream.Close()
 	var merged *einoschema.Message
 	for {
@@ -424,6 +433,11 @@ func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstText
 		}
 		if firstTextAt != nil && firstTextAt.IsZero() && chunk.Content != "" {
 			*firstTextAt = time.Now()
+		}
+		if onText != nil && chunk.Content != "" && len(chunk.ToolCalls) == 0 {
+			if err := onText(chunk.Content); err != nil {
+				return nil, replyDeliveryError{err}
+			}
 		}
 		if merged == nil {
 			copied := *chunk

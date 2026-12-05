@@ -48,6 +48,9 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		"resolved":                     "需求已经解决或撤回",
 		"useful":                       "此刻回复会提供有用的新信息或行动",
 		"redundant":                    "其他人已回答或此刻重复已有内容",
+		"ordinary":                     "仅凭当前交互与通用知识可直接回答的低风险普通问答",
+		"history_or_memory":            "依赖获准的聊天历史、个人偏好或过往事件",
+		"tool_or_media":                "需要工具、实时查询、附件媒体、核实或全文检查",
 		"same_speaker_confirmed_reply": "轻度歧义，以同一发言者的已确认回复作证据",
 	}
 	questions := make(map[string]jevQuestion)

@@ -1329,6 +1329,12 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 			}
 		}
 		task.ReplySemanticV3 = decision.Snapshot != nil && decision.Snapshot.Input.SemanticV3
+		if decision.Snapshot != nil {
+			participation := decision.Snapshot.Classification.GroupParticipation
+			if participation != nil && participation.Status == "complete" {
+				task.ReplyPath = participation.ReplyPath
+			}
+		}
 		return d.executor.ExecuteReply(ctx, task, history)
 	}
 	return nil

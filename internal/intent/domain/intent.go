@@ -47,7 +47,8 @@ func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == bo
 type Task struct {
 	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
 	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
-	ReplySemanticV3 bool `json:"-"`
+	ReplySemanticV3 bool      `json:"-"`
+	ReplyPath       ReplyPath `json:"-"`
 	ClaimToken      string
 	JobID           int64
 	BotID           int64

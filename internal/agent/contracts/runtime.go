@@ -23,6 +23,10 @@ type Message struct {
 // Request is one reply generation request scoped to a single message.
 // Request 是一次回复生成请求，作用域绑定单条消息。
 type Request struct {
+	PlainReply bool
+	// OnText observes incremental assistant prose synchronously during a plain reply.
+	// OnText 在普通回复期间同步接收增量正文。
+	OnText            func(string) error
 	CapabilitiesKnown bool
 	ModelImages       bool
 	ModelTools        bool
