@@ -187,9 +187,23 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 	}
 	other := directed(peer)
 	project(other, true)
-	foreign := settle(ingest(peer, ob.Reply(ob.MessageID(first.platform))), domain.ReasonExplicitMention, outbound.StatusSent, true)
+	verifyMentionReferent := func(p proof) {
+		t.Helper()
+		exec(`UPDATE intent_decision_snapshots s
+			SET input=jsonb_set(s.input||'{"GroupParticipation":true,"IntentAsked":true}'::jsonb,
+			     '{Task,Message}',jsonb_build_object('RowID',m.id,'SenderID',m.sender_id,'MessageID',m.platform_message_id)),
+			    semantic='{"Available":true,"Control":"none","group_participation":{
+			        "status":"complete","message_state":"complete","relation":"same_speaker_continuation",
+			        "candidate_bound":true,"foreign_mentions_are_referents":true}}'::jsonb
+			FROM intent_decisions d JOIN message_jobs j ON j.id=d.job_id JOIN messages m ON m.id=j.incoming_message_id
+			WHERE s.decision_id=d.id AND j.id=$1`, p.input.JobID)
+	}
+	foreign := settle(ingest(peer, ob.Reply(ob.MessageID(first.platform)), ob.At(ob.UserID(owner))), domain.ReasonExplicitMention, outbound.StatusSent, true)
+	verifyMentionReferent(foreign)
 	project(foreign, false)
-	second := settle(ingest(owner, ob.Reply(ob.MessageID(first.platform))), domain.ReasonExplicitMention, outbound.StatusSent, true)
+	second := settle(ingest(owner, ob.Reply(ob.MessageID(first.platform)), ob.At(ob.UserID(peer))), domain.ReasonExplicitMention, outbound.StatusSent, true)
+	project(second, false)
+	verifyMentionReferent(second)
 	fresh, err := db.Connect(ctx, dbtest.DSN(t), 4)
 	must(err)
 	t.Cleanup(fresh.Close)

@@ -43,6 +43,8 @@ type GroupParticipationResult struct {
 	MessageState         string        `json:"message_state,omitempty"`
 	Resolution           string        `json:"resolution,omitempty"`
 	IncrementalValue     string        `json:"incremental_value,omitempty"`
+
+	ForeignMentionsAreReferents bool `json:"foreign_mentions_are_referents,omitempty"`
 }
 
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
@@ -52,7 +54,10 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	if in.Policy.AllowHistoryRead && len(cls.GroupParticipationHistory) > 0 {
 		in.Recent = slices.Concat(in.Recent, cls.GroupParticipationHistory)
 	}
-	direct, foreign := v3Address(in)
+	p := cls.GroupParticipation
+	referents := cls.Available && p != nil && p.Status == "complete" && p.ForeignMentionsAreReferents &&
+		(p.Relation == GroupRelationDirected || p.Relation == GroupRelationContinuation && p.CandidateBound)
+	direct, foreign := protocolAddress(in, referents)
 	switch {
 	case foreign:
 		return silent(ReasonFocusOther)
@@ -75,7 +80,6 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 			}
 		}
 	}
-	p := cls.GroupParticipation
 	if !cls.Available || p == nil || p.Status != "complete" {
 		if direct && (in.Request == nil || in.Request.OriginJobID != in.Task.JobID || in.Request.ParticipationRelation == "") {
 			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}

@@ -14,6 +14,10 @@ func usesV3Participation(in Input, cls Classification) bool {
 // v3Address checks every protocol recipient. An unverified quote cannot establish a direct obligation.
 // v3Address 核对全部协议收件人，未核实归属的引用不能构成直接回应义务。
 func v3Address(in Input) (direct, foreign bool) {
+	return protocolAddress(in, false)
+}
+
+func protocolAddress(in Input, foreignMentionsAreReferents bool) (direct, foreign bool) {
 	for _, s := range in.Task.Segments {
 		switch s.Type {
 		case ob.SegAt:
@@ -24,6 +28,9 @@ func v3Address(in Input) (direct, foreign bool) {
 				continue
 			}
 			if in.Task.BotID <= 0 || s.Data["qq"] != itoa(in.Task.BotID) {
+				if foreignMentionsAreReferents {
+					continue
+				}
 				return false, true
 			}
 			direct = true

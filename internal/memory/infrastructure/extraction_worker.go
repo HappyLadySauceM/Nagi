@@ -282,7 +282,11 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			j.message_id, j.authorization_event_id, j.status, j.attempts, j.round_attempts,
 			j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
 			j.created_at, j.updated_at, j.extraction_payload,
-			m.id, m.sender_id, m.text_content, m.created_at
+			m.id, m.sender_id, m.text_content, m.created_at,
+			j.scope_type='group' AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.segments)='array' THEN m.segments ELSE '[]'::jsonb END) part
+				WHERE part->>'type'='at' AND part#>>'{data,qq}' NOT IN (m.bot_id::text,m.sender_id::text,'all')
+			)
 		FROM memory_extraction_jobs j
 		JOIN messages m ON m.id=j.message_id
 		WHERE j.conversation_id=$1::uuid
@@ -317,7 +321,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if err := rows.Scan(&job.ID, &job.BotID, &job.ConversationID, &job.ScopeType, &job.ScopeID,
 			&messageID, &job.AuthorizationEventID, &job.Status, &job.Attempts, &job.RoundAttempts,
 			&job.NextRunAt, &job.LastErrorCode, &job.ManualRetries, &job.CreatedAt, &job.UpdatedAt,
-			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt); err != nil {
+			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.HasForeignMention); err != nil {
 			rows.Close()
 			return domain.ExtractionBatch{}, false, err
 		}
@@ -455,6 +459,11 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		}
 		if err := candidate.Validate(); err != nil {
 			return domain.FinalizeResult{}, err
+		}
+		// 群聊中的外人提及可能是事实主体，不能直接归给发言人或群。
+		if source.HasForeignMention {
+			result.Suppressed++
+			continue
 		}
 		handled, created, suppressed, err := r.finalizeFactCandidate(ctx, tx, batch, &candidate)
 		if err != nil {

@@ -90,7 +90,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			last := candidate.Turns[len(candidate.Turns)-1]
 			answer.Relation, answer.CandidateID = id.GroupRelationContinuation, candidate.ID
 			answer.Refs = append(answer.Refs, last.SourceID, last.ReplyID)
+			if n == 2 {
+				answer.ForeignMentionRole = "referent"
+				answer.Relation = id.GroupRelationOther
+			}
 			if n == 3 {
+				answer.ForeignMentionRole = "referent"
 				answer.MessageState = "incomplete"
 			}
 		}
@@ -173,13 +178,16 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			t.Fatalf("turn %d decision=%s reason=%s expected %s", i, decision, reason, want)
 		}
 	}
-	for i, msg := range []string{"Nagi，火星有多大？", "你知道文明6嘛？"} {
-		job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, int64(7500+i), []ob.Segment{ob.Text(msg)}, 0, hasTurn)
+	for i, segments := range [][]ob.Segment{
+		{ob.Text("Nagi，文明6是什么游戏？")},
+		{ob.At(7221), ob.Text(" 最喜欢玩文明6，你知道嘛？")},
+	} {
+		job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, int64(7500+i), segments, 0, hasTurn)
 		assertSent(job, i)
 	}
 
 	must(ingress.Handle(ctx, ob.BotID(bot), ob.Event{Post: ob.PostMessage, Type: ob.TypeGroup, GroupID: ob.GroupID(group), UserID: ob.UserID(owner), Sender: ob.Sender{ID: ob.UserID(owner)}, MessageID: 7502,
-		Segments: []ob.Segment{ob.Text("推荐一个适合新手的文明？我下一条发我的玩法偏好。")}}))
+		Segments: []ob.Segment{ob.At(7221), ob.Text(" 推荐一个适合他这种新手的文明？我下一条发具体玩法。")}}))
 	claim, err := repo.ClaimTopicRoute(ctx, time.Second)
 	must(err)
 	if claim == nil {

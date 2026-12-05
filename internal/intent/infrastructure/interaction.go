@@ -79,6 +79,11 @@ const projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
         h.id AS reply_id, h.created_at AS replied_at, o.id AS outbound_id, j.id AS job_id, d.id AS decision_id, d.reason_code,
         s.input->'Focus'->>'OutboundID' AS focus,
+        (s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
+          AND s.input->'Task' @> jsonb_build_object('BotID',c.bot_id,'Kind','group','TargetID',c.target_id,'ConversationID',c.id,
+            'JobID',j.id,'Message',jsonb_build_object('RowID',src.id,'SenderID',src.sender_id,'MessageID',src.platform_message_id))
+          AND s.semantic @> '{"Available":true,"Control":"none","group_participation":{"status":"complete","message_state":"complete","foreign_mentions_are_referents":true}}'::jsonb
+          AND s.semantic#>>'{group_participation,relation}' IN ('same_speaker_continuation','directed_to_nagi')) AS referent_at,
         CASE WHEN s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
           AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","relation":"same_speaker_continuation","candidate_bound":true,"message_state":"complete"}}'::jsonb
           AND jsonb_typeof(s.semantic#>'{group_participation,bound_reply_message_id}')='number'
@@ -173,7 +178,7 @@ const projectInteractionSQL = `WITH proof AS (
          COALESCE(bool_or(seg->>'type'='at' AND (seg->'data'->>'qq') IS DISTINCT FROM p.bot_id::text),false) AS foreign_at,
          COALESCE(bool_or(seg->>'type'='at' AND seg->'data'->>'qq'=p.bot_id::text),false) AS self_at
   FROM jsonb_array_elements(p.segments) AS seg
- ) a WHERE NOT a.foreign_at
+ ) a WHERE NOT a.foreign_at OR p.referent_at
 ), linked AS (
  SELECT p.*, COALESCE(existing.interaction_id,prev.interaction_id) AS interaction_id,
         COALESCE(existing.root_message_id,prev.root_message_id) AS root_message_id,

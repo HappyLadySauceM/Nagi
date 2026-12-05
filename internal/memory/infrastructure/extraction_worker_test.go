@@ -53,9 +53,12 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 		t.Fatalf("resolve event: id=%d authorized=%v err=%v", eventID, authorized, err)
 	}
 	messageIDs := make([]int64, 0, 2)
-	for _, text := range []string{"用户A喜欢喝乌龙茶", "用户A周末喜欢爬山"} {
+	for _, fixture := range []struct{ text, segments string }{
+		{"用户A喜欢喝乌龙茶", `[]`},
+		{"@qxc 最喜欢玩三角洲，你知道嘛", `[{"type":"at","data":{"qq":"997004"}},{"type":"text","data":{"text":" 最喜欢玩三角洲，你知道嘛"}}]`},
+	} {
 		var id int64
-		if err := pool.QueryRow(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,997003,$4,'[]'::jsonb,$5) RETURNING id`, conversationID, botID, time.Now().UnixNano(), text, eventID).Scan(&id); err != nil {
+		if err := pool.QueryRow(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,997003,$4,$5::jsonb,$6) RETURNING id`, conversationID, botID, time.Now().UnixNano(), fixture.text, fixture.segments, eventID).Scan(&id); err != nil {
 			t.Fatalf("seed message: %v", err)
 		}
 		messageIDs = append(messageIDs, id)
@@ -148,9 +151,18 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 		DedupeKey:  domain.ComputeDedupeKey(botID, domain.VisibilityGroup, strconv.FormatInt(groupID, 10), domain.SubjectUser, subjectID, "用户A喜欢喝乌龙茶"),
 		Confidence: 0.9, Status: domain.StatusCandidate,
 	}
-	result, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate})
-	if err != nil || result.Created != 1 {
+	other := candidate
+	other.SourceMessageID = batch.Messages[1].ID
+	other.Source = "message:" + strconv.FormatInt(other.SourceMessageID, 10)
+	other.Content = "发言人喜欢玩三角洲"
+	other.DedupeKey = domain.ComputeDedupeKey(botID, other.Visibility, other.OwnerKey, other.SubjectType, other.SubjectID, other.Content)
+	result, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate, other})
+	if err != nil || result.Created != 1 || result.Suppressed != 1 {
 		t.Fatalf("finalize result = %+v err=%v", result, err)
+	}
+	var mistaken int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM memories WHERE source_message_id=$1`, other.SourceMessageID).Scan(&mistaken); err != nil || mistaken != 0 {
+		t.Fatalf("third-party preference candidates=%d err=%v", mistaken, err)
 	}
 	var status string
 	var origin string
