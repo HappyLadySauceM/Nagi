@@ -73,6 +73,7 @@ type SourceMessage struct {
 // IngestInput is the input for persisting one authorized inbound message.
 // IngestInput 是持久化一条已授权入站消息的输入。
 type IngestInput struct {
+	ReceivedAt        time.Time
 	ArchiveOnly       bool
 	ConsentControl    bool
 	BotID             int64
@@ -110,6 +111,8 @@ type JobIngress struct {
 // Job is one pending decision task derived from an inbound message.
 // Job 是从入站消息派生的一个待处理决策任务。
 type Job struct {
+	ReadyAt           time.Time
+	ClaimedAt         time.Time
 	ConsentProposalID string
 	ClaimToken        string
 	LeaseExpiresAt    time.Time

@@ -478,6 +478,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		"model": result.Model, "input_usage": result.InputUsage, "output_usage": result.OutputUsage,
 		"tools_exposed": result.ToolsExposed, "tool_runs": result.ToolRuns,
 	}
+	if !result.FirstTextAt.IsZero() {
+		auditOutput["first_text_at"] = result.FirstTextAt
+	}
 	if observability.ContentEnabled() && !observability.ContentSuppressed(ctx) {
 		auditOutput["text"] = result.Text
 	} else {

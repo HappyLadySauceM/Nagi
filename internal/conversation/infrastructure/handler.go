@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -68,6 +69,7 @@ func (h *Ingress) EnableFileNotices() {
 // Handle 解析作用域并入库已授权消息。未授权内容在任何持久化或遥测之前被丢弃；
 // 数据库故障按关闭处理。
 func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain.Event) error {
+	receivedAt := time.Now()
 	botID := int64(bot)
 	if botID <= 0 {
 		return nil
@@ -173,6 +175,7 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	text := event.Text()
 	_, control, _ := memorydomain.ParseConsentCommand(botID, event.Segments, text)
 	input := domain.IngestInput{
+		ReceivedAt:        receivedAt,
 		ConsentControl:    !archiveOnly && control,
 		ArchiveOnly:       archiveOnly,
 		BotID:             botID,

@@ -32,6 +32,8 @@ type MessageJob struct {
 	Status string `json:"status,omitempty"`
 	// Attempts holds the value of the "attempts" field.
 	Attempts int `json:"attempts,omitempty"`
+	// IngressReceivedAt holds the value of the "ingress_received_at" field.
+	IngressReceivedAt *time.Time `json:"ingress_received_at,omitempty"`
 	// NextRunAt holds the value of the "next_run_at" field.
 	NextRunAt time.Time `json:"next_run_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -161,7 +163,7 @@ func (*MessageJob) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case messagejob.FieldIncomingDirection, messagejob.FieldSourceKind, messagejob.FieldStatus, messagejob.FieldLastErrorCode, messagejob.FieldTraceparent, messagejob.FieldTracestate, messagejob.FieldDeliveryOutcome, messagejob.FieldDeliveryReason:
 			values[i] = new(sql.NullString)
-		case messagejob.FieldNextRunAt, messagejob.FieldUpdatedAt, messagejob.FieldLeaseExpiresAt:
+		case messagejob.FieldIngressReceivedAt, messagejob.FieldNextRunAt, messagejob.FieldUpdatedAt, messagejob.FieldLeaseExpiresAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -221,6 +223,13 @@ func (_m *MessageJob) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field attempts", values[i])
 			} else if value.Valid {
 				_m.Attempts = int(value.Int64)
+			}
+		case messagejob.FieldIngressReceivedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field ingress_received_at", values[i])
+			} else if value.Valid {
+				_m.IngressReceivedAt = new(time.Time)
+				*_m.IngressReceivedAt = value.Time
 			}
 		case messagejob.FieldNextRunAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -383,6 +392,11 @@ func (_m *MessageJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("attempts=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Attempts))
+	builder.WriteString(", ")
+	if v := _m.IngressReceivedAt; v != nil {
+		builder.WriteString("ingress_received_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("next_run_at=")
 	builder.WriteString(_m.NextRunAt.Format(time.ANSIC))

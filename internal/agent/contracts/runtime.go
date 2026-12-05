@@ -69,6 +69,7 @@ type ToolRun struct {
 // Result is the generated reply plus the metadata worth persisting or tracing.
 // Result 是生成的回复以及值得持久化或追踪的元数据。
 type Result struct {
+	FirstTextAt time.Time
 	Text        string
 	Model       string
 	InputUsage  int64

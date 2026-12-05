@@ -26,6 +26,8 @@ const (
 	FieldStatus = "status"
 	// FieldAttempts holds the string denoting the attempts field in the database.
 	FieldAttempts = "attempts"
+	// FieldIngressReceivedAt holds the string denoting the ingress_received_at field in the database.
+	FieldIngressReceivedAt = "ingress_received_at"
 	// FieldNextRunAt holds the string denoting the next_run_at field in the database.
 	FieldNextRunAt = "next_run_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -124,6 +126,7 @@ var Columns = []string{
 	FieldConsentProposalID,
 	FieldStatus,
 	FieldAttempts,
+	FieldIngressReceivedAt,
 	FieldNextRunAt,
 	FieldUpdatedAt,
 	FieldLastErrorCode,
@@ -210,6 +213,11 @@ func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByAttempts orders the results by the attempts field.
 func ByAttempts(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAttempts, opts...).ToFunc()
+}
+
+// ByIngressReceivedAt orders the results by the ingress_received_at field.
+func ByIngressReceivedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIngressReceivedAt, opts...).ToFunc()
 }
 
 // ByNextRunAt orders the results by the next_run_at field.

@@ -48,6 +48,8 @@ type AgentOutboundMessage struct {
 	ChargeChars int64 `json:"charge_chars,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
+	// PlatformReceiptAt holds the value of the "platform_receipt_at" field.
+	PlatformReceiptAt *time.Time `json:"platform_receipt_at,omitempty"`
 	// PlatformMessageID holds the value of the "platform_message_id" field.
 	PlatformMessageID *int64 `json:"platform_message_id,omitempty"`
 	// ErrorCode holds the value of the "error_code" field.
@@ -146,7 +148,7 @@ func (*AgentOutboundMessage) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case agentoutboundmessage.FieldRunID, agentoutboundmessage.FieldToolCallID, agentoutboundmessage.FieldTextContent, agentoutboundmessage.FieldTargetKind, agentoutboundmessage.FieldAction, agentoutboundmessage.FieldStatus, agentoutboundmessage.FieldErrorCode, agentoutboundmessage.FieldResumeDigest:
 			values[i] = new(sql.NullString)
-		case agentoutboundmessage.FieldCreatedAt, agentoutboundmessage.FieldUpdatedAt:
+		case agentoutboundmessage.FieldPlatformReceiptAt, agentoutboundmessage.FieldCreatedAt, agentoutboundmessage.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		case agentoutboundmessage.FieldID, agentoutboundmessage.FieldConversationID, agentoutboundmessage.FieldClaimToken:
 			values[i] = new(uuid.UUID)
@@ -251,6 +253,13 @@ func (_m *AgentOutboundMessage) assignValues(columns []string, values []any) err
 				return fmt.Errorf("unexpected type %T for field status", values[i])
 			} else if value.Valid {
 				_m.Status = value.String
+			}
+		case agentoutboundmessage.FieldPlatformReceiptAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field platform_receipt_at", values[i])
+			} else if value.Valid {
+				_m.PlatformReceiptAt = new(time.Time)
+				*_m.PlatformReceiptAt = value.Time
 			}
 		case agentoutboundmessage.FieldPlatformMessageID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -425,6 +434,11 @@ func (_m *AgentOutboundMessage) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)
+	builder.WriteString(", ")
+	if v := _m.PlatformReceiptAt; v != nil {
+		builder.WriteString("platform_receipt_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	if v := _m.PlatformMessageID; v != nil {
 		builder.WriteString("platform_message_id=")

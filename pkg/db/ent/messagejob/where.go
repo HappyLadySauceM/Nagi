@@ -86,6 +86,11 @@ func Attempts(v int) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldEQ(FieldAttempts, v))
 }
 
+// IngressReceivedAt applies equality check predicate on the "ingress_received_at" field. It's identical to IngressReceivedAtEQ.
+func IngressReceivedAt(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldEQ(FieldIngressReceivedAt, v))
+}
+
 // NextRunAt applies equality check predicate on the "next_run_at" field. It's identical to NextRunAtEQ.
 func NextRunAt(v time.Time) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldEQ(FieldNextRunAt, v))
@@ -434,6 +439,56 @@ func AttemptsLT(v int) predicate.MessageJob {
 // AttemptsLTE applies the LTE predicate on the "attempts" field.
 func AttemptsLTE(v int) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldLTE(FieldAttempts, v))
+}
+
+// IngressReceivedAtEQ applies the EQ predicate on the "ingress_received_at" field.
+func IngressReceivedAtEQ(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldEQ(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtNEQ applies the NEQ predicate on the "ingress_received_at" field.
+func IngressReceivedAtNEQ(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldNEQ(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtIn applies the In predicate on the "ingress_received_at" field.
+func IngressReceivedAtIn(vs ...time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldIn(FieldIngressReceivedAt, vs...))
+}
+
+// IngressReceivedAtNotIn applies the NotIn predicate on the "ingress_received_at" field.
+func IngressReceivedAtNotIn(vs ...time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldNotIn(FieldIngressReceivedAt, vs...))
+}
+
+// IngressReceivedAtGT applies the GT predicate on the "ingress_received_at" field.
+func IngressReceivedAtGT(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldGT(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtGTE applies the GTE predicate on the "ingress_received_at" field.
+func IngressReceivedAtGTE(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldGTE(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtLT applies the LT predicate on the "ingress_received_at" field.
+func IngressReceivedAtLT(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldLT(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtLTE applies the LTE predicate on the "ingress_received_at" field.
+func IngressReceivedAtLTE(v time.Time) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldLTE(FieldIngressReceivedAt, v))
+}
+
+// IngressReceivedAtIsNil applies the IsNil predicate on the "ingress_received_at" field.
+func IngressReceivedAtIsNil() predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldIsNull(FieldIngressReceivedAt))
+}
+
+// IngressReceivedAtNotNil applies the NotNil predicate on the "ingress_received_at" field.
+func IngressReceivedAtNotNil() predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldNotNull(FieldIngressReceivedAt))
 }
 
 // NextRunAtEQ applies the EQ predicate on the "next_run_at" field.

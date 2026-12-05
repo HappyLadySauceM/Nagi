@@ -365,7 +365,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
-		message, outErr := materialize(event.Output.MessageOutput)
+		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt)
 		if outErr != nil {
 			return contracts.Result{}, privateRuntimeError(outErr)
 		}
@@ -393,19 +393,22 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 // materialize returns the complete message for one event, draining the stream
 // when streaming is enabled.
 // materialize 返回事件对应的完整消息；开启流式时把分片读完。
-func materialize(variant *adk.TypedMessageVariant[*einoschema.Message]) (*einoschema.Message, error) {
+func materialize(variant *adk.TypedMessageVariant[*einoschema.Message], firstTextAt *time.Time) (*einoschema.Message, error) {
 	if variant.IsStreaming {
 		if variant.MessageStream == nil {
 			return nil, nil
 		}
-		return drainStream(variant.MessageStream)
+		if variant.Role != einoschema.Assistant {
+			firstTextAt = nil
+		}
+		return drainStream(variant.MessageStream, firstTextAt)
 	}
 	return variant.Message, nil
 }
 
 // drainStream concatenates one message stream into a single message.
 // drainStream 把一个消息流拼成单条消息。
-func drainStream(stream *einoschema.StreamReader[*einoschema.Message]) (*einoschema.Message, error) {
+func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstTextAt *time.Time) (*einoschema.Message, error) {
 	defer stream.Close()
 	var merged *einoschema.Message
 	for {
@@ -418,6 +421,9 @@ func drainStream(stream *einoschema.StreamReader[*einoschema.Message]) (*einosch
 		}
 		if chunk == nil {
 			continue
+		}
+		if firstTextAt != nil && firstTextAt.IsZero() && chunk.Content != "" {
+			*firstTextAt = time.Now()
 		}
 		if merged == nil {
 			copied := *chunk

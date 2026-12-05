@@ -154,6 +154,20 @@ func (_c *AgentOutboundMessageCreate) SetStatus(v string) *AgentOutboundMessageC
 	return _c
 }
 
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (_c *AgentOutboundMessageCreate) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageCreate {
+	_c.mutation.SetPlatformReceiptAt(v)
+	return _c
+}
+
+// SetNillablePlatformReceiptAt sets the "platform_receipt_at" field if the given value is not nil.
+func (_c *AgentOutboundMessageCreate) SetNillablePlatformReceiptAt(v *time.Time) *AgentOutboundMessageCreate {
+	if v != nil {
+		_c.SetPlatformReceiptAt(*v)
+	}
+	return _c
+}
+
 // SetPlatformMessageID sets the "platform_message_id" field.
 func (_c *AgentOutboundMessageCreate) SetPlatformMessageID(v int64) *AgentOutboundMessageCreate {
 	_c.mutation.SetPlatformMessageID(v)
@@ -528,6 +542,10 @@ func (_c *AgentOutboundMessageCreate) createSpec() (*AgentOutboundMessage, *sqlg
 		_spec.SetField(agentoutboundmessage.FieldStatus, field.TypeString, value)
 		_node.Status = value
 	}
+	if value, ok := _c.mutation.PlatformReceiptAt(); ok {
+		_spec.SetField(agentoutboundmessage.FieldPlatformReceiptAt, field.TypeTime, value)
+		_node.PlatformReceiptAt = &value
+	}
 	if value, ok := _c.mutation.PlatformMessageID(); ok {
 		_spec.SetField(agentoutboundmessage.FieldPlatformMessageID, field.TypeInt64, value)
 		_node.PlatformMessageID = &value
@@ -868,6 +886,24 @@ func (u *AgentOutboundMessageUpsert) SetStatus(v string) *AgentOutboundMessageUp
 // UpdateStatus sets the "status" field to the value that was provided on create.
 func (u *AgentOutboundMessageUpsert) UpdateStatus() *AgentOutboundMessageUpsert {
 	u.SetExcluded(agentoutboundmessage.FieldStatus)
+	return u
+}
+
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsert) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageUpsert {
+	u.Set(agentoutboundmessage.FieldPlatformReceiptAt, v)
+	return u
+}
+
+// UpdatePlatformReceiptAt sets the "platform_receipt_at" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsert) UpdatePlatformReceiptAt() *AgentOutboundMessageUpsert {
+	u.SetExcluded(agentoutboundmessage.FieldPlatformReceiptAt)
+	return u
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsert) ClearPlatformReceiptAt() *AgentOutboundMessageUpsert {
+	u.SetNull(agentoutboundmessage.FieldPlatformReceiptAt)
 	return u
 }
 
@@ -1318,6 +1354,27 @@ func (u *AgentOutboundMessageUpsertOne) SetStatus(v string) *AgentOutboundMessag
 func (u *AgentOutboundMessageUpsertOne) UpdateStatus() *AgentOutboundMessageUpsertOne {
 	return u.Update(func(s *AgentOutboundMessageUpsert) {
 		s.UpdateStatus()
+	})
+}
+
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsertOne) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetPlatformReceiptAt(v)
+	})
+}
+
+// UpdatePlatformReceiptAt sets the "platform_receipt_at" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertOne) UpdatePlatformReceiptAt() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdatePlatformReceiptAt()
+	})
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsertOne) ClearPlatformReceiptAt() *AgentOutboundMessageUpsertOne {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearPlatformReceiptAt()
 	})
 }
 
@@ -1967,6 +2024,27 @@ func (u *AgentOutboundMessageUpsertBulk) SetStatus(v string) *AgentOutboundMessa
 func (u *AgentOutboundMessageUpsertBulk) UpdateStatus() *AgentOutboundMessageUpsertBulk {
 	return u.Update(func(s *AgentOutboundMessageUpsert) {
 		s.UpdateStatus()
+	})
+}
+
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsertBulk) SetPlatformReceiptAt(v time.Time) *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.SetPlatformReceiptAt(v)
+	})
+}
+
+// UpdatePlatformReceiptAt sets the "platform_receipt_at" field to the value that was provided on create.
+func (u *AgentOutboundMessageUpsertBulk) UpdatePlatformReceiptAt() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.UpdatePlatformReceiptAt()
+	})
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (u *AgentOutboundMessageUpsertBulk) ClearPlatformReceiptAt() *AgentOutboundMessageUpsertBulk {
+	return u.Update(func(s *AgentOutboundMessageUpsert) {
+		s.ClearPlatformReceiptAt()
 	})
 }
 

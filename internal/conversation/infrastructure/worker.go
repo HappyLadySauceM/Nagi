@@ -430,6 +430,10 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 		} else {
 			auditInput["content_redacted"] = "observability_export_disabled"
 		}
+		if !job.ClaimedAt.IsZero() {
+			auditInput["claimed_at"] = job.ClaimedAt
+			auditInput["ready_at"] = job.ReadyAt
+		}
 		input, marshalErr := json.Marshal(observability.Redact(auditInput))
 		if marshalErr != nil {
 			span.RecordError(marshalErr)

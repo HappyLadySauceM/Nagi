@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
@@ -42,6 +43,7 @@ type Request struct {
 // Outcome is the terminal state of one delivery attempt.
 // Outcome 是一次投递尝试的终态。
 type Outcome struct {
+	ReceiptAt         *time.Time
 	Status            domain.Status
 	PlatformMessageID int64
 	ErrorCode         string
@@ -124,11 +126,11 @@ func (c *Coordinator) MarkSending(ctx context.Context, id string, claim ...strin
 
 // RememberReceipt keeps the acknowledged platform ID available for recovery during settlement.
 // RememberReceipt 结算期间保存已确认的平台 ID 供恢复使用。
-func (c *Coordinator) RememberReceipt(ctx context.Context, id string, receipt int64, claim string) error {
+func (c *Coordinator) RememberReceipt(ctx context.Context, id string, receipt int64, receivedAt time.Time, claim string) error {
 	if repo, ok := c.repo.(interface {
-		RememberReceipt(context.Context, string, int64, string) error
+		RememberReceipt(context.Context, string, int64, time.Time, string) error
 	}); ok {
-		return repo.RememberReceipt(ctx, id, receipt, claim)
+		return repo.RememberReceipt(ctx, id, receipt, receivedAt, claim)
 	}
 	return nil
 }

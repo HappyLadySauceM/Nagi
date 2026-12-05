@@ -56,6 +56,7 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 		}
 	}
 	messageID, sendErr := send(ctx)
+	receivedAt := time.Now()
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if messageID == 0 && errors.Is(sendErr, domain.ErrDispatchNotWritten) {
@@ -86,12 +87,13 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 		sendErr = fmt.Errorf("outbound: platform receipt unconfirmed")
 	}
 	if result.Status == domain.StatusSent {
+		result.ReceiptAt = &receivedAt
 		if recorder, ok := ledger.(interface {
-			RememberReceipt(context.Context, string, int64, string) error
+			RememberReceipt(context.Context, string, int64, time.Time, string) error
 		}); ok && len(claim) == 1 {
 			// Settlement can still succeed if the preliminary receipt write fails.
 			// 回执预写失败时仍尝试完成结算。
-			_ = recorder.RememberReceipt(cleanup, id, result.PlatformMessageID, claim[0])
+			_ = recorder.RememberReceipt(cleanup, id, result.PlatformMessageID, receivedAt, claim[0])
 		}
 	}
 	for {

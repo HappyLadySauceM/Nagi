@@ -4134,6 +4134,7 @@ type AgentOutboundMessageMutation struct {
 	charge_chars                *int64
 	addcharge_chars             *int64
 	status                      *string
+	platform_receipt_at         *time.Time
 	platform_message_id         *int64
 	addplatform_message_id      *int64
 	error_code                  *string
@@ -4807,6 +4808,55 @@ func (m *AgentOutboundMessageMutation) OldStatus(ctx context.Context) (v string,
 // ResetStatus resets all changes to the "status" field.
 func (m *AgentOutboundMessageMutation) ResetStatus() {
 	m.status = nil
+}
+
+// SetPlatformReceiptAt sets the "platform_receipt_at" field.
+func (m *AgentOutboundMessageMutation) SetPlatformReceiptAt(t time.Time) {
+	m.platform_receipt_at = &t
+}
+
+// PlatformReceiptAt returns the value of the "platform_receipt_at" field in the mutation.
+func (m *AgentOutboundMessageMutation) PlatformReceiptAt() (r time.Time, exists bool) {
+	v := m.platform_receipt_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlatformReceiptAt returns the old "platform_receipt_at" field's value of the AgentOutboundMessage entity.
+// If the AgentOutboundMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AgentOutboundMessageMutation) OldPlatformReceiptAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlatformReceiptAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlatformReceiptAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlatformReceiptAt: %w", err)
+	}
+	return oldValue.PlatformReceiptAt, nil
+}
+
+// ClearPlatformReceiptAt clears the value of the "platform_receipt_at" field.
+func (m *AgentOutboundMessageMutation) ClearPlatformReceiptAt() {
+	m.platform_receipt_at = nil
+	m.clearedFields[agentoutboundmessage.FieldPlatformReceiptAt] = struct{}{}
+}
+
+// PlatformReceiptAtCleared returns if the "platform_receipt_at" field was cleared in this mutation.
+func (m *AgentOutboundMessageMutation) PlatformReceiptAtCleared() bool {
+	_, ok := m.clearedFields[agentoutboundmessage.FieldPlatformReceiptAt]
+	return ok
+}
+
+// ResetPlatformReceiptAt resets all changes to the "platform_receipt_at" field.
+func (m *AgentOutboundMessageMutation) ResetPlatformReceiptAt() {
+	m.platform_receipt_at = nil
+	delete(m.clearedFields, agentoutboundmessage.FieldPlatformReceiptAt)
 }
 
 // SetPlatformMessageID sets the "platform_message_id" field.
@@ -5591,7 +5641,7 @@ func (m *AgentOutboundMessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AgentOutboundMessageMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 25)
 	if m.job_id_ref != nil {
 		fields = append(fields, agentoutboundmessage.FieldJobID)
 	}
@@ -5630,6 +5680,9 @@ func (m *AgentOutboundMessageMutation) Fields() []string {
 	}
 	if m.status != nil {
 		fields = append(fields, agentoutboundmessage.FieldStatus)
+	}
+	if m.platform_receipt_at != nil {
+		fields = append(fields, agentoutboundmessage.FieldPlatformReceiptAt)
 	}
 	if m.platform_message_id != nil {
 		fields = append(fields, agentoutboundmessage.FieldPlatformMessageID)
@@ -5698,6 +5751,8 @@ func (m *AgentOutboundMessageMutation) Field(name string) (ent.Value, bool) {
 		return m.ChargeChars()
 	case agentoutboundmessage.FieldStatus:
 		return m.Status()
+	case agentoutboundmessage.FieldPlatformReceiptAt:
+		return m.PlatformReceiptAt()
 	case agentoutboundmessage.FieldPlatformMessageID:
 		return m.PlatformMessageID()
 	case agentoutboundmessage.FieldErrorCode:
@@ -5755,6 +5810,8 @@ func (m *AgentOutboundMessageMutation) OldField(ctx context.Context, name string
 		return m.OldChargeChars(ctx)
 	case agentoutboundmessage.FieldStatus:
 		return m.OldStatus(ctx)
+	case agentoutboundmessage.FieldPlatformReceiptAt:
+		return m.OldPlatformReceiptAt(ctx)
 	case agentoutboundmessage.FieldPlatformMessageID:
 		return m.OldPlatformMessageID(ctx)
 	case agentoutboundmessage.FieldErrorCode:
@@ -5876,6 +5933,13 @@ func (m *AgentOutboundMessageMutation) SetField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetStatus(v)
+		return nil
+	case agentoutboundmessage.FieldPlatformReceiptAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlatformReceiptAt(v)
 		return nil
 	case agentoutboundmessage.FieldPlatformMessageID:
 		v, ok := value.(int64)
@@ -6050,6 +6114,9 @@ func (m *AgentOutboundMessageMutation) ClearedFields() []string {
 	if m.FieldCleared(agentoutboundmessage.FieldToolCallID) {
 		fields = append(fields, agentoutboundmessage.FieldToolCallID)
 	}
+	if m.FieldCleared(agentoutboundmessage.FieldPlatformReceiptAt) {
+		fields = append(fields, agentoutboundmessage.FieldPlatformReceiptAt)
+	}
 	if m.FieldCleared(agentoutboundmessage.FieldPlatformMessageID) {
 		fields = append(fields, agentoutboundmessage.FieldPlatformMessageID)
 	}
@@ -6090,6 +6157,9 @@ func (m *AgentOutboundMessageMutation) ClearField(name string) error {
 	switch name {
 	case agentoutboundmessage.FieldToolCallID:
 		m.ClearToolCallID()
+		return nil
+	case agentoutboundmessage.FieldPlatformReceiptAt:
+		m.ClearPlatformReceiptAt()
 		return nil
 	case agentoutboundmessage.FieldPlatformMessageID:
 		m.ClearPlatformMessageID()
@@ -6161,6 +6231,9 @@ func (m *AgentOutboundMessageMutation) ResetField(name string) error {
 		return nil
 	case agentoutboundmessage.FieldStatus:
 		m.ResetStatus()
+		return nil
+	case agentoutboundmessage.FieldPlatformReceiptAt:
+		m.ResetPlatformReceiptAt()
 		return nil
 	case agentoutboundmessage.FieldPlatformMessageID:
 		m.ResetPlatformMessageID()
@@ -41907,6 +41980,7 @@ type MessageJobMutation struct {
 	status                                *string
 	attempts                              *int
 	addattempts                           *int
+	ingress_received_at                   *time.Time
 	next_run_at                           *time.Time
 	updated_at                            *time.Time
 	last_error_code                       *string
@@ -42308,6 +42382,55 @@ func (m *MessageJobMutation) AddedAttempts() (r int, exists bool) {
 func (m *MessageJobMutation) ResetAttempts() {
 	m.attempts = nil
 	m.addattempts = nil
+}
+
+// SetIngressReceivedAt sets the "ingress_received_at" field.
+func (m *MessageJobMutation) SetIngressReceivedAt(t time.Time) {
+	m.ingress_received_at = &t
+}
+
+// IngressReceivedAt returns the value of the "ingress_received_at" field in the mutation.
+func (m *MessageJobMutation) IngressReceivedAt() (r time.Time, exists bool) {
+	v := m.ingress_received_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIngressReceivedAt returns the old "ingress_received_at" field's value of the MessageJob entity.
+// If the MessageJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MessageJobMutation) OldIngressReceivedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIngressReceivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIngressReceivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIngressReceivedAt: %w", err)
+	}
+	return oldValue.IngressReceivedAt, nil
+}
+
+// ClearIngressReceivedAt clears the value of the "ingress_received_at" field.
+func (m *MessageJobMutation) ClearIngressReceivedAt() {
+	m.ingress_received_at = nil
+	m.clearedFields[messagejob.FieldIngressReceivedAt] = struct{}{}
+}
+
+// IngressReceivedAtCleared returns if the "ingress_received_at" field was cleared in this mutation.
+func (m *MessageJobMutation) IngressReceivedAtCleared() bool {
+	_, ok := m.clearedFields[messagejob.FieldIngressReceivedAt]
+	return ok
+}
+
+// ResetIngressReceivedAt resets all changes to the "ingress_received_at" field.
+func (m *MessageJobMutation) ResetIngressReceivedAt() {
+	m.ingress_received_at = nil
+	delete(m.clearedFields, messagejob.FieldIngressReceivedAt)
 }
 
 // SetNextRunAt sets the "next_run_at" field.
@@ -43136,7 +43259,7 @@ func (m *MessageJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MessageJobMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.incoming_message_id_ref != nil {
 		fields = append(fields, messagejob.FieldIncomingMessageID)
 	}
@@ -43154,6 +43277,9 @@ func (m *MessageJobMutation) Fields() []string {
 	}
 	if m.attempts != nil {
 		fields = append(fields, messagejob.FieldAttempts)
+	}
+	if m.ingress_received_at != nil {
+		fields = append(fields, messagejob.FieldIngressReceivedAt)
 	}
 	if m.next_run_at != nil {
 		fields = append(fields, messagejob.FieldNextRunAt)
@@ -43208,6 +43334,8 @@ func (m *MessageJobMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case messagejob.FieldAttempts:
 		return m.Attempts()
+	case messagejob.FieldIngressReceivedAt:
+		return m.IngressReceivedAt()
 	case messagejob.FieldNextRunAt:
 		return m.NextRunAt()
 	case messagejob.FieldUpdatedAt:
@@ -43251,6 +43379,8 @@ func (m *MessageJobMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldStatus(ctx)
 	case messagejob.FieldAttempts:
 		return m.OldAttempts(ctx)
+	case messagejob.FieldIngressReceivedAt:
+		return m.OldIngressReceivedAt(ctx)
 	case messagejob.FieldNextRunAt:
 		return m.OldNextRunAt(ctx)
 	case messagejob.FieldUpdatedAt:
@@ -43323,6 +43453,13 @@ func (m *MessageJobMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAttempts(v)
+		return nil
+	case messagejob.FieldIngressReceivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIngressReceivedAt(v)
 		return nil
 	case messagejob.FieldNextRunAt:
 		v, ok := value.(time.Time)
@@ -43464,6 +43601,9 @@ func (m *MessageJobMutation) ClearedFields() []string {
 	if m.FieldCleared(messagejob.FieldConsentProposalID) {
 		fields = append(fields, messagejob.FieldConsentProposalID)
 	}
+	if m.FieldCleared(messagejob.FieldIngressReceivedAt) {
+		fields = append(fields, messagejob.FieldIngressReceivedAt)
+	}
 	if m.FieldCleared(messagejob.FieldLastErrorCode) {
 		fields = append(fields, messagejob.FieldLastErrorCode)
 	}
@@ -43492,6 +43632,9 @@ func (m *MessageJobMutation) ClearField(name string) error {
 		return nil
 	case messagejob.FieldConsentProposalID:
 		m.ClearConsentProposalID()
+		return nil
+	case messagejob.FieldIngressReceivedAt:
+		m.ClearIngressReceivedAt()
 		return nil
 	case messagejob.FieldLastErrorCode:
 		m.ClearLastErrorCode()
@@ -43527,6 +43670,9 @@ func (m *MessageJobMutation) ResetField(name string) error {
 		return nil
 	case messagejob.FieldAttempts:
 		m.ResetAttempts()
+		return nil
+	case messagejob.FieldIngressReceivedAt:
+		m.ResetIngressReceivedAt()
 		return nil
 	case messagejob.FieldNextRunAt:
 		m.ResetNextRunAt()

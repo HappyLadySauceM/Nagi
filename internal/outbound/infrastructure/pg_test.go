@@ -255,8 +255,13 @@ func TestMarkSendingAndSettleStateMachine(t *testing.T) {
 	if err := f.repo.MarkSending(ctx, record.ID, f.claim); !errors.As(err, &transition) || transition.From != domain.StatusSending {
 		t.Fatalf("second mark sending = %v", err)
 	}
+	receivedAt := time.Now().UTC().Truncate(time.Microsecond)
+	if err := f.repo.RememberReceipt(ctx, record.ID, 654321, receivedAt, f.claim); err != nil {
+		t.Fatalf("remember receipt: %v", err)
+	}
+	settledAt := receivedAt.Add(time.Second)
 	if err := f.repo.Settle(ctx, record.ID, application.Outcome{
-		Status: domain.StatusSent, PlatformMessageID: 654321,
+		Status: domain.StatusSent, PlatformMessageID: 654321, ReceiptAt: &settledAt,
 	}, f.claim); err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -273,10 +278,14 @@ func TestMarkSendingAndSettleStateMachine(t *testing.T) {
 
 	var status string
 	var platformID int64
+	var receiptAt time.Time
 	if err := f.pool.QueryRow(ctx,
-		`SELECT status, COALESCE(platform_message_id, 0) FROM agent_outbound_messages WHERE id = $1`, record.ID,
-	).Scan(&status, &platformID); err != nil {
+		`SELECT status, COALESCE(platform_message_id, 0), platform_receipt_at FROM agent_outbound_messages WHERE id = $1`, record.ID,
+	).Scan(&status, &platformID, &receiptAt); err != nil {
 		t.Fatalf("read record: %v", err)
+	}
+	if !receiptAt.Equal(receivedAt) {
+		t.Fatalf("receipt recorded at %v, want %v", receiptAt, receivedAt)
 	}
 	if status != "sent" || platformID != 654321 {
 		t.Fatalf("record = %s/%d, want sent/654321", status, platformID)
