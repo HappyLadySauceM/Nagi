@@ -4,6 +4,8 @@ package assembly
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
+	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
@@ -28,7 +31,28 @@ import (
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 )
 
+var errFixtureTailPrepared = errors.New("fixture stops after tail preparation")
+
+type preparedStreamTailLedger struct {
+	*outboundapp.Coordinator
+}
+
+func (l preparedStreamTailLedger) Reserve(ctx context.Context, req outboundapp.Request) (outbounddomain.Record, error) {
+	record, err := l.Coordinator.Reserve(ctx, req)
+	if err == nil && req.ToolCallID == "final:part:2" {
+		return record, errFixtureTailPrepared
+	}
+	return record, err
+}
+
 func TestStreamedReplyCommitsFirstReceiptBeforeModelCompletes(t *testing.T) {
+	t.Run("confirmed", func(t *testing.T) { testStreamedReplyReceipt(t, "confirmed") })
+	t.Run("resume prepared tail", func(t *testing.T) { testStreamedReplyReceipt(t, "prepared") })
+	t.Run("unfinished tail", func(t *testing.T) { testStreamedReplyReceipt(t, "unfinished") })
+}
+
+func testStreamedReplyReceipt(t *testing.T, scenario string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	pool := isolatedE4WorkerPool(t, ctx)
@@ -67,9 +91,13 @@ func TestStreamedReplyCommitsFirstReceiptBeforeModelCompletes(t *testing.T) {
 
 	first := "数组的长度固定，而切片可以指向数组的一部分，并按需要扩容。"
 	second := "例如，可以在已有列表末尾加入一项，数组则需要重新分配更大的长度。"
+	preview := second
+	if scenario == "unfinished" {
+		preview = "例如，可以"
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", first+"\n\n"+second)
+		fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", first+"\n\n"+preview)
 		w.(http.Flusher).Flush()
 		deadline := time.NewTimer(5 * time.Second)
 		defer deadline.Stop()
@@ -95,6 +123,9 @@ func TestStreamedReplyCommitsFirstReceiptBeforeModelCompletes(t *testing.T) {
 			case <-tick.C:
 			}
 		}
+		if scenario == "unfinished" {
+			return
+		}
 		fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer server.Close()
@@ -110,16 +141,76 @@ func TestStreamedReplyCommitsFirstReceiptBeforeModelCompletes(t *testing.T) {
 	must(err)
 	runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{BaseURL: server.URL, Model: "fixture", APIKey: "fixture"})
 	must(err)
+	var delivery agentapp.OutboundLedger = ledger
+	if scenario == "prepared" {
+		delivery = preparedStreamTailLedger{Coordinator: ledger}
+	}
 	replier, err := agentapp.NewReplier(agentapp.Options{Runtime: runtime, Scopes: scopes, Senders: accounts, Recorder: conversation,
-		Outbound: ledger, Logger: logger, Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 300, MaxTotalChars: 600}})
+		Outbound: delivery, Logger: logger, Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 300, MaxTotalChars: 600}})
 	must(err)
 	task := intentdomain.Task{JobID: job.ID, ClaimToken: job.ClaimToken, BotID: bot, TargetID: group, Kind: "group",
 		ConversationID: job.ConversationID, ReplyPath: intentdomain.ReplyPathOrdinary, Segments: inbound.Segments,
 		Message: intentdomain.Message{RowID: job.MessageID, MessageID: message, SenderID: user, Text: job.Message.Text}}
-	must(replier.ExecuteReply(ctx, task, nil))
-	must(replier.ExecuteReply(ctx, task, nil))
-	if len(wire.actions) != 2 {
-		t.Fatalf("expected two unique wire deliveries, got %d", len(wire.actions))
+	if scenario == "prepared" {
+		if err := replier.ExecuteReply(ctx, task, nil); !errors.Is(err, errFixtureTailPrepared) {
+			t.Fatalf("expected interruption after prepared tail: %v", err)
+		}
+		if len(wire.actions) != 1 {
+			t.Fatal("tail was dispatched before recovery")
+		}
+		_, err = pool.Exec(ctx, "UPDATE message_jobs SET lease_expires_at=clock_timestamp() WHERE id=$1", job.ID)
+		must(err)
+		must(repo.RecoverStaleJobs(ctx, conversationdomain.RecoveryPolicy{MaxAttempts: 1}))
+		var ready bool
+		must(pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM message_jobs j JOIN agent_outbound_messages o ON o.job_id=j.id
+		    WHERE j.id=$1 AND j.status='pending' AND j.delivery_continuation AND o.tool_call_id='final:part:2'
+		    AND o.status='cancelled' AND o.error_code='lease_recovered' AND o.resume_digest IS NOT NULL)`, job.ID).Scan(&ready))
+		if !ready {
+			t.Fatal("restart failed to queue the sealed tail")
+		}
+		resume := func(call context.Context, record outbounddomain.Record) (int64, error) {
+			if record.Text != second || record.ToolCallID != "final:part:2" {
+				t.Fatalf("unexpected resumed delivery: %s", record.ToolCallID)
+			}
+			var payload struct{ Segments json.RawMessage }
+			if err := json.Unmarshal([]byte(record.Payload), &payload); err != nil {
+				return 0, err
+			}
+			segments, err := obdomain.SegmentsFromWire(payload.Segments)
+			if err != nil {
+				return 0, err
+			}
+			return wire.client.SendGroupMessageReceipt(call, obdomain.GroupID(record.TargetID), segments...)
+		}
+		worked, err := outbound.ResumeNext(ctx, resume)
+		must(err)
+		if !worked {
+			t.Fatal("no original tail was claimed")
+		}
+		worked, err = outbound.ResumeNext(ctx, resume)
+		must(err)
+		if worked {
+			t.Fatal("the same tail was claimed twice")
+		}
+	} else if scenario == "unfinished" {
+		if err := replier.ExecuteReply(ctx, task, nil); !errors.Is(err, outbounddomain.ErrPartialDelivery) {
+			t.Fatalf("an unfinished stream with a confirmed receipt must report partial delivery: %v", err)
+		}
+		var tail int
+		must(pool.QueryRow(ctx, "SELECT count(*) FROM agent_outbound_messages WHERE job_id=$1 AND tool_call_id='final:part:2'", job.ID).Scan(&tail))
+		if tail != 0 {
+			t.Fatal("unfinished prose was reserved as a tail")
+		}
+	} else {
+		must(replier.ExecuteReply(ctx, task, nil))
+		must(replier.ExecuteReply(ctx, task, nil))
+	}
+	wantReceipts := 2
+	if scenario == "unfinished" {
+		wantReceipts = 1
+	}
+	if len(wire.actions) != wantReceipts {
+		t.Fatalf("expected %d unique wire deliveries, got %d", wantReceipts, len(wire.actions))
 	}
 	for i, action := range wire.actions {
 		if action.Name != obdomain.ActionSendGroup {
@@ -133,16 +224,19 @@ func TestStreamedReplyCommitsFirstReceiptBeforeModelCompletes(t *testing.T) {
 	var count int
 	must(pool.QueryRow(ctx, `SELECT count(*) FROM agent_outbound_messages
 	    WHERE job_id=$1 AND status='sent' AND platform_receipt_at IS NOT NULL`, job.ID).Scan(&count))
-	if count != 2 {
-		t.Fatal("both confirmed platform receipts must persist an exact time")
+	if count != wantReceipts {
+		t.Fatal("every confirmed platform receipt must persist an exact time")
 	}
-	_, err = pool.Exec(ctx, "UPDATE message_jobs SET lease_expires_at=clock_timestamp() WHERE id=$1", job.ID)
-	must(err)
-	must(repo.RecoverStaleJobs(ctx))
+	wantStatus, wantCode := "done", ""
+	if scenario != "prepared" {
+		_, err = pool.Exec(ctx, "UPDATE message_jobs SET lease_expires_at=clock_timestamp() WHERE id=$1", job.ID)
+		must(err)
+		must(repo.RecoverStaleJobs(ctx))
+		wantStatus, wantCode = "failed", "partial"
+	}
 	var status, code string
-	must(pool.QueryRow(ctx, "SELECT status,last_error_code FROM message_jobs WHERE id=$1", job.ID).Scan(&status, &code))
-	if status != "failed" || code != "partial" {
-		t.Fatalf("expired claim with receipts must not requeue: %s/%s", status, code)
+	must(pool.QueryRow(ctx, "SELECT status,COALESCE(last_error_code,'') FROM message_jobs WHERE id=$1", job.ID).Scan(&status, &code))
+	if status != wantStatus || code != wantCode {
+		t.Fatalf("recovered job status = %s/%s, want %s/%s", status, code, wantStatus, wantCode)
 	}
-
 }

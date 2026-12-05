@@ -487,8 +487,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			}
 			return auditcontracts.ErrModelMediaStart
 		}
-		if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "generation_failed", map[string]any{"error": err.Error()}); auditErr != nil {
+		failure := map[string]any{"error": err.Error()}
+		if !result.FirstTextAt.IsZero() {
+			failure["first_text_at"] = result.FirstTextAt
+		}
+		if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "generation_failed", failure); auditErr != nil {
 			return auditErr
+		}
+		if firstSent {
+			err = errors.Join(outbounddomain.ErrPartialDelivery, err)
 		}
 		return fmt.Errorf("agent: generate: %w", err)
 	}
@@ -908,6 +915,9 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 	}
 	r.logger.Info("reply executed", "job_id", task.JobID, "sent_status", status)
 	if slot != "final" && status != outbounddomain.StatusSent {
+		if slot == "final:part:2" && status == outbounddomain.StatusFailed {
+			deliveryErr = errors.Join(outbounddomain.ErrPartialDelivery, deliveryErr)
+		}
 		return false, deliveryErr
 	}
 	return status == outbounddomain.StatusSent, nil

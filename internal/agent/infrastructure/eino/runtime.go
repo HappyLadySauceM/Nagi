@@ -43,16 +43,15 @@ const agentName = "nagi_replier"
 // Config 配置运行时。BaseURL 指向任意 OpenAI 兼容端点；
 // Timeout 限制单次 HTTP 调用，MaxOutputTokens 限制单条回复。
 type Config struct {
-	HTTPHeaders               map[string]string
-	ProviderDefaultOutput     bool
-	Thinking                  bool
-	ReasoningEffort           string
-	PlainReplyReasoningEffort string
-	ContextWindow             int
-	BaseURL                   string
-	APIKey                    string
-	Model                     string
-	MaxOutputTokens           int
+	HTTPHeaders           map[string]string
+	ProviderDefaultOutput bool
+	Thinking              bool
+	ReasoningEffort       string
+	ContextWindow         int
+	BaseURL               string
+	APIKey                string
+	Model                 string
+	MaxOutputTokens       int
 	// Timeout bounds one whole run; HTTPTimeout bounds a single model call.
 	// Timeout 限制整次运行；HTTPTimeout 限制单次模型调用。
 	Timeout     time.Duration
@@ -69,6 +68,8 @@ type Config struct {
 	// 避免形成第二条全局导出管线。
 	Handlers          []callbacks.Handler
 	SensitiveHandlers []callbacks.Handler
+
+	PlainReplyReasoningEffort string
 }
 
 // maxCachedModels bounds the per-token-budget model cache. A request may set
@@ -382,6 +383,10 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if message == nil || message.Role != einoschema.Assistant {
 			continue
 		}
+		if req.PlainReply && event.Output.MessageOutput.IsStreaming &&
+			(message.ResponseMeta == nil || message.ResponseMeta.FinishReason != "stop") {
+			return contracts.Result{FirstTextAt: result.FirstTextAt}, fmt.Errorf("agent: plain reply stream did not finish a complete response")
+		}
 		answered = true
 		// Tool-calling turns carry no text; keep the last real answer instead of
 		// blanking it.
@@ -426,6 +431,7 @@ func materialize(variant *adk.TypedMessageVariant[*einoschema.Message], firstTex
 func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstTextAt *time.Time, onText func(string) error) (*einoschema.Message, error) {
 	defer stream.Close()
 	var merged *einoschema.Message
+	var finishReason string
 	for {
 		chunk, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -445,6 +451,9 @@ func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstText
 				return nil, replyDeliveryError{err}
 			}
 		}
+		if chunk.ResponseMeta != nil && chunk.ResponseMeta.FinishReason != "" {
+			finishReason = chunk.ResponseMeta.FinishReason
+		}
 		if merged == nil {
 			copied := *chunk
 			merged = &copied
@@ -455,6 +464,11 @@ func drainStream(stream *einoschema.StreamReader[*einoschema.Message], firstText
 		if chunk.ResponseMeta != nil {
 			merged.ResponseMeta = chunk.ResponseMeta
 		}
+	}
+	if finishReason != "" && merged != nil {
+		meta := *merged.ResponseMeta
+		meta.FinishReason = finishReason
+		merged.ResponseMeta = &meta
 	}
 	return merged, nil
 }

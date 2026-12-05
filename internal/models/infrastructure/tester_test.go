@@ -98,7 +98,7 @@ func TestProbeImageDecodes(t *testing.T) {
 
 func TestHTTPTesterRequiresPlainReplyStreamOnlyWhenConfigured(t *testing.T) {
 	for _, body := range []string{
-		"data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n",
+		"data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
 		"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"checking\"}}]}\n\ndata: [DONE]\n\n",
 	} {
 		var preferred atomic.Int32

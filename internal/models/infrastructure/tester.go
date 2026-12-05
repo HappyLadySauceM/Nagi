@@ -150,6 +150,7 @@ func (t HTTPTester) plainReply(ctx context.Context, m models.Resolved) error {
 	if err != nil {
 		return err
 	}
+	var hasText, finished bool
 	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
 		value, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
 		if !ok {
@@ -157,19 +158,22 @@ func (t HTTPTester) plainReply(ctx context.Context, m models.Resolved) error {
 		}
 		var chunk struct {
 			Choices []struct {
-				Delta struct{ Content string }
+				Delta        struct{ Content string }
+				FinishReason string `json:"finish_reason"`
 			}
 		}
 		if json.Unmarshal(value, &chunk) != nil {
 			continue
 		}
 		for _, choice := range chunk.Choices {
-			if strings.TrimSpace(choice.Delta.Content) != "" {
-				return nil
-			}
+			hasText = hasText || strings.TrimSpace(choice.Delta.Content) != ""
+			finished = finished || choice.FinishReason == "stop"
 		}
 	}
-	return fmt.Errorf("模型服务没有返回流式正文")
+	if !hasText || !finished {
+		return fmt.Errorf("模型服务没有返回完整的流式正文")
+	}
+	return nil
 }
 
 func (t HTTPTester) TestModel(ctx context.Context, m models.Resolved) error {
