@@ -718,7 +718,9 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 	reserveCtx, reserveSpan := tracer.Start(ctx, "nagi.outbound.reserve")
 	readyAt := time.Now()
 	segments := []obdomain.Segment{obdomain.Text(reply)}
-	if task.Kind == "group" && task.Message.MessageID != 0 {
+	// Cross-group consent only grants delivery of one text segment.
+	// 跨群授权仅允许投递单个文字消息段。
+	if task.Kind == "group" && task.Message.MessageID != 0 && !memorycontracts.CrossGroupReadUsed(ctx) {
 		segments = append([]obdomain.Segment{obdomain.Reply(obdomain.MessageID(task.Message.MessageID))}, segments...)
 	}
 	payload := map[string]any{"message": reply, "segments": obdomain.WireSegments(segments)}

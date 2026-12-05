@@ -106,7 +106,7 @@ func TestRelationShadowProjectedTurnChain(t *testing.T) {
 				t.Fatalf("source turn wire=%+v, receipt=%d, generation calls=%d", wire.actions, receipt, generated)
 			}
 			segments, ok := wire.actions[0].Params["message"].([]ob.Segment)
-			if !ok || !reflect.DeepEqual(segments, []ob.Segment{ob.Text(answerText)}) {
+			if !ok || !reflect.DeepEqual(segments, []ob.Segment{ob.Reply(ob.MessageID(message)), ob.Text(answerText)}) {
 				t.Fatalf("source send segments = %+v", segments)
 			}
 			projected, err := decisions.ProjectConfirmedInteraction(ctx, outboundID)
@@ -164,7 +164,7 @@ func TestRelationShadowProjectedTurnChain(t *testing.T) {
 				SelfSender: "agent", TriggerID: "m4",
 				Messages: []intent.RelationShadowMessage{
 					{ID: "m1", Sender: "member_1", Text: sourceText, AtMS: sourceAt.Sub(triggerAt).Milliseconds(), QQ: intent.RelationShadowQQFacts{Mentions: []string{"agent"}}},
-					{ID: "m2", Sender: "agent", Text: answerText, AtMS: replyAt.Sub(triggerAt).Milliseconds()},
+					{ID: "m2", Sender: "agent", Text: answerText, AtMS: replyAt.Sub(triggerAt).Milliseconds(), QQ: intent.RelationShadowQQFacts{Replies: []string{"m1"}}},
 					{ID: "m3", Sender: "member_2", Text: humanText, AtMS: humanAt.Sub(triggerAt).Milliseconds()},
 					{ID: "m4", Sender: "member_1", Text: triggerText, AtMS: 0},
 				},
