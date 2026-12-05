@@ -4,6 +4,7 @@ package infrastructure
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -101,8 +102,23 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 				t.Fatalf("begin reply: %v %v", begun, err)
 			}
 		}
+		divided := len(split) > 0 && split[0]
+		slot := "final"
+		var firstPayload string
+		var sourcePlatform int64
+		quoted := func(text string) string {
+			t.Helper()
+			wire, err := json.Marshal(map[string]any{"message": text,
+				"segments": ob.WireSegments([]ob.Segment{ob.Reply(ob.MessageID(sourcePlatform)), ob.Text(text)})})
+			must(err)
+			return string(wire)
+		}
+		if divided {
+			must(pool.QueryRow(ctx, "SELECT platform_message_id FROM messages WHERE id=$1", input.MessageID).Scan(&sourcePlatform))
+			slot, firstPayload = "final:part:1", quoted("答案是三。")
+		}
 		record, err := ledger.Reserve(ctx, outbound.ReserveInput{BotID: bot, JobID: input.JobID, ClaimToken: claim,
-			ConversationID: conv, ToolCallID: "final", Text: "答案是三。", Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 200, MaxTotalChars: 200}})
+			ConversationID: conv, ToolCallID: slot, Text: "答案是三。", Payload: firstPayload, Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 200, MaxTotalChars: 200}})
 		must(err)
 		must(ledger.MarkSending(ctx, record.ID, claim))
 		platform++
@@ -116,7 +132,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 		}
 		var extra string
 		var extraPlatform int64
-		if len(split) > 0 && split[0] {
+		if divided {
 			if wrote, err := journal.ProjectConfirmedInteraction(ctx, record.ID); err != nil || !wrote {
 				t.Fatalf("project first segment while job is processing: %v %v", wrote, err)
 			}
@@ -129,7 +145,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 				t.Fatalf("first segment unavailable while job still processing: %+v", active)
 			}
 			part, err := ledger.Reserve(ctx, outbound.ReserveInput{BotID: bot, JobID: input.JobID, ClaimToken: claim,
-				ConversationID: conv, ToolCallID: "final:part:2", Text: "这里是第二段。", Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 200, MaxTotalChars: 200}})
+				ConversationID: conv, ToolCallID: "final:part:2", Text: "这里是第二段。", Payload: quoted("这里是第二段。"), Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 200, MaxTotalChars: 200}})
 			must(err)
 			must(ledger.MarkSending(ctx, part.ID, claim))
 			platform++
