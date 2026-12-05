@@ -20,6 +20,8 @@ const (
 	FieldTargetID = "target_id"
 	// FieldLastMessageAt holds the string denoting the last_message_at field in the database.
 	FieldLastMessageAt = "last_message_at"
+	// EdgeInteractions holds the string denoting the interactions edge name in mutations.
+	EdgeInteractions = "interactions"
 	// EdgeBotIDRef holds the string denoting the bot_id_ref edge name in mutations.
 	EdgeBotIDRef = "bot_id_ref"
 	// EdgeMessagesConversationID holds the string denoting the messages_conversation_id edge name in mutations.
@@ -38,6 +40,13 @@ const (
 	BotAccountFieldID = "bot_id"
 	// Table holds the table name of the conversation in the database.
 	Table = "conversations"
+	// InteractionsTable is the table that holds the interactions relation/edge.
+	InteractionsTable = "intent_interactions"
+	// InteractionsInverseTable is the table name for the IntentInteraction entity.
+	// It exists in this package in order to avoid circular dependency with the "intentinteraction" package.
+	InteractionsInverseTable = "intent_interactions"
+	// InteractionsColumn is the table column denoting the interactions relation/edge.
+	InteractionsColumn = "conversation_id"
 	// BotIDRefTable is the table that holds the bot_id_ref relation/edge.
 	BotIDRefTable = "conversations"
 	// BotIDRefInverseTable is the table name for the BotAccount entity.
@@ -136,6 +145,20 @@ func ByLastMessageAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastMessageAt, opts...).ToFunc()
 }
 
+// ByInteractionsCount orders the results by interactions count.
+func ByInteractionsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newInteractionsStep(), opts...)
+	}
+}
+
+// ByInteractions orders the results by interactions terms.
+func ByInteractions(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newInteractionsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByBotIDRefField orders the results by bot_id_ref field.
 func ByBotIDRefField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -225,6 +248,13 @@ func ByIntentSilencesConversationID(term sql.OrderTerm, terms ...sql.OrderTerm) 
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newIntentSilencesConversationIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
+}
+func newInteractionsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(InteractionsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, InteractionsTable, InteractionsColumn),
+	)
 }
 func newBotIDRefStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

@@ -36,6 +36,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionsnapshot"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentdecisionstep"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentpromptversion"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentreplayevaluation"
@@ -110,6 +112,10 @@ type Client struct {
 	IntentDecisionSnapshot *IntentDecisionSnapshotClient
 	// IntentDecisionStep is the client for interacting with the IntentDecisionStep builders.
 	IntentDecisionStep *IntentDecisionStepClient
+	// IntentInteraction is the client for interacting with the IntentInteraction builders.
+	IntentInteraction *IntentInteractionClient
+	// IntentInteractionReceipt is the client for interacting with the IntentInteractionReceipt builders.
+	IntentInteractionReceipt *IntentInteractionReceiptClient
 	// IntentInteractionTurn is the client for interacting with the IntentInteractionTurn builders.
 	IntentInteractionTurn *IntentInteractionTurnClient
 	// IntentPromptVersion is the client for interacting with the IntentPromptVersion builders.
@@ -191,6 +197,8 @@ func (c *Client) init() {
 	c.IntentDecisionRun = NewIntentDecisionRunClient(c.config)
 	c.IntentDecisionSnapshot = NewIntentDecisionSnapshotClient(c.config)
 	c.IntentDecisionStep = NewIntentDecisionStepClient(c.config)
+	c.IntentInteraction = NewIntentInteractionClient(c.config)
+	c.IntentInteractionReceipt = NewIntentInteractionReceiptClient(c.config)
 	c.IntentInteractionTurn = NewIntentInteractionTurnClient(c.config)
 	c.IntentPromptVersion = NewIntentPromptVersionClient(c.config)
 	c.IntentReplayEvaluation = NewIntentReplayEvaluationClient(c.config)
@@ -328,6 +336,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		IntentDecisionRun:             NewIntentDecisionRunClient(cfg),
 		IntentDecisionSnapshot:        NewIntentDecisionSnapshotClient(cfg),
 		IntentDecisionStep:            NewIntentDecisionStepClient(cfg),
+		IntentInteraction:             NewIntentInteractionClient(cfg),
+		IntentInteractionReceipt:      NewIntentInteractionReceiptClient(cfg),
 		IntentInteractionTurn:         NewIntentInteractionTurnClient(cfg),
 		IntentPromptVersion:           NewIntentPromptVersionClient(cfg),
 		IntentReplayEvaluation:        NewIntentReplayEvaluationClient(cfg),
@@ -392,6 +402,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		IntentDecisionRun:             NewIntentDecisionRunClient(cfg),
 		IntentDecisionSnapshot:        NewIntentDecisionSnapshotClient(cfg),
 		IntentDecisionStep:            NewIntentDecisionStepClient(cfg),
+		IntentInteraction:             NewIntentInteractionClient(cfg),
+		IntentInteractionReceipt:      NewIntentInteractionReceiptClient(cfg),
 		IntentInteractionTurn:         NewIntentInteractionTurnClient(cfg),
 		IntentPromptVersion:           NewIntentPromptVersionClient(cfg),
 		IntentReplayEvaluation:        NewIntentReplayEvaluationClient(cfg),
@@ -451,12 +463,13 @@ func (c *Client) Use(hooks ...Hook) {
 		c.Contact, c.Conversation, c.GroupMember, c.GroupTopic, c.GroupTopicInput,
 		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
 		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteractionTurn, c.IntentPromptVersion,
-		c.IntentReplayEvaluation, c.IntentRequest, c.IntentRuleActivation,
-		c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent, c.IntentSilence,
-		c.IntentStreamHead, c.Memory, c.MemoryConsentEvent, c.MemoryConsentGrant,
-		c.MemoryConsentProposal, c.MemoryExtractionCursor, c.MemoryExtractionJob,
-		c.MemoryFactSource, c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
+		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
+		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
 		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
 		c.SystemSetting,
 	} {
@@ -473,12 +486,13 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.Contact, c.Conversation, c.GroupMember, c.GroupTopic, c.GroupTopicInput,
 		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
 		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteractionTurn, c.IntentPromptVersion,
-		c.IntentReplayEvaluation, c.IntentRequest, c.IntentRuleActivation,
-		c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent, c.IntentSilence,
-		c.IntentStreamHead, c.Memory, c.MemoryConsentEvent, c.MemoryConsentGrant,
-		c.MemoryConsentProposal, c.MemoryExtractionCursor, c.MemoryExtractionJob,
-		c.MemoryFactSource, c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
+		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
+		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
 		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
 		c.SystemSetting,
 	} {
@@ -529,6 +543,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.IntentDecisionSnapshot.mutate(ctx, m)
 	case *IntentDecisionStepMutation:
 		return c.IntentDecisionStep.mutate(ctx, m)
+	case *IntentInteractionMutation:
+		return c.IntentInteraction.mutate(ctx, m)
+	case *IntentInteractionReceiptMutation:
+		return c.IntentInteractionReceipt.mutate(ctx, m)
 	case *IntentInteractionTurnMutation:
 		return c.IntentInteractionTurn.mutate(ctx, m)
 	case *IntentPromptVersionMutation:
@@ -2193,6 +2211,22 @@ func (c *ConversationClient) GetX(ctx context.Context, id uuid.UUID) *Conversati
 	return obj
 }
 
+// QueryInteractions queries the interactions edge of a Conversation.
+func (c *ConversationClient) QueryInteractions(_m *Conversation) *IntentInteractionQuery {
+	query := (&IntentInteractionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(conversation.Table, conversation.FieldID, id),
+			sqlgraph.To(intentinteraction.Table, intentinteraction.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, conversation.InteractionsTable, conversation.InteractionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryBotIDRef queries the bot_id_ref edge of a Conversation.
 func (c *ConversationClient) QueryBotIDRef(_m *Conversation) *BotAccountQuery {
 	query := (&BotAccountClient{config: c.config}).Query()
@@ -3833,6 +3867,336 @@ func (c *IntentDecisionStepClient) mutate(ctx context.Context, m *IntentDecision
 		return (&IntentDecisionStepDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown IntentDecisionStep mutation op: %q", m.Op())
+	}
+}
+
+// IntentInteractionClient is a client for the IntentInteraction schema.
+type IntentInteractionClient struct {
+	config
+}
+
+// NewIntentInteractionClient returns a client for the IntentInteraction from the given config.
+func NewIntentInteractionClient(c config) *IntentInteractionClient {
+	return &IntentInteractionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `intentinteraction.Hooks(f(g(h())))`.
+func (c *IntentInteractionClient) Use(hooks ...Hook) {
+	c.hooks.IntentInteraction = append(c.hooks.IntentInteraction, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `intentinteraction.Intercept(f(g(h())))`.
+func (c *IntentInteractionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.IntentInteraction = append(c.inters.IntentInteraction, interceptors...)
+}
+
+// Create returns a builder for creating a IntentInteraction entity.
+func (c *IntentInteractionClient) Create() *IntentInteractionCreate {
+	mutation := newIntentInteractionMutation(c.config, OpCreate)
+	return &IntentInteractionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of IntentInteraction entities.
+func (c *IntentInteractionClient) CreateBulk(builders ...*IntentInteractionCreate) *IntentInteractionCreateBulk {
+	return &IntentInteractionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *IntentInteractionClient) MapCreateBulk(slice any, setFunc func(*IntentInteractionCreate, int)) *IntentInteractionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &IntentInteractionCreateBulk{err: fmt.Errorf("calling to IntentInteractionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*IntentInteractionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &IntentInteractionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for IntentInteraction.
+func (c *IntentInteractionClient) Update() *IntentInteractionUpdate {
+	mutation := newIntentInteractionMutation(c.config, OpUpdate)
+	return &IntentInteractionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *IntentInteractionClient) UpdateOne(_m *IntentInteraction) *IntentInteractionUpdateOne {
+	mutation := newIntentInteractionMutation(c.config, OpUpdateOne, withIntentInteraction(_m))
+	return &IntentInteractionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *IntentInteractionClient) UpdateOneID(id uuid.UUID) *IntentInteractionUpdateOne {
+	mutation := newIntentInteractionMutation(c.config, OpUpdateOne, withIntentInteractionID(id))
+	return &IntentInteractionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for IntentInteraction.
+func (c *IntentInteractionClient) Delete() *IntentInteractionDelete {
+	mutation := newIntentInteractionMutation(c.config, OpDelete)
+	return &IntentInteractionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *IntentInteractionClient) DeleteOne(_m *IntentInteraction) *IntentInteractionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *IntentInteractionClient) DeleteOneID(id uuid.UUID) *IntentInteractionDeleteOne {
+	builder := c.Delete().Where(intentinteraction.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &IntentInteractionDeleteOne{builder}
+}
+
+// Query returns a query builder for IntentInteraction.
+func (c *IntentInteractionClient) Query() *IntentInteractionQuery {
+	return &IntentInteractionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeIntentInteraction},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a IntentInteraction entity by its id.
+func (c *IntentInteractionClient) Get(ctx context.Context, id uuid.UUID) (*IntentInteraction, error) {
+	return c.Query().Where(intentinteraction.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *IntentInteractionClient) GetX(ctx context.Context, id uuid.UUID) *IntentInteraction {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryConversation queries the conversation edge of a IntentInteraction.
+func (c *IntentInteractionClient) QueryConversation(_m *IntentInteraction) *ConversationQuery {
+	query := (&ConversationClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentinteraction.Table, intentinteraction.FieldID, id),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentinteraction.ConversationTable, intentinteraction.ConversationColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryCurrentSource queries the current_source edge of a IntentInteraction.
+func (c *IntentInteractionClient) QueryCurrentSource(_m *IntentInteraction) *MessageQuery {
+	query := (&MessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentinteraction.Table, intentinteraction.FieldID, id),
+			sqlgraph.To(message.Table, message.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentinteraction.CurrentSourceTable, intentinteraction.CurrentSourceColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *IntentInteractionClient) Hooks() []Hook {
+	return c.hooks.IntentInteraction
+}
+
+// Interceptors returns the client interceptors.
+func (c *IntentInteractionClient) Interceptors() []Interceptor {
+	return c.inters.IntentInteraction
+}
+
+func (c *IntentInteractionClient) mutate(ctx context.Context, m *IntentInteractionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&IntentInteractionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&IntentInteractionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&IntentInteractionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&IntentInteractionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown IntentInteraction mutation op: %q", m.Op())
+	}
+}
+
+// IntentInteractionReceiptClient is a client for the IntentInteractionReceipt schema.
+type IntentInteractionReceiptClient struct {
+	config
+}
+
+// NewIntentInteractionReceiptClient returns a client for the IntentInteractionReceipt from the given config.
+func NewIntentInteractionReceiptClient(c config) *IntentInteractionReceiptClient {
+	return &IntentInteractionReceiptClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `intentinteractionreceipt.Hooks(f(g(h())))`.
+func (c *IntentInteractionReceiptClient) Use(hooks ...Hook) {
+	c.hooks.IntentInteractionReceipt = append(c.hooks.IntentInteractionReceipt, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `intentinteractionreceipt.Intercept(f(g(h())))`.
+func (c *IntentInteractionReceiptClient) Intercept(interceptors ...Interceptor) {
+	c.inters.IntentInteractionReceipt = append(c.inters.IntentInteractionReceipt, interceptors...)
+}
+
+// Create returns a builder for creating a IntentInteractionReceipt entity.
+func (c *IntentInteractionReceiptClient) Create() *IntentInteractionReceiptCreate {
+	mutation := newIntentInteractionReceiptMutation(c.config, OpCreate)
+	return &IntentInteractionReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of IntentInteractionReceipt entities.
+func (c *IntentInteractionReceiptClient) CreateBulk(builders ...*IntentInteractionReceiptCreate) *IntentInteractionReceiptCreateBulk {
+	return &IntentInteractionReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *IntentInteractionReceiptClient) MapCreateBulk(slice any, setFunc func(*IntentInteractionReceiptCreate, int)) *IntentInteractionReceiptCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &IntentInteractionReceiptCreateBulk{err: fmt.Errorf("calling to IntentInteractionReceiptClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*IntentInteractionReceiptCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &IntentInteractionReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for IntentInteractionReceipt.
+func (c *IntentInteractionReceiptClient) Update() *IntentInteractionReceiptUpdate {
+	mutation := newIntentInteractionReceiptMutation(c.config, OpUpdate)
+	return &IntentInteractionReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *IntentInteractionReceiptClient) UpdateOne(_m *IntentInteractionReceipt) *IntentInteractionReceiptUpdateOne {
+	mutation := newIntentInteractionReceiptMutation(c.config, OpUpdateOne, withIntentInteractionReceipt(_m))
+	return &IntentInteractionReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *IntentInteractionReceiptClient) UpdateOneID(id int64) *IntentInteractionReceiptUpdateOne {
+	mutation := newIntentInteractionReceiptMutation(c.config, OpUpdateOne, withIntentInteractionReceiptID(id))
+	return &IntentInteractionReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for IntentInteractionReceipt.
+func (c *IntentInteractionReceiptClient) Delete() *IntentInteractionReceiptDelete {
+	mutation := newIntentInteractionReceiptMutation(c.config, OpDelete)
+	return &IntentInteractionReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *IntentInteractionReceiptClient) DeleteOne(_m *IntentInteractionReceipt) *IntentInteractionReceiptDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *IntentInteractionReceiptClient) DeleteOneID(id int64) *IntentInteractionReceiptDeleteOne {
+	builder := c.Delete().Where(intentinteractionreceipt.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &IntentInteractionReceiptDeleteOne{builder}
+}
+
+// Query returns a query builder for IntentInteractionReceipt.
+func (c *IntentInteractionReceiptClient) Query() *IntentInteractionReceiptQuery {
+	return &IntentInteractionReceiptQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeIntentInteractionReceipt},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a IntentInteractionReceipt entity by its id.
+func (c *IntentInteractionReceiptClient) Get(ctx context.Context, id int64) (*IntentInteractionReceipt, error) {
+	return c.Query().Where(intentinteractionreceipt.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *IntentInteractionReceiptClient) GetX(ctx context.Context, id int64) *IntentInteractionReceipt {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySource queries the source edge of a IntentInteractionReceipt.
+func (c *IntentInteractionReceiptClient) QuerySource(_m *IntentInteractionReceipt) *MessageQuery {
+	query := (&MessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID, id),
+			sqlgraph.To(message.Table, message.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentinteractionreceipt.SourceTable, intentinteractionreceipt.SourceColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryReply queries the reply edge of a IntentInteractionReceipt.
+func (c *IntentInteractionReceiptClient) QueryReply(_m *IntentInteractionReceipt) *MessageQuery {
+	query := (&MessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID, id),
+			sqlgraph.To(message.Table, message.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, intentinteractionreceipt.ReplyTable, intentinteractionreceipt.ReplyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *IntentInteractionReceiptClient) Hooks() []Hook {
+	return c.hooks.IntentInteractionReceipt
+}
+
+// Interceptors returns the client interceptors.
+func (c *IntentInteractionReceiptClient) Interceptors() []Interceptor {
+	return c.inters.IntentInteractionReceipt
+}
+
+func (c *IntentInteractionReceiptClient) mutate(ctx context.Context, m *IntentInteractionReceiptMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&IntentInteractionReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&IntentInteractionReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&IntentInteractionReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&IntentInteractionReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown IntentInteractionReceipt mutation op: %q", m.Op())
 	}
 }
 
@@ -6834,6 +7198,54 @@ func (c *MessageClient) GetX(ctx context.Context, id int64) *Message {
 	return obj
 }
 
+// QueryCurrentInteractions queries the current_interactions edge of a Message.
+func (c *MessageClient) QueryCurrentInteractions(_m *Message) *IntentInteractionQuery {
+	query := (&IntentInteractionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, id),
+			sqlgraph.To(intentinteraction.Table, intentinteraction.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.CurrentInteractionsTable, message.CurrentInteractionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAdditionalInteractionSources queries the additional_interaction_sources edge of a Message.
+func (c *MessageClient) QueryAdditionalInteractionSources(_m *Message) *IntentInteractionReceiptQuery {
+	query := (&IntentInteractionReceiptClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, id),
+			sqlgraph.To(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.AdditionalInteractionSourcesTable, message.AdditionalInteractionSourcesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAdditionalInteractionReplies queries the additional_interaction_replies edge of a Message.
+func (c *MessageClient) QueryAdditionalInteractionReplies(_m *Message) *IntentInteractionReceiptQuery {
+	query := (&IntentInteractionReceiptClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, id),
+			sqlgraph.To(intentinteractionreceipt.Table, intentinteractionreceipt.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.AdditionalInteractionRepliesTable, message.AdditionalInteractionRepliesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryInteractionRoots queries the interaction_roots edge of a Message.
 func (c *MessageClient) QueryInteractionRoots(_m *Message) *IntentInteractionTurnQuery {
 	query := (&IntentInteractionTurnClient{config: c.config}).Query()
@@ -7984,28 +8396,28 @@ type (
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
 		GroupMember, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
-		IntentDecisionSnapshot, IntentDecisionStep, IntentInteractionTurn,
-		IntentPromptVersion, IntentReplayEvaluation, IntentRequest,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryReplacement, Message, MessageJob,
-		QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Hook
+		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
+		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
+		IntentReplayEvaluation, IntentRequest, IntentRuleActivation, IntentRuleEntry,
+		IntentRuleset, IntentRunEvent, IntentSilence, IntentStreamHead, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryReplacement, Message, MessageJob, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
 		GroupMember, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
-		IntentDecisionSnapshot, IntentDecisionStep, IntentInteractionTurn,
-		IntentPromptVersion, IntentReplayEvaluation, IntentRequest,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryReplacement, Message, MessageJob,
-		QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Interceptor
+		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
+		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
+		IntentReplayEvaluation, IntentRequest, IntentRuleActivation, IntentRuleEntry,
+		IntentRuleset, IntentRunEvent, IntentSilence, IntentStreamHead, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryReplacement, Message, MessageJob, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Interceptor
 	}
 )
 

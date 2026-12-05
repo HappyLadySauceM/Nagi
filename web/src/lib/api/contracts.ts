@@ -680,7 +680,21 @@ export interface InboundMediaEvidence {
   }[]
 }
 
+export interface InteractionChangeEntry {
+  interactionId: string
+  previous: string
+  state: string
+  reason: string
+  ownerSenderId: number
+  sourceMessageRowId: number
+  messageRowId: number
+  outboundId: string
+  topicId?: number
+  at?: string
+}
+
 export interface DecisionDetailEntry extends DecisionEntry {
+  interactionChanges?: InteractionChangeEntry[]
   scores: Record<string, number>
   steps: DecisionStepEntry[]
   /** Scene-engine fields normalised from the classify/rules/decision node details;

@@ -76,6 +76,21 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
     },
     scores: toScores(record.Scores),
     steps,
+    interactionChanges: asArray(record.InteractionChanges ?? [], DECISIONS_ENDPOINT, 'InteractionChanges').map(value => {
+      const change = asRecord(value, DECISIONS_ENDPOINT, 'interaction change')
+      return {
+        interactionId: readString(change, 'InteractionID', DECISIONS_ENDPOINT),
+        previous: readString(change, 'Previous', DECISIONS_ENDPOINT),
+        state: readString(change, 'State', DECISIONS_ENDPOINT),
+        reason: readString(change, 'Reason', DECISIONS_ENDPOINT),
+        ownerSenderId: readNumber(change, 'OwnerSenderID', DECISIONS_ENDPOINT),
+        sourceMessageRowId: readNumber(change, 'SourceMessageRowID', DECISIONS_ENDPOINT),
+        messageRowId: readNumber(change, 'MessageRowID', DECISIONS_ENDPOINT),
+        outboundId: readString(change, 'OutboundID', DECISIONS_ENDPOINT),
+        topicId: typeof change.TopicID === 'number' ? change.TopicID : undefined,
+        at: readOptionalTime(change, 'At', DECISIONS_ENDPOINT),
+      }
+    }),
     groupParticipation: participation && {
       status: readString(participation, 'Status', DECISIONS_ENDPOINT),
       relation: readString(participation, 'Relation', DECISIONS_ENDPOINT, ''),

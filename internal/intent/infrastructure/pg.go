@@ -247,6 +247,9 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 	if !valid {
 		return fmt.Errorf("intent: lease lost before commit")
 	}
+	if err := recordInteractionDecision(ctx, client, id, jobID, decision); err != nil {
+		return err
+	}
 	if live != "" {
 		if err := finishLiveDecision(ctx, client, liveBot, live, jobID, claim[0], 8, contracts.LiveDecisionFacts{State: "completed", DecisionID: record.ID, Decision: string(decision.Decision), ReasonCode: decision.ReasonCode}); err != nil {
 			return err

@@ -164,7 +164,16 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 		}
 	}
 	if reason == "" && incoming && scope.sourceKind == "group" && scope.targetKind == "group" && scope.targetID == scope.sourceTarget {
-		if toolCallID == "final" && !derived {
+		if r.checkInteraction != nil {
+			valid, err := r.checkInteraction(ctx, tx, scope.sourceID, delivery.job)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				reason = domain.GateStale
+			}
+		}
+		if reason == "" && toolCallID == "final" && !derived {
 			// The final text is the fallback reply for a run whose agent never
 			// called the send tool. It is a duplicate only when this job
 			// already delivered in the source conversation; otherwise it must

@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
@@ -67,6 +68,21 @@ func (_c *ConversationCreate) SetNillableLastMessageAt(v *time.Time) *Conversati
 func (_c *ConversationCreate) SetID(v uuid.UUID) *ConversationCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddInteractionIDs adds the "interactions" edge to the IntentInteraction entity by IDs.
+func (_c *ConversationCreate) AddInteractionIDs(ids ...uuid.UUID) *ConversationCreate {
+	_c.mutation.AddInteractionIDs(ids...)
+	return _c
+}
+
+// AddInteractions adds the "interactions" edges to the IntentInteraction entity.
+func (_c *ConversationCreate) AddInteractions(v ...*IntentInteraction) *ConversationCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddInteractionIDs(ids...)
 }
 
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
@@ -263,6 +279,22 @@ func (_c *ConversationCreate) createSpec() (*Conversation, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.LastMessageAt(); ok {
 		_spec.SetField(conversation.FieldLastMessageAt, field.TypeTime, value)
 		_node.LastMessageAt = &value
+	}
+	if nodes := _c.mutation.InteractionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   conversation.InteractionsTable,
+			Columns: []string{conversation.InteractionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(intentinteraction.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.BotIDRefIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

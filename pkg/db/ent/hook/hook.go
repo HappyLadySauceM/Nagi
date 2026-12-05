@@ -249,6 +249,30 @@ func (f IntentDecisionStepFunc) Mutate(ctx context.Context, m ent.Mutation) (ent
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentDecisionStepMutation", m)
 }
 
+// The IntentInteractionFunc type is an adapter to allow the use of ordinary
+// function as IntentInteraction mutator.
+type IntentInteractionFunc func(context.Context, *ent.IntentInteractionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f IntentInteractionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.IntentInteractionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentInteractionMutation", m)
+}
+
+// The IntentInteractionReceiptFunc type is an adapter to allow the use of ordinary
+// function as IntentInteractionReceipt mutator.
+type IntentInteractionReceiptFunc func(context.Context, *ent.IntentInteractionReceiptMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f IntentInteractionReceiptFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.IntentInteractionReceiptMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentInteractionReceiptMutation", m)
+}
+
 // The IntentInteractionTurnFunc type is an adapter to allow the use of ordinary
 // function as IntentInteractionTurn mutator.
 type IntentInteractionTurnFunc func(context.Context, *ent.IntentInteractionTurnMutation) (ent.Value, error)

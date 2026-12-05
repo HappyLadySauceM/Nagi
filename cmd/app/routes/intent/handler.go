@@ -177,6 +177,14 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		DecisionInfo: toInfo(record), Scores: record.Scores, Run: intentapp.BuildRunFromRecord(record, delivery),
 		GroupParticipation: participation,
 	}
+	if reader, ok := h.svcCtx.Decisions.(intentcontracts.InteractionChangeReader); history && ok {
+		changes, err := reader.InteractionChanges(r.Context(), record.ID)
+		if err != nil {
+			common.WriteFailure(w, http.StatusInternalServerError, "读取交互变化失败")
+			return
+		}
+		detail.InteractionChanges = changes
+	}
 	if h.svcCtx.Conversation != nil {
 		ingress, err := h.svcCtx.Conversation.JobIngress(r.Context(), record.BotID, record.JobID)
 		if err != nil {

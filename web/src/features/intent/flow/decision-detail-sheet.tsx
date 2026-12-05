@@ -40,6 +40,43 @@ const AMBIGUITY_PREFERENCES: Record<string, string> = {
   same_speaker_confirmed_reply: '发言指向有轻度歧义，按同一发言者已有的已送达回复接续',
 }
 
+const interactionStates: Record<string, string> = {
+  open: '开放', collecting: '收集中', claimed: '已认领', frozen: '待核对回执',
+  consumed: '已消费', closed: '已关闭', expired: '已过期',
+}
+
+const interactionReasons: Record<string, string> = {
+  confirmed_delivery: '已确认送达', explicit_reply: '明确引用', focus_followup: '确认接续',
+  delivery_failed: '确认未送达', delivery_unknown: '送达结果未知', deadline: '超过时限',
+  permission_revoked: '会话授权变更', stop_requested: '发言者要求停止', focus_closed: '发言者结束交互',
+}
+
+function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
+  if (!detail.interactionChanges?.length) return null
+
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">交互变化</h3>
+      <ul className="space-y-2">
+        {detail.interactionChanges.map((change, index) => (
+          <li key={`${change.interactionId}:${index}`} className="rounded-md border px-3 py-2 text-sm">
+            <div>{change.previous && `${interactionStates[change.previous] ?? change.previous} → `}{interactionStates[change.state] ?? change.state}</div>
+            <div className="text-muted-foreground">
+              {interactionReasons[change.reason] ?? change.reason} · 发言者 {change.ownerSenderId} · 轮次消息 #{change.sourceMessageRowId}
+              {change.topicId != null && ` · 话题 #${change.topicId}`}
+              {change.messageRowId > 0 && ` · 依据消息 #${change.messageRowId}`}
+              {change.at && ` · ${formatDateTime(change.at)}`}
+            </div>
+            <div className="break-all text-xs text-muted-foreground">
+              交互 {change.interactionId}{change.outboundId && ` · 回执 ${change.outboundId}`}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) {
   const participation = detail.groupParticipation
   if (!participation) return null
@@ -216,6 +253,7 @@ export function DecisionDetailSheet({
             </>
           ) : null}
           {formal && <GroupParticipationSummary detail={formal} />}
+          {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && <>
             {run && isSceneEngineRun(run) && <SceneSummary detail={formal} />}

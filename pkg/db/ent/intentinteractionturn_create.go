@@ -72,6 +72,88 @@ func (_c *IntentInteractionTurnCreate) SetRepliedAt(v time.Time) *IntentInteract
 	return _c
 }
 
+// SetState sets the "state" field.
+func (_c *IntentInteractionTurnCreate) SetState(v string) *IntentInteractionTurnCreate {
+	_c.mutation.SetState(v)
+	return _c
+}
+
+// SetNillableState sets the "state" field if the given value is not nil.
+func (_c *IntentInteractionTurnCreate) SetNillableState(v *string) *IntentInteractionTurnCreate {
+	if v != nil {
+		_c.SetState(*v)
+	}
+	return _c
+}
+
+// SetKind sets the "kind" field.
+func (_c *IntentInteractionTurnCreate) SetKind(v string) *IntentInteractionTurnCreate {
+	_c.mutation.SetKind(v)
+	return _c
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_c *IntentInteractionTurnCreate) SetNillableKind(v *string) *IntentInteractionTurnCreate {
+	if v != nil {
+		_c.SetKind(*v)
+	}
+	return _c
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (_c *IntentInteractionTurnCreate) SetExpectedSlots(v []string) *IntentInteractionTurnCreate {
+	_c.mutation.SetExpectedSlots(v)
+	return _c
+}
+
+// SetTransitions sets the "transitions" field.
+func (_c *IntentInteractionTurnCreate) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnCreate {
+	_c.mutation.SetTransitions(v)
+	return _c
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (_c *IntentInteractionTurnCreate) SetExpiresAt(v time.Time) *IntentInteractionTurnCreate {
+	_c.mutation.SetExpiresAt(v)
+	return _c
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_c *IntentInteractionTurnCreate) SetNillableExpiresAt(v *time.Time) *IntentInteractionTurnCreate {
+	if v != nil {
+		_c.SetExpiresAt(*v)
+	}
+	return _c
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (_c *IntentInteractionTurnCreate) SetClaimJobID(v int64) *IntentInteractionTurnCreate {
+	_c.mutation.SetClaimJobID(v)
+	return _c
+}
+
+// SetNillableClaimJobID sets the "claim_job_id" field if the given value is not nil.
+func (_c *IntentInteractionTurnCreate) SetNillableClaimJobID(v *int64) *IntentInteractionTurnCreate {
+	if v != nil {
+		_c.SetClaimJobID(*v)
+	}
+	return _c
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (_c *IntentInteractionTurnCreate) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnCreate {
+	_c.mutation.SetClaimAnchor(v)
+	return _c
+}
+
+// SetNillableClaimAnchor sets the "claim_anchor" field if the given value is not nil.
+func (_c *IntentInteractionTurnCreate) SetNillableClaimAnchor(v *uuid.UUID) *IntentInteractionTurnCreate {
+	if v != nil {
+		_c.SetClaimAnchor(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *IntentInteractionTurnCreate) SetID(v int64) *IntentInteractionTurnCreate {
 	_c.mutation.SetID(v)
@@ -118,6 +200,7 @@ func (_c *IntentInteractionTurnCreate) Mutation() *IntentInteractionTurnMutation
 
 // Save creates the IntentInteractionTurn in the database.
 func (_c *IntentInteractionTurnCreate) Save(ctx context.Context) (*IntentInteractionTurn, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -140,6 +223,26 @@ func (_c *IntentInteractionTurnCreate) Exec(ctx context.Context) error {
 func (_c *IntentInteractionTurnCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
+	}
+}
+
+// defaults sets the default values of the builder before save.
+func (_c *IntentInteractionTurnCreate) defaults() {
+	if _, ok := _c.mutation.State(); !ok {
+		v := intentinteractionturn.DefaultState
+		_c.mutation.SetState(v)
+	}
+	if _, ok := _c.mutation.Kind(); !ok {
+		v := intentinteractionturn.DefaultKind
+		_c.mutation.SetKind(v)
+	}
+	if _, ok := _c.mutation.ExpectedSlots(); !ok {
+		v := intentinteractionturn.DefaultExpectedSlots
+		_c.mutation.SetExpectedSlots(v)
+	}
+	if _, ok := _c.mutation.Transitions(); !ok {
+		v := intentinteractionturn.DefaultTransitions
+		_c.mutation.SetTransitions(v)
 	}
 }
 
@@ -230,6 +333,34 @@ func (_c *IntentInteractionTurnCreate) createSpec() (*IntentInteractionTurn, *sq
 	if value, ok := _c.mutation.RepliedAt(); ok {
 		_spec.SetField(intentinteractionturn.FieldRepliedAt, field.TypeTime, value)
 		_node.RepliedAt = value
+	}
+	if value, ok := _c.mutation.State(); ok {
+		_spec.SetField(intentinteractionturn.FieldState, field.TypeString, value)
+		_node.State = value
+	}
+	if value, ok := _c.mutation.Kind(); ok {
+		_spec.SetField(intentinteractionturn.FieldKind, field.TypeString, value)
+		_node.Kind = value
+	}
+	if value, ok := _c.mutation.ExpectedSlots(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpectedSlots, field.TypeJSON, value)
+		_node.ExpectedSlots = value
+	}
+	if value, ok := _c.mutation.Transitions(); ok {
+		_spec.SetField(intentinteractionturn.FieldTransitions, field.TypeJSON, value)
+		_node.Transitions = value
+	}
+	if value, ok := _c.mutation.ExpiresAt(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpiresAt, field.TypeTime, value)
+		_node.ExpiresAt = &value
+	}
+	if value, ok := _c.mutation.ClaimJobID(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimJobID, field.TypeInt64, value)
+		_node.ClaimJobID = &value
+	}
+	if value, ok := _c.mutation.ClaimAnchor(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimAnchor, field.TypeUUID, value)
+		_node.ClaimAnchor = &value
 	}
 	if nodes := _c.mutation.SourceIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -436,6 +567,138 @@ func (u *IntentInteractionTurnUpsert) UpdateRepliedAt() *IntentInteractionTurnUp
 	return u
 }
 
+// SetState sets the "state" field.
+func (u *IntentInteractionTurnUpsert) SetState(v string) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldState, v)
+	return u
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateState() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldState)
+	return u
+}
+
+// ClearState clears the value of the "state" field.
+func (u *IntentInteractionTurnUpsert) ClearState() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldState)
+	return u
+}
+
+// SetKind sets the "kind" field.
+func (u *IntentInteractionTurnUpsert) SetKind(v string) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldKind, v)
+	return u
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateKind() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldKind)
+	return u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *IntentInteractionTurnUpsert) ClearKind() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldKind)
+	return u
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (u *IntentInteractionTurnUpsert) SetExpectedSlots(v []string) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldExpectedSlots, v)
+	return u
+}
+
+// UpdateExpectedSlots sets the "expected_slots" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateExpectedSlots() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldExpectedSlots)
+	return u
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (u *IntentInteractionTurnUpsert) ClearExpectedSlots() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldExpectedSlots)
+	return u
+}
+
+// SetTransitions sets the "transitions" field.
+func (u *IntentInteractionTurnUpsert) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldTransitions, v)
+	return u
+}
+
+// UpdateTransitions sets the "transitions" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateTransitions() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldTransitions)
+	return u
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (u *IntentInteractionTurnUpsert) ClearTransitions() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldTransitions)
+	return u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *IntentInteractionTurnUpsert) SetExpiresAt(v time.Time) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldExpiresAt, v)
+	return u
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateExpiresAt() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldExpiresAt)
+	return u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *IntentInteractionTurnUpsert) ClearExpiresAt() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldExpiresAt)
+	return u
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsert) SetClaimJobID(v int64) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldClaimJobID, v)
+	return u
+}
+
+// UpdateClaimJobID sets the "claim_job_id" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateClaimJobID() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldClaimJobID)
+	return u
+}
+
+// AddClaimJobID adds v to the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsert) AddClaimJobID(v int64) *IntentInteractionTurnUpsert {
+	u.Add(intentinteractionturn.FieldClaimJobID, v)
+	return u
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsert) ClearClaimJobID() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldClaimJobID)
+	return u
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsert) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnUpsert {
+	u.Set(intentinteractionturn.FieldClaimAnchor, v)
+	return u
+}
+
+// UpdateClaimAnchor sets the "claim_anchor" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsert) UpdateClaimAnchor() *IntentInteractionTurnUpsert {
+	u.SetExcluded(intentinteractionturn.FieldClaimAnchor)
+	return u
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsert) ClearClaimAnchor() *IntentInteractionTurnUpsert {
+	u.SetNull(intentinteractionturn.FieldClaimAnchor)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
 // Using this option is equivalent to using:
 //
@@ -603,6 +866,160 @@ func (u *IntentInteractionTurnUpsertOne) UpdateRepliedAt() *IntentInteractionTur
 	})
 }
 
+// SetState sets the "state" field.
+func (u *IntentInteractionTurnUpsertOne) SetState(v string) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetState(v)
+	})
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateState() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateState()
+	})
+}
+
+// ClearState clears the value of the "state" field.
+func (u *IntentInteractionTurnUpsertOne) ClearState() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearState()
+	})
+}
+
+// SetKind sets the "kind" field.
+func (u *IntentInteractionTurnUpsertOne) SetKind(v string) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetKind(v)
+	})
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateKind() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateKind()
+	})
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *IntentInteractionTurnUpsertOne) ClearKind() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearKind()
+	})
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (u *IntentInteractionTurnUpsertOne) SetExpectedSlots(v []string) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetExpectedSlots(v)
+	})
+}
+
+// UpdateExpectedSlots sets the "expected_slots" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateExpectedSlots() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateExpectedSlots()
+	})
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (u *IntentInteractionTurnUpsertOne) ClearExpectedSlots() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearExpectedSlots()
+	})
+}
+
+// SetTransitions sets the "transitions" field.
+func (u *IntentInteractionTurnUpsertOne) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetTransitions(v)
+	})
+}
+
+// UpdateTransitions sets the "transitions" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateTransitions() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateTransitions()
+	})
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (u *IntentInteractionTurnUpsertOne) ClearTransitions() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearTransitions()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *IntentInteractionTurnUpsertOne) SetExpiresAt(v time.Time) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateExpiresAt() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *IntentInteractionTurnUpsertOne) ClearExpiresAt() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertOne) SetClaimJobID(v int64) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetClaimJobID(v)
+	})
+}
+
+// AddClaimJobID adds v to the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertOne) AddClaimJobID(v int64) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.AddClaimJobID(v)
+	})
+}
+
+// UpdateClaimJobID sets the "claim_job_id" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateClaimJobID() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateClaimJobID()
+	})
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertOne) ClearClaimJobID() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearClaimJobID()
+	})
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsertOne) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetClaimAnchor(v)
+	})
+}
+
+// UpdateClaimAnchor sets the "claim_anchor" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertOne) UpdateClaimAnchor() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateClaimAnchor()
+	})
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsertOne) ClearClaimAnchor() *IntentInteractionTurnUpsertOne {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearClaimAnchor()
+	})
+}
+
 // Exec executes the query.
 func (u *IntentInteractionTurnUpsertOne) Exec(ctx context.Context) error {
 	if len(u.create.conflict) == 0 {
@@ -655,6 +1072,7 @@ func (_c *IntentInteractionTurnCreateBulk) Save(ctx context.Context) ([]*IntentI
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*IntentInteractionTurnMutation)
 				if !ok {
@@ -932,6 +1350,160 @@ func (u *IntentInteractionTurnUpsertBulk) SetRepliedAt(v time.Time) *IntentInter
 func (u *IntentInteractionTurnUpsertBulk) UpdateRepliedAt() *IntentInteractionTurnUpsertBulk {
 	return u.Update(func(s *IntentInteractionTurnUpsert) {
 		s.UpdateRepliedAt()
+	})
+}
+
+// SetState sets the "state" field.
+func (u *IntentInteractionTurnUpsertBulk) SetState(v string) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetState(v)
+	})
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateState() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateState()
+	})
+}
+
+// ClearState clears the value of the "state" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearState() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearState()
+	})
+}
+
+// SetKind sets the "kind" field.
+func (u *IntentInteractionTurnUpsertBulk) SetKind(v string) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetKind(v)
+	})
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateKind() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateKind()
+	})
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearKind() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearKind()
+	})
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (u *IntentInteractionTurnUpsertBulk) SetExpectedSlots(v []string) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetExpectedSlots(v)
+	})
+}
+
+// UpdateExpectedSlots sets the "expected_slots" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateExpectedSlots() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateExpectedSlots()
+	})
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearExpectedSlots() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearExpectedSlots()
+	})
+}
+
+// SetTransitions sets the "transitions" field.
+func (u *IntentInteractionTurnUpsertBulk) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetTransitions(v)
+	})
+}
+
+// UpdateTransitions sets the "transitions" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateTransitions() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateTransitions()
+	})
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearTransitions() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearTransitions()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *IntentInteractionTurnUpsertBulk) SetExpiresAt(v time.Time) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateExpiresAt() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearExpiresAt() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertBulk) SetClaimJobID(v int64) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetClaimJobID(v)
+	})
+}
+
+// AddClaimJobID adds v to the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertBulk) AddClaimJobID(v int64) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.AddClaimJobID(v)
+	})
+}
+
+// UpdateClaimJobID sets the "claim_job_id" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateClaimJobID() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateClaimJobID()
+	})
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearClaimJobID() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearClaimJobID()
+	})
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsertBulk) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.SetClaimAnchor(v)
+	})
+}
+
+// UpdateClaimAnchor sets the "claim_anchor" field to the value that was provided on create.
+func (u *IntentInteractionTurnUpsertBulk) UpdateClaimAnchor() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.UpdateClaimAnchor()
+	})
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (u *IntentInteractionTurnUpsertBulk) ClearClaimAnchor() *IntentInteractionTurnUpsertBulk {
+	return u.Update(func(s *IntentInteractionTurnUpsert) {
+		s.ClearClaimAnchor()
 	})
 }
 

@@ -75,11 +75,13 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 	})
 	exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,reply_mode,allow_history_read,store_messages,message_interval_ms) VALUES($1,'group',$2,true,'intent_based',true,true,0)`, bot, group)
 	type proof struct {
-		input    conversation.IngestResult
-		outbound string
-		platform int64
+		input         conversation.IngestResult
+		outbound      string
+		platform      int64
+		extra         string
+		extraPlatform int64
 	}
-	settle := func(input conversation.IngestResult, reason string, status outbound.Status, decisionProof bool) proof {
+	settle := func(input conversation.IngestResult, reason string, status outbound.Status, decisionProof bool, split ...bool) proof {
 		t.Helper()
 		exec(`INSERT INTO group_topics(id,conversation_id,version,expires_at) VALUES($1,$2,1,clock_timestamp()+interval '1 minute')`, input.MessageID, conv)
 		exec(`UPDATE group_topic_routes SET status='resolved' WHERE id=$1`, input.MessageID)
@@ -112,12 +114,34 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 		if status == outbound.StatusSent {
 			must(ledger.Settle(ctx, record.ID, outcome, claim))
 		}
+		var extra string
+		var extraPlatform int64
+		if len(split) > 0 && split[0] {
+			if wrote, err := journal.ProjectConfirmedInteraction(ctx, record.ID); err != nil || !wrote {
+				t.Fatalf("project first segment while job is processing: %v %v", wrote, err)
+			}
+			firstProbe := ingest(owner, ob.Reply(ob.MessageID(outcome.PlatformMessageID)))
+			exec(`UPDATE group_topic_routes SET status='resolved' WHERE id=$1`, firstProbe.MessageID)
+			active, err := journal.ActiveInteractions(ctx, contracts.InteractionQuery{BotID: bot, GroupID: group, ConversationID: conv,
+				OwnerSenderID: owner, CurrentMessageRowID: firstProbe.MessageID})
+			must(err)
+			if len(active) == 0 || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].OutboundID != record.ID {
+				t.Fatalf("first segment unavailable while job still processing: %+v", active)
+			}
+			part, err := ledger.Reserve(ctx, outbound.ReserveInput{BotID: bot, JobID: input.JobID, ClaimToken: claim,
+				ConversationID: conv, ToolCallID: "final:part:2", Text: "这里是第二段。", Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 200, MaxTotalChars: 200}})
+			must(err)
+			must(ledger.MarkSending(ctx, part.ID, claim))
+			platform++
+			must(ledger.Settle(ctx, part.ID, outboundapp.Outcome{Status: outbound.StatusSent, PlatformMessageID: platform}, claim))
+			extra, extraPlatform = part.ID, platform
+		}
 		if status == outbound.StatusSent {
 			must(jobs.CompleteJob(ctx, input.JobID, claim))
 		} else {
 			must(jobs.FailJob(ctx, input.JobID, "delivery_unknown", time.Second, 1, claim))
 		}
-		return proof{input, record.ID, outcome.PlatformMessageID}
+		return proof{input: input, outbound: record.ID, platform: outcome.PlatformMessageID, extra: extra, extraPlatform: extraPlatform}
 	}
 	project := func(p proof, want bool) {
 		t.Helper()
@@ -320,7 +344,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 		if !redactedAndLinked {
 			t.Fatal("redacted audit missing slot/receipt, or exposed raw content")
 		}
-		return proof{input, outboundID, receipt}, run, eventID
+		return proof{input: input, outbound: outboundID, platform: receipt}, run, eventID
 	}
 	plain := `{"message":"答案是三。"}`
 	askedForMaterial := `{"message":"请提供日志。","interaction_focus":{"kind":"material","anchor":"请提供日志。","expected_slots":["日志"]}}`
@@ -358,7 +382,68 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 	toolReply, _, _ := sendTool(ingest(owner, ob.Reply(ob.MessageID(toolRoot.platform))), domain.ReasonExplicitMention, askedForMaterial)
 	project(toolReply, true)
 	if got := read(ingest(owner), owner); sends != 2 || len(got) != 1 || len(got[0].CompletedTurns) != 2 ||
-		len(got[0].PendingObligations) != 0 || got[0].CompletedTurns[0].OutboundID != toolRoot.outbound || got[0].CompletedTurns[1].OutboundID != toolReply.outbound {
+		len(got[0].PendingObligations) != 1 || got[0].PendingObligations[0] != "日志" || got[0].ExpiresAt.Sub(got[0].LastActivityAt) != 5*time.Minute || got[0].CompletedTurns[0].OutboundID != toolRoot.outbound || got[0].CompletedTurns[1].OutboundID != toolReply.outbound {
 		t.Fatalf("tool interaction (sends=%d): %+v", sends, got)
 	}
+	split := settle(ingest(owner, ob.At(ob.UserID(bot))), domain.ReasonExplicitMention, outbound.StatusSent, true, true)
+	must(restarted.RecoverInteractions(ctx))
+	project(proof{outbound: split.extra}, false)
+	closedByQuote := settle(ingest(owner, ob.Reply(ob.MessageID(split.extraPlatform))), domain.ReasonExplicitMention, outbound.StatusSent, true)
+	project(closedByQuote, true)
+	got = read(ingest(owner), owner)
+	if len(got) == 0 || len(got[0].CompletedTurns) != 3 || got[0].CompletedTurns[0].SourceMessageRowID != split.input.MessageID ||
+		got[0].CompletedTurns[1].SourceMessageRowID != split.input.MessageID || got[0].CompletedTurns[2].OutboundID != closedByQuote.outbound {
+		t.Fatalf("second segment failed to bind to the same round: %+v", got)
+	}
+	var state string
+	must(pool.QueryRow(ctx, `SELECT state FROM intent_interaction_turns WHERE source_message_id=$1`, split.input.MessageID).Scan(&state))
+	if state != "consumed" {
+		t.Fatalf("preceding round state=%s", state)
+	}
+	var decisionID int64
+	must(pool.QueryRow(ctx, `SELECT id FROM intent_decisions WHERE job_id=$1`, closedByQuote.input.JobID).Scan(&decisionID))
+	changes, err := restarted.InteractionChanges(ctx, decisionID)
+	must(err)
+	if len(changes) != 3 || changes[0].State != "claimed" || changes[0].OwnerSenderID != owner ||
+		changes[1].State != "consumed" || changes[1].OutboundID != closedByQuote.outbound || changes[2].State != "open" {
+		t.Fatalf("decision-specific interaction evidence: %+v", changes)
+	}
+
+	failed := settle(ingest(owner, ob.Reply(ob.MessageID(closedByQuote.platform))), domain.ReasonExplicitMention, outbound.StatusFailed, true)
+	must(restarted.RecoverInteractions(ctx))
+	must(pool.QueryRow(ctx, `SELECT state FROM intent_interaction_turns WHERE source_message_id=$1`, closedByQuote.input.MessageID).Scan(&state))
+	if state != "open" {
+		t.Fatalf("confirmed failure did not release its claim: state=%s job=%d", state, failed.input.JobID)
+	}
+	unknown := settle(ingest(owner, ob.Reply(ob.MessageID(closedByQuote.platform))), domain.ReasonExplicitMention, outbound.StatusUnknown, true)
+	must(restarted.RecoverInteractions(ctx))
+	var claimJob int64
+	must(pool.QueryRow(ctx, `SELECT state,claim_job_id FROM intent_interaction_turns WHERE source_message_id=$1`, closedByQuote.input.MessageID).Scan(&state, &claimJob))
+	if state != "frozen" || claimJob != unknown.input.JobID {
+		t.Fatalf("unknown delivery did not freeze its claim: state=%s job=%d", state, claimJob)
+	}
+
+	expired := directed(peer)
+	project(expired, true)
+	exec(`UPDATE intent_interactions SET hard_deadline=clock_timestamp()-interval '1 second' WHERE current_source_message_id=$1`, expired.input.MessageID)
+	must(restarted.RecoverInteractions(ctx))
+	must(pool.QueryRow(ctx, `SELECT i.state FROM intent_interactions i WHERE i.current_source_message_id=$1`, expired.input.MessageID).Scan(&state))
+	if state != "expired" {
+		t.Fatalf("hard deadline left interaction %s", state)
+	}
+	stopInput := ingest(owner, ob.At(ob.UserID(bot)), ob.Text("停止"))
+	stopClaim := dbtest.Claim(t, pool, stopInput.JobID)
+	stopTask := domain.Task{JobID: stopInput.JobID, ClaimToken: stopClaim, BotID: bot, Kind: "group", ConversationID: conv, TargetID: group, Message: domain.Message{RowID: stopInput.MessageID}}
+	stopRun, started, err := journal.StartDecisionRun(ctx, stopTask)
+	if err != nil || !started {
+		t.Fatalf("start stop decision: %v %v", started, err)
+	}
+	must(journal.RecordDecisionRun(ctx, stopTask.JobID, domain.FinalDecision{RunID: stopRun, Decision: domain.DecisionSilent,
+		ReasonCode: domain.ReasonStopRequested, Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, RunID: stopRun,
+			Input: domain.SnapshotInput{Task: stopTask}}}, stopClaim))
+	must(pool.QueryRow(ctx, `SELECT i.state FROM intent_interactions i WHERE i.current_source_message_id=$1`, closedByQuote.input.MessageID).Scan(&state))
+	if state != "closed" {
+		t.Fatalf("stop left a frozen interaction %s", state)
+	}
+
 }

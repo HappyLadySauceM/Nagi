@@ -558,6 +558,13 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if workerErr != nil {
 			return nil, workerErr
 		}
+		if decisions != nil {
+			outboundRepo.SetInteractionLifecycle(decisions.CheckInteractionDelivery, func(ctx context.Context, id string) {
+				if _, err := decisions.ProjectConfirmedInteraction(ctx, id); err != nil {
+					logger.Warn("project confirmed interaction failed", "outbound_id", id, "error", err)
+				}
+			})
+		}
 		rt.Worker = worker
 		rt.Decisions = decisions
 		rt.IntentSimulator = simulator

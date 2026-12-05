@@ -64,7 +64,8 @@ type DecisionDetail struct {
 	Run     intentcontracts.Run
 	Ingress *MessageIngress `json:",omitempty"`
 
-	GroupParticipation *GroupParticipationDetail `json:",omitempty"`
+	GroupParticipation *GroupParticipationDetail           `json:",omitempty"`
+	InteractionChanges []intentcontracts.InteractionChange `json:",omitempty"`
 }
 
 type GroupParticipationDetail struct {

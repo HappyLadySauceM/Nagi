@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -35,6 +36,20 @@ type IntentInteractionTurn struct {
 	OpenedAt time.Time `json:"opened_at,omitempty"`
 	// RepliedAt holds the value of the "replied_at" field.
 	RepliedAt time.Time `json:"replied_at,omitempty"`
+	// State holds the value of the "state" field.
+	State string `json:"state,omitempty"`
+	// Kind holds the value of the "kind" field.
+	Kind string `json:"kind,omitempty"`
+	// ExpectedSlots holds the value of the "expected_slots" field.
+	ExpectedSlots []string `json:"expected_slots,omitempty"`
+	// Transitions holds the value of the "transitions" field.
+	Transitions []map[string]interface{} `json:"transitions,omitempty"`
+	// ExpiresAt holds the value of the "expires_at" field.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// ClaimJobID holds the value of the "claim_job_id" field.
+	ClaimJobID *int64 `json:"claim_job_id,omitempty"`
+	// ClaimAnchor holds the value of the "claim_anchor" field.
+	ClaimAnchor *uuid.UUID `json:"claim_anchor,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the IntentInteractionTurnQuery when eager-loading is set.
 	Edges        IntentInteractionTurnEdges `json:"edges"`
@@ -92,9 +107,15 @@ func (*IntentInteractionTurn) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case intentinteractionturn.FieldID, intentinteractionturn.FieldSourceMessageID, intentinteractionturn.FieldRootMessageID, intentinteractionturn.FieldReplyMessageID, intentinteractionturn.FieldPolicyVersion:
+		case intentinteractionturn.FieldClaimAnchor:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case intentinteractionturn.FieldExpectedSlots, intentinteractionturn.FieldTransitions:
+			values[i] = new([]byte)
+		case intentinteractionturn.FieldID, intentinteractionturn.FieldSourceMessageID, intentinteractionturn.FieldRootMessageID, intentinteractionturn.FieldReplyMessageID, intentinteractionturn.FieldPolicyVersion, intentinteractionturn.FieldClaimJobID:
 			values[i] = new(sql.NullInt64)
-		case intentinteractionturn.FieldOpenedAt, intentinteractionturn.FieldRepliedAt:
+		case intentinteractionturn.FieldState, intentinteractionturn.FieldKind:
+			values[i] = new(sql.NullString)
+		case intentinteractionturn.FieldOpenedAt, intentinteractionturn.FieldRepliedAt, intentinteractionturn.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
 		case intentinteractionturn.FieldInteractionID, intentinteractionturn.FieldPolicyInstance:
 			values[i] = new(uuid.UUID)
@@ -166,6 +187,55 @@ func (_m *IntentInteractionTurn) assignValues(columns []string, values []any) er
 				return fmt.Errorf("unexpected type %T for field replied_at", values[i])
 			} else if value.Valid {
 				_m.RepliedAt = value.Time
+			}
+		case intentinteractionturn.FieldState:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field state", values[i])
+			} else if value.Valid {
+				_m.State = value.String
+			}
+		case intentinteractionturn.FieldKind:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field kind", values[i])
+			} else if value.Valid {
+				_m.Kind = value.String
+			}
+		case intentinteractionturn.FieldExpectedSlots:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field expected_slots", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.ExpectedSlots); err != nil {
+					return fmt.Errorf("unmarshal field expected_slots: %w", err)
+				}
+			}
+		case intentinteractionturn.FieldTransitions:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field transitions", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Transitions); err != nil {
+					return fmt.Errorf("unmarshal field transitions: %w", err)
+				}
+			}
+		case intentinteractionturn.FieldExpiresAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field expires_at", values[i])
+			} else if value.Valid {
+				_m.ExpiresAt = new(time.Time)
+				*_m.ExpiresAt = value.Time
+			}
+		case intentinteractionturn.FieldClaimJobID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field claim_job_id", values[i])
+			} else if value.Valid {
+				_m.ClaimJobID = new(int64)
+				*_m.ClaimJobID = value.Int64
+			}
+		case intentinteractionturn.FieldClaimAnchor:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field claim_anchor", values[i])
+			} else if value.Valid {
+				_m.ClaimAnchor = new(uuid.UUID)
+				*_m.ClaimAnchor = *value.S.(*uuid.UUID)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -241,6 +311,33 @@ func (_m *IntentInteractionTurn) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("replied_at=")
 	builder.WriteString(_m.RepliedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("state=")
+	builder.WriteString(_m.State)
+	builder.WriteString(", ")
+	builder.WriteString("kind=")
+	builder.WriteString(_m.Kind)
+	builder.WriteString(", ")
+	builder.WriteString("expected_slots=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ExpectedSlots))
+	builder.WriteString(", ")
+	builder.WriteString("transitions=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Transitions))
+	builder.WriteString(", ")
+	if v := _m.ExpiresAt; v != nil {
+		builder.WriteString("expires_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClaimJobID; v != nil {
+		builder.WriteString("claim_job_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClaimAnchor; v != nil {
+		builder.WriteString("claim_anchor=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

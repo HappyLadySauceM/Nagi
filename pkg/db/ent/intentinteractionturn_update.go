@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -149,6 +150,149 @@ func (_u *IntentInteractionTurnUpdate) SetNillableRepliedAt(v *time.Time) *Inten
 	return _u
 }
 
+// SetState sets the "state" field.
+func (_u *IntentInteractionTurnUpdate) SetState(v string) *IntentInteractionTurnUpdate {
+	_u.mutation.SetState(v)
+	return _u
+}
+
+// SetNillableState sets the "state" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdate) SetNillableState(v *string) *IntentInteractionTurnUpdate {
+	if v != nil {
+		_u.SetState(*v)
+	}
+	return _u
+}
+
+// ClearState clears the value of the "state" field.
+func (_u *IntentInteractionTurnUpdate) ClearState() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearState()
+	return _u
+}
+
+// SetKind sets the "kind" field.
+func (_u *IntentInteractionTurnUpdate) SetKind(v string) *IntentInteractionTurnUpdate {
+	_u.mutation.SetKind(v)
+	return _u
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdate) SetNillableKind(v *string) *IntentInteractionTurnUpdate {
+	if v != nil {
+		_u.SetKind(*v)
+	}
+	return _u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (_u *IntentInteractionTurnUpdate) ClearKind() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearKind()
+	return _u
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdate) SetExpectedSlots(v []string) *IntentInteractionTurnUpdate {
+	_u.mutation.SetExpectedSlots(v)
+	return _u
+}
+
+// AppendExpectedSlots appends value to the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdate) AppendExpectedSlots(v []string) *IntentInteractionTurnUpdate {
+	_u.mutation.AppendExpectedSlots(v)
+	return _u
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdate) ClearExpectedSlots() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearExpectedSlots()
+	return _u
+}
+
+// SetTransitions sets the "transitions" field.
+func (_u *IntentInteractionTurnUpdate) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnUpdate {
+	_u.mutation.SetTransitions(v)
+	return _u
+}
+
+// AppendTransitions appends value to the "transitions" field.
+func (_u *IntentInteractionTurnUpdate) AppendTransitions(v []map[string]interface{}) *IntentInteractionTurnUpdate {
+	_u.mutation.AppendTransitions(v)
+	return _u
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (_u *IntentInteractionTurnUpdate) ClearTransitions() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearTransitions()
+	return _u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (_u *IntentInteractionTurnUpdate) SetExpiresAt(v time.Time) *IntentInteractionTurnUpdate {
+	_u.mutation.SetExpiresAt(v)
+	return _u
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdate) SetNillableExpiresAt(v *time.Time) *IntentInteractionTurnUpdate {
+	if v != nil {
+		_u.SetExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (_u *IntentInteractionTurnUpdate) ClearExpiresAt() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearExpiresAt()
+	return _u
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdate) SetClaimJobID(v int64) *IntentInteractionTurnUpdate {
+	_u.mutation.ResetClaimJobID()
+	_u.mutation.SetClaimJobID(v)
+	return _u
+}
+
+// SetNillableClaimJobID sets the "claim_job_id" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdate) SetNillableClaimJobID(v *int64) *IntentInteractionTurnUpdate {
+	if v != nil {
+		_u.SetClaimJobID(*v)
+	}
+	return _u
+}
+
+// AddClaimJobID adds value to the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdate) AddClaimJobID(v int64) *IntentInteractionTurnUpdate {
+	_u.mutation.AddClaimJobID(v)
+	return _u
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdate) ClearClaimJobID() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearClaimJobID()
+	return _u
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (_u *IntentInteractionTurnUpdate) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnUpdate {
+	_u.mutation.SetClaimAnchor(v)
+	return _u
+}
+
+// SetNillableClaimAnchor sets the "claim_anchor" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdate) SetNillableClaimAnchor(v *uuid.UUID) *IntentInteractionTurnUpdate {
+	if v != nil {
+		_u.SetClaimAnchor(*v)
+	}
+	return _u
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (_u *IntentInteractionTurnUpdate) ClearClaimAnchor() *IntentInteractionTurnUpdate {
+	_u.mutation.ClearClaimAnchor()
+	return _u
+}
+
 // SetSourceID sets the "source" edge to the Message entity by ID.
 func (_u *IntentInteractionTurnUpdate) SetSourceID(id int64) *IntentInteractionTurnUpdate {
 	_u.mutation.SetSourceID(id)
@@ -275,6 +419,61 @@ func (_u *IntentInteractionTurnUpdate) sqlSave(ctx context.Context) (_node int, 
 	}
 	if value, ok := _u.mutation.RepliedAt(); ok {
 		_spec.SetField(intentinteractionturn.FieldRepliedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.State(); ok {
+		_spec.SetField(intentinteractionturn.FieldState, field.TypeString, value)
+	}
+	if _u.mutation.StateCleared() {
+		_spec.ClearField(intentinteractionturn.FieldState, field.TypeString)
+	}
+	if value, ok := _u.mutation.Kind(); ok {
+		_spec.SetField(intentinteractionturn.FieldKind, field.TypeString, value)
+	}
+	if _u.mutation.KindCleared() {
+		_spec.ClearField(intentinteractionturn.FieldKind, field.TypeString)
+	}
+	if value, ok := _u.mutation.ExpectedSlots(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpectedSlots, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedExpectedSlots(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, intentinteractionturn.FieldExpectedSlots, value)
+		})
+	}
+	if _u.mutation.ExpectedSlotsCleared() {
+		_spec.ClearField(intentinteractionturn.FieldExpectedSlots, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Transitions(); ok {
+		_spec.SetField(intentinteractionturn.FieldTransitions, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedTransitions(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, intentinteractionturn.FieldTransitions, value)
+		})
+	}
+	if _u.mutation.TransitionsCleared() {
+		_spec.ClearField(intentinteractionturn.FieldTransitions, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ExpiresAt(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(intentinteractionturn.FieldExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClaimJobID(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimJobID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedClaimJobID(); ok {
+		_spec.AddField(intentinteractionturn.FieldClaimJobID, field.TypeInt64, value)
+	}
+	if _u.mutation.ClaimJobIDCleared() {
+		_spec.ClearField(intentinteractionturn.FieldClaimJobID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.ClaimAnchor(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimAnchor, field.TypeUUID, value)
+	}
+	if _u.mutation.ClaimAnchorCleared() {
+		_spec.ClearField(intentinteractionturn.FieldClaimAnchor, field.TypeUUID)
 	}
 	if _u.mutation.SourceCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -502,6 +701,149 @@ func (_u *IntentInteractionTurnUpdateOne) SetNillableRepliedAt(v *time.Time) *In
 	return _u
 }
 
+// SetState sets the "state" field.
+func (_u *IntentInteractionTurnUpdateOne) SetState(v string) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetState(v)
+	return _u
+}
+
+// SetNillableState sets the "state" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdateOne) SetNillableState(v *string) *IntentInteractionTurnUpdateOne {
+	if v != nil {
+		_u.SetState(*v)
+	}
+	return _u
+}
+
+// ClearState clears the value of the "state" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearState() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearState()
+	return _u
+}
+
+// SetKind sets the "kind" field.
+func (_u *IntentInteractionTurnUpdateOne) SetKind(v string) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetKind(v)
+	return _u
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdateOne) SetNillableKind(v *string) *IntentInteractionTurnUpdateOne {
+	if v != nil {
+		_u.SetKind(*v)
+	}
+	return _u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearKind() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearKind()
+	return _u
+}
+
+// SetExpectedSlots sets the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdateOne) SetExpectedSlots(v []string) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetExpectedSlots(v)
+	return _u
+}
+
+// AppendExpectedSlots appends value to the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdateOne) AppendExpectedSlots(v []string) *IntentInteractionTurnUpdateOne {
+	_u.mutation.AppendExpectedSlots(v)
+	return _u
+}
+
+// ClearExpectedSlots clears the value of the "expected_slots" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearExpectedSlots() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearExpectedSlots()
+	return _u
+}
+
+// SetTransitions sets the "transitions" field.
+func (_u *IntentInteractionTurnUpdateOne) SetTransitions(v []map[string]interface{}) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetTransitions(v)
+	return _u
+}
+
+// AppendTransitions appends value to the "transitions" field.
+func (_u *IntentInteractionTurnUpdateOne) AppendTransitions(v []map[string]interface{}) *IntentInteractionTurnUpdateOne {
+	_u.mutation.AppendTransitions(v)
+	return _u
+}
+
+// ClearTransitions clears the value of the "transitions" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearTransitions() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearTransitions()
+	return _u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (_u *IntentInteractionTurnUpdateOne) SetExpiresAt(v time.Time) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetExpiresAt(v)
+	return _u
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdateOne) SetNillableExpiresAt(v *time.Time) *IntentInteractionTurnUpdateOne {
+	if v != nil {
+		_u.SetExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearExpiresAt() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearExpiresAt()
+	return _u
+}
+
+// SetClaimJobID sets the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdateOne) SetClaimJobID(v int64) *IntentInteractionTurnUpdateOne {
+	_u.mutation.ResetClaimJobID()
+	_u.mutation.SetClaimJobID(v)
+	return _u
+}
+
+// SetNillableClaimJobID sets the "claim_job_id" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdateOne) SetNillableClaimJobID(v *int64) *IntentInteractionTurnUpdateOne {
+	if v != nil {
+		_u.SetClaimJobID(*v)
+	}
+	return _u
+}
+
+// AddClaimJobID adds value to the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdateOne) AddClaimJobID(v int64) *IntentInteractionTurnUpdateOne {
+	_u.mutation.AddClaimJobID(v)
+	return _u
+}
+
+// ClearClaimJobID clears the value of the "claim_job_id" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearClaimJobID() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearClaimJobID()
+	return _u
+}
+
+// SetClaimAnchor sets the "claim_anchor" field.
+func (_u *IntentInteractionTurnUpdateOne) SetClaimAnchor(v uuid.UUID) *IntentInteractionTurnUpdateOne {
+	_u.mutation.SetClaimAnchor(v)
+	return _u
+}
+
+// SetNillableClaimAnchor sets the "claim_anchor" field if the given value is not nil.
+func (_u *IntentInteractionTurnUpdateOne) SetNillableClaimAnchor(v *uuid.UUID) *IntentInteractionTurnUpdateOne {
+	if v != nil {
+		_u.SetClaimAnchor(*v)
+	}
+	return _u
+}
+
+// ClearClaimAnchor clears the value of the "claim_anchor" field.
+func (_u *IntentInteractionTurnUpdateOne) ClearClaimAnchor() *IntentInteractionTurnUpdateOne {
+	_u.mutation.ClearClaimAnchor()
+	return _u
+}
+
 // SetSourceID sets the "source" edge to the Message entity by ID.
 func (_u *IntentInteractionTurnUpdateOne) SetSourceID(id int64) *IntentInteractionTurnUpdateOne {
 	_u.mutation.SetSourceID(id)
@@ -658,6 +1000,61 @@ func (_u *IntentInteractionTurnUpdateOne) sqlSave(ctx context.Context) (_node *I
 	}
 	if value, ok := _u.mutation.RepliedAt(); ok {
 		_spec.SetField(intentinteractionturn.FieldRepliedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.State(); ok {
+		_spec.SetField(intentinteractionturn.FieldState, field.TypeString, value)
+	}
+	if _u.mutation.StateCleared() {
+		_spec.ClearField(intentinteractionturn.FieldState, field.TypeString)
+	}
+	if value, ok := _u.mutation.Kind(); ok {
+		_spec.SetField(intentinteractionturn.FieldKind, field.TypeString, value)
+	}
+	if _u.mutation.KindCleared() {
+		_spec.ClearField(intentinteractionturn.FieldKind, field.TypeString)
+	}
+	if value, ok := _u.mutation.ExpectedSlots(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpectedSlots, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedExpectedSlots(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, intentinteractionturn.FieldExpectedSlots, value)
+		})
+	}
+	if _u.mutation.ExpectedSlotsCleared() {
+		_spec.ClearField(intentinteractionturn.FieldExpectedSlots, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Transitions(); ok {
+		_spec.SetField(intentinteractionturn.FieldTransitions, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedTransitions(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, intentinteractionturn.FieldTransitions, value)
+		})
+	}
+	if _u.mutation.TransitionsCleared() {
+		_spec.ClearField(intentinteractionturn.FieldTransitions, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ExpiresAt(); ok {
+		_spec.SetField(intentinteractionturn.FieldExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(intentinteractionturn.FieldExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClaimJobID(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimJobID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedClaimJobID(); ok {
+		_spec.AddField(intentinteractionturn.FieldClaimJobID, field.TypeInt64, value)
+	}
+	if _u.mutation.ClaimJobIDCleared() {
+		_spec.ClearField(intentinteractionturn.FieldClaimJobID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.ClaimAnchor(); ok {
+		_spec.SetField(intentinteractionturn.FieldClaimAnchor, field.TypeUUID, value)
+	}
+	if _u.mutation.ClaimAnchorCleared() {
+		_spec.ClearField(intentinteractionturn.FieldClaimAnchor, field.TypeUUID)
 	}
 	if _u.mutation.SourceCleared() {
 		edge := &sqlgraph.EdgeSpec{

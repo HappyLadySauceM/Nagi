@@ -23,6 +23,13 @@ func (IntentInteractionTurn) Fields() []ent.Field {
 		field.Int64("policy_version"),
 		field.Time("opened_at"),
 		field.Time("replied_at"),
+		field.String("state").Optional().Default("open"),
+		field.String("kind").Optional().Default("general"),
+		field.JSON("expected_slots", []string{}).Optional().Annotations(entsql.DefaultExpr("'[]'::jsonb")).Default([]string{}),
+		field.JSON("transitions", []map[string]any{}).Optional().Annotations(entsql.DefaultExpr("'[]'::jsonb")).Default([]map[string]any{}),
+		field.Time("expires_at").Optional().Nillable(),
+		field.Int64("claim_job_id").Optional().Nillable(),
+		field.UUID("claim_anchor", uuid.UUID{}).Optional().Nillable(),
 	}
 }
 
