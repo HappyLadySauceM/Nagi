@@ -38,6 +38,7 @@ type Ingress struct {
 	identities  *observability.Identities
 	logger      *slog.Logger
 	fileNotices bool
+	nameCall    func(int64, string) bool
 }
 
 // NewIngress validates dependencies and builds the handler. The originating
@@ -62,6 +63,28 @@ func (h *Ingress) Match(event obdomain.Event) bool {
 
 func (h *Ingress) EnableFileNotices() {
 	h.fileNotices = true
+}
+
+// SetNameCallMatcher configures a local match against the receiving account's call names.
+// SetNameCallMatcher 配置接收账号称呼的本地匹配。
+func (h *Ingress) SetNameCallMatcher(match func(int64, string) bool) {
+	h.nameCall = match
+}
+
+func (h *Ingress) directText(botID int64, segments []obdomain.Segment) bool {
+	for _, seg := range segments {
+		if seg.Type != obdomain.SegText && seg.Type != obdomain.SegAt {
+			return false
+		}
+	}
+	_, _, _, text, foreign, mentioned := routeSignals(segments, botID)
+	if foreign || text == "" {
+		return false
+	}
+	if mentioned {
+		return true
+	}
+	return h.nameCall != nil && h.nameCall(botID, text)
 }
 
 // Handle resolves the scope and ingests authorized messages. Unauthorized content
@@ -178,6 +201,7 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		ReceivedAt:        receivedAt,
 		ConsentControl:    !archiveOnly && control,
 		ArchiveOnly:       archiveOnly,
+		DirectText:        scopeType == scopedomain.ScopeGroup && !archiveOnly && !control && h.directText(botID, event.Segments),
 		BotID:             botID,
 		Kind:              domain.Kind(scopeType),
 		TargetID:          targetID,

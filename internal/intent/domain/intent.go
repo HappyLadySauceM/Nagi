@@ -7,7 +7,9 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
+	"unicode"
 
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
@@ -47,16 +49,31 @@ func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == bo
 type Task struct {
 	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
 	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
-	ReplySemanticV3 bool      `json:"-"`
-	ReplyPath       ReplyPath `json:"-"`
-	ClaimToken      string
-	JobID           int64
-	BotID           int64
-	Kind            string
-	TargetID        int64
-	ConversationID  string
-	Message         Message
-	Segments        []obdomain.Segment
+	ReplySemanticV3     bool      `json:"-"`
+	ReplyPath           ReplyPath `json:"-"`
+	IndependentQuestion bool      `json:"-"`
+	ClaimToken          string
+	JobID               int64
+	BotID               int64
+	Kind                string
+	TargetID            int64
+	ConversationID      string
+	Message             Message
+	Segments            []obdomain.Segment
+}
+
+// QuotesMessage reports whether the incoming protocol payload quotes this platform ID.
+// QuotesMessage 判断入站协议消息是否引用指定平台消息 ID。
+func (task Task) QuotesMessage(id int64) bool {
+	if id == 0 {
+		return false
+	}
+	for _, segment := range task.Segments {
+		if segment.Type == obdomain.SegReply && segment.Data["id"] == itoa(id) {
+			return true
+		}
+	}
+	return false
 }
 
 // BotActivity holds storage-derived bot reply metadata used by rate rules.
@@ -372,4 +389,75 @@ func itoa(v int64) string {
 		buf[i] = '-'
 	}
 	return string(buf[i:])
+}
+
+// NameCall matches a leading account name and distinguishes references from direct calls.
+// NameCall 匹配句首账号称呼，区分直接点名与提及。
+func NameCall(text string, names map[string]string) (summoned, referenceOnly bool) {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, name := range names {
+		candidate := strings.ToLower(strings.TrimSpace(name))
+		if candidate == "" {
+			continue
+		}
+		rest, ok := strings.CutPrefix(lower, candidate)
+		if !ok {
+			continue
+		}
+		if rest == "" {
+			return true, false
+		}
+		r := []rune(rest)[0]
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || r >= 0x2E80 {
+			// Latin name glued to CJK speech: still a name call.
+			// 拉丁名直接粘连中文说话内容：仍是名称召唤。
+			return calledSuffix(rest)
+		}
+	}
+	// Users summon by a truncated nickname too: a leading latin token that a
+	// configured name starts with (>=4 runes) counts as a name call —
+	// "ssddffqxc在不在？" addresses "ssddffqxc547".
+	// 用户也用被截断的昵称召唤：开头拉丁词元是某个已配置名称的前缀
+	// （>=4 字符）即构成名称召唤——"ssddffqxc在不在？" 就是在叫
+	// "ssddffqxc547"。
+	token := leadingLatinToken(lower)
+	if len(token) >= 4 {
+		for _, name := range names {
+			candidate := strings.ToLower(strings.TrimSpace(name))
+			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
+				return calledSuffix(lower[len(token):])
+			}
+		}
+	}
+	return false, false
+}
+
+func calledSuffix(rest string) (summoned, referenceOnly bool) {
+	body := strings.TrimFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
+	switch body {
+	case "谢谢", "谢谢你", "谢谢啦", "感谢", "多谢", "辛苦了", "再见", "拜拜":
+		return false, true
+	}
+	for _, prefix := range []string{"说过", "刚才说", "之前说", "说：", "说:", "说“", "说「", "说的是", "说停一下", "说别回", "说不要回复", "的回答", "的发言"} {
+		if strings.HasPrefix(body, prefix) {
+			return false, true
+		}
+	}
+	return true, false
+}
+
+// leadingLatinToken returns the lowercase latin-alnum token at the start of
+// text, or "" when the text does not begin with one.
+// leadingLatinToken 返回 text 开头的小写拉丁字母数字词元；不以拉丁字符开头
+// 时返回空串。
+func leadingLatinToken(text string) string {
+	token := make([]rune, 0, 16)
+	for _, r := range text {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			token = append(token, r)
+			continue
+		}
+		break
+	}
+	return string(token)
 }

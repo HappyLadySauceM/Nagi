@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -364,5 +365,35 @@ func TestIngressExportsRawQQIdentifiers(t *testing.T) {
 	}
 	if _, ok := attrs[observability.BotIDHashKey]; ok {
 		t.Fatal("raw mode must not also write the hash attribute")
+	}
+}
+
+func TestIngressMarksDirectTextsWithoutTreatingQuotesAsIndependent(t *testing.T) {
+	auth := &fakeAuthorizer{policies: map[string]scopedomain.Policy{
+		"99:group:700": {Enabled: true, StoreMessages: true},
+	}}
+	ingest := &fakeIngestor{}
+	h := newTestIngress(t, auth, ingest)
+	h.SetNameCallMatcher(func(_ int64, text string) bool { return strings.HasPrefix(strings.ToLower(text), "nagi") })
+	for _, tc := range []struct {
+		text   string
+		prefix []obdomain.Segment
+		want   bool
+	}{
+		{"nagi你会吃饭嘛", nil, true},
+		{"nagi 你知道原神吗", nil, true},
+		{"nagi 介绍一下原神", nil, true},
+		{"nagi 你知道原神吗", []obdomain.Segment{obdomain.Reply(10)}, false},
+		{"大家知道 Nagi 吗？", nil, false},
+		{"你知道原神吗", []obdomain.Segment{{Type: obdomain.SegAt, Data: map[string]string{"qq": "99"}}}, true},
+	} {
+		event := groupEvent(42, 99)
+		event.Segments = append(tc.prefix, obdomain.Text(tc.text))
+		if err := h.Handle(t.Context(), 99, event); err != nil {
+			t.Fatal(err)
+		}
+		if got := ingest.inputs[len(ingest.inputs)-1].DirectText; got != tc.want {
+			t.Fatalf("text=%q, addressed question=%t, want %t", tc.text, got, tc.want)
+		}
 	}
 }

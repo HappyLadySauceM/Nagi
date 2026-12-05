@@ -21,18 +21,20 @@ import (
 
 const topicRoutingDeadline = 30 * time.Second
 
-func registerTopicRoute(ctx context.Context, client *ent.Client, conversation uuid.UUID, message int64) error {
+func registerTopicRoute(ctx context.Context, client *ent.Client, conversation uuid.UUID, message int64, directText bool) error {
 	// The caller holds the source conversation lock. Allocate no independent ordering key.
 	// 调用方持有源会话锁，沿用入站 ID 表示同一会话的提交顺序。
-	if _, err := client.ExecContext(ctx, `INSERT INTO group_topic_routes (id, conversation_id, deadline)
- VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3))`, message, conversation, topicRoutingDeadline.Seconds()); err != nil {
+	if _, err := client.ExecContext(ctx, `INSERT INTO group_topic_routes (id, conversation_id, deadline, direct_text)
+ VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3), $4)`, message, conversation, topicRoutingDeadline.Seconds(), directText); err != nil {
 		return err
 	}
 	_, err := client.ExecContext(ctx, `INSERT INTO group_topic_route_candidates (id, conversation_id, route_id, topic_id, version)
  SELECT gen_random_uuid(), t.conversation_id, $1, t.id, t.version
  FROM group_topics t JOIN messages m ON m.id=$1 AND m.conversation_id=t.conversation_id
  WHERE t.conversation_id=$2 AND NOT t.closed AND t.expires_at>m.created_at
- ORDER BY t.id`, message, conversation)
+ AND (NOT $3 OR EXISTS (SELECT 1 FROM group_topic_inputs i JOIN messages owner ON owner.id=i.route_id
+   WHERE i.topic_id=t.id AND i.conversation_id=t.conversation_id AND i.version=t.version AND owner.sender_id=m.sender_id))
+ ORDER BY t.id`, message, conversation, directText)
 	return err
 }
 
@@ -259,12 +261,12 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
 	}
 	var sender int64
 	var wire []byte
-	var authorized bool
+	var authorized, directText bool
 	if err := tx.QueryRow(ctx, `SELECT m.sender_id,m.segments,COALESCE((SELECT enabled AND store_messages AND allow_history_read FROM scope_policies
- WHERE bot_id=m.bot_id AND scope_type='group' AND scope_id IN (0,$4) ORDER BY scope_id DESC LIMIT 1),false)
+ WHERE bot_id=m.bot_id AND scope_type='group' AND scope_id IN (0,$4) ORDER BY scope_id DESC LIMIT 1),false),r.direct_text
  FROM group_topic_routes r JOIN messages m ON (m.id,m.conversation_id)=(r.id,r.conversation_id)
  WHERE r.id=$1 AND r.conversation_id=$2 AND r.claim_token=$3 AND r.status='routing'
- AND r.deadline>clock_timestamp() AND r.lease_expires_at>clock_timestamp()`, claim.MessageID, source, claim.Token, targetID).Scan(&sender, &wire, &authorized); err != nil {
+ AND r.deadline>clock_timestamp() AND r.lease_expires_at>clock_timestamp()`, claim.MessageID, source, claim.Token, targetID).Scan(&sender, &wire, &authorized, &directText); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrTopicRouteClaimLost
 		}
@@ -392,7 +394,7 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
  )`, claim.MessageID, source, !validReference && image && body == "").Scan(&candidates, &earlierUndecided); err != nil {
 		return err
 	}
-	if !validReference && (body == "" && !image || addressedBot && (isDirectQuestion(body) || announcesTopicMaterial(body))) || addressedElsewhere || !candidates && !earlierUndecided {
+	if !validReference && (body == "" && !image || directText || addressedBot && (isDirectQuestion(body) || announcesTopicMaterial(body))) || addressedElsewhere || !candidates && !earlierUndecided {
 		return concludeTopicRoute(ctx, tx, claim, "unrelated", 0, "")
 	}
 	// No deterministic evidence can distinguish these candidates. Leave the original deadline in force.

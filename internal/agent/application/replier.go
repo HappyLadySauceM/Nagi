@@ -219,7 +219,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	phaseStart := time.Now()
 	var memories []memorycontracts.RecallItem
-	if !plainReply {
+	if !plainReply && !task.IndependentQuestion {
 		memories = r.recallMemories(ctx, task, policy, history)
 	}
 	phaseMS["memory_recall"] = time.Since(phaseStart).Milliseconds()
@@ -688,7 +688,7 @@ func ordinaryGroupReply(task intentdomain.Task) bool {
 		return false
 	}
 	for _, segment := range task.Segments {
-		if segment.Type != obdomain.SegText && segment.Type != obdomain.SegAt {
+		if segment.Type != obdomain.SegText && segment.Type != obdomain.SegAt && segment.Type != obdomain.SegReply {
 			return false
 		}
 	}

@@ -398,8 +398,9 @@ func groupDeliveryOrder(ctx context.Context, tx *db.Tx, scope deliveryPolicyScop
   WHERE (other.root_id,other.input_id)<(candidate.root_id,candidate.input_id)
    AND other.status IN ('pending','processing')
    AND (other.delivery_continuation OR
-    (SELECT decision FROM intent_decisions WHERE job_id=other.job_id ORDER BY id DESC LIMIT 1)='reply')
-   AND NOT (`+ordering.GroupJobsIndependent+`)
+    COALESCE((SELECT decision='reply' FROM intent_decisions WHERE job_id=other.job_id ORDER BY id DESC LIMIT 1),
+      (`+ordering.GroupDirectTextPair+`)))
+   AND NOT (`+ordering.GroupDeliveryIndependent+`)
  ) FROM conversations c JOIN LATERAL (`+ordering.GroupOrderedInputs+` AND input_job.id=$3) candidate ON true
  WHERE c.id=$1 AND c.bot_id=$2
  ),true) OR EXISTS (

@@ -49,6 +49,20 @@ func (_c *GroupTopicRouteCreate) SetDeadline(v time.Time) *GroupTopicRouteCreate
 	return _c
 }
 
+// SetDirectText sets the "direct_text" field.
+func (_c *GroupTopicRouteCreate) SetDirectText(v bool) *GroupTopicRouteCreate {
+	_c.mutation.SetDirectText(v)
+	return _c
+}
+
+// SetNillableDirectText sets the "direct_text" field if the given value is not nil.
+func (_c *GroupTopicRouteCreate) SetNillableDirectText(v *bool) *GroupTopicRouteCreate {
+	if v != nil {
+		_c.SetDirectText(*v)
+	}
+	return _c
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (_c *GroupTopicRouteCreate) SetClaimToken(v uuid.UUID) *GroupTopicRouteCreate {
 	_c.mutation.SetClaimToken(v)
@@ -136,6 +150,10 @@ func (_c *GroupTopicRouteCreate) defaults() {
 		v := grouptopicroute.DefaultMessageDirection
 		_c.mutation.SetMessageDirection(v)
 	}
+	if _, ok := _c.mutation.DirectText(); !ok {
+		v := grouptopicroute.DefaultDirectText
+		_c.mutation.SetDirectText(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := grouptopicroute.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -152,6 +170,9 @@ func (_c *GroupTopicRouteCreate) check() error {
 	}
 	if _, ok := _c.mutation.Deadline(); !ok {
 		return &ValidationError{Name: "deadline", err: errors.New(`ent: missing required field "GroupTopicRoute.deadline"`)}
+	}
+	if _, ok := _c.mutation.DirectText(); !ok {
+		return &ValidationError{Name: "direct_text", err: errors.New(`ent: missing required field "GroupTopicRoute.direct_text"`)}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "GroupTopicRoute.status"`)}
@@ -200,6 +221,10 @@ func (_c *GroupTopicRouteCreate) createSpec() (*GroupTopicRoute, *sqlgraph.Creat
 	if value, ok := _c.mutation.Deadline(); ok {
 		_spec.SetField(grouptopicroute.FieldDeadline, field.TypeTime, value)
 		_node.Deadline = value
+	}
+	if value, ok := _c.mutation.DirectText(); ok {
+		_spec.SetField(grouptopicroute.FieldDirectText, field.TypeBool, value)
+		_node.DirectText = value
 	}
 	if value, ok := _c.mutation.ClaimToken(); ok {
 		_spec.SetField(grouptopicroute.FieldClaimToken, field.TypeUUID, value)
@@ -298,6 +323,18 @@ func (u *GroupTopicRouteUpsert) SetDeadline(v time.Time) *GroupTopicRouteUpsert 
 // UpdateDeadline sets the "deadline" field to the value that was provided on create.
 func (u *GroupTopicRouteUpsert) UpdateDeadline() *GroupTopicRouteUpsert {
 	u.SetExcluded(grouptopicroute.FieldDeadline)
+	return u
+}
+
+// SetDirectText sets the "direct_text" field.
+func (u *GroupTopicRouteUpsert) SetDirectText(v bool) *GroupTopicRouteUpsert {
+	u.Set(grouptopicroute.FieldDirectText, v)
+	return u
+}
+
+// UpdateDirectText sets the "direct_text" field to the value that was provided on create.
+func (u *GroupTopicRouteUpsert) UpdateDirectText() *GroupTopicRouteUpsert {
+	u.SetExcluded(grouptopicroute.FieldDirectText)
 	return u
 }
 
@@ -436,6 +473,20 @@ func (u *GroupTopicRouteUpsertOne) SetDeadline(v time.Time) *GroupTopicRouteUpse
 func (u *GroupTopicRouteUpsertOne) UpdateDeadline() *GroupTopicRouteUpsertOne {
 	return u.Update(func(s *GroupTopicRouteUpsert) {
 		s.UpdateDeadline()
+	})
+}
+
+// SetDirectText sets the "direct_text" field.
+func (u *GroupTopicRouteUpsertOne) SetDirectText(v bool) *GroupTopicRouteUpsertOne {
+	return u.Update(func(s *GroupTopicRouteUpsert) {
+		s.SetDirectText(v)
+	})
+}
+
+// UpdateDirectText sets the "direct_text" field to the value that was provided on create.
+func (u *GroupTopicRouteUpsertOne) UpdateDirectText() *GroupTopicRouteUpsertOne {
+	return u.Update(func(s *GroupTopicRouteUpsert) {
+		s.UpdateDirectText()
 	})
 }
 
@@ -748,6 +799,20 @@ func (u *GroupTopicRouteUpsertBulk) SetDeadline(v time.Time) *GroupTopicRouteUps
 func (u *GroupTopicRouteUpsertBulk) UpdateDeadline() *GroupTopicRouteUpsertBulk {
 	return u.Update(func(s *GroupTopicRouteUpsert) {
 		s.UpdateDeadline()
+	})
+}
+
+// SetDirectText sets the "direct_text" field.
+func (u *GroupTopicRouteUpsertBulk) SetDirectText(v bool) *GroupTopicRouteUpsertBulk {
+	return u.Update(func(s *GroupTopicRouteUpsert) {
+		s.SetDirectText(v)
+	})
+}
+
+// UpdateDirectText sets the "direct_text" field to the value that was provided on create.
+func (u *GroupTopicRouteUpsertBulk) UpdateDirectText() *GroupTopicRouteUpsertBulk {
+	return u.Update(func(s *GroupTopicRouteUpsert) {
+		s.UpdateDirectText()
 	})
 }
 

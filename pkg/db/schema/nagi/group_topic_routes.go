@@ -17,6 +17,7 @@ func (GroupTopicRoute) Fields() []ent.Field {
 		field.UUID("conversation_id", uuid.UUID{}),
 		field.String("message_direction").SchemaType(map[string]string{"postgres": "text"}).Default("incoming"),
 		field.Time("deadline"),
+		field.Bool("direct_text").Default(false),
 		field.UUID("claim_token", uuid.UUID{}).Optional().Nillable(),
 		field.Time("lease_expires_at").Optional().Nillable(),
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}).Default("pending"),

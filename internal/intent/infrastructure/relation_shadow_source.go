@@ -144,8 +144,13 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
  JOIN LATERAL jsonb_array_elements(trigger.segments) segment ON segment->>'type'='reply'
  JOIN messages reply ON reply.conversation_id=trigger.conversation_id AND reply.bot_id=trigger.bot_id
   AND reply.platform_message_id::text=segment#>>'{data,id}'
- JOIN LATERAL jsonb_each_text($7::jsonb) anchor ON anchor.key=reply.id::text
- WHERE trigger.id=$1
+ LEFT JOIN LATERAL jsonb_each_text($7::jsonb) anchor ON anchor.key=reply.id::text
+ WHERE trigger.id=$1 AND reply.id<trigger.id AND reply.created_at<=trigger.created_at
+   AND reply.control_kind='' AND (reply.direction='incoming' OR reply.sent_status='sent')
+   AND ($8 OR anchor.key IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=reply.conversation_id
+    AND duplicate.bot_id=reply.bot_id AND duplicate.platform_message_id=reply.platform_message_id AND duplicate.id<>reply.id)
+ ORDER BY reply.id
  LIMIT 1
 ), selected AS MATERIALIZED (
  SELECT id FROM messages WHERE id=$1
@@ -156,7 +161,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
   ORDER BY created_at DESC,id DESC LIMIT $6)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,m.text_content,`+relationShadowSegmentsSQL+`
  FROM selected JOIN messages m USING(id) ORDER BY m.created_at,m.id`, source.CurrentMessageRowID, source.ConversationID, source.BotID,
-		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted)
+		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted, scopeSQL == groupParticipationScopeSQL)
 	if err != nil {
 		return in, nil, fence, err
 	}

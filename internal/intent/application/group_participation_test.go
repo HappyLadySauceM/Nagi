@@ -37,7 +37,7 @@ func TestGroupParticipationEvidence(t *testing.T) {
 				t.Fatalf("got %+v available=%t", p, got.Available)
 			}
 			if tc.wantRelation == "same_speaker_continuation" &&
-				(got.GroupParticipation.BoundReplyMessageID != 102 || !slices.Equal(got.GroupParticipation.EvidenceMessageIDs, []int64{104, 101, 102})) {
+				(got.GroupParticipation.BoundSourceMessageID != 101 || got.GroupParticipation.BoundReplyMessageID != 102 || !slices.Equal(got.GroupParticipation.EvidenceMessageIDs, []int64{104, 101, 102})) {
 				t.Fatalf("turn evidence not bound: %+v", got.GroupParticipation)
 			}
 		})

@@ -283,8 +283,12 @@ func init() {
 	grouptopicrouteDescMessageDirection := grouptopicrouteFields[2].Descriptor()
 	// grouptopicroute.DefaultMessageDirection holds the default value on creation for the message_direction field.
 	grouptopicroute.DefaultMessageDirection = grouptopicrouteDescMessageDirection.Default.(string)
+	// grouptopicrouteDescDirectText is the schema descriptor for direct_text field.
+	grouptopicrouteDescDirectText := grouptopicrouteFields[4].Descriptor()
+	// grouptopicroute.DefaultDirectText holds the default value on creation for the direct_text field.
+	grouptopicroute.DefaultDirectText = grouptopicrouteDescDirectText.Default.(bool)
 	// grouptopicrouteDescStatus is the schema descriptor for status field.
-	grouptopicrouteDescStatus := grouptopicrouteFields[6].Descriptor()
+	grouptopicrouteDescStatus := grouptopicrouteFields[7].Descriptor()
 	// grouptopicroute.DefaultStatus holds the default value on creation for the status field.
 	grouptopicroute.DefaultStatus = grouptopicrouteDescStatus.Default.(string)
 	grouptopicroutecandidateFields := nagi.GroupTopicRouteCandidate{}.Fields()

@@ -1,6 +1,9 @@
 package domain
 
-import scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+import (
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+	"slices"
+)
 
 const (
 	GroupParticipationVersion = "participation-group.1"
@@ -24,26 +27,30 @@ const (
 )
 
 type GroupParticipationResult struct {
-	ReplyPath           ReplyPath     `json:"reply_path,omitempty"`
-	Status              string        `json:"status"`
-	Relation            string        `json:"relation,omitempty"`
-	CandidateBound      bool          `json:"candidate_bound,omitempty"`
-	CandidateID         string        `json:"candidate_id,omitempty"`
-	Refs                []string      `json:"refs,omitempty"`
-	AmbiguityPreference string        `json:"ambiguity_preference,omitempty"`
-	EvidenceMessageIDs  []int64       `json:"evidence_message_ids,omitempty"`
-	BoundReplyMessageID int64         `json:"bound_reply_message_id,omitempty"`
-	ShadowControl       ControlIntent `json:"-"`
-	ShadowDecision      string        `json:"shadow_decision,omitempty"`
-	ShadowReason        string        `json:"shadow_reason,omitempty"`
-	MessageState        string        `json:"message_state,omitempty"`
-	Resolution          string        `json:"resolution,omitempty"`
-	IncrementalValue    string        `json:"incremental_value,omitempty"`
+	ReplyPath            ReplyPath     `json:"reply_path,omitempty"`
+	Status               string        `json:"status"`
+	Relation             string        `json:"relation,omitempty"`
+	CandidateBound       bool          `json:"candidate_bound,omitempty"`
+	CandidateID          string        `json:"candidate_id,omitempty"`
+	Refs                 []string      `json:"refs,omitempty"`
+	AmbiguityPreference  string        `json:"ambiguity_preference,omitempty"`
+	EvidenceMessageIDs   []int64       `json:"evidence_message_ids,omitempty"`
+	BoundSourceMessageID int64         `json:"bound_source_message_id,omitempty"`
+	BoundReplyMessageID  int64         `json:"bound_reply_message_id,omitempty"`
+	ShadowControl        ControlIntent `json:"-"`
+	ShadowDecision       string        `json:"shadow_decision,omitempty"`
+	ShadowReason         string        `json:"shadow_reason,omitempty"`
+	MessageState         string        `json:"message_state,omitempty"`
+	Resolution           string        `json:"resolution,omitempty"`
+	IncrementalValue     string        `json:"incremental_value,omitempty"`
 }
 
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
 	silent := func(reason string) HardRule {
 		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: reason}
+	}
+	if in.Policy.AllowHistoryRead && len(cls.GroupParticipationHistory) > 0 {
+		in.Recent = slices.Concat(in.Recent, cls.GroupParticipationHistory)
 	}
 	direct, foreign := v3Address(in)
 	switch {

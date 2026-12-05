@@ -70,6 +70,11 @@ func Deadline(v time.Time) predicate.GroupTopicRoute {
 	return predicate.GroupTopicRoute(sql.FieldEQ(FieldDeadline, v))
 }
 
+// DirectText applies equality check predicate on the "direct_text" field. It's identical to DirectTextEQ.
+func DirectText(v bool) predicate.GroupTopicRoute {
+	return predicate.GroupTopicRoute(sql.FieldEQ(FieldDirectText, v))
+}
+
 // ClaimToken applies equality check predicate on the "claim_token" field. It's identical to ClaimTokenEQ.
 func ClaimToken(v uuid.UUID) predicate.GroupTopicRoute {
 	return predicate.GroupTopicRoute(sql.FieldEQ(FieldClaimToken, v))
@@ -228,6 +233,16 @@ func DeadlineLT(v time.Time) predicate.GroupTopicRoute {
 // DeadlineLTE applies the LTE predicate on the "deadline" field.
 func DeadlineLTE(v time.Time) predicate.GroupTopicRoute {
 	return predicate.GroupTopicRoute(sql.FieldLTE(FieldDeadline, v))
+}
+
+// DirectTextEQ applies the EQ predicate on the "direct_text" field.
+func DirectTextEQ(v bool) predicate.GroupTopicRoute {
+	return predicate.GroupTopicRoute(sql.FieldEQ(FieldDirectText, v))
+}
+
+// DirectTextNEQ applies the NEQ predicate on the "direct_text" field.
+func DirectTextNEQ(v bool) predicate.GroupTopicRoute {
+	return predicate.GroupTopicRoute(sql.FieldNEQ(FieldDirectText, v))
 }
 
 // ClaimTokenEQ applies the EQ predicate on the "claim_token" field.

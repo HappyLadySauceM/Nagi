@@ -431,6 +431,7 @@ var (
 		{Name: "conversation_id", Type: field.TypeUUID},
 		{Name: "message_direction", Type: field.TypeString, Default: "incoming", SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "deadline", Type: field.TypeTime},
+		{Name: "direct_text", Type: field.TypeBool, Default: false},
 		{Name: "claim_token", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "status", Type: field.TypeString, Default: "pending", SchemaType: map[string]string{"postgres": "text"}},

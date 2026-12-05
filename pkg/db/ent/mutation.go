@@ -13330,6 +13330,7 @@ type GroupTopicRouteMutation struct {
 	conversation_id   *uuid.UUID
 	message_direction *string
 	deadline          *time.Time
+	direct_text       *bool
 	claim_token       *uuid.UUID
 	lease_expires_at  *time.Time
 	status            *string
@@ -13551,6 +13552,42 @@ func (m *GroupTopicRouteMutation) ResetDeadline() {
 	m.deadline = nil
 }
 
+// SetDirectText sets the "direct_text" field.
+func (m *GroupTopicRouteMutation) SetDirectText(b bool) {
+	m.direct_text = &b
+}
+
+// DirectText returns the value of the "direct_text" field in the mutation.
+func (m *GroupTopicRouteMutation) DirectText() (r bool, exists bool) {
+	v := m.direct_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirectText returns the old "direct_text" field's value of the GroupTopicRoute entity.
+// If the GroupTopicRoute object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupTopicRouteMutation) OldDirectText(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirectText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirectText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirectText: %w", err)
+	}
+	return oldValue.DirectText, nil
+}
+
+// ResetDirectText resets all changes to the "direct_text" field.
+func (m *GroupTopicRouteMutation) ResetDirectText() {
+	m.direct_text = nil
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (m *GroupTopicRouteMutation) SetClaimToken(u uuid.UUID) {
 	m.claim_token = &u
@@ -13719,7 +13756,7 @@ func (m *GroupTopicRouteMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupTopicRouteMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.conversation_id != nil {
 		fields = append(fields, grouptopicroute.FieldConversationID)
 	}
@@ -13728,6 +13765,9 @@ func (m *GroupTopicRouteMutation) Fields() []string {
 	}
 	if m.deadline != nil {
 		fields = append(fields, grouptopicroute.FieldDeadline)
+	}
+	if m.direct_text != nil {
+		fields = append(fields, grouptopicroute.FieldDirectText)
 	}
 	if m.claim_token != nil {
 		fields = append(fields, grouptopicroute.FieldClaimToken)
@@ -13752,6 +13792,8 @@ func (m *GroupTopicRouteMutation) Field(name string) (ent.Value, bool) {
 		return m.MessageDirection()
 	case grouptopicroute.FieldDeadline:
 		return m.Deadline()
+	case grouptopicroute.FieldDirectText:
+		return m.DirectText()
 	case grouptopicroute.FieldClaimToken:
 		return m.ClaimToken()
 	case grouptopicroute.FieldLeaseExpiresAt:
@@ -13773,6 +13815,8 @@ func (m *GroupTopicRouteMutation) OldField(ctx context.Context, name string) (en
 		return m.OldMessageDirection(ctx)
 	case grouptopicroute.FieldDeadline:
 		return m.OldDeadline(ctx)
+	case grouptopicroute.FieldDirectText:
+		return m.OldDirectText(ctx)
 	case grouptopicroute.FieldClaimToken:
 		return m.OldClaimToken(ctx)
 	case grouptopicroute.FieldLeaseExpiresAt:
@@ -13808,6 +13852,13 @@ func (m *GroupTopicRouteMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeadline(v)
+		return nil
+	case grouptopicroute.FieldDirectText:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirectText(v)
 		return nil
 	case grouptopicroute.FieldClaimToken:
 		v, ok := value.(uuid.UUID)
@@ -13902,6 +13953,9 @@ func (m *GroupTopicRouteMutation) ResetField(name string) error {
 		return nil
 	case grouptopicroute.FieldDeadline:
 		m.ResetDeadline()
+		return nil
+	case grouptopicroute.FieldDirectText:
+		m.ResetDirectText()
 		return nil
 	case grouptopicroute.FieldClaimToken:
 		m.ResetClaimToken()

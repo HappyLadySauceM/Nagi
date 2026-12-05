@@ -35,7 +35,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		"delivered":                    "同一发言者已经实际贴出原请求要等的材料或内容",
 		"awaiting":                     "原请求所需材料仍未贴出或还没有发完",
 		"unrelated":                    "后续是在说另一件事、改向其他人或取消原请求",
-		"same_speaker_continuation":    "同一个说话者继续与机器人的已确认交谈，即使另起一个问题",
+		"same_speaker_continuation":    "同一个说话者明确承接与机器人的已确认交谈",
 		"directed_to_nagi":             "直接向机器人发问或提出请求，未承接已确认回合",
 		"directed_to_other":            "在向其他人说话，有明确引用、提及或语义依据",
 		"open_group":                   "给群里的人提出开放问题或邀请有帮助的参与",
@@ -83,7 +83,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		questions["material_ref"] = jevQuestion{Type: "choice", Instructions: "选一条实际交付原请求所需内容的同人补充，否则选 none。", Criteria: material}
 	} else {
-		questions["turn_ref"] = jevQuestion{Type: "choice", Instructions: "如果触发确实承接同一说话者的交互，选择对应机器人回复。没有可核验承接时选择 none。", Criteria: turns}
+		questions["turn_ref"] = jevQuestion{Type: "choice", Instructions: "如果触发确实承接同一说话者的交互，选择对应机器人回复。独立可答的新问题或没有可核验承接时选择 none。", Criteria: turns}
 	}
 	other := map[string]string{"none": "无额外证据"}
 	for _, id := range req.Refs {
@@ -91,7 +91,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			other[id] = id
 		}
 	}
-	questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条直接证明转向其他人、别人已回答或者消息已解决的历史证据。如果没有请选 none。", Criteria: other}
+	questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。", Criteria: other}
 	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
 		return nil, domain.SemanticUsage{}, errors.New("intent: current image unsupported")
