@@ -6,7 +6,7 @@ import intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 // GroupOrderedInputs 提供群任务已持久化的归属及顺序。
 const GroupOrderedInputs = `
  SELECT input_job.id AS job_id,input_job.status,input_job.delivery_continuation,input_job.next_run_at,input_job.last_error_code,
-   m.id AS input_id,m.sender_id,
+   m.id AS input_id,m.sender_id,m.platform_message_id,COALESCE(route.direct_text,false) AS direct_text,
    COALESCE(CASE WHEN route.status='resolved' THEN binding.topic_id END,anchor.topic_id) AS topic_id,
    COALESCE(origin.id,m.id) AS root_id,quote.id AS quote_id,quote.count AS quote_count,quote.foreign_at,anchor.interaction_id
  FROM messages m JOIN message_jobs input_job ON input_job.incoming_message_id=m.id AND input_job.source_kind='incoming'
@@ -28,7 +28,7 @@ const GroupOrderedInputs = `
   ) raw
  ) quote ON true
  LEFT JOIN LATERAL (` + GroupQuotedInteraction + `) anchor ON route.status IN ('resolved','unrelated','expired') AND NOT quote.foreign_at
- WHERE m.conversation_id=c.id AND m.direction='incoming' AND m.bot_id=c.bot_id`
+ WHERE m.conversation_id=c.id AND m.direction='incoming' AND m.bot_id=c.bot_id AND m.control_kind=''`
 
 // GroupQuotedInteraction resolves one quote only against a confirmed same-owner group reply.
 // GroupQuotedInteraction 只用已确认送达且同属该发言者的群回复解析单条引用。
@@ -64,18 +64,39 @@ const GroupQuotedInteraction = `
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=m.conversation_id
      AND ambiguous.bot_id=m.bot_id AND ambiguous.platform_message_id=h.platform_message_id AND ambiguous.id<>h.id)`
 
-// GroupJobsIndependent needs distinct confirmed interactions or distinct topics from different speakers.
-// GroupJobsIndependent 要求已确认的独立交互，或不同发言者已确认的不同话题。
-const GroupJobsIndependent = `COALESCE(
- candidate.sender_id>0 AND other.sender_id>0
- AND (candidate.sender_id<>other.sender_id OR candidate.interaction_id<>other.interaction_id)
+const groupOrderCompatible = `candidate.sender_id>0 AND other.sender_id>0
  AND NOT candidate.foreign_at AND NOT other.foreign_at
  AND (candidate.quote_count=0 OR candidate.quote_count=1 AND candidate.quote_id<>0)
  AND (other.quote_count=0 OR other.quote_count=1 AND other.quote_id<>0)
+ AND candidate.quote_id IS DISTINCT FROM other.platform_message_id
+ AND other.quote_id IS DISTINCT FROM candidate.platform_message_id
  AND (candidate.quote_id IS NULL OR other.quote_id IS NULL OR candidate.quote_id<>other.quote_id)
  AND (candidate.interaction_id IS NULL OR other.interaction_id IS NULL OR candidate.interaction_id<>other.interaction_id)
- AND CASE WHEN candidate.topic_id IS NOT NULL AND other.topic_id IS NOT NULL
-  THEN candidate.topic_id<>other.topic_id ELSE candidate.interaction_id<>other.interaction_id END,false)`
+ AND (candidate.topic_id IS NULL OR other.topic_id IS NULL OR candidate.topic_id<>other.topic_id)`
+
+const confirmedIndependent = `((candidate.sender_id<>other.sender_id AND candidate.topic_id IS NOT NULL AND other.topic_id IS NOT NULL)
+ OR candidate.interaction_id<>other.interaction_id)`
+
+// GroupDirectTextPair identifies the provisional order exception at claim time.
+// GroupDirectTextPair 标记认领阶段允许试行并行的点名文本对。
+const GroupDirectTextPair = `candidate.sender_id<>other.sender_id
+ AND candidate.direct_text AND other.direct_text
+ AND candidate.quote_count=0 AND other.quote_count=0`
+
+// GroupJobsIndependent lets different speakers' directly addressed text enter classification concurrently.
+// GroupJobsIndependent 允许不同发言者的点名文本同时进入分类。
+const GroupJobsIndependent = `COALESCE((` + groupOrderCompatible + `)
+ AND ((` + confirmedIndependent + `) OR (` + GroupDirectTextPair + `)),false)`
+
+// GroupDeliveryIndependent also requires durable semantic evidence before an unbound question can send out of order.
+// GroupDeliveryIndependent 要求未绑定问句有已落库的语义证据才可越过较早任务发送。
+const GroupDeliveryIndependent = `COALESCE((` + groupOrderCompatible + `)
+ AND ((` + confirmedIndependent + `) OR ((` + GroupDirectTextPair + `) AND (
+  SELECT count(*)=2 FROM (VALUES(candidate.job_id),(other.job_id)) source(job)
+  JOIN LATERAL (SELECT id FROM intent_decisions WHERE job_id=source.job ORDER BY id DESC LIMIT 1) decision ON true
+  JOIN intent_decision_snapshots snapshot ON snapshot.decision_id=decision.id
+  WHERE snapshot.input @> '{"IndependentQuestion":true}'
+ ))),false)`
 
 // ClaimOrderGuard evaluates under the locked conversation row in both claim paths.
 // ClaimOrderGuard 由两条认领路径在锁定会话行后检查。

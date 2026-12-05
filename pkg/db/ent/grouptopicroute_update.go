@@ -71,6 +71,20 @@ func (_u *GroupTopicRouteUpdate) SetNillableDeadline(v *time.Time) *GroupTopicRo
 	return _u
 }
 
+// SetDirectText sets the "direct_text" field.
+func (_u *GroupTopicRouteUpdate) SetDirectText(v bool) *GroupTopicRouteUpdate {
+	_u.mutation.SetDirectText(v)
+	return _u
+}
+
+// SetNillableDirectText sets the "direct_text" field if the given value is not nil.
+func (_u *GroupTopicRouteUpdate) SetNillableDirectText(v *bool) *GroupTopicRouteUpdate {
+	if v != nil {
+		_u.SetDirectText(*v)
+	}
+	return _u
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (_u *GroupTopicRouteUpdate) SetClaimToken(v uuid.UUID) *GroupTopicRouteUpdate {
 	_u.mutation.SetClaimToken(v)
@@ -175,6 +189,9 @@ func (_u *GroupTopicRouteUpdate) sqlSave(ctx context.Context) (_node int, err er
 	if value, ok := _u.mutation.Deadline(); ok {
 		_spec.SetField(grouptopicroute.FieldDeadline, field.TypeTime, value)
 	}
+	if value, ok := _u.mutation.DirectText(); ok {
+		_spec.SetField(grouptopicroute.FieldDirectText, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.ClaimToken(); ok {
 		_spec.SetField(grouptopicroute.FieldClaimToken, field.TypeUUID, value)
 	}
@@ -248,6 +265,20 @@ func (_u *GroupTopicRouteUpdateOne) SetDeadline(v time.Time) *GroupTopicRouteUpd
 func (_u *GroupTopicRouteUpdateOne) SetNillableDeadline(v *time.Time) *GroupTopicRouteUpdateOne {
 	if v != nil {
 		_u.SetDeadline(*v)
+	}
+	return _u
+}
+
+// SetDirectText sets the "direct_text" field.
+func (_u *GroupTopicRouteUpdateOne) SetDirectText(v bool) *GroupTopicRouteUpdateOne {
+	_u.mutation.SetDirectText(v)
+	return _u
+}
+
+// SetNillableDirectText sets the "direct_text" field if the given value is not nil.
+func (_u *GroupTopicRouteUpdateOne) SetNillableDirectText(v *bool) *GroupTopicRouteUpdateOne {
+	if v != nil {
+		_u.SetDirectText(*v)
 	}
 	return _u
 }
@@ -385,6 +416,9 @@ func (_u *GroupTopicRouteUpdateOne) sqlSave(ctx context.Context) (_node *GroupTo
 	}
 	if value, ok := _u.mutation.Deadline(); ok {
 		_spec.SetField(grouptopicroute.FieldDeadline, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.DirectText(); ok {
+		_spec.SetField(grouptopicroute.FieldDirectText, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ClaimToken(); ok {
 		_spec.SetField(grouptopicroute.FieldClaimToken, field.TypeUUID, value)

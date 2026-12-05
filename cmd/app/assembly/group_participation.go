@@ -131,7 +131,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	})
 	if answer.GroupParticipation != nil && in.Policy.AllowHistoryRead {
 		for _, message := range in.Recent {
-			if slices.Contains(answer.GroupParticipation.EvidenceMessageIDs, message.MessageID) {
+			if in.Task.QuotesMessage(message.MessageID) || slices.Contains(answer.GroupParticipation.EvidenceMessageIDs, message.MessageID) {
 				answer.GroupParticipationHistory = append(answer.GroupParticipationHistory, message)
 			}
 		}

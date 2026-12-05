@@ -24,6 +24,8 @@ type GroupTopicRoute struct {
 	MessageDirection string `json:"message_direction,omitempty"`
 	// Deadline holds the value of the "deadline" field.
 	Deadline time.Time `json:"deadline,omitempty"`
+	// DirectText holds the value of the "direct_text" field.
+	DirectText bool `json:"direct_text,omitempty"`
 	// ClaimToken holds the value of the "claim_token" field.
 	ClaimToken *uuid.UUID `json:"claim_token,omitempty"`
 	// LeaseExpiresAt holds the value of the "lease_expires_at" field.
@@ -40,6 +42,8 @@ func (*GroupTopicRoute) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case grouptopicroute.FieldClaimToken:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case grouptopicroute.FieldDirectText:
+			values[i] = new(sql.NullBool)
 		case grouptopicroute.FieldID:
 			values[i] = new(sql.NullInt64)
 		case grouptopicroute.FieldMessageDirection, grouptopicroute.FieldStatus:
@@ -86,6 +90,12 @@ func (_m *GroupTopicRoute) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field deadline", values[i])
 			} else if value.Valid {
 				_m.Deadline = value.Time
+			}
+		case grouptopicroute.FieldDirectText:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field direct_text", values[i])
+			} else if value.Valid {
+				_m.DirectText = value.Bool
 			}
 		case grouptopicroute.FieldClaimToken:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
@@ -151,6 +161,9 @@ func (_m *GroupTopicRoute) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("deadline=")
 	builder.WriteString(_m.Deadline.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("direct_text=")
+	builder.WriteString(fmt.Sprintf("%v", _m.DirectText))
 	builder.WriteString(", ")
 	if v := _m.ClaimToken; v != nil {
 		builder.WriteString("claim_token=")

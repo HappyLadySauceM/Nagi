@@ -196,7 +196,7 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		return domain.IngestResult{}, err
 	}
 	if in.Kind == domain.KindGroup && !in.ArchiveOnly && in.SenderID > 0 && in.SenderID != in.BotID && in.PlatformMessageID != 0 {
-		if err := registerTopicRoute(ctx, c, conv, message); err != nil {
+		if err := registerTopicRoute(ctx, c, conv, message, in.DirectText); err != nil {
 			return domain.IngestResult{}, fmt.Errorf("conversation: register topic route: %w", err)
 		}
 	}

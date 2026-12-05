@@ -407,6 +407,10 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		})
 		rt.Settings = settingsService
 		rt.SettingsProvider = settingsProvider
+		ingress.SetCallNames(func(botID int64) map[string]string {
+			name, _ := accountCallName(settingsProvider.Settings().Role, rt.Registry, botID)
+			return map[string]string{"call_name": name, "qq_nickname": rt.Registry.BotNickname(botID)}
+		})
 		if err := startTracing(settingsService); err != nil {
 			return nil, err
 		}

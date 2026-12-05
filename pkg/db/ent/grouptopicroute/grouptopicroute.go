@@ -17,6 +17,8 @@ const (
 	FieldMessageDirection = "message_direction"
 	// FieldDeadline holds the string denoting the deadline field in the database.
 	FieldDeadline = "deadline"
+	// FieldDirectText holds the string denoting the direct_text field in the database.
+	FieldDirectText = "direct_text"
 	// FieldClaimToken holds the string denoting the claim_token field in the database.
 	FieldClaimToken = "claim_token"
 	// FieldLeaseExpiresAt holds the string denoting the lease_expires_at field in the database.
@@ -33,6 +35,7 @@ var Columns = []string{
 	FieldConversationID,
 	FieldMessageDirection,
 	FieldDeadline,
+	FieldDirectText,
 	FieldClaimToken,
 	FieldLeaseExpiresAt,
 	FieldStatus,
@@ -51,6 +54,8 @@ func ValidColumn(column string) bool {
 var (
 	// DefaultMessageDirection holds the default value on creation for the "message_direction" field.
 	DefaultMessageDirection string
+	// DefaultDirectText holds the default value on creation for the "direct_text" field.
+	DefaultDirectText bool
 	// DefaultStatus holds the default value on creation for the "status" field.
 	DefaultStatus string
 )
@@ -76,6 +81,11 @@ func ByMessageDirection(opts ...sql.OrderTermOption) OrderOption {
 // ByDeadline orders the results by the deadline field.
 func ByDeadline(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeadline, opts...).ToFunc()
+}
+
+// ByDirectText orders the results by the direct_text field.
+func ByDirectText(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDirectText, opts...).ToFunc()
 }
 
 // ByClaimToken orders the results by the claim_token field.

@@ -3,6 +3,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 
@@ -321,76 +321,7 @@ func nameCalled(in domain.Input) (summoned, referenceOnly bool) {
 	if in.CallIdentity == nil || in.CallIdentity.BotID != in.Task.BotID {
 		return false, false
 	}
-	return nameCall(in.Task.Message.Text, in.CallNames())
-}
-
-func nameCall(text string, names map[string]string) (summoned, referenceOnly bool) {
-	lower := strings.ToLower(strings.TrimSpace(text))
-	for _, name := range names {
-		candidate := strings.ToLower(strings.TrimSpace(name))
-		if candidate == "" {
-			continue
-		}
-		rest, ok := strings.CutPrefix(lower, candidate)
-		if !ok {
-			continue
-		}
-		if rest == "" {
-			return true, false
-		}
-		r := []rune(rest)[0]
-		if unicode.IsSpace(r) || unicode.IsPunct(r) || r >= 0x2E80 {
-			// Latin name glued to CJK speech: still a name call.
-			// 拉丁名直接粘连中文说话内容：仍是名称召唤。
-			return calledSuffix(rest)
-		}
-	}
-	// Users summon by a truncated nickname too: a leading latin token that a
-	// configured name starts with (>=4 runes) counts as a name call —
-	// "ssddffqxc在不在？" addresses "ssddffqxc547".
-	// 用户也用被截断的昵称召唤：开头拉丁词元是某个已配置名称的前缀
-	// （>=4 字符）即构成名称召唤——"ssddffqxc在不在？" 就是在叫
-	// "ssddffqxc547"。
-	token := leadingLatinToken(lower)
-	if len(token) >= 4 {
-		for _, name := range names {
-			candidate := strings.ToLower(strings.TrimSpace(name))
-			if len(candidate) > len(token) && strings.HasPrefix(candidate, token) {
-				return calledSuffix(lower[len(token):])
-			}
-		}
-	}
-	return false, false
-}
-
-func calledSuffix(rest string) (summoned, referenceOnly bool) {
-	body := strings.TrimFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
-	switch body {
-	case "谢谢", "谢谢你", "谢谢啦", "感谢", "多谢", "辛苦了", "再见", "拜拜":
-		return false, true
-	}
-	for _, prefix := range []string{"说过", "刚才说", "之前说", "说：", "说:", "说“", "说「", "说的是", "说停一下", "说别回", "说不要回复", "的回答", "的发言"} {
-		if strings.HasPrefix(body, prefix) {
-			return false, true
-		}
-	}
-	return true, false
-}
-
-// leadingLatinToken returns the lowercase latin-alnum token at the start of
-// text, or "" when the text does not begin with one.
-// leadingLatinToken 返回 text 开头的小写拉丁字母数字词元；不以拉丁字符开头
-// 时返回空串。
-func leadingLatinToken(text string) string {
-	token := make([]rune, 0, 16)
-	for _, r := range text {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-			token = append(token, r)
-			continue
-		}
-		break
-	}
-	return string(token)
+	return domain.NameCall(in.Task.Message.Text, in.CallNames())
 }
 
 // questionEvidence reports whether private message text carries question
@@ -438,7 +369,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				return nil
 			}
 			snapshot := decision.Snapshot.Input
-			history := replyHistory(domain.Input{Recent: snapshot.Recent, Request: snapshot.Request, Focus: snapshot.Focus, Policy: policy, Task: task}, decision)
+			history := replyHistory(domain.Input{Recent: snapshot.Recent, Request: snapshot.Request, Focus: snapshot.Focus, CallIdentity: snapshot.CallIdentity, SemanticV3: snapshot.SemanticV3, Now: snapshot.Now, Policy: policy, Task: task}, decision)
 			return d.executeDecidedReply(ctx, task, decision, runtime, recovery, history)
 		}
 	}
@@ -1012,6 +943,70 @@ func finalizeDecision(in domain.Input, decision domain.FinalDecision, meta domai
 // replyHistory returns the authorized history handed to the reply executor.
 // replyHistory 返回交给回复执行器的授权历史。
 func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Message {
+	history := replyEvidence(in, decision)
+	if in.Task.Kind != "group" || !in.Policy.AllowHistoryRead {
+		return history
+	}
+	var participation *domain.GroupParticipationResult
+	scopedGroup := false
+	if decision.Snapshot != nil {
+		snapshot := decision.Snapshot
+		participation = snapshot.Classification.GroupParticipation
+		scopedGroup = snapshot.Input.GroupParticipation || participation != nil
+		history = append(slices.Clone(history), snapshot.Input.GroupParticipationEvidence...)
+	}
+	refs := make(map[int64]bool)
+
+	if participation != nil && participation.Status == "complete" {
+		switch participation.Relation {
+		case domain.GroupRelationContinuation:
+			if participation.CandidateBound {
+				refs[participation.BoundReplyMessageID] = true
+				if participation.BoundSourceMessageID != 0 {
+					refs[participation.BoundSourceMessageID] = true
+				} else {
+					for _, message := range history {
+						if message.SenderID == in.Task.Message.SenderID && slices.Contains(participation.EvidenceMessageIDs, message.MessageID) {
+							refs[message.MessageID] = true
+						}
+					}
+				}
+			}
+		case domain.GroupRelationOpen:
+			for _, id := range participation.EvidenceMessageIDs {
+				refs[id] = true
+			}
+		}
+	}
+	if in.Focus != nil && strings.HasPrefix(decision.ReasonCode, "focus_") {
+		refs[in.Focus.MessageID] = true
+		refs[in.Focus.SourceMessageID] = true
+	}
+	waitMaterial := make(map[int64]bool)
+	if req := in.Request; req != nil && req.OriginJobID == in.Task.JobID {
+		for _, batch := range [][]domain.Message{req.Accumulated, req.Delta} {
+			for _, m := range batch {
+				if m.RowID > 0 && m.SenderID == in.Task.Message.SenderID {
+					waitMaterial[m.RowID] = true
+				}
+			}
+		}
+	}
+	if !scopedGroup {
+		if called, _ := nameCalled(in); !called && !in.MentionsBot() && !slices.ContainsFunc(in.Task.Segments, func(s obdomain.Segment) bool { return s.Type == obdomain.SegReply }) {
+			return history
+		}
+	}
+	history = slices.DeleteFunc(slices.Clone(history), func(m domain.Message) bool {
+		return (m.MessageID == 0 || (!refs[m.MessageID] && !in.Task.QuotesMessage(m.MessageID)) || m.MessageID == in.Task.Message.MessageID) && !waitMaterial[m.RowID]
+	})
+	slices.SortStableFunc(history, func(a, b domain.Message) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
+	})
+	return history
+}
+
+func replyEvidence(in domain.Input, decision domain.FinalDecision) []domain.Message {
 	if !in.Policy.AllowHistoryRead {
 		return nil
 	}
@@ -1330,6 +1325,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 		}
 		task.ReplySemanticV3 = decision.Snapshot != nil && decision.Snapshot.Input.SemanticV3
 		if decision.Snapshot != nil {
+			task.IndependentQuestion = decision.Snapshot.Input.IndependentQuestion
 			participation := decision.Snapshot.Classification.GroupParticipation
 			if participation != nil && participation.Status == "complete" {
 				task.ReplyPath = participation.ReplyPath
@@ -1472,6 +1468,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
 				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
 				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
+				IndependentQuestion:        independentQuestion(in, cls),
 				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
@@ -1615,6 +1612,18 @@ func snapshotRecent(in domain.Input) []domain.Message {
 	return recent
 }
 
+// independentQuestion requires an independently answerable trigger even when classification saw nearby turns.
+// independentQuestion 要求触发消息可独立作答，即使分类时曾看到相邻回合。
+func independentQuestion(in domain.Input, cls domain.Classification) bool {
+	p := cls.GroupParticipation
+	return in.Task.Kind == "group" && in.Task.Message.MessageID != 0 &&
+		(in.Request == nil || in.Request.OriginJobID != in.Task.JobID) &&
+		cls.Available && p != nil && p.Status == "complete" && p.Relation == domain.GroupRelationDirected &&
+		p.MessageState == domain.MessageStateComplete && !p.CandidateBound &&
+		(p.ReplyPath == domain.ReplyPathOrdinary || p.ReplyPath == domain.ReplyPathToolMedia) &&
+		len(p.EvidenceMessageIDs) == 1 && p.EvidenceMessageIDs[0] == in.Task.Message.MessageID
+}
+
 func snapshotGroupParticipationEvidence(in domain.Input, cls domain.Classification) []domain.Message {
 	if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || cls.GroupParticipation == nil {
 		return nil
@@ -1631,7 +1640,7 @@ func snapshotGroupParticipationEvidence(in domain.Input, cls domain.Classificati
 	for _, batch := range batches {
 		for _, message := range batch {
 			if message.MessageID != 0 && !known[message.MessageID] &&
-				slices.Contains(cls.GroupParticipation.EvidenceMessageIDs, message.MessageID) {
+				(in.Task.QuotesMessage(message.MessageID) || slices.Contains(cls.GroupParticipation.EvidenceMessageIDs, message.MessageID)) {
 				known[message.MessageID] = true
 				message.Segments = nil
 				evidence = append(evidence, message)

@@ -262,10 +262,12 @@ func participationQuotedRows(in domain.Input, active []contracts.InteractionSnap
 	if quote == "" {
 		return rows
 	}
-	for _, msg := range in.Recent {
-		if strconv.FormatInt(msg.MessageID, 10) != quote {
-			continue
-		}
+	index := slices.IndexFunc(in.Recent, func(msg domain.Message) bool {
+		return strconv.FormatInt(msg.MessageID, 10) == quote
+	})
+	if index >= 0 {
+		msg := in.Recent[index]
+		rows[msg.RowID] = true
 		for _, interaction := range active {
 			for _, turn := range interaction.CompletedTurns {
 				if turn.ReplyMessageRowID == msg.RowID {

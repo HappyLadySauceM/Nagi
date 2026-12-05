@@ -75,6 +75,7 @@ type SourceMessage struct {
 type IngestInput struct {
 	ReceivedAt        time.Time
 	ArchiveOnly       bool
+	DirectText        bool
 	ConsentControl    bool
 	BotID             int64
 	Kind              Kind

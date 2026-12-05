@@ -1814,3 +1814,26 @@ func TestOrdinaryGroupReplyStopsAfterUnconfirmedFirstSegment(t *testing.T) {
 		t.Fatal("unconfirmed first segment must stop the stream before reserving a second")
 	}
 }
+
+func TestIndependentCurrentQuestionKeepsLiveToolsWithoutMemoryRecall(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "Nagi，原神最新版本更新了什么？"
+	task.ReplyPath = intentdomain.ReplyPathToolMedia
+	task.IndependentQuestion = true
+	policies := enabledGroupPolicy()
+	for key, policy := range policies {
+		policy.AllowMemoryRead = true
+		policy.ToolPermissions = map[string]bool{"web.search": true}
+		policies[key] = policy
+	}
+	runtime := &fakeRuntime{text: "请查阅最新更新。"}
+	memory := &fakeMemoryReader{}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+	r.memory = memory
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if memory.calls != 0 || runtime.req.PlainReply || !runtime.req.PermissionOverrides["web.search"] {
+		t.Fatalf("memory calls=%d, plain=%t, permissions=%v", memory.calls, runtime.req.PlainReply, runtime.req.PermissionOverrides)
+	}
+}
