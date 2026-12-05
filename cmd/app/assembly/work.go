@@ -36,6 +36,7 @@ import (
 	echoinfra "github.com/HappyLadySauceM/Nagi/internal/echo/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memoryapp "github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
@@ -407,9 +408,10 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		})
 		rt.Settings = settingsService
 		rt.SettingsProvider = settingsProvider
-		ingress.SetCallNames(func(botID int64) map[string]string {
+		ingress.SetNameCallMatcher(func(botID int64, message string) bool {
 			name, _ := accountCallName(settingsProvider.Settings().Role, rt.Registry, botID)
-			return map[string]string{"call_name": name, "qq_nickname": rt.Registry.BotNickname(botID)}
+			match, _ := intentdomain.NameCall(message, map[string]string{"call_name": name, "qq_nickname": rt.Registry.BotNickname(botID)})
+			return match
 		})
 		if err := startTracing(settingsService); err != nil {
 			return nil, err

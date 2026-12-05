@@ -14,7 +14,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	botcontracts "github.com/HappyLadySauceM/Nagi/internal/bot/contracts"
-	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorydomain "github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -39,7 +38,7 @@ type Ingress struct {
 	identities  *observability.Identities
 	logger      *slog.Logger
 	fileNotices bool
-	callNames   func(int64) map[string]string
+	nameCall    func(int64, string) bool
 }
 
 // NewIngress validates dependencies and builds the handler. The originating
@@ -66,10 +65,10 @@ func (h *Ingress) EnableFileNotices() {
 	h.fileNotices = true
 }
 
-// SetCallNames configures the account names available during ingress without a model call.
-// SetCallNames 配置入站阶段无需调用模型即可取得的账号称呼。
-func (h *Ingress) SetCallNames(names func(int64) map[string]string) {
-	h.callNames = names
+// SetNameCallMatcher configures a local match against the receiving account's call names.
+// SetNameCallMatcher 配置接收账号称呼的本地匹配。
+func (h *Ingress) SetNameCallMatcher(match func(int64, string) bool) {
+	h.nameCall = match
 }
 
 func (h *Ingress) directText(botID int64, segments []obdomain.Segment) bool {
@@ -85,11 +84,7 @@ func (h *Ingress) directText(botID int64, segments []obdomain.Segment) bool {
 	if mentioned {
 		return true
 	}
-	if h.callNames == nil {
-		return false
-	}
-	called, _ := intentdomain.NameCall(text, h.callNames(botID))
-	return called
+	return h.nameCall != nil && h.nameCall(botID, text)
 }
 
 // Handle resolves the scope and ingests authorized messages. Unauthorized content

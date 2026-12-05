@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -373,7 +374,7 @@ func TestIngressMarksDirectTextsWithoutTreatingQuotesAsIndependent(t *testing.T)
 	}}
 	ingest := &fakeIngestor{}
 	h := newTestIngress(t, auth, ingest)
-	h.SetCallNames(func(int64) map[string]string { return map[string]string{"call_name": "Nagi"} })
+	h.SetNameCallMatcher(func(_ int64, text string) bool { return strings.HasPrefix(strings.ToLower(text), "nagi") })
 	for _, tc := range []struct {
 		text   string
 		prefix []obdomain.Segment
