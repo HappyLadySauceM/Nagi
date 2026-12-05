@@ -694,6 +694,7 @@ export interface InteractionChangeEntry {
 }
 
 export interface DecisionDetailEntry extends DecisionEntry {
+  firstQQReceiptMs?: number
   interactionChanges?: InteractionChangeEntry[]
   scores: Record<string, number>
   steps: DecisionStepEntry[]

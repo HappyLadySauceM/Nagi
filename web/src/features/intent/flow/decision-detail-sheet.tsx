@@ -46,7 +46,7 @@ const interactionStates: Record<string, string> = {
 }
 
 const interactionReasons: Record<string, string> = {
-  confirmed_delivery: '已确认送达', explicit_reply: '明确引用', focus_followup: '确认接续',
+  confirmed_delivery: '已确认送达', explicit_reply: '明确引用',
   delivery_failed: '确认未送达', delivery_unknown: '送达结果未知', deadline: '超过时限',
   permission_revoked: '会话授权变更', stop_requested: '发言者要求停止', focus_closed: '发言者结束交互',
 }
@@ -62,7 +62,7 @@ function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
           <li key={`${change.interactionId}:${index}`} className="rounded-md border px-3 py-2 text-sm">
             <div>{change.previous && `${interactionStates[change.previous] ?? change.previous} → `}{interactionStates[change.state] ?? change.state}</div>
             <div className="text-muted-foreground">
-              {interactionReasons[change.reason] ?? change.reason} · 发言者 {change.ownerSenderId} · 轮次消息 #{change.sourceMessageRowId}
+              {interactionReasons[change.reason] ?? reasonText(change.reason)} · 发言者 {change.ownerSenderId} · 轮次消息 #{change.sourceMessageRowId}
               {change.topicId != null && ` · 话题 #${change.topicId}`}
               {change.messageRowId > 0 && ` · 依据消息 #${change.messageRowId}`}
               {change.at && ` · ${formatDateTime(change.at)}`}
@@ -252,6 +252,18 @@ export function DecisionDetailSheet({
               )}
             </>
           ) : null}
+          {formal && (
+            <Card className="grid gap-3 p-5 text-sm sm:grid-cols-2">
+              <dl>
+                <dt className="text-muted-foreground">语义判定耗时</dt>
+                <dd>{formal.latencyMs > 0 ? `${formal.latencyMs} ms` : '未调用或未记录'}</dd>
+              </dl>
+              <dl>
+                <dt className="text-muted-foreground">入站至首条 QQ 回执</dt>
+                <dd>{formal.firstQQReceiptMs !== undefined ? `${formal.firstQQReceiptMs} ms` : '暂不可用'}</dd>
+              </dl>
+            </Card>
+          )}
           {formal && <GroupParticipationSummary detail={formal} />}
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}

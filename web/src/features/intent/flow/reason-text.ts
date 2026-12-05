@@ -53,8 +53,51 @@ export const BRANCH_TEXT: Record<string, string> = {
 }
 
 const REASON_TEXT: Record<string, string> = {
+  semantic_result_unknown: '中断，语义结果未知',
+  claim_lost: '任务领取已失效',
+  decision_cancelled: '判断取消',
+  decision_failed: '判断失败',
+  decision_persistence_failed: '决策记录写入失败',
+  not_revisited: '其他规则结束判定，冷却未恢复',
+  not_executed: '冷却未执行',
+  passed: '间隔超过阈值，放行',
+  input_missing: '间隔输入不可用',
+  disabled: '冷却已关闭',
+  equal: '间隔等于阈值，放行',
+  restored: '恢复冷却并拦截',
+  bypassed: '合格续接，绕过冷却',
+  deferred: '候选话题暂缓',
+  blocked: '直接拦截',
   // Scene engine codes (intent-flow-v2).
   // 场景引擎原因码（intent-flow-v2）。
+  focus_confirmation_answer: '回答了机器人上一轮的确认请求',
+  focus_choice_answer: '回答了机器人上一轮提供的选项',
+  focus_requested_material: '补充了机器人索取的材料',
+  focus_invited_question: '应机器人邀请提出问题',
+  focus_followup: '同一位群友继续向 Nagi 提问',
+  focus_other_recipient: '判断这句话在问其他群友',
+  target_other_recipient: '判断这句话在问其他群友',
+  focus_closed: '发送者已确认或结束本轮对话',
+  snapshot_legacy: '历史记录缺少决策快照',
+  snapshot_partial: '决策快照部分缺失',
+  replay_not_completed: '回放尚未完成',
+  prompt_current: '回放使用当前提示词',
+  background_destination_unavailable: '无法确认回放模型请求的目标',
+  semantic_replay_budget_exhausted: '语义回放预算已用尽',
+  intent_disabled: '语义识别未启用',
+  semantic_call_failed: '语义模型调用失败',
+  semantic_media_start: '模型请求因审计启动失败被拦截',
+  semantic_dispatch_unknown: '语义请求是否发送无法确认',
+  semantic_response_unusable: '语义模型响应无法使用',
+  background_destination_changed: '语义回放的模型请求目标已变更',
+  background_scope_denied: '当前会话未授权语义回放',
+  background_history_denied: '当前会话未授权读取历史消息',
+  background_disclosure_denied: '当前授权不允许向模型提供相关信息',
+  background_role_unavailable: '缺少可用的发言者角色信息',
+  background_memory_unavailable: '相关记忆无法读取',
+  background_evidence_missing: '缺少可用于语义回放的证据',
+  frozen_replay: '重算沿用原决策的语义结果',
+  simulation_rules_only: '模拟只执行规则',
   scene_directed: '场景分类为指向本机器人',
   open_group_reply: '群内有尚待回应的开放需求，机器人可以提供有效补充',
   participation_ambiguous: '对话归属未确定',
@@ -109,6 +152,30 @@ const REASON_TEXT: Record<string, string> = {
   semantic_unavailable: '语义服务不可用',
   rule_blocked: '规则明确拦截',
   force_reply: '版本化规则要求回复',
+  required_need: '群聊存在明确的回应需求',
+  partially_resolved: '问题已有部分答案',
+  incremental_value: '回复能提供额外帮助',
+  recent_activity_penalty: '近期发言频繁，降低回复优先级',
+  low_scene_confidence: '对当前场景把握不足',
+  scene_target_conflict: '场景与接收者判断不一致',
+  explicit_address: '发言明确指向机器人',
+  question_evidence: '消息中有明确提问',
+  quoted_bot_turn: '引用了机器人上一轮发言',
+  already_resolved_penalty: '问题已解决，降低回复优先级',
+  wait_no_new_evidence: '等待期间没有新证据，结束等待',
+  no_owned_request: '没有属于当前发送者的可取消请求',
+  control_not_addressed: '控制指令未明确指向本机器人',
+  semantic_direct_call: '语义确认呼叫本机器人',
+  call_addressing_uncertain: '无法确认呼叫本机器人',
+  awaiting_content: '等待同一位发送人补充内容',
+  awaited_content_received: '已收到同一位发送人补充的内容',
+  direct_name_call: '直接呼叫机器人名称',
+  unanswered_call_followup: '同一人追问尚未回应的呼叫',
+  topic_ambiguous: '无法可靠关联活跃话题',
+  topic_personal_exit: '发言者退出，话题仍活跃',
+  topic_close: '话题已结束',
+  private_normal_legacy: '私聊正常问候/提问/闲聊，按一对一策略回复',
+  model_media_audit_start_failed: '模型请求因审计启动失败被拦截',
 }
 
 export const SCENE_CLASS_TEXT: Record<string, string> = {
@@ -182,7 +249,11 @@ export const SCORE_V2_TEXT: Record<string, string> = {
   total: '总分 S',
 }
 
-/** Chinese fallback for old records whose backend reason text is absent. */
 export function reasonText(code: string, fromBackend?: string): string {
-  return fromBackend?.trim() || REASON_TEXT[code] || code || '未记录原因'
+  const text = fromBackend?.trim() ?? ''
+  if (code === 'focus_followup' || code === 'focus_other_recipient' || code === 'target_other_recipient') return REASON_TEXT[code]
+  if (text && text !== code && !/^(?:回放不可比较：)?[a-z0-9_.:-]+$/i.test(text)) return text
+  if (Object.hasOwn(REASON_TEXT, code)) return REASON_TEXT[code]
+  if (Object.hasOwn(REASON_TEXT, text)) return REASON_TEXT[text]
+  return '暂未提供原因说明'
 }

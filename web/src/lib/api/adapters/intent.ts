@@ -7,7 +7,7 @@ import type {
   ModelMediaEvidence,
   PictureEvidence,
 } from '../contracts'
-import { asArray, asRecord, contractError, readNumber, readOptionalString, readOptionalTime, readString } from './guard'
+import { asArray, asRecord, contractError, readNumber, readOptionalNumber, readOptionalString, readOptionalTime, readString } from './guard'
 import { toIntentRun } from './flow'
 
 const DECISIONS_ENDPOINT = '/api/v1/intent/decisions'
@@ -62,6 +62,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
   const shadowDecision = DECISION_KINDS.find(kind => kind === participation?.ShadowDecision)
   const detail: DecisionDetailEntry = {
     ...toDecisionEntry(record),
+    firstQQReceiptMs: readOptionalNumber(record, 'FirstQQReceiptMS', DECISIONS_ENDPOINT),
     ingress: ingress && {
       attachments: readAttachments(ingress.Attachments),
       messageId: readNumber(ingress, 'MessageID', DECISIONS_ENDPOINT),

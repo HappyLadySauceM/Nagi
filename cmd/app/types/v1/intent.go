@@ -66,6 +66,7 @@ type DecisionDetail struct {
 
 	GroupParticipation *GroupParticipationDetail           `json:",omitempty"`
 	InteractionChanges []intentcontracts.InteractionChange `json:",omitempty"`
+	FirstQQReceiptMS   *int64                              `json:",omitempty"`
 }
 
 type GroupParticipationDetail struct {

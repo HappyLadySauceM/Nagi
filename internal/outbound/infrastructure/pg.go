@@ -702,6 +702,7 @@ func (r *Repo) ListByJob(ctx context.Context, jobID int64) ([]domain.Record, err
 		if v.ErrorCode != nil {
 			record.ErrorCode = *v.ErrorCode
 		}
+		record.PlatformReceiptAt = v.PlatformReceiptAt
 		record.TargetKind = v.TargetKind
 		record.TargetID = v.TargetID
 		record.Action = v.Action

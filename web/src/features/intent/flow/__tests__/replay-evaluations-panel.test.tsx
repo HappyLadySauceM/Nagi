@@ -33,7 +33,7 @@ const summary = {
   Mode: 'recalculate',
   Name: '本地重算 A',
   Changed: true,
-  Summary: { Decision: 'silent', ReasonCode: '', ReasonText: '回复 → 沉默' },
+  Summary: { Decision: 'silent', ReasonCode: 'focus_other_recipient', ReasonText: 'focus_other_recipient' },
   CreatedAt: '2026-11-12T08:02:00Z',
   Reproduction: { FullyReproduced: false, Reasons: ['prompt_current'] },
 }
@@ -86,7 +86,10 @@ it('lists saved evaluations and compares two selected records', async () => {
             Changed: true,
             Original: run,
             Replay: { ...run, Summary: { ...run.Summary, Decision: 'silent' } },
-            Differences: [{ Field: 'Decision', Before: 'reply', After: 'silent' }],
+            Differences: [
+              { Field: 'Decision', Before: 'reply', After: 'silent' },
+              { Field: 'reason_code', Before: 'focus_followup', After: 'future_reason' },
+            ],
             Reproduction: { FullyReproduced: false, Reasons: ['prompt_current'] },
           }),
         )
@@ -115,7 +118,10 @@ it('lists saved evaluations and compares two selected records', async () => {
   expect(screen.getByText('Decision')).toBeVisible()
   expect(screen.getByText('reply')).toBeVisible()
   expect(screen.getByText('silent')).toBeVisible()
-  expect(screen.getByText(/非完全复现原因：prompt_current/)).toBeVisible()
+  expect(screen.getByText('同一位群友继续向 Nagi 提问')).toBeVisible()
+  expect(screen.getByText('暂未提供原因说明')).toBeVisible()
+  expect(screen.queryByText('future_reason')).toBeNull()
+  expect(screen.getByText(/非完全复现原因：回放使用当前提示词/)).toBeVisible()
   await waitFor(() => expect(screen.getByRole('button', { name: '对比所选' })).toBeEnabled())
   client.clear()
 })

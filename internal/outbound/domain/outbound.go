@@ -75,6 +75,7 @@ type Record struct {
 	ChargeChars       int
 	Status            Status
 	PlatformMessageID int64
+	PlatformReceiptAt *time.Time
 	ErrorCode         string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time

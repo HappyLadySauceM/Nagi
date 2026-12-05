@@ -3,10 +3,12 @@ package intent
 import (
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
-	"testing"
 )
 
 type auditDeliveryReader struct {
@@ -40,10 +42,31 @@ func TestDeliveryEvidence(t *testing.T) {
 		{"not visible", "restricted", evidenceLedger{owns: true, rows: []outbound.Record{{Text: "hidden"}}}, auditDeliveryReader{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := NewHandler(&svc.ServiceContext{Outbound: tc.ledger, Decisions: tc.decisions}).deliveryFor(context.Background(), 1, 2)
-			if got.Outcome != tc.outcome || got.Items == nil || len(got.Items) != 0 || got.Reason != "" || got.Denied != 0 {
+			got, firstReceiptAt := NewHandler(&svc.ServiceContext{Outbound: tc.ledger, Decisions: tc.decisions}).deliveryFor(context.Background(), 1, 2)
+			if got.Outcome != tc.outcome || got.Items == nil || len(got.Items) != 0 || got.Reason != "" || got.Denied != 0 || firstReceiptAt != nil {
 				t.Fatalf("unexpected projection: %+v", got)
 			}
 		})
+	}
+}
+
+func TestDeliveryEvidenceFirstReceipt(t *testing.T) {
+	first := time.Date(2026, time.December, 5, 12, 0, 1, 0, time.UTC)
+	later := first.Add(time.Second)
+	ignored := first.Add(-time.Second)
+	rows := []outbound.Record{
+		{Status: outbound.StatusSent, PlatformMessageID: 20, PlatformReceiptAt: &later},
+		{Status: outbound.StatusUnknown, PlatformReceiptAt: &ignored},
+		{Status: outbound.StatusSent, PlatformMessageID: 21, PlatformReceiptAt: &first},
+	}
+	handler := NewHandler(&svc.ServiceContext{Outbound: evidenceLedger{owns: true, rows: rows}})
+	_, got := handler.deliveryFor(context.Background(), 1, 2)
+	if got == nil || !got.Equal(first) {
+		t.Fatalf("first receipt = %v, want %v", got, first)
+	}
+	rows[0].PlatformReceiptAt = nil
+	_, got = handler.deliveryFor(context.Background(), 1, 2)
+	if got != nil {
+		t.Fatalf("first receipt = %v with one missing timestamp", got)
 	}
 }

@@ -51,7 +51,7 @@ export function DecisionConclusion({ run, showSnapshotStatus = true }: { run?: I
 
   const style = DECISION_STYLE[run.summary.decision]
   const Icon = style.icon
-  const summaryText = !run.summary.reasonCode && run.summary.decision === 'defer'
+  const summaryText = !run.summary.reasonCode && !run.summary.reasonText?.trim() && run.summary.decision === 'defer'
     ? '规则验证完成，尚未进行语义判定'
     : reasonText(run.summary.reasonCode, run.summary.reasonText)
   const counts = run.nodes.reduce(
@@ -78,11 +78,13 @@ export function DecisionConclusion({ run, showSnapshotStatus = true }: { run?: I
             <h2 className="mt-2 text-xl font-semibold tracking-tight">
               {summaryText}
             </h2>
-            <p className="mt-2 text-sm leading-relaxed opacity-80">
-              原因码 <span className="font-mono">{run.summary.reasonCode || '—'}</span>
-              {run.rulesetVersion ? <> · 规则版本 <span className="font-mono">{run.rulesetVersion}</span></> : null}
-              {run.model ? <> · 模型 <span className="font-mono">{run.model}</span></> : null}
-            </p>
+            {(run.rulesetVersion || run.model) && (
+              <p className="mt-2 text-sm leading-relaxed opacity-80">
+                {run.rulesetVersion ? <>规则版本 <span className="font-mono">{run.rulesetVersion}</span></> : null}
+                {run.rulesetVersion && run.model ? ' · ' : null}
+                {run.model ? <>模型 <span className="font-mono">{run.model}</span></> : null}
+              </p>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
