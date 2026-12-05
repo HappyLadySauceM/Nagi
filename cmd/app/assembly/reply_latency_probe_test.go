@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
@@ -30,6 +33,7 @@ type captureReplyProbe struct {
 	task    intentdomain.Task
 	runtime agentcontracts.Runtime
 	sentAt  []time.Time
+	readyAt []time.Time
 	usage   agentcontracts.Result
 	calls   int
 }
@@ -46,6 +50,7 @@ func (p *captureReplyProbe) SendGroupMessageReceipt(_ context.Context, _ obdomai
 	return int64(len(p.sentAt)), nil
 }
 func (p *captureReplyProbe) Reserve(_ context.Context, req outboundapp.Request) (outbounddomain.Record, error) {
+	p.readyAt = append(p.readyAt, time.Now())
 	return outbounddomain.Record{ID: req.ToolCallID, ClaimToken: p.task.ClaimToken, Sequence: len(p.sentAt) + 1}, nil
 }
 func (p *captureReplyProbe) MarkSending(context.Context, string, ...string) error { return nil }
@@ -101,12 +106,36 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 		t.Fatal("decrypt model credentials unavailable")
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: revision.Settings, Version: revision.Version})
+	alternate := os.Getenv("NAGI_REPLY_LATENCY_ALTERNATE") == "1"
+	probeSettings := revision.Settings.Clone()
+	if alternate {
+		for i := range probeSettings.Models.Profiles {
+			probeSettings.Models.Profiles[i].PlainReplyReasoningEffort = ""
+		}
+	}
+	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: probeSettings, Version: revision.Version})
 	catalog, err := settingsapp.NewService(settingsapp.Options{Repository: repo, Provider: provider, Cipher: vault, Logger: log})
 	if err != nil {
 		t.Fatal("model catalogue unavailable")
 	}
 	runtime := newModelRuntime(provider, catalog, nil, nil, log)
+	modelProfile, err := catalog.ResolveModel(ctx, "generation", 1, "group", 2)
+	if err != nil {
+		t.Fatal("resolve configured generation model failed")
+	}
+	var fast agentcontracts.Runtime
+	if alternate && modelProfile.Profile.Model == "group/hy4-flash" {
+		p := modelProfile.Profile
+		fast, err = einoinfra.NewRuntime(ctx, einoinfra.Config{HTTPHeaders: p.HTTPHeaders, ProviderDefaultOutput: p.MaxOutputTokens == 0,
+			BaseURL: p.BaseURL, APIKey: modelProfile.APIKey, Model: p.Model, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, PlainReplyReasoningEffort: "no_think",
+			ContextWindow: p.ContextWindow, MaxOutputTokens: p.MaxOutputTokens, HTTPTimeout: time.Duration(p.TimeoutSeconds) * time.Second,
+			Timeout: time.Duration(revision.Settings.Agent.MaxRunDurationSeconds) * time.Second,
+		})
+		if err != nil {
+			t.Fatal("initialize the generation model with explicit direct response mode failed")
+		}
+	}
+	t.Logf("probe generation model=%s configured_thinking=%t effort=%s", modelProfile.Profile.Model, modelProfile.Profile.Thinking, modelProfile.Profile.ReasoningEffort)
 	router := newSemanticRouter(provider, catalog, log)
 	decider, _, err := router.resolve(ctx)
 	if err != nil {
@@ -125,6 +154,15 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 		{"long", "请先用一段独立完整的话说明地球为何会有四季，再另起一段解释南北半球的差异，回答大约两百字。"},
 		{"long", "请先用一段独立完整的话解释为什么单元测试要覆盖边界，再另起一段用文字说明两个例子，回答大约两百字。"},
 	}
+	if alternate {
+		samples = []struct{ kind, text string }{
+			{"short", "一句话说明水平仪是做什么用的。"},
+			{"short", "请用一句话回答：潮汐和月球有什么关系？"},
+			{"long", "解释树叶为什么一般是绿色。请先独立写出结论，再空一行写原理和一个日常例子，共约一百五十字。"},
+			{"long", "为什么二分查找要求数据有序？请首段直接回答，第二段举两个能让初学者了解的简短例子。"},
+			{"long", "静摩擦力和滑动摩擦力有哪些差别？先用一段话独立回答，随后空一行写生活例子和简单解释。"},
+		}
+	}
 	for i, sample := range samples {
 		window := intentapp.RelationShadowInput{SelfSender: "agent", TriggerID: "m1", Messages: []intentapp.RelationShadowMessage{
 			{ID: "m1", Sender: "u1", Text: sample.text, QQ: intentapp.RelationShadowQQFacts{Mentions: []string{"agent"}}},
@@ -132,6 +170,12 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 		modes := []string{"buffered", "candidate"}
 		if i%2 == 1 {
 			modes = []string{"candidate", "buffered"}
+		}
+		if fast != nil {
+			modes = []string{"candidate", "candidate_no_think"}
+			if i%2 == 1 {
+				modes = []string{"candidate_no_think", "candidate"}
+			}
 		}
 		for _, mode := range modes {
 			start := time.Now()
@@ -147,10 +191,14 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 			if answer.GroupParticipation != nil && answer.GroupParticipation.Status == "complete" {
 				path = answer.GroupParticipation.ReplyPath
 			}
-			if mode == "candidate" {
+			if mode != "buffered" {
 				task.ReplyPath = path
 			}
-			probe := &captureReplyProbe{task: task, runtime: runtime}
+			var selectedRuntime agentcontracts.Runtime = runtime
+			if mode == "candidate_no_think" {
+				selectedRuntime = fast
+			}
+			probe := &captureReplyProbe{task: task, runtime: selectedRuntime}
 			replier, err := agentapp.NewReplier(agentapp.Options{Runtime: probe, Scopes: probe, Senders: probe, Recorder: probe, Outbound: probe, Logger: log,
 				Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
 			})
@@ -169,7 +217,12 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 			if !probe.usage.FirstTextAt.IsZero() {
 				firstText = probe.usage.FirstTextAt.Sub(start).Milliseconds()
 			}
-			t.Logf("probe sample=%d shape=%s mode=%s config=%d path=%s intent_ms=%d first_text_ms=%d first_capture_ms=%d last_capture_ms=%d complete_ms=%d parts=%d intent_calls=1 generation_runs=%d tool_calls=%d intent_input=%d intent_output=%d intent_usage=%t/%t gen_input=%d gen_output=%d", i+1, sample.kind, mode, revision.Version, path, intentMS, firstText, first, last, time.Since(start).Milliseconds(), len(probe.sentAt), probe.calls, len(probe.usage.ToolRuns), usage.InputTokens, usage.OutputTokens, usage.InputValue() != nil, usage.OutputValue() != nil, probe.usage.InputUsage, probe.usage.OutputUsage)
+			ready := int64(-1)
+			if len(probe.readyAt) > 0 {
+				ready = probe.readyAt[0].Sub(start).Milliseconds()
+			}
+			firstPara, _, hasParagraph := strings.Cut(probe.usage.Text, "\n\n")
+			t.Logf("probe sample=%d shape=%s mode=%s config=%d path=%s intent_ms=%d first_text_ms=%d first_ready_ms=%d first_paragraph_runes=%d has_paragraph=%t generated_runes=%d first_capture_ms=%d last_capture_ms=%d complete_ms=%d parts=%d intent_calls=1 generation_runs=%d tool_calls=%d intent_input=%d intent_output=%d intent_usage=%t/%t gen_input=%d gen_output=%d", i+1, sample.kind, mode, revision.Version, path, intentMS, firstText, ready, utf8.RuneCountInString(firstPara), hasParagraph, utf8.RuneCountInString(probe.usage.Text), first, last, time.Since(start).Milliseconds(), len(probe.sentAt), probe.calls, len(probe.usage.ToolRuns), usage.InputTokens, usage.OutputTokens, usage.InputValue() != nil, usage.OutputValue() != nil, probe.usage.InputUsage, probe.usage.OutputUsage)
 		}
 	}
 }

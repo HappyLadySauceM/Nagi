@@ -12,27 +12,28 @@ import (
 // Profile describes one model endpoint. Secret is encrypted at rest and omitted from public views.
 // Profile 描述一个模型端点。Secret 静态加密存储，公开视图会移除它。
 type Profile struct {
-	HTTPHeaders     map[string]string `json:",omitempty"`
-	HeaderSecrets   map[string]string `json:",omitempty"`
-	VerifiedVersion int64
-	VerifiedAt      time.Time
-	ID              string
-	Name            string
-	Usage           string
-	Protocol        string
-	BaseURL         string
-	Model           string
-	Images          bool
-	Tools           bool
-	Voice           string
-	Thinking        bool
-	ReasoningEffort string
-	ContextWindow   int
-	MaxOutputTokens int
-	TimeoutSeconds  int
-	Version         int64
-	HasCredential   bool
-	Secret          string `json:",omitempty"`
+	HTTPHeaders               map[string]string `json:",omitempty"`
+	HeaderSecrets             map[string]string `json:",omitempty"`
+	VerifiedVersion           int64
+	VerifiedAt                time.Time
+	ID                        string
+	Name                      string
+	Usage                     string
+	Protocol                  string
+	BaseURL                   string
+	Model                     string
+	Images                    bool
+	Tools                     bool
+	Voice                     string
+	Thinking                  bool
+	ReasoningEffort           string
+	PlainReplyReasoningEffort string `json:",omitempty"`
+	ContextWindow             int
+	MaxOutputTokens           int
+	TimeoutSeconds            int
+	Version                   int64
+	HasCredential             bool
+	Secret                    string `json:",omitempty"`
 }
 
 // Catalog is the versioned model catalogue persisted alongside system settings.

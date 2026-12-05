@@ -140,6 +140,38 @@ func validateSpeechMP3(ctx context.Context, audio []byte) error {
 	return nil
 }
 
+func (t HTTPTester) plainReply(ctx context.Context, m models.Resolved) error {
+	request := map[string]any{
+		"model": m.Profile.Model, "messages": []any{map[string]any{"role": "user", "content": "Reply with OK."}},
+		"stream": true, "reasoning_effort": m.Profile.PlainReplyReasoningEffort,
+	}
+	body, _ := json.Marshal(request)
+	raw, err := t.call(ctx, m, "/chat/completions", "application/json", body)
+	if err != nil {
+		return err
+	}
+	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
+		value, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+		if !ok {
+			continue
+		}
+		var chunk struct {
+			Choices []struct {
+				Delta struct{ Content string }
+			}
+		}
+		if json.Unmarshal(value, &chunk) != nil {
+			continue
+		}
+		for _, choice := range chunk.Choices {
+			if strings.TrimSpace(choice.Delta.Content) != "" {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("模型服务没有返回流式正文")
+}
+
 func (t HTTPTester) TestModel(ctx context.Context, m models.Resolved) error {
 	switch m.Profile.Usage {
 	case "generation":
@@ -149,6 +181,11 @@ func (t HTTPTester) TestModel(ctx context.Context, m models.Resolved) error {
 			}
 			if err := t.chat(ctx, m, kind); err != nil {
 				return fmt.Errorf("%s测试失败：%w", map[string]string{"text": "文字", "image": "图片", "tools": "工具调用"}[kind], err)
+			}
+		}
+		if m.Profile.PlainReplyReasoningEffort != "" {
+			if err := t.plainReply(ctx, m); err != nil {
+				return fmt.Errorf("普通回复流式测试失败：%w", err)
 			}
 		}
 		return nil

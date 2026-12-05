@@ -694,7 +694,7 @@ func canSplitReply(limits outbounddomain.Limits) bool {
 
 func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefix string) {
 	first, rest, ok := strings.Cut(text, "\n\n")
-	if !ok || strings.TrimSpace(rest) == "" || utf8.RuneCountInString(text) < 100 {
+	if !ok || strings.TrimSpace(rest) == "" {
 		return "", ""
 	}
 	part = strings.TrimSpace(first)

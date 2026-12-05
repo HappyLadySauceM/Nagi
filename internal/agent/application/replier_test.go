@@ -1713,10 +1713,11 @@ func TestOrdinaryGroupReplyDeliversWhileModelIsStillStreaming(t *testing.T) {
 	ledger := &streamTestLedger{firstReceipt: make(chan struct{})}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
-			Stream bool
-			Tools  []json.RawMessage
+			Stream          bool
+			Tools           []json.RawMessage
+			ReasoningEffort string `json:"reasoning_effort"`
 		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !body.Stream || len(body.Tools) != 0 {
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !body.Stream || len(body.Tools) != 0 || body.ReasoningEffort != "no_think" {
 			t.Errorf("expected a tool-free SSE request, got %+v (%v)", body, err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -1739,6 +1740,7 @@ func TestOrdinaryGroupReplyDeliversWhileModelIsStillStreaming(t *testing.T) {
 	ctx := context.Background()
 	runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{
 		BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Timeout: 8 * time.Second,
+		Thinking: true, ReasoningEffort: "high", PlainReplyReasoningEffort: "no_think",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1791,5 +1793,24 @@ func TestOrdinaryGroupReplyKeepsFullReplyWhenBudgetIsOne(t *testing.T) {
 	}
 	if !runtime.req.PlainReply || runtime.req.OnText != nil || !slices.Equal(sender.texts, []string{full}) {
 		t.Fatal("a budget of one must deliver the entire ordinary reply together")
+	}
+}
+
+func TestOrdinaryGroupReplyStopsAfterUnconfirmedFirstSegment(t *testing.T) {
+	answer := "把输入和输出分开验证，才能知道错误是在哪一层出现的。\n\n然后用例子说明。"
+	sender := &fakeSender{err: obcontracts.ErrActionTimeout}
+	ledger := &fakeLedger{}
+	runtime := &fakeRuntime{text: answer}
+	runtime.onRun = func(req agentcontracts.Request) {
+		runtime.err = req.OnText(answer)
+	}
+	r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, enabledGroupPolicy(), ledger)
+	task := groupTaskForAgent()
+	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	if err := r.ExecuteReply(context.Background(), task, nil); !errors.Is(err, obcontracts.ErrActionTimeout) {
+		t.Fatalf("expected first receipt time out: %v", err)
+	}
+	if len(ledger.reserved) != 1 || len(ledger.settled) != 1 || ledger.settled[0].Status != outbounddomain.StatusUnknown {
+		t.Fatal("unconfirmed first segment must stop the stream before reserving a second")
 	}
 }
