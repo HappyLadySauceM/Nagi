@@ -9,6 +9,7 @@ import type {
 } from '../../../lib/api/contracts'
 import { isSceneEngineRun } from './flow-versions'
 import { FlowNodeDetail } from './flow-node-detail'
+import { reasonText } from './reason-text'
 
 const STATUS_META: Record<
   IntentRunNode['status'],
@@ -130,7 +131,7 @@ export function FlowCanvas({
                   </Badge>
                 </span>
                 <span className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {runNode?.summary || node.description}
+                  {runNode?.reasonCode && runNode.summary ? reasonText(runNode.reasonCode, runNode.summary) : runNode?.summary || node.description}
                 </span>
                 <span className="mt-auto flex items-center gap-1 pt-3 text-[10px] text-muted-foreground">
                   <Icon className="size-3" aria-hidden />

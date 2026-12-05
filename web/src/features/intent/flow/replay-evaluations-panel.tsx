@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { reasonText } from './reason-text'
 import { GitCompareArrows, History, RefreshCw } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
@@ -60,19 +61,19 @@ function EvaluationSummary({ evaluation }: { evaluation: ReplayEvaluation }) {
         <div>
           <div className="text-xs text-muted-foreground">原结论</div>
           <div className="mt-1">
-            {evaluation.before.summary.decision} · {evaluation.before.summary.reasonText || evaluation.before.summary.reasonCode}
+            {evaluation.before.summary.decision} · {reasonText(evaluation.before.summary.reasonCode, evaluation.before.summary.reasonText)}
           </div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">评估结果</div>
           <div className="mt-1">
-            {evaluation.after.summary.decision} · {evaluation.after.summary.reasonText || evaluation.after.summary.reasonCode}
+            {evaluation.after.summary.decision} · {reasonText(evaluation.after.summary.reasonCode, evaluation.after.summary.reasonText)}
           </div>
         </div>
       </div>
       {evaluation.reproduction.reasons.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          非完全复现原因：{evaluation.reproduction.reasons.join('；')}
+          非完全复现原因：{evaluation.reproduction.reasons.map((reason) => reasonText(reason)).join('；')}
         </p>
       ) : null}
       {evaluation.mode === 'model' ? <ReplayUsagePanel replay={evaluation.after.replay} /> : null}
@@ -184,7 +185,7 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
                       {evaluation.summary.decision === 'not_comparable' ? '不可比较' : evaluation.changed ? '有变化' : '一致'}
                     </Badge>
                     <span className="ml-2 text-meta text-muted-foreground">
-                      {evaluation.summary.reasonText || evaluation.summary.reasonCode || '—'}
+                      {reasonText(evaluation.summary.reasonCode, evaluation.summary.reasonText)}
                     </span>
                   </TableCell>
                   <TableCell><ReproductionBadge reproduction={evaluation.reproduction} /></TableCell>
@@ -227,7 +228,7 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
             </div>
             {incomparableRuns.length > 0 ? (
               <p className="text-sm text-muted-foreground">
-                {incomparableRuns.map((run) => run.summary.reasonText || run.summary.reasonCode).join('；')}
+                {incomparableRuns.map((run) => reasonText(run.summary.reasonCode, run.summary.reasonText)).join('；')}
               </p>
             ) : comparison.data.differences.length === 0 ? (
               <p className="text-sm text-muted-foreground">两条记录的决策、原因和版本字段一致。</p>
@@ -243,9 +244,9 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
                 <TableBody>
                   {comparison.data.differences.map((difference) => (
                     <TableRow key={difference.field}>
-                      <TableCell className="font-mono text-meta">{difference.field}</TableCell>
-                      <TableCell className="max-w-72 break-words">{difference.before || '—'}</TableCell>
-                      <TableCell className="max-w-72 break-words">{difference.after || '—'}</TableCell>
+                      <TableCell className="text-meta">{difference.field === 'reason_code' ? '原因' : difference.field}</TableCell>
+                      <TableCell className="max-w-72 break-words">{difference.field === 'reason_code' ? reasonText(difference.before) : difference.before || '—'}</TableCell>
+                      <TableCell className="max-w-72 break-words">{difference.field === 'reason_code' ? reasonText(difference.after) : difference.after || '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -253,7 +254,7 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
             )}
             {comparison.data.reproduction.reasons.length > 0 ? (
               <p className="text-xs text-muted-foreground">
-                非完全复现原因：{comparison.data.reproduction.reasons.join('；')}
+                非完全复现原因：{comparison.data.reproduction.reasons.map((reason) => reasonText(reason)).join('；')}
               </p>
             ) : null}
           </div>

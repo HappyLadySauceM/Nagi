@@ -1,3 +1,4 @@
+import { reasonText } from './reason-text'
 import { useState } from 'react'
 import { ArrowRight, RefreshCw } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
@@ -111,7 +112,7 @@ function InboundWorkbench({ botId, onViewAll, history }: { botId?: number; onVie
                     <span className="text-meta text-muted-foreground">{jobStatus[row.jobStatus] ?? (row.jobStatus || '无任务')}</span>
                   </div>
                 </TableCell>
-                <TableCell className="font-mono text-meta">{row.reasonCode || '—'}</TableCell>
+                <TableCell className="text-meta">{reasonText(row.reasonCode)}</TableCell>
                 <TableCell className="text-meta text-muted-foreground">{row.model || '未调用语义模型'}</TableCell>
                 <TableCell className="whitespace-nowrap text-right text-meta text-muted-foreground">
                   {row.receivedAt ? formatRelativeTime(row.receivedAt) : '—'}

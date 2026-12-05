@@ -2,6 +2,7 @@ import { Badge } from '../../../components/ui/badge'
 import { FeedbackState } from '../../../components/feedback-state'
 import { DECISION_PHASE_LABELS, type DecisionDetailEntry } from '../../../lib/api/contracts'
 import { formatDateTime } from '../../../lib/format'
+import { reasonText } from './reason-text'
 
 /**
  * Legacy linear timeline. Rows recorded before the fixed-flow snapshot existed
@@ -62,7 +63,7 @@ export function LegacyStepTimeline({ detail }: { detail: DecisionDetailEntry }) 
                 </span>
                 {step.reasonCode ? (
                   <span className="font-mono text-meta text-muted-foreground">
-                    {step.reasonCode}
+                    {reasonText(step.reasonCode)}
                   </span>
                 ) : null}
               </div>
@@ -86,7 +87,7 @@ export function LegacyStepTimeline({ detail }: { detail: DecisionDetailEntry }) 
                               : '未命中'}
                         </Badge>
                         <span className="ml-2 text-muted-foreground">
-                          {String(row.ReasonCode ?? '')}
+                          {reasonText(String(row.ReasonCode ?? ''))}
                         </span>
                       </li>
                     )
@@ -95,7 +96,7 @@ export function LegacyStepTimeline({ detail }: { detail: DecisionDetailEntry }) 
               ) : null}
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-meta">
                 {Object.entries(step.detail)
-                  .filter(([key]) => key !== 'evaluations')
+                  .filter(([key]) => !['evaluations', 'reason_code', 'ReasonCode'].includes(key))
                   .map(([key, value]) => (
                     <div key={key} className="contents">
                       <dt className="truncate text-muted-foreground">{key}</dt>

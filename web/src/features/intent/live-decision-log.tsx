@@ -8,7 +8,8 @@ import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { formatDateTime } from '../../lib/format'
 import { DecisionDetailSheet } from './flow/decision-detail-sheet'
-import { compareRunRows, rowKey, runReasonText, stageLabel, type RunRow } from './live-decision-data'
+import { reasonText } from './flow/reason-text'
+import { compareRunRows, rowKey, stageLabel, type RunRow } from './live-decision-data'
 import { useLiveDecisions } from './use-live-decisions'
 
 const states: Record<string, string> = { running: '判断中', completed: '已结束', failed: '失败', interrupted: '中断', unknown: '历史记录 · 实时证据未知' }
@@ -44,7 +45,7 @@ const RunTableRow = memo(function RunTableRow({ row, recent, onSelect, onLeave }
     <TableCell className="whitespace-nowrap py-2">
       {row.decision ? <Badge variant={row.decision === 'reply' ? 'success' : 'secondary'}>{decisions[row.decision] ?? row.decision}</Badge> : '—'}
     </TableCell>
-    <TableCell className="min-w-40 py-2 text-muted-foreground">{row.reason ? runReasonText(row.reason) : '—'}</TableCell>
+    <TableCell className="min-w-40 py-2 text-muted-foreground">{row.decision || row.reason ? reasonText(row.reason) : '—'}</TableCell>
     <TableCell className="whitespace-nowrap py-2 text-muted-foreground">
       <time dateTime={row.startedAt}>{formatDateTime(row.startedAt)}</time>
     </TableCell>
@@ -90,7 +91,7 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
   const all = live.view?.history?.map(row => byKey.get(rowKey(row)) ?? row) ?? dated
   const shown = recent
     ? all.filter(row => row.decisionId > 0)
-    : all.filter(row => row.conversationId.includes(conversation.trim()) && row.reason.includes(reason.trim()))
+    : all.filter(row => row.conversationId.includes(conversation.trim()) && (reasonText(row.reason).includes(reason.trim()) || row.reason.includes(reason.trim())))
   const first = Math.min(offset, Math.max(0, Math.ceil(shown.length / pageSize) - 1) * pageSize)
   const page = recent ? shown.slice(0, recentSize) : shown.slice(first, first + pageSize)
   const anchor = byKey.get(selection.key)
@@ -110,7 +111,7 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
         {!recent && <div className="flex flex-wrap items-center gap-2">
           <Input className="w-full sm:w-56" aria-label="会话 ID" placeholder="按会话 ID 筛选" value={conversation}
             onChange={event => { setConversation(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
-          <Input className="w-full sm:w-56" aria-label="原因码筛选" placeholder="按原因码筛选" value={reason}
+          <Input className="w-full sm:w-56" aria-label="原因筛选" placeholder="按原因筛选" value={reason}
             onChange={event => { setReason(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
           <Button variant="outline" size="sm" onClick={live.reset}>刷新</Button>
           <span className="ml-auto text-xs text-muted-foreground">实时连接已授权</span>

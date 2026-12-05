@@ -126,6 +126,9 @@ it.each([false, true])('shows verified group participation and the stored final 
       return Promise.resolve(response({
         ...detail,
         Decision: 'silent',
+        LatencyMS: 460,
+        FirstQQReceiptMS: 7250,
+        Run: { ...run, Summary: { Decision: 'silent', ReasonCode: 'focus_other_recipient', ReasonText: 'focus_other_recipient' } },
         GroupParticipation: {
           Status: 'complete',
           Relation: 'same_speaker_continuation',
@@ -149,8 +152,13 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(card.getByText(shadow ? '旁路歧义偏好' : '歧义偏好')).toBeVisible()
   expect(card.getByText('发言指向有轻度歧义，按同一发言者已有的已送达回复接续')).toBeVisible()
   expect(card.getByText('沉默')).toBeVisible()
+  expect(screen.getByRole('heading', { name: '判断这句话在问其他群友' })).toBeVisible()
+  expect(screen.queryByText('focus_other_recipient')).toBeNull()
+  expect(screen.getByText('语义判定耗时').nextElementSibling).toHaveTextContent('460 ms')
+  expect(screen.getByText('入站至首条 QQ 回执').nextElementSibling).toHaveTextContent('7250 ms')
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()
+    expect(card.getByText(/同一位群友继续向 Nagi 提问/)).toBeVisible()
     expect(card.getByText('旁路候选动作').nextElementSibling).toHaveTextContent('回复')
     expect(card.getByText('实际最终动作')).toBeVisible()
     expect(screen.queryByRole('button', { name: '按当前策略重算' })).toBeNull()

@@ -22,6 +22,7 @@ import (
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -167,7 +168,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	delivery := h.deliveryFor(r.Context(), record.BotID, record.JobID)
+	delivery, firstReceiptAt := h.deliveryFor(r.Context(), record.BotID, record.JobID)
 	if !history {
 		for i := range delivery.Items {
 			delivery.Items[i].Text = ""
@@ -192,6 +193,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ingress != nil && history && h.auditSourceAllowed(r.Context(), record.BotID, record.ConversationID, ingress.Message.ID) {
+			if ingress.ReceivedAt != nil && firstReceiptAt != nil && !firstReceiptAt.Before(*ingress.ReceivedAt) {
+				elapsed := firstReceiptAt.Sub(*ingress.ReceivedAt).Milliseconds()
+				detail.FirstQQReceiptMS = &elapsed
+			}
 			msg := ingress.Message
 			text := msg.Text
 			var segmentTypes []string
@@ -397,9 +402,9 @@ func (h *Handler) Flow(w http.ResponseWriter, r *http.Request) {
 	common.WriteSuccess(w, intentdomain.FixedFlow())
 }
 
-// deliveryFor reads the independent outbound outcome of one decision job.
-// deliveryFor 读取一条决策任务独立的出站结果。
-func (h *Handler) deliveryFor(ctx context.Context, botID, jobID int64) intentcontracts.Delivery {
+// deliveryFor reads the outbound outcome and earliest confirmed receipt when all receipt times are known.
+// deliveryFor 读取出站结果，并在所有确认回执的时间均已知时返回最早的回执时间。
+func (h *Handler) deliveryFor(ctx context.Context, botID, jobID int64) (intentcontracts.Delivery, *time.Time) {
 	out := intentcontracts.Delivery{Items: []intentcontracts.DeliveryItem{}}
 	rows, summary, err := h.svcCtx.DecisionDelivery(ctx, botID, jobID)
 	if err != nil {
@@ -407,16 +412,28 @@ func (h *Handler) deliveryFor(ctx context.Context, botID, jobID int64) intentcon
 		if errors.Is(err, svc.ErrDecisionDeliveryJob) {
 			out.Outcome = "restricted"
 		}
-		return out
+		return out, nil
 	}
 	out.Outcome, out.Reason, out.Denied = summary.Outcome, summary.Reason, summary.Denied
+	var firstReceiptAt *time.Time
+	receiptTimesKnown := summary.Outcome != "restricted"
 	for _, row := range rows {
+		if row.Status == outbounddomain.StatusSent {
+			if row.PlatformMessageID == 0 || row.PlatformReceiptAt == nil {
+				receiptTimesKnown = false
+			} else if firstReceiptAt == nil || row.PlatformReceiptAt.Before(*firstReceiptAt) {
+				firstReceiptAt = row.PlatformReceiptAt
+			}
+		}
 		out.Items = append(out.Items, intentcontracts.DeliveryItem{
 			ID: row.ID, Sequence: row.Sequence, Status: string(row.Status), Text: row.Text,
 			PlatformMessageID: row.PlatformMessageID, ErrorCode: row.ErrorCode,
 		})
 	}
-	return out
+	if !receiptTimesKnown {
+		firstReceiptAt = nil
+	}
+	return out, firstReceiptAt
 }
 
 // Recalculate re-runs policy and rules from a stored snapshot without model calls.

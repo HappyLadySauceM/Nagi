@@ -102,6 +102,7 @@ type IngestResult struct {
 // JobIngress links a stored inbound message to the job that processes it.
 // JobIngress 关联已存入站消息和处理它的任务。
 type JobIngress struct {
+	ReceivedAt  *time.Time
 	Kind        Kind
 	TargetID    int64
 	Message     Message

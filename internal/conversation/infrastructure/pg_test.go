@@ -82,6 +82,7 @@ func TestConversationIngestDedupAndJobCycle(t *testing.T) {
 	const botID, senderID = 991001, 991004
 	groupID := base % 1_000_000_000
 	platformMessageID := base
+	received := time.Unix(0, base).UTC().Truncate(time.Microsecond)
 	input := domain.IngestInput{
 		BotID: botID, Kind: domain.KindGroup, TargetID: groupID,
 		PlatformMessageID: platformMessageID, SenderID: senderID,
@@ -92,6 +93,7 @@ func TestConversationIngestDedupAndJobCycle(t *testing.T) {
 		},
 		TraceParent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
 		TraceState:  "vendor=value",
+		ReceivedAt:  received,
 	}
 
 	first, err := repo.Ingest(ctx, input)
@@ -105,7 +107,8 @@ func TestConversationIngestDedupAndJobCycle(t *testing.T) {
 	ingress, err := repo.JobIngress(ctx, botID, first.JobID)
 	if err != nil || ingress == nil || ingress.Message.ID != first.MessageID ||
 		ingress.Message.SenderID != senderID || ingress.Message.PlatformMessageID != platformMessageID ||
-		ingress.TraceParent != input.TraceParent || ingress.Status != "pending" {
+		ingress.TraceParent != input.TraceParent || ingress.Status != "pending" ||
+		ingress.ReceivedAt == nil || !ingress.ReceivedAt.Equal(received) {
 		t.Fatalf("job ingress = %+v, err = %v", ingress, err)
 	}
 	if other, err := repo.JobIngress(ctx, botID+1, first.JobID); err != nil || other != nil {

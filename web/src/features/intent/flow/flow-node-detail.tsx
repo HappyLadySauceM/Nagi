@@ -594,7 +594,7 @@ function ScoreDetail({ detail }: { detail: Record<string, unknown> }) {
       </p>
       {reasons.length > 0 ? (
         <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
-          {reasons.map(reason => <li key={reason}>{reason}</li>)}
+          {reasons.map(reason => <li key={reason}>{reasonText('', reason)}</li>)}
         </ul>
       ) : null}
     </Section>
@@ -640,13 +640,14 @@ const TOPIC_SOURCE_TEXT: Record<string, string> = {
 
 function DecisionDetail({ detail, sceneEngine }: { detail: Record<string, unknown>; sceneEngine?: boolean }) {
   const topic = isRecord(detail.Topic) ? detail.Topic : null
+  const code = typeof detail.ReasonCode === 'string' ? detail.ReasonCode : ''
+  const text = typeof detail.ReasonText === 'string' ? detail.ReasonText : undefined
   return (
     <Section title="最终判定">
       <FieldGrid
         rows={[
           ['决策', typeof detail.Decision === 'string' ? BRANCH_TEXT[detail.Decision] ?? detail.Decision : detail.Decision],
-          ['原因', typeof detail.ReasonText === 'string' && detail.ReasonText ? detail.ReasonText : typeof detail.ReasonCode === 'string' && detail.ReasonCode ? reasonText(detail.ReasonCode) : undefined],
-          ['原因码', detail.ReasonCode],
+          ['原因', code || text ? reasonText(code, text) : undefined],
           ...(sceneEngine ? [
             ['控制动作', sceneLabel(CONTROL_TASK_TEXT, detail.ControlTask)],
             ['等待时长', typeof detail.WaitTimeMS === 'number' && detail.WaitTimeMS > 0 ? `${String(detail.WaitTimeMS)} ms` : undefined],
@@ -689,16 +690,19 @@ function NodeRunBody({
   contextSheet: boolean
   sceneEngine?: boolean
 }) {
+  const rulesNode = runNode.nodeId === 'rules' || node?.kind === 'rules'
+  const summary = runNode.reasonCode && runNode.summary ? reasonText(runNode.reasonCode, runNode.summary) : runNode.summary
+  const reason = runNode.reasonCode ? reasonText(runNode.reasonCode) : undefined
   const conclusionRows: Array<[string, unknown]> = [
     ['状态', runNode.branch === 'live_interrupted' ? '中断' : runNode.branch === 'live_unknown' ? '结果未知' : runNode.branch === 'live_started' ? '进行中' : STATUS_META[runNode.status].label],
     ['版本', `v${runNode.version}`],
     ['分支', BRANCH_TEXT[runNode.branch] ?? runNode.branch],
-    ['原因码', runNode.reasonCode],
+    ['原因', !rulesNode && reason !== summary ? reason : undefined],
     ['耗时', runNode.nodeId === 'semantic' && runNode.status === 'unknown' ? '未知' : `${runNode.durationMs} ms`],
   ]
   const conclusion = (
     <Section title="节点结论" loose={contextSheet}>
-      <p className="text-sm leading-relaxed">{runNode.summary || '未记录节点摘要。'}</p>
+      <p className="text-sm leading-relaxed">{summary || '未记录节点摘要。'}</p>
       <FieldGrid rows={conclusionRows} loose={contextSheet} />
     </Section>
   )
@@ -708,7 +712,7 @@ function NodeRunBody({
       ? <PreprocessDetail detail={runNode.detail} />
       : runNode.nodeId === 'classify' || node?.kind === 'classify'
         ? <ClassifyDetail detail={runNode.detail} />
-        : runNode.nodeId === 'rules' || node?.kind === 'rules'
+        : rulesNode
           ? sceneEngine
             ? <SceneRulesDetail detail={runNode.detail} reasonCode={runNode.reasonCode} />
             : <>

@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/page-header'
 import { formatUpdatedAt } from '../../lib/format'
 import { cn } from '../../lib/utils'
 import { DECISION_LABELS, JOB_STATUS_LABELS, MEMORY_STATUS_LABELS } from '../../lib/api/contracts'
+import { reasonText } from '../intent/flow/reason-text'
 import { accountLabel, useAccountContext } from '../accounts/account-context'
 import { SYSTEM_QUERY_KEYS, useMetrics, useStatus } from '../system/queries'
 import { ConnectionCard } from './components/connection-card'
@@ -97,7 +98,7 @@ export function DashboardPage() {
   const decisionRows: DistributionRow[] | undefined = metrics.data?.intentDecisions24h.map(
     (item) => ({
       key: `${item.decision}:${item.reasonCode}`,
-      label: `${DECISION_LABELS[item.decision] ?? item.decision} · ${item.reasonCode}`,
+      label: `${DECISION_LABELS[item.decision] ?? item.decision} · ${reasonText(item.reasonCode)}`,
       count: item.count,
     }),
   )

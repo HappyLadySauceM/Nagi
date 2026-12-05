@@ -297,7 +297,7 @@ func (s *ServiceContext) projectDecisionDelivery(ctx context.Context, bot int64,
 		return outbounddomain.Record{}, false
 	}
 	if !sourceContent || !targetContent {
-		row.Text, row.PlatformMessageID = "", 0
+		row.Text, row.PlatformMessageID, row.PlatformReceiptAt = "", 0, nil
 	}
 	return row, true
 }

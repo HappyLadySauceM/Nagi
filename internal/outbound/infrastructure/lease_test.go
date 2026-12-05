@@ -69,7 +69,8 @@ func TestSettlementAndHistoryRollbackTogether(t *testing.T) {
 		}
 	}
 	t.Cleanup(drop)
-	outcome := application.Outcome{Status: domain.StatusSent, PlatformMessageID: 2468}
+	received := time.Now().UTC().Truncate(time.Microsecond)
+	outcome := application.Outcome{Status: domain.StatusSent, PlatformMessageID: 2468, ReceiptAt: &received}
 	if err := f.repo.Settle(ctx, record.ID, outcome, f.claim); err == nil {
 		t.Fatal("injected history failure was ignored")
 	}
@@ -87,6 +88,13 @@ func TestSettlementAndHistoryRollbackTogether(t *testing.T) {
 	}
 	if err := f.pool.QueryRow(ctx, "SELECT count(*) FROM messages WHERE outbound_id=$1 AND sent_status='sent'", record.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("atomic history missing: %d %v", count, err)
+	}
+	rows, err := f.repo.ListByJob(ctx, f.jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].PlatformReceiptAt == nil || !rows[0].PlatformReceiptAt.Equal(received) {
+		t.Fatalf("receipt time missing from delivery list: %+v", rows)
 	}
 }
 

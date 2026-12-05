@@ -282,7 +282,7 @@ func (r *Repo) JobIngress(ctx context.Context, botID, jobID int64) (*domain.JobI
 	}
 	return &domain.JobIngress{
 		Kind: domain.Kind(conversation.Kind), TargetID: conversation.TargetID,
-		Message: message, TraceParent: job.Traceparent, Status: job.Status,
+		Message: message, TraceParent: job.Traceparent, Status: job.Status, ReceivedAt: job.IngressReceivedAt,
 	}, nil
 }
 
