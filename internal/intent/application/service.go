@@ -542,6 +542,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				in.Request.ParticipationRelation = domain.GroupRelationOpen
 			}
 			in.Request.ParticipationReplyID = int64(open.Scores["participation_wait_reply_id"])
+			in.Request.ParticipationForeignMentionsAreReferents = open.Scores["participation_wait_foreign_mentions_are_referents"] == 1
 		}
 		meta.Reevaluation = open.OriginJobID == task.JobID
 		meta.MergeCandidate = !meta.Reevaluation && open.OriginSenderID == task.Message.SenderID
@@ -1109,6 +1110,9 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 			case domain.GroupRelationDirected, domain.GroupRelationContinuation:
 				scores["participation_wait_recipient"] = 1
 				scores["participation_wait_reply_id"] = int(cls.GroupParticipation.BoundReplyMessageID)
+				if cls.GroupParticipation.ForeignMentionsAreReferents {
+					scores["participation_wait_foreign_mentions_are_referents"] = 1
+				}
 			case domain.GroupRelationOpen:
 				scores["participation_wait_recipient"] = 2
 			}

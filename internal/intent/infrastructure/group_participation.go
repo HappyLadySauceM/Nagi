@@ -37,10 +37,13 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		"unrelated":                    "后续是在说另一件事、改向其他人或取消原请求",
 		"same_speaker_continuation":    "同一个说话者明确承接与机器人的已确认交谈",
 		"directed_to_nagi":             "直接向机器人发问或提出请求，未承接已确认回合",
-		"directed_to_other":            "在向其他人说话，有明确引用、提及或语义依据",
+		"directed_to_other":            "在向其他人说话，有明确引用或可核验的语义依据",
 		"open_group":                   "给群里的人提出开放问题或邀请有帮助的参与",
 		"no_response":                  "只分享、确认、致谢、收尾，或现在无需回复",
 		"unknown":                      "可见证据不足",
+		"referent":                     "第三人称提及加上机器人需要回应的问句、请求或承接。例：正与机器人交谈时说 member_2 最喜欢玩三角洲，你知道嘛",
+		"addressee":                    "直接向被提及者本人发问或下请求，例：member_2 你最喜欢玩什么",
+		"other_listener":               "谈论了被提及者，并明确点名向另一位群友发问，例：member_2 最喜欢玩三角洲，老王你知道嘛",
 		"complete":                     "当前可直接作答；所承诺发送的关键材料已经附齐，或作答无需额外材料",
 		"incomplete":                   "当前只是预告或前半条；明确承诺下一条发送关键材料，但在可见消息中尚未发送",
 		"unresolved":                   "当前需求仍未解决",
@@ -64,6 +67,12 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			criteria[value] = label
 		}
 		instructions := req.Instructions + "\n选择 " + key
+		if key == "foreign_mention_role" {
+			instructions = "先看 trigger_id 有没有一句仍需 agent 回应的问话、请求或承接，再看正文中的 @ 成员别名。选 referent 要同时满足两个条件：@ 的人是正在谈论的第三人称，并且话说给 agent、需要 agent 回应。发言者正在与 agent 交谈时，member_2 最喜欢玩三角洲，你知道嘛 选 referent。member_2 你最喜欢玩什么 直接向被提及者发问，选 addressee。若在问句中用另一位群友的名字（member_2 最喜欢玩三角洲，老王你知道嘛？），收话者是老王，选 other_listener。只有陈述（member_2 最喜欢玩三角洲。）、明确结束交谈或不能确定还有机器人要回应的需求时，选 unknown。"
+		}
+		if key == "relation" && len(req.Choices["foreign_mention_role"]) != 0 {
+			instructions = "先看 trigger_id 是在谈论被 @ 的人，还是向该人发问。member_2 最喜欢玩三角洲，你知道嘛 先谈论 member_2 再问听者知不知道；若发言者和 agent 有相连的已确认回合、没有转向他人的证据，就选 same_speaker_continuation。member_2 你最喜欢玩什么 则直接问 member_2，选 directed_to_other，即使发言者先前在和机器人说话。若没有承接、明确对话方向或可验证的群体邀请，选 unknown。"
+		}
 		if key == "message_state" {
 			instructions = "只判断触发消息是否已经提供作答所需的材料，不判断收话人或是否应该回复。若发言者明确表示下一条会发送实际问题、日志、截图或其他关键材料，且可见的同人分条补充仍没有这些材料，选择 incomplete，即使预告句语法完整、有明确动词或已点名。重评时合并 trigger_id 和 followup_ids 中的同人消息；材料已补齐则选择 complete。完整问句仅有口语省略、未承诺随后补发，不因此等待。"
 		}

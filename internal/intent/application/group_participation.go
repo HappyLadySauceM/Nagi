@@ -15,7 +15,12 @@ const GroupParticipationPrompt = `判断触发消息的对话关系、完成状�
 
 const GroupParticipationReview = `独立复核这次群聊触发是否有充分的可核验依据。重点寻找明确转向其他群友、正在被他人回答、已经解决、补充材料未发完及仅仅是公开可见的证据。证据不足时选 unknown。`
 
+const participationMentionRole = "foreign_mention_role"
+
+const participationMentionInstructions = "QQ 的 mentions 字段记录真实 @ 目标。正文中相应位置用成员别名表示。foreign_mention_role 选 referent 要同时满足两点：提及的人是事实中的第三人称，且整句话有仍需机器人响应的明确问句、请求或承接动作。发言者正与机器人交谈时，member_2 最喜欢玩三角洲，你知道嘛 中的 member_2 是被谈论者，后半句问的是机器人。member_2 你最喜欢玩什么 直接问 member_2，应选 addressee。提及的人只是被谈论者，但后半句点名问另一个人，选 other_listener，例如 member_2 最喜欢玩三角洲，老王你知道嘛。只有第三人称陈述、已经收尾或无法确认机器人还需回应，选 unknown。判断承接时仍须选中已确认回合，引用已送达回复及其来源。"
+
 type GroupParticipationWire struct {
+	ForeignMentionRole  string   `json:"foreign_mention_role,omitempty"`
 	Relation            string   `json:"relation"`
 	CandidateID         string   `json:"candidate_id"`
 	MessageState        string   `json:"message_state"`
@@ -43,6 +48,10 @@ func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
 		"control":              {"none", "mute_request", "unmute_request", "stop_task", "overreach_request"},
 		"reply_path":           {string(domain.ReplyPathOrdinary), string(domain.ReplyPathHistory), string(domain.ReplyPathToolMedia), "unknown"},
 	}
+	if trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID }); trigger >= 0 &&
+		slices.ContainsFunc(in.Messages[trigger].QQ.Mentions, func(alias string) bool { return alias != in.SelfSender && alias != "all" }) {
+		choices[participationMentionRole] = []string{"referent", "addressee", "other_listener", "unknown"}
+	}
 	for _, candidate := range in.Interactions {
 		choices["candidate_id"] = append(choices["candidate_id"], candidate.ID)
 	}
@@ -63,7 +72,11 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 		return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Refs: refs, FollowupIDs: in.FollowupIDs, WaitingForMaterial: true, Choices: GroupParticipationChoices(in),
 			EvidenceInstructions: "refs 必须包含触发消息。已交付须同时引用提供材料的同人后续消息；已解决须引用在触发之后给出完整答案的其他群友。"}
 	}
+	choices := GroupParticipationChoices(in)
 	instructions := GroupParticipationPrompt
+	if len(choices[participationMentionRole]) > 0 {
+		instructions += "\n" + participationMentionInstructions
+	}
 	if len(in.FollowupIDs) > 0 {
 		instructions += "\n这是分条重评：按顺序连读原始触发和 followup_ids 中同一发言者的补充，依据合并后的请求判断完整性，补充中的明确转向优先。"
 	}
@@ -82,7 +95,7 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 	}
 	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns,
 		EvidenceInstructions: "引用触发消息。延续必须选 candidate_id，并且同时引用候选中一条已确认回合的送达回复及其来源。其他关系 candidate_id 选 none。按需要引用证明转向、解决或增量价值的消息。最多引用四条。",
-		Choices:              GroupParticipationChoices(in), Refs: refs}
+		Choices:              choices, Refs: refs}
 }
 
 func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classification {
@@ -158,12 +171,27 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		return out
 	}
 	trigger := in.Messages[triggerIndex]
+	hasForeignMention := len(choices[participationMentionRole]) > 0
+	if hasForeignMention && wire.ForeignMentionRole == "unknown" {
+		return ambiguous()
+	}
+	referents := hasForeignMention && wire.ForeignMentionRole == "referent"
+	if hasForeignMention && (wire.ForeignMentionRole == "addressee" || wire.ForeignMentionRole == "other_listener") {
+		wire.Relation = domain.GroupRelationOther
+		selection.InteractionID = ""
+	}
+	if referents {
+		if trigger.QQ.Incomplete || slices.Contains(trigger.QQ.Mentions, "all") {
+			return out
+		}
+		in = withoutParticipationReferentMentions(in, triggerIndex)
+	}
 	observed := observeProtocolAddressee(in)
 	foreign := observed != nil && observed.Recipient != in.SelfSender
 	humanAnchor := slices.ContainsFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool {
 		return m.Sender != trigger.Sender && m.Sender != in.SelfSender && slices.Contains(selection.Refs, m.ID)
 	})
-	if wire.Relation == "directed_to_other" && !foreign && !humanAnchor {
+	if wire.Relation == "directed_to_other" && !hasForeignMention && !foreign && !humanAnchor {
 		wire.Relation = "unknown"
 	}
 	var preference string
@@ -171,14 +199,19 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	exact := selection
 	exact.Relation = "continue"
 	_, verified := resolveRelationShadow(in, exact)
-	if wire.Relation == "directed_to_nagi" && verified != nil {
-		wire.Relation = "same_speaker_continuation"
+	// 参与关系可能只看到了 @。被谈论者的判定也必须有已核验的机器人回合才能修正转向。
+	if verified != nil && (wire.Relation == domain.GroupRelationDirected ||
+		referents && wire.Relation == domain.GroupRelationOther && !humanAnchor) {
+		wire.Relation = domain.GroupRelationContinuation
 	}
-	if wire.AmbiguityPreference == "same_speaker_confirmed_reply" && verified != nil && wire.Relation == "unknown" &&
+	if referents && wire.Relation != domain.GroupRelationDirected && wire.Relation != domain.GroupRelationContinuation {
+		return out
+	}
+	if !referents && wire.AmbiguityPreference == "same_speaker_confirmed_reply" && verified != nil && wire.Relation == "unknown" &&
 		!foreign && !humanAnchor && wire.Resolution != "resolved" && wire.IncrementalValue == "useful" {
 		wire.Relation, preference = domain.GroupRelationContinuation, wire.AmbiguityPreference
 	}
-	if wire.AmbiguityPreference == "same_speaker_confirmed_reply" && verified == nil &&
+	if !referents && wire.AmbiguityPreference == "same_speaker_confirmed_reply" && verified == nil &&
 		(wire.Relation == "unknown" || wire.Relation == "same_speaker_continuation") &&
 		!foreign && !humanAnchor && !trigger.QQ.Incomplete && wire.Resolution != "resolved" &&
 		wire.IncrementalValue == "useful" && len(in.Interactions) == 1 {
@@ -205,6 +238,9 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		selection.Relation = "continue"
 		_, turn := resolveRelationShadow(in, selection)
 		if turn == nil {
+			if referents {
+				return out
+			}
 			return ambiguous()
 		}
 		bound = true
@@ -214,6 +250,9 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 			return ambiguous()
 		}
 		called, reference := domain.NameCall(trigger.Text, in.SelfNames)
+		if referents && observed == nil && (!called || len(trigger.QQ.Replies) != 0) {
+			return out
+		}
 		if wire.Relation == "directed_to_nagi" && observed == nil && (reference || humanAnchor && !called) {
 			return ambiguous()
 		}
@@ -230,7 +269,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		return ambiguous()
 	}
 	out.Available, out.FailureCode = true, ""
-	out.GroupParticipation = &domain.GroupParticipationResult{Status: "complete", ReplyPath: path, Relation: wire.Relation, CandidateBound: bound, CandidateID: selection.InteractionID, Refs: selection.Refs, AmbiguityPreference: preference, MessageState: wire.MessageState, Resolution: wire.Resolution, IncrementalValue: wire.IncrementalValue}
+	out.GroupParticipation = &domain.GroupParticipationResult{Status: "complete", ReplyPath: path, Relation: wire.Relation, ForeignMentionsAreReferents: referents, CandidateBound: bound, CandidateID: selection.InteractionID, Refs: selection.Refs, AmbiguityPreference: preference, MessageState: wire.MessageState, Resolution: wire.Resolution, IncrementalValue: wire.IncrementalValue}
 	for _, ref := range selection.Refs {
 		for _, m := range in.Messages {
 			if m.ID == ref && m.PlatformMessageID != 0 {
@@ -271,7 +310,7 @@ func parseParticipationMaterial(in RelationShadowInput, raw []byte, out domain.C
 	}
 	delivered, answered := false, false
 	var boundSource string
-	p := &domain.GroupParticipationResult{Status: "complete", Relation: in.WaitingRelation, Refs: wire.Refs}
+	p := &domain.GroupParticipationResult{Status: "complete", Relation: in.WaitingRelation, Refs: wire.Refs, ForeignMentionsAreReferents: in.waitingForeignMentionsAreReferents}
 	for i, m := range in.Messages {
 		if !slices.Contains(wire.Refs, m.ID) {
 			continue
@@ -325,6 +364,13 @@ func parseParticipationMaterial(in RelationShadowInput, raw []byte, out domain.C
 }
 
 func participationWaitTurn(in RelationShadowInput) *RelationShadowTurnBinding {
+	if in.waitingForeignMentionsAreReferents {
+		trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+		if trigger < 0 || in.Messages[trigger].QQ.Incomplete || slices.Contains(in.Messages[trigger].QQ.Mentions, "all") {
+			return nil
+		}
+		in = withoutParticipationReferentMentions(in, trigger)
+	}
 	for _, m := range in.Messages {
 		if m.PlatformMessageID != in.waitingReplyID {
 			continue
@@ -349,7 +395,7 @@ func RunGroupParticipation(in RelationShadowInput, call func(review bool) ([]byt
 		return domain.Unavailable("participation_call_failed", 0, 0), err
 	}
 	answer := ParseGroupParticipation(in, raw)
-	if answer.FailureCode != domain.ReasonParticipationUncertain {
+	if answer.FailureCode != domain.ReasonParticipationUncertain || len(GroupParticipationChoices(in)[participationMentionRole]) > 0 {
 		return answer, nil
 	}
 	raw, err = call(true)

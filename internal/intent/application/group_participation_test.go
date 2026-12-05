@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 func TestGroupParticipationEvidence(t *testing.T) {
@@ -39,6 +42,76 @@ func TestGroupParticipationEvidence(t *testing.T) {
 			if tc.wantRelation == "same_speaker_continuation" &&
 				(got.GroupParticipation.BoundSourceMessageID != 101 || got.GroupParticipation.BoundReplyMessageID != 102 || !slices.Equal(got.GroupParticipation.EvidenceMessageIDs, []int64{104, 101, 102})) {
 				t.Fatalf("turn evidence not bound: %+v", got.GroupParticipation)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationDistinguishesMentionedPersonFromAddressee(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, role, relation string
+		refs                       bool
+		quote                      int64
+		mode                       scope.ReplyMode
+		reason                     string
+	}{
+		{"谈论群友", " 最喜欢玩三角洲，你知道嘛", "referent", domain.GroupRelationContinuation, true, 0, scope.ModeIntentBased, domain.ReasonFocusFollowup},
+		{"粗粒度关系误把提及当转向", " 最喜欢玩三角洲，你知道嘛", "referent", domain.GroupRelationOther, true, 0, scope.ModeIntentBased, domain.ReasonFocusFollowup},
+		{"直接问被提及者", " 你最喜欢玩什么？", "addressee", domain.GroupRelationOther, false, 0, scope.ModeIntentBased, domain.ReasonFocusOther},
+		{"转向另一位有名群友", " 最喜欢玩三角洲，老王你知道嘛？", "other_listener", domain.GroupRelationOther, true, 0, scope.ModeIntentBased, domain.ReasonFocusOther},
+		{"歧义没有二次语义调用", " 最喜欢玩三角洲，你知道嘛", "unknown", "unknown", false, 0, scope.ModeIntentBased, domain.ReasonFocusOther},
+		{"缺少证据", " 最喜欢玩三角洲，你知道嘛", "referent", domain.GroupRelationContinuation, false, 0, scope.ModeIntentBased, domain.ReasonFocusOther},
+		{"引用群友", " 最喜欢玩三角洲，你知道嘛", "referent", domain.GroupRelationContinuation, true, 103, scope.ModeIntentBased, domain.ReasonFocusOther},
+		{"仅明确提及", " 最喜欢玩三角洲，你知道嘛", "referent", domain.GroupRelationContinuation, true, 0, scope.ModeMentionOnly, domain.ReasonNotAddressed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, active := shadowInputFixture()
+			in.GroupParticipation, in.Policy.ReplyMode = true, tc.mode
+			in.Task.Segments = []ob.Segment{ob.At(20), ob.Text(tc.text)}
+			if tc.quote > 0 {
+				in.Task.Segments = append([]ob.Segment{ob.Reply(ob.MessageID(tc.quote))}, in.Task.Segments...)
+			}
+			window, err := BuildRelationShadowInput(in, active)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trigger := window.Messages[len(window.Messages)-1]
+			if len(trigger.QQ.Mentions) != 1 || trigger.QQ.Mentions[0] == "20" ||
+				!strings.HasPrefix(trigger.Text, trigger.QQ.Mentions[0]+tc.text) {
+				t.Fatalf("unexpected mention projection: %+v", trigger)
+			}
+			refs, candidate := []string{window.TriggerID}, "none"
+			if tc.relation == domain.GroupRelationContinuation || tc.refs {
+				candidate = window.Interactions[0].ID
+				if tc.refs {
+					turn := window.Interactions[0].Turns[0]
+					refs = append(refs, turn.SourceID, turn.ReplyID)
+				}
+			}
+			var wire map[string]any
+			if err := json.Unmarshal(participationTestResponse(t, tc.relation, candidate, "none", refs), &wire); err != nil {
+				t.Fatal(err)
+			}
+			wire[participationMentionRole] = tc.role
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			cls, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				return raw, nil
+			})
+			if err != nil || calls != 1 || len(window.Messages[len(window.Messages)-1].QQ.Mentions) != 1 {
+				t.Fatalf("classification changed call count or input QQ evidence: calls=%d err=%v", calls, err)
+			}
+			got := domain.EvaluateHardRules(in, cls, domain.MetadataSignals{})
+			if got.ReasonCode != tc.reason {
+				t.Fatalf("decision %+v, want %s, classification %+v", got, tc.reason, cls.GroupParticipation)
+			}
+			if tc.reason == domain.ReasonFocusFollowup &&
+				(got.Action != domain.DecisionReply || !cls.GroupParticipation.ForeignMentionsAreReferents || cls.GroupParticipation.BoundReplyMessageID != 106) {
+				t.Fatalf("confirmed turn not bound: %+v", cls.GroupParticipation)
 			}
 		})
 	}

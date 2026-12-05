@@ -25,15 +25,16 @@ const (
 // RelationShadowInput is the evidence-only model input, with request-local aliases.
 // RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
 type RelationShadowInput struct {
-	SelfSender      string                      `json:"self_sender"`
-	SelfNames       map[string]string           `json:"self_names,omitempty"`
-	TriggerID       string                      `json:"trigger_id"`
-	Messages        []RelationShadowMessage     `json:"messages"`
-	Interactions    []RelationShadowInteraction `json:"interactions"`
-	FollowupIDs     []string                    `json:"followup_ids,omitempty"`
-	WaitingRelation string                      `json:"waiting_relation,omitempty"`
-	waitingReplyID  int64
-	HistoryGap      bool `json:"history_gap"`
+	SelfSender                         string                      `json:"self_sender"`
+	SelfNames                          map[string]string           `json:"self_names,omitempty"`
+	TriggerID                          string                      `json:"trigger_id"`
+	Messages                           []RelationShadowMessage     `json:"messages"`
+	Interactions                       []RelationShadowInteraction `json:"interactions"`
+	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
+	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
+	waitingReplyID                     int64
+	waitingForeignMentionsAreReferents bool
+	HistoryGap                         bool `json:"history_gap"`
 }
 
 type RelationShadowMessage struct {
@@ -133,6 +134,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
 		out.WaitingRelation = in.Request.ParticipationRelation
 		out.waitingReplyID = in.Request.ParticipationReplyID
+		out.waitingForeignMentionsAreReferents = in.Request.ParticipationForeignMentionsAreReferents
 		var waitEvidence []domain.Message
 		prior := trigger
 		for _, msg := range followups {
@@ -177,8 +179,6 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				}
 			}
 		}
-		item.Text = shadowClip(text, shadowTextLimit)
-		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
 		facts := &item.QQ
 		for _, seg := range msg.Segments {
 			switch seg.Type {
@@ -203,6 +203,18 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				facts.Mentions = append(facts.Mentions, mention)
 			}
 		}
+		if in.GroupParticipation && i == len(history) &&
+			slices.ContainsFunc(facts.Mentions, func(alias string) bool { return alias != out.SelfSender && alias != "all" }) {
+			text = shadowMessageTextWithMentions(msg, func(target string) string {
+				if id, err := strconv.ParseInt(target, 10, 64); err == nil && id > 0 {
+					return sender(id)
+				}
+				return ""
+			})
+			facts.Incomplete = facts.Incomplete || len(shadowClip(text, shadowTextLimit)) < len(text)
+		}
+		item.Text = shadowClip(text, shadowTextLimit)
+		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
 	}
 
 	seen := map[string]bool{}
@@ -297,6 +309,10 @@ func shadowClip(text string, limit int) string {
 
 // Keep a prefix beyond the visible limit so the caller can detect truncation.
 func shadowMessageText(msg domain.Message) string {
+	return shadowMessageTextWithMentions(msg, nil)
+}
+
+func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string) string) string {
 	if len(msg.Segments) == 0 {
 		return msg.Text
 	}
@@ -306,7 +322,11 @@ func shadowMessageText(msg domain.Message) string {
 		switch part.Type {
 		case ob.SegText:
 			text.WriteString(shadowClip(part.Data["text"], shadowTextLimit+1))
-		case ob.SegAt, ob.SegReply:
+		case ob.SegAt:
+			if renderMention != nil {
+				text.WriteString(renderMention(part.Data["qq"]))
+			}
+		case ob.SegReply:
 			continue
 		case ob.SegImage:
 			text.WriteString("[图片]")
@@ -351,6 +371,14 @@ type ProtocolAddressee struct {
 	Recipient string   `json:"recipient"`
 	Source    string   `json:"source"`
 	Refs      []string `json:"refs"`
+}
+
+// withoutParticipationReferentMentions 只调整本次寻址校验，原始 QQ 提及事实仍留在证据里。
+func withoutParticipationReferentMentions(in RelationShadowInput, trigger int) RelationShadowInput {
+	in.Messages = slices.Clone(in.Messages)
+	facts := &in.Messages[trigger].QQ
+	facts.Mentions = slices.DeleteFunc(slices.Clone(facts.Mentions), func(alias string) bool { return alias != in.SelfSender })
+	return in
 }
 
 func observeProtocolAddressee(in RelationShadowInput) *ProtocolAddressee {

@@ -104,6 +104,8 @@ type RequestContext struct {
 	EvidenceTruncated     bool      `json:",omitempty"`
 	ParticipationRelation string    `json:",omitempty"`
 	ParticipationReplyID  int64     `json:",omitempty"`
+
+	ParticipationForeignMentionsAreReferents bool `json:",omitempty"`
 }
 
 // Input is the full decision input assembled by the pipeline.

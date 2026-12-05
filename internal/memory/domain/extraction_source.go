@@ -13,6 +13,7 @@ type ExtractionSourceMessage struct {
 	ScopeID              int64
 	SenderID             int64
 	Text                 string
+	HasForeignMention    bool
 	CreatedAt            time.Time
 	AuthorizationEventID int64
 }
