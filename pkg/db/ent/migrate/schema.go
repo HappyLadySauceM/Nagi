@@ -1660,6 +1660,7 @@ var (
 		{Name: "delivery_reason", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "denied_count", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "delivery_continuation", Type: field.TypeBool, Default: false},
+		{Name: "reply_input_state", Type: field.TypeJSON, Default: schema.Expr("'{}'::jsonb")},
 		{Name: "claim_token", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "consent_proposal_id", Type: field.TypeUUID, Nullable: true},
@@ -1673,13 +1674,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "message_jobs_memory_consent_proposals_delivery_job",
-				Columns:    []*schema.Column{MessageJobsColumns[17]},
+				Columns:    []*schema.Column{MessageJobsColumns[18]},
 				RefColumns: []*schema.Column{MemoryConsentProposalsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "message_jobs_messages_message_jobs_incoming_message_id",
-				Columns:    []*schema.Column{MessageJobsColumns[18]},
+				Columns:    []*schema.Column{MessageJobsColumns[19]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1688,12 +1689,12 @@ var (
 			{
 				Name:    "message_jobs_consent_proposal_unique",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[17]},
+				Columns: []*schema.Column{MessageJobsColumns[18]},
 			},
 			{
 				Name:    "message_jobs_incoming_message_id_key",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[18]},
+				Columns: []*schema.Column{MessageJobsColumns[19]},
 			},
 			{
 				Name:    "message_jobs_ready",
@@ -1703,7 +1704,7 @@ var (
 			{
 				Name:    "message_jobs_expired",
 				Unique:  false,
-				Columns: []*schema.Column{MessageJobsColumns[16]},
+				Columns: []*schema.Column{MessageJobsColumns[17]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "status = 'processing'",
 				},

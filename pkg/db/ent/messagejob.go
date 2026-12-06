@@ -3,6 +3,8 @@
 package ent
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -52,6 +54,8 @@ type MessageJob struct {
 	DeniedCount int `json:"denied_count,omitempty"`
 	// DeliveryContinuation holds the value of the "delivery_continuation" field.
 	DeliveryContinuation bool `json:"delivery_continuation,omitempty"`
+	// ReplyInputState holds the value of the "reply_input_state" field.
+	ReplyInputState jsontext.Value `json:"reply_input_state,omitempty"`
 	// ClaimToken holds the value of the "claim_token" field.
 	ClaimToken *uuid.UUID `json:"claim_token,omitempty"`
 	// LeaseExpiresAt holds the value of the "lease_expires_at" field.
@@ -157,6 +161,8 @@ func (*MessageJob) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case messagejob.FieldConsentProposalID, messagejob.FieldClaimToken:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case messagejob.FieldReplyInputState:
+			values[i] = new([]byte)
 		case messagejob.FieldDeliveryContinuation:
 			values[i] = new(sql.NullBool)
 		case messagejob.FieldID, messagejob.FieldIncomingMessageID, messagejob.FieldAttempts, messagejob.FieldDeniedCount:
@@ -285,6 +291,14 @@ func (_m *MessageJob) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field delivery_continuation", values[i])
 			} else if value.Valid {
 				_m.DeliveryContinuation = value.Bool
+			}
+		case messagejob.FieldReplyInputState:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field reply_input_state", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.ReplyInputState); err != nil {
+					return fmt.Errorf("unmarshal field reply_input_state: %w", err)
+				}
 			}
 		case messagejob.FieldClaimToken:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
@@ -426,6 +440,9 @@ func (_m *MessageJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("delivery_continuation=")
 	builder.WriteString(fmt.Sprintf("%v", _m.DeliveryContinuation))
+	builder.WriteString(", ")
+	builder.WriteString("reply_input_state=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ReplyInputState))
 	builder.WriteString(", ")
 	if v := _m.ClaimToken; v != nil {
 		builder.WriteString("claim_token=")

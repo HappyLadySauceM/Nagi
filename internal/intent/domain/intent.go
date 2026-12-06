@@ -51,6 +51,7 @@ type Task struct {
 	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
 	ReplySemanticV3       bool      `json:"-"`
 	ReplyPath             ReplyPath `json:"-"`
+	MergeBeforeSend       bool      `json:"-"`
 	IndependentQuestion   bool      `json:"-"`
 	ObservedGroupQuestion bool      `json:"-"`
 	SupplementGroupAnswer bool      `json:"-"`

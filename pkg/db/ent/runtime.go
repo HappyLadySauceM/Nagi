@@ -897,6 +897,10 @@ func init() {
 	messagejobDescDeliveryContinuation := messagejobFields[16].Descriptor()
 	// messagejob.DefaultDeliveryContinuation holds the default value on creation for the delivery_continuation field.
 	messagejob.DefaultDeliveryContinuation = messagejobDescDeliveryContinuation.Default.(bool)
+	// messagejobDescReplyInputState is the schema descriptor for reply_input_state field.
+	messagejobDescReplyInputState := messagejobFields[17].Descriptor()
+	// messagejob.DefaultReplyInputState holds the default value on creation for the reply_input_state field.
+	messagejob.DefaultReplyInputState = messagejobDescReplyInputState.Default.(jsontext.Value)
 	qqgroupFields := nagi.QQGroup{}.Fields()
 	_ = qqgroupFields
 	// qqgroupDescName is the schema descriptor for name field.

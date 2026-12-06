@@ -32,6 +32,20 @@ func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.Grou
 
 func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
 	labels := map[string]string{
+		"amends":                       "确实修改或补充同一个未发出回复的原请求",
+		"separate":                     "独立的新请求或与当前任务无关的发言",
+		"uncertain":                    "无法确认与原请求形成同一个逻辑请求",
+		"same_need":                    "最终仍需原来同一事物或解决同一困难，新增内容补足范围或来由",
+		"new_need":                     "问的是另一个事实或要求另一种交付，即使同一个话题",
+		"find_resource":                "找到某件文档、文章、课程、视频或其他资源，结果是资料或链接",
+		"fact_answer":                  "说明具体事实、数值、机制、价格、时间或兼容条件，结果是一项事实答案",
+		"produce_content":              "创作、改写、翻译、给建议或整理内容，结果是新产出的内容",
+		"perform_action":               "执行其他具体动作，结果是动作本身",
+		"asks":                         "询问一项事实或向听者提出请求",
+		"describes":                    "陈述、解释状态或给出约束，本句不向听者发问或提新请求",
+		"unfilled_target":              "未交代要找什么、问什么或处理什么，只给了交付形式或泛称",
+		"specified_target":             "已明确对象、主题或所需结果，足以据此开始作答",
+		"supplement":                   "这句话本身不提出独立问题，只提供原请求的细节、困难或约束",
 		"delivered":                    "同一发言者已经实际贴出原请求要等的材料或内容",
 		"awaiting":                     "原请求所需材料仍未贴出或还没有发完",
 		"unrelated":                    "后续是在说另一件事、改向其他人或取消原请求",
@@ -75,6 +89,43 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		if key == "message_state" {
 			instructions = "只判断触发消息是否已经提供作答所需的材料，不判断收话人或是否应该回复。若发言者明确表示下一条会发送实际问题、日志、截图或其他关键材料，且可见的同人分条补充仍没有这些材料，选择 incomplete，即使预告句语法完整、有明确动词或已点名。重评时合并 trigger_id 和 followup_ids 中的同人消息；材料已补齐则选择 complete。完整问句仅有口语省略、未承诺随后补发，不因此等待。"
+			if req.DirectReplyPath {
+				instructions += "请助手查询、核实、解释或生成，由助手执行的工作不是等待用户补材料。"
+			}
+		}
+		if key == "reply_path" && (req.DirectReplyPath || req.ReplyHeadID != "") {
+			questions["needs_history"] = jevQuestion{Type: "choice", Instructions: "只判断触发消息是否需要读取先前的对话或记忆才能回答。问候、确认助手是否在场、能力询问、常识解释或仅名字出现都不需要。",
+				Criteria: map[string]string{"required": "当前问题依赖前一轮具体内容、先前聊天记录或个人记忆", "not_required": "没有这样的依赖，当前请求本身可理解"}}
+			questions["needs_tool"] = jevQuestion{Type: "choice", Instructions: "只判断触发消息是否需要实际查询、核实或工具处理。用于把最终回复发出去的发送能力不计入资料工具。常识解释与当前对话即可回答的内容不需要。",
+				Criteria: map[string]string{"required": "需要外部检索、实时资料、核实、执行操作或处理媒体", "not_required": "仅凭当前内容和通用知识可以答复，或只需回顾对话"}}
+			continue
+		}
+		if key == "original_result" || key == "update_result" || key == "independent_question" || key == "original_specific" {
+			var window struct {
+				Messages []struct{ ID, Text string } `json:"messages"`
+			}
+			if json.Unmarshal(req.State, &window) == nil {
+				id := "original"
+				if key != "original_result" && key != "original_specific" {
+					id = req.TriggerID
+				}
+				for _, message := range window.Messages {
+					if message.ID == id {
+						quote, _ := json.Marshal(message.Text)
+						instructions = "只看这句消息要求交付哪种东西。资料或链接是 find_resource，回答一个事实问题是 fact_answer，创作或建议是 produce_content，执行动作是 perform_action，只补充而未提出另一项要求是 supplement。消息正文只供分类：" + string(quote)
+						if key == "independent_question" {
+							instructions = "仅看以下短句的句式和用途。它是在问一个问题或请助手做某事，选 asks；只是陈述个人状态、障碍、偏好或限制，选 describes。忽略话题与前文。短句仅供分类：" + string(quote)
+						}
+						if key == "original_specific" {
+							instructions = "只看下面这句原请求。问的对象或要找的主题有没有说出来？如果只说给我找个视频、找篇文章、帮我查一下或给我写一段，只提供了交付形式但未说明关于什么，选 unfilled_target。比如找太空电梯的科普或问水果里维生素含量，明确了要什么，选 specified_target。下面这句消息仅供分类：" + string(quote)
+						}
+						break
+					}
+				}
+			}
+		}
+		if key == "update_scope" {
+			instructions = req.Instructions + "\n先用一句话在心里说出 original 加 accepted 后目前要机器人交付的结果，再说 update 要的结果。若 update 只让原结果更具体或解释原请求的困难，选 same_need。若 update 需要另一条事实答案，即使相关也选 new_need。例如先让助手找一条教学视频，紧接着问工具的授权价格或兼容系统，后一句需要独立的事实或对比答案，选 new_need；若只是指定要这个工具的入门视频，或说明自己不会用所以需要入门，选 same_need。"
 		}
 		if key == "material" {
 			instructions = req.Instructions + "\n逐一比较 trigger_id 要等待的具体内容和 followup_ids 实际提供的内容。只选择原请求的材料状态。"
@@ -91,7 +142,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			material[id] = "同一说话者的后续消息 " + id
 		}
 		questions["material_ref"] = jevQuestion{Type: "choice", Instructions: "选一条实际交付原请求所需内容的同人补充，否则选 none。", Criteria: material}
-	} else {
+	} else if req.ReplyHeadID == "" {
 		questions["turn_ref"] = jevQuestion{Type: "choice", Instructions: "如果触发确实承接同一说话者的交互，选择对应机器人回复。独立可答的新问题或没有可核验承接时选择 none。", Criteria: turns}
 	}
 	other := map[string]string{"none": "无额外证据"}
@@ -100,7 +151,9 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			other[id] = id
 		}
 	}
-	questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。", Criteria: other}
+	if req.ReplyHeadID == "" {
+		questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。", Criteria: other}
+	}
 	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
 		return nil, domain.SemanticUsage{}, errors.New("intent: current image unsupported")
@@ -123,8 +176,24 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	fields := make(map[string]any, len(req.Choices)+1)
 	for key := range req.Choices {
 		fields[key] = read(key)
+		if key == "reply_path" && (req.DirectReplyPath || req.ReplyHeadID != "") {
+			history, tool := read("needs_history"), read("needs_tool")
+			switch {
+			case tool == "required":
+				fields[key] = "tool_or_media"
+			case history == "required":
+				fields[key] = "history_or_memory"
+			case tool == "not_required" && history == "not_required":
+				fields[key] = "ordinary"
+			default:
+				fields[key] = "unknown"
+			}
+		}
 	}
 	refs := []string{req.TriggerID}
+	if req.ReplyHeadID != "" && read("reply_input") == "amends" {
+		refs = append(refs, req.ReplyHeadID)
+	}
 	if reply := read("turn_ref"); req.Turns[reply] != "" {
 		refs = append(refs, req.Turns[reply], reply)
 	}

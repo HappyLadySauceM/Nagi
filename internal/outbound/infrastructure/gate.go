@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	ordering "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
@@ -136,6 +138,26 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 			}
 		}
 	}
+	if reason == "" && incoming && scope.sourceKind == "group" {
+		var pending, revoked, revised bool
+		query := `SELECT EXISTS(` + intent.ReplyInputCandidatesSQL + ` LIMIT 1),
+ COALESCE(jsonb_array_length(reply_input_state->'members')>0,false) AND NOT COALESCE((` + intent.ReplyInputPolicySQL + `),false),
+ COALESCE(jsonb_array_length(reply_input_state->'members'),0) IS DISTINCT FROM COALESCE(($2::jsonb->>'reply_input_revision')::integer,0)
+ FROM message_jobs WHERE id=$1`
+		if err := tx.QueryRow(ctx, query, delivery.job, delivery.payload).Scan(&pending, &revoked, &revised); err != nil {
+			return err
+		}
+		switch {
+		case revoked:
+			reason = domain.GateRevoked
+		case (pending || revised) && continued:
+			reason = domain.GateStale
+		case revised:
+			return domain.ErrReplyInputsChanged
+		case pending:
+			return domain.ErrReplyInputsPending
+		}
+	}
 	now, err := databaseNow(ctx, tx)
 	if err != nil {
 		return err
@@ -182,7 +204,7 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 				reason = domain.GateStale
 			}
 		}
-		if reason == "" && toolCallID == "final" && !derived {
+		if reason == "" && (toolCallID == "final" || strings.HasPrefix(toolCallID, "final:inputs:")) && !derived {
 			// The final text is the fallback reply for a run whose agent never
 			// called the send tool. It is a duplicate only when this job
 			// already delivered in the source conversation; otherwise it must
@@ -353,7 +375,23 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 			return d, "", err
 		}
 		if !currentMaterial {
-			return d, domain.GateStale, nil
+			var merged bool
+			q := `SELECT $5::bigint>$4::bigint AND ($5-$4)=(
+ SELECT count(DISTINCT i.version)
+ FROM group_topic_inputs i JOIN message_jobs child ON child.incoming_message_id=i.route_id
+ JOIN messages m ON m.id=i.route_id AND m.conversation_id=i.conversation_id
+ JOIN messages original ON original.id=$6 AND original.conversation_id=i.conversation_id
+ JOIN message_jobs parent ON parent.id=$1 AND parent.incoming_message_id=original.id
+ WHERE i.conversation_id=$2 AND i.topic_id=$3 AND i.version>$4 AND i.version<=$5
+ AND m.id>original.id AND m.sender_id=original.sender_id AND m.bot_id=original.bot_id AND m.control_kind=''
+ AND child.reply_input_state @> jsonb_build_object('merged_into',parent.id)
+ AND parent.reply_input_state->'members' @> jsonb_build_array(child.id))`
+			if err := tx.QueryRow(ctx, q, d.job, scope.sourceID, d.topic, d.version, current, d.input).Scan(&merged); err != nil {
+				return d, "", err
+			}
+			if !merged {
+				return d, domain.GateStale, nil
+			}
 		}
 		d.version = current
 	}
@@ -395,6 +433,7 @@ func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
  SELECT 1 FROM group_topic_route_candidates p JOIN group_topic_routes r ON (r.id,r.conversation_id)=(p.route_id,p.conversation_id)
  WHERE p.topic_id=$1 AND p.version<=$2 AND r.id>$3 AND r.status IN ('pending','routing') AND r.deadline>$4
+ AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=r.id AND j.reply_input_state @> jsonb_build_object('merged_into',$5::bigint))
  AND NOT EXISTS (
   SELECT 1 FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
   WHERE d.id=(SELECT max(id) FROM intent_decisions WHERE job_id=$5) AND d.reason_code='wait_unanswered'

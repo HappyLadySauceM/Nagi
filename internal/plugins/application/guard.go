@@ -20,6 +20,7 @@ import (
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
 )
@@ -201,11 +202,26 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 		// 工具读取同一份作用域来绑定账号与目标；它不会进入提示词。
 		runCtx = WithScope(runCtx, scope)
 
-		invoked = true
-		if !descriptor.ReadOnly {
-			auditcontracts.MarkSideEffect(ctx)
+		var result string
+		var err error
+		if !descriptor.ReadOnly && !ConsentReplyTool(descriptor.ID) && descriptor.ID != "qq.send_private_msg" && !descriptor.ReplyCurrent {
+			if fence := outboundcontracts.BeforeOtherWrite(runCtx); fence != nil {
+				err = fence(runCtx)
+			}
 		}
-		result, err := invoke(runCtx, argumentsInJSON)
+		if err == nil {
+			invoked = true
+			if !descriptor.ReadOnly {
+				auditcontracts.MarkSideEffect(ctx)
+			}
+			result, err = invokeReplyTool(runCtx, descriptor, argumentsInJSON, invoke)
+		}
+		if errors.Is(err, outbound.ErrReplyInputsChanged) {
+			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "done", "reply_inputs_changed", nil); auditErr != nil {
+				return "", auditErr
+			}
+			return "", err
+		}
 		if errors.Is(err, outbound.ErrContinuation) {
 			_ = auditcontracts.FinishEvent(ctx, auditEvent, "done", outbound.GatePending, map[string]any{"status": outbound.GatePending})
 			return "", outbound.ErrContinuation

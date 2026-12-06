@@ -25,6 +25,7 @@ import (
 
 	ordering "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
@@ -648,7 +649,10 @@ func (r *Repo) RecoverStaleJobs(ctx context.Context, policies ...domain.Recovery
 		return err
 	}
 	if len(jobs) == 0 {
-		return tx.Commit(ctx)
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		return r.finalizeRecoveredReplyInputs(ctx)
 	}
 	encoded, _ = json.Marshal(jobs)
 	if _, err := tx.Exec(ctx, `SELECT id FROM agent_outbound_messages WHERE job_id IN (
@@ -666,7 +670,10 @@ func (r *Repo) RecoverStaleJobs(ctx context.Context, policies ...domain.Recovery
 	if _, err := tx.Exec(ctx, recoverFocusReceiptsSQL, encoded); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return r.finalizeRecoveredReplyInputs(ctx)
 }
 
 // RecordOutgoing persists one bot reply — including the platform message id so
@@ -1048,4 +1055,66 @@ func (r *Repo) MediaAttachment(ctx context.Context, bot int64, conversation stri
 		return nil, err
 	}
 	return obdomain.SegmentsFromWire(data)
+}
+
+func (r *Repo) finalizeRecoveredReplyInputs(ctx context.Context) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT c.id FROM conversations c WHERE EXISTS(
+ SELECT 1 FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
+ WHERE m.conversation_id=c.id AND j.reply_input_state @> '{"members_pending":true}' AND j.status IN ('done','failed','cancelled'))
+ ORDER BY c.id LIMIT 16 FOR UPDATE OF c SKIP LOCKED`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	roots, err := tx.Query(ctx, `SELECT j.id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
+ WHERE m.conversation_id IN(SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb))
+  AND j.reply_input_state @> '{"members_pending":true}' AND j.status IN ('done','failed','cancelled') ORDER BY j.id`, encoded)
+	if err != nil {
+		return err
+	}
+	var jobs []int64
+	for roots.Next() {
+		var job int64
+		if err := roots.Scan(&job); err != nil {
+			roots.Close()
+			return err
+		}
+		jobs = append(jobs, job)
+	}
+	err = roots.Err()
+	roots.Close()
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if _, err := tx.Exec(ctx, intent.FinalizeReplyInputsSQL, job, ""); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }

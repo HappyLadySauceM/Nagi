@@ -3,6 +3,7 @@
 package messagejob
 
 import (
+	"encoding/json/jsontext"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -46,6 +47,8 @@ const (
 	FieldDeniedCount = "denied_count"
 	// FieldDeliveryContinuation holds the string denoting the delivery_continuation field in the database.
 	FieldDeliveryContinuation = "delivery_continuation"
+	// FieldReplyInputState holds the string denoting the reply_input_state field in the database.
+	FieldReplyInputState = "reply_input_state"
 	// FieldClaimToken holds the string denoting the claim_token field in the database.
 	FieldClaimToken = "claim_token"
 	// FieldLeaseExpiresAt holds the string denoting the lease_expires_at field in the database.
@@ -136,6 +139,7 @@ var Columns = []string{
 	FieldDeliveryReason,
 	FieldDeniedCount,
 	FieldDeliveryContinuation,
+	FieldReplyInputState,
 	FieldClaimToken,
 	FieldLeaseExpiresAt,
 }
@@ -175,6 +179,8 @@ var (
 	DefaultDeniedCount int
 	// DefaultDeliveryContinuation holds the default value on creation for the "delivery_continuation" field.
 	DefaultDeliveryContinuation bool
+	// DefaultReplyInputState holds the default value on creation for the "reply_input_state" field.
+	DefaultReplyInputState jsontext.Value
 )
 
 // OrderOption defines the ordering options for the MessageJob queries.

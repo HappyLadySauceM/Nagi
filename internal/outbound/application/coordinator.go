@@ -10,6 +10,7 @@ import (
 	"time"
 
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 )
 
@@ -96,6 +97,23 @@ func (c *Coordinator) Reserve(ctx context.Context, req Request) (domain.Record, 
 			return domain.Record{}, err
 		}
 		req.Payload = string(wire)
+	}
+	if revision := outboundcontracts.ReplyInputRevision(ctx); revision > 0 {
+		var payload map[string]any
+		if req.Payload != "" {
+			if err := json.Unmarshal([]byte(req.Payload), &payload); err != nil || payload == nil {
+				return domain.Record{}, fmt.Errorf("outbound: invalid revised reply payload")
+			}
+		} else {
+			payload = map[string]any{"message": req.Text}
+		}
+		payload["reply_input_revision"] = revision
+		wire, err := json.Marshal(payload)
+		if err != nil {
+			return domain.Record{}, err
+		}
+		req.Payload = string(wire)
+		req.ToolCallID = fmt.Sprintf("%s:inputs:%d", req.ToolCallID, revision)
 	}
 	return c.repo.Reserve(ctx, domain.ReserveInput{
 		JobID:          req.JobID,

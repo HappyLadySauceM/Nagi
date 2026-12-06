@@ -548,6 +548,9 @@ func privateRuntimeError(err error) error {
 	if errors.Is(err, audit.ErrModelMediaStart) {
 		return audit.ErrModelMediaStart
 	}
+	if errors.Is(err, outbound.ErrReplyInputsChanged) {
+		return outbound.ErrReplyInputsChanged
+	}
 	if errors.Is(err, outbound.ErrContinuation) {
 		return outbound.ErrContinuation
 	}

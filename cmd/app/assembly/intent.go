@@ -526,6 +526,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		return nil, nil, nil, nil, nil, err
 	}
 	semantic.relationSource = decisionsRepo.ReadGroupParticipationSource
+	if executor != nil {
+		executor = intentapp.ReplyInputMerger{Next: executor, Store: decisionsRepo, Classify: semantic.classifyReplyInput, WithSearchReuse: pluginsapp.WithReplySearchReuse}
+	}
 	if promptService == nil {
 		return nil, nil, nil, nil, nil, fmt.Errorf("assembly: prompt service required")
 	}

@@ -142,7 +142,17 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 				}
 				var reason string
 				var err error
-				if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupParticipation || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
+				if replyFence := intentcontracts.ReplyInputDisclosure(writeCtx); replyFence != nil {
+					err = replyFence(writeCtx, func() error {
+						reason = b.CheckScope(writeCtx, in)
+						if reason != "" {
+							return nil
+						}
+						var dispatchErr error
+						reason, dispatchErr = dispatch()
+						return dispatchErr
+					})
+				} else if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupParticipation || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
 						reason = b.CheckScope(writeCtx, in)
 						if reason != "" {

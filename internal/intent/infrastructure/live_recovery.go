@@ -102,10 +102,16 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 	// The marker fences replay; generation success alone cannot prove the worker finished.
 	// 启动标记阻止重放；仅生成成功无法证明工作器已完成。
 	if replyStarted {
-		if !replyCompleted {
+		if replyCompleted {
+			return decision, true, nil
+		}
+		var canReplan bool
+		if err := r.pool.QueryRow(ctx, "SELECT "+replyInputRecoverySafe+" FROM message_jobs j WHERE j.id=$1", task.JobID).Scan(&canReplan); err != nil {
+			return decision, true, err
+		}
+		if !canReplan {
 			return decision, true, contracts.ErrReplyResultUnknown
 		}
-		return decision, true, nil
 	}
 	if state == "running" {
 		if err := json.Unmarshal(pending, &decision); err != nil {
@@ -139,6 +145,16 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 		Snapshot: &snapshot}, true, nil
 }
 
+const replyInputRecoverySafe = `j.reply_input_state @> '{"members_pending":true}'
+ AND NOT (j.reply_input_state @> '{"tool_write":true}')
+ AND NOT EXISTS (
+ SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=j.id AND
+ (o.status<>'cancelled' OR o.platform_message_id IS NOT NULL OR o.tool_call_id LIKE 'explicit:%')
+ ) AND NOT EXISTS (
+ SELECT 1 FROM ai_audit_runs a JOIN ai_audit_events e ON e.run_id=a.id
+ WHERE a.job_id=j.id AND e.stage='tool.execute'
+ )`
+
 func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task, run string) (bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -150,6 +166,20 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	 AND NOT delivery_continuation AND status='processing' AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job)
 	if err != nil {
 		return false, err
+	}
+	// Reclaim a revision only when storage proves that it did not start a tool or a platform write.
+	// 只有持久化记录确认本次修订未启动工具及平台写入时，才允许重新认领。
+	resumed, err := tx.Exec(ctx, `UPDATE message_jobs j SET reply_input_state=reply_input_state || jsonb_build_object('resume_claim',$3::text)
+ WHERE j.id=$2 AND j.last_error_code='decision_resume' AND j.reply_input_state->>'resume_claim' IS DISTINCT FROM $3
+ AND `+replyInputRecoverySafe+` AND EXISTS (
+ SELECT 1 FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id
+ WHERE r.id=$1 AND r.job_id=j.id AND r.bot_id=$4 AND r.conversation_id=$5 AND r.state='completed'
+ AND r.reply_started AND d.decision='reply')`, run, job, task.ClaimToken, task.BotID, task.ConversationID)
+	if err != nil {
+		return false, err
+	}
+	if resumed.RowsAffected() == 1 {
+		return true, tx.Commit(ctx)
 	}
 	result, err := tx.Exec(ctx, `UPDATE intent_decision_runs r SET reply_started=true FROM message_jobs j
 	 WHERE r.id=$1 AND j.id=$2 AND r.job_id=j.id AND j.claim_token=$3 AND j.lease_expires_at>clock_timestamp()
