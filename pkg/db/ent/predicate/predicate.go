@@ -144,6 +144,12 @@ type MemoryMaintenanceRun func(*sql.Selector)
 // MemoryReplacement is the predicate function for memoryreplacement builders.
 type MemoryReplacement func(*sql.Selector)
 
+// MemoryResearchParticipant is the predicate function for memoryresearchparticipant builders.
+type MemoryResearchParticipant func(*sql.Selector)
+
+// MemoryResearchStudy is the predicate function for memoryresearchstudy builders.
+type MemoryResearchStudy func(*sql.Selector)
+
 // Message is the predicate function for message builders.
 type Message func(*sql.Selector)
 

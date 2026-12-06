@@ -1795,6 +1795,62 @@ var (
 			},
 		},
 	}
+	// MemoryResearchParticipantsColumns holds the columns for the "memory_research_participants" table.
+	MemoryResearchParticipantsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "subject_id", Type: field.TypeInt64},
+		{Name: "challenge_hash", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "confirmed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "confirmation_message_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "baseline", Type: field.TypeJSON, Nullable: true},
+		{Name: "follow_up", Type: field.TypeJSON, Nullable: true},
+		{Name: "study_id", Type: field.TypeUUID},
+	}
+	// MemoryResearchParticipantsTable holds the schema information for the "memory_research_participants" table.
+	MemoryResearchParticipantsTable = &schema.Table{
+		Name:       "memory_research_participants",
+		Columns:    MemoryResearchParticipantsColumns,
+		PrimaryKey: []*schema.Column{MemoryResearchParticipantsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "memory_research_participants_memory_research_studies_participants",
+				Columns:    []*schema.Column{MemoryResearchParticipantsColumns[9]},
+				RefColumns: []*schema.Column{MemoryResearchStudiesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_research_participant_identity",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryResearchParticipantsColumns[9], MemoryResearchParticipantsColumns[1]},
+			},
+			{
+				Name:    "memory_research_participant_challenge",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryResearchParticipantsColumns[2]},
+			},
+		},
+	}
+	// MemoryResearchStudiesColumns holds the columns for the "memory_research_studies" table.
+	MemoryResearchStudiesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "protocol_hash", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "approved_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "starts_at", Type: field.TypeTime},
+		{Name: "ends_at", Type: field.TypeTime},
+		{Name: "baseline_at", Type: field.TypeTime, Nullable: true},
+		{Name: "follow_up_at", Type: field.TypeTime, Nullable: true},
+	}
+	// MemoryResearchStudiesTable holds the schema information for the "memory_research_studies" table.
+	MemoryResearchStudiesTable = &schema.Table{
+		Name:       "memory_research_studies",
+		Columns:    MemoryResearchStudiesColumns,
+		PrimaryKey: []*schema.Column{MemoryResearchStudiesColumns[0]},
+	}
 	// MessagesColumns holds the columns for the "messages" table.
 	MessagesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true, SchemaType: map[string]string{"postgres": "bigint"}},
@@ -2229,6 +2285,8 @@ var (
 		MemoryMaintenanceJobsTable,
 		MemoryMaintenanceRunsTable,
 		MemoryReplacementsTable,
+		MemoryResearchParticipantsTable,
+		MemoryResearchStudiesTable,
 		MessagesTable,
 		MessageJobsTable,
 		PersonalProfileObservationsTable,
@@ -2509,6 +2567,20 @@ func init() {
 	}
 	MemoryReplacementsTable.Annotation.Checks = map[string]string{
 		"memory_replacements_idempotency_key_check": "(char_length(idempotency_key) >= 1 AND char_length(idempotency_key) <= 128)",
+	}
+	MemoryResearchParticipantsTable.ForeignKeys[0].RefTable = MemoryResearchStudiesTable
+	MemoryResearchParticipantsTable.Annotation = &entsql.Annotation{
+		Table: "memory_research_participants",
+	}
+	MemoryResearchParticipantsTable.Annotation.Checks = map[string]string{
+		"memory_research_participant_identity_check": "(subject_id > 0 AND length(challenge_hash) = 64)",
+		"memory_research_participant_proof_check":    "((confirmed_at IS NULL) = (confirmation_message_id IS NULL) AND (confirmation_message_id IS NULL OR confirmation_message_id <> 0))",
+	}
+	MemoryResearchStudiesTable.Annotation = &entsql.Annotation{
+		Table: "memory_research_studies",
+	}
+	MemoryResearchStudiesTable.Annotation.Checks = map[string]string{
+		"memory_research_study_bounds_check": "(bot_id > 0 AND length(protocol_hash) = 64 AND starts_at < ends_at)",
 	}
 	MessagesTable.ForeignKeys[0].RefTable = AgentOutboundMessagesTable
 	MessagesTable.ForeignKeys[1].RefTable = BotAccountsTable

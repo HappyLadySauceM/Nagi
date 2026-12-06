@@ -62,6 +62,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -171,6 +173,10 @@ type Client struct {
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
 	MemoryReplacement *MemoryReplacementClient
+	// MemoryResearchParticipant is the client for interacting with the MemoryResearchParticipant builders.
+	MemoryResearchParticipant *MemoryResearchParticipantClient
+	// MemoryResearchStudy is the client for interacting with the MemoryResearchStudy builders.
+	MemoryResearchStudy *MemoryResearchStudyClient
 	// Message is the client for interacting with the Message builders.
 	Message *MessageClient
 	// MessageJob is the client for interacting with the MessageJob builders.
@@ -244,6 +250,8 @@ func (c *Client) init() {
 	c.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(c.config)
 	c.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(c.config)
 	c.MemoryReplacement = NewMemoryReplacementClient(c.config)
+	c.MemoryResearchParticipant = NewMemoryResearchParticipantClient(c.config)
+	c.MemoryResearchStudy = NewMemoryResearchStudyClient(c.config)
 	c.Message = NewMessageClient(c.config)
 	c.MessageJob = NewMessageJobClient(c.config)
 	c.PersonalProfileObservation = NewPersonalProfileObservationClient(c.config)
@@ -390,6 +398,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
+		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
+		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
@@ -463,6 +473,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
+		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
+		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
@@ -513,9 +525,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
 		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
 		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
-		c.MemoryReplacement, c.Message, c.MessageJob, c.PersonalProfileObservation,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -538,9 +551,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
 		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
 		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
-		c.MemoryReplacement, c.Message, c.MessageJob, c.PersonalProfileObservation,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -641,6 +655,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MemoryMaintenanceRun.mutate(ctx, m)
 	case *MemoryReplacementMutation:
 		return c.MemoryReplacement.mutate(ctx, m)
+	case *MemoryResearchParticipantMutation:
+		return c.MemoryResearchParticipant.mutate(ctx, m)
+	case *MemoryResearchStudyMutation:
+		return c.MemoryResearchStudy.mutate(ctx, m)
 	case *MessageMutation:
 		return c.Message.mutate(ctx, m)
 	case *MessageJobMutation:
@@ -8076,6 +8094,304 @@ func (c *MemoryReplacementClient) mutate(ctx context.Context, m *MemoryReplaceme
 	}
 }
 
+// MemoryResearchParticipantClient is a client for the MemoryResearchParticipant schema.
+type MemoryResearchParticipantClient struct {
+	config
+}
+
+// NewMemoryResearchParticipantClient returns a client for the MemoryResearchParticipant from the given config.
+func NewMemoryResearchParticipantClient(c config) *MemoryResearchParticipantClient {
+	return &MemoryResearchParticipantClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memoryresearchparticipant.Hooks(f(g(h())))`.
+func (c *MemoryResearchParticipantClient) Use(hooks ...Hook) {
+	c.hooks.MemoryResearchParticipant = append(c.hooks.MemoryResearchParticipant, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memoryresearchparticipant.Intercept(f(g(h())))`.
+func (c *MemoryResearchParticipantClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemoryResearchParticipant = append(c.inters.MemoryResearchParticipant, interceptors...)
+}
+
+// Create returns a builder for creating a MemoryResearchParticipant entity.
+func (c *MemoryResearchParticipantClient) Create() *MemoryResearchParticipantCreate {
+	mutation := newMemoryResearchParticipantMutation(c.config, OpCreate)
+	return &MemoryResearchParticipantCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemoryResearchParticipant entities.
+func (c *MemoryResearchParticipantClient) CreateBulk(builders ...*MemoryResearchParticipantCreate) *MemoryResearchParticipantCreateBulk {
+	return &MemoryResearchParticipantCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemoryResearchParticipantClient) MapCreateBulk(slice any, setFunc func(*MemoryResearchParticipantCreate, int)) *MemoryResearchParticipantCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemoryResearchParticipantCreateBulk{err: fmt.Errorf("calling to MemoryResearchParticipantClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemoryResearchParticipantCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemoryResearchParticipantCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemoryResearchParticipant.
+func (c *MemoryResearchParticipantClient) Update() *MemoryResearchParticipantUpdate {
+	mutation := newMemoryResearchParticipantMutation(c.config, OpUpdate)
+	return &MemoryResearchParticipantUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemoryResearchParticipantClient) UpdateOne(_m *MemoryResearchParticipant) *MemoryResearchParticipantUpdateOne {
+	mutation := newMemoryResearchParticipantMutation(c.config, OpUpdateOne, withMemoryResearchParticipant(_m))
+	return &MemoryResearchParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemoryResearchParticipantClient) UpdateOneID(id uuid.UUID) *MemoryResearchParticipantUpdateOne {
+	mutation := newMemoryResearchParticipantMutation(c.config, OpUpdateOne, withMemoryResearchParticipantID(id))
+	return &MemoryResearchParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemoryResearchParticipant.
+func (c *MemoryResearchParticipantClient) Delete() *MemoryResearchParticipantDelete {
+	mutation := newMemoryResearchParticipantMutation(c.config, OpDelete)
+	return &MemoryResearchParticipantDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemoryResearchParticipantClient) DeleteOne(_m *MemoryResearchParticipant) *MemoryResearchParticipantDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemoryResearchParticipantClient) DeleteOneID(id uuid.UUID) *MemoryResearchParticipantDeleteOne {
+	builder := c.Delete().Where(memoryresearchparticipant.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemoryResearchParticipantDeleteOne{builder}
+}
+
+// Query returns a query builder for MemoryResearchParticipant.
+func (c *MemoryResearchParticipantClient) Query() *MemoryResearchParticipantQuery {
+	return &MemoryResearchParticipantQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemoryResearchParticipant},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemoryResearchParticipant entity by its id.
+func (c *MemoryResearchParticipantClient) Get(ctx context.Context, id uuid.UUID) (*MemoryResearchParticipant, error) {
+	return c.Query().Where(memoryresearchparticipant.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemoryResearchParticipantClient) GetX(ctx context.Context, id uuid.UUID) *MemoryResearchParticipant {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryStudy queries the study edge of a MemoryResearchParticipant.
+func (c *MemoryResearchParticipantClient) QueryStudy(_m *MemoryResearchParticipant) *MemoryResearchStudyQuery {
+	query := (&MemoryResearchStudyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memoryresearchparticipant.Table, memoryresearchparticipant.FieldID, id),
+			sqlgraph.To(memoryresearchstudy.Table, memoryresearchstudy.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, memoryresearchparticipant.StudyTable, memoryresearchparticipant.StudyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MemoryResearchParticipantClient) Hooks() []Hook {
+	return c.hooks.MemoryResearchParticipant
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemoryResearchParticipantClient) Interceptors() []Interceptor {
+	return c.inters.MemoryResearchParticipant
+}
+
+func (c *MemoryResearchParticipantClient) mutate(ctx context.Context, m *MemoryResearchParticipantMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemoryResearchParticipantCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemoryResearchParticipantUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemoryResearchParticipantUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemoryResearchParticipantDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemoryResearchParticipant mutation op: %q", m.Op())
+	}
+}
+
+// MemoryResearchStudyClient is a client for the MemoryResearchStudy schema.
+type MemoryResearchStudyClient struct {
+	config
+}
+
+// NewMemoryResearchStudyClient returns a client for the MemoryResearchStudy from the given config.
+func NewMemoryResearchStudyClient(c config) *MemoryResearchStudyClient {
+	return &MemoryResearchStudyClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memoryresearchstudy.Hooks(f(g(h())))`.
+func (c *MemoryResearchStudyClient) Use(hooks ...Hook) {
+	c.hooks.MemoryResearchStudy = append(c.hooks.MemoryResearchStudy, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memoryresearchstudy.Intercept(f(g(h())))`.
+func (c *MemoryResearchStudyClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemoryResearchStudy = append(c.inters.MemoryResearchStudy, interceptors...)
+}
+
+// Create returns a builder for creating a MemoryResearchStudy entity.
+func (c *MemoryResearchStudyClient) Create() *MemoryResearchStudyCreate {
+	mutation := newMemoryResearchStudyMutation(c.config, OpCreate)
+	return &MemoryResearchStudyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemoryResearchStudy entities.
+func (c *MemoryResearchStudyClient) CreateBulk(builders ...*MemoryResearchStudyCreate) *MemoryResearchStudyCreateBulk {
+	return &MemoryResearchStudyCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemoryResearchStudyClient) MapCreateBulk(slice any, setFunc func(*MemoryResearchStudyCreate, int)) *MemoryResearchStudyCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemoryResearchStudyCreateBulk{err: fmt.Errorf("calling to MemoryResearchStudyClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemoryResearchStudyCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemoryResearchStudyCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemoryResearchStudy.
+func (c *MemoryResearchStudyClient) Update() *MemoryResearchStudyUpdate {
+	mutation := newMemoryResearchStudyMutation(c.config, OpUpdate)
+	return &MemoryResearchStudyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemoryResearchStudyClient) UpdateOne(_m *MemoryResearchStudy) *MemoryResearchStudyUpdateOne {
+	mutation := newMemoryResearchStudyMutation(c.config, OpUpdateOne, withMemoryResearchStudy(_m))
+	return &MemoryResearchStudyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemoryResearchStudyClient) UpdateOneID(id uuid.UUID) *MemoryResearchStudyUpdateOne {
+	mutation := newMemoryResearchStudyMutation(c.config, OpUpdateOne, withMemoryResearchStudyID(id))
+	return &MemoryResearchStudyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemoryResearchStudy.
+func (c *MemoryResearchStudyClient) Delete() *MemoryResearchStudyDelete {
+	mutation := newMemoryResearchStudyMutation(c.config, OpDelete)
+	return &MemoryResearchStudyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemoryResearchStudyClient) DeleteOne(_m *MemoryResearchStudy) *MemoryResearchStudyDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemoryResearchStudyClient) DeleteOneID(id uuid.UUID) *MemoryResearchStudyDeleteOne {
+	builder := c.Delete().Where(memoryresearchstudy.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemoryResearchStudyDeleteOne{builder}
+}
+
+// Query returns a query builder for MemoryResearchStudy.
+func (c *MemoryResearchStudyClient) Query() *MemoryResearchStudyQuery {
+	return &MemoryResearchStudyQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemoryResearchStudy},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemoryResearchStudy entity by its id.
+func (c *MemoryResearchStudyClient) Get(ctx context.Context, id uuid.UUID) (*MemoryResearchStudy, error) {
+	return c.Query().Where(memoryresearchstudy.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemoryResearchStudyClient) GetX(ctx context.Context, id uuid.UUID) *MemoryResearchStudy {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryParticipants queries the participants edge of a MemoryResearchStudy.
+func (c *MemoryResearchStudyClient) QueryParticipants(_m *MemoryResearchStudy) *MemoryResearchParticipantQuery {
+	query := (&MemoryResearchParticipantClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memoryresearchstudy.Table, memoryresearchstudy.FieldID, id),
+			sqlgraph.To(memoryresearchparticipant.Table, memoryresearchparticipant.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, memoryresearchstudy.ParticipantsTable, memoryresearchstudy.ParticipantsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MemoryResearchStudyClient) Hooks() []Hook {
+	return c.hooks.MemoryResearchStudy
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemoryResearchStudyClient) Interceptors() []Interceptor {
+	return c.inters.MemoryResearchStudy
+}
+
+func (c *MemoryResearchStudyClient) mutate(ctx context.Context, m *MemoryResearchStudyMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemoryResearchStudyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemoryResearchStudyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemoryResearchStudyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemoryResearchStudyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemoryResearchStudy mutation op: %q", m.Op())
+	}
+}
+
 // MessageClient is a client for the Message schema.
 type MessageClient struct {
 	config
@@ -9618,9 +9934,10 @@ type (
 		IntentRunEvent, IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
 		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
 		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
-		MemoryMaintenanceRun, MemoryReplacement, Message, MessageJob,
-		PersonalProfileObservation, QQGroup, ScopeMemoryAuthorizationEvent,
-		ScopePolicy, SendScopeSelection, SystemSetting []ent.Hook
+		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
+		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation, QQGroup,
+		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
+		SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
@@ -9634,9 +9951,10 @@ type (
 		IntentRunEvent, IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
 		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
 		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
-		MemoryMaintenanceRun, MemoryReplacement, Message, MessageJob,
-		PersonalProfileObservation, QQGroup, ScopeMemoryAuthorizationEvent,
-		ScopePolicy, SendScopeSelection, SystemSetting []ent.Interceptor
+		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
+		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation, QQGroup,
+		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
+		SystemSetting []ent.Interceptor
 	}
 )
 

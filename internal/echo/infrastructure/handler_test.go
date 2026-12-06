@@ -51,6 +51,10 @@ func TestHandlerMatchesOnlyPingAndPrefixedMessages(t *testing.T) {
 	if h.Match(domain.Event{Post: domain.PostNotice, RawMessage: "ping"}) {
 		t.Fatal("notice event should not match")
 	}
+	researchPrefix := NewHandler(svc, "/memory-research")
+	if researchPrefix.Match(domain.Event{Post: domain.PostMessage, RawMessage: "/memory-research confirm fixture"}) {
+		t.Fatal("research proof must never be echoed even with a matching prefix")
+	}
 }
 
 func TestHandlerHandlesPingWithoutError(t *testing.T) {

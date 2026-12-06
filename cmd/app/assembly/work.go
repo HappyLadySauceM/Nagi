@@ -241,6 +241,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if cfg.Observability.MediaArchive.Enabled {
 			ingress.EnableFileNotices()
 		}
+		ingress.SetResearchIngress(rt.Memory, cfg.Memory.ResearchToken != "")
 		handlers = append(handlers, ingress)
 		// Membership notices keep group_members current without polling OneBot.
 		// 成员变更通知让群成员目录保持最新，无需轮询 OneBot。

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	echoapp "github.com/HappyLadySauceM/Nagi/internal/echo/application"
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
@@ -34,6 +35,9 @@ func (h *Handler) Match(event domain.Event) bool {
 		return false
 	}
 	text := strings.TrimSpace(event.Text())
+	if _, reserved := memorycontracts.ParseResearchControl(text); reserved {
+		return false
+	}
 	if text == "ping" {
 		return true
 	}

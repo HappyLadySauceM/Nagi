@@ -1,4 +1,4 @@
-h1:VI6Iaf6t3iPkjWYxLMRfTL0y14Oi0aT/7H44PX05vTg=
+h1:htJPwHV9RIzm8XraKzeqYcKnWRDARE30/LCc72S4aSU=
 20261031051405_initial.up.sql h1:ui1KVhKPw3ur6U4JMg6iI3Usnv8olY+uJbVrY4jjc4w=
 20261031091021_public_api_delivery.up.sql h1:9iOaOQh+SHnOzNUDp0tZNCaGMRy4/dJWUlFpB9AEZzE=
 20261104071100_ai_audit.up.sql h1:XN0rhBKsjUWhA1/uGwYIKpA2nQad6Do2ES54YqiHELw=
@@ -39,3 +39,4 @@ h1:VI6Iaf6t3iPkjWYxLMRfTL0y14Oi0aT/7H44PX05vTg=
 20261206223002_memory_consent_conversations.up.sql h1:aKIfxf6WMN1Psj5EwErNW4cWN4DBb/mX25s9IEpo1rY=
 20261206223003_unified_memory_subjects.up.sql h1:JqXgvS2TnPxxy5Ez9ftLSi8AwwJ24iaPXVpeliAlyt4=
 20261206230000_memory_dreaming.up.sql h1:JNE0a+Zr7MVkH7oLjI361wIYuSlOjnDUFCJoFBLwuac=
+20261207000000_memory_research.up.sql h1:7rcZ39rJx/vixqY25og5XFvT5brKaVUr95gqOo57+k8=

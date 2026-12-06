@@ -45,6 +45,10 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 // Register wires routes using Go 1.22 method+path patterns.
 // Register 以 Go 1.22 的方法+路径模式注册路由。
 func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/memory-research/studies", h.CreateResearchStudy)
+	mux.HandleFunc("POST /api/v1/memory-research/studies/{id}/participants", h.InviteResearchParticipant)
+	mux.HandleFunc("POST /api/v1/memory-research/studies/{id}/checkpoints/{phase}", h.CaptureResearchCheckpoint)
+	mux.HandleFunc("GET /api/v1/memory-research/studies/{id}/export", h.ExportResearchStudy)
 	mux.HandleFunc("POST /api/v1/memory-consents", h.CreateConsent)
 	mux.HandleFunc("GET /api/v1/memory-consents/{id}", h.Consent)
 	mux.HandleFunc("POST /api/v1/memory-consents/{id}/revoke", h.RevokeConsent)

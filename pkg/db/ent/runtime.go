@@ -48,6 +48,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -924,6 +925,12 @@ func init() {
 	memoryreplacementDescCreatedAt := memoryreplacementFields[7].Descriptor()
 	// memoryreplacement.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memoryreplacement.DefaultCreatedAt = memoryreplacementDescCreatedAt.Default.(func() time.Time)
+	memoryresearchstudyFields := nagi.MemoryResearchStudy{}.Fields()
+	_ = memoryresearchstudyFields
+	// memoryresearchstudyDescApprovedAt is the schema descriptor for approved_at field.
+	memoryresearchstudyDescApprovedAt := memoryresearchstudyFields[3].Descriptor()
+	// memoryresearchstudy.DefaultApprovedAt holds the default value on creation for the approved_at field.
+	memoryresearchstudy.DefaultApprovedAt = memoryresearchstudyDescApprovedAt.Default.(func() time.Time)
 	messageFields := nagi.Message{}.Fields()
 	_ = messageFields
 	// messageDescControlKind is the schema descriptor for control_kind field.
