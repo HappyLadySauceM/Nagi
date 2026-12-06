@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -72,7 +73,7 @@ const extractionSystemPrompt = `你是长期记忆候选抽取器。请只从给
 
 const profileExtractionInstructions = `
 仅当来源消息标记 profile_learning=true 时，候选可以附带可选的 profile 对象 {"predicate":"address|interest|reply_style","value":"原话中的称呼、爱好或回答风格","evidence":"来源消息中完整的本人原话分句","operation":"learn|forget","scope":"personal|source"}。
-只为发送者本人明确表达的稳定称呼、长期兴趣或回答风格提议档案。请给出原话中的短值与逐字证据。若消息以「请记住」等指令开头，证据保留紧随其后的完整自述分句。这一字段只用在当事人自己的话；问题、群内经历、群规、推测、引用、他人转述及短期选择都不能提议为档案。若本人明确要求忘掉一项已表达偏好，operation 用 forget，证据为忘记指令后的完整分句。本人直接说不再喜欢某项时，用原话作为 forget 证据。先前喜欢某项的叙述不构成现有偏好。对本人可普遍适用的日常称呼、公开兴趣或回复偏好才填写 personal；限当前群、仅私聊、涉及共同经历、信息敏感或范围不确定时填写 source。`
+只为发送者本人明确表达的稳定称呼、长期兴趣或回答风格提议档案。请给出原话中的短值与逐字证据。若消息以「请记住」等指令开头，证据保留紧随其后的完整自述分句。同一条消息有多项时逐条提议，每条仅引用自己的完整分句。例如「叫我小林，回答尽量简短」拆成 address（value 小林，evidence 叫我小林）和 reply_style（value 简短，evidence 回答尽量简短），两项都可用 learn 和 personal。若整条消息有任何来源或传播限制，相关项用 source。这一字段只用在当事人自己的话；问题、群内经历、群规、推测、引用、他人转述及短期选择都不能提议为档案。若本人明确要求忘掉一项已表达偏好，operation 用 forget，证据为忘记指令后的完整分句。本人直接说不再喜欢某项时，用原话作为 forget 证据。先前喜欢某项的叙述不构成现有偏好。对本人可普遍适用的日常称呼、公开兴趣或回复偏好才填写 personal；限当前群、仅私聊、涉及共同经历、信息敏感或范围不确定时填写 source。`
 
 type extractionInputMessage struct {
 	MessageID       int64  `json:"message_id"`
@@ -148,7 +149,16 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
+	profileLearning := slices.ContainsFunc(input.Messages, func(message extractionInputMessage) bool {
+		return message.ProfileLearning
+	})
 	maxTokens := 800
+	if profileLearning && resolved.Profile.Thinking {
+		maxTokens = 4096
+		if configured := resolved.Profile.MaxOutputTokens; configured > 0 {
+			maxTokens = min(maxTokens, configured)
+		}
+	}
 	temperature := float32(0.1)
 	cfg := &openai.ChatModelConfig{
 		BaseURL:     resolved.Profile.BaseURL,
@@ -184,11 +194,8 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	}
 
 	profileSystem := prompt.SystemPrompt
-	for _, message := range input.Messages {
-		if message.ProfileLearning {
-			profileSystem += profileExtractionInstructions
-			break
-		}
+	if profileLearning {
+		profileSystem += profileExtractionInstructions
 	}
 	userMessage := strings.ReplaceAll(prompt.UserTemplate, "{{messages_json}}", string(payload))
 	layers, _ := json.Marshal(prompt.Snapshot.Layers)
