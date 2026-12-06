@@ -1105,7 +1105,7 @@ func (r *Replier) recallMemories(ctx context.Context, task intentdomain.Task, po
 	req := recallRequest(task, history)
 	lookupCtx, span := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/agent").Start(ctx, "nagi.memory.lookup")
 	defer span.End()
-	lookupCtx, cancel := context.WithTimeout(lookupCtx, 300*time.Millisecond)
+	lookupCtx, cancel := context.WithTimeout(lookupCtx, 2*time.Second)
 	defer cancel()
 	result, err := r.memory.Recall(lookupCtx, req)
 	if err != nil {
