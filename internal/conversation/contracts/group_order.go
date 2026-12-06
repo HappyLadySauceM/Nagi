@@ -56,7 +56,7 @@ const GroupQuotedInteraction = `
    AND o.conversation_id=m.conversation_id AND o.bot_id=m.bot_id AND o.target_kind='group' AND o.target_id=c.target_id
    AND quote.count=1 AND h.platform_message_id=quote.id AND h.id<m.id AND h.created_at<=m.created_at
    AND h.created_at=receipt.replied_at AND current.source_message_id<m.id
-   AND h.created_at>m.created_at-interval '90 seconds' AND m.created_at<turn.opened_at+interval '10 minutes'
+   AND m.created_at<turn.opened_at+interval '10 minutes'
    AND (active.id IS NULL OR (active.conversation_id=m.conversation_id AND active.owner_sender_id=m.sender_id
      AND active.state='open' AND active.hard_deadline>m.created_at))
    AND current.state IN ('open','collecting','claimed')

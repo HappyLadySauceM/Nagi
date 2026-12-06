@@ -369,6 +369,11 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				return nil
 			}
 			snapshot := decision.Snapshot.Input
+			if snapshot.GroupParticipation && (time.Since(task.Message.CreatedAt) >= domain.GroupParticipationFreshness ||
+				snapshot.Policy.AllowHistoryRead && (!policy.AllowHistoryRead || policy.Version != snapshot.Policy.Version ||
+					policy.TemplateVersion != snapshot.Policy.TemplateVersion)) {
+				return nil
+			}
 			history := replyHistory(domain.Input{Recent: snapshot.Recent, Request: snapshot.Request, Focus: snapshot.Focus, CallIdentity: snapshot.CallIdentity, SemanticV3: snapshot.SemanticV3, Now: snapshot.Now, Policy: policy, Task: task}, decision)
 			return d.executeDecidedReply(ctx, task, decision, runtime, recovery, history)
 		}
@@ -530,6 +535,14 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if found && ((!open.Open() && open.OriginJobID != task.JobID) || open.ID == "" || open.BotID != task.BotID || open.Kind != task.Kind || open.ScopeID != task.TargetID || open.ConversationID != task.ConversationID) {
 		return fmt.Errorf("intent: wait request scope mismatch")
 	}
+	if task.Kind == "group" && in.GroupParticipation && !task.Message.CreatedAt.IsZero() && in.Now.Sub(task.Message.CreatedAt) >= domain.GroupParticipationFreshness {
+		var finish *domain.WaitFinish
+		if found && open.Open() && open.OriginJobID == task.JobID {
+			finish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonTimeout)
+		}
+		recordClassificationSkip(ctx, domain.ReasonParticipationTriggerStale)
+		return d.finishSimple(ctx, task, in, runID, domain.ReasonNoResponseNeeded, domain.ReasonParticipationTriggerStale, journal, finish)
+	}
 	var quietAnswer domain.Classification
 	if found {
 		in.Request = &domain.RequestContext{WaitReason: domain.WaitReason(open.ReasonCode), ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
@@ -582,7 +595,9 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				}
 				if len(window) > domain.GroupRecentLimit {
 					in.Request.EvidenceTruncated = true
-					window = window[len(window)-domain.GroupRecentLimit:]
+					if !in.GroupParticipation || in.Request.WaitReason != domain.WaitCollectFragments {
+						window = window[len(window)-domain.GroupRecentLimit:]
+					}
 				}
 				for _, m := range window {
 					text := []rune(groupEvidence(m, in.Now, "wait_delta").Text)
@@ -702,7 +717,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && d.requests != nil && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
+	if meta.MergeCandidate && found && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
 		switch {
 		case decision.Decision == domain.DecisionReply:
 			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonSupersede)
@@ -965,12 +980,6 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 				refs[participation.BoundReplyMessageID] = true
 				if participation.BoundSourceMessageID != 0 {
 					refs[participation.BoundSourceMessageID] = true
-				} else {
-					for _, message := range history {
-						if message.SenderID == in.Task.Message.SenderID && slices.Contains(participation.EvidenceMessageIDs, message.MessageID) {
-							refs[message.MessageID] = true
-						}
-					}
 				}
 			}
 		case domain.GroupRelationOpen:
@@ -985,21 +994,24 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 	}
 	waitMaterial := make(map[int64]bool)
 	if req := in.Request; req != nil && req.OriginJobID == in.Task.JobID {
-		for _, batch := range [][]domain.Message{req.Accumulated, req.Delta} {
-			for _, m := range batch {
-				if m.RowID > 0 && m.SenderID == in.Task.Message.SenderID {
-					waitMaterial[m.RowID] = true
-				}
+		material := slices.Concat(req.Accumulated, req.Delta)
+		if scopedGroup {
+			material, _ = participationWaitEvidence(in)
+		}
+		for _, m := range material {
+			if m.RowID > 0 && m.SenderID == in.Task.Message.SenderID {
+				waitMaterial[m.RowID] = true
 			}
 		}
 	}
+	selectedTurn := scopedGroup && participation != nil && participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound
 	if !scopedGroup {
 		if called, _ := nameCalled(in); !called && !in.MentionsBot() && !slices.ContainsFunc(in.Task.Segments, func(s obdomain.Segment) bool { return s.Type == obdomain.SegReply }) {
 			return history
 		}
 	}
 	history = slices.DeleteFunc(slices.Clone(history), func(m domain.Message) bool {
-		return (m.MessageID == 0 || (!refs[m.MessageID] && !in.Task.QuotesMessage(m.MessageID)) || m.MessageID == in.Task.Message.MessageID) && !waitMaterial[m.RowID]
+		return (m.MessageID == 0 || (!refs[m.MessageID] && (selectedTurn || !in.Task.QuotesMessage(m.MessageID))) || m.MessageID == in.Task.Message.MessageID) && !waitMaterial[m.RowID]
 	})
 	slices.SortStableFunc(history, func(a, b domain.Message) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
@@ -1318,6 +1330,17 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 	runtime RuntimeConfig, recovery decisionRecoveryJournal, history []domain.Message,
 ) error {
 	if decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled {
+		if decision.Snapshot != nil && decision.Snapshot.Input.GroupParticipation && len(history) > 0 {
+			frozen := decision.Snapshot.Input.Policy
+			current, err := scopecontracts.ResolveConversation(ctx, d.scopes, task.BotID, task.Kind, task.TargetID)
+			if err != nil {
+				return err
+			}
+			if !current.Enabled || !current.StoreMessages || !current.AllowHistoryRead || current.ReplyMode != scopedomain.ModeIntentBased ||
+				current.Version != frozen.Version || current.TemplateVersion != frozen.TemplateVersion {
+				return nil
+			}
+		}
 		if recovery != nil {
 			started, err := recovery.BeginDecisionReply(ctx, task, decision.RunID)
 			if err != nil {

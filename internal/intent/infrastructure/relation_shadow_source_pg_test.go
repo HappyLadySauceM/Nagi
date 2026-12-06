@@ -5,9 +5,13 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
+	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
@@ -137,6 +141,126 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	if err := read(p); !errors.Is(err, ErrRelationShadowStale) {
 		t.Fatalf("expired since trigger %v", err)
 	}
+
+	t.Run("participation protects owner evidence before filling the recent window", func(t *testing.T) {
+		exec(`UPDATE scope_policies SET reply_mode='intent_based' WHERE bot_id=$1 AND scope_id=$2`, bot, group)
+		const requester, bystander = int64(501), int64(502)
+		root := proof(conv, group, requester, 700, now.Add(-105*time.Second))
+		proof(conv, group, bystander, 800, now.Add(-103*time.Second))
+		for i := int64(0); i < 30; i++ {
+			row(conv, bystander, 1000+i, "incoming", "插话", `[]`, "", "", now.Add(time.Duration(-100+i)*time.Second))
+		}
+		origin := row(conv, requester, 1500, "incoming", "稍等，我分三条补材料", `[]`, "", "", now.Add(-45*time.Second))
+		var job int64
+		if err := pool.QueryRow(ctx, `INSERT INTO message_jobs(incoming_message_id,status) VALUES($1,'pending') RETURNING id`, origin).Scan(&job); err != nil {
+			t.Fatal(err)
+		}
+		firstSource := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: requester, CurrentMessageRowID: origin}
+		freshRepo, _ := NewDecisionsRepo(pool)
+		if err := freshRepo.RecoverInteractions(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// The queued fragment trigger arrived before the reply expired.
+		// 排队中的分条触发在回复到期前已入站。
+		projection, owned, err := freshRepo.ReadGroupParticipationSource(ctx, firstSource, 10*time.Minute, 25)
+		if err != nil || len(owned) != 1 || owned[0].CompletedTurns[0].ReplyMessageRowID != root {
+			t.Fatalf("queued owner interaction %+v, %v", owned, err)
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		allowed, err := changeInteractionTurn(ctx, tx, job, "701", "claimed", domain.ReasonFocusFollowup, false)
+		if err != nil || !allowed {
+			t.Fatalf("on-time input could not claim expired-by-processing-time receipt: %t, %v", allowed, err)
+		}
+		allowed, err = freshRepo.CheckInteractionDelivery(ctx, tx, conv, job)
+		if err != nil || !allowed {
+			t.Fatalf("on-time input could not send: %t, %v", allowed, err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE scope_policies SET allow_history_read=false,version=version+1 WHERE bot_id=$1 AND scope_id=$2`, bot, group); err != nil {
+			t.Fatal(err)
+		}
+		allowed, err = freshRepo.CheckInteractionDelivery(ctx, tx, conv, job)
+		if err != nil || allowed {
+			t.Fatalf("claimed interaction survived revoke: %t, %v", allowed, err)
+		}
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		projection.GroupParticipation = true
+		firstWindow, err := app.BuildRelationShadowInput(projection, owned)
+		if err != nil || len(firstWindow.Messages) != 25 || len(firstWindow.Interactions) != 1 ||
+			len(firstWindow.Interactions[0].Turns) != 1 || !firstWindow.HistoryGap {
+			t.Fatalf("protected window %+v, %v", firstWindow, err)
+		}
+		for _, m := range firstWindow.Messages {
+			if m.PlatformMessageID == 800 || m.PlatformMessageID == 801 {
+				t.Fatalf("bystander's older turn displaced requester evidence: %+v", m)
+			}
+		}
+
+		waiting, _ := NewRequestsRepo(pool)
+		record, _, err := waiting.CreateRequest(ctx, domain.RequestRecord{BotID: bot, ConversationID: conv,
+			Kind: "group", ScopeID: group, OriginJobID: job, OriginSenderID: requester, ThreadKey: "sender:501",
+			ReasonCode: string(domain.WaitCollectFragments), EvidenceCursor: origin, MergedMessageIDs: []int64{origin},
+			LastMessageID: origin, WaitStartedAt: now.Add(-45 * time.Second)}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var material []int64
+		for i := int64(0); i < 3; i++ {
+			id := row(conv, requester, 1510+i, "incoming", fmt.Sprintf("材料 %d", i+1), `[]`, "", "", now.Add(time.Duration(-35+i*10)*time.Second))
+			material = append(material, id)
+			for j := int64(0); j < 8; j++ {
+				row(conv, bystander, 2000+i*10+j, "incoming", "旁人插话", `[]`, "", "", now.Add(time.Duration(-34+i*10+j)*time.Second))
+			}
+			for range 2 {
+				if err := waiting.MergeMessage(ctx, record.ID, id, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		waiting, _ = NewRequestsRepo(pool)
+		record, found, err := waiting.OriginRequest(ctx, job)
+		if err != nil || !found || !slices.Equal(record.MergedMessageIDs[1:], material) {
+			t.Fatalf("reloaded fragment record %+v, %v", record, err)
+		}
+		followups, err := waiting.WaitMessages(ctx, record, origin, now, domain.GroupRecentLimit+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		projection.Now = now
+		projection.Task.JobID = job
+		projection.Request = &domain.RequestContext{OriginJobID: job, OriginSenderID: requester, ParticipationRelation: domain.GroupRelationDirected,
+			ParticipationReplyID: 701, MergedMessageIDs: record.MergedMessageIDs, Delta: followups}
+		window, err := app.BuildRelationShadowInput(projection, owned)
+		if err != nil || len(window.FollowupIDs) != 3 {
+			t.Fatalf("fragment window %+v, %v", window, err)
+		}
+		var texts []string
+		for _, m := range window.Messages {
+			if slices.Contains(window.FollowupIDs, m.ID) {
+				texts = append(texts, m.Text)
+			}
+		}
+		if !slices.Equal(texts, []string{"材料 1", "材料 2", "材料 3"}) {
+			t.Fatalf("fragment order or deduplication: %v", texts)
+		}
+		quoted := row(conv, requester, 2600, "incoming", "按刚才说的来", `[{"type":"reply","data":{"id":701}}]`, "", "", now.Add(-20*time.Second))
+		firstSource.CurrentMessageRowID = quoted
+		projection, owned, err = freshRepo.ReadGroupParticipationSource(ctx, firstSource, 10*time.Minute, 25)
+		if err != nil || len(owned) != 1 {
+			t.Fatalf("quoted old reply %+v, %v", owned, err)
+		}
+		projection.GroupParticipation = true
+		window, err = app.BuildRelationShadowInput(projection, owned)
+		if err != nil || len(window.Interactions) != 1 || len(window.Messages[len(window.Messages)-1].QQ.Replies) != 1 ||
+			window.Interactions[0].Turns[0].ReplyID != window.Messages[len(window.Messages)-1].QQ.Replies[0] {
+			t.Fatalf("old quote did not resolve %+v, %v", window, err)
+		}
+	})
 
 	// Commit a revoke after the repeatable-read capture, before the final read.
 	_, _, fence, err := repo.readRelationShadowSource(ctx, source, 10*time.Minute, 25, relationShadowScopeSQL)
