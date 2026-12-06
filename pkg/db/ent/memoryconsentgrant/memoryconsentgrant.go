@@ -26,6 +26,8 @@ const (
 	FieldProposalID = "proposal_id"
 	// FieldConfirmationMessageID holds the string denoting the confirmation_message_id field in the database.
 	FieldConfirmationMessageID = "confirmation_message_id"
+	// FieldTargetConversationID holds the string denoting the target_conversation_id field in the database.
+	FieldTargetConversationID = "target_conversation_id"
 	// FieldConfirmedAt holds the string denoting the confirmed_at field in the database.
 	FieldConfirmedAt = "confirmed_at"
 	// FieldStateVersion holds the string denoting the state_version field in the database.
@@ -34,12 +36,21 @@ const (
 	FieldRevokedAt = "revoked_at"
 	// FieldRevocationSource holds the string denoting the revocation_source field in the database.
 	FieldRevocationSource = "revocation_source"
+	// EdgeTargetConversation holds the string denoting the target_conversation edge name in mutations.
+	EdgeTargetConversation = "target_conversation"
 	// EdgeProposal holds the string denoting the proposal edge name in mutations.
 	EdgeProposal = "proposal"
 	// EdgeConfirmationMessage holds the string denoting the confirmation_message edge name in mutations.
 	EdgeConfirmationMessage = "confirmation_message"
 	// Table holds the table name of the memoryconsentgrant in the database.
 	Table = "memory_consent_grants"
+	// TargetConversationTable is the table that holds the target_conversation relation/edge.
+	TargetConversationTable = "memory_consent_grants"
+	// TargetConversationInverseTable is the table name for the Conversation entity.
+	// It exists in this package in order to avoid circular dependency with the "conversation" package.
+	TargetConversationInverseTable = "conversations"
+	// TargetConversationColumn is the table column denoting the target_conversation relation/edge.
+	TargetConversationColumn = "target_conversation_id"
 	// ProposalTable is the table that holds the proposal relation/edge.
 	ProposalTable = "memory_consent_grants"
 	// ProposalInverseTable is the table name for the MemoryConsentProposal entity.
@@ -66,6 +77,7 @@ var Columns = []string{
 	FieldTargetGroupID,
 	FieldProposalID,
 	FieldConfirmationMessageID,
+	FieldTargetConversationID,
 	FieldConfirmedAt,
 	FieldStateVersion,
 	FieldRevokedAt,
@@ -132,6 +144,11 @@ func ByConfirmationMessageID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldConfirmationMessageID, opts...).ToFunc()
 }
 
+// ByTargetConversationID orders the results by the target_conversation_id field.
+func ByTargetConversationID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTargetConversationID, opts...).ToFunc()
+}
+
 // ByConfirmedAt orders the results by the confirmed_at field.
 func ByConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldConfirmedAt, opts...).ToFunc()
@@ -152,6 +169,13 @@ func ByRevocationSource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRevocationSource, opts...).ToFunc()
 }
 
+// ByTargetConversationField orders the results by target_conversation field.
+func ByTargetConversationField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newTargetConversationStep(), sql.OrderByField(field, opts...))
+	}
+}
+
 // ByProposalField orders the results by proposal field.
 func ByProposalField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -164,6 +188,13 @@ func ByConfirmationMessageField(field string, opts ...sql.OrderTermOption) Order
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newConfirmationMessageStep(), sql.OrderByField(field, opts...))
 	}
+}
+func newTargetConversationStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(TargetConversationInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, false, TargetConversationTable, TargetConversationColumn),
+	)
 }
 func newProposalStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

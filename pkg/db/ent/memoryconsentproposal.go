@@ -37,6 +37,8 @@ type MemoryConsentProposal struct {
 	SourceMessageID *int64 `json:"source_message_id,omitempty"`
 	// TargetGroups holds the value of the "target_groups" field.
 	TargetGroups jsontext.Value `json:"target_groups,omitempty"`
+	// TargetConversations holds the value of the "target_conversations" field.
+	TargetConversations map[string]string `json:"target_conversations,omitempty"`
 	// DisplayDigest holds the value of the "display_digest" field.
 	DisplayDigest string `json:"display_digest,omitempty"`
 	// IdempotencyKey holds the value of the "idempotency_key" field.
@@ -113,7 +115,7 @@ func (*MemoryConsentProposal) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case memoryconsentproposal.FieldTargetGroups:
+		case memoryconsentproposal.FieldTargetGroups, memoryconsentproposal.FieldTargetConversations:
 			values[i] = new([]byte)
 		case memoryconsentproposal.FieldBotID, memoryconsentproposal.FieldFactVersion, memoryconsentproposal.FieldSubjectID, memoryconsentproposal.FieldSourceGroupID, memoryconsentproposal.FieldSourceMessageID, memoryconsentproposal.FieldStateVersion:
 			values[i] = new(sql.NullInt64)
@@ -193,6 +195,14 @@ func (_m *MemoryConsentProposal) assignValues(columns []string, values []any) er
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.TargetGroups); err != nil {
 					return fmt.Errorf("unmarshal field target_groups: %w", err)
+				}
+			}
+		case memoryconsentproposal.FieldTargetConversations:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field target_conversations", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.TargetConversations); err != nil {
+					return fmt.Errorf("unmarshal field target_conversations: %w", err)
 				}
 			}
 		case memoryconsentproposal.FieldDisplayDigest:
@@ -312,6 +322,9 @@ func (_m *MemoryConsentProposal) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("target_groups=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TargetGroups))
+	builder.WriteString(", ")
+	builder.WriteString("target_conversations=")
+	builder.WriteString(fmt.Sprintf("%v", _m.TargetConversations))
 	builder.WriteString(", ")
 	builder.WriteString("display_digest=")
 	builder.WriteString(_m.DisplayDigest)

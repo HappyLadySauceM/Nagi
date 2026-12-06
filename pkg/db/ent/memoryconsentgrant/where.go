@@ -91,6 +91,11 @@ func ConfirmationMessageID(v int64) predicate.MemoryConsentGrant {
 	return predicate.MemoryConsentGrant(sql.FieldEQ(FieldConfirmationMessageID, v))
 }
 
+// TargetConversationID applies equality check predicate on the "target_conversation_id" field. It's identical to TargetConversationIDEQ.
+func TargetConversationID(v uuid.UUID) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldEQ(FieldTargetConversationID, v))
+}
+
 // ConfirmedAt applies equality check predicate on the "confirmed_at" field. It's identical to ConfirmedAtEQ.
 func ConfirmedAt(v time.Time) predicate.MemoryConsentGrant {
 	return predicate.MemoryConsentGrant(sql.FieldEQ(FieldConfirmedAt, v))
@@ -361,6 +366,36 @@ func ConfirmationMessageIDNotNil() predicate.MemoryConsentGrant {
 	return predicate.MemoryConsentGrant(sql.FieldNotNull(FieldConfirmationMessageID))
 }
 
+// TargetConversationIDEQ applies the EQ predicate on the "target_conversation_id" field.
+func TargetConversationIDEQ(v uuid.UUID) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldEQ(FieldTargetConversationID, v))
+}
+
+// TargetConversationIDNEQ applies the NEQ predicate on the "target_conversation_id" field.
+func TargetConversationIDNEQ(v uuid.UUID) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldNEQ(FieldTargetConversationID, v))
+}
+
+// TargetConversationIDIn applies the In predicate on the "target_conversation_id" field.
+func TargetConversationIDIn(vs ...uuid.UUID) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldIn(FieldTargetConversationID, vs...))
+}
+
+// TargetConversationIDNotIn applies the NotIn predicate on the "target_conversation_id" field.
+func TargetConversationIDNotIn(vs ...uuid.UUID) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldNotIn(FieldTargetConversationID, vs...))
+}
+
+// TargetConversationIDIsNil applies the IsNil predicate on the "target_conversation_id" field.
+func TargetConversationIDIsNil() predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldIsNull(FieldTargetConversationID))
+}
+
+// TargetConversationIDNotNil applies the NotNil predicate on the "target_conversation_id" field.
+func TargetConversationIDNotNil() predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(sql.FieldNotNull(FieldTargetConversationID))
+}
+
 // ConfirmedAtEQ applies the EQ predicate on the "confirmed_at" field.
 func ConfirmedAtEQ(v time.Time) predicate.MemoryConsentGrant {
 	return predicate.MemoryConsentGrant(sql.FieldEQ(FieldConfirmedAt, v))
@@ -554,6 +589,29 @@ func RevocationSourceEqualFold(v string) predicate.MemoryConsentGrant {
 // RevocationSourceContainsFold applies the ContainsFold predicate on the "revocation_source" field.
 func RevocationSourceContainsFold(v string) predicate.MemoryConsentGrant {
 	return predicate.MemoryConsentGrant(sql.FieldContainsFold(FieldRevocationSource, v))
+}
+
+// HasTargetConversation applies the HasEdge predicate on the "target_conversation" edge.
+func HasTargetConversation() predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, TargetConversationTable, TargetConversationColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasTargetConversationWith applies the HasEdge predicate on the "target_conversation" edge with a given conditions (other predicates).
+func HasTargetConversationWith(preds ...predicate.Conversation) predicate.MemoryConsentGrant {
+	return predicate.MemoryConsentGrant(func(s *sql.Selector) {
+		step := newTargetConversationStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // HasProposal applies the HasEdge predicate on the "proposal" edge.

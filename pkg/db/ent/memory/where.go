@@ -71,6 +71,16 @@ func OwnerKey(v string) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldOwnerKey, v))
 }
 
+// Category applies equality check predicate on the "category" field. It's identical to CategoryEQ.
+func Category(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldCategory, v))
+}
+
+// EvidenceKind applies equality check predicate on the "evidence_kind" field. It's identical to EvidenceKindEQ.
+func EvidenceKind(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldEvidenceKind, v))
+}
+
 // Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
 func Content(v string) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldContent, v))
@@ -79,6 +89,11 @@ func Content(v string) predicate.Memory {
 // AuthorizationVersion applies equality check predicate on the "authorization_version" field. It's identical to AuthorizationVersionEQ.
 func AuthorizationVersion(v int64) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldAuthorizationVersion, v))
+}
+
+// SourceConversationID applies equality check predicate on the "source_conversation_id" field. It's identical to SourceConversationIDEQ.
+func SourceConversationID(v uuid.UUID) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldSourceConversationID, v))
 }
 
 // SourceMessageID applies equality check predicate on the "source_message_id" field. It's identical to SourceMessageIDEQ.
@@ -346,6 +361,166 @@ func OwnerKeyContainsFold(v string) predicate.Memory {
 	return predicate.Memory(sql.FieldContainsFold(FieldOwnerKey, v))
 }
 
+// CategoryEQ applies the EQ predicate on the "category" field.
+func CategoryEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldCategory, v))
+}
+
+// CategoryNEQ applies the NEQ predicate on the "category" field.
+func CategoryNEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldCategory, v))
+}
+
+// CategoryIn applies the In predicate on the "category" field.
+func CategoryIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldCategory, vs...))
+}
+
+// CategoryNotIn applies the NotIn predicate on the "category" field.
+func CategoryNotIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldCategory, vs...))
+}
+
+// CategoryGT applies the GT predicate on the "category" field.
+func CategoryGT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldCategory, v))
+}
+
+// CategoryGTE applies the GTE predicate on the "category" field.
+func CategoryGTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldCategory, v))
+}
+
+// CategoryLT applies the LT predicate on the "category" field.
+func CategoryLT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldCategory, v))
+}
+
+// CategoryLTE applies the LTE predicate on the "category" field.
+func CategoryLTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldCategory, v))
+}
+
+// CategoryContains applies the Contains predicate on the "category" field.
+func CategoryContains(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContains(FieldCategory, v))
+}
+
+// CategoryHasPrefix applies the HasPrefix predicate on the "category" field.
+func CategoryHasPrefix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasPrefix(FieldCategory, v))
+}
+
+// CategoryHasSuffix applies the HasSuffix predicate on the "category" field.
+func CategoryHasSuffix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasSuffix(FieldCategory, v))
+}
+
+// CategoryIsNil applies the IsNil predicate on the "category" field.
+func CategoryIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldCategory))
+}
+
+// CategoryNotNil applies the NotNil predicate on the "category" field.
+func CategoryNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldCategory))
+}
+
+// CategoryEqualFold applies the EqualFold predicate on the "category" field.
+func CategoryEqualFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEqualFold(FieldCategory, v))
+}
+
+// CategoryContainsFold applies the ContainsFold predicate on the "category" field.
+func CategoryContainsFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContainsFold(FieldCategory, v))
+}
+
+// EvidenceKindEQ applies the EQ predicate on the "evidence_kind" field.
+func EvidenceKindEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldEvidenceKind, v))
+}
+
+// EvidenceKindNEQ applies the NEQ predicate on the "evidence_kind" field.
+func EvidenceKindNEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldEvidenceKind, v))
+}
+
+// EvidenceKindIn applies the In predicate on the "evidence_kind" field.
+func EvidenceKindIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldEvidenceKind, vs...))
+}
+
+// EvidenceKindNotIn applies the NotIn predicate on the "evidence_kind" field.
+func EvidenceKindNotIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldEvidenceKind, vs...))
+}
+
+// EvidenceKindGT applies the GT predicate on the "evidence_kind" field.
+func EvidenceKindGT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldEvidenceKind, v))
+}
+
+// EvidenceKindGTE applies the GTE predicate on the "evidence_kind" field.
+func EvidenceKindGTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldEvidenceKind, v))
+}
+
+// EvidenceKindLT applies the LT predicate on the "evidence_kind" field.
+func EvidenceKindLT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldEvidenceKind, v))
+}
+
+// EvidenceKindLTE applies the LTE predicate on the "evidence_kind" field.
+func EvidenceKindLTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldEvidenceKind, v))
+}
+
+// EvidenceKindContains applies the Contains predicate on the "evidence_kind" field.
+func EvidenceKindContains(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContains(FieldEvidenceKind, v))
+}
+
+// EvidenceKindHasPrefix applies the HasPrefix predicate on the "evidence_kind" field.
+func EvidenceKindHasPrefix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasPrefix(FieldEvidenceKind, v))
+}
+
+// EvidenceKindHasSuffix applies the HasSuffix predicate on the "evidence_kind" field.
+func EvidenceKindHasSuffix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasSuffix(FieldEvidenceKind, v))
+}
+
+// EvidenceKindIsNil applies the IsNil predicate on the "evidence_kind" field.
+func EvidenceKindIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldEvidenceKind))
+}
+
+// EvidenceKindNotNil applies the NotNil predicate on the "evidence_kind" field.
+func EvidenceKindNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldEvidenceKind))
+}
+
+// EvidenceKindEqualFold applies the EqualFold predicate on the "evidence_kind" field.
+func EvidenceKindEqualFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEqualFold(FieldEvidenceKind, v))
+}
+
+// EvidenceKindContainsFold applies the ContainsFold predicate on the "evidence_kind" field.
+func EvidenceKindContainsFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContainsFold(FieldEvidenceKind, v))
+}
+
+// StructuredContentIsNil applies the IsNil predicate on the "structured_content" field.
+func StructuredContentIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldStructuredContent))
+}
+
+// StructuredContentNotNil applies the NotNil predicate on the "structured_content" field.
+func StructuredContentNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldStructuredContent))
+}
+
 // ContentEQ applies the EQ predicate on the "content" field.
 func ContentEQ(v string) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldContent, v))
@@ -449,6 +624,36 @@ func AuthorizationVersionLT(v int64) predicate.Memory {
 // AuthorizationVersionLTE applies the LTE predicate on the "authorization_version" field.
 func AuthorizationVersionLTE(v int64) predicate.Memory {
 	return predicate.Memory(sql.FieldLTE(FieldAuthorizationVersion, v))
+}
+
+// SourceConversationIDEQ applies the EQ predicate on the "source_conversation_id" field.
+func SourceConversationIDEQ(v uuid.UUID) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldSourceConversationID, v))
+}
+
+// SourceConversationIDNEQ applies the NEQ predicate on the "source_conversation_id" field.
+func SourceConversationIDNEQ(v uuid.UUID) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldSourceConversationID, v))
+}
+
+// SourceConversationIDIn applies the In predicate on the "source_conversation_id" field.
+func SourceConversationIDIn(vs ...uuid.UUID) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldSourceConversationID, vs...))
+}
+
+// SourceConversationIDNotIn applies the NotIn predicate on the "source_conversation_id" field.
+func SourceConversationIDNotIn(vs ...uuid.UUID) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldSourceConversationID, vs...))
+}
+
+// SourceConversationIDIsNil applies the IsNil predicate on the "source_conversation_id" field.
+func SourceConversationIDIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldSourceConversationID))
+}
+
+// SourceConversationIDNotNil applies the NotNil predicate on the "source_conversation_id" field.
+func SourceConversationIDNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldSourceConversationID))
 }
 
 // SourceMessageIDEQ applies the EQ predicate on the "source_message_id" field.
@@ -1724,6 +1929,29 @@ func UpdatedAtLT(v time.Time) predicate.Memory {
 // UpdatedAtLTE applies the LTE predicate on the "updated_at" field.
 func UpdatedAtLTE(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldLTE(FieldUpdatedAt, v))
+}
+
+// HasSourceConversation applies the HasEdge predicate on the "source_conversation" edge.
+func HasSourceConversation() predicate.Memory {
+	return predicate.Memory(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, SourceConversationTable, SourceConversationColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasSourceConversationWith applies the HasEdge predicate on the "source_conversation" edge with a given conditions (other predicates).
+func HasSourceConversationWith(preds ...predicate.Conversation) predicate.Memory {
+	return predicate.Memory(func(s *sql.Selector) {
+		step := newSourceConversationStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // HasFactSources applies the HasEdge predicate on the "fact_sources" edge.

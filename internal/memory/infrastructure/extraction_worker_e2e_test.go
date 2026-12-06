@@ -115,7 +115,7 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 			t.Fatalf("seed message: %v", err)
 		}
 	}
-	defer func() {
+	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM memories WHERE bot_id=$1`, botID)
 		_, _ = pool.Exec(ctx, `DELETE FROM memory_extraction_jobs WHERE bot_id=$1`, botID)
 		_, _ = pool.Exec(ctx, `DELETE FROM memory_extraction_cursors WHERE bot_id=$1`, botID)
@@ -124,7 +124,7 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM scope_policies WHERE bot_id=$1`, botID)
 		_, _ = pool.Exec(ctx, `DELETE FROM scope_memory_authorization_events WHERE bot_id=$1`, botID)
 		_, _ = pool.Exec(ctx, `DELETE FROM bot_accounts WHERE bot_id=$1`, botID)
-	}()
+	})
 
 	extractor := &recordingExtractor{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -177,7 +177,9 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT memory_id::text, subject_id FROM memories WHERE bot_id=$1 AND content='本人自述：我喜欢乌龙茶'`, botID).Scan(&memoryID, &subjectID); err != nil {
 		t.Fatalf("read candidate: %v", err)
 	}
-	req := memorycontracts.RecallRequest{BotID: botID, Kind: "group", TargetID: groupID, Query: "喜欢", Limit: 5, SubjectType: "user", SubjectID: subjectID}
+	job := seedPersonalRecallJob(t, repo.pool, conversationID.String(), botID, 997203)
+	ctx = memorycontracts.WithReplyJob(ctx, job.ID, job.Claim)
+	req := memorycontracts.RecallRequest{BotID: botID, Kind: "group", TargetID: groupID, ConversationID: conversationID.String(), Query: "喜欢", Limit: 5, SubjectType: "user", SubjectID: subjectID}
 	before, err := memoryService.Recall(ctx, req)
 	if err != nil || len(before.Items) != 0 {
 		t.Fatalf("candidate recall before approval = %d err=%v", len(before.Items), err)

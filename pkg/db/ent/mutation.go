@@ -34373,6 +34373,9 @@ type MemoryMutation struct {
 	id                           *uuid.UUID
 	visibility                   *string
 	owner_key                    *string
+	category                     *string
+	evidence_kind                *string
+	structured_content           *map[string]interface{}
 	content                      *string
 	authorization_version        *int64
 	addauthorization_version     *int64
@@ -34402,6 +34405,8 @@ type MemoryMutation struct {
 	created_at                   *time.Time
 	updated_at                   *time.Time
 	clearedFields                map[string]struct{}
+	source_conversation          *uuid.UUID
+	clearedsource_conversation   bool
 	fact_sources                 map[uuid.UUID]struct{}
 	removedfact_sources          map[uuid.UUID]struct{}
 	clearedfact_sources          bool
@@ -34626,6 +34631,153 @@ func (m *MemoryMutation) ResetOwnerKey() {
 	m.owner_key = nil
 }
 
+// SetCategory sets the "category" field.
+func (m *MemoryMutation) SetCategory(s string) {
+	m.category = &s
+}
+
+// Category returns the value of the "category" field in the mutation.
+func (m *MemoryMutation) Category() (r string, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategory returns the old "category" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldCategory(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategory requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategory: %w", err)
+	}
+	return oldValue.Category, nil
+}
+
+// ClearCategory clears the value of the "category" field.
+func (m *MemoryMutation) ClearCategory() {
+	m.category = nil
+	m.clearedFields[memory.FieldCategory] = struct{}{}
+}
+
+// CategoryCleared returns if the "category" field was cleared in this mutation.
+func (m *MemoryMutation) CategoryCleared() bool {
+	_, ok := m.clearedFields[memory.FieldCategory]
+	return ok
+}
+
+// ResetCategory resets all changes to the "category" field.
+func (m *MemoryMutation) ResetCategory() {
+	m.category = nil
+	delete(m.clearedFields, memory.FieldCategory)
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (m *MemoryMutation) SetEvidenceKind(s string) {
+	m.evidence_kind = &s
+}
+
+// EvidenceKind returns the value of the "evidence_kind" field in the mutation.
+func (m *MemoryMutation) EvidenceKind() (r string, exists bool) {
+	v := m.evidence_kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEvidenceKind returns the old "evidence_kind" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldEvidenceKind(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEvidenceKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEvidenceKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEvidenceKind: %w", err)
+	}
+	return oldValue.EvidenceKind, nil
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (m *MemoryMutation) ClearEvidenceKind() {
+	m.evidence_kind = nil
+	m.clearedFields[memory.FieldEvidenceKind] = struct{}{}
+}
+
+// EvidenceKindCleared returns if the "evidence_kind" field was cleared in this mutation.
+func (m *MemoryMutation) EvidenceKindCleared() bool {
+	_, ok := m.clearedFields[memory.FieldEvidenceKind]
+	return ok
+}
+
+// ResetEvidenceKind resets all changes to the "evidence_kind" field.
+func (m *MemoryMutation) ResetEvidenceKind() {
+	m.evidence_kind = nil
+	delete(m.clearedFields, memory.FieldEvidenceKind)
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (m *MemoryMutation) SetStructuredContent(value map[string]interface{}) {
+	m.structured_content = &value
+}
+
+// StructuredContent returns the value of the "structured_content" field in the mutation.
+func (m *MemoryMutation) StructuredContent() (r map[string]interface{}, exists bool) {
+	v := m.structured_content
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStructuredContent returns the old "structured_content" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldStructuredContent(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStructuredContent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStructuredContent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStructuredContent: %w", err)
+	}
+	return oldValue.StructuredContent, nil
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (m *MemoryMutation) ClearStructuredContent() {
+	m.structured_content = nil
+	m.clearedFields[memory.FieldStructuredContent] = struct{}{}
+}
+
+// StructuredContentCleared returns if the "structured_content" field was cleared in this mutation.
+func (m *MemoryMutation) StructuredContentCleared() bool {
+	_, ok := m.clearedFields[memory.FieldStructuredContent]
+	return ok
+}
+
+// ResetStructuredContent resets all changes to the "structured_content" field.
+func (m *MemoryMutation) ResetStructuredContent() {
+	m.structured_content = nil
+	delete(m.clearedFields, memory.FieldStructuredContent)
+}
+
 // SetContent sets the "content" field.
 func (m *MemoryMutation) SetContent(s string) {
 	m.content = &s
@@ -34716,6 +34868,55 @@ func (m *MemoryMutation) AddedAuthorizationVersion() (r int64, exists bool) {
 func (m *MemoryMutation) ResetAuthorizationVersion() {
 	m.authorization_version = nil
 	m.addauthorization_version = nil
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (m *MemoryMutation) SetSourceConversationID(u uuid.UUID) {
+	m.source_conversation = &u
+}
+
+// SourceConversationID returns the value of the "source_conversation_id" field in the mutation.
+func (m *MemoryMutation) SourceConversationID() (r uuid.UUID, exists bool) {
+	v := m.source_conversation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceConversationID returns the old "source_conversation_id" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldSourceConversationID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceConversationID: %w", err)
+	}
+	return oldValue.SourceConversationID, nil
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (m *MemoryMutation) ClearSourceConversationID() {
+	m.source_conversation = nil
+	m.clearedFields[memory.FieldSourceConversationID] = struct{}{}
+}
+
+// SourceConversationIDCleared returns if the "source_conversation_id" field was cleared in this mutation.
+func (m *MemoryMutation) SourceConversationIDCleared() bool {
+	_, ok := m.clearedFields[memory.FieldSourceConversationID]
+	return ok
+}
+
+// ResetSourceConversationID resets all changes to the "source_conversation_id" field.
+func (m *MemoryMutation) ResetSourceConversationID() {
+	m.source_conversation = nil
+	delete(m.clearedFields, memory.FieldSourceConversationID)
 }
 
 // SetSourceMessageID sets the "source_message_id" field.
@@ -35776,6 +35977,33 @@ func (m *MemoryMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
+// ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
+func (m *MemoryMutation) ClearSourceConversation() {
+	m.clearedsource_conversation = true
+	m.clearedFields[memory.FieldSourceConversationID] = struct{}{}
+}
+
+// SourceConversationCleared reports if the "source_conversation" edge to the Conversation entity was cleared.
+func (m *MemoryMutation) SourceConversationCleared() bool {
+	return m.SourceConversationIDCleared() || m.clearedsource_conversation
+}
+
+// SourceConversationIDs returns the "source_conversation" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SourceConversationID instead. It exists only for internal usage by the builders.
+func (m *MemoryMutation) SourceConversationIDs() (ids []uuid.UUID) {
+	if id := m.source_conversation; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSourceConversation resets all changes to the "source_conversation" edge.
+func (m *MemoryMutation) ResetSourceConversation() {
+	m.source_conversation = nil
+	m.clearedsource_conversation = false
+}
+
 // AddFactSourceIDs adds the "fact_sources" edge to the MemoryFactSource entity by ids.
 func (m *MemoryMutation) AddFactSourceIDs(ids ...uuid.UUID) {
 	if m.fact_sources == nil {
@@ -35944,7 +36172,7 @@ func (m *MemoryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryMutation) Fields() []string {
-	fields := make([]string, 0, 28)
+	fields := make([]string, 0, 32)
 	if m.bot_id_ref != nil {
 		fields = append(fields, memory.FieldBotID)
 	}
@@ -35954,11 +36182,23 @@ func (m *MemoryMutation) Fields() []string {
 	if m.owner_key != nil {
 		fields = append(fields, memory.FieldOwnerKey)
 	}
+	if m.category != nil {
+		fields = append(fields, memory.FieldCategory)
+	}
+	if m.evidence_kind != nil {
+		fields = append(fields, memory.FieldEvidenceKind)
+	}
+	if m.structured_content != nil {
+		fields = append(fields, memory.FieldStructuredContent)
+	}
 	if m.content != nil {
 		fields = append(fields, memory.FieldContent)
 	}
 	if m.authorization_version != nil {
 		fields = append(fields, memory.FieldAuthorizationVersion)
+	}
+	if m.source_conversation != nil {
+		fields = append(fields, memory.FieldSourceConversationID)
 	}
 	if m.source_message_id_ref != nil {
 		fields = append(fields, memory.FieldSourceMessageID)
@@ -36043,10 +36283,18 @@ func (m *MemoryMutation) Field(name string) (ent.Value, bool) {
 		return m.Visibility()
 	case memory.FieldOwnerKey:
 		return m.OwnerKey()
+	case memory.FieldCategory:
+		return m.Category()
+	case memory.FieldEvidenceKind:
+		return m.EvidenceKind()
+	case memory.FieldStructuredContent:
+		return m.StructuredContent()
 	case memory.FieldContent:
 		return m.Content()
 	case memory.FieldAuthorizationVersion:
 		return m.AuthorizationVersion()
+	case memory.FieldSourceConversationID:
+		return m.SourceConversationID()
 	case memory.FieldSourceMessageID:
 		return m.SourceMessageID()
 	case memory.FieldSource:
@@ -36108,10 +36356,18 @@ func (m *MemoryMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldVisibility(ctx)
 	case memory.FieldOwnerKey:
 		return m.OldOwnerKey(ctx)
+	case memory.FieldCategory:
+		return m.OldCategory(ctx)
+	case memory.FieldEvidenceKind:
+		return m.OldEvidenceKind(ctx)
+	case memory.FieldStructuredContent:
+		return m.OldStructuredContent(ctx)
 	case memory.FieldContent:
 		return m.OldContent(ctx)
 	case memory.FieldAuthorizationVersion:
 		return m.OldAuthorizationVersion(ctx)
+	case memory.FieldSourceConversationID:
+		return m.OldSourceConversationID(ctx)
 	case memory.FieldSourceMessageID:
 		return m.OldSourceMessageID(ctx)
 	case memory.FieldSource:
@@ -36188,6 +36444,27 @@ func (m *MemoryMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetOwnerKey(v)
 		return nil
+	case memory.FieldCategory:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategory(v)
+		return nil
+	case memory.FieldEvidenceKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEvidenceKind(v)
+		return nil
+	case memory.FieldStructuredContent:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStructuredContent(v)
+		return nil
 	case memory.FieldContent:
 		v, ok := value.(string)
 		if !ok {
@@ -36201,6 +36478,13 @@ func (m *MemoryMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAuthorizationVersion(v)
+		return nil
+	case memory.FieldSourceConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceConversationID(v)
 		return nil
 	case memory.FieldSourceMessageID:
 		v, ok := value.(int64)
@@ -36444,6 +36728,18 @@ func (m *MemoryMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *MemoryMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(memory.FieldCategory) {
+		fields = append(fields, memory.FieldCategory)
+	}
+	if m.FieldCleared(memory.FieldEvidenceKind) {
+		fields = append(fields, memory.FieldEvidenceKind)
+	}
+	if m.FieldCleared(memory.FieldStructuredContent) {
+		fields = append(fields, memory.FieldStructuredContent)
+	}
+	if m.FieldCleared(memory.FieldSourceConversationID) {
+		fields = append(fields, memory.FieldSourceConversationID)
+	}
 	if m.FieldCleared(memory.FieldSourceMessageID) {
 		fields = append(fields, memory.FieldSourceMessageID)
 	}
@@ -36497,6 +36793,18 @@ func (m *MemoryMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *MemoryMutation) ClearField(name string) error {
 	switch name {
+	case memory.FieldCategory:
+		m.ClearCategory()
+		return nil
+	case memory.FieldEvidenceKind:
+		m.ClearEvidenceKind()
+		return nil
+	case memory.FieldStructuredContent:
+		m.ClearStructuredContent()
+		return nil
+	case memory.FieldSourceConversationID:
+		m.ClearSourceConversationID()
+		return nil
 	case memory.FieldSourceMessageID:
 		m.ClearSourceMessageID()
 		return nil
@@ -36553,11 +36861,23 @@ func (m *MemoryMutation) ResetField(name string) error {
 	case memory.FieldOwnerKey:
 		m.ResetOwnerKey()
 		return nil
+	case memory.FieldCategory:
+		m.ResetCategory()
+		return nil
+	case memory.FieldEvidenceKind:
+		m.ResetEvidenceKind()
+		return nil
+	case memory.FieldStructuredContent:
+		m.ResetStructuredContent()
+		return nil
 	case memory.FieldContent:
 		m.ResetContent()
 		return nil
 	case memory.FieldAuthorizationVersion:
 		m.ResetAuthorizationVersion()
+		return nil
+	case memory.FieldSourceConversationID:
+		m.ResetSourceConversationID()
 		return nil
 	case memory.FieldSourceMessageID:
 		m.ResetSourceMessageID()
@@ -36634,7 +36954,10 @@ func (m *MemoryMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MemoryMutation) AddedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
+	if m.source_conversation != nil {
+		edges = append(edges, memory.EdgeSourceConversation)
+	}
 	if m.fact_sources != nil {
 		edges = append(edges, memory.EdgeFactSources)
 	}
@@ -36651,6 +36974,10 @@ func (m *MemoryMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MemoryMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case memory.EdgeSourceConversation:
+		if id := m.source_conversation; id != nil {
+			return []ent.Value{*id}
+		}
 	case memory.EdgeFactSources:
 		ids := make([]ent.Value, 0, len(m.fact_sources))
 		for id := range m.fact_sources {
@@ -36671,7 +36998,7 @@ func (m *MemoryMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MemoryMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.removedfact_sources != nil {
 		edges = append(edges, memory.EdgeFactSources)
 	}
@@ -36694,7 +37021,10 @@ func (m *MemoryMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MemoryMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
+	if m.clearedsource_conversation {
+		edges = append(edges, memory.EdgeSourceConversation)
+	}
 	if m.clearedfact_sources {
 		edges = append(edges, memory.EdgeFactSources)
 	}
@@ -36711,6 +37041,8 @@ func (m *MemoryMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MemoryMutation) EdgeCleared(name string) bool {
 	switch name {
+	case memory.EdgeSourceConversation:
+		return m.clearedsource_conversation
 	case memory.EdgeFactSources:
 		return m.clearedfact_sources
 	case memory.EdgeBotIDRef:
@@ -36725,6 +37057,9 @@ func (m *MemoryMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *MemoryMutation) ClearEdge(name string) error {
 	switch name {
+	case memory.EdgeSourceConversation:
+		m.ClearSourceConversation()
+		return nil
 	case memory.EdgeBotIDRef:
 		m.ClearBotIDRef()
 		return nil
@@ -36739,6 +37074,9 @@ func (m *MemoryMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MemoryMutation) ResetEdge(name string) error {
 	switch name {
+	case memory.EdgeSourceConversation:
+		m.ResetSourceConversation()
+		return nil
 	case memory.EdgeFactSources:
 		m.ResetFactSources()
 		return nil
@@ -37498,6 +37836,8 @@ type MemoryConsentGrantMutation struct {
 	revoked_at                  *time.Time
 	revocation_source           *string
 	clearedFields               map[string]struct{}
+	target_conversation         *uuid.UUID
+	clearedtarget_conversation  bool
 	proposal                    *uuid.UUID
 	clearedproposal             bool
 	confirmation_message        *int64
@@ -37956,6 +38296,55 @@ func (m *MemoryConsentGrantMutation) ResetConfirmationMessageID() {
 	delete(m.clearedFields, memoryconsentgrant.FieldConfirmationMessageID)
 }
 
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (m *MemoryConsentGrantMutation) SetTargetConversationID(u uuid.UUID) {
+	m.target_conversation = &u
+}
+
+// TargetConversationID returns the value of the "target_conversation_id" field in the mutation.
+func (m *MemoryConsentGrantMutation) TargetConversationID() (r uuid.UUID, exists bool) {
+	v := m.target_conversation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetConversationID returns the old "target_conversation_id" field's value of the MemoryConsentGrant entity.
+// If the MemoryConsentGrant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryConsentGrantMutation) OldTargetConversationID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetConversationID: %w", err)
+	}
+	return oldValue.TargetConversationID, nil
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (m *MemoryConsentGrantMutation) ClearTargetConversationID() {
+	m.target_conversation = nil
+	m.clearedFields[memoryconsentgrant.FieldTargetConversationID] = struct{}{}
+}
+
+// TargetConversationIDCleared returns if the "target_conversation_id" field was cleared in this mutation.
+func (m *MemoryConsentGrantMutation) TargetConversationIDCleared() bool {
+	_, ok := m.clearedFields[memoryconsentgrant.FieldTargetConversationID]
+	return ok
+}
+
+// ResetTargetConversationID resets all changes to the "target_conversation_id" field.
+func (m *MemoryConsentGrantMutation) ResetTargetConversationID() {
+	m.target_conversation = nil
+	delete(m.clearedFields, memoryconsentgrant.FieldTargetConversationID)
+}
+
 // SetConfirmedAt sets the "confirmed_at" field.
 func (m *MemoryConsentGrantMutation) SetConfirmedAt(t time.Time) {
 	m.confirmed_at = &t
@@ -38133,6 +38522,33 @@ func (m *MemoryConsentGrantMutation) ResetRevocationSource() {
 	m.revocation_source = nil
 }
 
+// ClearTargetConversation clears the "target_conversation" edge to the Conversation entity.
+func (m *MemoryConsentGrantMutation) ClearTargetConversation() {
+	m.clearedtarget_conversation = true
+	m.clearedFields[memoryconsentgrant.FieldTargetConversationID] = struct{}{}
+}
+
+// TargetConversationCleared reports if the "target_conversation" edge to the Conversation entity was cleared.
+func (m *MemoryConsentGrantMutation) TargetConversationCleared() bool {
+	return m.TargetConversationIDCleared() || m.clearedtarget_conversation
+}
+
+// TargetConversationIDs returns the "target_conversation" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TargetConversationID instead. It exists only for internal usage by the builders.
+func (m *MemoryConsentGrantMutation) TargetConversationIDs() (ids []uuid.UUID) {
+	if id := m.target_conversation; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTargetConversation resets all changes to the "target_conversation" edge.
+func (m *MemoryConsentGrantMutation) ResetTargetConversation() {
+	m.target_conversation = nil
+	m.clearedtarget_conversation = false
+}
+
 // ClearProposal clears the "proposal" edge to the MemoryConsentProposal entity.
 func (m *MemoryConsentGrantMutation) ClearProposal() {
 	m.clearedproposal = true
@@ -38221,7 +38637,7 @@ func (m *MemoryConsentGrantMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryConsentGrantMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.bot_id != nil {
 		fields = append(fields, memoryconsentgrant.FieldBotID)
 	}
@@ -38242,6 +38658,9 @@ func (m *MemoryConsentGrantMutation) Fields() []string {
 	}
 	if m.confirmation_message != nil {
 		fields = append(fields, memoryconsentgrant.FieldConfirmationMessageID)
+	}
+	if m.target_conversation != nil {
+		fields = append(fields, memoryconsentgrant.FieldTargetConversationID)
 	}
 	if m.confirmed_at != nil {
 		fields = append(fields, memoryconsentgrant.FieldConfirmedAt)
@@ -38277,6 +38696,8 @@ func (m *MemoryConsentGrantMutation) Field(name string) (ent.Value, bool) {
 		return m.ProposalID()
 	case memoryconsentgrant.FieldConfirmationMessageID:
 		return m.ConfirmationMessageID()
+	case memoryconsentgrant.FieldTargetConversationID:
+		return m.TargetConversationID()
 	case memoryconsentgrant.FieldConfirmedAt:
 		return m.ConfirmedAt()
 	case memoryconsentgrant.FieldStateVersion:
@@ -38308,6 +38729,8 @@ func (m *MemoryConsentGrantMutation) OldField(ctx context.Context, name string) 
 		return m.OldProposalID(ctx)
 	case memoryconsentgrant.FieldConfirmationMessageID:
 		return m.OldConfirmationMessageID(ctx)
+	case memoryconsentgrant.FieldTargetConversationID:
+		return m.OldTargetConversationID(ctx)
 	case memoryconsentgrant.FieldConfirmedAt:
 		return m.OldConfirmedAt(ctx)
 	case memoryconsentgrant.FieldStateVersion:
@@ -38373,6 +38796,13 @@ func (m *MemoryConsentGrantMutation) SetField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetConfirmationMessageID(v)
+		return nil
+	case memoryconsentgrant.FieldTargetConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetConversationID(v)
 		return nil
 	case memoryconsentgrant.FieldConfirmedAt:
 		v, ok := value.(time.Time)
@@ -38498,6 +38928,9 @@ func (m *MemoryConsentGrantMutation) ClearedFields() []string {
 	if m.FieldCleared(memoryconsentgrant.FieldConfirmationMessageID) {
 		fields = append(fields, memoryconsentgrant.FieldConfirmationMessageID)
 	}
+	if m.FieldCleared(memoryconsentgrant.FieldTargetConversationID) {
+		fields = append(fields, memoryconsentgrant.FieldTargetConversationID)
+	}
 	if m.FieldCleared(memoryconsentgrant.FieldRevokedAt) {
 		fields = append(fields, memoryconsentgrant.FieldRevokedAt)
 	}
@@ -38517,6 +38950,9 @@ func (m *MemoryConsentGrantMutation) ClearField(name string) error {
 	switch name {
 	case memoryconsentgrant.FieldConfirmationMessageID:
 		m.ClearConfirmationMessageID()
+		return nil
+	case memoryconsentgrant.FieldTargetConversationID:
+		m.ClearTargetConversationID()
 		return nil
 	case memoryconsentgrant.FieldRevokedAt:
 		m.ClearRevokedAt()
@@ -38550,6 +38986,9 @@ func (m *MemoryConsentGrantMutation) ResetField(name string) error {
 	case memoryconsentgrant.FieldConfirmationMessageID:
 		m.ResetConfirmationMessageID()
 		return nil
+	case memoryconsentgrant.FieldTargetConversationID:
+		m.ResetTargetConversationID()
+		return nil
 	case memoryconsentgrant.FieldConfirmedAt:
 		m.ResetConfirmedAt()
 		return nil
@@ -38568,7 +39007,10 @@ func (m *MemoryConsentGrantMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MemoryConsentGrantMutation) AddedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
+	if m.target_conversation != nil {
+		edges = append(edges, memoryconsentgrant.EdgeTargetConversation)
+	}
 	if m.proposal != nil {
 		edges = append(edges, memoryconsentgrant.EdgeProposal)
 	}
@@ -38582,6 +39024,10 @@ func (m *MemoryConsentGrantMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MemoryConsentGrantMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case memoryconsentgrant.EdgeTargetConversation:
+		if id := m.target_conversation; id != nil {
+			return []ent.Value{*id}
+		}
 	case memoryconsentgrant.EdgeProposal:
 		if id := m.proposal; id != nil {
 			return []ent.Value{*id}
@@ -38596,7 +39042,7 @@ func (m *MemoryConsentGrantMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MemoryConsentGrantMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
 	return edges
 }
 
@@ -38608,7 +39054,10 @@ func (m *MemoryConsentGrantMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MemoryConsentGrantMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 3)
+	if m.clearedtarget_conversation {
+		edges = append(edges, memoryconsentgrant.EdgeTargetConversation)
+	}
 	if m.clearedproposal {
 		edges = append(edges, memoryconsentgrant.EdgeProposal)
 	}
@@ -38622,6 +39071,8 @@ func (m *MemoryConsentGrantMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MemoryConsentGrantMutation) EdgeCleared(name string) bool {
 	switch name {
+	case memoryconsentgrant.EdgeTargetConversation:
+		return m.clearedtarget_conversation
 	case memoryconsentgrant.EdgeProposal:
 		return m.clearedproposal
 	case memoryconsentgrant.EdgeConfirmationMessage:
@@ -38634,6 +39085,9 @@ func (m *MemoryConsentGrantMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *MemoryConsentGrantMutation) ClearEdge(name string) error {
 	switch name {
+	case memoryconsentgrant.EdgeTargetConversation:
+		m.ClearTargetConversation()
+		return nil
 	case memoryconsentgrant.EdgeProposal:
 		m.ClearProposal()
 		return nil
@@ -38648,6 +39102,9 @@ func (m *MemoryConsentGrantMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MemoryConsentGrantMutation) ResetEdge(name string) error {
 	switch name {
+	case memoryconsentgrant.EdgeTargetConversation:
+		m.ResetTargetConversation()
+		return nil
 	case memoryconsentgrant.EdgeProposal:
 		m.ResetProposal()
 		return nil
@@ -38676,6 +39133,7 @@ type MemoryConsentProposalMutation struct {
 	addsource_group_id     *int64
 	target_groups          *jsontext.Value
 	appendtarget_groups    jsontext.Value
+	target_conversations   *map[string]string
 	display_digest         *string
 	idempotency_key        *string
 	status                 *string
@@ -39200,6 +39658,55 @@ func (m *MemoryConsentProposalMutation) ResetTargetGroups() {
 	m.appendtarget_groups = nil
 }
 
+// SetTargetConversations sets the "target_conversations" field.
+func (m *MemoryConsentProposalMutation) SetTargetConversations(value map[string]string) {
+	m.target_conversations = &value
+}
+
+// TargetConversations returns the value of the "target_conversations" field in the mutation.
+func (m *MemoryConsentProposalMutation) TargetConversations() (r map[string]string, exists bool) {
+	v := m.target_conversations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetConversations returns the old "target_conversations" field's value of the MemoryConsentProposal entity.
+// If the MemoryConsentProposal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryConsentProposalMutation) OldTargetConversations(ctx context.Context) (v map[string]string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetConversations is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetConversations requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetConversations: %w", err)
+	}
+	return oldValue.TargetConversations, nil
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (m *MemoryConsentProposalMutation) ClearTargetConversations() {
+	m.target_conversations = nil
+	m.clearedFields[memoryconsentproposal.FieldTargetConversations] = struct{}{}
+}
+
+// TargetConversationsCleared returns if the "target_conversations" field was cleared in this mutation.
+func (m *MemoryConsentProposalMutation) TargetConversationsCleared() bool {
+	_, ok := m.clearedFields[memoryconsentproposal.FieldTargetConversations]
+	return ok
+}
+
+// ResetTargetConversations resets all changes to the "target_conversations" field.
+func (m *MemoryConsentProposalMutation) ResetTargetConversations() {
+	m.target_conversations = nil
+	delete(m.clearedFields, memoryconsentproposal.FieldTargetConversations)
+}
+
 // SetDisplayDigest sets the "display_digest" field.
 func (m *MemoryConsentProposalMutation) SetDisplayDigest(s string) {
 	m.display_digest = &s
@@ -39659,7 +40166,7 @@ func (m *MemoryConsentProposalMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryConsentProposalMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.bot_id != nil {
 		fields = append(fields, memoryconsentproposal.FieldBotID)
 	}
@@ -39683,6 +40190,9 @@ func (m *MemoryConsentProposalMutation) Fields() []string {
 	}
 	if m.target_groups != nil {
 		fields = append(fields, memoryconsentproposal.FieldTargetGroups)
+	}
+	if m.target_conversations != nil {
+		fields = append(fields, memoryconsentproposal.FieldTargetConversations)
 	}
 	if m.display_digest != nil {
 		fields = append(fields, memoryconsentproposal.FieldDisplayDigest)
@@ -39726,6 +40236,8 @@ func (m *MemoryConsentProposalMutation) Field(name string) (ent.Value, bool) {
 		return m.SourceMessageID()
 	case memoryconsentproposal.FieldTargetGroups:
 		return m.TargetGroups()
+	case memoryconsentproposal.FieldTargetConversations:
+		return m.TargetConversations()
 	case memoryconsentproposal.FieldDisplayDigest:
 		return m.DisplayDigest()
 	case memoryconsentproposal.FieldIdempotencyKey:
@@ -39763,6 +40275,8 @@ func (m *MemoryConsentProposalMutation) OldField(ctx context.Context, name strin
 		return m.OldSourceMessageID(ctx)
 	case memoryconsentproposal.FieldTargetGroups:
 		return m.OldTargetGroups(ctx)
+	case memoryconsentproposal.FieldTargetConversations:
+		return m.OldTargetConversations(ctx)
 	case memoryconsentproposal.FieldDisplayDigest:
 		return m.OldDisplayDigest(ctx)
 	case memoryconsentproposal.FieldIdempotencyKey:
@@ -39839,6 +40353,13 @@ func (m *MemoryConsentProposalMutation) SetField(name string, value ent.Value) e
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTargetGroups(v)
+		return nil
+	case memoryconsentproposal.FieldTargetConversations:
+		v, ok := value.(map[string]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetConversations(v)
 		return nil
 	case memoryconsentproposal.FieldDisplayDigest:
 		v, ok := value.(string)
@@ -39978,6 +40499,9 @@ func (m *MemoryConsentProposalMutation) ClearedFields() []string {
 	if m.FieldCleared(memoryconsentproposal.FieldSourceMessageID) {
 		fields = append(fields, memoryconsentproposal.FieldSourceMessageID)
 	}
+	if m.FieldCleared(memoryconsentproposal.FieldTargetConversations) {
+		fields = append(fields, memoryconsentproposal.FieldTargetConversations)
+	}
 	return fields
 }
 
@@ -39994,6 +40518,9 @@ func (m *MemoryConsentProposalMutation) ClearField(name string) error {
 	switch name {
 	case memoryconsentproposal.FieldSourceMessageID:
 		m.ClearSourceMessageID()
+		return nil
+	case memoryconsentproposal.FieldTargetConversations:
+		m.ClearTargetConversations()
 		return nil
 	}
 	return fmt.Errorf("unknown MemoryConsentProposal nullable field %s", name)
@@ -40026,6 +40553,9 @@ func (m *MemoryConsentProposalMutation) ResetField(name string) error {
 		return nil
 	case memoryconsentproposal.FieldTargetGroups:
 		m.ResetTargetGroups()
+		return nil
+	case memoryconsentproposal.FieldTargetConversations:
+		m.ResetTargetConversations()
 		return nil
 	case memoryconsentproposal.FieldDisplayDigest:
 		m.ResetDisplayDigest()

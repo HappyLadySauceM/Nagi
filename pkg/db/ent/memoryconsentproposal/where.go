@@ -391,6 +391,16 @@ func SourceMessageIDNotNil() predicate.MemoryConsentProposal {
 	return predicate.MemoryConsentProposal(sql.FieldNotNull(FieldSourceMessageID))
 }
 
+// TargetConversationsIsNil applies the IsNil predicate on the "target_conversations" field.
+func TargetConversationsIsNil() predicate.MemoryConsentProposal {
+	return predicate.MemoryConsentProposal(sql.FieldIsNull(FieldTargetConversations))
+}
+
+// TargetConversationsNotNil applies the NotNil predicate on the "target_conversations" field.
+func TargetConversationsNotNil() predicate.MemoryConsentProposal {
+	return predicate.MemoryConsentProposal(sql.FieldNotNull(FieldTargetConversations))
+}
+
 // DisplayDigestEQ applies the EQ predicate on the "display_digest" field.
 func DisplayDigestEQ(v string) predicate.MemoryConsentProposal {
 	return predicate.MemoryConsentProposal(sql.FieldEQ(FieldDisplayDigest, v))

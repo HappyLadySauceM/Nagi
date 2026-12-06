@@ -67,15 +67,34 @@ func (o Origin) Valid() bool { return o == OriginManual || o == OriginExtraction
 type SubjectType string
 
 const (
-	SubjectUser    SubjectType = "user"
-	SubjectGroup   SubjectType = "group"
-	SubjectUnknown SubjectType = "unknown"
+	SubjectUser         SubjectType = "user"
+	SubjectGroup        SubjectType = "group"
+	SubjectUnknown      SubjectType = "unknown"
+	SubjectRelationship SubjectType = "relationship"
+	SubjectAgent        SubjectType = "agent"
 )
 
 // Valid reports whether the subject type is supported.
 // Valid 报告主体类型是否受支持。
 func (t SubjectType) Valid() bool {
-	return t == SubjectUser || t == SubjectGroup || t == SubjectUnknown
+	return t == SubjectUser || t == SubjectGroup || t == SubjectUnknown || t == SubjectRelationship || t == SubjectAgent
+}
+
+type EvidenceKind string
+
+const (
+	EvidenceFact        EvidenceKind = "fact"
+	EvidenceSelfReport  EvidenceKind = "self_report"
+	EvidenceObservation EvidenceKind = "observation"
+	EvidenceInference   EvidenceKind = "inference"
+)
+
+func (e EvidenceKind) Valid() bool {
+	switch e {
+	case EvidenceFact, EvidenceSelfReport, EvidenceObservation, EvidenceInference:
+		return true
+	}
+	return false
 }
 
 // Valid reports whether the status is supported.
@@ -102,6 +121,10 @@ type Memory struct {
 	Visibility           Visibility
 	OwnerKey             string
 	Content              string
+	Category             string
+	StructuredContent    map[string]any
+	EvidenceKind         EvidenceKind
+	SourceConversationID string
 	SourceMessageID      int64
 	Source               string
 	SourceSenderID       int64
@@ -151,8 +174,11 @@ func (m Memory) Validate() error {
 	if m.SubjectType != "" && !m.SubjectType.Valid() {
 		return fmt.Errorf("memory: invalid subject type %q", m.SubjectType)
 	}
-	if (m.SubjectType == SubjectUser || m.SubjectType == SubjectGroup) && strings.TrimSpace(m.SubjectID) == "" {
+	if (m.SubjectType != "" && m.SubjectType != SubjectUnknown) && strings.TrimSpace(m.SubjectID) == "" {
 		return fmt.Errorf("memory: subject id is required for subject type %s", m.SubjectType)
+	}
+	if m.EvidenceKind != "" && !m.EvidenceKind.Valid() {
+		return fmt.Errorf("memory: invalid evidence kind %q", m.EvidenceKind)
 	}
 	if m.Visibility == VisibilityPrivateUser && m.SubjectType == SubjectGroup {
 		return fmt.Errorf("memory: private memory cannot have a group subject")
@@ -221,14 +247,15 @@ type ReplyJob struct {
 }
 
 type SearchRequest struct {
-	ReplyJob       ReplyJob
-	BotID          int64
-	Kind           string
-	TargetID       int64
-	ConversationID string
-	Query          string
-	Keywords       []QueryTerm
-	Limit          int
+	ReplyJob        ReplyJob
+	AllowCrossGroup bool
+	BotID           int64
+	Kind            string
+	TargetID        int64
+	ConversationID  string
+	Query           string
+	Keywords        []QueryTerm
+	Limit           int
 }
 
 // ListFilter is the management listing filter.

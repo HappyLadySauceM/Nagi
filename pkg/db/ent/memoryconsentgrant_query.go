@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -26,6 +27,7 @@ type MemoryConsentGrantQuery struct {
 	order                   []memoryconsentgrant.OrderOption
 	inters                  []Interceptor
 	predicates              []predicate.MemoryConsentGrant
+	withTargetConversation  *ConversationQuery
 	withProposal            *MemoryConsentProposalQuery
 	withConfirmationMessage *MessageQuery
 	modifiers               []func(*sql.Selector)
@@ -63,6 +65,28 @@ func (_q *MemoryConsentGrantQuery) Unique(unique bool) *MemoryConsentGrantQuery 
 func (_q *MemoryConsentGrantQuery) Order(o ...memoryconsentgrant.OrderOption) *MemoryConsentGrantQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryTargetConversation chains the current query on the "target_conversation" edge.
+func (_q *MemoryConsentGrantQuery) QueryTargetConversation() *ConversationQuery {
+	query := (&ConversationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memoryconsentgrant.Table, memoryconsentgrant.FieldID, selector),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, memoryconsentgrant.TargetConversationTable, memoryconsentgrant.TargetConversationColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryProposal chains the current query on the "proposal" edge.
@@ -301,12 +325,24 @@ func (_q *MemoryConsentGrantQuery) Clone() *MemoryConsentGrantQuery {
 		order:                   append([]memoryconsentgrant.OrderOption{}, _q.order...),
 		inters:                  append([]Interceptor{}, _q.inters...),
 		predicates:              append([]predicate.MemoryConsentGrant{}, _q.predicates...),
+		withTargetConversation:  _q.withTargetConversation.Clone(),
 		withProposal:            _q.withProposal.Clone(),
 		withConfirmationMessage: _q.withConfirmationMessage.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithTargetConversation tells the query-builder to eager-load the nodes that are connected to
+// the "target_conversation" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MemoryConsentGrantQuery) WithTargetConversation(opts ...func(*ConversationQuery)) *MemoryConsentGrantQuery {
+	query := (&ConversationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withTargetConversation = query
+	return _q
 }
 
 // WithProposal tells the query-builder to eager-load the nodes that are connected to
@@ -409,7 +445,8 @@ func (_q *MemoryConsentGrantQuery) sqlAll(ctx context.Context, hooks ...queryHoo
 	var (
 		nodes       = []*MemoryConsentGrant{}
 		_spec       = _q.querySpec()
-		loadedTypes = [2]bool{
+		loadedTypes = [3]bool{
+			_q.withTargetConversation != nil,
 			_q.withProposal != nil,
 			_q.withConfirmationMessage != nil,
 		}
@@ -435,6 +472,12 @@ func (_q *MemoryConsentGrantQuery) sqlAll(ctx context.Context, hooks ...queryHoo
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withTargetConversation; query != nil {
+		if err := _q.loadTargetConversation(ctx, query, nodes, nil,
+			func(n *MemoryConsentGrant, e *Conversation) { n.Edges.TargetConversation = e }); err != nil {
+			return nil, err
+		}
+	}
 	if query := _q.withProposal; query != nil {
 		if err := _q.loadProposal(ctx, query, nodes, nil,
 			func(n *MemoryConsentGrant, e *MemoryConsentProposal) { n.Edges.Proposal = e }); err != nil {
@@ -450,6 +493,38 @@ func (_q *MemoryConsentGrantQuery) sqlAll(ctx context.Context, hooks ...queryHoo
 	return nodes, nil
 }
 
+func (_q *MemoryConsentGrantQuery) loadTargetConversation(ctx context.Context, query *ConversationQuery, nodes []*MemoryConsentGrant, init func(*MemoryConsentGrant), assign func(*MemoryConsentGrant, *Conversation)) error {
+	ids := make([]uuid.UUID, 0, len(nodes))
+	nodeids := make(map[uuid.UUID][]*MemoryConsentGrant)
+	for i := range nodes {
+		if nodes[i].TargetConversationID == nil {
+			continue
+		}
+		fk := *nodes[i].TargetConversationID
+		if _, ok := nodeids[fk]; !ok {
+			ids = append(ids, fk)
+		}
+		nodeids[fk] = append(nodeids[fk], nodes[i])
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	query.Where(conversation.IDIn(ids...))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		nodes, ok := nodeids[n.ID]
+		if !ok {
+			return fmt.Errorf(`unexpected foreign-key "target_conversation_id" returned %v`, n.ID)
+		}
+		for i := range nodes {
+			assign(nodes[i], n)
+		}
+	}
+	return nil
+}
 func (_q *MemoryConsentGrantQuery) loadProposal(ctx context.Context, query *MemoryConsentProposalQuery, nodes []*MemoryConsentGrant, init func(*MemoryConsentGrant), assign func(*MemoryConsentGrant, *MemoryConsentProposal)) error {
 	ids := make([]uuid.UUID, 0, len(nodes))
 	nodeids := make(map[uuid.UUID][]*MemoryConsentGrant)
@@ -539,6 +614,9 @@ func (_q *MemoryConsentGrantQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != memoryconsentgrant.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withTargetConversation != nil {
+			_spec.Node.AddColumnOnce(memoryconsentgrant.FieldTargetConversationID)
 		}
 		if _q.withProposal != nil {
 			_spec.Node.AddColumnOnce(memoryconsentgrant.FieldProposalID)

@@ -23,6 +23,7 @@ import (
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	settingsinfra "github.com/HappyLadySauceM/Nagi/internal/settings/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -39,7 +40,6 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		for _, query := range []string{
-			"DELETE FROM personal_profile_observations WHERE bot_id IN ($1,$2)",
 			"DELETE FROM memories WHERE bot_id IN ($1,$2)",
 			"DELETE FROM memory_extraction_jobs WHERE bot_id IN ($1,$2)",
 			"DELETE FROM memory_extraction_cursors WHERE bot_id IN ($1,$2)",
@@ -127,7 +127,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		if err := LockMemoryMutation(ctx, tx, scope.BotID); err != nil {
 			return err
 		}
-		if err := repo.storeProfileObservation(ctx, tx, scope, memory); err != nil {
+		if _, _, err := repo.storeProfileObservation(ctx, tx, scope, memory); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -174,11 +174,12 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed(a, speaker, "早上好", now.Add(-48*time.Hour), true)
-	seed(b, speaker, "可以解释吗", now, true)
+	seed(a, speaker, "可以解释吗", now, true)
 	seed(a, speaker, "普通群消息", now, false)
 	check(b, speaker)
 	seed(a, speaker, "再举个例子", now, true)
-	check(b, speaker, "收藏地图")
+	check(a, speaker, "收藏地图")
+	check(b, speaker)
 	check(b, otherSpeaker)
 	check(anotherBot, speaker)
 	check(disabled, speaker)
@@ -187,22 +188,27 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	if err := learn(a, candidate(a, oldSource, "请记住我叫旧记录", "address", "旧记录", "我叫旧记录", "learn")); err != nil {
 		t.Fatal(err)
 	}
-	check(b, speaker, "收藏地图")
+	check(b, speaker)
 
 	privateSource := learnIncoming(private, speaker, "请记住我叫私聊名", "address", "私聊名", "我叫私聊名", "learn")
 	check(private, speaker, "私聊名")
-	check(b, speaker, "收藏地图")
+	check(b, speaker)
 	learnIncoming(a, otherSpeaker, "请记住我叫别人的名字", "address", "别人的名字", "我叫别人的名字", "learn")
 	learnIncoming(a, speaker, "三角洲怎么玩？", "interest", "三角洲", "三角洲怎么玩？", "learn")
 	learnIncoming(a, speaker, "本群周五玩三角洲", "interest", "三角洲", "本群周五玩三角洲", "learn")
-	check(b, speaker, "收藏地图")
+	check(b, speaker)
 
 	forget := func() {
+		learnIncoming(a, speaker, "请忘掉我喜欢收藏地图", "interest", "收藏地图", "我喜欢收藏地图", "forget")
+		check(a, speaker, "收藏地图")
 		learnIncoming(a, speaker, "我不再喜欢收藏地图了", "interest", "收藏地图", "我不再喜欢收藏地图了", "forget")
-		check(b, speaker)
+		check(a, speaker)
 	}
 	forget()
 	learnIncoming(a, speaker, "请记住我叫海棠", "address", "海棠", "我叫海棠", "learn")
+	seed(b, speaker, "之前问的问题", now.Add(-48*time.Hour), true)
+	seed(b, speaker, "这次详细点", now, true)
+	seed(b, speaker, "再举个例子", now, true)
 	learnIncoming(b, speaker, "只在本群请叫我小桥", "address", "小桥", "只在本群请叫我小桥", "learn")
 	check(a, speaker, "海棠")
 	check(b, speaker, "小桥")
@@ -226,7 +232,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		}
 	}
 	var evidence int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM personal_profile_observations WHERE source_message_id=$1", source).Scan(&evidence); err != nil || evidence != 1 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM "+profileRows+" p WHERE source_message_id=$1", source).Scan(&evidence); err != nil || evidence != 1 {
 		t.Fatalf("duplicate evidence count %d, error %v", evidence, err)
 	}
 
@@ -277,6 +283,31 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
  VALUES($1,'processing',$2,now()+interval '1 minute') RETURNING id`, inbound, claim).Scan(&jobID); err != nil {
 		t.Fatal(err)
 	}
+	localID, err := repo.Insert(ctx, domain.Memory{
+		BotID: bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(a.ScopeID, 10),
+		Content: "当前发言人的专属记忆", SubjectType: domain.SubjectUser, SubjectID: strconv.FormatInt(speaker, 10),
+		Status: domain.StatusActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localRequest := domain.SearchRequest{BotID: bot, Kind: "group", TargetID: a.ScopeID, ConversationID: a.ConversationID}
+	if _, found, err := repo.ReadVisible(ctx, localRequest, localID); err != nil || found {
+		t.Fatalf("personal recall without a live job: found=%v err=%v", found, err)
+	}
+	localRequest.ReplyJob = domain.ReplyJob{ID: jobID, Claim: claim}
+	if _, found, err := repo.ReadVisible(ctx, localRequest, localID); err != nil || !found {
+		t.Fatalf("personal recall for its subject: found=%v err=%v", found, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE messages SET sender_id=$2 WHERE id=$1`, inbound, otherSpeaker); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := repo.ReadVisible(ctx, localRequest, localID); err != nil || found {
+		t.Fatalf("personal recall by another group member: found=%v err=%v", found, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE messages SET sender_id=$2 WHERE id=$1`, inbound, speaker); err != nil {
+		t.Fatal(err)
+	}
 	runCtx := contracts.WithRunReads(ctx)
 	profile := contracts.ProfileRequest{BotID: bot, UserID: speaker, Kind: "group", TargetID: a.ScopeID, ConversationID: a.ConversationID}
 	contracts.TrackProfile(runCtx, repo, profile, []contracts.ProfileItem{item})
@@ -305,4 +336,30 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(b, speaker)
+}
+
+func seedPersonalRecallJob(t *testing.T, pool *db.Pool, conversationID string, botID, senderID int64) domain.ReplyJob {
+	t.Helper()
+	ctx := context.Background()
+	var job domain.ReplyJob
+	var inbound int64
+	const insert = `WITH input AS (
+ INSERT INTO messages(conversation_id,bot_id,direction,sender_id,text_content)
+ VALUES($1,$2,'incoming',$3,'fixture request') RETURNING id
+ )
+ INSERT INTO message_jobs(incoming_message_id,status,claim_token,lease_expires_at)
+ SELECT id,'processing',gen_random_uuid(),now()+interval '1 minute' FROM input
+ RETURNING id,claim_token::text,incoming_message_id`
+	if err := pool.QueryRow(ctx, insert, conversationID, botID, senderID).Scan(&job.ID, &job.Claim, &inbound); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM message_jobs WHERE id=$1`, job.ID); err != nil {
+			t.Error(err)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM messages WHERE id=$1`, inbound); err != nil {
+			t.Error(err)
+		}
+	})
+	return job
 }

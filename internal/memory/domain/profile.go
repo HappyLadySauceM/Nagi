@@ -15,11 +15,12 @@ type ProfileProposal struct {
 }
 
 type ProfileObservation struct {
-	Predicate string
-	Value     string
-	Explicit  bool
-	Portable  bool
-	Forget    bool
+	Predicate  string
+	Value      string
+	Explicit   bool
+	Portable   bool
+	Forget     bool
+	Correction bool
 }
 
 var profileRemember = regexp.MustCompile(`(?i)^(?:(?:请你?|麻烦你)?(?:帮我)?记(?:住|下)|remember(?: that)?)\s*[:：]?\s*`)
@@ -58,9 +59,11 @@ func VerifiedProfile(source string, proposal ProfileProposal) (ProfileObservatio
 	forget := profileForget.MatchString(remaining)
 	remaining = profileForget.ReplaceAllString(remaining, "")
 	validatedText := remaining
+	corrected := false
 	if proposal.Predicate == "interest" && proposal.Operation == "forget" {
 		correction := profileInterestChange.FindStringSubmatch(remaining)
-		if len(correction) == 2 {
+		if len(correction) == 2 && !forget {
+			corrected = true
 			forget = true
 			validatedText = "我喜欢" + correction[1]
 			if evidence == remaining {
@@ -80,7 +83,7 @@ func VerifiedProfile(source string, proposal ProfileProposal) (ProfileObservatio
 	}
 	return ProfileObservation{
 		Predicate: proposal.Predicate, Value: value, Explicit: explicit,
-		Portable: proposal.Scope == "personal" && portableProfileClauses(clauses) && !profileLocal.MatchString(source) && !profileTemporary.MatchString(source), Forget: forget,
+		Portable: proposal.Scope == "personal" && portableProfileClauses(clauses) && !profileLocal.MatchString(source) && !profileTemporary.MatchString(source), Forget: forget, Correction: corrected,
 	}, true
 }
 

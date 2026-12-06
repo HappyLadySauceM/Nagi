@@ -50,6 +50,22 @@ func (r *Repo) Insert(ctx context.Context, v domain.Memory) (string, error) {
 		origin = domain.OriginManual
 	}
 	b := r.pool.Client.Memory.Create().SetID(key).SetBotID(v.BotID).SetVisibility(string(v.Visibility)).SetOwnerKey(v.OwnerKey).SetContent(v.Content).SetSource(v.Source).SetConfidence(float32(v.Confidence)).SetStatus(string(v.Status)).SetApprovedBy(v.ApprovedBy).SetOrigin(string(origin)).SetReviewReason(v.ReviewReason)
+	if v.Category != "" {
+		b.SetCategory(v.Category)
+	}
+	if v.StructuredContent != nil {
+		b.SetStructuredContent(v.StructuredContent)
+	}
+	if v.EvidenceKind != "" {
+		b.SetEvidenceKind(string(v.EvidenceKind))
+	}
+	if v.SourceConversationID != "" {
+		conversationID, err := uuid.Parse(v.SourceConversationID)
+		if err != nil {
+			return "", err
+		}
+		b.SetSourceConversationID(conversationID)
+	}
 	if v.SourceMessageID != 0 {
 		b.SetSourceMessageID(v.SourceMessageID)
 	}
@@ -243,6 +259,31 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 	if in.BotID <= 0 || in.TargetID <= 0 || in.Kind != "group" && in.Kind != "private" {
 		return q.Where(m.BotID(0))
 	}
+	if in.Kind == "private" {
+		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNEQ(string(domain.SubjectUser)), m.SubjectID(fmt.Sprint(in.TargetID))))
+	} else {
+		personal := m.And(m.SubjectType(string(domain.SubjectUser)), func(sel *sql.Selector) {
+			conversation, conversationErr := uuid.Parse(in.ConversationID)
+			claim, claimErr := uuid.Parse(in.ReplyJob.Claim)
+			if in.ReplyJob.ID <= 0 || conversationErr != nil || claimErr != nil {
+				sel.Where(sql.False())
+				return
+			}
+			sel.Where(sql.P(func(b *sql.Builder) {
+				b.WriteString(`EXISTS (
+ SELECT 1 FROM message_jobs j JOIN messages s ON s.id=j.incoming_message_id
+ JOIN conversations c ON c.id=s.conversation_id AND c.bot_id=s.bot_id
+ WHERE j.id=`).Arg(in.ReplyJob.ID).WriteString(` AND j.claim_token=`).Arg(claim).WriteString(`
+ AND j.status='processing' AND j.lease_expires_at>clock_timestamp()
+ AND NOT j.source_recalled AND j.source_kind='incoming' AND s.direction='incoming' AND s.control_kind=''
+ AND s.sender_id>0 AND s.sender_id<>s.bot_id
+ AND c.id=`).Arg(conversation).WriteString(" AND c.bot_id=").Arg(in.BotID).WriteString(
+					" AND c.kind='group' AND c.target_id=").Arg(in.TargetID).WriteString(
+					" AND s.sender_id::text=").Ident(sel.C(m.FieldSubjectID)).WriteByte(')')
+			}))
+		})
+		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNEQ(string(domain.SubjectUser)), personal))
+	}
 	visibility := "group"
 	if in.Kind == "private" {
 		visibility = "private_user"
@@ -267,7 +308,10 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 			sel.Where(sql.Exists(match))
 		}))
 	}
-	return q.Where(m.Or(visible...), m.Or(m.VisibilityNEQ("group"), func(sel *sql.Selector) {
+	return q.Where(func(sel *sql.Selector) {
+		sel.Where(sql.ExprP("NOT COALESCE(" + sel.TableName() + ".structured_content @> '{\"profile\":true}',false)"))
+		sel.Where(sql.ExprP(localExtractionSourceAllowed(sel.TableName())))
+	}, m.Or(visible...), m.Or(m.VisibilityNEQ("group"), func(sel *sql.Selector) {
 		sel.Where(sql.ExprP(groupMemorySourceAllowed(sel.TableName())))
 	}), m.Or(m.FactKeyIsNil(), m.And(m.ApprovedByNEQ(""), func(sel *sql.Selector) {
 		sel.Where(sql.ExprP(FactSupportPredicate(sel.TableName())))
@@ -276,6 +320,16 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 
 func memoryModel(v *ent.Memory) domain.Memory {
 	out := domain.Memory{AuthorizationVersion: v.AuthorizationVersion, ID: v.ID.String(), BotID: v.BotID, Visibility: domain.Visibility(v.Visibility), OwnerKey: v.OwnerKey, Content: v.Content, Source: v.Source, Origin: domain.Origin(v.Origin), ReviewReason: v.ReviewReason, Confidence: float64(v.Confidence), Status: domain.Status(v.Status), ApprovedBy: v.ApprovedBy, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}
+	out.StructuredContent = v.StructuredContent
+	if v.Category != nil {
+		out.Category = *v.Category
+	}
+	if v.EvidenceKind != nil {
+		out.EvidenceKind = domain.EvidenceKind(*v.EvidenceKind)
+	}
+	if v.SourceConversationID != nil {
+		out.SourceConversationID = v.SourceConversationID.String()
+	}
 	if v.SourceMessageID != nil {
 		out.SourceMessageID = *v.SourceMessageID
 	}

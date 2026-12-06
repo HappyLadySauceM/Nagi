@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -53,6 +54,40 @@ func (_c *MemoryCreate) SetNillableOwnerKey(v *string) *MemoryCreate {
 	return _c
 }
 
+// SetCategory sets the "category" field.
+func (_c *MemoryCreate) SetCategory(v string) *MemoryCreate {
+	_c.mutation.SetCategory(v)
+	return _c
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableCategory(v *string) *MemoryCreate {
+	if v != nil {
+		_c.SetCategory(*v)
+	}
+	return _c
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (_c *MemoryCreate) SetEvidenceKind(v string) *MemoryCreate {
+	_c.mutation.SetEvidenceKind(v)
+	return _c
+}
+
+// SetNillableEvidenceKind sets the "evidence_kind" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableEvidenceKind(v *string) *MemoryCreate {
+	if v != nil {
+		_c.SetEvidenceKind(*v)
+	}
+	return _c
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (_c *MemoryCreate) SetStructuredContent(v map[string]interface{}) *MemoryCreate {
+	_c.mutation.SetStructuredContent(v)
+	return _c
+}
+
 // SetContent sets the "content" field.
 func (_c *MemoryCreate) SetContent(v string) *MemoryCreate {
 	_c.mutation.SetContent(v)
@@ -69,6 +104,20 @@ func (_c *MemoryCreate) SetAuthorizationVersion(v int64) *MemoryCreate {
 func (_c *MemoryCreate) SetNillableAuthorizationVersion(v *int64) *MemoryCreate {
 	if v != nil {
 		_c.SetAuthorizationVersion(*v)
+	}
+	return _c
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (_c *MemoryCreate) SetSourceConversationID(v uuid.UUID) *MemoryCreate {
+	_c.mutation.SetSourceConversationID(v)
+	return _c
+}
+
+// SetNillableSourceConversationID sets the "source_conversation_id" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableSourceConversationID(v *uuid.UUID) *MemoryCreate {
+	if v != nil {
+		_c.SetSourceConversationID(*v)
 	}
 	return _c
 }
@@ -401,6 +450,11 @@ func (_c *MemoryCreate) SetID(v uuid.UUID) *MemoryCreate {
 	return _c
 }
 
+// SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
+func (_c *MemoryCreate) SetSourceConversation(v *Conversation) *MemoryCreate {
+	return _c.SetSourceConversationID(v.ID)
+}
+
 // AddFactSourceIDs adds the "fact_sources" edge to the MemoryFactSource entity by IDs.
 func (_c *MemoryCreate) AddFactSourceIDs(ids ...uuid.UUID) *MemoryCreate {
 	_c.mutation.AddFactSourceIDs(ids...)
@@ -589,6 +643,18 @@ func (_c *MemoryCreate) createSpec() (*Memory, *sqlgraph.CreateSpec) {
 		_spec.SetField(memory.FieldOwnerKey, field.TypeString, value)
 		_node.OwnerKey = value
 	}
+	if value, ok := _c.mutation.Category(); ok {
+		_spec.SetField(memory.FieldCategory, field.TypeString, value)
+		_node.Category = &value
+	}
+	if value, ok := _c.mutation.EvidenceKind(); ok {
+		_spec.SetField(memory.FieldEvidenceKind, field.TypeString, value)
+		_node.EvidenceKind = &value
+	}
+	if value, ok := _c.mutation.StructuredContent(); ok {
+		_spec.SetField(memory.FieldStructuredContent, field.TypeJSON, value)
+		_node.StructuredContent = value
+	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(memory.FieldContent, field.TypeString, value)
 		_node.Content = value
@@ -684,6 +750,23 @@ func (_c *MemoryCreate) createSpec() (*Memory, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if nodes := _c.mutation.SourceConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memory.SourceConversationTable,
+			Columns: []string{memory.SourceConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_node.SourceConversationID = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.FactSourcesIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -823,6 +906,60 @@ func (u *MemoryUpsert) UpdateOwnerKey() *MemoryUpsert {
 	return u
 }
 
+// SetCategory sets the "category" field.
+func (u *MemoryUpsert) SetCategory(v string) *MemoryUpsert {
+	u.Set(memory.FieldCategory, v)
+	return u
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateCategory() *MemoryUpsert {
+	u.SetExcluded(memory.FieldCategory)
+	return u
+}
+
+// ClearCategory clears the value of the "category" field.
+func (u *MemoryUpsert) ClearCategory() *MemoryUpsert {
+	u.SetNull(memory.FieldCategory)
+	return u
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (u *MemoryUpsert) SetEvidenceKind(v string) *MemoryUpsert {
+	u.Set(memory.FieldEvidenceKind, v)
+	return u
+}
+
+// UpdateEvidenceKind sets the "evidence_kind" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateEvidenceKind() *MemoryUpsert {
+	u.SetExcluded(memory.FieldEvidenceKind)
+	return u
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (u *MemoryUpsert) ClearEvidenceKind() *MemoryUpsert {
+	u.SetNull(memory.FieldEvidenceKind)
+	return u
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (u *MemoryUpsert) SetStructuredContent(v map[string]interface{}) *MemoryUpsert {
+	u.Set(memory.FieldStructuredContent, v)
+	return u
+}
+
+// UpdateStructuredContent sets the "structured_content" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateStructuredContent() *MemoryUpsert {
+	u.SetExcluded(memory.FieldStructuredContent)
+	return u
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (u *MemoryUpsert) ClearStructuredContent() *MemoryUpsert {
+	u.SetNull(memory.FieldStructuredContent)
+	return u
+}
+
 // SetContent sets the "content" field.
 func (u *MemoryUpsert) SetContent(v string) *MemoryUpsert {
 	u.Set(memory.FieldContent, v)
@@ -850,6 +987,24 @@ func (u *MemoryUpsert) UpdateAuthorizationVersion() *MemoryUpsert {
 // AddAuthorizationVersion adds v to the "authorization_version" field.
 func (u *MemoryUpsert) AddAuthorizationVersion(v int64) *MemoryUpsert {
 	u.Add(memory.FieldAuthorizationVersion, v)
+	return u
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (u *MemoryUpsert) SetSourceConversationID(v uuid.UUID) *MemoryUpsert {
+	u.Set(memory.FieldSourceConversationID, v)
+	return u
+}
+
+// UpdateSourceConversationID sets the "source_conversation_id" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateSourceConversationID() *MemoryUpsert {
+	u.SetExcluded(memory.FieldSourceConversationID)
+	return u
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (u *MemoryUpsert) ClearSourceConversationID() *MemoryUpsert {
+	u.SetNull(memory.FieldSourceConversationID)
 	return u
 }
 
@@ -1315,6 +1470,69 @@ func (u *MemoryUpsertOne) UpdateOwnerKey() *MemoryUpsertOne {
 	})
 }
 
+// SetCategory sets the "category" field.
+func (u *MemoryUpsertOne) SetCategory(v string) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateCategory() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// ClearCategory clears the value of the "category" field.
+func (u *MemoryUpsertOne) ClearCategory() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearCategory()
+	})
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (u *MemoryUpsertOne) SetEvidenceKind(v string) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetEvidenceKind(v)
+	})
+}
+
+// UpdateEvidenceKind sets the "evidence_kind" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateEvidenceKind() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateEvidenceKind()
+	})
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (u *MemoryUpsertOne) ClearEvidenceKind() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearEvidenceKind()
+	})
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (u *MemoryUpsertOne) SetStructuredContent(v map[string]interface{}) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetStructuredContent(v)
+	})
+}
+
+// UpdateStructuredContent sets the "structured_content" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateStructuredContent() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateStructuredContent()
+	})
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (u *MemoryUpsertOne) ClearStructuredContent() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearStructuredContent()
+	})
+}
+
 // SetContent sets the "content" field.
 func (u *MemoryUpsertOne) SetContent(v string) *MemoryUpsertOne {
 	return u.Update(func(s *MemoryUpsert) {
@@ -1347,6 +1565,27 @@ func (u *MemoryUpsertOne) AddAuthorizationVersion(v int64) *MemoryUpsertOne {
 func (u *MemoryUpsertOne) UpdateAuthorizationVersion() *MemoryUpsertOne {
 	return u.Update(func(s *MemoryUpsert) {
 		s.UpdateAuthorizationVersion()
+	})
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (u *MemoryUpsertOne) SetSourceConversationID(v uuid.UUID) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetSourceConversationID(v)
+	})
+}
+
+// UpdateSourceConversationID sets the "source_conversation_id" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateSourceConversationID() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateSourceConversationID()
+	})
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (u *MemoryUpsertOne) ClearSourceConversationID() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearSourceConversationID()
 	})
 }
 
@@ -2041,6 +2280,69 @@ func (u *MemoryUpsertBulk) UpdateOwnerKey() *MemoryUpsertBulk {
 	})
 }
 
+// SetCategory sets the "category" field.
+func (u *MemoryUpsertBulk) SetCategory(v string) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateCategory() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// ClearCategory clears the value of the "category" field.
+func (u *MemoryUpsertBulk) ClearCategory() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearCategory()
+	})
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (u *MemoryUpsertBulk) SetEvidenceKind(v string) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetEvidenceKind(v)
+	})
+}
+
+// UpdateEvidenceKind sets the "evidence_kind" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateEvidenceKind() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateEvidenceKind()
+	})
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (u *MemoryUpsertBulk) ClearEvidenceKind() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearEvidenceKind()
+	})
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (u *MemoryUpsertBulk) SetStructuredContent(v map[string]interface{}) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetStructuredContent(v)
+	})
+}
+
+// UpdateStructuredContent sets the "structured_content" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateStructuredContent() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateStructuredContent()
+	})
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (u *MemoryUpsertBulk) ClearStructuredContent() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearStructuredContent()
+	})
+}
+
 // SetContent sets the "content" field.
 func (u *MemoryUpsertBulk) SetContent(v string) *MemoryUpsertBulk {
 	return u.Update(func(s *MemoryUpsert) {
@@ -2073,6 +2375,27 @@ func (u *MemoryUpsertBulk) AddAuthorizationVersion(v int64) *MemoryUpsertBulk {
 func (u *MemoryUpsertBulk) UpdateAuthorizationVersion() *MemoryUpsertBulk {
 	return u.Update(func(s *MemoryUpsert) {
 		s.UpdateAuthorizationVersion()
+	})
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (u *MemoryUpsertBulk) SetSourceConversationID(v uuid.UUID) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetSourceConversationID(v)
+	})
+}
+
+// UpdateSourceConversationID sets the "source_conversation_id" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateSourceConversationID() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateSourceConversationID()
+	})
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (u *MemoryUpsertBulk) ClearSourceConversationID() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearSourceConversationID()
 	})
 }
 

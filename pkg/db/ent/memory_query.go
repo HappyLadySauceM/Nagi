@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -28,6 +29,7 @@ type MemoryQuery struct {
 	order                  []memory.OrderOption
 	inters                 []Interceptor
 	predicates             []predicate.Memory
+	withSourceConversation *ConversationQuery
 	withFactSources        *MemoryFactSourceQuery
 	withBotIDRef           *BotAccountQuery
 	withSourceMessageIDRef *MessageQuery
@@ -66,6 +68,28 @@ func (_q *MemoryQuery) Unique(unique bool) *MemoryQuery {
 func (_q *MemoryQuery) Order(o ...memory.OrderOption) *MemoryQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QuerySourceConversation chains the current query on the "source_conversation" edge.
+func (_q *MemoryQuery) QuerySourceConversation() *ConversationQuery {
+	query := (&ConversationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memory.Table, memory.FieldID, selector),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, memory.SourceConversationTable, memory.SourceConversationColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryFactSources chains the current query on the "fact_sources" edge.
@@ -326,6 +350,7 @@ func (_q *MemoryQuery) Clone() *MemoryQuery {
 		order:                  append([]memory.OrderOption{}, _q.order...),
 		inters:                 append([]Interceptor{}, _q.inters...),
 		predicates:             append([]predicate.Memory{}, _q.predicates...),
+		withSourceConversation: _q.withSourceConversation.Clone(),
 		withFactSources:        _q.withFactSources.Clone(),
 		withBotIDRef:           _q.withBotIDRef.Clone(),
 		withSourceMessageIDRef: _q.withSourceMessageIDRef.Clone(),
@@ -333,6 +358,17 @@ func (_q *MemoryQuery) Clone() *MemoryQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithSourceConversation tells the query-builder to eager-load the nodes that are connected to
+// the "source_conversation" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MemoryQuery) WithSourceConversation(opts ...func(*ConversationQuery)) *MemoryQuery {
+	query := (&ConversationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withSourceConversation = query
+	return _q
 }
 
 // WithFactSources tells the query-builder to eager-load the nodes that are connected to
@@ -446,7 +482,8 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	var (
 		nodes       = []*Memory{}
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [4]bool{
+			_q.withSourceConversation != nil,
 			_q.withFactSources != nil,
 			_q.withBotIDRef != nil,
 			_q.withSourceMessageIDRef != nil,
@@ -473,6 +510,12 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withSourceConversation; query != nil {
+		if err := _q.loadSourceConversation(ctx, query, nodes, nil,
+			func(n *Memory, e *Conversation) { n.Edges.SourceConversation = e }); err != nil {
+			return nil, err
+		}
+	}
 	if query := _q.withFactSources; query != nil {
 		if err := _q.loadFactSources(ctx, query, nodes,
 			func(n *Memory) { n.Edges.FactSources = []*MemoryFactSource{} },
@@ -495,6 +538,38 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	return nodes, nil
 }
 
+func (_q *MemoryQuery) loadSourceConversation(ctx context.Context, query *ConversationQuery, nodes []*Memory, init func(*Memory), assign func(*Memory, *Conversation)) error {
+	ids := make([]uuid.UUID, 0, len(nodes))
+	nodeids := make(map[uuid.UUID][]*Memory)
+	for i := range nodes {
+		if nodes[i].SourceConversationID == nil {
+			continue
+		}
+		fk := *nodes[i].SourceConversationID
+		if _, ok := nodeids[fk]; !ok {
+			ids = append(ids, fk)
+		}
+		nodeids[fk] = append(nodeids[fk], nodes[i])
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	query.Where(conversation.IDIn(ids...))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		nodes, ok := nodeids[n.ID]
+		if !ok {
+			return fmt.Errorf(`unexpected foreign-key "source_conversation_id" returned %v`, n.ID)
+		}
+		for i := range nodes {
+			assign(nodes[i], n)
+		}
+	}
+	return nil
+}
 func (_q *MemoryQuery) loadFactSources(ctx context.Context, query *MemoryFactSourceQuery, nodes []*Memory, init func(*Memory), assign func(*Memory, *MemoryFactSource)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[uuid.UUID]*Memory)
@@ -614,6 +689,9 @@ func (_q *MemoryQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != memory.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withSourceConversation != nil {
+			_spec.Node.AddColumnOnce(memory.FieldSourceConversationID)
 		}
 		if _q.withBotIDRef != nil {
 			_spec.Node.AddColumnOnce(memory.FieldBotID)
