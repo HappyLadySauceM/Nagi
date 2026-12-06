@@ -55,8 +55,10 @@ func (r *Repo) ClaimTopicRoute(ctx context.Context, lease time.Duration) (*domai
 	defer tx.Rollback(ctx)
 	var conversation string
 	err = tx.QueryRow(ctx, `SELECT c.id FROM conversations c
- JOIN LATERAL (SELECT status, deadline, lease_expires_at FROM group_topic_routes
-  WHERE conversation_id=c.id AND status IN ('pending','routing') ORDER BY id LIMIT 1) head ON true
+ JOIN LATERAL (SELECT status, deadline, lease_expires_at FROM group_topic_routes route
+  WHERE conversation_id=c.id AND status IN ('pending','routing')
+  AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=route.id AND j.reply_input_state ? 'merged_into')
+  ORDER BY id LIMIT 1) head ON true
  WHERE c.kind='group' AND (head.deadline<=clock_timestamp() OR head.status='pending' OR head.lease_expires_at<=clock_timestamp())
  ORDER BY head.deadline, c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED`).Scan(&conversation)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -75,7 +77,9 @@ func (r *Repo) ClaimTopicRoute(ctx context.Context, lease time.Duration) (*domai
 	var claim domain.TopicRouteClaim
 	claim.ConversationID, claim.Token = conversation, uuid.NewString()
 	err = tx.QueryRow(ctx, `WITH head AS (
-   SELECT id FROM group_topic_routes WHERE conversation_id=$1 AND status IN ('pending','routing') ORDER BY id LIMIT 1
+   SELECT id FROM group_topic_routes route WHERE conversation_id=$1 AND status IN ('pending','routing')
+   AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=route.id AND j.reply_input_state ? 'merged_into')
+   ORDER BY id LIMIT 1
  ) UPDATE group_topic_routes r SET status='routing', claim_token=$2,
    lease_expires_at=LEAST(deadline, clock_timestamp()+make_interval(secs => $3))
  FROM head WHERE r.id=head.id AND r.deadline>clock_timestamp()
@@ -270,6 +274,7 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
  WHERE bot_id=m.bot_id AND scope_type='group' AND scope_id IN (0,$4) ORDER BY scope_id DESC LIMIT 1),false),r.direct_text
  FROM group_topic_routes r JOIN messages m ON (m.id,m.conversation_id)=(r.id,r.conversation_id)
  WHERE r.id=$1 AND r.conversation_id=$2 AND r.claim_token=$3 AND r.status='routing'
+ AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=r.id AND j.reply_input_state ? 'merged_into')
  AND r.deadline>clock_timestamp() AND r.lease_expires_at>clock_timestamp()`, claim.MessageID, source, claim.Token, targetID).Scan(&sender, &wire, &authorized, &directText); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrTopicRouteClaimLost
@@ -394,6 +399,7 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
  ), EXISTS (
  SELECT 1 FROM messages m JOIN message_jobs j ON j.incoming_message_id=m.id
  WHERE m.conversation_id=$2 AND m.id<$1 AND j.status IN ('pending','processing')
+ AND NOT (j.reply_input_state ? 'merged_into')
  AND NOT EXISTS (SELECT 1 FROM intent_decisions d WHERE d.job_id=j.id)
  )`, claim.MessageID, source, !validReference && image && body == "").Scan(&candidates, &earlierUndecided); err != nil {
 		return err

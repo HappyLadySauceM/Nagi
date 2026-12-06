@@ -60,6 +60,8 @@ type GroupParticipationRequest struct {
 	Refs                 []string
 	FollowupIDs          []string
 	WaitingForMaterial   bool
+	ReplyHeadID          string
+	DirectReplyPath      bool
 	CurrentImages        []domain.SemanticV3Image
 }
 

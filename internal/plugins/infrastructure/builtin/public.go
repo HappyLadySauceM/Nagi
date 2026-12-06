@@ -268,7 +268,7 @@ func (p publicProvider) invoke(ctx context.Context, s publicSpec, d pc.ToolDescr
 			ctx = oc.WithFocusSuggestion(ctx, raw)
 		}
 		receipt, err = p.opts.Send(ctx, c)
-		if errors.Is(err, outbound.ErrContinuation) {
+		if errors.Is(err, outbound.ErrContinuation) || errors.Is(err, outbound.ErrReplyInputsChanged) {
 			return "", err
 		}
 		if receipt.Status != "" {

@@ -1400,6 +1400,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				task.ReplyPath = participation.ReplyPath
 				task.ObservedGroupQuestion = decision.ReasonCode == domain.ReasonWaitUnanswered
 				task.SupplementGroupAnswer = task.ObservedGroupQuestion && participation.Resolution == "partial"
+				task.MergeBeforeSend = !task.ObservedGroupQuestion &&
+					(participation.Relation == domain.GroupRelationDirected ||
+						participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound)
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)

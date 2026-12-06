@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -204,7 +205,11 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
+	merged := intentcontracts.ReplyInputDisclosure(ctx) != nil
 	if !policy.AllowHistoryRead {
+		if merged {
+			return intentcontracts.ErrReplyInputPolicyChanged
+		}
 		history = nil
 	}
 	plainReply := ordinaryGroupReply(task)
@@ -219,7 +224,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	phaseStart := time.Now()
 	var memories []memorycontracts.RecallItem
-	if !plainReply && !task.IndependentQuestion {
+	if !plainReply && !task.IndependentQuestion && !merged {
 		memories = r.recallMemories(ctx, task, policy, history)
 	}
 	phaseMS["memory_recall"] = time.Since(phaseStart).Milliseconds()

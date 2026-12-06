@@ -44370,6 +44370,8 @@ type MessageJobMutation struct {
 	denied_count                          *int
 	adddenied_count                       *int
 	delivery_continuation                 *bool
+	reply_input_state                     *jsontext.Value
+	appendreply_input_state               jsontext.Value
 	claim_token                           *uuid.UUID
 	lease_expires_at                      *time.Time
 	clearedFields                         map[string]struct{}
@@ -45169,6 +45171,57 @@ func (m *MessageJobMutation) ResetDeliveryContinuation() {
 	m.delivery_continuation = nil
 }
 
+// SetReplyInputState sets the "reply_input_state" field.
+func (m *MessageJobMutation) SetReplyInputState(j jsontext.Value) {
+	m.reply_input_state = &j
+	m.appendreply_input_state = nil
+}
+
+// ReplyInputState returns the value of the "reply_input_state" field in the mutation.
+func (m *MessageJobMutation) ReplyInputState() (r jsontext.Value, exists bool) {
+	v := m.reply_input_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReplyInputState returns the old "reply_input_state" field's value of the MessageJob entity.
+// If the MessageJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MessageJobMutation) OldReplyInputState(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReplyInputState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReplyInputState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReplyInputState: %w", err)
+	}
+	return oldValue.ReplyInputState, nil
+}
+
+// AppendReplyInputState adds j to the "reply_input_state" field.
+func (m *MessageJobMutation) AppendReplyInputState(j jsontext.Value) {
+	m.appendreply_input_state = append(m.appendreply_input_state, j...)
+}
+
+// AppendedReplyInputState returns the list of values that were appended to the "reply_input_state" field in this mutation.
+func (m *MessageJobMutation) AppendedReplyInputState() (jsontext.Value, bool) {
+	if len(m.appendreply_input_state) == 0 {
+		return nil, false
+	}
+	return m.appendreply_input_state, true
+}
+
+// ResetReplyInputState resets all changes to the "reply_input_state" field.
+func (m *MessageJobMutation) ResetReplyInputState() {
+	m.reply_input_state = nil
+	m.appendreply_input_state = nil
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (m *MessageJobMutation) SetClaimToken(u uuid.UUID) {
 	m.claim_token = &u
@@ -45638,7 +45691,7 @@ func (m *MessageJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MessageJobMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.incoming_message_id_ref != nil {
 		fields = append(fields, messagejob.FieldIncomingMessageID)
 	}
@@ -45687,6 +45740,9 @@ func (m *MessageJobMutation) Fields() []string {
 	if m.delivery_continuation != nil {
 		fields = append(fields, messagejob.FieldDeliveryContinuation)
 	}
+	if m.reply_input_state != nil {
+		fields = append(fields, messagejob.FieldReplyInputState)
+	}
 	if m.claim_token != nil {
 		fields = append(fields, messagejob.FieldClaimToken)
 	}
@@ -45733,6 +45789,8 @@ func (m *MessageJobMutation) Field(name string) (ent.Value, bool) {
 		return m.DeniedCount()
 	case messagejob.FieldDeliveryContinuation:
 		return m.DeliveryContinuation()
+	case messagejob.FieldReplyInputState:
+		return m.ReplyInputState()
 	case messagejob.FieldClaimToken:
 		return m.ClaimToken()
 	case messagejob.FieldLeaseExpiresAt:
@@ -45778,6 +45836,8 @@ func (m *MessageJobMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldDeniedCount(ctx)
 	case messagejob.FieldDeliveryContinuation:
 		return m.OldDeliveryContinuation(ctx)
+	case messagejob.FieldReplyInputState:
+		return m.OldReplyInputState(ctx)
 	case messagejob.FieldClaimToken:
 		return m.OldClaimToken(ctx)
 	case messagejob.FieldLeaseExpiresAt:
@@ -45902,6 +45962,13 @@ func (m *MessageJobMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeliveryContinuation(v)
+		return nil
+	case messagejob.FieldReplyInputState:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReplyInputState(v)
 		return nil
 	case messagejob.FieldClaimToken:
 		v, ok := value.(uuid.UUID)
@@ -46079,6 +46146,9 @@ func (m *MessageJobMutation) ResetField(name string) error {
 		return nil
 	case messagejob.FieldDeliveryContinuation:
 		m.ResetDeliveryContinuation()
+		return nil
+	case messagejob.FieldReplyInputState:
+		m.ResetReplyInputState()
 		return nil
 	case messagejob.FieldClaimToken:
 		m.ResetClaimToken()

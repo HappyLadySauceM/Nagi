@@ -28,7 +28,8 @@ const GroupOrderedInputs = `
   ) raw
  ) quote ON true
  LEFT JOIN LATERAL (` + GroupQuotedInteraction + `) anchor ON route.status IN ('resolved','unrelated','expired') AND NOT quote.foreign_at
- WHERE m.conversation_id=c.id AND m.direction='incoming' AND m.bot_id=c.bot_id AND m.control_kind=''`
+ WHERE m.conversation_id=c.id AND m.direction='incoming' AND m.bot_id=c.bot_id AND m.control_kind=''
+ AND NOT (input_job.reply_input_state ? 'merged_into')`
 
 // GroupQuotedInteraction resolves one quote only against a confirmed same-owner group reply.
 // GroupQuotedInteraction 只用已确认送达且同属该发言者的群回复解析单条引用。

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 )
 
@@ -24,7 +25,7 @@ type consentAwareModelTransport struct {
 }
 
 func (t consentAwareModelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if memory.CrossGroupReadUsed(req.Context()) {
+	if memory.CrossGroupReadUsed(req.Context()) || intent.ReplyInputDisclosure(req.Context()) != nil {
 		return t.derived.RoundTrip(req)
 	}
 	return t.ordinary.RoundTrip(req)
@@ -40,9 +41,10 @@ type guardedModelTransport struct {
 
 type guardedGenerationConn struct {
 	net.Conn
-	first  sync.Once
-	check  func() error
-	denied error
+	first      sync.Once
+	check      func() error
+	denied     error
+	writeFence func(func() error) error
 }
 
 func (c *guardedGenerationConn) Write(p []byte) (int, error) {
@@ -53,7 +55,16 @@ func (c *guardedGenerationConn) Write(p []byte) (int, error) {
 	if c.denied != nil {
 		return 0, c.denied
 	}
-	return c.Conn.Write(p)
+	if c.writeFence == nil {
+		return c.Conn.Write(p)
+	}
+	var n int
+	err := c.writeFence(func() error {
+		var writeErr error
+		n, writeErr = c.Conn.Write(p)
+		return writeErr
+	})
+	return n, err
 }
 
 func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -62,8 +73,13 @@ func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, err
 	}
 	request := req.Clone(req.Context())
 	request.GetBody = nil
-	if !memory.CrossGroupReadUsed(req.Context()) {
+	replyFence := intent.ReplyInputDisclosure(req.Context())
+	if !memory.CrossGroupReadUsed(req.Context()) && replyFence == nil {
 		return t.base.RoundTrip(request)
+	}
+	var writeFence func(func() error) error
+	if replyFence != nil {
+		writeFence = func(write func() error) error { return replyFence(request.Context(), write) }
 	}
 	const maxDerivedBody = 32 << 20
 	if request.Body == nil {
@@ -90,7 +106,10 @@ func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, err
 			u.EscapedPath() != strings.TrimRight(t.endpoint.EscapedPath(), "/")+"/chat/completions" || request.Method != http.MethodPost {
 			return memory.ErrReadChanged
 		}
-		return memory.ValidateConsentDestination(request.Context(), memory.GenerationDispatch{Endpoint: u.String(), Model: wire.Model, Reads: reads, LocalReads: local})
+		if memory.CrossGroupReadUsed(request.Context()) {
+			return memory.ValidateConsentDestination(request.Context(), memory.GenerationDispatch{Endpoint: u.String(), Model: wire.Model, Reads: reads, LocalReads: local})
+		}
+		return nil
 	}
 
 	// A fresh HTTP/1 connection attributes the first application write to exactly this request.
@@ -110,7 +129,7 @@ func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, err
 		if err != nil {
 			return nil, err
 		}
-		return &guardedGenerationConn{Conn: conn, check: check}, nil
+		return &guardedGenerationConn{Conn: conn, check: check, writeFence: writeFence}, nil
 	}
 	transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if t.endpoint.Scheme != "https" {
@@ -141,7 +160,7 @@ func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, err
 			_ = conn.Close()
 			return nil, err
 		}
-		return &guardedGenerationConn{Conn: conn, check: check}, nil
+		return &guardedGenerationConn{Conn: conn, check: check, writeFence: writeFence}, nil
 	}
 	request.Close = true
 	return transport.RoundTrip(request)

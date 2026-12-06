@@ -1,0 +1,115 @@
+package contracts
+
+import (
+	"context"
+	"errors"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+)
+
+type ReplyInputCandidate struct {
+	Message domain.Message
+	JobID   int64
+}
+
+type ReplyInputStore interface {
+	StartReplyInputCheck(context.Context, domain.Task) (bool, error)
+	FinishReplyInputs(context.Context, domain.Task) error
+	FenceReplyWrite(context.Context, domain.Task, int) error
+	WithReplyInputDisclosure(context.Context, domain.Task, func() error) error
+	ReplyInputState(context.Context, domain.Task) ([]domain.Message, domain.ReplyPath, error)
+	NextReplyInput(context.Context, domain.Task) (ReplyInputCandidate, error)
+	CommitReplyInput(context.Context, domain.Task, ReplyInputCandidate, bool, domain.ReplyPath) (bool, error)
+}
+
+var ErrReplyInputPolicyChanged = errors.New("intent: reply input policy changed")
+
+// ReplyInputCandidatesSQL is shared by the reviewer and the locked first-send check.
+// ReplyInputCandidatesSQL 由补充核验与加锁后的首次发送检查共用。
+const ReplyInputCandidatesSQL = `
+ SELECT later_job.id AS job_id, later.id AS message_id, later.platform_message_id, later.sender_id,
+        later.text_content, later.segments, later.created_at
+ FROM message_jobs original_job
+ JOIN messages original ON original.id=original_job.incoming_message_id
+ JOIN messages later ON later.conversation_id=original.conversation_id AND later.bot_id=original.bot_id
+   AND later.sender_id=original.sender_id AND later.direction='incoming' AND later.control_kind=''
+ JOIN message_jobs later_job ON later_job.incoming_message_id=later.id AND later_job.source_kind='incoming'
+ WHERE original_job.id=$1 AND original_job.reply_input_state @> '{"closed":false}'
+   AND later.id>(original_job.reply_input_state->>'checked_through')::bigint
+   AND COALESCE((` + ReplyInputPolicySQL + `),false)
+   AND later.created_at>=original.created_at AND later.created_at<=original.created_at+interval '90 seconds'
+   AND later_job.status='pending' AND NOT later_job.delivery_continuation
+   AND later_job.attempts=0 AND later_job.last_error_code IS NULL AND later_job.reply_input_state='{}'::jsonb
+   AND NOT EXISTS(SELECT 1 FROM intent_decisions d WHERE d.job_id=later_job.id)
+   AND NOT EXISTS(SELECT 1 FROM intent_decision_runs r WHERE r.job_id=later_job.id)
+   AND NOT EXISTS(SELECT 1 FROM intent_requests r WHERE r.origin_job_id=later_job.id
+     OR (r.conversation_id=later.conversation_id AND r.merged_message_ids @> jsonb_build_array(later.id)))
+   AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=later.id)
+   AND NOT EXISTS(SELECT 1 FROM group_topic_inputs next WHERE next.route_id=later.id AND NOT EXISTS(
+     SELECT 1 FROM group_topic_inputs head WHERE head.route_id=original.id AND head.topic_id=next.topic_id
+   ))
+   AND NOT EXISTS (SELECT 1 FROM agent_outbound_messages sent WHERE sent.job_id=original_job.id
+    AND sent.status IN ('sending','sent','unknown','failed'))
+ ORDER BY later.id`
+
+// ReplyInputPolicySQL fences the source history grant for merged replies.
+// ReplyInputPolicySQL 校验合并回复使用的来源历史许可。
+const ReplyInputPolicySQL = `
+ SELECT p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
+   AND p.send_permit_instance::text=source_job.reply_input_state->>'policy_instance'
+   AND p.version=(source_job.reply_input_state->>'policy_version')::bigint
+ FROM message_jobs source_job
+ JOIN messages source ON source.id=source_job.incoming_message_id
+ JOIN conversations conversation ON conversation.id=source.conversation_id AND conversation.bot_id=source.bot_id
+ JOIN LATERAL (
+  SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version FROM scope_policies
+  WHERE bot_id=conversation.bot_id AND scope_type='group' AND scope_id IN (conversation.target_id,0)
+  ORDER BY scope_id DESC LIMIT 1
+ ) p ON true WHERE conversation.kind='group' AND source_job.id=$1`
+
+type replyDisclosureKey struct{}
+
+func WithReplyInputDisclosure(ctx context.Context, fence func(context.Context, func() error) error) context.Context {
+	return context.WithValue(ctx, replyDisclosureKey{}, fence)
+}
+
+func ReplyInputDisclosure(ctx context.Context) func(context.Context, func() error) error {
+	fence, _ := ctx.Value(replyDisclosureKey{}).(func(context.Context, func() error) error)
+	return fence
+}
+
+// FinalizeReplyInputsSQL moves the members and origin together. A source QQ
+// receipt confirms the logical request. An uncertain write freezes membership.
+// FinalizeReplyInputsSQL 同时落定成员和原请求。来源群 QQ 回执确认请求，未知写入冻结归属。
+const FinalizeReplyInputsSQL = `
+ WITH origin AS MATERIALIZED (
+ SELECT j.id,j.reply_input_state, j.status,
+  CASE WHEN EXISTS(
+   SELECT 1 FROM agent_outbound_messages o JOIN messages m ON m.id=j.incoming_message_id
+   JOIN conversations c ON c.id=m.conversation_id
+   WHERE o.job_id=j.id AND o.status='sent' AND o.platform_message_id IS NOT NULL AND o.platform_message_id<>0
+    AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id
+  ) THEN 'sent'
+  WHEN (j.reply_input_state @> '{"tool_write":true}') OR EXISTS(
+   SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=j.id AND o.status IN ('sending','unknown','sent')
+  ) THEN 'frozen'
+  ELSE 'released' END AS outcome
+ FROM message_jobs j
+ WHERE j.id=$1 AND j.reply_input_state @> '{"members_pending":true}'
+   AND (($2::text<>'' AND j.status='processing' AND j.claim_token::text=$2
+       AND j.lease_expires_at>clock_timestamp() AND NOT j.delivery_continuation)
+     OR ($2::text='' AND j.status IN ('done','failed','cancelled'))) FOR UPDATE
+ ), finalized_members AS (
+ UPDATE message_jobs m SET
+   status=CASE WHEN origin.outcome='sent' THEN 'done' WHEN origin.outcome='frozen' THEN 'cancelled' ELSE m.status END,
+   last_error_code=CASE WHEN origin.outcome='sent' THEN 'merged_into_reply' WHEN origin.outcome='frozen' THEN 'reply_input_replay_frozen' ELSE m.last_error_code END,
+   reply_input_state=CASE WHEN origin.outcome='released' THEN jsonb_build_object('released_from',origin.id)
+    ELSE m.reply_input_state||jsonb_build_object('outcome',origin.outcome) END,
+   updated_at=clock_timestamp()
+ FROM origin WHERE m.reply_input_state @> jsonb_build_object('merged_into',origin.id)
+   AND origin.reply_input_state->'members' @> jsonb_build_array(m.id) AND m.status='pending'
+ ) UPDATE message_jobs root SET reply_input_state=root.reply_input_state||jsonb_build_object(
+    'members_pending',false,'closed',true,'outcome',origin.outcome,
+    'members',CASE WHEN origin.outcome='released' THEN '[]'::jsonb ELSE root.reply_input_state->'members' END,
+    'previous_members',root.reply_input_state->'members')
+ FROM origin WHERE root.id=origin.id`

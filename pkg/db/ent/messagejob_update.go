@@ -4,12 +4,14 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentrunbudget"
@@ -295,6 +297,18 @@ func (_u *MessageJobUpdate) SetNillableDeliveryContinuation(v *bool) *MessageJob
 	if v != nil {
 		_u.SetDeliveryContinuation(*v)
 	}
+	return _u
+}
+
+// SetReplyInputState sets the "reply_input_state" field.
+func (_u *MessageJobUpdate) SetReplyInputState(v jsontext.Value) *MessageJobUpdate {
+	_u.mutation.SetReplyInputState(v)
+	return _u
+}
+
+// AppendReplyInputState appends value to the "reply_input_state" field.
+func (_u *MessageJobUpdate) AppendReplyInputState(v jsontext.Value) *MessageJobUpdate {
+	_u.mutation.AppendReplyInputState(v)
 	return _u
 }
 
@@ -648,6 +662,14 @@ func (_u *MessageJobUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ReplyInputState(); ok {
+		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedReplyInputState(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, messagejob.FieldReplyInputState, value)
+		})
 	}
 	if value, ok := _u.mutation.ClaimToken(); ok {
 		_spec.SetField(messagejob.FieldClaimToken, field.TypeUUID, value)
@@ -1226,6 +1248,18 @@ func (_u *MessageJobUpdateOne) SetNillableDeliveryContinuation(v *bool) *Message
 	return _u
 }
 
+// SetReplyInputState sets the "reply_input_state" field.
+func (_u *MessageJobUpdateOne) SetReplyInputState(v jsontext.Value) *MessageJobUpdateOne {
+	_u.mutation.SetReplyInputState(v)
+	return _u
+}
+
+// AppendReplyInputState appends value to the "reply_input_state" field.
+func (_u *MessageJobUpdateOne) AppendReplyInputState(v jsontext.Value) *MessageJobUpdateOne {
+	_u.mutation.AppendReplyInputState(v)
+	return _u
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (_u *MessageJobUpdateOne) SetClaimToken(v uuid.UUID) *MessageJobUpdateOne {
 	_u.mutation.SetClaimToken(v)
@@ -1606,6 +1640,14 @@ func (_u *MessageJobUpdateOne) sqlSave(ctx context.Context) (_node *MessageJob, 
 	}
 	if value, ok := _u.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ReplyInputState(); ok {
+		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedReplyInputState(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, messagejob.FieldReplyInputState, value)
+		})
 	}
 	if value, ok := _u.mutation.ClaimToken(); ok {
 		_spec.SetField(messagejob.FieldClaimToken, field.TypeUUID, value)

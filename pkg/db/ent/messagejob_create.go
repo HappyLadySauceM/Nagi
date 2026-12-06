@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
@@ -254,6 +255,12 @@ func (_c *MessageJobCreate) SetNillableDeliveryContinuation(v *bool) *MessageJob
 	return _c
 }
 
+// SetReplyInputState sets the "reply_input_state" field.
+func (_c *MessageJobCreate) SetReplyInputState(v jsontext.Value) *MessageJobCreate {
+	_c.mutation.SetReplyInputState(v)
+	return _c
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (_c *MessageJobCreate) SetClaimToken(v uuid.UUID) *MessageJobCreate {
 	_c.mutation.SetClaimToken(v)
@@ -470,6 +477,10 @@ func (_c *MessageJobCreate) defaults() {
 		v := messagejob.DefaultDeliveryContinuation
 		_c.mutation.SetDeliveryContinuation(v)
 	}
+	if _, ok := _c.mutation.ReplyInputState(); !ok {
+		v := messagejob.DefaultReplyInputState
+		_c.mutation.SetReplyInputState(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -565,6 +576,10 @@ func (_c *MessageJobCreate) createSpec() (*MessageJob, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
 		_node.DeliveryContinuation = value
+	}
+	if value, ok := _c.mutation.ReplyInputState(); ok {
+		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)
+		_node.ReplyInputState = value
 	}
 	if value, ok := _c.mutation.ClaimToken(); ok {
 		_spec.SetField(messagejob.FieldClaimToken, field.TypeUUID, value)
@@ -968,6 +983,18 @@ func (u *MessageJobUpsert) UpdateDeliveryContinuation() *MessageJobUpsert {
 	return u
 }
 
+// SetReplyInputState sets the "reply_input_state" field.
+func (u *MessageJobUpsert) SetReplyInputState(v jsontext.Value) *MessageJobUpsert {
+	u.Set(messagejob.FieldReplyInputState, v)
+	return u
+}
+
+// UpdateReplyInputState sets the "reply_input_state" field to the value that was provided on create.
+func (u *MessageJobUpsert) UpdateReplyInputState() *MessageJobUpsert {
+	u.SetExcluded(messagejob.FieldReplyInputState)
+	return u
+}
+
 // SetClaimToken sets the "claim_token" field.
 func (u *MessageJobUpsert) SetClaimToken(v uuid.UUID) *MessageJobUpsert {
 	u.Set(messagejob.FieldClaimToken, v)
@@ -1315,6 +1342,20 @@ func (u *MessageJobUpsertOne) SetDeliveryContinuation(v bool) *MessageJobUpsertO
 func (u *MessageJobUpsertOne) UpdateDeliveryContinuation() *MessageJobUpsertOne {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateDeliveryContinuation()
+	})
+}
+
+// SetReplyInputState sets the "reply_input_state" field.
+func (u *MessageJobUpsertOne) SetReplyInputState(v jsontext.Value) *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetReplyInputState(v)
+	})
+}
+
+// UpdateReplyInputState sets the "reply_input_state" field to the value that was provided on create.
+func (u *MessageJobUpsertOne) UpdateReplyInputState() *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateReplyInputState()
 	})
 }
 
@@ -1837,6 +1878,20 @@ func (u *MessageJobUpsertBulk) SetDeliveryContinuation(v bool) *MessageJobUpsert
 func (u *MessageJobUpsertBulk) UpdateDeliveryContinuation() *MessageJobUpsertBulk {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateDeliveryContinuation()
+	})
+}
+
+// SetReplyInputState sets the "reply_input_state" field.
+func (u *MessageJobUpsertBulk) SetReplyInputState(v jsontext.Value) *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetReplyInputState(v)
+	})
+}
+
+// UpdateReplyInputState sets the "reply_input_state" field to the value that was provided on create.
+func (u *MessageJobUpsertBulk) UpdateReplyInputState() *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateReplyInputState()
 	})
 }
 

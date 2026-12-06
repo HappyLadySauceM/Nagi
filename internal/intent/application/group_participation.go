@@ -74,6 +74,15 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 	}
 	choices := GroupParticipationChoices(in)
 	instructions := GroupParticipationPrompt
+	directReplyPath := false
+	for _, message := range in.Messages {
+		if message.ID != in.TriggerID || len(message.QQ.Replies) != 0 || message.QQ.Incomplete || len(in.FollowupIDs) != 0 || in.ObservingHumanAnswer {
+			continue
+		}
+		called, _ := domain.NameCall(message.Text, in.SelfNames)
+		directReplyPath = (called || slices.Contains(message.QQ.Mentions, in.SelfSender)) &&
+			!slices.ContainsFunc(message.QQ.Mentions, func(id string) bool { return id != in.SelfSender })
+	}
 	if len(choices[participationMentionRole]) > 0 {
 		instructions += "\n" + participationMentionInstructions
 	}
@@ -95,7 +104,7 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 			turns[turn.ReplyID] = turn.SourceID
 		}
 	}
-	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns,
+	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns, DirectReplyPath: directReplyPath,
 		EvidenceInstructions: "引用触发消息。延续必须选 candidate_id，并且同时引用候选中一条已确认回合的送达回复及其来源。其他关系 candidate_id 选 none。按需要引用证明转向、解决或增量价值的消息。最多引用四条。",
 		Choices:              choices, Refs: refs}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
@@ -745,5 +746,40 @@ func TestRunExportsOTLPContent(t *testing.T) {
 			check("nagi.tool", in, argument)
 			check("nagi.tool", out, answer)
 		})
+	}
+}
+
+func TestMergedInputGenerationRechecksPolicyAfterDial(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revoked atomic.Bool
+	ctx := intentcontracts.WithReplyInputDisclosure(t.Context(), func(_ context.Context, write func() error) error {
+		if revoked.Load() {
+			return intentcontracts.ErrReplyInputPolicyChanged
+		}
+		return write()
+	})
+	transport := consentAwareModelTransport{ordinary: http.DefaultTransport, derived: guardedModelTransport{
+		endpoint: endpoint, model: "fixture", dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			revoked.Store(true)
+			return c, err
+		},
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/chat/completions", strings.NewReader(`{"model":"fixture","messages":[{"content":"authorized before dialing"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = transport.RoundTrip(req)
+	if !errors.Is(err, intentcontracts.ErrReplyInputPolicyChanged) || hits.Load() != 0 {
+		t.Fatalf("request reached upstream after revocation: hits=%d err=%v", hits.Load(), err)
 	}
 }

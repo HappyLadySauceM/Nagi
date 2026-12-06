@@ -262,6 +262,9 @@ var ErrDispatchNotWritten = errors.New("outbound: continuation dispatch not writ
 // ErrContinuation 表示原执行的投递已交给持久续办。
 var ErrContinuation = errors.New("outbound: execution handed off")
 
+var ErrReplyInputsPending = errors.New("outbound: reply input review required")
+var ErrReplyInputsChanged = errors.New("outbound: generation input changed before delivery")
+
 func (e *GateError) Unwrap() error {
 	if e.HandedOff {
 		return ErrContinuation

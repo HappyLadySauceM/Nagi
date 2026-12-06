@@ -7,6 +7,7 @@ import (
 	"time"
 
 	obcontracts "github.com/HappyLadySauceM/Nagi/internal/onebot/contracts"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 )
 
@@ -26,8 +27,20 @@ func Deliver(ctx context.Context, ledger DeliveryLedger, id string, send func(co
 // DeliverWithRecheck repeats the caller's authorization after a policy-mandated wait.
 // DeliverWithRecheck 在策略要求的等待结束后重新核对调用方授权。
 func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, recheck func() error, send func(context.Context) (int64, error), claim ...string) (Outcome, error) {
+	review := outboundcontracts.FirstSendReview(ctx)
 	for {
+		if review != nil {
+			if err := review(ctx); err != nil {
+				return Outcome{}, err
+			}
+		}
 		err := ledger.MarkSending(ctx, id, claim...)
+		if errors.Is(err, domain.ErrReplyInputsPending) && review != nil {
+			if ctx.Err() != nil {
+				return Outcome{}, ctx.Err()
+			}
+			continue
+		}
 		if err == nil {
 			break
 		}
