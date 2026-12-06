@@ -47,6 +47,54 @@ func TestGroupParticipationEvidence(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationNaturalClosureEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*RelationShadowInput, *GroupParticipationWire)
+		want   bool
+	}{
+		{name: "明确结束当前回合", want: true},
+		{name: "已有更新回合", change: func(in *RelationShadowInput, _ *GroupParticipationWire) { in.Interactions[0].Turns[0].Current = false }},
+		{name: "回复来源不是同一发言者", change: func(in *RelationShadowInput, _ *GroupParticipationWire) { in.Messages[0].Sender = "member_2" }},
+		{name: "没有引用来源", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) { wire.Refs = []string{"m4", "m2"} }},
+		{name: "引用另一个群友", change: func(in *RelationShadowInput, _ *GroupParticipationWire) { in.Messages[3].QQ.Replies = []string{"m3"} }},
+		{name: "没有选择特定回合", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) { wire.CandidateID = "none" }},
+		{name: "歧义偏好", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) {
+			wire.AmbiguityPreference = "same_speaker_confirmed_reply"
+		}},
+		{name: "其他群友已经解答", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) { wire.Refs = append(wire.Refs, "m3") }},
+		{name: "感谢后继续追问", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) {
+			wire.Relation, wire.Resolution, wire.IncrementalValue = domain.GroupRelationContinuation, "unresolved", "useful"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			candidate := &in.Interactions[0]
+			candidate.interactionID, candidate.version = "known_interaction", 2
+			turn := &candidate.Turns[0]
+			turn.Current, turn.sourceRowID, turn.replyRowID = true, 1, 2
+			wire := GroupParticipationWire{TurnClosure: "m2", Relation: domain.GroupRelationNoResponse, CandidateID: "i1",
+				MessageState: domain.MessageStateComplete, Resolution: "resolved", IncrementalValue: "none",
+				Control: "none", AmbiguityPreference: "none", Refs: []string{"m4", "m1", "m2"}}
+			if tc.change != nil {
+				tc.change(&in, &wire)
+			}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ParseGroupParticipation(in, raw).GroupParticipation
+			if (got.Closure != nil) != tc.want {
+				t.Fatalf("closure = %+v, want bound=%t", got, tc.want)
+			}
+			if tc.want && (*got.Closure != (domain.GroupTurnClosure{InteractionID: "known_interaction", Version: 2, SourceRowID: 1, ReplyRowID: 2}) ||
+				got.BoundSourceMessageID != 101 || got.BoundReplyMessageID != 102) {
+				t.Fatalf("wrong closure binding: %+v", got)
+			}
+		})
+	}
+}
+
 func TestGroupParticipationDistinguishesMentionedPersonFromAddressee(t *testing.T) {
 	for _, tc := range []struct {
 		name, text, role, relation string

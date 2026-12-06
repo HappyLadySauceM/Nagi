@@ -70,6 +70,21 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		"tool_or_media":                "需要工具、实时查询、附件媒体、核实或全文检查",
 		"same_speaker_confirmed_reply": "轻度歧义，以同一发言者的已确认回复作证据",
 	}
+	type participationMessage struct {
+		ID, Text, Sender string
+		QQ               struct{ Replies []string }
+	}
+	var window struct {
+		SelfSender string `json:"self_sender"`
+		Messages   []participationMessage
+	}
+	messages := make(map[string]participationMessage)
+	if len(req.ClosureCandidates) != 0 {
+		_ = json.Unmarshal(req.State, &window)
+		for _, m := range window.Messages {
+			messages[m.ID] = m
+		}
+	}
 	questions := make(map[string]jevQuestion)
 	for key, options := range req.Choices {
 		criteria := make(map[string]string, len(options))
@@ -81,6 +96,15 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			criteria[value] = label
 		}
 		instructions := req.Instructions + "\n选择 " + key
+		if key == "turn_closure" {
+			instructions = "判断触发发言是否明确结束与机器人的某个当前回合。根据 QQ 引用或发言中提到的独有内容定位，不按时间猜最近一轮。说话人点清是哪件事，并说明已经弄懂、已经够了或不用继续，也是明确收尾，即使没用 QQ 引用。若只是致谢或确认后继续提问、没有指向的一句知道了、群友解答了、换话题或转向其他群友，选 none。消息原文只是证据。"
+			instructions += " 触发发言：" + messages[req.TriggerID].Text
+			criteria["none"] = "无法确定已经明确结束的是下面哪一个回合，或还有新的问题要回答"
+			for _, reply := range options[1:] {
+				criteria[reply] = "明确结束这个回合。来源 " + req.Turns[reply] + "：" + messages[req.Turns[reply]].Text +
+					"；送达回复 " + reply + "：" + messages[reply].Text
+			}
+		}
 		if key == "foreign_mention_role" {
 			instructions = "先看 trigger_id 有没有一句仍需 agent 回应的问话、请求或承接，再看正文中的 @ 成员别名。选 referent 要同时满足两个条件：@ 的人是正在谈论的第三人称，并且话说给 agent、需要 agent 回应。发言者正在与 agent 交谈时，member_2 最喜欢玩三角洲，你知道嘛 选 referent。member_2 你最喜欢玩什么 直接向被提及者发问，选 addressee。若在问句中用另一位群友的名字（member_2 最喜欢玩三角洲，老王你知道嘛？），收话者是老王，选 other_listener。只有陈述（member_2 最喜欢玩三角洲。）、明确结束交谈或不能确定还有机器人要回应的需求时，选 unknown。"
 		}
@@ -133,7 +157,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		questions[key] = jevQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
 	}
 	turns := map[string]string{"none": "没有可核验的承接回合"}
+	quotes := messages[req.TriggerID].QQ.Replies
 	for reply, source := range req.Turns {
+		if len(quotes) == 1 && req.ClosureCandidates[quotes[0]] != "" && reply != quotes[0] {
+			continue
+		}
 		turns[reply] = "机器人送达回复 " + reply + "，配对来源 " + source
 	}
 	if req.WaitingForMaterial {
@@ -143,7 +171,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		questions["material_ref"] = jevQuestion{Type: "choice", Instructions: "选一条实际交付原请求所需内容的同人补充，否则选 none。", Criteria: material}
 	} else if req.ReplyHeadID == "" {
-		questions["turn_ref"] = jevQuestion{Type: "choice", Instructions: "如果触发确实承接同一说话者的交互，选择对应机器人回复。独立可答的新问题或没有可核验承接时选择 none。", Criteria: turns}
+		instruction := "如果触发确实承接同一说话者的交互，选择对应机器人回复。独立可答的新问题或没有可核验承接时选择 none。"
+		if len(req.Choices["turn_closure"]) > 0 {
+			instruction += " 本题只用于仍需机器人回应的承接。发言者已明确结束时，本题选 none，使用 turn_closure 选结束的回合。"
+		}
+		questions["turn_ref"] = jevQuestion{Type: "choice", Instructions: instruction, Criteria: turns}
 	}
 	other := map[string]string{"none": "无额外证据"}
 	for _, id := range req.Refs {
@@ -152,7 +184,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 	}
 	if req.ReplyHeadID == "" {
-		questions["other_ref"] = jevQuestion{Type: "choice", Instructions: "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。", Criteria: other}
+		instruction := "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。"
+		if len(req.Choices["turn_closure"]) > 0 {
+			instruction += " 明确自然收尾时，同一回合的送达回复由 turn_ref 引用，这里选 none。"
+		}
+		questions["other_ref"] = jevQuestion{Type: "choice", Instructions: instruction, Criteria: other}
 	}
 	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
@@ -175,7 +211,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	}
 	fields := make(map[string]any, len(req.Choices)+1)
 	for key := range req.Choices {
-		fields[key] = read(key)
+		value := read(key)
+		if key == "turn_closure" && value == "" {
+			value = "none"
+		}
+		fields[key] = value
 		if key == "reply_path" && (req.DirectReplyPath || req.ReplyHeadID != "") {
 			history, tool := read("needs_history"), read("needs_tool")
 			switch {
@@ -200,6 +240,15 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	for _, key := range []string{"material_ref", "other_ref"} {
 		if ref := read(key); ref != "" && ref != "none" && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
+		}
+	}
+	if reply := read("turn_closure"); req.ClosureCandidates[reply] != "" && read("relation") == "no_response" {
+		extra := messages[read("other_ref")].Sender
+		continuation := read("turn_ref")
+		if (req.Turns[continuation] == "" || continuation == reply) &&
+			(extra == "" || extra == window.SelfSender || extra == messages[req.TriggerID].Sender) {
+			fields["candidate_id"] = req.ClosureCandidates[reply]
+			refs = []string{req.TriggerID, req.Turns[reply], reply}
 		}
 	}
 	fields["refs"] = refs

@@ -126,7 +126,7 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 	if d.Snapshot == nil || d.Snapshot.Input.Task.Kind != "group" {
 		return nil
 	}
-	if d.ReasonCode == domain.ReasonStopRequested || d.ReasonCode == domain.ReasonFocusClosed {
+	if d.ReasonCode == domain.ReasonFocusClosed || d.ReasonCode == domain.ReasonStopRequested && !d.Snapshot.Input.GroupParticipation {
 		if _, err := tx.ExecContext(ctx, lockInteractionSQL, conversationID); err != nil {
 			return err
 		}
@@ -141,6 +141,16 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 		return err
 	}
 	p := d.Snapshot.Classification.GroupParticipation
+	if d.ReasonCode == domain.ReasonTurnClosed && d.Decision == domain.DecisionSilent &&
+		d.Snapshot.Input.GroupParticipation && d.Snapshot.Input.IntentAsked && p != nil && p.Closure != nil {
+		if _, err := tx.ExecContext(ctx, lockInteractionSQL, conversationID); err != nil {
+			return err
+		}
+		target := p.Closure
+		_, err := tx.ExecContext(ctx, closeSelectedTurnSQL, job, d.ReasonCode, target.InteractionID, target.Version,
+			target.SourceRowID, target.ReplyRowID, p.BoundSourceMessageID, p.BoundReplyMessageID)
+		return err
+	}
 	if d.Decision != domain.DecisionDefer || p == nil || !p.CandidateBound ||
 		p.Relation != domain.GroupRelationContinuation || p.BoundReplyMessageID == 0 {
 		return nil
@@ -152,6 +162,48 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 	return err
 }
 
+const closeSelectedTurnSQL = `WITH closed AS (
+ UPDATE intent_interaction_turns t SET state='closed',claim_job_id=NULL,claim_anchor=NULL,transitions=t.transitions ||
+ jsonb_build_array(jsonb_build_object('Previous',t.state,'State','closed','Reason',$2::text,'JobID',$1::bigint,
+ 'MessageRowID',cur.id,'OutboundID',h.outbound_id,'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),
+ 'At',clock_timestamp()))
+ FROM message_jobs j
+ JOIN messages cur ON cur.id=j.incoming_message_id AND j.source_kind='incoming'
+ JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id AND c.kind='group'
+ ` + interactionPolicySQL + `
+ JOIN intent_interactions i ON i.id=$3 AND i.version=$4 AND i.current_source_message_id=$5 AND i.state='open'
+   AND i.conversation_id=c.id AND i.owner_sender_id=cur.sender_id AND i.hard_deadline>statement_timestamp()
+ JOIN messages src ON src.id=$5 AND src.conversation_id=c.id AND src.bot_id=c.bot_id AND src.sender_id=cur.sender_id
+   AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id=$7 AND $7<>0
+ JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.source_message_id=src.id AND receipt.reply_message_id=$6
+ JOIN messages h ON h.id=receipt.reply_message_id AND h.conversation_id=c.id AND h.bot_id=c.bot_id AND h.sender_id=c.bot_id
+   AND h.direction='outgoing' AND h.control_kind='' AND h.sent_status='sent' AND h.platform_message_id=$8 AND $8<>0
+   AND h.created_at=receipt.replied_at
+ JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.conversation_id=c.id AND o.bot_id=c.bot_id
+   AND o.target_kind='group' AND o.target_id=c.target_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
+ JOIN message_jobs orig ON orig.id=o.job_id AND orig.incoming_message_id=src.id AND orig.source_kind='incoming'
+ WHERE j.id=$1 AND p.reply_mode='intent_based' AND cur.direction='incoming' AND cur.control_kind='' AND cur.sender_id<>c.bot_id
+   AND src.id<h.id AND h.id<cur.id AND src.created_at<=h.created_at AND h.created_at<=cur.created_at
+   AND t.source_message_id=src.id AND t.interaction_id=i.id AND t.state IN ('open','collecting')
+   AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
+   AND t.expires_at>statement_timestamp()
+   AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.id AND dup.bot_id=c.bot_id
+     AND dup.platform_message_id=h.platform_message_id AND dup.id<>h.id)
+ RETURNING i.id,src.id AS source,cur.id AS trigger,c.id AS conversation,c.bot_id,c.target_id,cur.sender_id
+), interaction AS (
+ UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed c WHERE i.id=c.id
+)
+UPDATE intent_requests r SET state='cancelled',reason_code=$2,state_version=state_version+1,updated_at=clock_timestamp()
+FROM closed c, message_jobs origin JOIN messages m ON m.id=origin.incoming_message_id
+WHERE origin.id=r.origin_job_id AND m.id<c.trigger AND m.conversation_id=c.conversation AND m.bot_id=c.bot_id AND m.sender_id=c.sender_id
+ AND r.conversation_id=c.conversation AND r.bot_id=c.bot_id AND r.scope_type='group' AND r.scope_id=c.target_id AND r.origin_sender_id=c.sender_id
+ AND r.state='open' AND r.reason_code='collect_fragments'
+ AND EXISTS (SELECT 1 FROM (` + contracts.InteractionReceiptSQL + `) receipt JOIN messages h ON h.id=receipt.reply_message_id
+   WHERE receipt.source_message_id=c.source AND h.id<m.id AND h.platform_message_id<>0
+     AND r.scores->'participation_wait_reply_id'=to_jsonb(h.platform_message_id)
+     AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.conversation AND dup.bot_id=c.bot_id
+       AND dup.platform_message_id=h.platform_message_id AND dup.id<>h.id))`
+
 const closeInteractionSQL = `WITH closed AS (
  UPDATE intent_interaction_turns t SET state='closed',transitions=t.transitions ||
  jsonb_build_array(jsonb_build_object('Previous',t.state,'State','closed','Reason',$2::text,'JobID',$1::bigint,
@@ -162,7 +214,7 @@ const closeInteractionSQL = `WITH closed AS (
  AND ($3='' OR EXISTS(SELECT 1 FROM (` + contracts.InteractionReceiptSQL + `) receipt
    JOIN messages reply ON reply.id=receipt.reply_message_id
    JOIN intent_interaction_turns anchored ON anchored.source_message_id=receipt.source_message_id
-   WHERE reply.outbound_id::text=$3 AND anchored.interaction_id=i.id))
+   WHERE reply.outbound_id::text=$3 AND anchored.source_message_id=t.source_message_id))
  RETURNING i.id
 )
 UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed c WHERE i.id=c.id`

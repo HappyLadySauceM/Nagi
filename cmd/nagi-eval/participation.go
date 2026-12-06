@@ -62,7 +62,8 @@ func participationTurns(in domain.Input, semantic domain.SemanticV3Input) []cont
 		// 合成候选显式提供已送达的前序回合。
 		turns = append(turns, contracts.InteractionSnapshot{
 			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, GroupID: in.Task.TargetID,
-			OwnerSenderID: source.SenderID, OpenedAt: source.CreatedAt, LastActivityAt: reply.CreatedAt,
+			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1,
+			OpenedAt: source.CreatedAt, LastActivityAt: reply.CreatedAt,
 			ExpiresAt: reply.CreatedAt.Add(10 * time.Minute), PendingObligations: c.ExpectedSlots,
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
 				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID}},

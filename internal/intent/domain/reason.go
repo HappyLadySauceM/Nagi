@@ -12,6 +12,7 @@ var reasonText = map[string]string{
 	ReasonFocusMaterial:      "补充了机器人索取的材料",
 	ReasonFocusQuestion:      "应机器人邀请提出问题",
 	ReasonFocusFollowup:      "同一位群友继续向 Nagi 提问",
+	ReasonTurnClosed:         "发言者明确结束所选回合",
 	ReasonFocusClosed:        "发送者已确认或结束本轮对话",
 	ReasonTargetOther:        "当前消息面向其他接收者",
 	ReasonFocusOther:         "判断这句话在问其他群友",

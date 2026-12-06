@@ -23,6 +23,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 )
 
 // DecisionsRepo persists final decisions into intent_decisions.
@@ -74,6 +75,12 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 	}
 	defer tx.Rollback()
 	client := tx.Client()
+	if decision.ReasonCode == domain.ReasonTurnClosed && decision.Snapshot != nil {
+		task := decision.Snapshot.Input.Task
+		if err := scope.LockPolicies(ctx, client, false, scope.PolicyLockKey{BotID: task.BotID, Kind: "group"}); err != nil {
+			return err
+		}
+	}
 	rows, err := client.QueryContext(ctx, `SELECT c.id FROM conversations c JOIN messages m ON m.conversation_id=c.id JOIN message_jobs j ON j.incoming_message_id=m.id WHERE j.id=$1 FOR UPDATE OF c`, jobID)
 	if err != nil {
 		return err
