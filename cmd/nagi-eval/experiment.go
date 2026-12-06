@@ -35,6 +35,8 @@ var pilotInputs []byte
 type experimentCase struct {
 	domain.DecisionSnapshot
 	semantic      domain.SemanticV3Input
+	proactive     *bool
+	historyGap    bool
 	source, split string
 }
 
@@ -46,11 +48,12 @@ type pilotCase struct {
 	TriggerID      string                       `json:"triggerId"`
 	DecisionAtMS   *int64                       `json:"decisionAtMs"`
 	Messages       []struct {
-		ID      string `json:"id"`
-		Sender  string `json:"sender"`
-		Text    string `json:"text"`
-		AtMS    *int64 `json:"atMs"`
-		ReplyTo string `json:"replyTo"`
+		ID       string   `json:"id"`
+		Sender   string   `json:"sender"`
+		Text     string   `json:"text"`
+		AtMS     *int64   `json:"atMs"`
+		ReplyTo  string   `json:"replyTo"`
+		Mentions []string `json:"mentions,omitempty"`
 	} `json:"messages"`
 }
 
@@ -77,12 +80,13 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 		senders := map[string]int64{"Nagi": 1}
 		messages := map[string]int64{}
 		prevMS := int64(0)
+		var replayMessages []domain.Message
 		for i, m := range c.Messages {
 			if m.ID == "" || messages[m.ID] != 0 || m.Sender == "" || m.Text == "" || m.AtMS == nil || *m.AtMS < prevMS || *m.AtMS > *c.DecisionAtMS {
 				return nil, errors.New("invalid pilot message or future context")
 			}
 			prevMS = *m.AtMS
-			v3.Messages = append(v3.Messages, domain.SemanticV3Message{ID: m.ID, Sender: m.Sender, Text: m.Text, AtMS: *m.AtMS, Bot: m.Sender == "Nagi", ReplyTo: m.ReplyTo})
+			v3.Messages = append(v3.Messages, domain.SemanticV3Message{ID: m.ID, Sender: m.Sender, Text: m.Text, AtMS: *m.AtMS, Bot: m.Sender == "Nagi", ReplyTo: m.ReplyTo, Mentions: m.Mentions})
 			if senders[m.Sender] == 0 {
 				senders[m.Sender] = int64(len(senders) + 1)
 			}
@@ -94,9 +98,23 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 				}
 				segments = append(segments, ob.Segment{Type: ob.SegReply, Data: map[string]string{"id": strconv.FormatInt(reply, 10)}})
 			}
+			for _, mention := range m.Mentions {
+				target := mention
+				if mention != "all" {
+					if mention == "" {
+						return nil, errors.New("invalid pilot mention")
+					}
+					if senders[mention] == 0 {
+						senders[mention] = int64(len(senders) + 1)
+					}
+					target = strconv.FormatInt(senders[mention], 10)
+				}
+				segments = append(segments, ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": target}})
+			}
 			segments = append(segments, ob.Text(m.Text))
 			messages[m.ID] = int64(i + 1)
-			msg := domain.Message{MessageID: messages[m.ID], SenderID: senders[m.Sender], IsBot: m.Sender == "Nagi", Text: m.Text, CreatedAt: time.UnixMilli(*m.AtMS).UTC(), Segments: segments}
+			msg := domain.Message{RowID: messages[m.ID], MessageID: messages[m.ID], SenderID: senders[m.Sender], IsBot: m.Sender == "Nagi", Text: m.Text, CreatedAt: time.UnixMilli(*m.AtMS).UTC(), Segments: segments}
+			replayMessages = append(replayMessages, msg)
 			if m.ID == c.TriggerID {
 				in.Task = domain.Task{JobID: 1, BotID: 1, Kind: "group", TargetID: 1, ConversationID: c.ID, Message: msg, Segments: segments}
 			} else if in.Task.Message.MessageID == 0 {
@@ -116,8 +134,7 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 					return nil, errors.New("new evidence must follow original trigger in arrival order")
 				}
 				last = index
-				m := c.Messages[index-1]
-				in.Request.Delta = append(in.Request.Delta, domain.Message{MessageID: index, SenderID: senders[m.Sender], IsBot: m.Sender == "Nagi", Text: m.Text, CreatedAt: time.UnixMilli(*m.AtMS).UTC()})
+				in.Request.Delta = append(in.Request.Delta, replayMessages[index-1])
 			}
 		}
 		if len(c.Candidates) > 3 {
@@ -212,15 +229,23 @@ func (*pilotReplay) Record(context.Context, int64, domain.FinalDecision, ...stri
 
 type pilotClassifier struct {
 	client interface {
+		participationModel
 		app.SemanticDecider
 		DecideV3(context.Context, domain.SemanticV3Input) (domain.SemanticV3Result, error)
 	}
-	answer domain.Classification
-	input  *domain.SemanticV3Input
-	v3     domain.SemanticV3Result
+	answer        domain.Classification
+	participation *experimentCase
+	window        app.RelationShadowInput
+	input         *domain.SemanticV3Input
+	v3            domain.SemanticV3Result
 }
 
 func (p *pilotClassifier) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+	if p.participation != nil {
+		var err error
+		p.answer, p.window, err = decideParticipation(ctx, p.client, in, *p.participation)
+		return p.answer, err
+	}
 	if p.input != nil {
 		v, err := p.client.DecideV3(ctx, *p.input)
 		p.v3 = v
@@ -254,12 +279,16 @@ func (p *pilotClassifier) Decide(ctx context.Context, in domain.Input) (domain.C
 type pilotTransport struct {
 	limit, calls, status int
 	payloadHash          string
+	endpoint             string
 	shape                string
 	diagnostics          map[string]any
 	noThink              bool
 }
 
 func (t *pilotTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.endpoint != "" && (req.URL.String() != t.endpoint || req.Method != http.MethodPost) {
+		return nil, errors.New("dispatch differs from approved experiment endpoint")
+	}
 	if t.calls >= t.limit {
 		return nil, errors.New("pilot request budget exhausted")
 	}
@@ -332,7 +361,9 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	endpoint := flags.String("endpoint", "", "authorized OpenAI-compatible chat completions URL")
 	model := flags.String("model", "", "provider model identifier")
 	mode := flags.String("mode", "", "stub or model")
-	variant := flags.String("variant", "E0", "E0 baseline or E2 semantic V3")
+	variant := flags.String("variant", "E0", "E0 baseline, E2 semantic V3 or E3 GroupParticipation")
+	settingsRevision := flags.Int64("settings-revision", 0, "saved settings revision used to select the E3 model, if known")
+	turnInputs := flags.String("turn-inputs", "", "frozen synthetic turn-link input JSONL; E3 only")
 	dataset := flags.String("dataset-file", "", "frozen dataset JSONL")
 	manifest := flags.String("manifest", "", "freeze manifest")
 	imageDir := flags.String("image-pair", "", "directory with frozen synthetic pair a.png/b.png; E2 only")
@@ -353,8 +384,8 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	if *provider != "openai-compatible" && *provider != "jev" {
 		return errors.New("invalid experiment provider")
 	}
-	if *variant != "E0" && *variant != "E2" {
-		return errors.New("variant must be E0 or E2")
+	if *variant != "E0" && *variant != "E2" && *variant != "E3" {
+		return errors.New("variant must be E0, E2 or E3")
 	}
 	u, err := url.Parse(*endpoint)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -365,7 +396,16 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	if !(u.Scheme == "https" || u.Scheme == "http" && (loopback || namedInternal)) || *mode == "stub" && !loopback {
 		return errors.New("use HTTPS or loopback HTTP; stub requires loopback")
 	}
-	batch, dataHash, err := experimentBatch(*dataset, *manifest, *approved)
+	var batch []experimentCase
+	var dataHash string
+	if *turnInputs != "" {
+		if *variant != "E3" || *dataset != "" || *manifest != "" {
+			return errors.New("turn inputs require E3 and their approved SHA-256")
+		}
+		batch, dataHash, err = participationTurnBatch(*turnInputs, *approved)
+	} else {
+		batch, dataHash, err = experimentBatch(*dataset, *manifest, *approved)
+	}
 	if err != nil {
 		return err
 	}
@@ -397,12 +437,12 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 		}
 		dataHash = fmt.Sprintf("%x", hash.Sum(nil))
 	}
-	transport := &pilotTransport{limit: *limit, noThink: *noThink}
+	transport := &pilotTransport{limit: *limit, noThink: *noThink, endpoint: u.String()}
 	cfg := infra.JevConfig{Endpoint: u.String(), Model: *model, BotName: "Nagi", Timeout: 30 * time.Second, MaxOutputTokens: *outputLimit}
 	if *mode == "model" {
 		cfg.APIKey = os.Getenv("NAGI_EVAL_MODEL_API_KEY")
 	}
-	classifier := &pilotClassifier{client: &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport}}}
+	classifier := &pilotClassifier{client: &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if *provider == "jev" {
 		cfg.Transport = transport
@@ -436,6 +476,14 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	incomplete := 0
 	for _, s := range batch {
+		if s.proactive != nil && *s.proactive != engine.AllowProactive {
+			engine.AllowProactive = *s.proactive
+			decider, err = app.NewDecider(app.Options{Logger: logger, Scopes: store, Recorder: store, Semantic: classifier, Engine: engine})
+			if err != nil {
+				return err
+			}
+			replay = app.NewReplayService(decider, nil, store)
+		}
 		row := map[string]any{
 			"id": s.RunID, "runId": runID, "startedAt": startedAt, "variant": *variant, "source": s.source, "split": s.split,
 			"datasetSHA256": dataHash, "revision": revision, "dirty": dirty, "mode": *mode,
@@ -460,12 +508,28 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				row["promptHash"] = infra.SemanticV3JevPromptHash(s.semantic)
 			}
 		}
+		if *variant == "E3" {
+			classifier.participation = &s
+			s.Input.GroupParticipation = true
+			s.Input.Policy.StoreMessages = true
+			row["policy"] = domain.GroupParticipationVersion
+			row["allowProactive"] = engine.AllowProactive
+			row["prompt"] = "GroupParticipation"
+			row["review"] = "unavailable"
+			row["decisionTimeoutMs"] = 8000
+			if *settingsRevision > 0 {
+				row["settingsRevision"] = *settingsRevision
+			}
+			row["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(app.GroupParticipationPrompt)))
+		}
 		if ctx.Err() != nil {
 			row["status"] = "cancelled"
-		} else if s.source == "real" && *variant == "E0" {
+		} else if s.source == "real" && (*variant == "E0" || *variant == "E3") {
 			row["status"] = "skipped"
 			row["skipReason"] = "missing_historical_decision_snapshot"
-			row["policy"], row["prompt"] = "unknown", "unknown"
+			if *variant == "E0" {
+				row["policy"], row["prompt"] = "unknown", "unknown"
+			}
 		} else if s.semantic.Reevaluation && *variant == "E0" {
 			row["status"] = "reevaluation_unsupported"
 		} else if transport.calls < transport.limit {
@@ -491,6 +555,19 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				row["semanticStatus"] = classifier.v3.Status
 				row["semantic"] = classifier.v3.Prediction
 				row["issues"] = classifier.v3.Issues
+			}
+			if *variant == "E3" {
+				writeParticipationObservation(row, s, classifier.window, answer)
+				if answer.FailureCode != "" {
+					row["classificationFailure"] = answer.FailureCode
+				}
+				if result.Replay != nil && result.Replay.Status == "completed" {
+					action := result.Summary.Decision
+					if action == string(domain.DecisionDefer) {
+						action = "wait"
+					}
+					row["action"], row["reason"] = action, result.Summary.ReasonCode
+				}
 			}
 			if *imageDir != "" {
 				row["imageSHA256"] = fmt.Sprintf("%x", sha256.Sum256(s.semantic.CurrentImages[0].Data))

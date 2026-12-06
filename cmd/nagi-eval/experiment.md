@@ -62,3 +62,23 @@ done
 HY4 Flash 图片诊断可以加 `--hy4-no-think`，在请求中设置 `chat_template_kwargs.reasoning_effort=no_think`。`--max-output-tokens` 设置本次 OpenAI 兼容请求的输出上限。报告的 `responseShape` 给出结束原因、正文与推理字段的字节数以及正文 JSON 解析结果。[腾讯 HY4 Flash 接口示例](https://huggingface.co/tencent/Hy4-flash#openai-compatible-api)
 
 图片分类的无效输出沿用 `status=invalid_answer`。当实际响应同时满足 `finish_reason=length`、最终正文长度为零、`reasoning_content` 非空时，报告增列 `failureReason=reasoning_only_at_output_limit`。可按这个字段统计预算耗尽的空回答。
+
+
+## E3 群聊参与判定
+
+E3 调用与生产相同的有界群聊窗口构建、JEV 或 OpenAI 兼容适配器、引用与回合校验及动作策略。输入可用内置 12 条、既有带 manifest 的合成数据，或使用 `--turn-inputs` 加已批准 SHA-256 的历史合成回合文件。后者保留协议引用、@、候选的来源和前序已送达回复。回放根据窗口内的冻结消息构造合成交互，产出的前序回合不视为本次测试的 QQ 回执。带真实来源的 E3 样本暂跳过，当前回放缺少完整的历史决策窗口。
+
+```sh
+nagi-eval experiment --variant E3 --mode model --provider jev \
+  --endpoint "$NAGI_EVAL_ENDPOINT" --model "$NAGI_EVAL_MODEL" \
+  --settings-revision 15 --max-requests 12 > E3.jsonl
+dir=cmd/nagi-eval/testdata/semantic-pilot
+python3 -B cmd/semantic-metrics/participation.py \
+  --inputs "$dir/inputs.jsonl" --gold "$dir/gold.jsonl" \
+  --approved-gold-sha256 305911a52639bdc9c93e803035355a982deab9740c72a38ae51567e18d643a59 \
+  --predictions E3.jsonl > E3.scores.json
+nagi-eval publish --api cloud-v4 --dataset nagi-semantic-pilot-b395600d \
+  --predictions E3.jsonl --metrics E3.scores.json
+```
+
+`experiment` 即使遇到模型答案不可用也保留决策行，报告已完成调度的动作与回退原因，任何样本模型判定未完成则返回非零。结果记录源代码版本、模型、配置修订号（如已提供）、请求和窗口摘要、实际绑定的来源与回复 ID、校验后的引用及动作。计分只使用冻结输入和独立标签，缺证行留在分母。旧八类行为指标和成本沿用 `behavior.py`。同一次真实运行的已审计 QQ 回执可通过 `--deliveries` 附加，此文件独立于预测并按运行、请求及去重后的回执关联。运行器不会执行回复，不调度实际等待或二次复核。

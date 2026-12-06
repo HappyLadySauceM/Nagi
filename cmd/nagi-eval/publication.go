@@ -27,7 +27,9 @@ type publicationVersion struct {
 	DatasetSHA256, DestinationSHA256               string
 	Mode, Model, Provider, Policy, Prompt, Variant string
 	MaxRequests                                    int
-	MaxOutputTokens                                int `json:",omitempty"`
+	MaxOutputTokens                                int   `json:",omitempty"`
+	SettingsRevision                               int64 `json:",omitempty"`
+	DecisionTimeoutMs                              int   `json:",omitempty"`
 }
 type publicationRow struct {
 	publicationVersion
@@ -53,7 +55,10 @@ type publicationReport struct {
 var publicationHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var publicationRevision = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var publicationItem = regexp.MustCompile(`^[a-f0-9]{6}$`)
-var publishedNames = map[string]string{"target_correct": "semantic.target_correct", "recipient_correct": "semantic.recipient_correct", "focus_correct": "semantic.focus_relation_correct", "action_correct": "decision.action_correct"}
+var publishedNames = map[string]string{"target_correct": "semantic.target_correct", "recipient_correct": "semantic.recipient_correct", "focus_correct": "semantic.focus_relation_correct", "action_correct": "decision.action_correct",
+	"relation_correct": "participation.relation_correct", "bound_turn_correct": "participation.bound_turn_correct",
+	"evidence_correct": "participation.evidence_correct", "quote_correct": "participation.quote_correct",
+	"reply_path_correct": "participation.reply_path_correct", "qq_receipt_correct": "participation.qq_receipt_correct"}
 
 func pubDigest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
@@ -96,7 +101,7 @@ func readPublication(pred, metrics []byte) ([]publicationRow, publicationReport,
 		if !slices.Contains([]string{"stub", "model"}, r.Mode) || r.Model == "" || r.Provider == "" || r.Prompt == "" || r.Policy == "" {
 			return nil, report, nil, errors.New("versioned synthetic experiment required")
 		}
-		if !slices.Contains([]string{"E0", "E2"}, r.Variant) || (r.Variant == "E2" && !publicationHash.MatchString(r.PromptHash)) {
+		if !slices.Contains([]string{"E0", "E2", "E3"}, r.Variant) || (r.Variant != "E0" && !publicationHash.MatchString(r.PromptHash)) {
 			return nil, report, nil, errors.New("invalid experiment variant or prompt digest")
 		}
 		if !slices.Contains([]string{"complete", "partial", "invalid_answer", "request_failed", "budget_skipped", "cancelled", "policy_unavailable"}, r.Status) || r.MaxRequests < 1 || (r.MaxOutputTokens < 0 || r.MaxOutputTokens == 0 && r.Provider != "jev") || r.Requests < 0 || r.Requests > r.MaxRequests || (r.Requests > 0 && !publicationHash.MatchString(r.PayloadSHA256)) || (r.Requests == 0 && r.PayloadSHA256 != "") {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -358,5 +359,42 @@ func TestExperimentRequestsHY4DirectMode(t *testing.T) {
 	var out bytes.Buffer
 	if err := runExperiment(context.Background(), args, &out); err == nil || !strings.Contains(out.String(), `"reasoningEffort":"no_think"`) || !strings.Contains(out.String(), `"failureReason":"reasoning_only_at_output_limit"`) || strings.Contains(out.String(), "private test reasoning") {
 		t.Fatal("expected failed attempt with direct mode recorded")
+	}
+}
+
+func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
+	data := `{"id":"turn","source":"synthetic","state":{"self_sender":"agent","trigger_id":"follow","decision_at_ms":3000,"reply_mode":"intent_based","allow_proactive":false,"truncated":false,"messages":[{"id":"first","sender":"member","text":"Nagi，有靠窗的位置么？","at_ms":1000},{"id":"answer","sender":"agent","text":"有靠窗或者靠门的。","at_ms":2000},{"id":"follow","sender":"member","text":"我要靠窗。","at_ms":3000,"reply_to":"answer"}],"candidates":[{"id":"confirmed","source_id":"first","reply_id":"answer"}]}}`
+	path := filepath.Join(t.TempDir(), "inputs.jsonl")
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("reply_path")) {
+			t.Errorf("missing production window or reply path: %v", err)
+		}
+		raw := `{"relation":"same_speaker_continuation","candidate_id":"i1","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","ambiguity_preference":"none","refs":["m3","m1","m2"],"reply_path":"ordinary"}`
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, raw)
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	err := runExperiment(context.Background(), []string{"--variant", "E3", "--mode", "stub", "--model", "test", "--endpoint", server.URL,
+		"--max-requests", "1", "--turn-inputs", path, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(data)))}, &out)
+	if err != nil {
+		t.Fatalf("%v: %s", err, &out)
+	}
+	var row struct {
+		Relation, ReplyPath, Action, BoundSourceID, BoundReplyID, FocusCandidateID string
+		EvidenceMessageIDs, QuotedMessageIDs                                       []string
+		DeliveredReply                                                             *bool
+	}
+	if err := json.Unmarshal(out.Bytes(), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Relation != "same_speaker_continuation" || row.ReplyPath != "ordinary" || row.Action != "reply" ||
+		row.BoundSourceID != "first" || row.BoundReplyID != "answer" || row.FocusCandidateID != "confirmed" ||
+		!slices.Equal(row.EvidenceMessageIDs, []string{"follow", "first", "answer"}) || !slices.Equal(row.QuotedMessageIDs, []string{"answer"}) ||
+		row.DeliveredReply != nil {
+		t.Fatalf("unexpected replay result %+v", row)
 	}
 }
