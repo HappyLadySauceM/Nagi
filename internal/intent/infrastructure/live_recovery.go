@@ -161,9 +161,14 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if task.Kind == "group" {
+		if _, err := tx.Exec(ctx, `SELECT id FROM conversations WHERE id=$1 FOR UPDATE`, task.ConversationID); err != nil {
+			return false, err
+		}
+	}
 	var job int64
 	err = tx.QueryRow(ctx, `SELECT id FROM message_jobs WHERE id=$1 AND claim_token=$2 AND source_kind='incoming'
-	 AND NOT delivery_continuation AND status='processing' AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job)
+	 AND NOT delivery_continuation AND NOT source_recalled AND status='processing' AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job)
 	if err != nil {
 		return false, err
 	}
@@ -216,7 +221,7 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		if participation.String == "" {
 			return false, nil
 		}
-		if _, err := tx.Exec(ctx, lockInteractionSQL, task.ConversationID); err != nil {
+		if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
 			return false, err
 		}
 		ok, err := changeInteractionTurn(ctx, tx, job, participation.String, "claimed", domain.ReasonFocusFollowup, false)
@@ -232,7 +237,7 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		}
 		if quoted.Valid {
 			if _, err := strconv.ParseInt(quoted.String, 10, 64); err == nil {
-				if _, err := tx.Exec(ctx, lockInteractionSQL, task.ConversationID); err != nil {
+				if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
 					return false, err
 				}
 				ok, err := changeInteractionTurn(ctx, tx, job, quoted.String, "claimed", "explicit_reply", true)

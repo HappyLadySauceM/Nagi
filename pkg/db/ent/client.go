@@ -27,6 +27,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicinput"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicroute"
@@ -94,6 +95,8 @@ type Client struct {
 	Conversation *ConversationClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
+	// GroupSourceRecall is the client for interacting with the GroupSourceRecall builders.
+	GroupSourceRecall *GroupSourceRecallClient
 	// GroupTopic is the client for interacting with the GroupTopic builders.
 	GroupTopic *GroupTopicClient
 	// GroupTopicInput is the client for interacting with the GroupTopicInput builders.
@@ -188,6 +191,7 @@ func (c *Client) init() {
 	c.Contact = NewContactClient(c.config)
 	c.Conversation = NewConversationClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
+	c.GroupSourceRecall = NewGroupSourceRecallClient(c.config)
 	c.GroupTopic = NewGroupTopicClient(c.config)
 	c.GroupTopicInput = NewGroupTopicInputClient(c.config)
 	c.GroupTopicRoute = NewGroupTopicRouteClient(c.config)
@@ -327,6 +331,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
+		GroupSourceRecall:             NewGroupSourceRecallClient(cfg),
 		GroupTopic:                    NewGroupTopicClient(cfg),
 		GroupTopicInput:               NewGroupTopicInputClient(cfg),
 		GroupTopicRoute:               NewGroupTopicRouteClient(cfg),
@@ -393,6 +398,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
+		GroupSourceRecall:             NewGroupSourceRecallClient(cfg),
 		GroupTopic:                    NewGroupTopicClient(cfg),
 		GroupTopicInput:               NewGroupTopicInputClient(cfg),
 		GroupTopicRoute:               NewGroupTopicRouteClient(cfg),
@@ -460,16 +466,16 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.GroupMember, c.GroupTopic, c.GroupTopicInput,
-		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
-		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
-		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
-		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
-		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
-		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
-		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.Contact, c.Conversation, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
+		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
+		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
+		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
+		c.IntentReplayEvaluation, c.IntentRequest, c.IntentRuleActivation,
+		c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent, c.IntentSilence,
+		c.IntentStreamHead, c.Memory, c.MemoryConsentEvent, c.MemoryConsentGrant,
+		c.MemoryConsentProposal, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
 		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
 		c.SystemSetting,
 	} {
@@ -483,16 +489,16 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.GroupMember, c.GroupTopic, c.GroupTopicInput,
-		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
-		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
-		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
-		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
-		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
-		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
-		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
+		c.Contact, c.Conversation, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
+		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
+		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
+		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
+		c.IntentReplayEvaluation, c.IntentRequest, c.IntentRuleActivation,
+		c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent, c.IntentSilence,
+		c.IntentStreamHead, c.Memory, c.MemoryConsentEvent, c.MemoryConsentGrant,
+		c.MemoryConsentProposal, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryReplacement, c.Message, c.MessageJob, c.QQGroup,
 		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
 		c.SystemSetting,
 	} {
@@ -525,6 +531,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Conversation.mutate(ctx, m)
 	case *GroupMemberMutation:
 		return c.GroupMember.mutate(ctx, m)
+	case *GroupSourceRecallMutation:
+		return c.GroupSourceRecall.mutate(ctx, m)
 	case *GroupTopicMutation:
 		return c.GroupTopic.mutate(ctx, m)
 	case *GroupTopicInputMutation:
@@ -2510,6 +2518,139 @@ func (c *GroupMemberClient) mutate(ctx context.Context, m *GroupMemberMutation) 
 		return (&GroupMemberDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown GroupMember mutation op: %q", m.Op())
+	}
+}
+
+// GroupSourceRecallClient is a client for the GroupSourceRecall schema.
+type GroupSourceRecallClient struct {
+	config
+}
+
+// NewGroupSourceRecallClient returns a client for the GroupSourceRecall from the given config.
+func NewGroupSourceRecallClient(c config) *GroupSourceRecallClient {
+	return &GroupSourceRecallClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `groupsourcerecall.Hooks(f(g(h())))`.
+func (c *GroupSourceRecallClient) Use(hooks ...Hook) {
+	c.hooks.GroupSourceRecall = append(c.hooks.GroupSourceRecall, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `groupsourcerecall.Intercept(f(g(h())))`.
+func (c *GroupSourceRecallClient) Intercept(interceptors ...Interceptor) {
+	c.inters.GroupSourceRecall = append(c.inters.GroupSourceRecall, interceptors...)
+}
+
+// Create returns a builder for creating a GroupSourceRecall entity.
+func (c *GroupSourceRecallClient) Create() *GroupSourceRecallCreate {
+	mutation := newGroupSourceRecallMutation(c.config, OpCreate)
+	return &GroupSourceRecallCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of GroupSourceRecall entities.
+func (c *GroupSourceRecallClient) CreateBulk(builders ...*GroupSourceRecallCreate) *GroupSourceRecallCreateBulk {
+	return &GroupSourceRecallCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *GroupSourceRecallClient) MapCreateBulk(slice any, setFunc func(*GroupSourceRecallCreate, int)) *GroupSourceRecallCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &GroupSourceRecallCreateBulk{err: fmt.Errorf("calling to GroupSourceRecallClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*GroupSourceRecallCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &GroupSourceRecallCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for GroupSourceRecall.
+func (c *GroupSourceRecallClient) Update() *GroupSourceRecallUpdate {
+	mutation := newGroupSourceRecallMutation(c.config, OpUpdate)
+	return &GroupSourceRecallUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *GroupSourceRecallClient) UpdateOne(_m *GroupSourceRecall) *GroupSourceRecallUpdateOne {
+	mutation := newGroupSourceRecallMutation(c.config, OpUpdateOne, withGroupSourceRecall(_m))
+	return &GroupSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *GroupSourceRecallClient) UpdateOneID(id int64) *GroupSourceRecallUpdateOne {
+	mutation := newGroupSourceRecallMutation(c.config, OpUpdateOne, withGroupSourceRecallID(id))
+	return &GroupSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for GroupSourceRecall.
+func (c *GroupSourceRecallClient) Delete() *GroupSourceRecallDelete {
+	mutation := newGroupSourceRecallMutation(c.config, OpDelete)
+	return &GroupSourceRecallDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *GroupSourceRecallClient) DeleteOne(_m *GroupSourceRecall) *GroupSourceRecallDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *GroupSourceRecallClient) DeleteOneID(id int64) *GroupSourceRecallDeleteOne {
+	builder := c.Delete().Where(groupsourcerecall.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &GroupSourceRecallDeleteOne{builder}
+}
+
+// Query returns a query builder for GroupSourceRecall.
+func (c *GroupSourceRecallClient) Query() *GroupSourceRecallQuery {
+	return &GroupSourceRecallQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeGroupSourceRecall},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a GroupSourceRecall entity by its id.
+func (c *GroupSourceRecallClient) Get(ctx context.Context, id int64) (*GroupSourceRecall, error) {
+	return c.Query().Where(groupsourcerecall.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *GroupSourceRecallClient) GetX(ctx context.Context, id int64) *GroupSourceRecall {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *GroupSourceRecallClient) Hooks() []Hook {
+	return c.hooks.GroupSourceRecall
+}
+
+// Interceptors returns the client interceptors.
+func (c *GroupSourceRecallClient) Interceptors() []Interceptor {
+	return c.inters.GroupSourceRecall
+}
+
+func (c *GroupSourceRecallClient) mutate(ctx context.Context, m *GroupSourceRecallMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&GroupSourceRecallCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&GroupSourceRecallUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&GroupSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&GroupSourceRecallDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown GroupSourceRecall mutation op: %q", m.Op())
 	}
 }
 
@@ -8394,7 +8535,7 @@ type (
 	hooks struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		GroupMember, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
 		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
@@ -8408,7 +8549,7 @@ type (
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		GroupMember, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
 		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,

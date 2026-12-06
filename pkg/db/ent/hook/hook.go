@@ -141,6 +141,18 @@ func (f GroupMemberFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value,
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GroupMemberMutation", m)
 }
 
+// The GroupSourceRecallFunc type is an adapter to allow the use of ordinary
+// function as GroupSourceRecall mutator.
+type GroupSourceRecallFunc func(context.Context, *ent.GroupSourceRecallMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f GroupSourceRecallFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.GroupSourceRecallMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GroupSourceRecallMutation", m)
+}
+
 // The GroupTopicFunc type is an adapter to allow the use of ordinary
 // function as GroupTopic mutator.
 type GroupTopicFunc func(context.Context, *ent.GroupTopicMutation) (ent.Value, error)

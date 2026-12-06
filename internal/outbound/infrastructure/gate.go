@@ -56,12 +56,23 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 	if err := lockDeliveryJob(ctx, tx, id, claim); err != nil {
 		return err
 	}
-	var continued, controlJob, incoming bool
+	var continued, controlJob, incoming, recalled bool
 	var sequence int
 	var toolCallID string
 	if err := tx.QueryRow(ctx, `SELECT delivery_continuation,source_kind='memory_consent_prompt' AND consent_proposal_id IS NOT NULL AND incoming_message_id IS NULL,
- source_kind='incoming' AND consent_proposal_id IS NULL AND incoming_message_id IS NOT NULL FROM message_jobs WHERE id=$1`, delivery.job).Scan(&continued, &controlJob, &incoming); err != nil {
+ source_kind='incoming' AND consent_proposal_id IS NULL AND incoming_message_id IS NOT NULL, source_recalled FROM message_jobs WHERE id=$1`, delivery.job).Scan(&continued, &controlJob, &incoming, &recalled); err != nil {
 		return err
+	}
+	if recalled {
+		if continued {
+			if err := finishContinuation(ctx, tx, delivery.job, claim); err != nil {
+				return err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return err
+			}
+		}
+		return &domain.GateError{Reason: ordering.SourceRecalled}
 	}
 	if _, err := tx.Exec(ctx, `SELECT id FROM agent_outbound_messages WHERE job_id=$1 AND (id=$2 OR status IN ('prepared','cancelled')) ORDER BY id FOR UPDATE`, delivery.job, id); err != nil {
 		return err

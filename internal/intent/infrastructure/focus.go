@@ -37,6 +37,8 @@ func readFocusCandidates(ctx context.Context, reader focusQuery, task intentdoma
  AND m.bot_id=$3 AND m.sender_id=$4 AND c.bot_id=$3 AND c.kind='group' AND c.target_id=$5
 ), latest AS (
  SELECT DISTINCT ON (i.topic_id)
+   EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=src.bot_id AND recall.group_id=$5
+     AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id) OR j.source_recalled AS recalled,
    i.topic_id, src.sender_id, src.created_at AS source_at, src.platform_message_id AS source_message_id, o.id AS outbound_id,o.focus_claim_job_id, o.payload->'interaction_focus' AS suggestion, left(src.text_content, 512) AS source_text, sent.id, sent.created_at, sent.platform_message_id, sent.text_content
  FROM current_input cur JOIN messages sent ON sent.conversation_id=cur.conversation_id AND sent.bot_id=cur.bot_id
  JOIN agent_outbound_messages o ON o.id=sent.outbound_id AND o.conversation_id=cur.conversation_id
@@ -53,7 +55,7 @@ func readFocusCandidates(ctx context.Context, reader focusQuery, task intentdoma
  AND (i.topic_id IS NULL OR (NOT t.closed AND t.expires_at>cur.created_at))
  ORDER BY i.topic_id, src.id DESC, sent.created_at DESC, sent.id DESC
 ), candidates AS (
- SELECT latest.* FROM latest, current_input cur WHERE (cur.topic_id IS NULL OR cur.topic_id=latest.topic_id OR
+ SELECT latest.* FROM latest, current_input cur WHERE NOT latest.recalled AND (cur.topic_id IS NULL OR cur.topic_id=latest.topic_id OR
    ($8 AND latest.topic_id IS NOT NULL AND latest.suggestion @> '{"kind":"invitation","topic_switch_allowed":true}'::jsonb))
  AND latest.focus_claim_job_id IS NULL AND latest.sender_id=cur.sender_id AND NOT EXISTS (
    SELECT 1 FROM message_jobs closed_job JOIN messages closer ON closer.id=closed_job.incoming_message_id

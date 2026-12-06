@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicinput"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicroute"
@@ -265,6 +266,12 @@ func init() {
 	groupmemberDescRole := groupmemberFields[6].Descriptor()
 	// groupmember.DefaultRole holds the default value on creation for the role field.
 	groupmember.DefaultRole = groupmemberDescRole.Default.(string)
+	groupsourcerecallFields := nagi.GroupSourceRecall{}.Fields()
+	_ = groupsourcerecallFields
+	// groupsourcerecallDescReceivedAt is the schema descriptor for received_at field.
+	groupsourcerecallDescReceivedAt := groupsourcerecallFields[6].Descriptor()
+	// groupsourcerecall.DefaultReceivedAt holds the default value on creation for the received_at field.
+	groupsourcerecall.DefaultReceivedAt = groupsourcerecallDescReceivedAt.Default.(func() time.Time)
 	grouptopicFields := nagi.GroupTopic{}.Fields()
 	_ = grouptopicFields
 	// grouptopicDescClosed is the schema descriptor for closed field.
@@ -897,8 +904,12 @@ func init() {
 	messagejobDescDeliveryContinuation := messagejobFields[16].Descriptor()
 	// messagejob.DefaultDeliveryContinuation holds the default value on creation for the delivery_continuation field.
 	messagejob.DefaultDeliveryContinuation = messagejobDescDeliveryContinuation.Default.(bool)
+	// messagejobDescSourceRecalled is the schema descriptor for source_recalled field.
+	messagejobDescSourceRecalled := messagejobFields[17].Descriptor()
+	// messagejob.DefaultSourceRecalled holds the default value on creation for the source_recalled field.
+	messagejob.DefaultSourceRecalled = messagejobDescSourceRecalled.Default.(bool)
 	// messagejobDescReplyInputState is the schema descriptor for reply_input_state field.
-	messagejobDescReplyInputState := messagejobFields[17].Descriptor()
+	messagejobDescReplyInputState := messagejobFields[18].Descriptor()
 	// messagejob.DefaultReplyInputState holds the default value on creation for the reply_input_state field.
 	messagejob.DefaultReplyInputState = messagejobDescReplyInputState.Default.(jsontext.Value)
 	qqgroupFields := nagi.QQGroup{}.Fields()

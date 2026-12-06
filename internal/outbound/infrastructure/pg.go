@@ -3,6 +3,8 @@
 package infrastructure
 
 import (
+	ordering "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -210,16 +212,19 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 	}
 	var jobID int64
 	var source string
-	var hasProposal bool
-	if err := tx.QueryRow(ctx, `SELECT j.id,j.source_kind,j.consent_proposal_id IS NOT NULL FROM message_jobs j
+	var hasProposal, recalled bool
+	if err := tx.QueryRow(ctx, `SELECT j.id,j.source_kind,j.consent_proposal_id IS NOT NULL,j.source_recalled FROM message_jobs j
  LEFT JOIN messages m ON m.id=j.incoming_message_id LEFT JOIN memory_consent_proposals p ON p.id=j.consent_proposal_id
  WHERE j.id=$1 AND COALESCE(m.bot_id,p.bot_id)=$2 AND COALESCE(m.conversation_id,p.source_conversation_id)=$3
  AND j.claim_token=$4::uuid AND j.status='processing' AND NOT j.delivery_continuation AND j.lease_expires_at>clock_timestamp() FOR UPDATE OF j`,
-		in.JobID, in.BotID, in.ConversationID, in.ClaimToken).Scan(&jobID, &source, &hasProposal); err != nil {
+		in.JobID, in.BotID, in.ConversationID, in.ClaimToken).Scan(&jobID, &source, &hasProposal, &recalled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Record{}, fmt.Errorf("outbound: reserve job %d: %w", in.JobID, domain.ErrRecordNotFound)
 		}
 		return domain.Record{}, fmt.Errorf("outbound: lock job %d: %w", in.JobID, err)
+	}
+	if recalled {
+		return domain.Record{}, &domain.GateError{Reason: ordering.SourceRecalled}
 	}
 	if control != hasProposal || (control && (source != "memory_consent_prompt" || sourceKind != "group" || in.TargetKind != sourceKind || in.TargetID != sourceTarget)) || (!control && source != "incoming") {
 		return domain.Record{}, domain.ErrConsentSendDenied

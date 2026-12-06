@@ -124,9 +124,16 @@ func (r *Repo) cancelOfflineContinuation(ctx context.Context, id, claim string, 
 		return err
 	}
 	var job int64
-	if err := tx.QueryRow(ctx, `SELECT o.job_id FROM agent_outbound_messages o JOIN message_jobs j ON j.id=o.job_id
- WHERE o.id=$1 AND j.delivery_continuation FOR UPDATE OF o`, id).Scan(&job); err != nil {
+	var recalled bool
+	if err := tx.QueryRow(ctx, `SELECT o.job_id,j.source_recalled FROM agent_outbound_messages o JOIN message_jobs j ON j.id=o.job_id
+ WHERE o.id=$1 AND j.delivery_continuation FOR UPDATE OF o`, id).Scan(&job, &recalled); err != nil {
 		return err
+	}
+	if recalled && status != domain.StatusSending {
+		if err := finishContinuation(ctx, tx, job, claim); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	switch status {
 	case domain.StatusCancelled:
@@ -159,7 +166,8 @@ func (r *Repo) claimContinuation(ctx context.Context) (domain.Record, error) {
 	const readyContinuation = `SELECT j.id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
  LEFT JOIN LATERAL (` + ordering.GroupOrderedInputs + ` AND input_job.id=j.id) candidate ON c.kind='group'
  WHERE m.conversation_id=c.id AND j.source_kind='incoming' AND j.consent_proposal_id IS NULL AND j.delivery_continuation
- AND ((j.status='pending' AND j.next_run_at<=clock_timestamp() AND (c.kind<>'group' OR candidate.job_id IS NOT NULL))
+ AND ((j.status='pending' AND j.next_run_at<=clock_timestamp() AND (c.kind<>'group' OR candidate.job_id IS NOT NULL)
+    AND (NOT j.source_recalled OR EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=j.id AND o.status='sending')))
   OR (j.status='processing' AND j.lease_expires_at<=clock_timestamp()))` + ordering.ClaimOrderGuard
 	err = tx.QueryRow(ctx, `SELECT c.id FROM conversations c WHERE EXISTS (`+readyContinuation+`)
  ORDER BY c.id LIMIT 1 FOR UPDATE OF c SKIP LOCKED`).Scan(&conversation)
@@ -214,11 +222,12 @@ func saveContinuationResult(ctx context.Context, tx *db.Tx, id string) error {
 func finishContinuation(ctx context.Context, tx *db.Tx, job int64, claim string) error {
 	updated, err := tx.Exec(ctx, `WITH state AS (
  SELECT COALESCE(bool_or(status='sending' OR ((status='prepared' OR (status='cancelled' AND error_code='lease_recovered')) AND resume_digest IS NOT NULL AND NOT (payload ?| ARRAY['cross_group_fact','consent_read_digest']))),false) AS more,
+ COALESCE(bool_or(status='sent'),false) AS sent,
  COALESCE(bool_or(status IN ('failed','unknown') OR
   (status='cancelled' AND (resume_result IS NOT NULL OR error_code='lease_expired'))),false) AS failed
  FROM agent_outbound_messages WHERE job_id=$1
- ) UPDATE message_jobs j SET status=CASE WHEN state.more THEN 'pending' WHEN state.failed THEN 'failed' ELSE 'done' END,
- last_error_code=CASE WHEN state.failed THEN COALESCE(NULLIF(j.delivery_reason,''), j.last_error_code, 'partial') ELSE NULL END,
+ ) UPDATE message_jobs j SET status=CASE WHEN state.more THEN 'pending' WHEN state.failed THEN 'failed' WHEN j.source_recalled AND NOT state.sent THEN 'cancelled' ELSE 'done' END,
+ last_error_code=CASE WHEN j.source_recalled THEN 'source_recalled' WHEN state.failed THEN COALESCE(NULLIF(j.delivery_reason,''), j.last_error_code, 'partial') ELSE NULL END,
  delivery_reason=CASE WHEN NOT state.more AND NOT state.failed THEN '' ELSE j.delivery_reason END,
  next_run_at=clock_timestamp(),claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp()
  FROM state WHERE j.id=$1 AND j.delivery_continuation AND j.status='processing' AND j.claim_token=$2::uuid`, job, claim)

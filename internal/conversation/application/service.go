@@ -38,6 +38,10 @@ type Ingestor interface {
 	Ingest(ctx context.Context, in domain.IngestInput) (domain.IngestResult, error)
 }
 
+type GroupSourceRecaller interface {
+	RecallGroupSource(context.Context, domain.GroupRecall) error
+}
+
 // Service provides ingest validation and history queries.
 // Service 提供入库校验与历史查询。
 type Service struct {
@@ -102,6 +106,14 @@ func (s *Service) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ing
 			"bot_id", in.BotID, "kind", string(in.Kind), "message_id", result.MessageID)
 	}
 	return result, nil
+}
+
+func (s *Service) RecallGroupSource(ctx context.Context, in domain.GroupRecall) error {
+	repo, ok := s.repo.(GroupSourceRecaller)
+	if !ok {
+		return fmt.Errorf("conversation: group source recall unavailable")
+	}
+	return repo.RecallGroupSource(ctx, in)
 }
 
 func (s *Service) RecentGroupMessagesBefore(ctx context.Context, botID int64, conversationID string, rowID int64, at time.Time, window time.Duration, limit int) ([]domain.Message, error) {

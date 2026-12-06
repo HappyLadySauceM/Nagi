@@ -73,14 +73,15 @@ func writeProjectedTurn(ctx context.Context, tx liveWriter, conversationID, outb
 	return err == nil, err
 }
 
-const lockInteractionSQL = `SELECT pg_advisory_xact_lock(hashtextextended('intent_interaction:' || $1,0))`
-
 // changeInteractionTurn records a transition only when the target and all its authority still match.
 // changeInteractionTurn 仅在目标及其全部授权仍匹配时记录状态变化。
 func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor, state, reason string, allowUnbound bool) (bool, error) {
 	var allowed bool
 	err := scanLive(ctx, tx, `WITH candidate AS MATERIALIZED (
- SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id,i.hard_deadline
+ SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id,i.hard_deadline,(i.id IS NULL OR i.state='open') AND NOT EXISTS(
+   SELECT 1 FROM messages current_source JOIN group_source_recalls recall ON recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+    AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
+   WHERE current_source.id=COALESCE(i.current_source_message_id,t.source_message_id)) AS is_open
  FROM message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
  JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id AND c.kind='group'
  `+interactionPolicySQL+`
@@ -92,7 +93,7 @@ func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor
  JOIN messages owner ON owner.id=t.source_message_id AND owner.sender_id=cur.sender_id AND owner.conversation_id=c.id AND owner.bot_id=c.bot_id
  LEFT JOIN intent_interactions i ON i.id=t.interaction_id
  WHERE j.id=$1 AND p.reply_mode='intent_based' AND cur.control_kind='' AND a.platform_message_id::text=$2 AND a.platform_message_id<>0
-   AND (i.id IS NULL OR i.state='open')
+   AND NOT EXISTS (SELECT 1 FROM message_jobs source_job WHERE source_job.id=prior.job_id AND source_job.source_recalled)
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=c.id AND ambiguous.bot_id=c.bot_id
      AND ambiguous.platform_message_id=a.platform_message_id AND ambiguous.id<>a.id)
  ORDER BY t.interaction_id,t.source_message_id DESC
@@ -106,7 +107,7 @@ UPDATE intent_interaction_turns t SET
   'JobID',$1::bigint,'MessageRowID',cur.id,'OutboundID',candidate.outbound_id,
   'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),'At',clock_timestamp()))
 FROM candidate, message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
-WHERE t.source_message_id=candidate.source AND j.id=$1 AND t.source_message_id<cur.id
+WHERE t.source_message_id=candidate.source AND candidate.is_open AND j.id=$1 AND t.source_message_id<cur.id
  AND t.state IN ('open','collecting')
  AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>cur.created_at
  AND COALESCE(candidate.hard_deadline,t.opened_at+interval '10 minutes')>cur.created_at
@@ -117,7 +118,15 @@ WHERE t.source_message_id=candidate.source AND j.id=$1 AND t.source_message_id<c
  last_activity_at=CASE WHEN c.state='collecting' THEN GREATEST(i.last_activity_at,c.created_at) ELSE i.last_activity_at END
  FROM changed c WHERE i.id=c.interaction_id AND i.current_source_message_id=c.source_message_id
 )
-SELECT EXISTS(SELECT 1 FROM changed) OR ($5 AND NOT EXISTS(SELECT 1 FROM candidate))`,
+SELECT EXISTS(SELECT 1 FROM changed) OR ($5 AND NOT EXISTS(SELECT 1 FROM candidate) AND NOT EXISTS(
+ SELECT 1 FROM message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
+ JOIN messages anchor ON anchor.conversation_id=cur.conversation_id AND anchor.bot_id=cur.bot_id
+  AND anchor.direction='outgoing' AND anchor.sent_status='sent' AND anchor.platform_message_id::text=$2
+ JOIN agent_outbound_messages o ON o.id=anchor.outbound_id AND o.status='sent' AND o.platform_message_id=anchor.platform_message_id
+ JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.source_recalled
+ JOIN messages source ON source.id=source_job.incoming_message_id AND source.conversation_id=cur.conversation_id
+  AND source.bot_id=cur.bot_id AND source.sender_id=cur.sender_id
+ WHERE j.id=$1))`,
 		[]any{job, anchor, state, reason, allowUnbound}, &allowed)
 	return allowed, err
 }
@@ -127,7 +136,7 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 		return nil
 	}
 	if d.ReasonCode == domain.ReasonFocusClosed || d.ReasonCode == domain.ReasonStopRequested && !d.Snapshot.Input.GroupParticipation {
-		if _, err := tx.ExecContext(ctx, lockInteractionSQL, conversationID); err != nil {
+		if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 			return err
 		}
 		var anchor string
@@ -143,7 +152,7 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 	p := d.Snapshot.Classification.GroupParticipation
 	if d.ReasonCode == domain.ReasonTurnClosed && d.Decision == domain.DecisionSilent &&
 		d.Snapshot.Input.GroupParticipation && d.Snapshot.Input.IntentAsked && p != nil && p.Closure != nil {
-		if _, err := tx.ExecContext(ctx, lockInteractionSQL, conversationID); err != nil {
+		if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 			return err
 		}
 		target := p.Closure
@@ -155,7 +164,7 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 		p.Relation != domain.GroupRelationContinuation || p.BoundReplyMessageID == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, lockInteractionSQL, conversationID); err != nil {
+	if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 		return err
 	}
 	_, err := changeInteractionTurn(ctx, tx, job, strconv.FormatInt(p.BoundReplyMessageID, 10), "collecting", d.ReasonCode, false)
@@ -229,7 +238,21 @@ func (r *DecisionsRepo) RecoverInteractions(ctx context.Context) error {
 }
 
 func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversationID string, owner int64) error {
-	if _, err := r.pool.Exec(ctx, `INSERT INTO intent_interactions(id,conversation_id,owner_sender_id,current_source_message_id,state,last_activity_at,hard_deadline)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT c.id FROM conversations c
+ WHERE ($1='' OR c.id=NULLIF($1,'')::uuid) AND EXISTS(
+  SELECT 1 FROM intent_interaction_turns t JOIN messages m ON m.id=t.source_message_id
+  WHERE m.conversation_id=c.id AND ($1='' OR m.sender_id=$2)
+   AND t.opened_at>clock_timestamp()-interval '10 minutes'
+   AND NOT EXISTS(SELECT 1 FROM intent_interactions i WHERE i.id=t.interaction_id))
+ ORDER BY c.id FOR KEY SHARE OF c`, conversationID, owner); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO intent_interactions(id,conversation_id,owner_sender_id,current_source_message_id,state,last_activity_at,hard_deadline)
  SELECT DISTINCT ON (t.interaction_id) t.interaction_id,m.conversation_id,m.sender_id,m.id,'open',t.replied_at,t.opened_at+interval '10 minutes'
  FROM intent_interaction_turns t JOIN messages m ON m.id=t.source_message_id
  JOIN messages reply ON reply.id=t.reply_message_id
@@ -237,16 +260,22 @@ func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversatio
  WHERE t.opened_at>clock_timestamp()-interval '10 minutes'
   AND ($1='' OR (m.conversation_id=NULLIF($1,'')::uuid AND m.sender_id=$2))
   AND NOT EXISTS(SELECT 1 FROM intent_interactions i WHERE i.id=t.interaction_id)
+  AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns newer WHERE newer.interaction_id=t.interaction_id AND newer.source_message_id>t.source_message_id)
+  AND NOT EXISTS(SELECT 1 FROM conversations c JOIN group_source_recalls recall ON recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+   WHERE c.id=m.conversation_id AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id)
  ORDER BY t.interaction_id,t.source_message_id DESC ON CONFLICT(id) DO NOTHING`, conversationID, owner); err != nil {
 		return err
 	}
-	_, err := r.pool.Exec(ctx, recoverInteractionStateSQL, conversationID, owner, domain.GroupParticipationFreshness.Seconds())
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	_, err = r.pool.Exec(ctx, recoverInteractionStateSQL, conversationID, owner, domain.GroupParticipationFreshness.Seconds())
 	return err
 }
 
 func (r *DecisionsRepo) recoverInteractionReceipts(ctx context.Context, conversationID string, owner int64) error {
 	rows, err := r.pool.Query(ctx, `SELECT o.id FROM agent_outbound_messages o
- JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming'
+ JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND NOT j.source_recalled
  JOIN messages src ON src.id=j.incoming_message_id
  JOIN messages h ON h.outbound_id=o.id AND h.sent_status='sent'
  WHERE o.status='sent' AND o.target_kind='group' AND o.platform_message_id<>0 AND o.updated_at>clock_timestamp()-interval '10 minutes'
@@ -334,7 +363,7 @@ FROM changed c WHERE i.current_source_message_id=c.source_message_id AND i.state
 // CheckInteractionDelivery fences a claimed or continuing round at the last durable send boundary.
 // CheckInteractionDelivery 在出站持久化前最后检查已认领或继续发送的轮次。
 func (r *DecisionsRepo) CheckInteractionDelivery(ctx context.Context, tx *db.Tx, conversationID string, job int64) (bool, error) {
-	if _, err := tx.Exec(ctx, lockInteractionSQL, conversationID); err != nil {
+	if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 		return false, err
 	}
 	var valid bool
@@ -372,7 +401,8 @@ func (r *DecisionsRepo) InteractionChanges(ctx context.Context, decisionID int64
  JOIN intent_interaction_turns t ON t.source_message_id=src.id AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
  LEFT JOIN group_topic_inputs topic ON topic.route_id=src.id AND topic.conversation_id=c.id
  CROSS JOIN LATERAL jsonb_array_elements(t.transitions) e
- WHERE d.id=$1 AND e->>'JobID'=j.id::text AND e->>'DecisionID'=d.id::text ORDER BY e->>'At',t.id LIMIT 30`, decisionID)
+ WHERE d.id=$1 AND ((e->>'JobID'=j.id::text AND e->>'DecisionID'=d.id::text)
+   OR (t.source_message_id=trigger.id AND e->>'Reason'='source_recalled')) ORDER BY e->>'At',t.id LIMIT 30`, decisionID)
 	if err != nil {
 		return nil, err
 	}

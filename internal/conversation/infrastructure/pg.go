@@ -13,6 +13,7 @@ import (
 	memorydomain "github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent"
 	ec "github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	er "github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	em "github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	ej "github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 
@@ -142,6 +143,13 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		}
 		return result, nil
 	}
+	var recalled bool
+	if in.Kind == domain.KindGroup && !in.ArchiveOnly {
+		recalled, err = c.GroupSourceRecall.Query().Where(er.BotID(in.BotID), er.GroupID(in.TargetID), er.PlatformMessageID(in.PlatformMessageID), er.SenderID(in.SenderID)).Exist(ctx)
+		if err != nil {
+			return domain.IngestResult{}, err
+		}
+	}
 	var authorizationEventID *int64
 	if r.memoryAuthorization != nil && !in.ConsentControl {
 		id, authorized, err := r.memoryAuthorization.StampMemoryAuthorization(ctx, tx, in.BotID, string(in.Kind), in.TargetID)
@@ -168,7 +176,7 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		return domain.IngestResult{}, err
 	}
 	message := stored.ID
-	if in.ConsentControl {
+	if in.ConsentControl && !recalled {
 		if in.Kind == domain.KindGroup && r.consentIngress != nil {
 			if _, err = r.consentIngress.ConsumeStoredConsent(ctx, tx, in.BotID, conv.String(), message, r.consentEnabled); err != nil {
 				return domain.IngestResult{}, err
@@ -179,7 +187,7 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		}
 		return domain.IngestResult{ConversationID: conv.String(), MessageID: message}, nil
 	}
-	if r.attachmentRetention > 0 {
+	if r.attachmentRetention > 0 && !recalled {
 		if err := registerInboundAttachments(ctx, c, message, stored.CreatedAt.Add(r.attachmentRetention), in.Segments); err != nil {
 			return domain.IngestResult{}, err
 		}
@@ -192,11 +200,14 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 	if in.ArchiveOnly {
 		jobCreate.SetStatus("done").SetLastErrorCode("archive_only")
 	}
+	if recalled {
+		jobCreate.SetStatus("cancelled").SetLastErrorCode(ordering.SourceRecalled).SetSourceRecalled(true)
+	}
 	job, err := jobCreate.Save(ctx)
 	if err != nil {
 		return domain.IngestResult{}, err
 	}
-	if in.Kind == domain.KindGroup && !in.ArchiveOnly && in.SenderID > 0 && in.SenderID != in.BotID && in.PlatformMessageID != 0 {
+	if in.Kind == domain.KindGroup && !in.ArchiveOnly && !recalled && in.SenderID > 0 && in.SenderID != in.BotID && in.PlatformMessageID != 0 {
 		if err := registerTopicRoute(ctx, c, conv, message, in.DirectText); err != nil {
 			return domain.IngestResult{}, fmt.Errorf("conversation: register topic route: %w", err)
 		}
@@ -340,7 +351,7 @@ func (r *Repo) ClaimReadyJobs(ctx context.Context, limit int) ([]domain.Job, err
  LEFT JOIN messages m ON m.id=j.incoming_message_id
  LEFT JOIN memory_consent_proposals p ON p.id=j.consent_proposal_id
  LEFT JOIN LATERAL (` + ordering.GroupOrderedInputs + ` AND input_job.id=j.id) candidate ON c.kind='group' AND j.source_kind='incoming'
- WHERE COALESCE(m.conversation_id,p.source_conversation_id)=c.id AND j.status='pending' AND NOT j.delivery_continuation
+ WHERE COALESCE(m.conversation_id,p.source_conversation_id)=c.id AND j.status='pending' AND NOT j.delivery_continuation AND NOT j.source_recalled
  AND (c.kind<>'group' OR j.source_kind<>'incoming' OR candidate.job_id IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM group_topic_routes route WHERE route.id=m.id AND route.status IN ('pending','routing')
   AND route.deadline>clock_timestamp() AND EXISTS(SELECT 1 FROM group_topic_route_candidates candidate WHERE candidate.route_id=route.id))
@@ -438,7 +449,11 @@ func (r *Repo) CompleteJob(ctx context.Context, jobID int64, claim ...string) er
 	if err := r.lockClaim(ctx, tx, jobID, claimValue(claim)); err != nil {
 		return err
 	}
-	result, err := tx.Exec(ctx, `UPDATE message_jobs SET status='done',claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp() AND delivery_outcome<>'blocked' AND NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=message_jobs.id AND o.status NOT IN('sent','cancelled'))`, jobID, claimValue(claim))
+	result, err := tx.Exec(ctx, `UPDATE message_jobs SET status=CASE WHEN source_recalled AND NOT EXISTS(
+ SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=message_jobs.id AND o.status='sent')
+ THEN 'cancelled' ELSE 'done' END,
+ last_error_code=CASE WHEN source_recalled THEN 'source_recalled' ELSE last_error_code END,
+ claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp() AND delivery_outcome<>'blocked' AND NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=message_jobs.id AND o.status NOT IN('sent','cancelled'))`, jobID, claimValue(claim))
 	if err != nil {
 		return err
 	}
@@ -551,8 +566,9 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 		)
 		UPDATE message_jobs j SET
 			claim_token=NULL,lease_expires_at=NULL,attempts = j.attempts + 1,
-			last_error_code = CASE WHEN j.delivery_outcome='blocked' THEN 'blocked' WHEN delivered.has_delivered THEN 'partial' ELSE $2 END,
+			last_error_code = CASE WHEN j.source_recalled THEN 'source_recalled' WHEN j.delivery_outcome='blocked' THEN 'blocked' WHEN delivered.has_delivered THEN 'partial' ELSE $2 END,
 			status = CASE
+				WHEN j.source_recalled AND NOT delivered.has_delivered THEN 'cancelled'
 				WHEN delivered.has_delivered OR delivered.decided OR j.attempts + 1 >= $3 OR ($2='decision_resume' AND NOT delivered.resumable_wait) THEN 'failed'
 				ELSE 'pending'
 			END,
@@ -578,7 +594,9 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 // ReleaseJob 将一个已认领任务退回待处理状态，例如其会话队列已满时。
 func (r *Repo) ReleaseJob(ctx context.Context, jobID int64, claim ...string) error {
 	result, err := r.pool.Exec(ctx,
-		`UPDATE message_jobs SET status='pending',claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp()`, jobID, claimValue(claim))
+		`UPDATE message_jobs SET status=CASE WHEN source_recalled THEN 'cancelled' ELSE 'pending' END,
+ last_error_code=CASE WHEN source_recalled THEN 'source_recalled' ELSE last_error_code END,
+ claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp()`, jobID, claimValue(claim))
 	if err != nil {
 		return fmt.Errorf("conversation: release job: %w", err)
 	}
@@ -940,6 +958,14 @@ func (r *Repo) PurgeBefore(ctx context.Context, before time.Time, limit int) (in
 	}
 	result, err := tx.Exec(ctx, `DELETE FROM messages WHERE id IN(SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb))`, selected)
 	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM group_source_recalls WHERE id IN (
+ SELECT recall.id FROM group_source_recalls recall WHERE recall.received_at<$1 AND NOT EXISTS(
+  SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id=c.id AND m.bot_id=c.bot_id
+  WHERE c.kind='group' AND c.bot_id=recall.bot_id AND c.target_id=recall.group_id AND m.direction='incoming'
+    AND m.platform_message_id=recall.platform_message_id AND m.sender_id=recall.sender_id)
+ ORDER BY recall.received_at,recall.id LIMIT $2)`, before, limit); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

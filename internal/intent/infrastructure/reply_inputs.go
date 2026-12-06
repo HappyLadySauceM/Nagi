@@ -23,7 +23,7 @@ func (r *DecisionsRepo) StartReplyInputCheck(ctx context.Context, task domain.Ta
   SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version,updated_at FROM scope_policies
   WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN(c.target_id,0) ORDER BY scope_id DESC LIMIT 1
  ) p ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based' AND p.updated_at<=m.created_at
- WHERE j.id=$1 AND j.incoming_message_id=m.id AND j.claim_token=$2::uuid AND j.status='processing' AND j.lease_expires_at>clock_timestamp()
+ WHERE j.id=$1 AND j.incoming_message_id=m.id AND j.claim_token=$2::uuid AND j.status='processing' AND NOT j.source_recalled AND j.lease_expires_at>clock_timestamp()
    AND c.id=$3 AND c.bot_id=$4 AND c.kind='group' AND c.target_id=$5 AND m.id=$6 AND m.sender_id=$7
    AND m.direction='incoming' AND m.control_kind=''
  AND j.reply_input_state='{}'::jsonb`, task.JobID, task.ClaimToken, task.ConversationID, task.BotID, task.TargetID, task.Message.RowID, task.Message.SenderID)
@@ -117,7 +117,7 @@ func (r *DecisionsRepo) CommitReplyInput(ctx context.Context, task domain.Task, 
 	}
 	var job int64
 	if err := tx.QueryRow(ctx, `SELECT id FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing'
- AND NOT delivery_continuation AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job); err != nil {
+ AND NOT delivery_continuation AND NOT source_recalled AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job); err != nil {
 		return false, err
 	}
 	var authorized bool
@@ -191,7 +191,7 @@ func (r *DecisionsRepo) FenceReplyWrite(ctx context.Context, task domain.Task, r
 	var job, version int
 	var pending bool
 	if err := tx.QueryRow(ctx, `SELECT id,jsonb_array_length(reply_input_state->'members'),EXISTS(`+contracts.ReplyInputCandidatesSQL+` LIMIT 1)
- FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND lease_expires_at>clock_timestamp() FOR UPDATE`,
+ FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND NOT source_recalled AND lease_expires_at>clock_timestamp() FOR UPDATE`,
 		task.JobID, task.ClaimToken).Scan(&job, &version, &pending); err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func (r *DecisionsRepo) WithReplyInputDisclosure(ctx context.Context, task domai
 		return err
 	}
 	var allowed bool
-	q := `SELECT COALESCE((` + contracts.ReplyInputPolicySQL + `),false) AND EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND lease_expires_at>clock_timestamp())`
+	q := `SELECT COALESCE((` + contracts.ReplyInputPolicySQL + `),false) AND EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND NOT source_recalled AND lease_expires_at>clock_timestamp())`
 	if err := tx.QueryRow(ctx, q, task.JobID, task.ClaimToken).Scan(&allowed); err != nil {
 		return err
 	}

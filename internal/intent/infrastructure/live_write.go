@@ -44,7 +44,7 @@ func (r *DecisionsRepo) StartDecisionRun(ctx context.Context, task domain.Task) 
 	var bot int64
 	var conversation string
 	err = tx.QueryRow(ctx, `SELECT m.bot_id,m.conversation_id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
-	 WHERE j.id=$1 AND j.status='processing' AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp() FOR UPDATE OF j`, task.JobID, task.ClaimToken).Scan(&bot, &conversation)
+	 WHERE j.id=$1 AND j.status='processing' AND NOT j.source_recalled AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp() FOR UPDATE OF j`, task.JobID, task.ClaimToken).Scan(&bot, &conversation)
 	if err != nil {
 		return "", false, err
 	}

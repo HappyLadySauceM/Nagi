@@ -34,10 +34,10 @@ type InteractionTurn struct {
 }
 
 type InteractionChange struct {
-	InteractionID, Previous, State, Reason, OutboundID string
-	SourceMessageRowID, OwnerSenderID, MessageRowID    int64
-	TopicID                                            *int64
-	At                                                 time.Time
+	InteractionID, Previous, State, Reason, OutboundID          string
+	SourceMessageRowID, OwnerSenderID, MessageRowID, OperatorID int64
+	TopicID                                                     *int64
+	At                                                          time.Time
 }
 
 type InteractionChangeReader interface {
@@ -78,3 +78,7 @@ const InteractionReceiptSQL = `
  SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_turns
  UNION ALL
  SELECT source_message_id, reply_message_id, replied_at FROM intent_interaction_receipts`
+
+// LockInteractionSQL serializes interaction mutations for one conversation.
+// LockInteractionSQL 串行处理一个会话的交互状态变更。
+const LockInteractionSQL = `SELECT pg_advisory_xact_lock(hashtextextended('intent_interaction:' || $1,0))`

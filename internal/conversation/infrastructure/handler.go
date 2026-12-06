@@ -55,10 +55,10 @@ func NewIngress(ingest application.Ingestor, scopes scopecontracts.Authorizer, i
 // Name 标识处理器，用于日志与状态输出。
 func (h *Ingress) Name() string { return "ai_ingress" }
 
-// Match accepts message events only; it must stay cheap and pure.
-// Match 仅接受消息事件；必须保持廉价且无副作用。
+// Match selects messages and supported notices without side effects.
+// Match 无副作用地匹配消息及受支持的通知。
 func (h *Ingress) Match(event obdomain.Event) bool {
-	return event.IsMessage() || h.fileNotices && isFileNotice(event)
+	return event.IsMessage() || event.NoticeType() == obdomain.NoticeGroupRecall || h.fileNotices && isFileNotice(event)
 }
 
 func (h *Ingress) EnableFileNotices() {
@@ -96,6 +96,9 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	botID := int64(bot)
 	if botID <= 0 {
 		return nil
+	}
+	if event.NoticeType() == obdomain.NoticeGroupRecall {
+		return h.recallGroupSource(ctx, botID, event, receivedAt)
 	}
 	archiveOnly := !event.IsMessage()
 	var scopeType scopedomain.ScopeType
@@ -269,6 +272,20 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	identity.SessionID = result.ConversationID
 	observability.SetIdentity(span, identity)
 	return nil
+}
+
+func (h *Ingress) recallGroupSource(ctx context.Context, botID int64, event obdomain.Event, receivedAt time.Time) error {
+	if event.GroupID <= 0 || event.MessageID == 0 || event.UserID <= 0 || int64(event.UserID) == botID || event.OperatorID() <= 0 {
+		return nil
+	}
+	recaller, ok := h.ingest.(application.GroupSourceRecaller)
+	if !ok {
+		return fmt.Errorf("conversation: recall ingress unavailable")
+	}
+	return recaller.RecallGroupSource(ctx, domain.GroupRecall{
+		BotID: botID, GroupID: int64(event.GroupID), PlatformMessageID: int64(event.MessageID),
+		SenderID: int64(event.UserID), OperatorID: int64(event.OperatorID()), ReceivedAt: receivedAt,
+	})
 }
 
 var _ botcontracts.Handler = (*Ingress)(nil)

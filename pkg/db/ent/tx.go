@@ -36,6 +36,8 @@ type Tx struct {
 	Conversation *ConversationClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
+	// GroupSourceRecall is the client for interacting with the GroupSourceRecall builders.
+	GroupSourceRecall *GroupSourceRecallClient
 	// GroupTopic is the client for interacting with the GroupTopic builders.
 	GroupTopic *GroupTopicClient
 	// GroupTopicInput is the client for interacting with the GroupTopicInput builders.
@@ -250,6 +252,7 @@ func (tx *Tx) init() {
 	tx.Contact = NewContactClient(tx.config)
 	tx.Conversation = NewConversationClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
+	tx.GroupSourceRecall = NewGroupSourceRecallClient(tx.config)
 	tx.GroupTopic = NewGroupTopicClient(tx.config)
 	tx.GroupTopicInput = NewGroupTopicInputClient(tx.config)
 	tx.GroupTopicRoute = NewGroupTopicRouteClient(tx.config)
