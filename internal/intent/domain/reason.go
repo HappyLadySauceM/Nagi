@@ -44,7 +44,7 @@ var reasonText = map[string]string{
 	"unknown_scene":          "场景无法识别，保守沉默",
 	"reply":                  "等待请求以回复结束",
 	"observed":               "等待请求以观察结束",
-	"source_recalled":        "来源消息被撤回，等待已取消",
+	"source_recalled":        "来源消息被撤回",
 	"stale_origin_job":       "来源任务已终止，清理未决等待",
 	"resolved_by_others":     "问题已被其他成员解决",
 

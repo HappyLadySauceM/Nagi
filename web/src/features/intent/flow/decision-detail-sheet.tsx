@@ -48,6 +48,7 @@ const interactionStates: Record<string, string> = {
 const interactionReasons: Record<string, string> = {
   confirmed_delivery: '已确认送达', explicit_reply: '明确引用',
   delivery_failed: '确认未送达', delivery_unknown: '送达结果未知', deadline: '超过时限',
+  source_recalled: '来源消息被撤回',
   permission_revoked: '会话授权变更', stop_requested: '发言者要求停止', focus_closed: '发言者结束交互',
 }
 
@@ -63,6 +64,7 @@ function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
             <div>{change.previous && `${interactionStates[change.previous] ?? change.previous} → `}{interactionStates[change.state] ?? change.state}</div>
             <div className="text-muted-foreground">
               {interactionReasons[change.reason] ?? reasonText(change.reason)} · 发言者 {change.ownerSenderId} · 轮次消息 #{change.sourceMessageRowId}
+              {!!change.operatorId && ` · 撤回操作者 ${change.operatorId}`}
               {change.topicId != null && ` · 话题 #${change.topicId}`}
               {change.messageRowId > 0 && ` · 依据消息 #${change.messageRowId}`}
               {change.at && ` · ${formatDateTime(change.at)}`}
@@ -289,10 +291,11 @@ export function DecisionDetailSheet({
 
 
 function IngressPanel({ ingress, jobId }: {
-  ingress: (NonNullable<DecisionDetailEntry['ingress']> & Partial<Pick<ReturnType<typeof toInboundMessage>, 'attachments' | 'jobError'>>) | undefined
+  ingress: (NonNullable<DecisionDetailEntry['ingress']> & Partial<Pick<ReturnType<typeof toInboundMessage>, 'attachments' | 'jobError' | 'recallOperatorId'>>) | undefined
   jobId: number
 }) {
   const attachments = ingress?.segmentTypes.filter(type => type !== 'at') ?? []
+  const jobError = ingress?.jobError === 'source_recalled' ? reasonText(ingress.jobError) : ingress?.jobError
   return <Card className="space-y-2 p-5 text-sm">
     <h3 className="font-semibold">QQ 入站消息</h3>
     {ingress ? <>
@@ -306,7 +309,8 @@ function IngressPanel({ ingress, jobId }: {
       <p className="text-muted-foreground">
         已入库 · 消息 {ingress.messageId}
         {jobId > 0 ? ` · 任务 ${jobId} · ${ingress.jobError === 'archive_only' ? '仅归档' : jobStatus[ingress.jobStatus] ?? ingress.jobStatus}` : ' · 无任务记录'}
-        {ingress.jobError && ingress.jobError !== 'archive_only' ? ` · ${ingress.jobError === 'model_media_audit_start_failed' ? '模型请求因审计启动失败被拦截' : ingress.jobError}` : ''}
+        {!!ingress.recallOperatorId && ` · 撤回操作者 ${ingress.recallOperatorId}`}
+        {ingress.jobError && ingress.jobError !== 'archive_only' ? ` · ${ingress.jobError === 'model_media_audit_start_failed' ? '模型请求因审计启动失败被拦截' : jobError}` : ''}
       </p>
     </> : <p className="text-muted-foreground">入站记录不可用 · 任务 {jobId}</p>}
   </Card>

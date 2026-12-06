@@ -23,6 +23,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicinput"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicroute"
@@ -83,6 +84,7 @@ const (
 	TypeContact                       = "Contact"
 	TypeConversation                  = "Conversation"
 	TypeGroupMember                   = "GroupMember"
+	TypeGroupSourceRecall             = "GroupSourceRecall"
 	TypeGroupTopic                    = "GroupTopic"
 	TypeGroupTopicInput               = "GroupTopicInput"
 	TypeGroupTopicRoute               = "GroupTopicRoute"
@@ -12139,6 +12141,776 @@ func (m *GroupMemberMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown GroupMember edge %s", name)
+}
+
+// GroupSourceRecallMutation represents an operation that mutates the GroupSourceRecall nodes in the graph.
+type GroupSourceRecallMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *int64
+	bot_id                 *int64
+	addbot_id              *int64
+	group_id               *int64
+	addgroup_id            *int64
+	platform_message_id    *int64
+	addplatform_message_id *int64
+	sender_id              *int64
+	addsender_id           *int64
+	operator_id            *int64
+	addoperator_id         *int64
+	received_at            *time.Time
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*GroupSourceRecall, error)
+	predicates             []predicate.GroupSourceRecall
+}
+
+var _ ent.Mutation = (*GroupSourceRecallMutation)(nil)
+
+// groupsourcerecallOption allows management of the mutation configuration using functional options.
+type groupsourcerecallOption func(*GroupSourceRecallMutation)
+
+// newGroupSourceRecallMutation creates new mutation for the GroupSourceRecall entity.
+func newGroupSourceRecallMutation(c config, op Op, opts ...groupsourcerecallOption) *GroupSourceRecallMutation {
+	m := &GroupSourceRecallMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeGroupSourceRecall,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withGroupSourceRecallID sets the ID field of the mutation.
+func withGroupSourceRecallID(id int64) groupsourcerecallOption {
+	return func(m *GroupSourceRecallMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *GroupSourceRecall
+		)
+		m.oldValue = func(ctx context.Context) (*GroupSourceRecall, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().GroupSourceRecall.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withGroupSourceRecall sets the old GroupSourceRecall of the mutation.
+func withGroupSourceRecall(node *GroupSourceRecall) groupsourcerecallOption {
+	return func(m *GroupSourceRecallMutation) {
+		m.oldValue = func(context.Context) (*GroupSourceRecall, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m GroupSourceRecallMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m GroupSourceRecallMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of GroupSourceRecall entities.
+func (m *GroupSourceRecallMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *GroupSourceRecallMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *GroupSourceRecallMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().GroupSourceRecall.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *GroupSourceRecallMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *GroupSourceRecallMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *GroupSourceRecallMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *GroupSourceRecallMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *GroupSourceRecallMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *GroupSourceRecallMutation) SetGroupID(i int64) {
+	m.group_id = &i
+	m.addgroup_id = nil
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *GroupSourceRecallMutation) GroupID() (r int64, exists bool) {
+	v := m.group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldGroupID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// AddGroupID adds i to the "group_id" field.
+func (m *GroupSourceRecallMutation) AddGroupID(i int64) {
+	if m.addgroup_id != nil {
+		*m.addgroup_id += i
+	} else {
+		m.addgroup_id = &i
+	}
+}
+
+// AddedGroupID returns the value that was added to the "group_id" field in this mutation.
+func (m *GroupSourceRecallMutation) AddedGroupID() (r int64, exists bool) {
+	v := m.addgroup_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *GroupSourceRecallMutation) ResetGroupID() {
+	m.group_id = nil
+	m.addgroup_id = nil
+}
+
+// SetPlatformMessageID sets the "platform_message_id" field.
+func (m *GroupSourceRecallMutation) SetPlatformMessageID(i int64) {
+	m.platform_message_id = &i
+	m.addplatform_message_id = nil
+}
+
+// PlatformMessageID returns the value of the "platform_message_id" field in the mutation.
+func (m *GroupSourceRecallMutation) PlatformMessageID() (r int64, exists bool) {
+	v := m.platform_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlatformMessageID returns the old "platform_message_id" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldPlatformMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlatformMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlatformMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlatformMessageID: %w", err)
+	}
+	return oldValue.PlatformMessageID, nil
+}
+
+// AddPlatformMessageID adds i to the "platform_message_id" field.
+func (m *GroupSourceRecallMutation) AddPlatformMessageID(i int64) {
+	if m.addplatform_message_id != nil {
+		*m.addplatform_message_id += i
+	} else {
+		m.addplatform_message_id = &i
+	}
+}
+
+// AddedPlatformMessageID returns the value that was added to the "platform_message_id" field in this mutation.
+func (m *GroupSourceRecallMutation) AddedPlatformMessageID() (r int64, exists bool) {
+	v := m.addplatform_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPlatformMessageID resets all changes to the "platform_message_id" field.
+func (m *GroupSourceRecallMutation) ResetPlatformMessageID() {
+	m.platform_message_id = nil
+	m.addplatform_message_id = nil
+}
+
+// SetSenderID sets the "sender_id" field.
+func (m *GroupSourceRecallMutation) SetSenderID(i int64) {
+	m.sender_id = &i
+	m.addsender_id = nil
+}
+
+// SenderID returns the value of the "sender_id" field in the mutation.
+func (m *GroupSourceRecallMutation) SenderID() (r int64, exists bool) {
+	v := m.sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSenderID returns the old "sender_id" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldSenderID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSenderID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSenderID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSenderID: %w", err)
+	}
+	return oldValue.SenderID, nil
+}
+
+// AddSenderID adds i to the "sender_id" field.
+func (m *GroupSourceRecallMutation) AddSenderID(i int64) {
+	if m.addsender_id != nil {
+		*m.addsender_id += i
+	} else {
+		m.addsender_id = &i
+	}
+}
+
+// AddedSenderID returns the value that was added to the "sender_id" field in this mutation.
+func (m *GroupSourceRecallMutation) AddedSenderID() (r int64, exists bool) {
+	v := m.addsender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSenderID resets all changes to the "sender_id" field.
+func (m *GroupSourceRecallMutation) ResetSenderID() {
+	m.sender_id = nil
+	m.addsender_id = nil
+}
+
+// SetOperatorID sets the "operator_id" field.
+func (m *GroupSourceRecallMutation) SetOperatorID(i int64) {
+	m.operator_id = &i
+	m.addoperator_id = nil
+}
+
+// OperatorID returns the value of the "operator_id" field in the mutation.
+func (m *GroupSourceRecallMutation) OperatorID() (r int64, exists bool) {
+	v := m.operator_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperatorID returns the old "operator_id" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldOperatorID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperatorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperatorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperatorID: %w", err)
+	}
+	return oldValue.OperatorID, nil
+}
+
+// AddOperatorID adds i to the "operator_id" field.
+func (m *GroupSourceRecallMutation) AddOperatorID(i int64) {
+	if m.addoperator_id != nil {
+		*m.addoperator_id += i
+	} else {
+		m.addoperator_id = &i
+	}
+}
+
+// AddedOperatorID returns the value that was added to the "operator_id" field in this mutation.
+func (m *GroupSourceRecallMutation) AddedOperatorID() (r int64, exists bool) {
+	v := m.addoperator_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetOperatorID resets all changes to the "operator_id" field.
+func (m *GroupSourceRecallMutation) ResetOperatorID() {
+	m.operator_id = nil
+	m.addoperator_id = nil
+}
+
+// SetReceivedAt sets the "received_at" field.
+func (m *GroupSourceRecallMutation) SetReceivedAt(t time.Time) {
+	m.received_at = &t
+}
+
+// ReceivedAt returns the value of the "received_at" field in the mutation.
+func (m *GroupSourceRecallMutation) ReceivedAt() (r time.Time, exists bool) {
+	v := m.received_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceivedAt returns the old "received_at" field's value of the GroupSourceRecall entity.
+// If the GroupSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupSourceRecallMutation) OldReceivedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceivedAt: %w", err)
+	}
+	return oldValue.ReceivedAt, nil
+}
+
+// ResetReceivedAt resets all changes to the "received_at" field.
+func (m *GroupSourceRecallMutation) ResetReceivedAt() {
+	m.received_at = nil
+}
+
+// Where appends a list predicates to the GroupSourceRecallMutation builder.
+func (m *GroupSourceRecallMutation) Where(ps ...predicate.GroupSourceRecall) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the GroupSourceRecallMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *GroupSourceRecallMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.GroupSourceRecall, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *GroupSourceRecallMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *GroupSourceRecallMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (GroupSourceRecall).
+func (m *GroupSourceRecallMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *GroupSourceRecallMutation) Fields() []string {
+	fields := make([]string, 0, 6)
+	if m.bot_id != nil {
+		fields = append(fields, groupsourcerecall.FieldBotID)
+	}
+	if m.group_id != nil {
+		fields = append(fields, groupsourcerecall.FieldGroupID)
+	}
+	if m.platform_message_id != nil {
+		fields = append(fields, groupsourcerecall.FieldPlatformMessageID)
+	}
+	if m.sender_id != nil {
+		fields = append(fields, groupsourcerecall.FieldSenderID)
+	}
+	if m.operator_id != nil {
+		fields = append(fields, groupsourcerecall.FieldOperatorID)
+	}
+	if m.received_at != nil {
+		fields = append(fields, groupsourcerecall.FieldReceivedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *GroupSourceRecallMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		return m.BotID()
+	case groupsourcerecall.FieldGroupID:
+		return m.GroupID()
+	case groupsourcerecall.FieldPlatformMessageID:
+		return m.PlatformMessageID()
+	case groupsourcerecall.FieldSenderID:
+		return m.SenderID()
+	case groupsourcerecall.FieldOperatorID:
+		return m.OperatorID()
+	case groupsourcerecall.FieldReceivedAt:
+		return m.ReceivedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *GroupSourceRecallMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		return m.OldBotID(ctx)
+	case groupsourcerecall.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case groupsourcerecall.FieldPlatformMessageID:
+		return m.OldPlatformMessageID(ctx)
+	case groupsourcerecall.FieldSenderID:
+		return m.OldSenderID(ctx)
+	case groupsourcerecall.FieldOperatorID:
+		return m.OldOperatorID(ctx)
+	case groupsourcerecall.FieldReceivedAt:
+		return m.OldReceivedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown GroupSourceRecall field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *GroupSourceRecallMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case groupsourcerecall.FieldGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case groupsourcerecall.FieldPlatformMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlatformMessageID(v)
+		return nil
+	case groupsourcerecall.FieldSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSenderID(v)
+		return nil
+	case groupsourcerecall.FieldOperatorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperatorID(v)
+		return nil
+	case groupsourcerecall.FieldReceivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceivedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown GroupSourceRecall field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *GroupSourceRecallMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, groupsourcerecall.FieldBotID)
+	}
+	if m.addgroup_id != nil {
+		fields = append(fields, groupsourcerecall.FieldGroupID)
+	}
+	if m.addplatform_message_id != nil {
+		fields = append(fields, groupsourcerecall.FieldPlatformMessageID)
+	}
+	if m.addsender_id != nil {
+		fields = append(fields, groupsourcerecall.FieldSenderID)
+	}
+	if m.addoperator_id != nil {
+		fields = append(fields, groupsourcerecall.FieldOperatorID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *GroupSourceRecallMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		return m.AddedBotID()
+	case groupsourcerecall.FieldGroupID:
+		return m.AddedGroupID()
+	case groupsourcerecall.FieldPlatformMessageID:
+		return m.AddedPlatformMessageID()
+	case groupsourcerecall.FieldSenderID:
+		return m.AddedSenderID()
+	case groupsourcerecall.FieldOperatorID:
+		return m.AddedOperatorID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *GroupSourceRecallMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case groupsourcerecall.FieldGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGroupID(v)
+		return nil
+	case groupsourcerecall.FieldPlatformMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPlatformMessageID(v)
+		return nil
+	case groupsourcerecall.FieldSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSenderID(v)
+		return nil
+	case groupsourcerecall.FieldOperatorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOperatorID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown GroupSourceRecall numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *GroupSourceRecallMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *GroupSourceRecallMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *GroupSourceRecallMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown GroupSourceRecall nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *GroupSourceRecallMutation) ResetField(name string) error {
+	switch name {
+	case groupsourcerecall.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case groupsourcerecall.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case groupsourcerecall.FieldPlatformMessageID:
+		m.ResetPlatformMessageID()
+		return nil
+	case groupsourcerecall.FieldSenderID:
+		m.ResetSenderID()
+		return nil
+	case groupsourcerecall.FieldOperatorID:
+		m.ResetOperatorID()
+		return nil
+	case groupsourcerecall.FieldReceivedAt:
+		m.ResetReceivedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown GroupSourceRecall field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *GroupSourceRecallMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *GroupSourceRecallMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *GroupSourceRecallMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *GroupSourceRecallMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *GroupSourceRecallMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *GroupSourceRecallMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *GroupSourceRecallMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown GroupSourceRecall unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *GroupSourceRecallMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown GroupSourceRecall edge %s", name)
 }
 
 // GroupTopicMutation represents an operation that mutates the GroupTopic nodes in the graph.
@@ -44370,6 +45142,7 @@ type MessageJobMutation struct {
 	denied_count                          *int
 	adddenied_count                       *int
 	delivery_continuation                 *bool
+	source_recalled                       *bool
 	reply_input_state                     *jsontext.Value
 	appendreply_input_state               jsontext.Value
 	claim_token                           *uuid.UUID
@@ -45171,6 +45944,42 @@ func (m *MessageJobMutation) ResetDeliveryContinuation() {
 	m.delivery_continuation = nil
 }
 
+// SetSourceRecalled sets the "source_recalled" field.
+func (m *MessageJobMutation) SetSourceRecalled(b bool) {
+	m.source_recalled = &b
+}
+
+// SourceRecalled returns the value of the "source_recalled" field in the mutation.
+func (m *MessageJobMutation) SourceRecalled() (r bool, exists bool) {
+	v := m.source_recalled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceRecalled returns the old "source_recalled" field's value of the MessageJob entity.
+// If the MessageJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MessageJobMutation) OldSourceRecalled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceRecalled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceRecalled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceRecalled: %w", err)
+	}
+	return oldValue.SourceRecalled, nil
+}
+
+// ResetSourceRecalled resets all changes to the "source_recalled" field.
+func (m *MessageJobMutation) ResetSourceRecalled() {
+	m.source_recalled = nil
+}
+
 // SetReplyInputState sets the "reply_input_state" field.
 func (m *MessageJobMutation) SetReplyInputState(j jsontext.Value) {
 	m.reply_input_state = &j
@@ -45691,7 +46500,7 @@ func (m *MessageJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MessageJobMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 20)
 	if m.incoming_message_id_ref != nil {
 		fields = append(fields, messagejob.FieldIncomingMessageID)
 	}
@@ -45739,6 +46548,9 @@ func (m *MessageJobMutation) Fields() []string {
 	}
 	if m.delivery_continuation != nil {
 		fields = append(fields, messagejob.FieldDeliveryContinuation)
+	}
+	if m.source_recalled != nil {
+		fields = append(fields, messagejob.FieldSourceRecalled)
 	}
 	if m.reply_input_state != nil {
 		fields = append(fields, messagejob.FieldReplyInputState)
@@ -45789,6 +46601,8 @@ func (m *MessageJobMutation) Field(name string) (ent.Value, bool) {
 		return m.DeniedCount()
 	case messagejob.FieldDeliveryContinuation:
 		return m.DeliveryContinuation()
+	case messagejob.FieldSourceRecalled:
+		return m.SourceRecalled()
 	case messagejob.FieldReplyInputState:
 		return m.ReplyInputState()
 	case messagejob.FieldClaimToken:
@@ -45836,6 +46650,8 @@ func (m *MessageJobMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldDeniedCount(ctx)
 	case messagejob.FieldDeliveryContinuation:
 		return m.OldDeliveryContinuation(ctx)
+	case messagejob.FieldSourceRecalled:
+		return m.OldSourceRecalled(ctx)
 	case messagejob.FieldReplyInputState:
 		return m.OldReplyInputState(ctx)
 	case messagejob.FieldClaimToken:
@@ -45962,6 +46778,13 @@ func (m *MessageJobMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeliveryContinuation(v)
+		return nil
+	case messagejob.FieldSourceRecalled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceRecalled(v)
 		return nil
 	case messagejob.FieldReplyInputState:
 		v, ok := value.(jsontext.Value)
@@ -46146,6 +46969,9 @@ func (m *MessageJobMutation) ResetField(name string) error {
 		return nil
 	case messagejob.FieldDeliveryContinuation:
 		m.ResetDeliveryContinuation()
+		return nil
+	case messagejob.FieldSourceRecalled:
+		m.ResetSourceRecalled()
 		return nil
 	case messagejob.FieldReplyInputState:
 		m.ResetReplyInputState()

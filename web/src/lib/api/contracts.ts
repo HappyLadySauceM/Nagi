@@ -686,6 +686,7 @@ export interface InteractionChangeEntry {
   state: string
   reason: string
   ownerSenderId: number
+  operatorId?: number
   sourceMessageRowId: number
   messageRowId: number
   outboundId: string

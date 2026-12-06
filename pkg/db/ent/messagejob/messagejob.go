@@ -47,6 +47,8 @@ const (
 	FieldDeniedCount = "denied_count"
 	// FieldDeliveryContinuation holds the string denoting the delivery_continuation field in the database.
 	FieldDeliveryContinuation = "delivery_continuation"
+	// FieldSourceRecalled holds the string denoting the source_recalled field in the database.
+	FieldSourceRecalled = "source_recalled"
 	// FieldReplyInputState holds the string denoting the reply_input_state field in the database.
 	FieldReplyInputState = "reply_input_state"
 	// FieldClaimToken holds the string denoting the claim_token field in the database.
@@ -139,6 +141,7 @@ var Columns = []string{
 	FieldDeliveryReason,
 	FieldDeniedCount,
 	FieldDeliveryContinuation,
+	FieldSourceRecalled,
 	FieldReplyInputState,
 	FieldClaimToken,
 	FieldLeaseExpiresAt,
@@ -179,6 +182,8 @@ var (
 	DefaultDeniedCount int
 	// DefaultDeliveryContinuation holds the default value on creation for the "delivery_continuation" field.
 	DefaultDeliveryContinuation bool
+	// DefaultSourceRecalled holds the default value on creation for the "source_recalled" field.
+	DefaultSourceRecalled bool
 	// DefaultReplyInputState holds the default value on creation for the "reply_input_state" field.
 	DefaultReplyInputState jsontext.Value
 )
@@ -269,6 +274,11 @@ func ByDeniedCount(opts ...sql.OrderTermOption) OrderOption {
 // ByDeliveryContinuation orders the results by the delivery_continuation field.
 func ByDeliveryContinuation(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeliveryContinuation, opts...).ToFunc()
+}
+
+// BySourceRecalled orders the results by the source_recalled field.
+func BySourceRecalled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSourceRecalled, opts...).ToFunc()
 }
 
 // ByClaimToken orders the results by the claim_token field.

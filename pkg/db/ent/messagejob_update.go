@@ -300,6 +300,20 @@ func (_u *MessageJobUpdate) SetNillableDeliveryContinuation(v *bool) *MessageJob
 	return _u
 }
 
+// SetSourceRecalled sets the "source_recalled" field.
+func (_u *MessageJobUpdate) SetSourceRecalled(v bool) *MessageJobUpdate {
+	_u.mutation.SetSourceRecalled(v)
+	return _u
+}
+
+// SetNillableSourceRecalled sets the "source_recalled" field if the given value is not nil.
+func (_u *MessageJobUpdate) SetNillableSourceRecalled(v *bool) *MessageJobUpdate {
+	if v != nil {
+		_u.SetSourceRecalled(*v)
+	}
+	return _u
+}
+
 // SetReplyInputState sets the "reply_input_state" field.
 func (_u *MessageJobUpdate) SetReplyInputState(v jsontext.Value) *MessageJobUpdate {
 	_u.mutation.SetReplyInputState(v)
@@ -662,6 +676,9 @@ func (_u *MessageJobUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SourceRecalled(); ok {
+		_spec.SetField(messagejob.FieldSourceRecalled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReplyInputState(); ok {
 		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)
@@ -1248,6 +1265,20 @@ func (_u *MessageJobUpdateOne) SetNillableDeliveryContinuation(v *bool) *Message
 	return _u
 }
 
+// SetSourceRecalled sets the "source_recalled" field.
+func (_u *MessageJobUpdateOne) SetSourceRecalled(v bool) *MessageJobUpdateOne {
+	_u.mutation.SetSourceRecalled(v)
+	return _u
+}
+
+// SetNillableSourceRecalled sets the "source_recalled" field if the given value is not nil.
+func (_u *MessageJobUpdateOne) SetNillableSourceRecalled(v *bool) *MessageJobUpdateOne {
+	if v != nil {
+		_u.SetSourceRecalled(*v)
+	}
+	return _u
+}
+
 // SetReplyInputState sets the "reply_input_state" field.
 func (_u *MessageJobUpdateOne) SetReplyInputState(v jsontext.Value) *MessageJobUpdateOne {
 	_u.mutation.SetReplyInputState(v)
@@ -1640,6 +1671,9 @@ func (_u *MessageJobUpdateOne) sqlSave(ctx context.Context) (_node *MessageJob, 
 	}
 	if value, ok := _u.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.SourceRecalled(); ok {
+		_spec.SetField(messagejob.FieldSourceRecalled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.ReplyInputState(); ok {
 		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)

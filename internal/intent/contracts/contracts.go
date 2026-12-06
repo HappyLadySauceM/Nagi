@@ -266,7 +266,7 @@ type InboundRecord struct {
 	Decision, ReasonCode, Model                               string
 	SegmentTypes                                              []string
 	MentionSegments                                           []ob.Segment
-	GroupID                                                   int64
+	GroupID, RecallOperatorID                                 int64
 	DecisionIDs                                               []int64
 	ReceivedAt                                                time.Time
 }

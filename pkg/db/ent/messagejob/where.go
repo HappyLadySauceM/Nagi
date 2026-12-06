@@ -136,6 +136,11 @@ func DeliveryContinuation(v bool) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldEQ(FieldDeliveryContinuation, v))
 }
 
+// SourceRecalled applies equality check predicate on the "source_recalled" field. It's identical to SourceRecalledEQ.
+func SourceRecalled(v bool) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldEQ(FieldSourceRecalled, v))
+}
+
 // ClaimToken applies equality check predicate on the "claim_token" field. It's identical to ClaimTokenEQ.
 func ClaimToken(v uuid.UUID) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldEQ(FieldClaimToken, v))
@@ -954,6 +959,16 @@ func DeliveryContinuationEQ(v bool) predicate.MessageJob {
 // DeliveryContinuationNEQ applies the NEQ predicate on the "delivery_continuation" field.
 func DeliveryContinuationNEQ(v bool) predicate.MessageJob {
 	return predicate.MessageJob(sql.FieldNEQ(FieldDeliveryContinuation, v))
+}
+
+// SourceRecalledEQ applies the EQ predicate on the "source_recalled" field.
+func SourceRecalledEQ(v bool) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldEQ(FieldSourceRecalled, v))
+}
+
+// SourceRecalledNEQ applies the NEQ predicate on the "source_recalled" field.
+func SourceRecalledNEQ(v bool) predicate.MessageJob {
+	return predicate.MessageJob(sql.FieldNEQ(FieldSourceRecalled, v))
 }
 
 // ClaimTokenEQ applies the EQ predicate on the "claim_token" field.

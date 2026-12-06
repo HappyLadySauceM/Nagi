@@ -99,7 +99,7 @@ func (h *Handler) Inbound(w http.ResponseWriter, r *http.Request) {
 				MessageID: record.MessageID, PlatformMessageID: record.PlatformMessageID,
 				SenderID: record.SenderID, Text: h.mentionText(r.Context(), botID, record.GroupID, record.Text, record.MentionSegments),
 				SegmentTypes: record.SegmentTypes, ReceivedAt: record.ReceivedAt,
-				TraceID: traceID, JobStatus: record.JobStatus,
+				TraceID: traceID, JobStatus: record.JobStatus, RecallOperatorID: record.RecallOperatorID,
 			},
 			ConversationID: record.ConversationID, JobID: record.JobID, JobError: record.JobError,
 			DecisionID: record.DecisionID, DecisionIDs: record.DecisionIDs, Decision: record.Decision, ReasonCode: record.ReasonCode, Model: record.Model,

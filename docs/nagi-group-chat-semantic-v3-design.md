@@ -159,9 +159,11 @@ flowchart TD
 
 ## 5. 对话焦点与待交互状态（G1）
 
-现状：群聊参与主链从已确认送达的出站回执投影 `intent_interactions` 和 `intent_interaction_turns`，同一发言者可有多个独立回合。自然收尾由当次群聊参与模型判定，须选定唯一当前回合，并引用触发消息、回合来源与已送达回复。同一发言者有多个候选且未直接引用时，发言中的话题证据须能佐证唯一候选。决策事务复核发言者、会话授权、回执与交互版本，关闭该回合及以其回执为锚的分条等待。致谢后继续问、他人回答、转向他人和无法归属的收尾不触发回合关闭。控制台中文详情展示决策原因、引用和实际状态变化。
+生产路径用 `intent_interactions` 标记各交互的当前回合。同一发言者可有多个独立交互。`intent_interaction_turns` 和 `intent_interaction_receipts` 保存已核验的回复及状态变化。等待使用 `intent_requests`，跨重启从投递台账恢复已确认回执。
 
-### 5.1 数据模型（建议新增 `interaction_focus`，或扩展等价现有表）
+自然收尾由当次群聊参与模型判定，须选定唯一当前回合，并引用触发消息、回合来源与已送达回复。同一发言者有多个候选且未直接引用时，发言中的话题证据须能佐证唯一候选。决策事务复核发言者、会话授权、回执与交互版本，关闭该回合及以其回执为锚的分条等待。致谢后继续问、他人回答、转向他人和无法归属的收尾不触发回合关闭。控制台中文详情展示决策原因、引用和实际状态变化。
+
+### 5.1 数据模型
 
 | 字段 | 说明 |
 |---|---|
@@ -169,7 +171,8 @@ flowchart TD
 | topic_id / request_id | 关联现有话题及逻辑请求；话题未确定时保留候选，不用全群唯一锁 |
 | origin_message_id / last_confirmed_outbound_id | 请求来源和可核验成功回执 |
 | interaction_kind | general / clarification / confirmation / material / invitation |
-| state / version | OPEN / COLLECTING / CLAIMED / CONSUMED / CLOSED / EXPIRED |
+| state / version | OPEN / COLLECTING / CLAIMED / FROZEN / CONSUMED / CLOSED / EXPIRED |
+| 来源撤回 | 按机器人、群、QQ 消息 ID 和原作者持久化，单列操作者。未收到入站时先记录撤回，随后收到消息时取消原任务 |
 | expected_slots / collected_evidence_ids | 结构化待补信息、已关联消息；摘要可重建，原始授权仍要复查 |
 | last_activity_at / expires_at / hard_deadline | 活动窗口与绝对过期，不能无限延长 |
 | claim_request_id / claim_lease | 防止多 worker 竞争，同一请求幂等认领 |
@@ -185,8 +188,12 @@ stateDiagram-v2
   COLLECTING --> CLAIMED: 信息满足
   CLAIMED --> CONSUMED: 所需响应确认送达
   CLAIMED --> OPEN: 可重试失败且仍有效
-  OPEN --> CLOSED: 用户结束/明确撤销
-  COLLECTING --> CLOSED: 用户取消
+  CLAIMED --> FROZEN: 已开始发送，回执未知
+  FROZEN --> CONSUMED: 恢复后确认送达
+  OPEN --> CLOSED: 明确结束或当前来源撤回
+  COLLECTING --> CLOSED: 取消等待或当前来源撤回
+  CLAIMED --> CLOSED: 当前来源撤回
+  FROZEN --> CLOSED: 当前来源撤回
   OPEN --> EXPIRED: 超过有效期
   COLLECTING --> EXPIRED: 超过绝对期限
   CONSUMED --> [*]
@@ -197,6 +204,7 @@ stateDiagram-v2
 - 新焦点只在有效回复确认送达后产生；回复本身是澄清/邀请时写入待交互类型。出站模型可附结构化交互建议，但须和实际可见文本一致，不能把未发送文本当已发问。必要时使用语义分类判断实际出站言语行为，不使用邀请短语表。
 - 连续发言或其他成员插话不自动消费焦点；同一用户的无关话题不自动绑定，也不必删除尚有价值的其他焦点。
 - 语义匹配确认后认领焦点；分段输入在 COLLECTING 继续积累，最终答复成功后消费旧焦点并创建新焦点。明确结束、取消、撤回、权限失效按范围关闭；发送失败不建立新焦点，发送 unknown 冻结并核对回执，避免重发。
+- OneBot `group_recall` 按机器人、群和平台消息 ID 核验原作者。管理员代撤保留原作者归属，并记录撤回操作者。撤回只关闭该来源绑定的当前回合与等待，撤回已消费回合不关闭后续回合。未跨过发送门禁的任务停止；已跨过门禁的发送继续按平台回执入账，迟到回执不重开已撤回的回合、不授权接续或触发重发。[OneBot v11 撤回通知](https://github.com/botuniverse/onebot-11/blob/master/event/notice.md#群消息撤回)和 [SnowLuma 转换](https://git.fragrance.moe/Momoko-Ayase/SnowLuma/commit/49281726f1a062464d0fbc08d6526c289431bdce)。
 - 初始普通焦点 90 秒，明确待澄清/材料/邀请 5 分钟，绝对期限初设 10 分钟；状态更新和每次读取校验有效期。仅真实相关进展可刷新软期限，参数待数据校准。
 - 多候选时通过目标、引用、待补信息及语义关联选定；无法可靠归属则澄清或沉默，避免串线。授权读取撤销后不得继续披露已有快照或焦点正文。
 - 状态、请求终态和 outbox/决策记录在可行范围内同一事务提交或用事务 outbox + 幂等重放，避免先结束请求、后写决策失败导致漏回复。故障注入覆盖提交失败、worker 重启、重复回执、撤回。
@@ -430,6 +438,7 @@ metadata 固定 `git_sha`, `deployment_id`, `prompt_hash`, `model_id`, `schema_v
 | 窗口与回合 | [relation_shadow.go](../internal/intent/application/relation_shadow.go)、[interaction_lifecycle.go](../internal/intent/infrastructure/interaction_lifecycle.go) | 投影获准历史、协议引用及该发言者可核验的已送达回合 |
 | 模型与证据 | [生产装配](../cmd/app/assembly/group_participation.go)、[请求及结果校验](../internal/intent/application/group_participation.go) | 一次主调用，合适且配置已授权时独立复核，验证引用、归属和回合绑定 |
 | 策略与等待 | [群聊参与规则](../internal/intent/domain/group_participation.go)、[意图应用服务](../internal/intent/application/service.go) | 按协议、策略和语义证据选择回复、等待或沉默，维护材料等待及重评状态 |
+| 来源撤回 | [OneBot 入站](../internal/conversation/infrastructure/handler.go)、[撤回仓储](../internal/conversation/infrastructure/group_recall.go) | 记录原作者与操作者，关闭精确匹配的当前回合与等待，在领取、发送和回执恢复时阻止重开 |
 | 回执 | [Outbound Gate](../internal/outbound/infrastructure/gate.go)、[交互生命周期](../internal/intent/infrastructure/interaction_lifecycle.go) | 处理发送状态，使用已确认回执更新交互状态 |
 | 评估 | [nagi-eval experiment](../cmd/nagi-eval/experiment.md)、[独立计分](../cmd/semantic-metrics/participation.py) | 重放 GroupParticipation 判定，用独立期待分别评分动作、关系、证据、真实绑定回合、回复路径及 QQ 送达，继续生成旧行为指标 |
 

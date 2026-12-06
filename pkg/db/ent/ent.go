@@ -23,6 +23,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicinput"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopicroute"
@@ -130,6 +131,7 @@ func checkColumn(t, c string) error {
 			contact.Table:                       contact.ValidColumn,
 			conversation.Table:                  conversation.ValidColumn,
 			groupmember.Table:                   groupmember.ValidColumn,
+			groupsourcerecall.Table:             groupsourcerecall.ValidColumn,
 			grouptopic.Table:                    grouptopic.ValidColumn,
 			grouptopicinput.Table:               grouptopicinput.ValidColumn,
 			grouptopicroute.Table:               grouptopicroute.ValidColumn,

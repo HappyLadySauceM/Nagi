@@ -369,6 +369,29 @@ var (
 			},
 		},
 	}
+	// GroupSourceRecallsColumns holds the columns for the "group_source_recalls" table.
+	GroupSourceRecallsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "group_id", Type: field.TypeInt64},
+		{Name: "platform_message_id", Type: field.TypeInt64},
+		{Name: "sender_id", Type: field.TypeInt64},
+		{Name: "operator_id", Type: field.TypeInt64},
+		{Name: "received_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+	}
+	// GroupSourceRecallsTable holds the schema information for the "group_source_recalls" table.
+	GroupSourceRecallsTable = &schema.Table{
+		Name:       "group_source_recalls",
+		Columns:    GroupSourceRecallsColumns,
+		PrimaryKey: []*schema.Column{GroupSourceRecallsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "group_source_recalls_identity",
+				Unique:  true,
+				Columns: []*schema.Column{GroupSourceRecallsColumns[1], GroupSourceRecallsColumns[2], GroupSourceRecallsColumns[3], GroupSourceRecallsColumns[4]},
+			},
+		},
+	}
 	// GroupTopicsColumns holds the columns for the "group_topics" table.
 	GroupTopicsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64},
@@ -1660,6 +1683,7 @@ var (
 		{Name: "delivery_reason", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "denied_count", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "delivery_continuation", Type: field.TypeBool, Default: false},
+		{Name: "source_recalled", Type: field.TypeBool, Default: false},
 		{Name: "reply_input_state", Type: field.TypeJSON, Default: schema.Expr("'{}'::jsonb")},
 		{Name: "claim_token", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_expires_at", Type: field.TypeTime, Nullable: true},
@@ -1674,13 +1698,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "message_jobs_memory_consent_proposals_delivery_job",
-				Columns:    []*schema.Column{MessageJobsColumns[18]},
+				Columns:    []*schema.Column{MessageJobsColumns[19]},
 				RefColumns: []*schema.Column{MemoryConsentProposalsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "message_jobs_messages_message_jobs_incoming_message_id",
-				Columns:    []*schema.Column{MessageJobsColumns[19]},
+				Columns:    []*schema.Column{MessageJobsColumns[20]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1689,12 +1713,12 @@ var (
 			{
 				Name:    "message_jobs_consent_proposal_unique",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[18]},
+				Columns: []*schema.Column{MessageJobsColumns[19]},
 			},
 			{
 				Name:    "message_jobs_incoming_message_id_key",
 				Unique:  true,
-				Columns: []*schema.Column{MessageJobsColumns[19]},
+				Columns: []*schema.Column{MessageJobsColumns[20]},
 			},
 			{
 				Name:    "message_jobs_ready",
@@ -1704,7 +1728,7 @@ var (
 			{
 				Name:    "message_jobs_expired",
 				Unique:  false,
-				Columns: []*schema.Column{MessageJobsColumns[17]},
+				Columns: []*schema.Column{MessageJobsColumns[18]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "status = 'processing'",
 				},
@@ -1869,6 +1893,7 @@ var (
 		ContactsTable,
 		ConversationsTable,
 		GroupMembersTable,
+		GroupSourceRecallsTable,
 		GroupTopicsTable,
 		GroupTopicInputsTable,
 		GroupTopicRoutesTable,
@@ -1964,6 +1989,9 @@ func init() {
 	GroupMembersTable.ForeignKeys[0].RefTable = BotAccountsTable
 	GroupMembersTable.Annotation = &entsql.Annotation{
 		Table: "group_members",
+	}
+	GroupSourceRecallsTable.Annotation = &entsql.Annotation{
+		Table: "group_source_recalls",
 	}
 	GroupTopicsTable.Annotation = &entsql.Annotation{
 		Table: "group_topics",

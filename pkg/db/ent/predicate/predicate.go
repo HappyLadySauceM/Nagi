@@ -39,6 +39,9 @@ type Conversation func(*sql.Selector)
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
 
+// GroupSourceRecall is the predicate function for groupsourcerecall builders.
+type GroupSourceRecall func(*sql.Selector)
+
 // GroupTopic is the predicate function for grouptopic builders.
 type GroupTopic func(*sql.Selector)
 

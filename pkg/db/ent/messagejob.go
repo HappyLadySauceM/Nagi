@@ -54,6 +54,8 @@ type MessageJob struct {
 	DeniedCount int `json:"denied_count,omitempty"`
 	// DeliveryContinuation holds the value of the "delivery_continuation" field.
 	DeliveryContinuation bool `json:"delivery_continuation,omitempty"`
+	// SourceRecalled holds the value of the "source_recalled" field.
+	SourceRecalled bool `json:"source_recalled,omitempty"`
 	// ReplyInputState holds the value of the "reply_input_state" field.
 	ReplyInputState jsontext.Value `json:"reply_input_state,omitempty"`
 	// ClaimToken holds the value of the "claim_token" field.
@@ -163,7 +165,7 @@ func (*MessageJob) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case messagejob.FieldReplyInputState:
 			values[i] = new([]byte)
-		case messagejob.FieldDeliveryContinuation:
+		case messagejob.FieldDeliveryContinuation, messagejob.FieldSourceRecalled:
 			values[i] = new(sql.NullBool)
 		case messagejob.FieldID, messagejob.FieldIncomingMessageID, messagejob.FieldAttempts, messagejob.FieldDeniedCount:
 			values[i] = new(sql.NullInt64)
@@ -291,6 +293,12 @@ func (_m *MessageJob) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field delivery_continuation", values[i])
 			} else if value.Valid {
 				_m.DeliveryContinuation = value.Bool
+			}
+		case messagejob.FieldSourceRecalled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field source_recalled", values[i])
+			} else if value.Valid {
+				_m.SourceRecalled = value.Bool
 			}
 		case messagejob.FieldReplyInputState:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -440,6 +448,9 @@ func (_m *MessageJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("delivery_continuation=")
 	builder.WriteString(fmt.Sprintf("%v", _m.DeliveryContinuation))
+	builder.WriteString(", ")
+	builder.WriteString("source_recalled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SourceRecalled))
 	builder.WriteString(", ")
 	builder.WriteString("reply_input_state=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ReplyInputState))

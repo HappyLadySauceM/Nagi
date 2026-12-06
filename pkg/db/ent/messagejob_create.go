@@ -255,6 +255,20 @@ func (_c *MessageJobCreate) SetNillableDeliveryContinuation(v *bool) *MessageJob
 	return _c
 }
 
+// SetSourceRecalled sets the "source_recalled" field.
+func (_c *MessageJobCreate) SetSourceRecalled(v bool) *MessageJobCreate {
+	_c.mutation.SetSourceRecalled(v)
+	return _c
+}
+
+// SetNillableSourceRecalled sets the "source_recalled" field if the given value is not nil.
+func (_c *MessageJobCreate) SetNillableSourceRecalled(v *bool) *MessageJobCreate {
+	if v != nil {
+		_c.SetSourceRecalled(*v)
+	}
+	return _c
+}
+
 // SetReplyInputState sets the "reply_input_state" field.
 func (_c *MessageJobCreate) SetReplyInputState(v jsontext.Value) *MessageJobCreate {
 	_c.mutation.SetReplyInputState(v)
@@ -477,6 +491,10 @@ func (_c *MessageJobCreate) defaults() {
 		v := messagejob.DefaultDeliveryContinuation
 		_c.mutation.SetDeliveryContinuation(v)
 	}
+	if _, ok := _c.mutation.SourceRecalled(); !ok {
+		v := messagejob.DefaultSourceRecalled
+		_c.mutation.SetSourceRecalled(v)
+	}
 	if _, ok := _c.mutation.ReplyInputState(); !ok {
 		v := messagejob.DefaultReplyInputState
 		_c.mutation.SetReplyInputState(v)
@@ -487,6 +505,9 @@ func (_c *MessageJobCreate) defaults() {
 func (_c *MessageJobCreate) check() error {
 	if _, ok := _c.mutation.DeliveryContinuation(); !ok {
 		return &ValidationError{Name: "delivery_continuation", err: errors.New(`ent: missing required field "MessageJob.delivery_continuation"`)}
+	}
+	if _, ok := _c.mutation.SourceRecalled(); !ok {
+		return &ValidationError{Name: "source_recalled", err: errors.New(`ent: missing required field "MessageJob.source_recalled"`)}
 	}
 	return nil
 }
@@ -576,6 +597,10 @@ func (_c *MessageJobCreate) createSpec() (*MessageJob, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeliveryContinuation(); ok {
 		_spec.SetField(messagejob.FieldDeliveryContinuation, field.TypeBool, value)
 		_node.DeliveryContinuation = value
+	}
+	if value, ok := _c.mutation.SourceRecalled(); ok {
+		_spec.SetField(messagejob.FieldSourceRecalled, field.TypeBool, value)
+		_node.SourceRecalled = value
 	}
 	if value, ok := _c.mutation.ReplyInputState(); ok {
 		_spec.SetField(messagejob.FieldReplyInputState, field.TypeJSON, value)
@@ -983,6 +1008,18 @@ func (u *MessageJobUpsert) UpdateDeliveryContinuation() *MessageJobUpsert {
 	return u
 }
 
+// SetSourceRecalled sets the "source_recalled" field.
+func (u *MessageJobUpsert) SetSourceRecalled(v bool) *MessageJobUpsert {
+	u.Set(messagejob.FieldSourceRecalled, v)
+	return u
+}
+
+// UpdateSourceRecalled sets the "source_recalled" field to the value that was provided on create.
+func (u *MessageJobUpsert) UpdateSourceRecalled() *MessageJobUpsert {
+	u.SetExcluded(messagejob.FieldSourceRecalled)
+	return u
+}
+
 // SetReplyInputState sets the "reply_input_state" field.
 func (u *MessageJobUpsert) SetReplyInputState(v jsontext.Value) *MessageJobUpsert {
 	u.Set(messagejob.FieldReplyInputState, v)
@@ -1342,6 +1379,20 @@ func (u *MessageJobUpsertOne) SetDeliveryContinuation(v bool) *MessageJobUpsertO
 func (u *MessageJobUpsertOne) UpdateDeliveryContinuation() *MessageJobUpsertOne {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateDeliveryContinuation()
+	})
+}
+
+// SetSourceRecalled sets the "source_recalled" field.
+func (u *MessageJobUpsertOne) SetSourceRecalled(v bool) *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetSourceRecalled(v)
+	})
+}
+
+// UpdateSourceRecalled sets the "source_recalled" field to the value that was provided on create.
+func (u *MessageJobUpsertOne) UpdateSourceRecalled() *MessageJobUpsertOne {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateSourceRecalled()
 	})
 }
 
@@ -1878,6 +1929,20 @@ func (u *MessageJobUpsertBulk) SetDeliveryContinuation(v bool) *MessageJobUpsert
 func (u *MessageJobUpsertBulk) UpdateDeliveryContinuation() *MessageJobUpsertBulk {
 	return u.Update(func(s *MessageJobUpsert) {
 		s.UpdateDeliveryContinuation()
+	})
+}
+
+// SetSourceRecalled sets the "source_recalled" field.
+func (u *MessageJobUpsertBulk) SetSourceRecalled(v bool) *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.SetSourceRecalled(v)
+	})
+}
+
+// UpdateSourceRecalled sets the "source_recalled" field to the value that was provided on create.
+func (u *MessageJobUpsertBulk) UpdateSourceRecalled() *MessageJobUpsertBulk {
+	return u.Update(func(s *MessageJobUpsert) {
+		s.UpdateSourceRecalled()
 	})
 }
 

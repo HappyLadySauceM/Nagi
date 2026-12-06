@@ -139,6 +139,7 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
  ) AS retained) material
  WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.created_at<=$7 AND m.control_kind=''
  AND (m.direction='incoming' OR m.sent_status='sent')
+ AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
  AND (material.retained OR (COALESCE(`+assignedThread+`,$4)=$4
  AND (ref.id IS NULL OR ref.id=$6)
  AND (ref.id=$6 OR (m.sender_id=$8 AND sender.thread_key=$4) OR NOT EXISTS (
@@ -218,28 +219,35 @@ func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestR
 		record.MergedMessageIDs = []int64{}
 	}
 	merged, _ := json.Marshal(record.MergedMessageIDs)
-	if record.Kind == "group" && record.Scores["participation_wait_observe"] == 1 {
+	if record.Kind != "group" {
+		return readRequest(insertRequestRow(ctx, r.pool.QueryRow, record, waitExpiresAt, scores, merged))
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.RequestRecord{}, false, err
+	}
+	defer tx.Rollback(ctx)
+	if record.Scores["participation_wait_observe"] == 1 {
 		if len(claim) != 1 || claim[0] == "" {
 			return domain.RequestRecord{}, false, fmt.Errorf("intent: observation requires current job claim")
 		}
-		tx, err := r.pool.Begin(ctx)
-		if err != nil {
-			return domain.RequestRecord{}, false, err
-		}
-		defer tx.Rollback(ctx)
 		if err := assignParticipationTopic(ctx, tx, &record, waitExpiresAt, claim[0]); err != nil {
 			return domain.RequestRecord{}, false, err
 		}
-		created, found, err := readRequest(insertRequestRow(ctx, tx.QueryRow, record, waitExpiresAt, scores, merged))
-		if err != nil {
-			return domain.RequestRecord{}, false, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return domain.RequestRecord{}, false, err
-		}
-		return created, found, nil
+	} else if _, err := tx.Exec(ctx, `SELECT id FROM conversations WHERE id=$1 FOR UPDATE`, record.ConversationID); err != nil {
+		return domain.RequestRecord{}, false, err
 	}
-	return readRequest(insertRequestRow(ctx, r.pool.QueryRow, record, waitExpiresAt, scores, merged))
+	var recalled bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM message_jobs j WHERE j.source_recalled AND
+ (j.id=$1 OR EXISTS(SELECT 1 FROM messages m WHERE m.id=j.incoming_message_id AND m.conversation_id=$2 AND $3::jsonb @> jsonb_build_array(m.id))))`,
+		record.OriginJobID, record.ConversationID, merged).Scan(&recalled); err != nil || recalled {
+		return domain.RequestRecord{}, false, err
+	}
+	created, found, err := readRequest(insertRequestRow(ctx, tx.QueryRow, record, waitExpiresAt, scores, merged))
+	if err != nil {
+		return domain.RequestRecord{}, false, err
+	}
+	return created, found, tx.Commit(ctx)
 }
 
 func assignParticipationTopic(ctx context.Context, tx *db.Tx, record *domain.RequestRecord, waitExpiresAt time.Time, claim string) error {
@@ -258,7 +266,7 @@ func assignParticipationTopic(ctx context.Context, tx *db.Tx, record *domain.Req
 	}
 	var input, topic int64
 	if err := tx.QueryRow(ctx, `SELECT m.id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
- WHERE j.id=$1 AND j.status='processing' AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp()
+ WHERE j.id=$1 AND j.status='processing' AND NOT j.source_recalled AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp()
  AND m.conversation_id=$3 AND m.bot_id=$4 AND m.sender_id=$5 AND m.control_kind='' FOR UPDATE OF j`,
 		record.OriginJobID, claim, conversationID, record.BotID, record.OriginSenderID).Scan(&input); err != nil {
 		return fmt.Errorf("intent: verify observation claim: %w", err)
@@ -307,9 +315,19 @@ func insertRequestRow(ctx context.Context, query func(context.Context, string, .
 // MergeMessage 把一条消息并入未决请求并推进下一个等待期限；
 // 请求不再未决时失败。
 func (r *RequestsRepo) MergeMessage(ctx context.Context, requestID string, messageID int64, waitExpiresAt time.Time) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT c.id FROM intent_requests r JOIN conversations c ON c.id=r.conversation_id
+ WHERE r.id=$1 FOR UPDATE OF c`, requestID); err != nil {
+		return err
+	}
 	var open bool
-	err := r.pool.QueryRow(ctx, `WITH active AS MATERIALIZED (
-   SELECT id,merged_message_ids FROM intent_requests WHERE id=$1 AND state='open' FOR UPDATE
+	err = tx.QueryRow(ctx, `WITH active AS MATERIALIZED (
+   SELECT id,merged_message_ids FROM intent_requests WHERE id=$1 AND state='open'
+    AND NOT EXISTS(SELECT 1 FROM message_jobs WHERE incoming_message_id=$2 AND source_recalled) FOR UPDATE
  ), merged AS (
    UPDATE intent_requests SET merged_message_ids=COALESCE(NULLIF(a.merged_message_ids,'null'::jsonb),'[]'::jsonb) || to_jsonb($2::bigint),
       last_message_id=$2, wait_expires_at=$3, state_version=state_version+1, updated_at=now()
@@ -325,7 +343,7 @@ func (r *RequestsRepo) MergeMessage(ctx context.Context, requestID string, messa
 	if !open {
 		return fmt.Errorf("intent: request %s not open", requestID)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // RescheduleRequest records a finished re-evaluation and the next deadline.

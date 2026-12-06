@@ -1,7 +1,7 @@
 package infrastructure
 
 const recoverExpiredJobsSQL = `WITH expired AS MATERIALIZED (
- SELECT j.id, j.claim_token, j.source_kind,
+ SELECT j.id, j.claim_token, j.source_kind, j.source_recalled,
  EXISTS (
   SELECT 1 FROM ai_audit_runs r WHERE r.job_id=j.id AND r.bot_id=m.bot_id AND r.conversation_id=m.conversation_id
    AND r.operation_id='job:'||j.id::text||':claim:'||j.claim_token::text
@@ -77,14 +77,14 @@ const recoverExpiredJobsSQL = `WITH expired AS MATERIALIZED (
  EXISTS (SELECT 1 FROM cancelled c WHERE c.job_id=e.id AND c.error_code='lease_expired') AS incomplete
  FROM expired e
 ) UPDATE message_jobs j SET
- delivery_continuation=o.pure_delivery AND NOT o.audit_start_failed,
+ delivery_continuation=o.pure_delivery AND NOT o.audit_start_failed AND NOT o.source_recalled,
  delivery_outcome=CASE WHEN o.missing>0 THEN 'blocked' ELSE j.delivery_outcome END,
  delivery_reason=CASE WHEN o.missing>0 THEN 'consent_resume_evidence_missing' ELSE j.delivery_reason END,
  denied_count=j.denied_count+o.missing,
- status=CASE WHEN o.audit_start_failed THEN 'failed' WHEN o.resume THEN 'pending'
+ status=CASE WHEN o.source_recalled AND NOT o.partial THEN 'cancelled' WHEN o.source_recalled THEN 'failed' WHEN o.audit_start_failed THEN 'failed' WHEN o.resume THEN 'pending'
   WHEN o.pure_delivery OR o.partial OR o.incomplete OR j.delivery_outcome='blocked' OR o.semantic_unknown OR o.persistence_failed THEN 'failed'
   WHEN o.decision_resume THEN 'pending' WHEN j.attempts+1>=$2 THEN 'failed' ELSE 'pending' END,
- last_error_code=CASE WHEN o.audit_start_failed THEN $4 WHEN o.missing>0 THEN 'consent_resume_evidence_missing'
+ last_error_code=CASE WHEN o.source_recalled THEN 'source_recalled' WHEN o.audit_start_failed THEN $4 WHEN o.missing>0 THEN 'consent_resume_evidence_missing'
   WHEN o.partial THEN 'partial' WHEN o.semantic_unknown THEN 'semantic_result_unknown'
   WHEN o.persistence_failed THEN 'decision_persistence_failed' WHEN o.decision_resume AND NOT o.pure_delivery AND NOT o.incomplete AND j.delivery_outcome<>'blocked' THEN 'decision_resume'
   ELSE 'lease_expired' END,

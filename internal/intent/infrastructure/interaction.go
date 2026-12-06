@@ -42,7 +42,7 @@ func (r *DecisionsRepo) ProjectConfirmedInteraction(ctx context.Context, outboun
 	if err != nil {
 		return false, err
 	}
-	if _, err = tx.Exec(ctx, lockInteractionSQL, conversationID); err != nil {
+	if _, err = tx.Exec(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 		return false, err
 	}
 	var focus []byte
@@ -108,7 +108,7 @@ const projectInteractionSQL = `WITH proof AS (
            )) AS text_direct,
         p.send_permit_instance AS policy_instance, p.version AS policy_version
  FROM agent_outbound_messages o
- JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND j.status IN ('processing','done','failed')
+ JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND NOT j.source_recalled AND j.status IN ('processing','done','failed')
  JOIN messages src ON src.id=j.incoming_message_id AND src.bot_id=o.bot_id AND src.conversation_id=o.conversation_id
  JOIN conversations c ON c.id=src.conversation_id AND c.bot_id=src.bot_id AND c.kind='group' AND c.target_id=o.target_id
  ` + interactionPolicySQL + `
@@ -164,6 +164,8 @@ const projectInteractionSQL = `WITH proof AS (
    AND (NOT (o.payload ? 'interaction_focus') OR (o.payload->'interaction_focus'=$7::jsonb AND EXISTS (
          SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(h.segments)='array' THEN h.segments ELSE '[]'::jsonb END) seg
          WHERE seg->>'type'='text' AND strpos(seg#>>'{data,text}',$8)>0)))
+   AND NOT EXISTS (SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+    AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id)
    AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id<>0 AND src.sender_id>0 AND src.sender_id<>c.bot_id
    AND src.id<h.id AND src.created_at<=h.created_at AND h.created_at<=statement_timestamp()
    AND h.created_at>statement_timestamp()-interval '10 minutes' AND src.created_at>=p.updated_at
@@ -198,10 +200,15 @@ const projectInteractionSQL = `WITH proof AS (
   JOIN intent_interaction_turns current_turn ON current_turn.source_message_id=COALESCE(i.current_source_message_id,prev.source_message_id)
   WHERE existing.id IS NULL
     AND (i.id IS NULL OR (i.state='open' AND i.conversation_id=p.conversation_id AND i.owner_sender_id=p.sender_id))
+    AND NOT EXISTS(SELECT 1 FROM messages current_source JOIN conversations c ON c.id=p.conversation_id
+      JOIN group_source_recalls recall ON recall.bot_id=p.bot_id AND recall.group_id=c.target_id
+       AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
+       WHERE current_source.id=current_turn.source_message_id)
     AND anchor.bot_id=p.bot_id AND anchor.conversation_id=p.conversation_id AND anchor.sender_id=p.bot_id
     AND owner.bot_id=p.bot_id AND owner.conversation_id=p.conversation_id
     AND anchor.direction='outgoing' AND anchor.sent_status='sent' AND anchor.control_kind=''
     AND prior.status='sent' AND anchor.platform_message_id=prior.platform_message_id AND prior.platform_message_id<>0
+    AND NOT EXISTS(SELECT 1 FROM message_jobs origin WHERE origin.id=prior.job_id AND origin.source_recalled)
     AND prev.policy_instance=p.policy_instance AND prev.policy_version=p.policy_version
     AND anchor.id<p.source_id AND anchor.created_at<=p.source_at
     AND current_turn.source_message_id<p.source_id
@@ -296,7 +303,13 @@ const activeInteractionsSQL = `WITH eligible AS (
    AND cur.sender_id=$4 AND cur.sender_id<>c.bot_id AND cur.direction='incoming' AND cur.control_kind=''
    AND cur.created_at<=COALESCE($6::timestamptz,statement_timestamp())
    AND t.opened_at>COALESCE($6::timestamptz,cur.created_at)-interval '10 minutes'
-   AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open')))
+   AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+     AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id
+     AND ($6::timestamptz IS NULL OR recall.received_at<=$6))
+   AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open')
+     AND NOT EXISTS(SELECT 1 FROM messages current_source JOIN group_source_recalls recall ON recall.bot_id=c.bot_id
+       AND recall.group_id=c.target_id AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
+       WHERE current_source.id=COALESCE(i.current_source_message_id,t.source_message_id))))
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=c.id AND ambiguous.bot_id=c.bot_id
      AND ambiguous.platform_message_id=h.platform_message_id AND ambiguous.id<>h.id)
 ), recent AS (

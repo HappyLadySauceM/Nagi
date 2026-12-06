@@ -95,7 +95,7 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 	if err != nil {
 		return err
 	}
-	rows, err = client.QueryContext(ctx, `SELECT attempts FROM message_jobs WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp()`, jobID, claim[0])
+	rows, err = client.QueryContext(ctx, `SELECT attempts FROM message_jobs WHERE id=$1 AND status='processing' AND NOT source_recalled AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp()`, jobID, claim[0])
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 	if err != nil {
 		return err
 	}
-	rows, err = client.QueryContext(ctx, `SELECT id FROM message_jobs WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp() FOR UPDATE`, jobID, claim[0])
+	rows, err = client.QueryContext(ctx, `SELECT id FROM message_jobs WHERE id=$1 AND status='processing' AND NOT source_recalled AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp() FOR UPDATE`, jobID, claim[0])
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 			return err
 		}
 	}
-	rows, err = client.QueryContext(ctx, "SELECT EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp())", jobID, claim[0])
+	rows, err = client.QueryContext(ctx, "SELECT EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND status='processing' AND NOT source_recalled AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp())", jobID, claim[0])
 	if err != nil {
 		return err
 	}
@@ -541,13 +541,16 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 		           WHERE s.value->>'type' IN ('text','at')
 		       ) ELSE '[]'::jsonb END,
 		       COALESCE(j.id, 0), COALESCE(j.traceparent, ''), COALESCE(j.status, ''),
-		       COALESCE(j.last_error_code, ''), COALESCE(d.id, 0), COALESCE(d.decision, ''),
+		       CASE WHEN recall.id IS NOT NULL OR j.source_recalled THEN 'source_recalled' ELSE COALESCE(j.last_error_code, '') END,
+		       CASE WHEN NOT $6 OR v.allow_history_read THEN COALESCE(recall.operator_id,0) ELSE 0 END, COALESCE(d.id, 0), COALESCE(d.decision, ''),
 		       COALESCE(d.reason_code, ''), COALESCE(d.model, ''),
 		       CASE WHEN $4::bigint > 0 THEN to_jsonb(ARRAY(
 		           SELECT id FROM intent_decisions WHERE job_id=j.id ORDER BY id DESC
 		       )) ELSE '[]'::jsonb END
 		FROM messages m JOIN conversations c ON c.id=m.conversation_id LEFT JOIN visible v ON v.id=m.conversation_id
 		LEFT JOIN message_jobs j ON j.incoming_message_id=m.id
+		LEFT JOIN group_source_recalls recall ON c.kind='group' AND recall.bot_id=m.bot_id AND recall.group_id=c.target_id
+		  AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id
 		LEFT JOIN LATERAL (
 		    SELECT id, decision, reason_code, model FROM intent_decisions
 		    WHERE job_id=j.id ORDER BY id DESC LIMIT 1
@@ -568,7 +571,7 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 		var types, mentionSegments, decisionIDs []byte
 		if err := rows.Scan(&item.MessageID, &item.PlatformMessageID, &item.SenderID,
 			&item.ConversationID, &item.Text, &item.ReceivedAt, &types, &item.GroupID, &mentionSegments, &item.JobID,
-			&item.TraceParent, &item.JobStatus, &item.JobError, &item.DecisionID,
+			&item.TraceParent, &item.JobStatus, &item.JobError, &item.RecallOperatorID, &item.DecisionID,
 			&item.Decision, &item.ReasonCode, &item.Model, &decisionIDs); err != nil {
 			return nil, err
 		}
