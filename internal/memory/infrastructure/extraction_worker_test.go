@@ -54,7 +54,7 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 	}
 	messageIDs := make([]int64, 0, 2)
 	for _, fixture := range []struct{ text, segments string }{
-		{"用户A喜欢喝乌龙茶", `[]`},
+		{"本群读书会常备乌龙茶", `[{"type":"text","data":{"text":"本群读书会常备乌龙茶"}}]`},
 		{"@qxc 最喜欢玩三角洲，你知道嘛", `[{"type":"at","data":{"qq":"997004"}},{"type":"text","data":{"text":" 最喜欢玩三角洲，你知道嘛"}}]`},
 	} {
 		var id int64
@@ -142,20 +142,22 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 		t.Fatalf("batch = %+v", batch)
 	}
 	source := batch.Messages[0]
-	subjectID := strconv.FormatInt(source.SenderID, 10)
+	subjectID := strconv.FormatInt(groupID, 10)
 	candidate := domain.Memory{
 		BotID: botID, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(groupID, 10),
-		Content: "用户A喜欢喝乌龙茶", SourceMessageID: source.ID, SourceSenderID: source.SenderID,
+		Content: "读书会常备乌龙茶", SourceMessageID: source.ID, SourceSenderID: source.SenderID,
 		Source: "message:" + strconv.FormatInt(source.ID, 10), Origin: domain.OriginExtraction,
-		SubjectType: domain.SubjectUser, SubjectID: subjectID,
-		DedupeKey:  domain.ComputeDedupeKey(botID, domain.VisibilityGroup, strconv.FormatInt(groupID, 10), domain.SubjectUser, subjectID, "用户A喜欢喝乌龙茶"),
+		SubjectType: domain.SubjectGroup, SubjectID: subjectID,
+		Learning:   &domain.LearningProposal{Category: "读书会准备", Kind: domain.EvidenceFact, Action: "remember", Evidence: source.Text},
 		Confidence: 0.9, Status: domain.StatusCandidate,
 	}
 	other := candidate
 	other.SourceMessageID = batch.Messages[1].ID
 	other.Source = "message:" + strconv.FormatInt(other.SourceMessageID, 10)
 	other.Content = "发言人喜欢玩三角洲"
-	other.DedupeKey = domain.ComputeDedupeKey(botID, other.Visibility, other.OwnerKey, other.SubjectType, other.SubjectID, other.Content)
+	other.SubjectType, other.SubjectID = domain.SubjectUser, strconv.FormatInt(other.SourceSenderID, 10)
+	other.Learning = &domain.LearningProposal{Category: "游戏偏好", Kind: domain.EvidenceSelfReport,
+		Action: "remember", Evidence: "最喜欢玩三角洲", Verified: true, Explicit: true}
 	result, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate, other})
 	if err != nil || result.Created != 1 || result.Suppressed != 1 {
 		t.Fatalf("finalize result = %+v err=%v", result, err)
@@ -170,7 +172,7 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status, origin, source_message_id FROM memories WHERE bot_id=$1 AND content=$2`, botID, candidate.Content).Scan(&status, &origin, &sourceMessageID); err != nil {
 		t.Fatalf("read candidate: %v", err)
 	}
-	if status != "candidate" || origin != "extraction" || sourceMessageID != source.ID {
+	if status != "active" || origin != "extraction" || sourceMessageID != source.ID {
 		t.Fatalf("candidate row status=%s origin=%s source=%d", status, origin, sourceMessageID)
 	}
 	var done int

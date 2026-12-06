@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -33,28 +34,37 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if err != nil {
 		return false, false, err
 	}
-	if actual != scope || sender != source.SenderID || !strings.Contains(text, evidence) {
+	if actual != scope || item.BotID != scope.BotID || sender != source.SenderID ||
+		!item.VisibleTo(scope.ScopeType, scope.ScopeID, scope.ConversationID) || !strings.Contains(text, evidence) {
 		return false, false, nil
 	}
 	personal := item.SubjectType == domain.SubjectUser
 	group := item.SubjectType == domain.SubjectGroup
 	relationship := item.SubjectType == domain.SubjectRelationship
+	agent := item.SubjectType == domain.SubjectAgent
 	if (personal || group) && !sourceMatchesExtractionScope(item, actual, sender) ||
-		relationship && item.SubjectID != fmt.Sprintf("%d:%d", scope.BotID, sender) {
+		relationship && item.SubjectID != fmt.Sprintf("%d:%d", scope.BotID, sender) ||
+		agent && item.SubjectID != strconv.FormatInt(scope.BotID, 10) {
 		return false, false, nil
 	}
 	direct := item.Confidence >= 0.8 && item.ReviewReason == "" && proposal.Action != "observe"
-	selfReport := (personal || relationship) && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
-	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
-	if (personal || relationship) && (!source.ProfileLearning || direct && proposal.Kind == domain.EvidenceSelfReport && !proposal.Verified) || proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
+	canLearnPersonal := (personal || relationship) && source.ProfileLearning
+	selfReport := canLearnPersonal && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
+	if (personal || relationship) && !canLearnPersonal ||
+		proposal.Kind == domain.EvidenceSelfReport && !selfReport ||
+		proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
 		return false, false, nil
+	}
+	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
+	if proposal.Kind == domain.EvidenceFact && !groupFact {
+		proposal.Kind = domain.EvidenceObservation
 	}
 	lookupValue := item.Content
 	if selfReport && strings.TrimSpace(proposal.Value) != "" {
 		lookupValue = proposal.Value
 	}
 	if personal {
-		blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, domain.ProfileObservation{Predicate: category, Value: lookupValue})
+		blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, domain.ProfileObservation{Predicate: category, Value: lookupValue, EvidenceKind: proposal.Kind})
 		if err != nil || blocked {
 			return false, false, err
 		}
@@ -81,10 +91,11 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	err = tx.QueryRow(ctx, `SELECT m.memory_id::text,m.status FROM memories m
  JOIN messages source ON source.id=$7
  WHERE m.bot_id=$1 AND m.source_conversation_id=$2::uuid AND m.subject_type=$3 AND m.subject_id=$4 AND m.category=$5
+ AND m.evidence_kind=$8 AND (NOT $9 OR m.structured_content @> '{"profile":true}')
  AND lower(btrim(COALESCE(NULLIF(m.structured_content->>'value',''),m.content)))=lower(btrim($6)) AND (m.status IN ('candidate','active')
  OR (m.status='superseded' AND source.created_at<=m.updated_at))
  ORDER BY CASE m.status WHEN 'active' THEN 0 WHEN 'candidate' THEN 1 ELSE 2 END,m.updated_at DESC,m.memory_id LIMIT 1`,
-		item.BotID, scope.ConversationID, item.SubjectType, item.SubjectID, category, lookupValue, source.ID).Scan(&id, &existingStatus)
+		item.BotID, scope.ConversationID, item.SubjectType, item.SubjectID, category, lookupValue, source.ID, proposal.Kind, personal).Scan(&id, &existingStatus)
 	duplicate = err == nil
 	if !duplicate && !errors.Is(err, sql.ErrNoRows) {
 		return false, false, err

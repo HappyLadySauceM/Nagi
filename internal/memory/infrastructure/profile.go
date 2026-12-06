@@ -2,14 +2,10 @@ package infrastructure
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/google/uuid"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
-	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
-	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
 
 const profileRecallCheck = `
@@ -46,85 +42,15 @@ const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS 
  COALESCE((m.structured_content->>'portable')::boolean,false) AS portable,
  COALESCE((m.structured_content->>'explicit')::boolean,false) AS explicit,
  COALESCE((m.structured_content->>'protected')::boolean,false) OR m.category IN ('address','reply_style') AS protected,
- m.status='candidate' AND NOT COALESCE((m.structured_content->>'admissible')::boolean,false) AS observation_only,
+ (m.origin='extraction' AND COALESCE(m.evidence_kind,'')<>'self_report'
+   OR m.status='candidate' AND NOT COALESCE((m.structured_content->>'admissible')::boolean,false)) AS observation_only,
  m.status AS status,m.status='deleted' AS forget,m.created_at,m.archived_at,
  CASE WHEN m.status='superseded' THEN m.updated_at END AS superseded_at,
  m.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
- m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.effective_use_count,m.last_effective_use_at,m.xmin
+ m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.effective_use_count,m.last_effective_use_at,m.xmin,
+ COALESCE(m.evidence_kind,'') AS evidence_kind
  FROM memories m JOIN memory_fact_sources f ON f.memory_id=m.memory_id AND f.message_id=m.source_message_id
  WHERE m.structured_content @> '{"profile":true}')`
-
-// storeProfileObservation is called under the memory mutation and extraction source locks.
-// storeProfileObservation 由同时持有记忆变更锁与提取来源授权锁的调用方执行。
-func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, candidate domain.Memory) (handled bool, created bool, err error) {
-	if candidate.ProfileProposal == nil || candidate.SubjectType != domain.SubjectUser || candidate.ReviewReason != "" || candidate.Confidence < 0.8 {
-		return false, false, nil
-	}
-	actual, sender, text, expires, err := factSourceState(ctx, tx, scope.BotID, candidate.SourceMessageID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
-	}
-	if err != nil {
-		return false, false, err
-	}
-	if actual != scope || !sourceMatchesExtractionScope(candidate, actual, sender) {
-		return false, false, nil
-	}
-	observation, ok := domain.VerifiedProfile(text, *candidate.ProfileProposal)
-	if !ok {
-		return false, false, nil
-	}
-	if observation.Correction {
-		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation, domain.SubjectUser, "")
-	}
-	if observation.Forget {
-		return true, false, nil
-	}
-	if scope.ScopeType != "group" {
-		observation.Portable = false
-	}
-	allowed, err := r.canStoreProfileObservation(ctx, tx, scope, candidate.SourceMessageID, sender, observation)
-	if err != nil || !allowed {
-		return true, false, err
-	}
-	var inserted bool
-	err = tx.QueryRow(ctx, `WITH inserted AS (
- INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,structured_content,
-    source_conversation_id,source_message_id,source_sender_id,subject_type,subject_id,origin,status,created_at,updated_at,expires_at)
- SELECT gen_random_uuid(),s.bot_id,'conversation',s.conversation_id::text,$5,$4,'self_report',
-    jsonb_build_object('profile',true,'portable',$6::boolean,'explicit',$7::boolean),
-    s.conversation_id,s.id,s.sender_id,'user',s.sender_id::text,'extraction',
- CASE WHEN EXISTS(
-    SELECT 1 FROM `+profileRows+` newer JOIN messages n ON n.id=newer.source_message_id
-    WHERE newer.bot_id=s.bot_id AND newer.user_id=s.sender_id AND newer.predicate=$4
-    AND (newer.created_at,newer.source_message_id)>(s.created_at,s.id)
-    AND n.conversation_id=s.conversation_id
-    AND ((newer.forget AND lower(newer.value)=lower($5)) OR (NOT newer.forget AND $4<>'interest'))) THEN 'superseded' ELSE 'active' END,
-    s.created_at,s.created_at,$8
- FROM messages s`+profileScopeJoins+`
- WHERE s.id=$1 AND s.bot_id=$2 AND s.memory_authorization_event_id=$3
- AND s.created_at>=(SELECT applied_at FROM schema_migrations WHERE version=20261206170000)`+profileScopeAuthorized+profileRecallCheck+`
- AND NOT EXISTS(SELECT 1 FROM `+profileRows+` duplicate WHERE duplicate.source_message_id=s.id AND duplicate.predicate=$4 AND duplicate.value=$5)
- RETURNING *
- ), evidence AS (
- INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id,expires_at)
- SELECT gen_random_uuid(),memory_id,source_message_id,$3,expires_at FROM inserted
- ), superseded AS (
- UPDATE memories m SET status='superseded',updated_at=statement_timestamp(),authorization_version=m.authorization_version+1
- FROM inserted newer, `+profileRows+` older
- WHERE m.memory_id=older.id AND older.bot_id=newer.bot_id AND older.user_id=newer.source_sender_id AND older.predicate=newer.category
- AND older.superseded_at IS NULL AND NOT older.forget
- AND (older.created_at,older.source_message_id)<(newer.created_at,newer.source_message_id)
- AND m.source_conversation_id=$9::uuid
- AND newer.category<>'interest'
- RETURNING 1
- )
- SELECT EXISTS(SELECT 1 FROM inserted)`,
-		candidate.SourceMessageID, scope.BotID, scope.AuthorizationEventID,
-		observation.Predicate, observation.Value, observation.Portable, observation.Explicit,
-		memoryNullableTime(expires), scope.ConversationID).Scan(&inserted)
-	return true, inserted, err
-}
 
 const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.conversation_id=f.source_conversation_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
 
@@ -153,7 +79,7 @@ var currentProfile = `WITH target AS (
  WHERE c.bot_id=$1 AND c.kind=$3 AND c.target_id=$4 AND c.id=$5::uuid
  AND (c.kind='group' OR c.target_id=$2)
 ), eligible AS MATERIALIZED (
- SELECT f.id, f.predicate, f.value, false AS portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
+ SELECT f.id, f.predicate, f.value, f.evidence_kind, false AS portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
  FROM target, ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget AND NOT f.observation_only
@@ -163,9 +89,9 @@ var currentProfile = `WITH target AS (
  SELECT * FROM eligible WHERE explicit OR ` + profileAdmission("$1", "$2", "$3", "$5::uuid") + `
 ), dedup AS (
  SELECT DISTINCT ON (predicate,lower(btrim(value))) *
- FROM admitted ORDER BY predicate,lower(btrim(value)),local DESC,created_at DESC,source_message_id DESC,id
+ FROM admitted ORDER BY predicate,lower(btrim(value)),local DESC,(evidence_kind='self_report') DESC,created_at DESC,source_message_id DESC,id
 ), visible_profile AS (
- SELECT id,predicate,value,portable,created_at,updated_at FROM dedup
+ SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at FROM dedup
  ORDER BY created_at DESC,source_message_id DESC,id LIMIT 8
 )`
 
@@ -174,7 +100,7 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	if err != nil || in.BotID <= 0 || in.UserID <= 0 || in.UserID == in.BotID || in.TargetID <= 0 || (in.Kind != "group" && in.Kind != "private") {
 		return nil, nil
 	}
-	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,portable,created_at,updated_at FROM visible_profile ORDER BY predicate,created_at DESC,id`,
+	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at FROM visible_profile ORDER BY predicate,created_at DESC,id`,
 		in.BotID, in.UserID, in.Kind, in.TargetID, conversation)
 	if err != nil {
 		return nil, err
@@ -183,7 +109,7 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	var out []contracts.ProfileItem
 	for rows.Next() {
 		var item contracts.ProfileItem
-		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.Portable, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.EvidenceKind, &item.Portable, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

@@ -106,7 +106,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		}
 		return id
 	}
-	candidate := func(scope domain.ExtractionScope, id int64, text, predicate, value, evidence, operation string) domain.Memory {
+	candidate := func(scope domain.ExtractionScope, id int64, text, category, value, evidence, action string, explicit bool) domain.Memory {
 		visibility := domain.VisibilityGroup
 		if scope.ScopeType == "private" {
 			visibility = domain.VisibilityPrivateUser
@@ -115,7 +115,8 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 			BotID: scope.BotID, Visibility: visibility, OwnerKey: strconv.FormatInt(scope.ScopeID, 10),
 			Content: text, SourceMessageID: id, SourceSenderID: speaker, SubjectType: domain.SubjectUser,
 			SubjectID: strconv.FormatInt(speaker, 10), Origin: domain.OriginExtraction, Status: domain.StatusCandidate, Confidence: .95,
-			ProfileProposal: &domain.ProfileProposal{Predicate: predicate, Value: value, Evidence: evidence, Operation: operation, Scope: "personal"},
+			Learning: &domain.LearningProposal{Category: category, Value: value, Evidence: evidence,
+				Kind: domain.EvidenceSelfReport, Action: action, Explicit: explicit, Verified: true},
 		}
 	}
 	learn := func(scope domain.ExtractionScope, memory domain.Memory) error {
@@ -127,7 +128,8 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		if err := LockMemoryMutation(ctx, tx, scope.BotID); err != nil {
 			return err
 		}
-		if _, _, err := repo.storeProfileObservation(ctx, tx, scope, memory); err != nil {
+		source := domain.ExtractionSourceMessage{ID: memory.SourceMessageID, SenderID: speaker, ProfileLearning: true}
+		if _, _, err := repo.storeLearnedMemory(ctx, tx, scope, source, memory); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -148,15 +150,16 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		return items
 	}
 
-	learnIncoming := func(scope domain.ExtractionScope, sender int64, body, predicate, value, evidence, op string) int64 {
+	learnIncoming := func(scope domain.ExtractionScope, sender int64, body, category, value, evidence, action, previous string) int64 {
 		t.Helper()
 		id := seed(scope, sender, body, time.Now().UTC(), false)
-		if err := learn(scope, candidate(scope, id, body, predicate, value, evidence, op)); err != nil {
+		memory := candidate(scope, id, body, category, value, evidence, action, true)
+		memory.Learning.Previous = previous
+		if err := learn(scope, memory); err != nil {
 			t.Fatal(err)
 		}
 		return id
 	}
-
 	const stableFact = "我喜欢收藏地图"
 	stableSource := seed(a, speaker, stableFact, time.Now().UTC(), false)
 	unregistered, err := repo.ListUnregisteredMessages(ctx, bot, a.ConversationID, a.AuthorizationEventID, 10)
@@ -170,7 +173,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	if err != nil || !claimed || len(batch.Messages) != 1 || !batch.Messages[0].ProfileLearning {
 		t.Fatalf("claim profile source: %v, %v, %v", batch, claimed, err)
 	}
-	if _, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate(a, stableSource, stableFact, "interest", "收藏地图", stableFact, "learn")}); err != nil {
+	if _, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate(a, stableSource, stableFact, "interest", "收藏地图", stableFact, "remember", false)}); err != nil {
 		t.Fatal(err)
 	}
 	seed(a, speaker, "早上好", now.Add(-48*time.Hour), true)
@@ -184,35 +187,24 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	check(anotherBot, speaker)
 	check(disabled, speaker)
 	check(private, speaker)
-	oldSource := seed(a, speaker, "请记住我叫旧记录", now.Add(-48*time.Hour), false)
-	if err := learn(a, candidate(a, oldSource, "请记住我叫旧记录", "address", "旧记录", "我叫旧记录", "learn")); err != nil {
-		t.Fatal(err)
-	}
-	check(b, speaker)
-
-	privateSource := learnIncoming(private, speaker, "请记住我叫私聊名", "address", "私聊名", "我叫私聊名", "learn")
+	privateSource := learnIncoming(private, speaker, "请记住我叫私聊名", "address", "私聊名", "我叫私聊名", "remember", "")
 	check(private, speaker, "私聊名")
 	check(b, speaker)
-	learnIncoming(a, otherSpeaker, "请记住我叫别人的名字", "address", "别人的名字", "我叫别人的名字", "learn")
-	learnIncoming(a, speaker, "三角洲怎么玩？", "interest", "三角洲", "三角洲怎么玩？", "learn")
-	learnIncoming(a, speaker, "本群周五玩三角洲", "interest", "三角洲", "本群周五玩三角洲", "learn")
-	check(b, speaker)
-
-	forget := func() {
-		learnIncoming(a, speaker, "请忘掉我喜欢收藏地图", "interest", "收藏地图", "我喜欢收藏地图", "forget")
-		check(a, speaker, "收藏地图")
-		learnIncoming(a, speaker, "我不再喜欢收藏地图了", "interest", "收藏地图", "我不再喜欢收藏地图了", "forget")
-		check(a, speaker)
+	learnIncoming(a, otherSpeaker, "请记住我叫别人的名字", "address", "别人的名字", "我叫别人的名字", "remember", "")
+	learnIncoming(a, speaker, "请忘掉我喜欢收藏地图", "interest", "收藏地图", "我喜欢收藏地图", "forget", "")
+	itemToForget := check(a, speaker, "收藏地图")[0]
+	if err := repo.ProfileLifecycle(ctx, bot, speaker, "group", a.ScopeID, itemToForget.ID, itemToForget.UpdatedAt, domain.MemoryForget); err != nil {
+		t.Fatal(err)
 	}
-	forget()
-	learnIncoming(a, speaker, "请记住我叫海棠", "address", "海棠", "我叫海棠", "learn")
+	check(a, speaker)
+	learnIncoming(a, speaker, "请记住我叫海棠", "address", "海棠", "我叫海棠", "remember", "")
 	seed(b, speaker, "之前问的问题", now.Add(-48*time.Hour), true)
 	seed(b, speaker, "这次详细点", now, true)
 	seed(b, speaker, "再举个例子", now, true)
-	learnIncoming(b, speaker, "只在本群请叫我小桥", "address", "小桥", "只在本群请叫我小桥", "learn")
+	learnIncoming(b, speaker, "只在本群请叫我小桥", "address", "小桥", "只在本群请叫我小桥", "remember", "")
 	check(a, speaker, "海棠")
 	check(b, speaker, "小桥")
-	source := learnIncoming(a, speaker, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "learn")
+	source := learnIncoming(a, speaker, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "correct", "海棠")
 	check(a, speaker, "松柏")
 	check(b, speaker, "小桥")
 	check(private, speaker, "私聊名")
@@ -221,7 +213,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	results := make(chan error, 2)
 	for range cap(results) {
 		wg.Go(func() {
-			results <- learn(a, candidate(a, source, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "learn"))
+			results <- learn(a, candidate(a, source, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "remember", true))
 		})
 	}
 	wg.Wait()

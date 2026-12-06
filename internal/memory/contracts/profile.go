@@ -12,12 +12,13 @@ type ProfileRequest struct {
 }
 
 type ProfileItem struct {
-	ID        string    `json:"id"`
-	Predicate string    `json:"predicate"`
-	Value     string    `json:"value"`
-	Portable  bool      `json:"portable"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Predicate    string    `json:"predicate"`
+	EvidenceKind string    `json:"evidence_kind,omitempty"`
+	Value        string    `json:"value"`
+	Portable     bool      `json:"portable"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type ProfileReader interface {

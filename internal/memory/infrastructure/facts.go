@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -100,27 +99,24 @@ func readFactSourcesInConversation(ctx context.Context, q factSourceQueryer, mem
 		args = append(args, conversationID)
 		conversationFilter = " AND c.id=$6::uuid"
 	}
-	rows, err := q.Query(ctx, `SELECT s.id,s.sender_id,s.text_content,c.id::text,c.kind,c.target_id,f.authorization_event_id FROM memory_fact_sources f`+factSourceJoins+`
+	rows, err := q.Query(ctx, `SELECT s.id,s.sender_id FROM memory_fact_sources f`+factSourceJoins+`
  WHERE f.memory_id=$1::uuid AND s.bot_id=$2 AND s.sender_id::text=$3
  AND (($4='group' AND c.kind='group' AND $5=c.target_id::text)
  OR ($4='private_user' AND c.kind='private' AND $5=c.target_id::text AND c.target_id=s.sender_id)
- OR ($4='conversation' AND $5=c.id::text))`+factSourceConditions+conversationFilter+` ORDER BY s.id`, args...)
+ OR ($4='conversation' AND $5=c.id::text))
+ AND EXISTS(SELECT 1 FROM memories m WHERE m.memory_id=f.memory_id AND m.subject_type='user'
+     AND (m.source_conversation_id IS NULL OR m.source_conversation_id=c.id))`+factSourceConditions+conversationFilter+` ORDER BY s.id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var sources []domain.FactSource
-	fact, valid := domain.FactFromContent(memory.Content)
 	for rows.Next() {
 		var source domain.FactSource
-		var text string
-		scope := domain.ExtractionScope{BotID: memory.BotID}
-		if err := rows.Scan(&source.MessageID, &source.SenderID, &text, &scope.ConversationID, &scope.ScopeType, &scope.ScopeID, &scope.AuthorizationEventID); err != nil {
+		if err := rows.Scan(&source.MessageID, &source.SenderID); err != nil {
 			return nil, err
 		}
-		if valid && sourceMatchesFactScope(memory, scope, source.SenderID) && fact.Key(memory, scope) == memory.FactKey && domain.FactSupportedBy(fact, text) {
-			sources = append(sources, source)
-		}
+		sources = append(sources, source)
 	}
 	return sources, rows.Err()
 }
@@ -160,10 +156,6 @@ func insertFactSource(ctx context.Context, tx *db.Tx, id string, messageID, even
 	return err
 }
 
-func sourceMatchesFactScope(memory domain.Memory, scope domain.ExtractionScope, sender int64) bool {
-	return memory.SubjectType == domain.SubjectUser && memory.SubjectID == strconv.FormatInt(sender, 10) && memory.VisibleTo(scope.ScopeType, scope.ScopeID, scope.ConversationID)
-}
-
 func sourceMatchesExtractionScope(memory domain.Memory, scope domain.ExtractionScope, sender int64) bool {
 	if sender <= 0 || memory.SourceSenderID != sender || !memory.VisibleTo(scope.ScopeType, scope.ScopeID, scope.ConversationID) {
 		return false
@@ -177,102 +169,17 @@ func sourceMatchesExtractionScope(memory domain.Memory, scope domain.ExtractionS
 	return false
 }
 
-func unverifiedFactCandidate(memory *domain.Memory) {
-	memory.SubjectType = domain.SubjectUnknown
-	memory.SubjectID = domain.ExtractionUnknownSubjectID(memory.SourceMessageID, memory.SourceSenderID)
-	memory.Content = "待核对来源"
-	memory.ReviewReason = "evidence_insufficient"
-}
-
-func (r *Repo) finalizeFactCandidate(ctx context.Context, tx *db.Tx, batch domain.ExtractionBatch, memory *domain.Memory) (handled bool, created bool, suppressed bool, err error) {
-	if memory.FactProposal == nil {
-		return false, false, false, nil
-	}
-	scope, sender, text, expires, err := factSourceState(ctx, tx, memory.BotID, memory.SourceMessageID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, false, false, err
-	}
-	if err != nil || scope != batch.Scope || !sourceMatchesExtractionScope(*memory, scope, sender) || memory.ReviewReason != "" {
-		unverifiedFactCandidate(memory)
-		return false, false, false, nil
-	}
-	proposal := *memory.FactProposal
-	fact, supported := domain.FactFromEvidence(text, proposal)
-	if memory.SubjectType != domain.SubjectUser || !supported {
-		evidence := strings.TrimSpace(proposal.Evidence)
-		if evidence == "" {
-			evidence = memory.Content
-		}
-		if (memory.SubjectType == domain.SubjectUser && domain.SupportsFactPredicate(proposal.Predicate)) ||
-			evidence != memory.Content || !domain.DirectFactEvidence(text, evidence, memory.SubjectType) {
-			unverifiedFactCandidate(memory)
-		}
-		return false, false, false, nil
-	}
-	memory.Content = fact.Content()
-	if observation, profileCopy := legacyProfileIdentity(*memory); profileCopy {
-		observation.Portable = observation.Portable && scope.ScopeType == "group"
-		blocked, err := profileCopyBlocked(ctx, tx, scope, memory.SourceMessageID, memory.SourceSenderID, observation)
-		if err != nil || blocked {
-			return true, false, blocked, err
-		}
-	}
-	memory.FactKey = fact.Key(*memory, scope)
-	memory.DedupeKey = factExactKey(*memory, scope.AuthorizationEventID)
-	var id string
-	var status domain.Status
-	err = tx.QueryRow(ctx, `SELECT memory_id::text,status FROM memories WHERE bot_id=$1 AND visibility=$2 AND owner_key=$3 AND fact_key=$4
- ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'candidate' THEN 1 ELSE 2 END,created_at,memory_id LIMIT 1`, memory.BotID, memory.Visibility, memory.OwnerKey, memory.FactKey).Scan(&id, &status)
-	if err == nil {
-		if status == domain.StatusCandidate || status == domain.StatusActive {
-			return true, false, false, insertFactSource(ctx, tx, id, memory.SourceMessageID, scope.AuthorizationEventID, expires)
-		}
-		return true, false, true, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, false, false, err
-	}
-	if allowed, err := r.memoryStorageAllows(ctx, tx, memory.BotID, scope.ConversationID, memory.Content); err != nil || !allowed {
-		return true, false, !allowed, err
-	}
-	admitted, err := groupMaintenanceAdmission(ctx, tx, *memory, r.maintenance.GroupCapacity)
-	if err != nil {
-		return false, false, false, err
-	}
-	if !admitted {
-		return true, false, true, nil
-	}
-	id = uuid.NewString()
-	if _, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,source,source_message_id,source_sender_id,origin,subject_type,subject_id,fact_key,dedupe_key,confidence,status,source_conversation_id)
- VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,'extraction',$9,$10,$11,$12,$13,'candidate',$14::uuid)`, id, memory.BotID, memory.Visibility, memory.OwnerKey, memory.Content, memory.Source, memory.SourceMessageID, memory.SourceSenderID, memory.SubjectType, memory.SubjectID, memory.FactKey, memory.DedupeKey, memory.Confidence, scope.ConversationID); err != nil {
-		return false, false, false, err
-	}
-	return true, true, false, insertFactSource(ctx, tx, id, memory.SourceMessageID, scope.AuthorizationEventID, expires)
-}
-
-func factExactKey(memory domain.Memory, eventID int64) string {
-	return domain.ComputeDedupeKey(memory.BotID, memory.Visibility, memory.OwnerKey, memory.SubjectType, memory.SubjectID, memory.Content) + ":" + strconv.FormatInt(eventID, 10)
-}
-
 func validateFactMutation(ctx context.Context, tx *db.Tx, memory *domain.Memory, previous domain.Memory, except string) error {
 	if memory.Origin != domain.OriginExtraction {
 		return nil
 	}
 	if previous.FactKey != "" {
-		fact, ok := domain.FactFromContent(memory.Content)
-		if !ok || memory.Visibility != previous.Visibility || memory.OwnerKey != previous.OwnerKey {
+		if memory.Content != previous.Content || memory.Visibility != previous.Visibility || memory.OwnerKey != previous.OwnerKey {
 			return memoryapp.ErrFactEvidenceRequired
 		}
-		scope, err := lockFactScope(ctx, tx, *memory)
-		if err != nil {
+		if _, err := lockFactScope(ctx, tx, *memory); err != nil {
 			return err
 		}
-		memory.FactKey = fact.Key(*memory, scope)
-		if memory.FactKey != previous.FactKey {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		memory.Content = fact.Content()
-		memory.DedupeKey = factExactKey(*memory, scope.AuthorizationEventID)
 		sources, err := readFactSources(ctx, tx, *memory)
 		if err != nil {
 			return err
@@ -280,55 +187,14 @@ func validateFactMutation(ctx context.Context, tx *db.Tx, memory *domain.Memory,
 		if len(sources) == 0 {
 			return memoryapp.ErrFactEvidenceRequired
 		}
-	} else {
-		if memory.SourceMessageID <= 0 || previous.ReviewReason != "" {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		scope, sender, text, expires, err := factSourceState(ctx, tx, memory.BotID, memory.SourceMessageID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		if err != nil {
-			return err
-		}
-		if !sourceMatchesExtractionScope(*memory, scope, sender) {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		if err := scopeinfra.LockMemoryAuthorization(ctx, tx, memory.BotID, scope.ScopeType, scope.ScopeID); err != nil {
-			return err
-		}
-		event, authorized, err := scopeinfra.ResolveMemoryAuthorizationInTx(ctx, tx, memory.BotID, scope.ScopeType, scope.ScopeID)
-		if err != nil {
-			return err
-		}
-		if !authorized || event != scope.AuthorizationEventID {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		fact, structured := domain.FactFromContent(memory.Content)
-		if memory.SubjectType != domain.SubjectUser || !structured {
-			if !domain.DirectFactEvidence(text, previous.Content, memory.SubjectType) &&
-				(previous.Status != domain.StatusActive || !domain.HasDirectFactEvidence(text, memory.SubjectType)) {
-				return memoryapp.ErrFactEvidenceRequired
-			}
-			return checkExactFactCollision(ctx, tx, *memory, except)
-		}
-		if !domain.FactSupportedBy(fact, text) {
-			return memoryapp.ErrFactEvidenceRequired
-		}
-		memory.FactKey = fact.Key(*memory, scope)
-		memory.Content = fact.Content()
-		memory.DedupeKey = factExactKey(*memory, scope.AuthorizationEventID)
-		if err := insertFactSource(ctx, tx, memory.ID, memory.SourceMessageID, scope.AuthorizationEventID, expires); err != nil {
-			return err
-		}
-		if support, err := readFactSources(ctx, tx, *memory); err != nil || len(support) == 0 {
-			if err != nil {
-				return err
-			}
-			return memoryapp.ErrFactEvidenceRequired
-		}
+		return checkFactCollision(ctx, tx, *memory, except)
 	}
-	return checkFactCollision(ctx, tx, *memory, except)
+	// 未进入统一学习流程的提议不能靠旧入口获得可信事实身份。
+	if previous.Status != domain.StatusActive || previous.ReviewReason != "" || memory.Content != previous.Content ||
+		memory.Visibility != previous.Visibility || memory.OwnerKey != previous.OwnerKey {
+		return memoryapp.ErrFactEvidenceRequired
+	}
+	return checkExactFactCollision(ctx, tx, *memory, except)
 }
 
 func checkExactFactCollision(ctx context.Context, tx *db.Tx, memory domain.Memory, except string) error {
@@ -376,56 +242,6 @@ func checkFactCollision(ctx context.Context, tx *db.Tx, memory domain.Memory, ex
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
-	}
-	fact, ok := domain.FactFromContent(memory.Content)
-	if !ok {
-		return memoryapp.ErrFactEvidenceRequired
-	}
-	rows, err := tx.Query(ctx, `SELECT m.memory_id::text,m.content,m.origin,m.source_message_id
- FROM memories m WHERE m.bot_id=$1 AND m.visibility=$2 AND m.owner_key=$3 AND m.subject_type=$4 AND m.subject_id=$5
- AND m.memory_id::text<>$6 AND m.memory_id::text<>$7 AND m.fact_key IS NULL AND m.status='active'
- AND (m.expires_at IS NULL OR m.expires_at>statement_timestamp()) ORDER BY m.created_at,m.memory_id`, memory.BotID, memory.Visibility, memory.OwnerKey, memory.SubjectType, memory.SubjectID, memory.ID, except)
-	if err != nil {
-		return err
-	}
-	type legacy struct {
-		id, content, origin string
-		source              sql.NullInt64
-	}
-	var matches []legacy
-	for rows.Next() {
-		var item legacy
-		if err := rows.Scan(&item.id, &item.content, &item.origin, &item.source); err != nil {
-			rows.Close()
-			return err
-		}
-		matches = append(matches, item)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, item := range matches {
-		if item.origin == string(domain.OriginManual) {
-			if other, ok := domain.FactFromContent(item.content); ok && other == fact {
-				return &memoryapp.FactConflict{ExistingID: item.id}
-			}
-			continue
-		}
-		if !item.source.Valid {
-			continue
-		}
-		scope, sender, text, _, err := factSourceState(ctx, tx, memory.BotID, item.source.Int64)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if other, ok := domain.FactFromContent(item.content); ok && other == fact && domain.FactSupportedBy(fact, text) && sourceMatchesFactScope(memory, scope, sender) && fact.Key(memory, scope) == memory.FactKey {
-			return &memoryapp.FactConflict{ExistingID: item.id}
-		}
 	}
 	return nil
 }

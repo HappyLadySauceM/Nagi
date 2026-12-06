@@ -282,7 +282,9 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	}
 	legacy, err := repo.Insert(f.ctx, domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
 		Content: "本人自述：我喜欢" + value, Origin: domain.OriginExtraction, SubjectType: domain.SubjectUser, SubjectID: strconv.FormatInt(f.user, 10),
-		Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: first, SourceSenderID: f.user})
+		Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: first, SourceSenderID: f.user,
+		SourceConversationID: f.conversation.String(), Category: "interest", EvidenceKind: domain.EvidenceSelfReport,
+		StructuredContent: map[string]any{"value": value}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +327,8 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
 		Content: "本人自述：" + text, Origin: domain.OriginExtraction, SubjectType: domain.SubjectUser,
 		SubjectID: strconv.FormatInt(f.user, 10), Status: domain.StatusActive, ApprovedBy: "test",
-		SourceMessageID: source, SourceSenderID: f.user,
+		SourceMessageID: source, SourceSenderID: f.user, SourceConversationID: f.conversation.String(),
+		Category: "interest", EvidenceKind: domain.EvidenceSelfReport, StructuredContent: map[string]any{"value": value},
 	}
 	legacyID, err := repo.Insert(f.ctx, memory)
 	if err != nil {
@@ -336,7 +339,8 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		candidate := memory
 		candidate.SourceMessageID = id
 		candidate.Confidence = 0.95
-		candidate.ProfileProposal = &domain.ProfileProposal{Predicate: "interest", Value: value, Evidence: text, Operation: "learn", Scope: "personal"}
+		candidate.Learning = &domain.LearningProposal{Category: "interest", Value: value, Evidence: text,
+			Action: "remember", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}
 		tx, err := f.pool.Begin(f.ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -345,7 +349,8 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		if err = LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
+		if _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
+			domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {
 			t.Fatal(err)
 		}
 		if err = tx.Commit(f.ctx); err != nil {
@@ -375,10 +380,10 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(f.ctx)
-	observation, valid := legacyProfileIdentity(memory)
+	observation := domain.ProfileObservation{Predicate: "interest", Value: value}
 	blocked, err := profileCopyBlocked(f.ctx, tx, scope, freshSource, f.user, observation)
-	if !valid || err != nil || !blocked {
-		t.Fatalf("forgotten group copy returned after replay: valid=%v blocked=%v err=%v", valid, blocked, err)
+	if err != nil || !blocked {
+		t.Fatalf("forgotten group copy returned after replay: blocked=%v err=%v", blocked, err)
 	}
 }
 
@@ -407,11 +412,15 @@ func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 		origin.profile(t, message, "interest", value, domain.StatusActive)
 		if _, err := repo.Insert(f.ctx, domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(origin.group, 10),
 			Content: "本人自述：我喜欢" + value, Origin: domain.OriginExtraction, SubjectType: domain.SubjectUser,
-			SubjectID: strconv.FormatInt(f.user, 10), Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: message, SourceSenderID: f.user}); err != nil {
+			SubjectID: strconv.FormatInt(f.user, 10), Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: message, SourceSenderID: f.user,
+			SourceConversationID: origin.conversation.String(), Category: "interest", EvidenceKind: domain.EvidenceSelfReport,
+			StructuredContent: map[string]any{"value": value}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	source := f.message(t, "我不再喜欢"+value+"了")
+	const newValue = "拍纪录片"
+	body := "我不再喜欢" + value + "了，现在喜欢" + newValue
+	source := f.message(t, body)
 	scope := domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(), ScopeType: "group", ScopeID: f.group, AuthorizationEventID: f.event}
 	tx, err := f.pool.Begin(f.ctx)
 	if err != nil {
@@ -423,9 +432,11 @@ func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 	}
 	candidate := domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10), SourceMessageID: source,
 		SourceSenderID: f.user, SubjectType: domain.SubjectUser, SubjectID: strconv.FormatInt(f.user, 10),
-		Content: "我不再喜欢" + value + "了", Origin: domain.OriginExtraction, Confidence: .95,
-		ProfileProposal: &domain.ProfileProposal{Predicate: "interest", Value: value, Evidence: "我不再喜欢" + value + "了", Operation: "forget", Scope: "personal"}}
-	if _, _, err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
+		Content: body, Origin: domain.OriginExtraction, Confidence: .95,
+		Learning: &domain.LearningProposal{Category: "interest", Value: newValue, Previous: value, Evidence: body,
+			Action: "correct", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}}
+	if _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
+		domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(f.ctx); err != nil {
@@ -433,8 +444,8 @@ func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 	}
 	var profiles, memories int
 	if err = f.pool.QueryRow(f.ctx, `SELECT
- (SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND superseded_at IS NULL),
- (SELECT count(*) FROM memories WHERE bot_id=$1 AND status='active' AND visibility='group')`, f.bot).Scan(&profiles, &memories); err != nil || profiles != 1 || memories != 1 {
+ (SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND superseded_at IS NULL AND value=$2),
+ (SELECT count(*) FROM memories WHERE bot_id=$1 AND status='active' AND visibility='group')`, f.bot, value).Scan(&profiles, &memories); err != nil || profiles != 1 || memories != 1 {
 		t.Fatalf("correction crossed conversation: active profiles=%d memories=%d err=%v", profiles, memories, err)
 	}
 }
