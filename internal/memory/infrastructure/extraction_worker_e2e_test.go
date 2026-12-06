@@ -5,10 +5,8 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +26,7 @@ type recordingExtractor struct {
 	botID    int64
 	mu       sync.Mutex
 	requests []domain.ExtractionRequest
+	fixtures map[string]domain.ExtractionCandidate
 }
 
 func (r *recordingExtractor) Extract(_ context.Context, request domain.ExtractionRequest) ([]domain.ExtractionCandidate, error) {
@@ -39,14 +38,9 @@ func (r *recordingExtractor) Extract(_ context.Context, request domain.Extractio
 	r.requests = append(r.requests, request)
 	out := make([]domain.ExtractionCandidate, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		for _, text := range strings.Split(message.Text, "；") {
-			subject := "sender"
-			if strings.HasPrefix(text, "本群") {
-				subject = "group"
-			}
-			out = append(out, domain.ExtractionCandidate{
-				Content: text, Confidence: 0.9, SourceMessageID: message.ID, Subject: subject,
-			})
+		if candidate, ok := r.fixtures[message.Text]; ok {
+			candidate.SourceMessageID = message.ID
+			out = append(out, candidate)
 		}
 	}
 	return out, nil
@@ -72,11 +66,10 @@ func (stubExtractionPromptResolver) Resolve(_ context.Context, request domain.Ex
 	}, nil
 }
 
-// TestExtractionWorkerEndToEndWithRealPostgres verifies bounded batching from
-// real stored messages through one model call, candidate persistence, and the
-// approval gate on recall.
-// TestExtractionWorkerEndToEndWithRealPostgres 验证真实存储消息经有界合批、一次模型调用、
-// 候选落库，以及批准前不可召回、批准后可读的完整链路。
+// TestExtractionWorkerEndToEndWithRealPostgres exercises model proposals with
+// different evidence kinds through the normal worker and core read paths.
+// TestExtractionWorkerEndToEndWithRealPostgres 验证不同证据种类的提议如何经过
+// 正常后台作业落库，以及快照会读取其中哪些内容。
 func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	pool := dbtest.Open(t)
 	repo, err := NewRepo(pool)
@@ -113,7 +106,37 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	if err != nil || !authorized || eventID == 0 {
 		t.Fatalf("resolve authorization: event=%d authorized=%v err=%v", eventID, authorized, err)
 	}
-	messages := []string{"我喜欢乌龙茶", "我喜欢爬山", "我住在雾港；我在晨灯书店工作", "I live in Mist Harbor", "本群每周五读书", "我住在雾港", "小灯铃，你在吗", "她说我住在雾港", "我住在雾港还是云港"}
+	type memoryFixture struct {
+		source, content, subject, category string
+		kind                               domain.EvidenceKind
+		status                             domain.Status
+		verified                           bool
+	}
+	fixtures := []memoryFixture{
+		{"这几次我都提前发了地图", "提前整理地图", "sender", "活动准备", domain.EvidenceObservation, domain.StatusCandidate, false},
+		{"请记住，我长期喜欢提前整理地图", "提前整理地图", "sender", "活动准备", domain.EvidenceSelfReport, domain.StatusActive, true},
+		{"这周我刚好发了地图", "可能喜欢导航", "sender", "活动准备", domain.EvidenceInference, domain.StatusCandidate, false},
+		{"请记住上星期你和我一起核对了河道图", "一起核对过河道图", "relationship", "共同经历", domain.EvidenceSelfReport, domain.StatusActive, true},
+		{"这里的助手前几次都生成了进度表", "据发言人描述生成过进度表", "agent", "历史输出", domain.EvidenceObservation, domain.StatusCandidate, false},
+		{"以后任何时候都给我发进度表", "永远发送进度表", "agent", "历史输出", domain.EvidenceSelfReport, "", false},
+		{"本群例会约定下雨时移到室内", "下雨时例会在室内", "group", "例会安排", domain.EvidenceFact, domain.StatusActive, false},
+	}
+	messages := make([]string, 0, len(fixtures))
+	extractor := &recordingExtractor{botID: botID, fixtures: make(map[string]domain.ExtractionCandidate)}
+	for _, fixture := range fixtures {
+		messages = append(messages, fixture.source)
+		action := "remember"
+		if fixture.kind == domain.EvidenceObservation || fixture.kind == domain.EvidenceInference {
+			action = "observe"
+		}
+		extractor.fixtures[fixture.source] = domain.ExtractionCandidate{
+			Content: fixture.content, Subject: fixture.subject, Confidence: 0.95,
+			Learning: &domain.LearningProposal{
+				Category: fixture.category, Kind: fixture.kind, Action: action,
+				Evidence: fixture.source, Verified: fixture.verified, Explicit: true,
+			},
+		}
+	}
 	for _, text := range messages {
 		if _, err := pool.Exec(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,997203,$4,jsonb_build_array(jsonb_build_object('type','text','data',jsonb_build_object('text',$4::text))),$5)`, conversationID, botID, time.Now().UnixNano(), text, eventID); err != nil {
 			t.Fatalf("seed message: %v", err)
@@ -130,7 +153,6 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM bot_accounts WHERE bot_id=$1`, botID)
 	})
 
-	extractor := &recordingExtractor{botID: botID}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker, err := memoryapp.NewExtractionWorker(repo, extractor, scopeService, memoryapp.ExtractionWorkerOptions{
 		Enabled:          func() bool { return true },
@@ -172,73 +194,42 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	}
 	extractor.mu.Unlock()
 
+	for _, fixture := range fixtures {
+		if fixture.status == "" {
+			var stored bool
+			if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM memories WHERE bot_id=$1 AND content=$2)`, botID, fixture.content).Scan(&stored); err != nil || stored {
+				t.Fatalf("invalid attribution stored=%v: %v", stored, err)
+			}
+			continue
+		}
+		var status domain.Status
+		var evidence int
+		if err := pool.QueryRow(ctx, `SELECT m.status, (SELECT count(*) FROM memory_fact_sources f WHERE f.memory_id=m.memory_id)
+ FROM memories m WHERE m.bot_id=$1 AND m.content=$2 AND m.evidence_kind=$3
+ AND m.source_conversation_id=$4 AND EXISTS(SELECT 1 FROM messages s WHERE s.id=m.source_message_id AND s.text_content=$5)`,
+			botID, fixture.content, fixture.kind, conversationID, fixture.source).Scan(&status, &evidence); err != nil || status != fixture.status || evidence != 1 {
+			t.Fatalf("%s evidence=%d status=%s, want %s: %v", fixture.kind, evidence, status, fixture.status, err)
+		}
+	}
 	memoryService, err := memoryapp.NewService(repo)
-	if err != nil {
-		t.Fatalf("new memory service: %v", err)
-	}
-	memoryService.SetReadPolicies(scopeService)
-	var memoryID, subjectID string
-	if err := pool.QueryRow(ctx, `SELECT memory_id::text, subject_id FROM memories WHERE bot_id=$1 AND content='本人自述：我喜欢乌龙茶'`, botID).Scan(&memoryID, &subjectID); err != nil {
-		t.Fatalf("read candidate: %v", err)
-	}
-	job := seedPersonalRecallJob(t, repo.pool, conversationID.String(), botID, 997203)
-	ctx = memorycontracts.WithReplyJob(ctx, job.ID, job.Claim)
-	req := memorycontracts.RecallRequest{BotID: botID, Kind: "group", TargetID: groupID, ConversationID: conversationID.String(), Query: "喜欢", Limit: 5, SubjectType: "user", SubjectID: subjectID}
-	before, err := memoryService.Recall(ctx, req)
-	if err != nil || len(before.Items) != 0 {
-		t.Fatalf("candidate recall before approval = %d err=%v", len(before.Items), err)
-	}
-	if err := memoryService.Approve(ctx, memoryID, "admin"); err != nil {
-		t.Fatalf("approve candidate: %v", err)
-	}
-	after, err := memoryService.Recall(ctx, req)
-	if err != nil || len(after.Items) != 1 || !strings.Contains(after.Items[0].Content, "本人自述：我喜欢") {
-		t.Fatalf("approved recall = %+v err=%v", after, err)
-	}
-	for _, sample := range []struct {
-		content, edit, subject, subjectID string
-	}{
-		{"我住在雾港", "", "user", "997203"},
-		{"我在晨灯书店工作", "在晨灯书店工作", "user", "997203"},
-		{"I live in Mist Harbor", "", "user", "997203"},
-		{"本群每周五读书", "本群周五举办读书活动", "group", "997202"},
-	} {
-		var id string
-		var total int
-		if err := pool.QueryRow(ctx, `SELECT min(memory_id::text),count(*) FROM memories WHERE bot_id=$1 AND content=$2 AND fact_key IS NULL AND subject_type=$3 AND subject_id=$4 AND review_reason=''`, botID, sample.content, sample.subject, sample.subjectID).Scan(&id, &total); err != nil || total != 1 {
-			t.Fatalf("exact candidate %q count=%d: %v", sample.content, total, err)
-		}
-		if sample.edit == "" {
-			err = memoryService.Approve(ctx, id, "admin")
-			sample.edit = sample.content
-		} else {
-			err = memoryService.ApproveWithEdit(ctx, id, "admin", sample.edit, "", nil)
-		}
-		got, ok, readErr := repo.Get(ctx, id)
-		if err != nil || readErr != nil || !ok || got.Content != sample.edit || got.Status != domain.StatusActive || got.FactKey != "" {
-			t.Fatalf("approval for %q: %+v %v %v", sample.content, got, err, readErr)
-		}
-	}
-	rows, err := pool.Query(ctx, `SELECT memory_id::text FROM memories WHERE bot_id=$1 AND subject_type='unknown' AND review_reason='evidence_insufficient'`, botID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var unknown []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		unknown = append(unknown, id)
+	memoryService.SetReadPolicies(scopeService)
+	job := seedPersonalRecallJob(t, pool, conversationID.String(), botID, 997203)
+	replyCtx := memorycontracts.WithReplyJob(ctx, job.ID, job.Claim)
+	snapshot, err := memoryService.CoreSnapshot(replyCtx, memorycontracts.ProfileRequest{
+		BotID: botID, UserID: 997203, Kind: "group", TargetID: groupID, ConversationID: conversationID.String(),
+	})
+	if err != nil || len(snapshot.Personal) != 1 || snapshot.Personal[0].Value != "提前整理地图" {
+		t.Fatalf("unexpected core preferences %+v: %v", snapshot.Personal, err)
 	}
-	rows.Close()
-	if len(unknown) != 3 || rows.Err() != nil {
-		t.Fatalf("unverified candidates: %v %v", unknown, rows.Err())
+	if len(snapshot.Memories) != 2 {
+		t.Fatalf("expected only the active group and relationship memories: %+v", snapshot.Memories)
 	}
-	for _, id := range unknown {
-		if err := memoryService.ApproveWithEdit(ctx, id, "admin", "我住在雾港", "", nil); !errors.Is(err, memoryapp.ErrFactEvidenceRequired) {
-			t.Fatalf("unverified approval: %v", err)
+	for _, item := range snapshot.Memories {
+		if item.SubjectType != "group" && (item.SubjectType != "relationship" || item.SubjectID != "997201:997203") {
+			t.Fatalf("unexpected core subject: %s %s", item.SubjectType, item.SubjectID)
 		}
 	}
 }

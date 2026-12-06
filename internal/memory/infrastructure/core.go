@@ -93,7 +93,9 @@ func (r *Repo) CoreMemories(ctx context.Context, in contracts.ProfileRequest) ([
 		filter predicate.Memory
 		limit  int
 	}{
-		{memory.And(memory.SubjectType(string(domain.SubjectRelationship)), memory.SubjectID(fmt.Sprintf("%d:%d", in.BotID, in.UserID))), 1},
+		{memory.And(memory.SubjectType(string(domain.SubjectRelationship)), memory.SubjectID(fmt.Sprintf("%d:%d", in.BotID, in.UserID)),
+			memory.Or(memory.EvidenceKind(string(domain.EvidenceSelfReport)),
+				memory.And(memory.Origin(string(domain.OriginManual)), memory.ApprovedByNEQ("")))), 1},
 		{memory.And(memory.SubjectType(string(domain.SubjectAgent)), memory.SubjectID(strconv.FormatInt(in.BotID, 10))), 1},
 	}
 	if in.Kind == "group" {

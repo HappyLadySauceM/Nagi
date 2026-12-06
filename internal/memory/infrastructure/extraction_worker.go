@@ -479,16 +479,11 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
-		category := candidate.Category
-		if candidate.Learning != nil {
-			category = strings.TrimSpace(candidate.Learning.Category)
+		if candidate.Learning == nil {
+			result.Suppressed++
+			continue
 		}
-		if category == "" && candidate.ProfileProposal != nil {
-			category = candidate.ProfileProposal.Predicate
-		}
-		if category == "" && candidate.FactProposal != nil {
-			category = candidate.FactProposal.Predicate
-		}
+		category := strings.TrimSpace(candidate.Learning.Category)
 		var previouslyForgotten bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM forgotten_memory_origins
  WHERE message_id=$1 AND (category='' OR category=$2) AND (subject_type='' OR subject_type=$3) AND (subject_id='' OR subject_id=$4))`,
@@ -500,95 +495,17 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			continue
 		}
 		candidate.SourceConversationID = batch.Scope.ConversationID
-		if candidate.Learning != nil {
-			created, duplicate, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
-			if err != nil {
-				return domain.FinalizeResult{}, err
-			}
-			switch {
-			case created:
-				result.Created++
-			case duplicate:
-				result.Duplicates++
-			default:
-				result.Suppressed++
-			}
-			continue
-		}
-		profile, profileCreated, err := r.storeProfileObservation(ctx, tx, batch.Scope, candidate)
+		created, duplicate, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
 		if err != nil {
 			return domain.FinalizeResult{}, err
 		}
-		if profile {
-			if profileCreated {
-				result.Created++
-			} else {
-				result.Suppressed++
-			}
-			continue
-		}
-		if observation, profileCopy := legacyProfileIdentity(candidate); profileCopy {
-			observation.Portable = observation.Portable && batch.Scope.ScopeType == "group"
-			blocked, err := profileCopyBlocked(ctx, tx, batch.Scope, candidate.SourceMessageID, candidate.SourceSenderID, observation)
-			if err != nil {
-				return domain.FinalizeResult{}, err
-			}
-			if blocked {
-				result.Suppressed++
-				continue
-			}
-		}
-		handled, created, suppressed, err := r.finalizeFactCandidate(ctx, tx, batch, &candidate)
-		if err != nil {
-			return domain.FinalizeResult{}, err
-		}
-		if handled {
-			switch {
-			case created:
-				result.Created++
-			case suppressed:
-				result.Suppressed++
-			default:
-				result.Duplicates++
-			}
-			continue
-		}
-		key := domain.ComputeDedupeKey(candidate.BotID, candidate.Visibility, candidate.OwnerKey, candidate.SubjectType, candidate.SubjectID, candidate.Content)
-		var existingStatus string
-		err = tx.QueryRow(ctx, `SELECT status FROM memories WHERE dedupe_key=$1 AND status IN ('candidate','active','deleted','superseded','archived') ORDER BY created_at LIMIT 1`, key).Scan(&existingStatus)
-		if err == nil {
-			if existingStatus == string(domain.StatusDeleted) || existingStatus == string(domain.StatusSuperseded) || existingStatus == string(domain.StatusArchived) {
-				result.Suppressed++
-			} else {
-				result.Duplicates++
-			}
-			continue
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return domain.FinalizeResult{}, err
-		}
-		if allowed, err := r.memoryStorageAllows(ctx, tx, candidate.BotID, candidate.SourceConversationID, candidate.Content); err != nil {
-			return domain.FinalizeResult{}, err
-		} else if !allowed {
-			result.Suppressed++
-			continue
-		}
-		admitted, err := groupMaintenanceAdmission(ctx, tx, candidate, r.maintenance.GroupCapacity)
-		if err != nil {
-			return domain.FinalizeResult{}, err
-		}
-		if !admitted {
-			result.Suppressed++
-			continue
-		}
-		affected, err := insertExtractionMemory(ctx, tx, candidate, key)
-		if err != nil {
-			return domain.FinalizeResult{}, err
-		}
-		if affected == 0 {
-			result.Duplicates++
-		} else {
+		switch {
+		case created:
 			result.Created++
+		case duplicate:
+			result.Duplicates++
+		default:
+			result.Suppressed++
 		}
 	}
 	for _, job := range batch.Jobs {
@@ -863,29 +780,4 @@ func cancelClaimedBatchTx(ctx context.Context, tx *db.Tx, batch domain.Extractio
 		}
 	}
 	return nil
-}
-
-func insertExtractionMemory(ctx context.Context, tx *db.Tx, memory domain.Memory, dedupeKey string) (int64, error) {
-	subjectType := memory.SubjectType
-	subjectID := strings.TrimSpace(memory.SubjectID)
-	if subjectType == "" {
-		subjectType = domain.SubjectUnknown
-	}
-	if subjectType == domain.SubjectUnknown && subjectID == "" {
-		subjectID = domain.ExtractionUnknownSubjectID(memory.SourceMessageID, memory.SourceSenderID)
-	}
-	result, err := tx.Exec(ctx, `
-		INSERT INTO memories
-			(memory_id, visibility, owner_key, content, source, confidence, status, approved_by,
-			 bot_id, source_message_id, source_sender_id, origin, subject_type, subject_id,
-			 dedupe_key, review_reason, source_conversation_id)
-		VALUES ($1::uuid,$2,$3,$4,$5,$6,'candidate','',$7,$8,$9,'extraction',$10,$11,$12,$13,NULLIF($14,'')::uuid)
-		ON CONFLICT DO NOTHING`,
-		uuid.NewString(), memory.Visibility, memory.OwnerKey, memory.Content, memory.Source,
-		memory.Confidence, memory.BotID, memory.SourceMessageID, memory.SourceSenderID,
-		string(subjectType), subjectID, dedupeKey, memory.ReviewReason, memory.SourceConversationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }

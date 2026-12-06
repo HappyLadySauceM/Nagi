@@ -577,16 +577,11 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		fact, ok := memorydomain.FactFromContent(row.Content)
-		if !ok {
-			t.Fatalf("invalid fixture fact %q", row.Content)
-		}
-		row.FactKey = fact.Key(row, memorydomain.ExtractionScope{ConversationID: ingested.ConversationID, ScopeType: "group", ScopeID: 22, AuthorizationEventID: event})
 		id, err := repo.Insert(ctx, row)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, `UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, row.FactKey); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, "fixture:"+id); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id) VALUES(gen_random_uuid(),$1,$2,$3)`, id, row.SourceMessageID, event); err != nil {

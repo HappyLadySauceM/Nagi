@@ -73,17 +73,12 @@ func TestIntentFactsQualifySourceBeforeLimit(t *testing.T) {
 	}
 	base := domain.Memory{BotID: bot, OwnerKey: fmt.Sprint(group), Visibility: domain.VisibilityGroup, Content: "本人自述：我喜欢fixture_fact relevant", SourceMessageID: good, SubjectType: domain.SubjectUser, SubjectID: "22", Status: domain.StatusActive, ApprovedBy: "fixture", Confidence: .1}
 	insert := func(item domain.Memory) string {
-		fact, ok := domain.FactFromContent(item.Content)
-		if !ok {
-			t.Fatalf("invalid fixture fact %q", item.Content)
-		}
-		item.FactKey = fact.Key(item, domain.ExtractionScope{ConversationID: conversation, ScopeType: "group", ScopeID: group, AuthorizationEventID: event})
 		id, err := repo.Insert(ctx, item)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if item.SourceMessageID != 0 {
-			if _, err := pool.Exec(ctx, `UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, item.FactKey); err != nil {
+			if _, err := pool.Exec(ctx, `UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, "fixture:"+id); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := pool.Exec(ctx, `INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id) VALUES($1,$2,$3,$4)`, uuid.NewString(), id, item.SourceMessageID, event); err != nil {

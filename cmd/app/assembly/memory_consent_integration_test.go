@@ -1813,10 +1813,6 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 			t.Fatal(err)
 		}
 		const sourceText = "我最喜欢的茶是雾芽乌龙"
-		fact, ok := memorydomain.FactFromContent(sourceText)
-		if !ok {
-			t.Fatal("invalid fixture fact")
-		}
 		archive := func(platform, sender, group int64) conversationdomain.IngestResult {
 			t.Helper()
 			result, err := sourceRepo.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.KindGroup, TargetID: group, PlatformMessageID: platform, SenderID: sender, Text: sourceText, Segments: []obdomain.Segment{obdomain.Text(sourceText)}, ArchiveOnly: true})
@@ -1837,13 +1833,13 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 		if err != nil || !allowed || generation <= 0 {
 			t.Fatalf("generation=%d allowed=%v err=%v", generation, allowed, err)
 		}
-		record := memorydomain.Memory{BotID: bot, Visibility: memorydomain.VisibilityGroup, OwnerKey: fmt.Sprint(groupA), SourceMessageID: primary.MessageID, SourceSenderID: person, SubjectType: memorydomain.SubjectUser, SubjectID: fmt.Sprint(person), Content: fact.Content(), Status: memorydomain.StatusActive, Origin: memorydomain.OriginExtraction, ApprovedBy: "fixture"}
+		record := memorydomain.Memory{BotID: bot, Visibility: memorydomain.VisibilityGroup, OwnerKey: fmt.Sprint(groupA), SourceMessageID: primary.MessageID, SourceSenderID: person, SubjectType: memorydomain.SubjectUser, SubjectID: fmt.Sprint(person), Content: "本人自述：" + sourceText, Status: memorydomain.StatusActive, Origin: memorydomain.OriginExtraction, ApprovedBy: "fixture"}
 		id, err = memoryRepo.Insert(ctx, record)
 		if err != nil {
 			t.Fatal(err)
 		}
 		expectedContent = record.Content
-		key := fact.Key(record, memorydomain.ExtractionScope{BotID: bot, ConversationID: primary.ConversationID, ScopeType: "group", ScopeID: groupA, AuthorizationEventID: generation})
+		key := fmt.Sprintf("fixture:archived-source:%d", primary.MessageID)
 		exec(`UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, key)
 		attach := func(sources ...conversationdomain.IngestResult) {
 			t.Helper()
