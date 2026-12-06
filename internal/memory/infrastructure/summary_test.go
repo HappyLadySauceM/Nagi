@@ -36,6 +36,7 @@ func TestSummaryCountsMemoriesAndExtractionJobs(t *testing.T) {
 		{BotID: botID, Visibility: domain.VisibilityGroup, OwnerKey: "996002", Content: "candidate", Status: domain.StatusCandidate},
 		{BotID: botID, Visibility: domain.VisibilityGroup, OwnerKey: "996002", Content: "superseded", Status: domain.StatusSuperseded},
 		{BotID: botID, Visibility: domain.VisibilityBotShared, Content: "shared", Status: domain.StatusActive},
+		{BotID: botID, Visibility: domain.VisibilityGroup, OwnerKey: "996002", Content: "archived", Status: domain.StatusArchived},
 	}
 	for _, seed := range seeds {
 		if _, err := repo.Insert(ctx, seed); err != nil {
@@ -73,11 +74,8 @@ func TestSummaryCountsMemoriesAndExtractionJobs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory summary: %v", err)
 	}
-	if summary.Total != 4 || summary.Active != 2 || summary.Candidate != 1 || summary.Superseded != 1 {
+	if summary.Total != 5 || summary.Active != 2 || summary.Candidate != 1 || summary.Superseded != 1 || summary.Archived != 1 {
 		t.Fatalf("memory summary = %+v", summary)
-	}
-	if summary.ByVisibility[domain.VisibilityGroup] != 3 || summary.ByVisibility[domain.VisibilityBotShared] != 1 {
-		t.Fatalf("visibility summary = %+v", summary.ByVisibility)
 	}
 	extraction, err := repo.ExtractionSummary(ctx, botID)
 	if err != nil {

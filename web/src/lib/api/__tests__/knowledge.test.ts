@@ -13,7 +13,7 @@ const SUMMARY = {
     Active: 12,
     Candidate: 5,
     Superseded: 2,
-    ByVisibility: { bot_shared: 3, group: 8, private_user: 5, conversation: 3 },
+    Archived: 3,
   },
   Extraction: {
     Enabled: false,
@@ -22,11 +22,7 @@ const SUMMARY = {
     FailedJobs: 3,
     LastErrorCode: 'model_timeout',
   },
-  Prompts: {
-    'chat.reply': { ActiveVersion: 1, Source: 'builtin' },
-    'intent.participation': { ActiveVersion: 3, Source: 'local' },
-    'memory.extraction': { ActiveVersion: 1, Source: 'builtin' },
-  },
+
 }
 
 const PREVIEW = {
@@ -108,10 +104,9 @@ describe('knowledge adapter', () => {
     const summary = toKnowledgeSummary(SUMMARY)
 
     expect(summary.memories.total).toBe(19)
-    expect(summary.memories.byVisibility.conversation).toBe(3)
+    expect(summary.memories.archived).toBe(3)
     expect(summary.extraction.enabled).toBe(false)
     expect(summary.extraction.lastErrorCode).toBe('model_timeout')
-    expect(summary.prompts['intent.participation']).toEqual({ activeVersion: 3, source: 'local' })
   })
 
   it('keeps skipped memory and history layers explicit', () => {

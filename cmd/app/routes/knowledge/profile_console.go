@@ -169,3 +169,50 @@ func (h *Handler) changeProfileEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	common.WriteSuccess(w, nil)
 }
+
+func (h *Handler) writeProfileEntry(w http.ResponseWriter, r *http.Request) {
+	query, ok := h.profileQuery(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		SourceConversationID string    `json:"source_conversation_id"`
+		SourceMessageID      string    `json:"source_message_id"`
+		Category             string    `json:"category"`
+		Content              string    `json:"content"`
+		ExpectedUpdatedAt    time.Time `json:"expected_updated_at"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || !errors.Is(decoder.Decode(new(json.RawMessage)), io.EOF) {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid profile entry")
+		return
+	}
+	conversation, conversationErr := uuid.Parse(body.SourceConversationID)
+	messageID, messageErr := strconv.ParseInt(body.SourceMessageID, 10, 64)
+	category, content := strings.TrimSpace(body.Category), strings.TrimSpace(body.Content)
+	if conversationErr != nil || conversation == uuid.Nil || messageErr != nil || messageID <= 0 ||
+		category == "" || utf8.RuneCountInString(category) > 80 || strings.ContainsRune(category, 0) ||
+		content == "" || utf8.RuneCountInString(content) > 500 || strings.ContainsRune(content, 0) {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid profile entry content or source")
+		return
+	}
+	write := domain.ProfileEntryWrite{
+		BotID: query.BotID, Kind: query.Kind, ProfileID: query.ID, Content: content, Category: category,
+		SourceConversationID: conversation.String(), SourceMessageID: messageID, Actor: middleware.ActorFrom(r.Context()),
+	}
+	if raw := r.PathValue("entry"); raw != "" {
+		entry, err := uuid.Parse(raw)
+		if err != nil || entry == uuid.Nil || body.ExpectedUpdatedAt.IsZero() {
+			common.WriteFailure(w, http.StatusBadRequest, "invalid profile entry identifier or revision")
+			return
+		}
+		write.EntryID, write.ExpectedUpdatedAt = entry.String(), body.ExpectedUpdatedAt
+	}
+	id, err := h.svcCtx.Memory.WriteProfileEntry(r.Context(), write)
+	if err != nil {
+		writeProfileError(w, err)
+		return
+	}
+	common.WriteSuccess(w, map[string]string{"id": id})
+}

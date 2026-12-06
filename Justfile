@@ -105,7 +105,8 @@ verify-repo:
     trap 'rm -f "$log"' EXIT
     go vet -tags integration ./...
     set +e
-    go test -tags integration -count=1 -timeout=25m ./... 2>&1 | tee "$log"
+    # dbtest.Open 串行持有数据库锁，按包运行以免锁等待计入单个用例的超时。
+    go test -p=1 -tags integration -count=1 -timeout=25m ./... 2>&1 | tee "$log"
     status="${PIPESTATUS[0]}"
     set -e
     if grep -q 'dbtest\.Open disabled' "$log" || grep -q 'NAGI_TEST_DSN required when NAGI_TEST_USE_DB=1' "$log"; then

@@ -41,3 +41,17 @@ func (s *Service) ChangeProfileEntry(ctx context.Context, change domain.ProfileC
 	return repo.ProfileLifecycle(ctx, change.BotID, change.ProfileID, change.SourceKind, change.SourceID,
 		change.EntryID, change.ExpectedUpdatedAt, change.Action)
 }
+
+type profileEntryWriter interface {
+	WriteProfileEntry(context.Context, domain.ProfileEntryWrite) (string, error)
+}
+
+// WriteProfileEntry saves an entry through the profile management port.
+// WriteProfileEntry 通过档案管理端口保存条目。
+func (s *Service) WriteProfileEntry(ctx context.Context, write domain.ProfileEntryWrite) (string, error) {
+	repo, ok := s.repo.(profileEntryWriter)
+	if !ok {
+		return "", domain.ErrProfileConsoleUnavailable
+	}
+	return repo.WriteProfileEntry(ctx, write)
+}

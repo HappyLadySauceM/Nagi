@@ -114,11 +114,10 @@ func decodeData(t *testing.T, body []byte) map[string]any {
 	return envelope.Data
 }
 
-func TestSummaryReturnsMemoryExtractionAndPromptCounters(t *testing.T) {
+func TestSummaryReturnsMemoryAndLearningCounters(t *testing.T) {
 	repo := &fakeMemoryRepo{summary: memorydomain.KnowledgeSummary{
 		Memories: memorydomain.MemorySummary{
-			Total: 4, Active: 2, Candidate: 1, Superseded: 1,
-			ByVisibility: map[memorydomain.Visibility]int64{memorydomain.VisibilityGroup: 3},
+			Total: 5, Active: 2, Candidate: 1, Superseded: 1, Archived: 1,
 		},
 		Extraction: memorydomain.ExtractionSummary{PendingJobs: 2, ProcessingJobs: 1, FailedJobs: 1, LastErrorCode: "model_timeout"},
 	}}
@@ -137,22 +136,14 @@ func TestSummaryReturnsMemoryExtractionAndPromptCounters(t *testing.T) {
 	}
 	data := decodeData(t, rec.Body.Bytes())
 	memories, _ := data["Memories"].(map[string]any)
-	if memories["Total"] != float64(4) || memories["Active"] != float64(2) || memories["Candidate"] != float64(1) || memories["Superseded"] != float64(1) {
+	if memories["Total"] != float64(5) || memories["Active"] != float64(2) || memories["Candidate"] != float64(1) || memories["Superseded"] != float64(1) || memories["Archived"] != float64(1) {
 		t.Fatalf("memory counters = %#v", memories)
-	}
-	byVisibility, _ := memories["ByVisibility"].(map[string]any)
-	if byVisibility["group"] != float64(3) || byVisibility["bot_shared"] != float64(0) {
-		t.Fatalf("visibility counters = %#v", byVisibility)
 	}
 	extraction, _ := data["Extraction"].(map[string]any)
 	if extraction["Enabled"] != true || extraction["PendingJobs"] != float64(2) || extraction["LastErrorCode"] != "model_timeout" {
 		t.Fatalf("extraction counters = %#v", extraction)
 	}
-	prompts, _ := data["Prompts"].(map[string]any)
-	chat, _ := prompts["chat.reply"].(map[string]any)
-	if chat["ActiveVersion"] != float64(1) || chat["Source"] != "builtin" {
-		t.Fatalf("prompt summary = %#v", chat)
-	}
+
 }
 
 func TestPreviewExampleNeverReadsRealMemory(t *testing.T) {

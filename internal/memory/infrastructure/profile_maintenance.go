@@ -332,9 +332,15 @@ func (r *Repo) ProfileLifecycle(ctx context.Context, botID, userID int64, source
 		if key.archived {
 			return memoryapp.ErrMemoryStatusConflict
 		}
-		_, err = tx.Exec(ctx, `UPDATE memories SET pinned=$7,updated_at=clock_timestamp(),authorization_version=authorization_version+1
+		result, pinErr := tx.Exec(ctx, `UPDATE memories SET pinned=$7,updated_at=clock_timestamp(),authorization_version=authorization_version+1
    WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget AND f.pinned<>$7)`,
 			append(key.args(), action == domain.MemoryPin)...)
+		if pinErr != nil {
+			return pinErr
+		}
+		if result.RowsAffected() == 0 {
+			return tx.Commit(ctx)
+		}
 	case domain.MemoryForget:
 		err = forgetProfile(ctx, tx, key, true)
 		if err == nil {
@@ -346,6 +352,9 @@ func (r *Repo) ProfileLifecycle(ctx context.Context, botID, userID int64, source
 		return memoryapp.ErrMemoryInvalid
 	}
 	if err != nil {
+		return err
+	}
+	if err := recordConsoleMemoryEvent(ctx, tx, botID, id, strings.ToUpper(string(action))); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

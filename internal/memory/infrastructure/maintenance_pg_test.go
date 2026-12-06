@@ -185,8 +185,8 @@ func TestGroupMemoryMaintenanceArchivesRestoresPurgesAndSuppressesReplay(t *test
 		t.Fatalf("archive state = %+v, err=%v", stored, err)
 	}
 	result, err := repo.MemorySummary(f.ctx, f.bot)
-	if err != nil || result.Total != 1 || result.Active != 1 {
-		t.Fatalf("archived memory reached summary: %+v, err=%v", result, err)
+	if err != nil || result.Total != 2 || result.Active != 1 || result.Archived != 1 {
+		t.Fatalf("archive count missing from summary: %+v, err=%v", result, err)
 	}
 	search := domain.SearchRequest{BotID: f.bot, Kind: "group", TargetID: f.group, Query: "雾港读书"}
 	items, err := repo.SearchVisible(f.ctx, search)

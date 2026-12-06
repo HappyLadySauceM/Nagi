@@ -69,7 +69,8 @@ SnowLuma 的 WS 服务端强制校验 token，不带或填错会被拒绝握手�
 | GET | `/api/v1/contacts?bot_id=` `/api/v1/groups?bot_id=` | 账号级目录查询 |
 | GET | `/api/v1/groups/{id}/members?bot_id=&refresh=true` | 群成员，可强制刷新 |
 | GET/PUT | `/api/v1/scopes` `/api/v1/scopes/{type}/{id}` | 作用域策略 |
-| GET/POST/PATCH/DELETE | `/api/v1/memories` `/api/v1/memories/{id}` | 长期记忆 |
+| GET | `/api/v1/memory-profiles` `/api/v1/memory-profiles/{kind}/{profile}` | 按账号读取个人与群档案 |
+| POST/PUT/PATCH | `/api/v1/memory-profiles/{kind}/{profile}/entries` 或指定条目 | 新增、纠正及维护档案记忆 |
 | GET | `/api/v1/metrics` | 消息、任务、决策、记忆聚合计数 |
 | GET | `/api/v1/tools` | 已注册工具、权限项与默认授予状态 |
 | GET | `/api/v1/intent/decisions(/{id})` | 决策记录与可解释步骤 |

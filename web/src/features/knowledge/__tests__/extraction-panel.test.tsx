@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiRequest } from '../../../lib/api/client'
 import { ExtractionPanel } from '../components/extraction-panel'
+import { ExtractionSettingsPanel } from '../components/extraction-settings-panel'
 
 vi.mock('../../../lib/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/api/client')>()
@@ -54,13 +55,13 @@ function job(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function renderPanel() {
+function renderPanel(panel = <ExtractionPanel />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <ExtractionPanel />
+      {panel}
     </QueryClientProvider>,
   )
 }
@@ -117,14 +118,12 @@ afterEach(() => {
 
 describe('ExtractionPanel', () => {
   it('shows the global read-only settings and the default-off explanation', async () => {
-    renderPanel()
+    renderPanel(<ExtractionSettingsPanel />)
 
     expect(await screen.findByText('未开启（默认关闭）')).toBeVisible()
     expect(screen.getByText('全局只读')).toBeVisible()
-    expect(screen.getByText(/作用域为/)).toBeVisible()
     expect(screen.getByText(/重新开启后继续处理积压/)).toBeVisible()
-    expect(screen.getByText(/人工审批：抽取结果先进入候选/)).toBeVisible()
-    expect(screen.getByText('model_timeout')).toBeVisible()
+    expect(mockedRequest).not.toHaveBeenCalledWith(expect.stringContaining('/jobs?'), expect.anything())
   })
 
   it('allows only one failed job with an available source to retry', async () => {
@@ -138,7 +137,7 @@ describe('ExtractionPanel', () => {
     expect(retryButtons[2]).toBeDisabled()
 
     fireEvent.click(retryButtons[0])
-    expect(await screen.findByText('重新排队该抽取任务？')).toBeVisible()
+    expect(await screen.findByText('重新排队该学习任务？')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '确认重试' }))
 
     await waitFor(() =>

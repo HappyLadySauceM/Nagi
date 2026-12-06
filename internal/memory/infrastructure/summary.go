@@ -7,49 +7,25 @@ import (
 )
 
 // MemorySummary counts the current non-deleted memory rows of one bot by state
-// and visibility. Physical deletion has already removed rows, so no historical
+// including archives. Physical deletion has already removed rows, so no historical
 // deleted total is fabricated here.
-// MemorySummary 按状态与可见性统计单个机器人当前未被物理删除的记忆行；
+// MemorySummary 按状态统计单个机器人当前未被物理删除的记忆行；
 // 物理删除的行已不存在，这里不伪造历史删除总数。
 func (r *Repo) MemorySummary(ctx context.Context, botID int64) (domain.MemorySummary, error) {
 	var out domain.MemorySummary
 	err := r.pool.QueryRow(ctx, `
 		SELECT
-			COUNT(*) FILTER (WHERE status IN ('candidate','active','superseded')),
+			COUNT(*) FILTER (WHERE status IN ('candidate','active','superseded','archived')),
 			COUNT(*) FILTER (WHERE status = 'active'),
 			COUNT(*) FILTER (WHERE status = 'candidate'),
-			COUNT(*) FILTER (WHERE status = 'superseded')
+			COUNT(*) FILTER (WHERE status = 'superseded'),
+			COUNT(*) FILTER (WHERE status = 'archived')
 		FROM memories
-		WHERE bot_id = $1`, botID).Scan(&out.Total, &out.Active, &out.Candidate, &out.Superseded)
+		WHERE bot_id = $1`, botID).Scan(&out.Total, &out.Active, &out.Candidate, &out.Superseded, &out.Archived)
 	if err != nil {
 		return domain.MemorySummary{}, err
 	}
-	out.ByVisibility = map[domain.Visibility]int64{
-		domain.VisibilityBotShared:    0,
-		domain.VisibilityGroup:        0,
-		domain.VisibilityPrivateUser:  0,
-		domain.VisibilityConversation: 0,
-	}
-	rows, err := r.pool.Query(ctx, `
-		SELECT visibility, COUNT(*)
-		FROM memories
-		WHERE bot_id = $1 AND status IN ('candidate','active','superseded')
-		GROUP BY visibility`, botID)
-	if err != nil {
-		return domain.MemorySummary{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var visibility string
-		var count int64
-		if err := rows.Scan(&visibility, &count); err != nil {
-			return domain.MemorySummary{}, err
-		}
-		out.ByVisibility[domain.Visibility(visibility)] = count
-	}
-	if err := rows.Err(); err != nil {
-		return domain.MemorySummary{}, err
-	}
+
 	return out, nil
 }
 

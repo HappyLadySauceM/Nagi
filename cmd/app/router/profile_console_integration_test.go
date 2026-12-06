@@ -64,7 +64,7 @@ func TestMemoryProfileConsole(t *testing.T) {
 	}
 	exec(`INSERT INTO bot_accounts(bot_id,nickname) VALUES ($1,'Console fixture A'),($2,'Console fixture B')`, bot, other)
 	t.Cleanup(func() {
-		for _, table := range []string{"memory_maintenance_runs", "memories", "messages", "conversations", "scope_policies", "scope_memory_authorization_events", "bot_accounts"} {
+		for _, table := range []string{"memory_events", "memory_maintenance_runs", "memory_replacements", "memories", "messages", "conversations", "scope_policies", "scope_memory_authorization_events", "bot_accounts"} {
 			exec("DELETE FROM "+table+" WHERE bot_id IN ($1,$2)", bot, other)
 		}
 	})
@@ -243,4 +243,107 @@ func TestMemoryProfileConsole(t *testing.T) {
 	if err != nil || !found || candidate.Status != domain.StatusCandidate {
 		t.Fatalf("restored group candidate status=%s found=%v err=%v", candidate.Status, found, err)
 	}
+	const manualGroup = 990025
+	event := policy(bot, scopedomain.ScopeGroup, manualGroup, true)
+	conversation := uuid.New()
+	exec(`INSERT INTO conversations(id,bot_id,kind,target_id) VALUES ($1,$2,'group',$3)`, conversation, bot, manualGroup)
+	var sourceID int64
+	const evidence = "编织使用蓝线，纠正为白线"
+	if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,direction,platform_message_id,
+ sender_id,text_content,segments,memory_authorization_event_id)
+ VALUES($1,$2,'incoming',106,$3,$4,jsonb_build_array(jsonb_build_object('type','text')),$5)
+ RETURNING id`, conversation, bot, user, evidence, event).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	write := map[string]any{
+		"source_conversation_id": conversation.String(),
+		"source_message_id":      strconv.FormatInt(sourceID, 10),
+		"content":                "蓝线",
+		"category":               "编织偏好",
+	}
+	groupPath = fmt.Sprintf("%s/group/%d", base, manualGroup)
+	wrongProfile := fmt.Sprintf("%s/personal/%d/entries", base, user+1)
+	request(http.MethodPost, wrongProfile+account, token, write, http.StatusNotFound)
+	request(http.MethodPost, groupPath+"/entries"+fmt.Sprintf("?bot_id=%d", other), token, write, http.StatusNotFound)
+	request(http.MethodPost, groupPath+"/entries"+account, "", write, http.StatusUnauthorized)
+	write["content"] = "来源中没有的值"
+	request(http.MethodPost, groupPath+"/entries"+account, token, write, http.StatusBadRequest)
+	write["content"] = "蓝线"
+	request(http.MethodPost, groupPath+"/entries"+account, token, write, http.StatusOK)
+	request(http.MethodPost, profile+"/entries"+account, token, write, http.StatusOK)
+	raw = request(http.MethodGet, profile+account, token, nil, http.StatusOK)
+	if !strings.Contains(string(raw), "蓝线") {
+		t.Fatalf("personal profile missing its evidence-bound entry: %s", raw)
+	}
+	raw = request(http.MethodGet, groupPath+account, token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil || len(details.Items) != 1 ||
+		details.Items[0].Content != "蓝线" || details.Items[0].Category != "编织偏好" ||
+		details.Items[0].SourceConversationID != conversation.String() ||
+		len(details.Items[0].Evidence) != 1 || details.Items[0].Evidence[0].MessageID != strconv.FormatInt(sourceID, 10) ||
+		details.Items[0].Evidence[0].Snippet != nil {
+		t.Fatalf("manual evidence detail with history disabled=%+v err=%v", details, err)
+	}
+	withHistory := scopedomain.Default(scopedomain.ScopeGroup, manualGroup)
+	withHistory.Enabled, withHistory.AllowMemoryRead, withHistory.AllowMemoryWrite, withHistory.AllowHistoryRead = true, true, true, true
+	withHistory.ReplyMode = scopedomain.ModeIntentBased
+	if err := scopes.Upsert(ctx, bot, withHistory); err != nil {
+		t.Fatal(err)
+	}
+	raw = request(http.MethodGet, groupPath+account, token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil || len(details.Items) != 1 || len(details.Items[0].Evidence) != 1 ||
+		details.Items[0].Evidence[0].Snippet == nil || *details.Items[0].Evidence[0].Snippet != evidence {
+		t.Fatalf("manual evidence detail with history enabled=%+v err=%v", details, err)
+	}
+	created := details.Items[0]
+	createdEvents := request(http.MethodGet, "/api/v1/memories/"+created.ID+"/events"+account, token, nil, http.StatusOK)
+	if !strings.Contains(string(createdEvents), `"operation":"CREATE"`) {
+		t.Fatalf("new entry missing create event: %s", createdEvents)
+	}
+	write["content"], write["expected_updated_at"] = "白线", created.UpdatedAt
+	correctURL := groupPath + "/entries/" + created.ID + account
+	request(http.MethodPut, correctURL, token, write, http.StatusOK)
+	request(http.MethodPut, correctURL, token, write, http.StatusConflict)
+	write["content"] = "蓝线"
+	request(http.MethodPost, groupPath+"/entries"+account, token, write, http.StatusConflict)
+	raw = request(http.MethodGet, profile+account, token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil {
+		t.Fatal(err)
+	}
+	var personalEntryFound bool
+	for _, entry := range details.Items {
+		if entry.SourceConversationID == conversation.String() && entry.Content == "蓝线" {
+			personalEntryFound = true
+		}
+		if entry.Content == "白线" {
+			t.Fatalf("group correction changed the personal profile: %+v", entry)
+		}
+	}
+	if !personalEntryFound {
+		t.Fatal("group correction removed the personal entry")
+	}
+	raw = request(http.MethodGet, groupPath+account, token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil || len(details.Items) != 1 || details.Items[0].Content != "白线" {
+		t.Fatalf("corrected group profile=%+v err=%v", details, err)
+	}
+	correctedEventsURL := "/api/v1/memories/" + details.Items[0].ID + "/events" + account
+	correctedEvents := request(http.MethodGet, correctedEventsURL, token, nil, http.StatusOK)
+	if !strings.Contains(string(correctedEvents), `"operation":"CORRECT"`) {
+		t.Fatalf("corrected entry missing event: %s", correctedEvents)
+	}
+	old, found, err := repo.Get(ctx, created.ID)
+	if err != nil || !found || old.Status != domain.StatusSuperseded {
+		t.Fatalf("replaced profile state=%+v found=%v err=%v", old, found, err)
+	}
+	withHistory.AllowMemoryWrite = false
+	if err := scopes.Upsert(ctx, bot, withHistory); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, correctedEventsURL, token, nil, http.StatusNotFound)
+	request(http.MethodGet, groupPath+account, token, nil, http.StatusNotFound)
+	request(http.MethodPost, groupPath+"/entries"+account, token, write, http.StatusNotFound)
+	raw = request(http.MethodGet, profile+account, token, nil, http.StatusOK)
+	if strings.Contains(string(raw), "蓝线") {
+		t.Fatalf("personal profile returned revoked evidence: %s", raw)
+	}
+
 }

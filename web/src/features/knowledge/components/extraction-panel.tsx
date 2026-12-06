@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { RefreshCw, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
@@ -23,13 +23,11 @@ import {
   EXTRACTION_JOB_STATUS_LABELS,
   type ExtractionJob,
   type ExtractionJobStatus,
-  type ExtractionSettings,
 } from '../../../lib/api/contracts'
-import { ApiError } from '../../../lib/api/client'
 import { describeError } from '../../../lib/errors'
 import { formatDateTime, formatRelativeTime } from '../../../lib/format'
 import { useAccountContext } from '../../accounts/account-context'
-import { useExtractionJobs, useExtractionSettings, useRetryExtractionJob, useSaveExtractionSettings } from '../queries'
+import { useExtractionJobs, useRetryExtractionJob } from '../queries'
 
 const JOB_STATUS_VARIANTS: Record<
   ExtractionJobStatus,
@@ -68,72 +66,6 @@ function scopeLabel(job: ExtractionJob): string {
   return kind ? `${kind} ${job.scopeId}` : '—'
 }
 
-const EXTRACTION_FIELDS = [
-  ['concurrency', '并发数', 1, 16],
-  ['batchMaxMessages', '单批消息上限', 1, 1000],
-  ['batchMaxRunes', '单批字符上限', 1, 1000000],
-  ['maxWaitMs', '最长等待（毫秒）', 0, 600000],
-  ['pollIntervalMs', '轮询间隔（毫秒）', 1, 60000],
-  ['leaseDurationMs', '租约时长（毫秒）', 1, 1800000],
-  ['maxAttempts', '最大尝试次数', 1, 10],
-] as const
-
-function ExtractionSettingsForm({ settings }: { settings: ExtractionSettings }) {
-  const save = useSaveExtractionSettings()
-  const [error, setError] = useState('')
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setError('')
-    const fields = new FormData(event.currentTarget)
-    const delays = String(fields.get('retryDelaysMs')).split(/[,，]/).map((value) => value.trim())
-    const retryDelaysMs = delays.map(Number)
-    if (delays.some((value) => !/^[0-9]+$/.test(value)) ||
-        retryDelaysMs.some((value) => !Number.isSafeInteger(value) || value < 1)) {
-      setError('请输入逗号分隔的正整数重试延迟。')
-      return
-    }
-    const next = { ...settings, enabled: fields.has('enabled'), retryDelaysMs }
-    for (const [field] of EXTRACTION_FIELDS) {
-      next[field] = Number(fields.get(field))
-    }
-    save.mutate(next, {
-      onSuccess: () => toast.success('抽取设置已保存'),
-      onError: (cause) => {
-        if (cause instanceof ApiError && cause.status === 409) {
-          setError('抽取设置已被其他页面修改，请刷新后重新编辑。')
-          return
-        }
-        setError(describeError(cause).description)
-      },
-    })
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-3">
-      <fieldset disabled={!settings.editable || save.isPending} className="space-y-3">
-        <label className="inline-flex items-center gap-2 text-sm">
-          <input type="checkbox" role="switch" name="enabled" defaultChecked={settings.enabled} />
-          自动抽取
-        </label>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {EXTRACTION_FIELDS.map(([field, label, min, max]) => (
-            <label key={field} className="space-y-1 text-xs text-muted-foreground">
-              <span>{label}</span>
-              <Input type="number" name={field} min={min} max={max} step={1} defaultValue={settings[field]} required />
-            </label>
-          ))}
-          <label className="space-y-1 text-xs text-muted-foreground">
-            <span>重试延迟（毫秒，逗号分隔）</span>
-            <Input name="retryDelaysMs" defaultValue={settings.retryDelaysMs.join(', ')} required />
-          </label>
-        </div>
-        {settings.editable ? <Button type="submit" size="sm">{save.isPending ? '保存中…' : '保存抽取设置'}</Button> : null}
-      </fieldset>
-      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-    </form>
-  )
-}
-
 export function ExtractionPanel() {
   const { selectedBotId, selectedAccount } = useAccountContext()
   const [status, setStatus] = useState<ExtractionJobStatus | ''>('')
@@ -142,7 +74,6 @@ export function ExtractionPanel() {
   const [limit, setLimit] = useState(20)
   const [pendingRetry, setPendingRetry] = useState<ExtractionJob | null>(null)
 
-  const settings = useExtractionSettings()
   const jobs = useExtractionJobs(selectedBotId, { status, conversationId, page, limit })
   const retry = useRetryExtractionJob()
 
@@ -161,7 +92,7 @@ export function ExtractionPanel() {
     }
     retry.mutate(pendingRetry.id, {
       onSuccess: () => {
-        toast.success('抽取任务已重新排队', {
+        toast.success('学习任务已重新排队', {
           description: '本次操作计入 1 次手动重试；失败的来源消息仍需保持可用。',
         })
         setPendingRetry(null)
@@ -172,25 +103,22 @@ export function ExtractionPanel() {
     })
   }
 
-  const data = settings.data
   const rows = jobs.data?.items ?? []
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="抽取设置与任务"
-        description={`抽取按同一授权代际分批执行。关闭后暂停新任务，重新开启后继续处理积压。当前账号：${selectedAccount?.nickname || selectedBotId || '未识别'}。`}
+        title="记忆维护"
+        description={`学习任务按当前会话授权处理。当前账号：${selectedAccount?.nickname || selectedBotId || '未识别'}。`}
         actions={
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              void settings.refetch()
-              void jobs.refetch()
-            }}
+            disabled={!selectedBotId || jobs.isFetching}
+            onClick={() => void jobs.refetch()}
           >
             <RefreshCw
-              className={settings.isFetching || jobs.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'}
+              className={jobs.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'}
               aria-hidden
             />
             刷新
@@ -198,39 +126,9 @@ export function ExtractionPanel() {
         }
       />
 
-      <Card className="space-y-4 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold">抽取设置</h2>
-          <Badge variant="outline">{data?.editable ? "全局配置" : "全局只读"}</Badge>
-          <Badge variant={data?.enabled ? 'success' : 'warning'}>
-            {settings.isLoading ? '读取中' : data?.enabled ? '已开启' : data?.source === 'database' ? '已暂停' : '未开启（默认关闭）'}
-          </Badge>
-        </div>
-        {settings.isLoading ? <Skeleton className="h-24 w-full" /> : null}
-        {settings.isError ? (
-          <FeedbackState
-            compact
-            variant="error"
-            error={settings.error}
-            onRetry={() => void settings.refetch()}
-          />
-        ) : null}
-        {data ? (
-          <>
-            <p className="text-xs text-muted-foreground">
-              作用域为全局，所有账号共用。来源 {data.source === 'database' ? '控制台配置' : '部署配置'} · 版本 {data.version}
-            </p>
-            <ExtractionSettingsForm key={data.version} settings={data} />
-            <p className="text-xs text-muted-foreground">
-              仅处理具有有效记忆写入授权的消息。人工审批：抽取结果先进入候选，审批后才进入生效记忆。
-            </p>
-          </>
-        ) : null}
-      </Card>
-
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-5 py-3">
-          <h2 className="text-sm font-semibold">抽取任务</h2>
+          <h2 className="text-sm font-semibold">学习任务</h2>
           <Badge variant="outline">最多手动重试 1 次</Badge>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Select
@@ -257,7 +155,9 @@ export function ExtractionPanel() {
           </div>
         </div>
 
-        {jobs.isLoading ? (
+        {!selectedBotId ? (
+          <FeedbackState variant="empty" title="先选择机器人账号" />
+        ) : jobs.isLoading ? (
           <div className="space-y-2 p-5">
             {Array.from({ length: 5 }).map((_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
@@ -272,7 +172,7 @@ export function ExtractionPanel() {
         ) : rows.length === 0 ? (
           <FeedbackState
             variant="empty"
-            title={status || conversationId ? '没有匹配的抽取任务' : '还没有抽取任务'}
+            title={status || conversationId ? '没有匹配的学习任务' : '还没有学习任务'}
             description={
               status || conversationId
                 ? '当前筛选条件下没有任务，可调整状态或清空会话 ID。'
@@ -280,7 +180,7 @@ export function ExtractionPanel() {
             }
           />
         ) : (
-          <Table label="记忆抽取任务列表">
+          <Table label="记忆学习任务列表">
             <TableHeader>
               <TableRow>
                 <TableHead>任务</TableHead>
@@ -377,7 +277,7 @@ export function ExtractionPanel() {
       <ConfirmDialog
         open={pendingRetry !== null}
         onOpenChange={(open) => !open && setPendingRetry(null)}
-        title="重新排队该抽取任务？"
+        title="重新排队该学习任务？"
         description="仅失败且来源消息仍可用的任务可重试；每个任务最多手动重试 1 次，重复失败不会自动恢复。"
         details={
           pendingRetry

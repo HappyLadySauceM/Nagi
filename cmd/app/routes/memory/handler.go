@@ -3,10 +3,8 @@
 package memory
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,16 +45,10 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 // Register wires routes using Go 1.22 method+path patterns.
 // Register 以 Go 1.22 的方法+路径模式注册路由。
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/memories", h.List)
 	mux.HandleFunc("POST /api/v1/memory-consents", h.CreateConsent)
 	mux.HandleFunc("GET /api/v1/memory-consents/{id}", h.Consent)
 	mux.HandleFunc("POST /api/v1/memory-consents/{id}/revoke", h.RevokeConsent)
-	mux.HandleFunc("GET /api/v1/memories/{id}/management", h.Management)
 	mux.HandleFunc("GET /api/v1/memories/{id}", h.Get)
-	mux.HandleFunc("POST /api/v1/memories", h.Create)
-	mux.HandleFunc("POST /api/v1/memories/{candidate_id}/supersede", h.Supersede)
-	mux.HandleFunc("PATCH /api/v1/memories/{id}", h.Patch)
-	mux.HandleFunc("DELETE /api/v1/memories/{id}", h.Delete)
 	mux.HandleFunc("POST /api/v1/memories/recall-preview", h.RecallPreview)
 	mux.HandleFunc("GET /api/v1/memory-extraction/settings", h.GetExtractionSettings)
 	mux.HandleFunc("PUT /api/v1/memory-extraction/settings", h.PutExtractionSettings)
@@ -82,34 +74,6 @@ func (h *Handler) requireDB(w http.ResponseWriter) bool {
 func validMemoryID(id string) bool {
 	_, err := uuid.Parse(id)
 	return err == nil
-}
-
-// List returns one page of memories filtered by visibility, owner, status or search.
-// List 返回按可见性、归属、状态或搜索过滤的一页记忆。
-func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	q := r.URL.Query()
-	f := memorydomain.ListFilter{
-		Visibility: memorydomain.Visibility(q.Get("visibility")),
-		OwnerKey:   q.Get("owner_key"),
-		Status:     memorydomain.Status(q.Get("status")),
-		Search:     q.Get("search"),
-	}
-	if raw := q.Get("bot_id"); raw != "" {
-		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			f.BotID = &v
-		}
-	}
-	f.Page, _ = strconv.Atoi(q.Get("page"))
-	f.Limit, _ = strconv.Atoi(q.Get("limit"))
-	items, total, err := h.svcCtx.Memory.List(r.Context(), f)
-	if err != nil {
-		common.WriteFailure(w, http.StatusInternalServerError, "list memories failed")
-		return
-	}
-	common.WriteSuccess(w, map[string]any{"items": items, "total": total, "page": f.Page, "limit": f.Limit})
 }
 
 // RecallPreview runs the bounded recall ranker without writing memory or
@@ -289,254 +253,6 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	common.WriteSuccess(w, item)
 }
 
-// Supersede explicitly replaces one active memory with a candidate. It never
-// infers an old memory from content similarity.
-// Supersede 显式用一个候选替代一条 active 记忆，绝不按正文相似度推断旧记忆。
-func (h *Handler) Supersede(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	candidateID := r.PathValue("candidate_id")
-	if !validMemoryID(candidateID) {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid candidate memory id")
-		return
-	}
-	var body v1.SupersedeRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		common.WriteFailure(w, http.StatusUnprocessableEntity, "replacement_invalid")
-		return
-	}
-	result, err := h.svcCtx.Memory.Supersede(r.Context(), memorydomain.SupersedeInput{
-		NewMemoryID: candidateID, OldMemoryID: body.OldMemoryID,
-		Actor: middlewareActor(r), Reason: body.Reason, IdempotencyKey: body.IdempotencyKey,
-	})
-	if err != nil {
-		writeMemoryMutationError(w, err)
-		return
-	}
-	common.WriteSuccess(w, result)
-}
-
-// Management returns one memory in any lifecycle state with its replacement
-// relations for the administrator detail page.
-// Management 返回任意生命周期状态的记忆及其替代关系，供管理员详情页使用。
-func (h *Handler) Management(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	memoryID := r.PathValue("id")
-	if !validMemoryID(memoryID) {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid memory id")
-		return
-	}
-	botID, err := strconv.ParseInt(r.URL.Query().Get("bot_id"), 10, 64)
-	if err != nil || botID <= 0 {
-		common.WriteFailure(w, http.StatusBadRequest, "bot_id is required")
-		return
-	}
-	memory, replacements, found, err := h.svcCtx.Memory.Management(r.Context(), memoryID, botID)
-	if err != nil {
-		if errors.Is(err, memoryapp.ErrInvalidID) {
-			common.WriteFailure(w, http.StatusBadRequest, "invalid memory id")
-			return
-		}
-		common.WriteFailure(w, http.StatusInternalServerError, "read memory management failed")
-		return
-	}
-	if !found {
-		common.WriteFailure(w, http.StatusNotFound, "memory_not_found")
-		return
-	}
-	common.WriteSuccess(w, map[string]any{"Memory": managementMemoryViewOf(memory), "Replacements": replacements, "Sources": memory.FactSources})
-}
-
-func managementMemoryViewOf(memory memorydomain.Memory) v1.ManagementMemoryView {
-	view := v1.ManagementMemoryView{
-		ID: memory.ID, BotID: memory.BotID, Status: memory.Status, Visibility: memory.Visibility,
-		OwnerKey: memory.OwnerKey, Content: memory.Content, Source: memory.Source,
-		SourceMessageID: memory.SourceMessageID, SourceSenderID: memory.SourceSenderID, Confidence: memory.Confidence,
-		SubjectType: memory.SubjectType, SubjectID: memory.SubjectID,
-		Origin: memory.Origin, ApprovedBy: memory.ApprovedBy, CreatedAt: memory.CreatedAt, UpdatedAt: memory.UpdatedAt,
-	}
-	if !memory.ExpiresAt.IsZero() {
-		expiresAt := memory.ExpiresAt
-		view.ExpiresAt = &expiresAt
-	}
-	return view
-}
-
-func writeMemoryMutationError(w http.ResponseWriter, err error) {
-	var conflict *memoryapp.FactConflict
-	switch {
-	case errors.As(err, &conflict):
-		if conflict.ExistingID == "" {
-			common.WriteFailure(w, http.StatusConflict, "memory_fact_conflict")
-			return
-		}
-		common.WriteJSON(w, http.StatusConflict, common.Envelope{Code: http.StatusConflict, Message: "memory_fact_conflict", Data: map[string]string{"existing_memory_id": conflict.ExistingID}})
-	case errors.Is(err, memoryapp.ErrFactEvidenceRequired):
-		common.WriteFailure(w, http.StatusConflict, "memory_fact_evidence_required")
-	case errors.Is(err, memoryapp.ErrMemoryNotFound):
-		common.WriteFailure(w, http.StatusNotFound, "memory_not_found")
-	case errors.Is(err, memoryapp.ErrMemoryStatusConflict):
-		common.WriteFailure(w, http.StatusConflict, "memory_status_conflict")
-	case errors.Is(err, memoryapp.ErrSubjectMismatch):
-		common.WriteFailure(w, http.StatusConflict, "subject_mismatch")
-	case errors.Is(err, memoryapp.ErrSubjectAmbiguous):
-		common.WriteFailure(w, http.StatusConflict, "subject_ambiguous")
-	case errors.Is(err, memoryapp.ErrIdempotencyConflict):
-		common.WriteFailure(w, http.StatusConflict, "idempotency_conflict")
-	case errors.Is(err, memoryapp.ErrMemoryInvalid):
-		common.WriteFailure(w, http.StatusBadRequest, "revise memory failed")
-	case errors.Is(err, memoryapp.ErrReplacementInvalid), errors.Is(err, memoryapp.ErrInvalidID):
-		common.WriteFailure(w, http.StatusUnprocessableEntity, "replacement_invalid")
-	default:
-		common.WriteFailure(w, http.StatusInternalServerError, "memory mutation failed")
-	}
-}
-
-// Create stores a new memory, optionally approved by the acting administrator.
-// Create 存储新记忆，可由当前操作的管理员直接批准。
-func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	var body v1.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	id, duplicate, err := h.svcCtx.Memory.Propose(r.Context(), memoryapp.CandidateInput{
-		BotID:          body.BotID,
-		Visibility:     memorydomain.Visibility(body.Visibility),
-		OwnerKey:       body.OwnerKey,
-		Content:        body.Content,
-		Source:         body.Source,
-		SourceSenderID: body.SourceSenderID,
-		Origin:         memorydomain.OriginManual,
-		SubjectType:    memorydomain.SubjectType(body.SubjectType),
-		SubjectID:      body.SubjectID,
-		ReviewReason:   body.ReviewReason,
-		Confidence:     body.Confidence,
-	})
-	if err != nil {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid memory")
-		return
-	}
-	if body.Approve && !duplicate {
-		if err := h.svcCtx.Memory.Approve(r.Context(), id, middlewareActor(r)); err != nil {
-			common.WriteFailure(w, http.StatusInternalServerError, "approve memory failed")
-			return
-		}
-	}
-	common.WriteSuccess(w, map[string]any{"id": id, "duplicate": duplicate})
-}
-
-// statusAction is the effect of the PATCH status field on one memory.
-// statusAction 表示 PATCH 的 status 字段对一条记忆产生的效果。
-type statusAction int
-
-const (
-	statusNone statusAction = iota
-	statusApprove
-	statusDelete
-)
-
-// parseStatusAction validates the requested transition. Only "" (keep the
-// current status), "active" (approve) and "deleted" (physical delete) are supported:
-// the management API cannot move a memory back to candidate or superseded, and
-// silently accepting those values would report success without any effect.
-// parseStatusAction 校验状态变更：只支持 ""（保持不变）、active（审批）与 deleted（物理删除）。
-// 管理接口无法把记忆改回 candidate 或 superseded，静默接受会谎报成功。
-func parseStatusAction(status string) (statusAction, bool) {
-	switch status {
-	case "":
-		return statusNone, true
-	case "active":
-		return statusApprove, true
-	case "deleted":
-		return statusDelete, true
-	default:
-		return statusNone, false
-	}
-}
-
-func hasOnlyDeleteStatus(raw json.RawMessage) bool {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	opening, err := decoder.Token()
-	if err != nil || opening != json.Delim('{') {
-		return false
-	}
-	key, err := decoder.Token()
-	if err != nil || key != "status" {
-		return false
-	}
-	value, err := decoder.Token()
-	return err == nil && value == "deleted" && !decoder.More()
-}
-
-// Patch revises or approves a memory, or deletes it without other edits.
-// Patch 修订或审批一条记忆，删除须单独提交。
-func (h *Handler) Patch(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	id := r.PathValue("id")
-	if !validMemoryID(id) {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid memory id")
-		return
-	}
-	decoder := json.NewDecoder(r.Body)
-	var raw json.RawMessage
-	var body v1.PatchRequest
-	if err := decoder.Decode(&raw); err != nil || json.Unmarshal(raw, &body) != nil {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	action, ok := parseStatusAction(body.Status)
-	if !ok {
-		common.WriteFailure(w, http.StatusBadRequest, "unsupported status; use active or deleted")
-		return
-	}
-	if action == statusDelete {
-		if _, err := decoder.Token(); err != io.EOF {
-			common.WriteFailure(w, http.StatusBadRequest, "invalid request body")
-			return
-		}
-		if !hasOnlyDeleteStatus(raw) {
-			common.WriteFailure(w, http.StatusBadRequest, "delete must be requested without other fields")
-			return
-		}
-		if err := h.svcCtx.Memory.Delete(r.Context(), id); err != nil {
-			writeMemoryMutationError(w, err)
-			return
-		}
-		common.WriteSuccess(w, map[string]any{"id": id})
-		return
-	}
-	var content string
-	if body.Content != nil {
-		content = *body.Content
-	}
-	var visibility memorydomain.Visibility
-	if body.Visibility != nil {
-		visibility = memorydomain.Visibility(*body.Visibility)
-	}
-	if action == statusApprove {
-		if err := h.svcCtx.Memory.ApproveWithEdit(r.Context(), id, middlewareActor(r), content, visibility, body.OwnerKey); err != nil {
-			writeMemoryMutationError(w, err)
-			return
-		}
-		common.WriteSuccess(w, map[string]any{"id": id})
-		return
-	}
-	if err := h.svcCtx.Memory.Revise(r.Context(), id, content, visibility, body.OwnerKey); err != nil {
-		writeMemoryMutationError(w, err)
-		return
-	}
-	common.WriteSuccess(w, map[string]any{"id": id})
-}
-
 // GetExtractionSettings returns the effective process-wide settings.
 // GetExtractionSettings 返回进程级生效抽取配置。
 func (h *Handler) GetExtractionSettings(w http.ResponseWriter, r *http.Request) {
@@ -659,26 +375,4 @@ func (h *Handler) RetryExtractionJob(w http.ResponseWriter, r *http.Request) {
 	default:
 		common.WriteFailure(w, http.StatusInternalServerError, "retry memory extraction job failed")
 	}
-}
-
-// Delete permanently removes one memory.
-// Delete 永久删除一条记忆。
-func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
-	if !h.requireDB(w) {
-		return
-	}
-	id := r.PathValue("id")
-	if !validMemoryID(id) {
-		common.WriteFailure(w, http.StatusBadRequest, "invalid memory id")
-		return
-	}
-	if err := h.svcCtx.Memory.Delete(r.Context(), id); err != nil {
-		if errors.Is(err, memoryapp.ErrMemoryNotFound) {
-			common.WriteFailure(w, http.StatusNotFound, "memory not found")
-			return
-		}
-		common.WriteFailure(w, http.StatusInternalServerError, "delete memory failed")
-		return
-	}
-	common.WriteSuccess(w, map[string]any{"deleted": true})
 }
