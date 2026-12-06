@@ -432,7 +432,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 		if stream {
 			path = "ordinary"
 		}
-		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":[%q]}`, path, state.TriggerID)
+		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","response_need":"needed","recipient_evidence":"self_address","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":[%q]}`, path, state.TriggerID)
 		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 	}))
 	defer upstream.Close()

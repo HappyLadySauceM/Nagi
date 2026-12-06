@@ -22,7 +22,7 @@ func TestGroupParticipationEvidence(t *testing.T) {
 		{"ordinary change of subject", "same_speaker_continuation", "i1", "same_speaker_confirmed_reply", []string{"m4", "m1", "m2"}, false, false, "same_speaker_continuation", ""},
 		{"mild uncertainty with one confirmed turn", "unknown", "i1", "same_speaker_confirmed_reply", []string{"m4", "m2"}, false, false, "same_speaker_continuation", "same_speaker_confirmed_reply"},
 		{"foreign mention has precedence", "same_speaker_continuation", "i1", "same_speaker_confirmed_reply", []string{"m4", "m1", "m2"}, true, false, "", ""},
-		{"same text after the human reply", "directed_to_nagi", "none", "none", []string{"m4", "m3"}, false, false, "", ""},
+		{"same text after the human reply", "directed_to_nagi", "none", "none", []string{"m4", "m3"}, false, false, "no_response", ""},
 		{"explicit name in the human thread", "directed_to_nagi", "none", "none", []string{"m4", "m3"}, false, true, "directed_to_nagi", ""},
 		{"unconfirmed turn has no binding", "same_speaker_continuation", "none", "none", []string{"m4", "m3"}, false, false, "", ""},
 	} {
@@ -47,6 +47,44 @@ func TestGroupParticipationEvidence(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationChecksNeedAndRecipientSeparately(t *testing.T) {
+	for _, tc := range []struct {
+		name, relation, need, evidence, quote, want string
+		refs                                        []string
+	}{
+		{"another member's bot reply", domain.GroupRelationDirected, "needed", "turn", "", domain.GroupRelationNoResponse, []string{"m4", "m2"}},
+		{"trigger alone without an addressee", domain.GroupRelationDirected, "needed", "none", "", domain.GroupRelationNoResponse, []string{"m4"}},
+		{"unsolicited offline invitation", domain.GroupRelationOpen, "social_invitation", "group_request", "", domain.GroupRelationNoResponse, []string{"m4"}},
+		{"semantic address without a name", domain.GroupRelationDirected, "needed", "self_address", "", domain.GroupRelationDirected, []string{"m4"}},
+		{"claimed semantic address quoting itself", domain.GroupRelationDirected, "needed", "self_address", "m1", domain.GroupRelationNoResponse, []string{"m4", "m1"}},
+		{"bot quote doesn't make thanks a request", domain.GroupRelationDirected, "none", "protocol", "m2", domain.GroupRelationNoResponse, []string{"m4", "m2"}},
+		{"new request explicitly quoting the bot", domain.GroupRelationDirected, "needed", "protocol", "m2", domain.GroupRelationDirected, []string{"m4", "m2"}},
+		{"public help request", domain.GroupRelationOpen, "open_help", "group_request", "", domain.GroupRelationOpen, []string{"m4"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			if tc.quote != "" {
+				in.Messages[3].QQ.Replies = []string{tc.quote}
+			}
+			raw, err := json.Marshal(GroupParticipationWire{Relation: tc.relation, CandidateID: "none", Refs: tc.refs,
+				ResponseNeed: tc.need, RecipientEvidence: tc.evidence, AmbiguityPreference: "none", MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "useful", Control: "none"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
+				if review {
+					t.Fatal("independent review for a conclusive need or evidence decision")
+				}
+				return raw, nil
+			})
+			if err != nil || !got.Available || got.GroupParticipation.Relation != tc.want {
+				t.Fatalf("got %v, err %v; want %s", got.GroupParticipation, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestGroupParticipationNaturalClosureEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -65,6 +103,7 @@ func TestGroupParticipationNaturalClosureEvidence(t *testing.T) {
 		{name: "其他群友已经解答", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) { wire.Refs = append(wire.Refs, "m3") }},
 		{name: "感谢后继续追问", change: func(_ *RelationShadowInput, wire *GroupParticipationWire) {
 			wire.Relation, wire.Resolution, wire.IncrementalValue = domain.GroupRelationContinuation, "unresolved", "useful"
+			wire.ResponseNeed, wire.RecipientEvidence = "needed", "turn"
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,7 +112,7 @@ func TestGroupParticipationNaturalClosureEvidence(t *testing.T) {
 			candidate.interactionID, candidate.version = "known_interaction", 2
 			turn := &candidate.Turns[0]
 			turn.Current, turn.sourceRowID, turn.replyRowID = true, 1, 2
-			wire := GroupParticipationWire{TurnClosure: "m2", Relation: domain.GroupRelationNoResponse, CandidateID: "i1",
+			wire := GroupParticipationWire{TurnClosure: "m2", ResponseNeed: "none", RecipientEvidence: "none", Relation: domain.GroupRelationNoResponse, CandidateID: "i1",
 				MessageState: domain.MessageStateComplete, Resolution: "resolved", IncrementalValue: "none",
 				Control: "none", AmbiguityPreference: "none", Refs: []string{"m4", "m1", "m2"}}
 			if tc.change != nil {
@@ -277,7 +316,16 @@ func participationTestWindow() RelationShadowInput {
 
 func participationTestResponse(t *testing.T, relation, candidate, preference string, refs []string) []byte {
 	t.Helper()
-	raw, err := json.Marshal(GroupParticipationWire{Relation: relation, CandidateID: candidate, AmbiguityPreference: preference, Refs: refs,
+	need, evidence := "needed", "turn"
+	switch relation {
+	case domain.GroupRelationDirected:
+		evidence = "self_address"
+	case domain.GroupRelationOpen:
+		need, evidence = "open_help", "group_request"
+	case domain.GroupRelationNoResponse:
+		need, evidence = "none", "none"
+	}
+	raw, err := json.Marshal(GroupParticipationWire{Relation: relation, ResponseNeed: need, RecipientEvidence: evidence, CandidateID: candidate, AmbiguityPreference: preference, Refs: refs,
 		MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful", Control: "none"})
 	if err != nil {
 		t.Fatal(err)
