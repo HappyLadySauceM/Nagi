@@ -61,7 +61,7 @@ func (r *ExtractionPromptResolver) resolveCurrent(ctx context.Context, request d
 		prompt.TargetType = request.Scope.ScopeType
 		prompt.TargetID = request.Scope.ScopeID
 		prompt.Layers = []intentdomain.PromptLayer{
-			{Layer: intentdomain.PromptLayerAccountDefault, VersionID: 0, Version: 1, Source: intentdomain.PromptSourceBuiltin, Hash: prompt.Hash},
+			{Layer: intentdomain.PromptLayerAccountDefault, VersionID: 0, Version: prompt.Version, Source: intentdomain.PromptSourceBuiltin, Hash: prompt.Hash},
 			{Layer: intentdomain.PromptLayerServerConstraints, Version: 1, Source: intentdomain.PromptServerConstraintsVersion, Hash: intentdomain.PromptTextHash(intentdomain.PromptServerConstraintsText)},
 		}
 		prompt.FinalHash = intentdomain.PromptFinalHash(prompt)
@@ -84,6 +84,9 @@ func (r *ExtractionPromptResolver) rebuild(ctx context.Context, snapshot domain.
 		switch layer.Layer {
 		case intentdomain.PromptLayerAccountDefault:
 			if layer.VersionID <= 0 {
+				if snapshot.Kind == intentdomain.PromptKindMemoryExtraction && layer.Version == 1 {
+					prompt = intentdomain.BuiltinMemoryExtractionV1(snapshot.Provider)
+				}
 				continue
 			}
 			loaded, err := r.loadVersion(ctx, layer.VersionID, snapshot.Kind, snapshot.Provider)

@@ -125,3 +125,37 @@ func TestExtractionFinalizeRejectsMissingSource(t *testing.T) {
 		t.Fatalf("memories after missing-source finalize = %d err=%v", count, err)
 	}
 }
+
+func TestExtractionRetrySeparatesTruncatedBatch(t *testing.T) {
+	pool, repo, scope, first := seedExtractionBoundaryFixture(t, 997511, 997512)
+	ctx := context.Background()
+	var second int64
+	if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,direction,platform_message_id,sender_id,
+ text_content,segments,memory_authorization_event_id) VALUES($1,$2,'incoming',$3,997503,'第二条','[]',$4) RETURNING id`,
+		scope.ConversationID, scope.BotID, time.Now().UnixNano(), scope.AuthorizationEventID).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	var sources []domain.ExtractionSourceMessage
+	for _, id := range []int64{first, second} {
+		sources = append(sources, domain.ExtractionSourceMessage{ID: id, BotID: scope.BotID, ConversationID: scope.ConversationID,
+			ScopeType: scope.ScopeType, ScopeID: scope.ScopeID, SenderID: 997503, Text: "边界测试", AuthorizationEventID: scope.AuthorizationEventID})
+	}
+	if n, err := repo.CreateExtractionJobs(ctx, scope, sources, 0); err != nil || n != 2 {
+		t.Fatalf("prepare jobs=%d error=%v", n, err)
+	}
+	options := domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute, MaxAttempts: 3}
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, options)
+	if err != nil || !found || len(batch.Jobs) != 2 {
+		t.Fatalf("initial batch jobs=%d claimed=%v error=%v", len(batch.Jobs), found, err)
+	}
+	if len(batch.Messages[1].PriorAuthorText) != 1 || batch.Messages[1].PriorAuthorText[0] != "边界测试" {
+		t.Fatalf("earlier same-author source was not captured")
+	}
+	if err := repo.FailExtractionBatch(ctx, batch, string(domain.ExtractionOutputTruncated), []time.Duration{0}, 3); err != nil {
+		t.Fatal(err)
+	}
+	retried, found, err := repo.ClaimReadyExtractionBatch(ctx, options)
+	if err != nil || !found || len(retried.Jobs) != 1 {
+		t.Fatalf("retried batch jobs=%d claimed=%v error=%v", len(retried.Jobs), found, err)
+	}
+}

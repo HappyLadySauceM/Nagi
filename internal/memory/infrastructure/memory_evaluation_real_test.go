@@ -99,9 +99,9 @@ func TestMemoryRealModelEvaluation(t *testing.T) {
 			}
 			total, matched := 0, 0
 			for _, candidate := range candidates {
-				if candidate.Profile != nil {
+				if candidate.Learning != nil && candidate.Subject == "sender" && candidate.Learning.Kind == domain.EvidenceSelfReport && candidate.Learning.Action == "remember" {
 					total++
-					if candidate.SourceMessageID == fixture.wantID && candidate.Subject == "sender" && candidate.Profile.Value == fixture.want {
+					if candidate.SourceMessageID == fixture.wantID && candidate.Learning.Value == fixture.want {
 						matched++
 					}
 				}

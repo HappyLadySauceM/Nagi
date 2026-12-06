@@ -363,3 +363,123 @@ func seedPersonalRecallJob(t *testing.T, pool *db.Pool, conversationID string, b
 	})
 	return job
 }
+
+func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
+	f := newMaintenanceFixture(t, 998790)
+	repo, err := NewRepo(f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(),
+		ScopeType: "group", ScopeID: f.group, AuthorizationEventID: f.event}
+	var lastSource, replaySource int64
+	learn := func(text, content string, subject domain.SubjectType, proposal domain.LearningProposal) (bool, bool) {
+		t.Helper()
+		message := replaySource
+		if message == 0 {
+			message = f.message(t, text)
+		}
+		lastSource = message
+		source := domain.ExtractionSourceMessage{ID: message, SenderID: f.user, ProfileLearning: true}
+		item := domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
+			Content: content, SourceMessageID: message, SourceSenderID: f.user, SubjectType: subject,
+			SubjectID: strconv.FormatInt(f.user, 10), Confidence: 0.95, Learning: &proposal}
+		if subject == domain.SubjectGroup {
+			item.SubjectID = strconv.FormatInt(f.group, 10)
+		}
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		if err := LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
+			t.Fatal(err)
+		}
+		created, duplicate, err := repo.storeLearnedMemory(f.ctx, tx, scope, source, item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		return created, duplicate
+	}
+	status := func(content string, want domain.Status) {
+		t.Helper()
+		var got domain.Status
+		var evidence int
+		err := f.pool.QueryRow(f.ctx, `SELECT m.status,(SELECT count(*) FROM memory_fact_sources f WHERE f.memory_id=m.memory_id)
+  FROM memories m WHERE m.bot_id=$1 AND m.source_conversation_id=$2 AND m.content=$3`,
+			f.bot, f.conversation, content).Scan(&got, &evidence)
+		if err != nil || got != want || evidence != 1 {
+			t.Fatalf("status=%s, evidence=%d, want %s with evidence: %v", got, evidence, want, err)
+		}
+	}
+	remember := domain.LearningProposal{Category: "对话舒适度", Kind: domain.EvidenceSelfReport, Action: "remember", Verified: true,
+		Evidence: "讨论书时别插话，我一直希望保留一点思考空档", Protected: true}
+	if created, _ := learn(remember.Evidence, "留出思考空档", domain.SubjectUser, remember); !created {
+		t.Fatal("an eligible self-report should be kept as an observation until admission")
+	}
+	status("留出思考空档", domain.StatusCandidate)
+	read := func(want ...string) {
+		t.Helper()
+		items, err := repo.PersonalProfile(f.ctx, contracts.ProfileRequest{BotID: f.bot, UserID: f.user, TargetID: f.group,
+			Kind: "group", ConversationID: f.conversation.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, item := range items {
+			got = append(got, item.Value)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("visible profile=%v want=%v", got, want)
+		}
+	}
+	read()
+
+	explicit := remember
+	explicit.Evidence = "麻烦你也把讨论书留有问答时间记在心上"
+	explicit.Explicit = true
+	if created, _ := learn(explicit.Evidence, "留有问答时间", domain.SubjectUser, explicit); !created {
+		t.Fatal("an explicit well-supported self-report should be learned")
+	}
+	status("留有问答时间", domain.StatusActive)
+	firstPreferenceSource := lastSource
+	read("留有问答时间")
+
+	correction := explicit
+	correction.Action, correction.Previous = "correct", "留有问答时间"
+	correction.Evidence = "我改了主意，讨论完书后先让我整理自己的想法"
+	if created, _ := learn(correction.Evidence, "先整理自己的想法", domain.SubjectUser, correction); !created {
+		t.Fatal("a correction supported by its own message should be learned")
+	}
+	status("留有问答时间", domain.StatusSuperseded)
+	var correctionLinked bool
+	err = f.pool.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM memory_replacements r
+ JOIN memories old ON old.memory_id=r.old_memory_id JOIN memories new ON new.memory_id=r.new_memory_id
+ WHERE r.bot_id=$1 AND r.reason='subject_correction' AND old.content=$2 AND new.content=$3)`,
+		f.bot, "留有问答时间", "先整理自己的想法").Scan(&correctionLinked)
+	if err != nil || !correctionLinked {
+		t.Fatalf("correction did not preserve its evolution: %v", err)
+	}
+	read("先整理自己的想法")
+	replaySource = firstPreferenceSource
+	if created, duplicate := learn(explicit.Evidence, "留有问答时间", domain.SubjectUser, explicit); created || duplicate {
+		t.Fatal("replayed evidence revived a corrected preference")
+	}
+	replaySource = 0
+	if created, duplicate := learn("你知道什么时候讨论书吗", "虚构兴趣", domain.SubjectUser, explicit); created || duplicate {
+		t.Fatal("unsupported evidence reached the memory store")
+	}
+	group := domain.LearningProposal{Category: "读书会流程", Kind: domain.EvidenceFact, Action: "remember",
+		Evidence: "本群读书会每次先静读五分钟"}
+	if created, _ := learn(group.Evidence, "读书会先静读五分钟", domain.SubjectGroup, group); !created {
+		t.Fatal("a supported group fact should be learned without an approver")
+	}
+	status("读书会先静读五分钟", domain.StatusActive)
+	groupProfile, err := repo.ProfileDetail(f.ctx, domain.ProfileConsoleQuery{Kind: "group", BotID: f.bot, ID: f.group, Page: 1, Limit: 20})
+	if err != nil || len(groupProfile.Items) != 1 || groupProfile.Items[0].Category != group.Category {
+		t.Fatalf("learned group fact is missing from the console: %v", err)
+	}
+}

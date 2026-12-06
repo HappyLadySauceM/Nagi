@@ -1,0 +1,140 @@
+package infrastructure
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/db"
+)
+
+func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, source domain.ExtractionSourceMessage, item domain.Memory) (created bool, duplicate bool, err error) {
+	proposal := *item.Learning
+	category := strings.TrimSpace(proposal.Category)
+	evidence := strings.TrimSpace(proposal.Evidence)
+	if category == "" || utf8.RuneCountInString(category) > 60 || evidence == "" || !proposal.Kind.Valid() {
+		return false, false, nil
+	}
+	switch proposal.Action {
+	case "remember", "observe", "correct":
+	default:
+		return false, false, nil
+	}
+	actual, sender, text, expires, err := factSourceState(ctx, tx, scope.BotID, source.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if actual != scope || sender != source.SenderID || !strings.Contains(text, evidence) {
+		return false, false, nil
+	}
+	personal := item.SubjectType == domain.SubjectUser
+	group := item.SubjectType == domain.SubjectGroup
+	if (personal || group) && !sourceMatchesExtractionScope(item, actual, sender) {
+		return false, false, nil
+	}
+	direct := item.Confidence >= 0.8 && item.ReviewReason == "" && proposal.Action != "observe"
+	selfReport := personal && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
+	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
+	if personal && (!source.ProfileLearning || direct && proposal.Kind == domain.EvidenceSelfReport && !proposal.Verified) || proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
+		return false, false, nil
+	}
+	lookupValue := item.Content
+	if selfReport && strings.TrimSpace(proposal.Value) != "" {
+		lookupValue = proposal.Value
+	}
+	if personal {
+		blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, domain.ProfileObservation{Predicate: category, Value: lookupValue})
+		if err != nil || blocked {
+			return false, false, err
+		}
+	}
+	status := domain.StatusCandidate
+	var qualified bool
+	if selfReport {
+		if proposal.Explicit || proposal.Action == "correct" {
+			qualified = true
+		} else if err = tx.QueryRow(ctx, `SELECT `+profileAdmission("$1", "$2", "$3", "$4::uuid"),
+			item.BotID, sender, scope.ScopeType, scope.ConversationID).Scan(&qualified); err != nil {
+			return false, false, err
+		}
+	}
+	if qualified || groupFact {
+		status = domain.StatusActive
+	}
+	if personal {
+		item.Visibility = domain.VisibilityConversation
+		item.OwnerKey = scope.ConversationID
+	}
+	var id string
+	var existingStatus domain.Status
+	err = tx.QueryRow(ctx, `SELECT m.memory_id::text,m.status FROM memories m
+ JOIN messages source ON source.id=$7
+ WHERE m.bot_id=$1 AND m.source_conversation_id=$2::uuid AND m.subject_type=$3 AND m.subject_id=$4 AND m.category=$5
+ AND lower(btrim(COALESCE(NULLIF(m.structured_content->>'value',''),m.content)))=lower(btrim($6)) AND (m.status IN ('candidate','active')
+ OR (m.status='superseded' AND source.created_at<=m.updated_at))
+ ORDER BY CASE m.status WHEN 'active' THEN 0 WHEN 'candidate' THEN 1 ELSE 2 END,m.updated_at DESC,m.memory_id LIMIT 1`,
+		item.BotID, scope.ConversationID, item.SubjectType, item.SubjectID, category, lookupValue, source.ID).Scan(&id, &existingStatus)
+	duplicate = err == nil
+	if !duplicate && !errors.Is(err, sql.ErrNoRows) {
+		return false, false, err
+	}
+	if existingStatus == domain.StatusSuperseded {
+		return false, false, nil
+	}
+	if !duplicate {
+		var allowed bool
+		if personal {
+			allowed, err = profileHasCapacity(ctx, tx, scope.BotID, sender, r.maintenance.ProfileCapacity)
+			allowed = allowed || proposal.Action == "correct" || (selfReport && proposal.Protected)
+		} else {
+			allowed, err = groupMaintenanceAdmission(ctx, tx, item, r.maintenance.GroupCapacity)
+		}
+		if err != nil || !allowed {
+			return false, false, err
+		}
+		id = uuid.NewString()
+		_, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,
+ source,source_message_id,source_sender_id,origin,subject_type,subject_id,confidence,status,source_conversation_id,structured_content,expires_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'extraction',$11,$12,$13,$14,$15::uuid,
+ jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text),$22)`,
+			id, item.BotID, item.Visibility, item.OwnerKey, item.Content, category, proposal.Kind,
+			item.Source, source.ID, sender, item.SubjectType, item.SubjectID, item.Confidence, status, scope.ConversationID,
+			personal, qualified, selfReport && proposal.Protected, selfReport, evidence, proposal.Value, memoryNullableTime(expires))
+		if err != nil {
+			return false, false, err
+		}
+	} else if status == domain.StatusActive {
+		if _, err = tx.Exec(ctx, `UPDATE memories SET status='active',updated_at=clock_timestamp(),
+ authorization_version=authorization_version+1,structured_content=structured_content || jsonb_build_object(
+ 'explicit',COALESCE((structured_content->>'explicit')::boolean,false) OR $2::boolean,
+ 'protected',COALESCE((structured_content->>'protected')::boolean,false) OR $3::boolean,
+ 'admissible',COALESCE((structured_content->>'admissible')::boolean,false) OR $4::boolean)
+ WHERE memory_id=$1 AND (status='candidate' OR ($3 AND NOT COALESCE((structured_content->>'protected')::boolean,false)))`,
+			id, qualified, selfReport && proposal.Protected, selfReport); err != nil {
+			return false, false, err
+		}
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id,expires_at)
+ SELECT gen_random_uuid(),$1::uuid,$2,$3,$4
+ WHERE (SELECT count(*) FROM memory_fact_sources WHERE memory_id=$1::uuid)<8
+ ON CONFLICT(memory_id,message_id) DO NOTHING`, id, source.ID, scope.AuthorizationEventID, memoryNullableTime(expires)); err != nil {
+		return false, false, err
+	}
+	if proposal.Action == "correct" {
+		correction := domain.ProfileObservation{Predicate: category, Value: proposal.Previous}
+		if !strings.EqualFold(strings.TrimSpace(correction.Value), strings.TrimSpace(lookupValue)) {
+			if err := correctProfilePreference(ctx, tx, scope, sender, correction, id); err != nil {
+				return false, false, err
+			}
+		}
+	}
+	return !duplicate, duplicate, nil
+}

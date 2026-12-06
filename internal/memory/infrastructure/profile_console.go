@@ -13,23 +13,23 @@ var consolePersonalEntries = `
  SELECT DISTINCT ON (f.user_id,c.id,f.predicate,lower(btrim(f.value)),f.portable,(f.archived_at IS NOT NULL))
  f.user_id::text AS profile_id, f.id::text AS id, f.value AS content, f.predicate AS category,
  c.kind AS source_kind, c.target_id::text AS source_id, f.portable AND c.kind='group' AS portable,
- f.pinned, f.predicate<>'interest' AS protected, f.archived_at IS NOT NULL AS archived,
+ f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
  FROM ` + profileRows + ` f` + profileEvidenceJoins + `
  CROSS JOIN LATERAL (SELECT c.kind,c.id) source
  WHERE f.bot_id=$1 AND ($2::bigint=0 OR f.user_id=$2)
  AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND (c.kind='group' OR (c.kind='private' AND c.target_id=f.user_id))
- AND f.superseded_at IS NULL AND NOT f.forget
+ AND f.superseded_at IS NULL AND NOT f.forget AND NOT f.observation_only
  AND (f.purge_after IS NULL OR f.purge_after>statement_timestamp())
- ` + factSourceConditions + profileNotSuperseded + `
+ ` + factSourceConditions + `
  AND (f.explicit OR ` + consoleProfileAdmission + `)
  ORDER BY f.user_id,c.id,f.predicate,lower(btrim(f.value)),f.portable,(f.archived_at IS NOT NULL),updated_at DESC,f.id`
 
 var consoleProfileAdmission = profileAdmission("f.bot_id", "f.user_id", "source.kind", "source.id")
 
 var consoleGroupEntries = `
- SELECT m.owner_key AS profile_id, m.memory_id::text AS id, m.content, '' AS category,
+ SELECT m.owner_key AS profile_id, m.memory_id::text AS id, m.content, COALESCE(m.category,'') AS category,
  'group' AS source_kind, m.owner_key AS source_id, false AS portable,
  m.pinned, false AS protected, m.status='archived' AS archived,
  COALESCE(m.archive_previous_status,'') AS archive_previous_status,
@@ -42,7 +42,8 @@ var consoleGroupEntries = `
          THEN m.owner_key::bigint END AS group_id) g
  ` + groupMaintenancePolicies + `
  WHERE m.bot_id=$1 AND g.group_id IS NOT NULL AND ($2::bigint=0 OR g.group_id=$2)
- AND m.visibility='group' AND (m.status='archived' OR (m.status='active' AND m.approved_by<>''))
+ AND m.visibility='group' AND (m.status='archived' OR (m.status='active' AND (m.approved_by<>''
+    OR (m.subject_type='group' AND m.category IS NOT NULL AND m.evidence_kind='fact'))))
  AND (m.purge_after IS NULL OR m.purge_after>statement_timestamp())
  AND (m.status='archived' OR m.expires_at IS NULL OR m.expires_at>statement_timestamp())
  AND ` + groupMaintenanceReadable + ` AND ` + groupMemorySourceAllowed("m")

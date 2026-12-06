@@ -105,6 +105,23 @@ func TestExtractionPromptResolverBuiltinRoundTrip(t *testing.T) {
 	}
 }
 
+func TestExtractionPromptResolverRebuildsQueuedBuiltinV1(t *testing.T) {
+	scope := domain.ExtractionScope{BotID: 7, ConversationID: "conv-1", ScopeType: "group", ScopeID: 700}
+	oldPrompt := intentdomain.BuiltinMemoryExtractionV1(intentdomain.PromptProviderOpenAI)
+	oldPrompt.Layers = []intentdomain.PromptLayer{{
+		Layer: intentdomain.PromptLayerAccountDefault, Version: oldPrompt.Version,
+		Source: intentdomain.PromptSourceBuiltin, Hash: oldPrompt.Hash,
+	}}
+	oldPrompt.FinalHash = intentdomain.PromptFinalHash(oldPrompt)
+	oldPrompt.RenderedHash = intentdomain.PromptHash(oldPrompt)
+	snapshot := snapshotFromPrompt(oldPrompt, scope)
+	resolver := NewExtractionPromptResolver(nil)
+	resolved, err := resolver.Resolve(context.Background(), domain.ExtractionRequest{Scope: scope, PromptSnapshot: &snapshot})
+	if err != nil || resolved.SystemPrompt != oldPrompt.OpenAI.SystemPrompt {
+		t.Fatalf("queued builtin snapshot did not rebuild: %v", err)
+	}
+}
+
 func TestExtractionPromptResolverRendersSnapshotVariables(t *testing.T) {
 	scope := domain.ExtractionScope{BotID: 7, ConversationID: "conv-1", ScopeType: "group", ScopeID: 700}
 	template := extractionPromptFixture("旧版 {{bot_name}}")

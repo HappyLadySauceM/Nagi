@@ -94,17 +94,43 @@ type ExtractionClaimOptions struct {
 	Lease            time.Duration
 }
 
+type LearningProposal struct {
+	Category  string       `json:"category"`
+	Value     string       `json:"value,omitempty"`
+	Verified  bool         `json:"-"`
+	Evidence  string       `json:"evidence"`
+	Kind      EvidenceKind `json:"kind"`
+	Action    string       `json:"action"`
+	Previous  string       `json:"previous,omitempty"`
+	Explicit  bool         `json:"explicit,omitempty"`
+	Protected bool         `json:"protected,omitempty"`
+}
+
 // ExtractionCandidate is one candidate returned by the extractor. Subject is
 // the model's asserted relation: "sender", "group" or "unknown"; the worker
 // validates it against the source message before persistence.
 // ExtractionCandidate 是抽取器返回的一条候选。Subject 是模型断言的主体关系：
 // "sender"、"group" 或 "unknown"；工作器在落库前按来源消息校验。
+type ExtractionFailure string
+
+const (
+	ExtractionModelCallFailed ExtractionFailure = "extractor_model_call_failed"
+	ExtractionOutputEmpty     ExtractionFailure = "extractor_output_empty"
+	ExtractionOutputTruncated ExtractionFailure = "extractor_output_truncated"
+	ExtractionOutputFormat    ExtractionFailure = "extractor_output_format"
+	ExtractionOutputStructure ExtractionFailure = "extractor_output_structure"
+	ExtractionOutputFiltered  ExtractionFailure = "extractor_output_filtered"
+)
+
+func (e ExtractionFailure) Error() string { return string(e) }
+
 type ExtractionCandidate struct {
 	Content         string
 	Confidence      float64
 	SourceMessageID int64
 	Subject         string
 	SubjectLabel    string
+	Learning        *LearningProposal
 	Fact            FactProposal
 	Profile         *ProfileProposal
 	ReviewReason    string

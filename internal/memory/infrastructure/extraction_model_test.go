@@ -126,12 +126,12 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示" ||
+		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示"+learningInstructions ||
 			!strings.Contains(request.Messages[1].Content, "仅本地验收正文") {
 			t.Errorf("unexpected model input: %v", request.Messages)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{\"candidates\":[]}"},"finish_reason":"stop"}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{\"candidates\":[]}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":15,"completion_tokens":7,"total_tokens":22}}`))
 	}))
 	defer srv.Close()
 
@@ -168,9 +168,11 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 				t.Fatal("chat content leaked into prompt metadata")
 			}
 		}
-		if values["langfuse.observation.metadata.prompt_system_hash"] != intentdomain.PromptTextHash("版本 3 的抽取提示") ||
+		if values["langfuse.observation.metadata.prompt_system_hash"] != intentdomain.PromptTextHash("版本 3 的抽取提示"+learningInstructions) ||
 			values["langfuse.observation.metadata.prompt_rendered_hash"] != "rendered-v3" ||
-			!strings.Contains(values["langfuse.observation.metadata.prompt_layers"], "layer-v3") {
+			!strings.Contains(values["langfuse.observation.metadata.prompt_layers"], "layer-v3") ||
+			values["nagi.memory.extract.finish_reason"] != "stop" || values["gen_ai.usage.input_tokens"] != "15" ||
+			values["gen_ai.usage.output_tokens"] != "7" || values["gen_ai.usage.total_tokens"] != "22" {
 			t.Fatalf("unexpected extraction prompt metadata: %v", values)
 		}
 		return

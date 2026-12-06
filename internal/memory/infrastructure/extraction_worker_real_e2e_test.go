@@ -55,6 +55,7 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 	policy.Enabled = true
 	policy.StoreMessages = true
 	policy.AllowMemoryWrite = true
+	policy.AllowMemoryRead = true
 	if err := scopeRepo.Upsert(ctx, botID, policy); err != nil {
 		t.Fatalf("seed policy: %v", err)
 	}
@@ -62,8 +63,8 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 	if err != nil || !authorized || eventID == 0 {
 		t.Fatalf("resolve authorization: event=%d authorized=%v err=%v", eventID, authorized, err)
 	}
-	for index, text := range []string{"用户A喜欢乌龙茶", "用户B周末喜欢爬山"} {
-		if _, err := pool.Exec(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,$4,$5,'[]'::jsonb,$6)`, conversationID, botID, time.Now().UnixNano()+int64(index), 997603+int64(index), text, eventID); err != nil {
+	for index, text := range []string{"请帮我记一下，我平时长期做旧织物修复。", "本群以后每月最后一个周五交流编织作品。"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,$4,$5,jsonb_build_array(jsonb_build_object('type','text','data',jsonb_build_object('text',$5::text))),$6)`, conversationID, botID, time.Now().UnixNano()+int64(index), 997603+int64(index), text, eventID); err != nil {
 			t.Fatalf("seed message %d: %v", index, err)
 		}
 	}
@@ -78,7 +79,7 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM bot_accounts WHERE bot_id=$1`, botID)
 	}()
 
-	worker, err := memoryapp.NewExtractionWorker(repo, realModelExtractorFromConfig(t), scopeService, memoryapp.ExtractionWorkerOptions{
+	worker, err := memoryapp.NewExtractionWorker(repo, NewModelExtractor(memoryEvaluationResolver(t, ctx)), scopeService, memoryapp.ExtractionWorkerOptions{
 		Enabled:          func() bool { return true },
 		Concurrency:      1,
 		BatchMaxMessages: 10,
@@ -87,7 +88,7 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 		PollInterval:     10 * time.Millisecond,
 		MaxAttempts:      2,
 		RetryDelays:      []time.Duration{time.Second},
-		Lease:            30 * time.Second,
+		Lease:            60 * time.Second,
 		PromptResolver:   stubExtractionPromptResolver{},
 	}, testLogger())
 	if err != nil {
@@ -108,15 +109,17 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 		}
 	}()
 
-	waitForExtractionCount(t, pool, botID, `SELECT count(*) FROM memory_extraction_jobs WHERE bot_id=$1 AND status='done'`, 2)
-	var candidates int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM memories WHERE bot_id=$1 AND status='candidate' AND origin='extraction' AND source_message_id IS NOT NULL AND content <> ''`, botID).Scan(&candidates); err != nil {
-		t.Fatalf("read candidates: %v", err)
+	waitForExtractionCountWithin(t, pool, botID, `SELECT count(*) FROM memory_extraction_jobs WHERE bot_id=$1 AND status='done'`, 2, 90*time.Second)
+	var learned, evidence int
+	if err := pool.QueryRow(ctx, `SELECT count(DISTINCT m.source_message_id),count(f.id) FROM memories m
+ JOIN memory_fact_sources f ON f.memory_id=m.memory_id
+ WHERE m.bot_id=$1 AND m.status='active' AND m.source_conversation_id=$2 AND m.category IS NOT NULL`, botID, conversationID).Scan(&learned, &evidence); err != nil {
+		t.Fatalf("read learned items: %v", err)
 	}
-	if candidates == 0 {
-		t.Fatal("real model produced no persisted candidate")
+	if learned != 2 || evidence < 2 {
+		t.Fatalf("real model produced %d/2 active source representations with %d evidence records", learned, evidence)
 	}
-	t.Logf("real model persisted %d candidate(s)", candidates)
+	t.Logf("real model produced %d/2 active source representations with %d evidence records", learned, evidence)
 }
 
 func testLogger() *slog.Logger {
