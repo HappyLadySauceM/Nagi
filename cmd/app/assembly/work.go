@@ -453,9 +453,14 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if promptService != nil {
 			promptService.SetGroupNicknameResolver(groupNickname)
 		}
-		rt.Memory.SetRecallRewriter(memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
+		rewriter := memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
 			return settingsProvider.Settings().Role.BotName
-		}))
+		})
+		rewriter.Configure(cfg.Memory.RecallRewriteModelProfileID, cfg.Memory.RecallRewriteMaxOutputTokens)
+		rt.Memory.SetRecallRewriter(rewriter)
+		rt.Memory.SetLearningEnabled(func() bool {
+			return settingsapp.EffectiveExtraction(settingsProvider.Settings(), cfg.Memory.Extraction).Enabled
+		})
 		maintenanceModel := memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch)
 		maintenanceModel.Configure(cfg.Memory.Maintenance, memoryRepo.ReserveDreamTokens, memoryRepo.RecordDreamUsage)
 		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, maintenanceModel, logger, cfg.Memory.Maintenance.Concurrency)

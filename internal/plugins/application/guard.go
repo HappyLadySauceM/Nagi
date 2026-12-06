@@ -44,6 +44,7 @@ type Scope struct {
 	MessageID        int64
 	AllowHistoryRead bool
 	AllowMemoryRead  bool
+	AllowMemoryWrite bool
 	AuthorizeHistory func(context.Context) error
 	Reauthorize      func(context.Context, contracts.ToolDescriptor) error
 	BotID            int64

@@ -260,9 +260,11 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 		return q.Where(m.BotID(0))
 	}
 	if in.Kind == "private" {
-		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNEQ(string(domain.SubjectUser)), m.SubjectID(fmt.Sprint(in.TargetID))))
+		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNotIn(string(domain.SubjectUser), string(domain.SubjectRelationship)),
+			m.And(m.SubjectType(string(domain.SubjectUser)), m.SubjectID(fmt.Sprint(in.TargetID))),
+			m.And(m.SubjectType(string(domain.SubjectRelationship)), m.SubjectID(fmt.Sprintf("%d:%d", in.BotID, in.TargetID)))))
 	} else {
-		personal := m.And(m.SubjectType(string(domain.SubjectUser)), func(sel *sql.Selector) {
+		personal := m.And(m.SubjectTypeIn(string(domain.SubjectUser), string(domain.SubjectRelationship)), func(sel *sql.Selector) {
 			conversation, conversationErr := uuid.Parse(in.ConversationID)
 			claim, claimErr := uuid.Parse(in.ReplyJob.Claim)
 			if in.ReplyJob.ID <= 0 || conversationErr != nil || claimErr != nil {
@@ -279,10 +281,10 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
  AND s.sender_id>0 AND s.sender_id<>s.bot_id
  AND c.id=`).Arg(conversation).WriteString(" AND c.bot_id=").Arg(in.BotID).WriteString(
 					" AND c.kind='group' AND c.target_id=").Arg(in.TargetID).WriteString(
-					" AND s.sender_id::text=").Ident(sel.C(m.FieldSubjectID)).WriteByte(')')
+					" AND (CASE WHEN ").Ident(sel.C(m.FieldSubjectType)).WriteString("='relationship' THEN concat(s.bot_id,':',s.sender_id) ELSE s.sender_id::text END)=").Ident(sel.C(m.FieldSubjectID)).WriteByte(')')
 			}))
 		})
-		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNEQ(string(domain.SubjectUser)), personal))
+		q.Where(m.Or(m.SubjectTypeIsNil(), m.SubjectTypeNotIn(string(domain.SubjectUser), string(domain.SubjectRelationship)), personal))
 	}
 	visibility := "group"
 	if in.Kind == "private" {

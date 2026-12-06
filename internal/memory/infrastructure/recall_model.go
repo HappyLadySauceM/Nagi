@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -25,24 +26,51 @@ import (
 // ModelRecallRewriter queries the configured generation model without tools.
 // ModelRecallRewriter 使用当前生成模型改写检索问题，调用不携带工具。
 type ModelRecallRewriter struct {
-	resolver models.Resolver
-	prompts  PromptProvider
-	botName  func() string
+	resolver        models.Resolver
+	prompts         PromptProvider
+	botName         func() string
+	modelProfileID  string
+	maxOutputTokens int
 }
 
 func NewModelRecallRewriter(resolver models.Resolver, prompts PromptProvider, botName func() string) *ModelRecallRewriter {
-	return &ModelRecallRewriter{resolver: resolver, prompts: prompts, botName: botName}
+	return &ModelRecallRewriter{resolver: resolver, prompts: prompts, botName: botName, maxOutputTokens: 768}
+}
+
+func (r *ModelRecallRewriter) Configure(modelProfileID string, maxOutputTokens int) {
+	r.modelProfileID = modelProfileID
+	if maxOutputTokens > 0 {
+		r.maxOutputTokens = maxOutputTokens
+	}
+}
+
+func (r *ModelRecallRewriter) resolve(ctx context.Context, request contracts.RecallRequest) (models.Resolved, error) {
+	if r.modelProfileID == "" {
+		return r.resolver.ResolveModel(ctx, "generation", request.BotID, request.Kind, request.TargetID)
+	}
+	resolver, ok := r.resolver.(interface {
+		ResolveModelByID(context.Context, string, string) (models.Resolved, error)
+	})
+	if !ok {
+		return models.Resolved{}, fmt.Errorf("memory recall: dedicated model profile unavailable")
+	}
+	return resolver.ResolveModelByID(ctx, "generation", r.modelProfileID)
 }
 
 func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.RecallRequest) ([]string, error) {
 	if utf8.RuneCountInString(request.Query) > 1000 {
 		return nil, nil
 	}
-	resolved, err := r.resolver.ResolveModel(ctx, "generation", request.BotID, request.Kind, request.TargetID)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	resolved, err := r.resolve(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	tokens := 100
+	tokens := r.maxOutputTokens
+	if resolved.Profile.MaxOutputTokens > 0 {
+		tokens = min(tokens, resolved.Profile.MaxOutputTokens)
+	}
 	model, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL: resolved.Profile.BaseURL, APIKey: resolved.APIKey, Model: resolved.Profile.Model,
 		ReasoningEffort: openai.ReasoningEffortLevel("none"),

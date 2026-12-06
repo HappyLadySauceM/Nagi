@@ -148,8 +148,8 @@ func RankRecall(memories []Memory, query RecallQuery) ([]RecallHit, bool, string
 // subjectMatch evaluates the contract's subject priority for one memory.
 // subjectMatch 按契约优先级评估一条记忆的主体匹配等级。
 func subjectMatch(query RecallQuery, memory Memory) string {
-	if query.SubjectType == SubjectUser {
-		if memory.SubjectType == SubjectUser && strings.TrimSpace(query.SubjectID) != "" &&
+	if query.SubjectType == SubjectUser || query.SubjectType == SubjectRelationship {
+		if memory.SubjectType == query.SubjectType && strings.TrimSpace(query.SubjectID) != "" &&
 			strings.TrimSpace(query.SubjectID) == strings.TrimSpace(memory.SubjectID) {
 			return SubjectMatchExact
 		}

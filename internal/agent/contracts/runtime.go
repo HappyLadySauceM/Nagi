@@ -32,6 +32,7 @@ type Request struct {
 	ModelTools        bool
 	AllowHistoryRead  bool
 	AllowMemoryRead   bool
+	AllowMemoryWrite  bool
 	ClaimToken        string
 	BotID             int64
 	ConversationID    string

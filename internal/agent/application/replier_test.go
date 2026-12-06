@@ -1889,3 +1889,21 @@ func TestIndependentCurrentQuestionKeepsLiveToolsWithoutMemoryRecall(t *testing.
 		t.Fatalf("memory calls=%d, plain=%t, permissions=%v", memory.calls, runtime.req.PlainReply, runtime.req.PermissionOverrides)
 	}
 }
+
+func TestOrdinaryPrivateReplyDoesNotSearchLongTermMemory(t *testing.T) {
+	task := privateTaskForAgent()
+	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	policy := scopedomain.Default(scopedomain.ScopePrivate, task.TargetID)
+	policy.Enabled = true
+	policy.AllowMemoryRead = true
+	policies := map[string]scopedomain.Policy{scopeKey(task.BotID, task.Kind, task.TargetID): policy}
+	r := newReplier(t, &fakeRuntime{text: "好的"}, &fakeSender{}, &fakeRecorder{}, policies)
+	reader := &fakeMemoryReader{}
+	r.memory = reader
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if reader.calls != 0 {
+		t.Fatalf("ordinary private reply searched long-term memory %d times", reader.calls)
+	}
+}

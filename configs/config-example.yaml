@@ -62,6 +62,9 @@ worker:
   poll-interval: 200ms
 
 memory:
+  # 可为按需检索改写指定已验证的模型档案；普通回复不会调用改写。
+  # recall-rewrite-model-profile-id: ""
+  # recall-rewrite-max-output-tokens: 768
   # 跨群记忆需本人在原群确认。迁移后先保留关闭，所有副本验收通过再启用。
   cross-group-consent-write: false
   cross-group-consent-read: false

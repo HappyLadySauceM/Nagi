@@ -324,8 +324,10 @@ func (r *Repo) ValidateConsentGeneration(ctx context.Context, picked models.Prof
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF($14::jsonb,'null'::jsonb),'[]'::jsonb)) dep
  WHERE NOT EXISTS(SELECT 1 FROM memories m
  WHERE m.memory_id=(dep->>'MemoryID')::uuid AND m.bot_id=$1 AND m.status='active'
- AND (m.approved_by<>'' OR (m.subject_type='group' AND m.category IS NOT NULL AND m.evidence_kind='fact'))
- AND (m.subject_type IS DISTINCT FROM 'user' OR m.subject_id=(SELECT sender_id::text FROM trigger))
+ AND (m.approved_by<>'' OR (m.subject_type='group' AND m.category IS NOT NULL AND m.evidence_kind='fact')
+ OR (m.subject_type='relationship' AND m.evidence_kind='self_report'))
+ AND (m.subject_type IS NULL OR m.subject_type NOT IN ('user','relationship') OR
+   m.subject_id=(SELECT CASE WHEN m.subject_type='relationship' THEN concat($1::bigint,':',sender_id) ELSE sender_id::text END FROM trigger))
  AND m.authorization_version=(dep->>'FactVersion')::bigint AND m.updated_at=(dep->>'UpdatedAt')::timestamptz
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND ((m.visibility='group' AND m.owner_key=$2::bigint::text) OR (m.visibility='conversation' AND m.owner_key=$3::uuid::text) OR m.visibility='bot_shared')

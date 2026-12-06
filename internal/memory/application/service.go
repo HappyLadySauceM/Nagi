@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -131,6 +132,9 @@ type RecallRewriter interface {
 // Service implements the candidate → dedupe → approve/merge → active workflow.
 // Service 实现 候选 → 去重 → 审核/合并 → 激活 流程。
 type Service struct {
+	coreMu            sync.Mutex
+	coreCache         map[contracts.ProfileRequest]coreCacheEntry
+	learningEnabled   func() bool
 	crossGroupConsent bool
 	rewriter          RecallRewriter
 	repo              Repository
@@ -668,19 +672,21 @@ func recallCanRewrite(text string) bool {
 	return strings.ContainsFunc(text, unicode.IsLetter)
 }
 
-// recallSubjectType normalizes an API subject type. Speaker values cannot be
-// group; query subjects may be user, group or unknown.
-// recallSubjectType 规范化 API 主体类型；当前发言者不能是 group，查询主体
-// 可以是 user、group 或 unknown。
-func recallSubjectType(raw string, allowGroup bool) (domain.SubjectType, error) {
+// recallSubjectType normalizes speaker and search-subject inputs.
+// recallSubjectType 规范化发言人类型与检索主体类型。
+func recallSubjectType(raw string, searchSubject bool) (domain.SubjectType, error) {
 	switch strings.TrimSpace(raw) {
 	case "", "unknown":
 		return domain.SubjectUnknown, nil
 	case "user":
 		return domain.SubjectUser, nil
 	case "group":
-		if allowGroup {
+		if searchSubject {
 			return domain.SubjectGroup, nil
+		}
+	case "relationship":
+		if searchSubject {
+			return domain.SubjectRelationship, nil
 		}
 	}
 	return "", fmt.Errorf("invalid subject type")

@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -65,13 +67,13 @@ func NewMemoryProvider(memories MemoryReader, sources SourceMessageReader) contr
 // Manifest identifies the provider.
 // Manifest 标识提供方。
 func (memoryProvider) Manifest() contracts.Manifest {
-	return contracts.Manifest{ID: "builtin.memory", Version: "1", Description: "当前会话可见的长期记忆详情与来源"}
+	return contracts.Manifest{ID: "builtin.memory", Version: "1", Description: "当前会话的长期记忆检索、来源与后台学习"}
 }
 
-// Tools returns the read-only memory detail and source tools.
-// Tools 返回只读的记忆详情与来源工具。
+// Tools exposes scoped memory reads and a request to queue learning.
+// Tools 提供会话内的记忆读取和后台学习申请。
 func (p memoryProvider) Tools(context.Context) ([]contracts.RegisteredTool, error) {
-	return []contracts.RegisteredTool{
+	tools := []contracts.RegisteredTool{
 		{
 			Descriptor: contracts.ToolDescriptor{
 				ID:          contracts.MemoryDetailToolID,
@@ -98,7 +100,31 @@ func (p memoryProvider) Tools(context.Context) ([]contracts.RegisteredTool, erro
 			},
 			Invoke: p.source,
 		},
-	}, nil
+	}
+	if _, ok := p.memories.(memorySearcher); ok {
+		tools = append(tools, contracts.RegisteredTool{
+			Descriptor: contracts.ToolDescriptor{
+				ID: contracts.MemorySearchToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
+				Description: "按需搜索当前会话可用的长期记忆，先看摘要和记忆 ID，必要时再读详情。subject 可为 current_user、relationship 或 conversation",
+				Parameters: map[string]contracts.Parameter{
+					"query":   {Type: "string", Required: true, Description: "要检索的事实或经历"},
+					"subject": {Type: "string", Description: "current_user、relationship 或 conversation，默认 conversation"},
+				},
+			},
+			Invoke: p.search,
+		})
+	}
+	if _, ok := p.memories.(memoryLearningQueue); ok {
+		tools = append(tools, contracts.RegisteredTool{
+			Descriptor: contracts.ToolDescriptor{
+				ID: contracts.MemoryProposeToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskWrite,
+				Description: "安排后台学习器核对当前实际发言中的记忆变更。",
+				Permission:  "memory.propose_update",
+			},
+			Invoke: p.propose,
+		})
+	}
+	return tools, nil
 }
 
 // Close is a no-op for the built-in provider.
@@ -235,4 +261,84 @@ func (p memoryProvider) track(ctx context.Context, scope pluginsapp.Scope, item 
 		}
 		return nil
 	})
+}
+
+type memorySearcher interface {
+	Recall(context.Context, memorycontracts.RecallRequest) (memorycontracts.RecallResult, error)
+}
+
+type memoryLearningQueue interface {
+	QueueCurrentLearning(context.Context, memorycontracts.LearningRequest) (bool, error)
+}
+
+func (p memoryProvider) search(ctx context.Context, arguments string) (string, error) {
+	scope, ok := pluginsapp.ScopeFrom(ctx)
+	searcher, available := p.memories.(memorySearcher)
+	if !ok || !available || !scope.AllowMemoryRead {
+		return "error: 未授权检索长期记忆", nil
+	}
+	var in struct {
+		Query   string `json:"query"`
+		Subject string `json:"subject"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &in); err != nil {
+		return "", fmt.Errorf("memory search: invalid arguments")
+	}
+	query := strings.TrimSpace(in.Query)
+	if query == "" || utf8.RuneCountInString(query) > 256 {
+		return "", fmt.Errorf("memory search: invalid query length")
+	}
+	req := memorycontracts.RecallRequest{BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID,
+		Query: query, AllowRewrite: true, Limit: 3, SpeakerType: "user", SpeakerID: strconv.FormatInt(scope.SenderID, 10)}
+	switch in.Subject {
+	case "current_user":
+		req.SubjectType, req.SubjectID, req.SubjectSource = "user", req.SpeakerID, "self"
+	case "relationship":
+		req.SubjectType, req.SubjectID, req.SubjectSource = "relationship", fmt.Sprintf("%d:%d", scope.BotID, scope.SenderID), "self"
+	case "conversation", "":
+		if scope.Kind == "group" {
+			req.SubjectType, req.SubjectID, req.SubjectSource = "group", strconv.FormatInt(scope.TargetID, 10), "explicit_group"
+		} else {
+			req.SubjectType, req.SubjectID, req.SubjectSource = "user", req.SpeakerID, "self"
+		}
+	default:
+		return "", fmt.Errorf("memory search: invalid subject")
+	}
+	result, err := searcher.Recall(ctx, req)
+	if err != nil {
+		return "", fmt.Errorf("memory search failed")
+	}
+	type preview struct {
+		ID      string `json:"memory_id"`
+		Content string `json:"content"`
+	}
+	items := make([]preview, 0, len(result.Items))
+	for _, hit := range result.Items {
+		item := memorycontracts.Memory{ID: hit.MemoryID, AuthorizationVersion: hit.AuthorizationVersion, UpdatedAt: hit.UpdatedAt,
+			SourceMessageID: hit.SourceMessageID, SourceSenderID: hit.SourceSenderID, ConsentIdentity: hit.ConsentIdentity}
+		if item.ConsentIdentity != "" {
+			observability.SuppressContent(ctx)
+		}
+		p.track(ctx, scope, item, contracts.MemorySearchToolID)
+		items = append(items, preview{ID: item.ID, Content: boundToolText(hit.Content, 380)})
+	}
+	data, err := json.Marshal(items)
+	return string(data), err
+}
+
+func (p memoryProvider) propose(ctx context.Context, _ string) (string, error) {
+	scope, ok := pluginsapp.ScopeFrom(ctx)
+	queue, available := p.memories.(memoryLearningQueue)
+	if !ok || !available || !scope.AllowMemoryWrite {
+		return "error: 未授权后台学习", nil
+	}
+	queued, err := queue.QueueCurrentLearning(ctx, memorycontracts.LearningRequest{BotID: scope.BotID, TargetID: scope.TargetID,
+		UserID: scope.SenderID, JobID: scope.JobID, Kind: scope.Kind, ConversationID: scope.ConversationID, ClaimToken: scope.ClaimToken})
+	if err != nil {
+		return "", fmt.Errorf("memory update scheduling failed")
+	}
+	if !queued {
+		return "error: 当前发言已失效或未获学习授权", nil
+	}
+	return "已受理当前发言的后台学习请求。", nil
 }

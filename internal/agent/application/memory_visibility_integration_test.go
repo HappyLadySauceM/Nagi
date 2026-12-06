@@ -333,6 +333,43 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 		t.Fatalf("negatives=%d original positives=%d", negative, correct)
 	}
 	t.Log("negative recall=0/7 detail=0/7 generation=0/7; original positives=3/3")
+	coreConversation := conversations[scopeKey{bot, groupA, "group"}]
+	const coreGroup = "合成群体快照试验"
+	const coreRelationship = "合成关系快照试验"
+	for _, core := range []struct {
+		subject  domain.SubjectType
+		id, text string
+	}{
+		{domain.SubjectGroup, fmt.Sprint(groupA), coreGroup},
+		{domain.SubjectRelationship, fmt.Sprintf("%d:%d", bot, 10101), coreRelationship},
+	} {
+		if _, err := repo.Insert(ctx, domain.Memory{BotID: bot, Visibility: domain.VisibilityConversation, OwnerKey: coreConversation,
+			SourceConversationID: coreConversation, SubjectType: core.subject, SubjectID: core.id, Content: core.text,
+			Status: domain.StatusActive, ApprovedBy: "fixture-admin"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, probe := range []struct {
+		scope                scopeKey
+		speaker              int64
+		common, relationship bool
+	}{
+		{scopeKey{bot, groupA, "group"}, 10101, true, true},
+		{scopeKey{bot, groupA, "group"}, 10102, true, false},
+		{scopeKey{bot, groupB, "group"}, 10101, false, false},
+		{scopeKey{otherBot, groupA, "group"}, 10101, false, false},
+	} {
+		reset(nil)
+		task := replyTask(probe.scope, probe.speaker, "好久不见")
+		task.ReplyPath = intentdomain.ReplyPathOrdinary
+		if err := reply.ExecuteReply(ctx, task, nil); err != nil {
+			t.Fatal(err)
+		}
+		wire := readWire()
+		if len(wire) != 1 || strings.Contains(wire[0], coreGroup) != probe.common || strings.Contains(wire[0], coreRelationship) != probe.relationship {
+			t.Fatal("ordinary reply did not preserve same-account, same-conversation and same-speaker core selection")
+		}
+	}
 	origin := scopeKey{bot, groupA, "group"}
 	var sourceID int64
 	if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,direction,sender_id,text_content) VALUES($1,$2,'incoming',10101,'synthetic source') RETURNING id`, conversations[origin], bot).Scan(&sourceID); err != nil {

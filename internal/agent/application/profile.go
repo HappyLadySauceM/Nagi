@@ -3,35 +3,49 @@ package application
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-func (r *Replier) replyProfile(ctx context.Context, task intentdomain.Task, policy scope.Policy, merged bool) []memory.ProfileItem {
-	reader, ok := r.memory.(memory.ProfileReader)
+func (r *Replier) replyCore(ctx context.Context, task intentdomain.Task, policy scope.Policy, merged bool) memory.CoreSnapshot {
+	reader, ok := r.memory.(memory.CoreReader)
 	if !ok || merged || !policy.AllowMemoryRead || task.SupplementGroupAnswer ||
 		task.Message.SenderID <= 0 || task.Message.SenderID == task.BotID {
-		return nil
+		return memory.CoreSnapshot{}
 	}
 	in := memory.ProfileRequest{
 		BotID: task.BotID, UserID: task.Message.SenderID, TargetID: task.TargetID,
 		Kind: task.Kind, ConversationID: task.ConversationID,
 	}
-	items, err := reader.PersonalProfile(ctx, in)
-	if err != nil {
-		r.logger.Warn("personal profile unavailable", "error", err, "job_id", task.JobID)
-		return nil
+	loadCtx, span := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/agent").Start(ctx, "nagi.memory.core.load")
+	defer span.End()
+	loadCtx, cancel := context.WithTimeout(loadCtx, 50*time.Millisecond)
+	defer cancel()
+	snapshot, err := reader.CoreSnapshot(loadCtx, in)
+	if err != nil || loadCtx.Err() != nil {
+		span.SetStatus(codes.Error, "core memory unavailable")
+		return memory.CoreSnapshot{}
 	}
-	memory.TrackProfile(ctx, reader, in, items)
+	if profiles, ok := r.memory.(memory.ProfileReader); ok {
+		memory.TrackProfile(ctx, profiles, in, snapshot.Personal)
+	} else {
+		snapshot.Personal = nil
+	}
 	if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
-		for _, item := range items {
+		for _, item := range snapshot.Personal {
 			usage.NoteMemoryRead(item.ID)
 		}
 	}
-	return items
+	span.SetAttributes(attribute.Int("nagi.memory.snapshot_count", len(snapshot.Personal)+len(snapshot.Memories)))
+	return snapshot
 }
 
 type profilePromptItem struct {

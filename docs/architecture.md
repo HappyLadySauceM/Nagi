@@ -187,6 +187,9 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   跨群默认关闭，开启后仅对本人确认的具体事实版本和目标会话生效，发送前再次校验。
   普通成员可以纠正本人在当前会话中的记忆，归档、恢复和删除由受信控制台管理。
   已归档条目可在保留期及来源仍具备授权时恢复。
+  普通回复加载当前会话的个人、群体和关系核心快照，限制为 50ms。快照缓存按账号、会话和当前发言人隔离，
+  命中时检查实时租约、授权、来源证据和条目版本。其他回复的字面召回限制为 300ms，Agent 可按需搜索，
+  再读取详情或在具有历史权限时追溯原始消息。后台学习工具只接收当前已授权且由有效租约处理的真实发言。
 - `internal/observability`：OTel 全局 tracer + 可选 Langfuse OTLP/HTTP 导出（Basic Auth、
   v4 ingestion header、默认关闭、凭据缺失保持 no-op）；`GET /api/v1/metrics` 提供聚合计数。
   `RecordObservation` 为每个业务 span 写入 `langfuse.observation.input/output`，内容受
