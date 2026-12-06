@@ -219,7 +219,7 @@ func DefaultMemoryMaintenance() MemoryMaintenance {
 		ProfileCapacity: 48, GroupCapacity: 256,
 		ReviewInterval: Duration(24 * time.Hour), ArchiveRetention: Duration(30 * 24 * time.Hour),
 		Concurrency: 1, StorageCharacters: 120000, StorageTokens: 160000,
-		BotStorageTokens: 2000000, DailyTokens: 200000, BatchOutputTokens: 1600,
+		BotStorageTokens: 2000000, DailyTokens: 200000, BatchOutputTokens: 4096,
 	}
 }
 

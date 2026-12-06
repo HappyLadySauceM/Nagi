@@ -73,7 +73,7 @@ memory:
     storage-tokens: 160000
     bot-storage-tokens: 2000000
     daily-tokens: 200000
-    batch-output-tokens: 1600
+    batch-output-tokens: 4096
     profile-capacity: 48
     group-capacity: 256
     review-interval: 24h
