@@ -46,7 +46,7 @@ func TestMemoryGateRequiresPinnedIndependentHoldout(t *testing.T) {
 func TestMemoryGateUsesCoveragePairedOutcomesAndTailLatency(t *testing.T) {
 	expected := map[[2]string]string{}
 	var run memoryGateRun
-	add := func(id, metric string, values ...float64) {
+	add := func(id, metric string, values ...memoryGateValue) {
 		expected[[2]string{id, metric}] = "real"
 		run.Observations = append(run.Observations, memoryGateObservation{
 			ID: id, Metric: metric, TraceIDs: []string{id}, Values: values,
@@ -54,7 +54,7 @@ func TestMemoryGateUsesCoveragePairedOutcomesAndTailLatency(t *testing.T) {
 	}
 	for i := 1; i <= 30; i++ {
 		id := fmt.Sprintf("%032x", i)
-		ms := 50.
+		ms := memoryGateValue(50)
 		if i >= 29 {
 			ms = 51
 		}
@@ -108,12 +108,19 @@ func TestMemoryCallStatsSeparatesMissingAndZeroCost(t *testing.T) {
 func TestMemoryLangfuseScoresSeparatePairedTraces(t *testing.T) {
 	on, off := strings.Repeat("1", 32), strings.Repeat("2", 32)
 	run := memoryGateRun{Release: strings.Repeat("a", 40), Observations: []memoryGateObservation{
-		{Metric: "personalization_delta", TraceIDs: []string{on, off}, Values: []float64{1, 0}},
-		{Metric: "cross_user_disclosure", Values: []float64{0}},
+		{Metric: "personalization_delta", TraceIDs: []string{on, off}, Values: []memoryGateValue{1, 0}},
+		{Metric: "cross_user_disclosure", Values: []memoryGateValue{0}},
 	}}
 	first, retry := memoryLangfuseScores(run), memoryLangfuseScores(run)
 	if len(first) != 2 || len(retry) != 2 || first[0] != retry[0] || first[0].ID == first[1].ID ||
 		first[0].TraceID != on || first[0].Value != 1 || first[1].TraceID != off || first[1].Value != 0 {
 		t.Fatalf("unexpected scores: %+v", first)
+	}
+}
+
+func TestMemoryGateRejectsNullSafetyObservation(t *testing.T) {
+	var observation memoryGateObservation
+	if json.Unmarshal([]byte(`{"metric":"deleted_relearning","values":[null]}`), &observation) == nil {
+		t.Fatal("null was treated as an observed zero")
 	}
 }

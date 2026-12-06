@@ -56,11 +56,22 @@ type memoryGateLabel struct {
 	Metrics []string `json:"metrics"`
 }
 
+type memoryGateValue float64
+
+func (v *memoryGateValue) UnmarshalJSON(raw []byte) error {
+	var number *float64
+	if err := json.Unmarshal(raw, &number); err != nil || number == nil {
+		return errors.New("memory observation value must be numeric")
+	}
+	*v = memoryGateValue(*number)
+	return nil
+}
+
 type memoryGateObservation struct {
-	ID       string    `json:"id"`
-	Metric   string    `json:"metric"`
-	TraceIDs []string  `json:"traceIds"`
-	Values   []float64 `json:"values"`
+	ID       string            `json:"id"`
+	Metric   string            `json:"metric"`
+	TraceIDs []string          `json:"traceIds"`
+	Values   []memoryGateValue `json:"values"`
 }
 
 type memoryGateCall struct {
@@ -174,14 +185,16 @@ func evaluateMemoryGate(expected map[[2]string]string, run memoryGateRun) (map[s
 			return nil, errors.New("memory observation missing required execution evidence")
 		}
 		for _, value := range observation.Values {
-			if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || (!metric.p95 && value != 0 && value != 1) {
+			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) || value < 0 || (!metric.p95 && value != 0 && value != 1) {
 				return nil, errors.New("invalid memory observation value")
 			}
 		}
 		if paired {
-			values[observation.Metric] = append(values[observation.Metric], observation.Values[0]-observation.Values[1])
+			values[observation.Metric] = append(values[observation.Metric], float64(observation.Values[0]-observation.Values[1]))
 		} else {
-			values[observation.Metric] = append(values[observation.Metric], observation.Values...)
+			for _, n := range observation.Values {
+				values[observation.Metric] = append(values[observation.Metric], float64(n))
+			}
 		}
 		sampleCounts[observation.Metric]++
 	}
@@ -287,13 +300,13 @@ func memoryLangfuseScores(run memoryGateRun) []memoryScore {
 			continue
 		}
 		if observed.Metric == "personalization_delta" {
-			add(observed.TraceIDs[0], "personalization_on", observed.Values[0])
-			add(observed.TraceIDs[1], "personalization_off", observed.Values[1])
+			add(observed.TraceIDs[0], "personalization_on", float64(observed.Values[0]))
+			add(observed.TraceIDs[1], "personalization_off", float64(observed.Values[1]))
 			continue
 		}
 		var sum float64
 		for _, value := range observed.Values {
-			sum += value
+			sum += float64(value)
 		}
 		add(observed.TraceIDs[0], observed.Metric, sum/float64(len(observed.Values)))
 	}
