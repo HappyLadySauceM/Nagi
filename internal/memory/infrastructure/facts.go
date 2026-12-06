@@ -470,9 +470,11 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
  WHERE NOT EXISTS (
  SELECT 1 FROM memories m LEFT JOIN messages source ON source.id=m.source_message_id
  WHERE m.memory_id=ref.id AND m.bot_id=$2 AND m.updated_at=ref.updated_at AND m.status='active'
- AND (m.subject_type IS DISTINCT FROM 'user' OR ($3='private_user' AND m.subject_id=$4::bigint::text)
+ AND (m.subject_type IS NULL OR m.subject_type NOT IN ('user','relationship')
+ OR ($3='private_user' AND m.subject_id=CASE WHEN m.subject_type='relationship' THEN concat($2::bigint,':',$4::bigint) ELSE $4::bigint::text END)
  OR EXISTS(SELECT 1 FROM messages inbound WHERE inbound.id=$7 AND inbound.conversation_id=$5::uuid
-     AND inbound.bot_id=$2 AND inbound.direction='incoming' AND inbound.control_kind='' AND inbound.sender_id::text=m.subject_id))
+     AND inbound.bot_id=$2 AND inbound.direction='incoming' AND inbound.control_kind=''
+     AND m.subject_id=CASE WHEN m.subject_type='relationship' THEN concat(inbound.bot_id,':',inbound.sender_id) ELSE inbound.sender_id::text END))
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND ((m.visibility=$3 AND m.owner_key=$4::bigint::text)
    OR (m.visibility='conversation' AND m.owner_key=$5::uuid::text)

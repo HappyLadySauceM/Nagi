@@ -71,7 +71,9 @@
       "review-interval": "24h0m0s",
       "storage-characters": 120000,
       "storage-tokens": 160000
-    }
+    },
+    "recall-rewrite-max-output-tokens": 0,
+    "recall-rewrite-model-profile-id": ""
   },
   "messages": {
     "retention-days": 30

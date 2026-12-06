@@ -194,10 +194,12 @@ func (e Extraction) Validate() error {
 // Memory is the long-term memory configuration section.
 // Memory 是长期记忆配置分区。
 type Memory struct {
-	CrossGroupConsentWrite bool              `yaml:"cross-group-consent-write"`
-	CrossGroupConsentRead  bool              `yaml:"cross-group-consent-read"`
-	Extraction             Extraction        `yaml:"extraction"`
-	Maintenance            MemoryMaintenance `yaml:"maintenance"`
+	CrossGroupConsentWrite       bool              `yaml:"cross-group-consent-write"`
+	CrossGroupConsentRead        bool              `yaml:"cross-group-consent-read"`
+	Extraction                   Extraction        `yaml:"extraction"`
+	Maintenance                  MemoryMaintenance `yaml:"maintenance"`
+	RecallRewriteModelProfileID  string            `yaml:"recall-rewrite-model-profile-id,omitempty"`
+	RecallRewriteMaxOutputTokens int               `yaml:"recall-rewrite-max-output-tokens,omitempty"`
 }
 
 type MemoryMaintenance struct {
@@ -681,6 +683,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Memory.Extraction.Validate(); err != nil {
 		return err
+	}
+	if limit := c.Memory.RecallRewriteMaxOutputTokens; limit != 0 && (limit < 128 || limit > 2048) {
+		return fmt.Errorf("config: memory.recall-rewrite-max-output-tokens must be between 128 and 2048")
 	}
 	if err := c.Memory.Maintenance.Validate(); err != nil {
 		return err

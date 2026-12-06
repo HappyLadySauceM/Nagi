@@ -554,18 +554,23 @@ func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.Ex
 	return err
 }
 
-func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, replacementID string) error {
+func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, subject domain.SubjectType, replacementID string) error {
 	if _, err := tx.Exec(ctx, `
  WITH retired AS (UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
- WHERE bot_id=$1 AND subject_type='user' AND subject_id=$2::bigint::text AND source_conversation_id=$3::uuid
+ WHERE bot_id=$1 AND subject_type=$7 AND subject_id=CASE WHEN $7='relationship'
+     THEN concat($1::bigint,':',$2::bigint) ELSE $2::bigint::text END
+ AND source_conversation_id=$3::uuid
  AND category=$4 AND lower(btrim(COALESCE(NULLIF(structured_content->>'value',''),content)))=lower(btrim($5)) AND status IN ('active','candidate')
- AND structured_content @> '{"profile":true}' AND memory_id::text<>$6
+ AND ($7='relationship' OR structured_content @> '{"profile":true}') AND memory_id::text<>$6
  RETURNING memory_id
  )
  INSERT INTO memory_replacements(replacement_id,bot_id,new_memory_id,old_memory_id,actor,reason,idempotency_key)
  SELECT gen_random_uuid(),$1,NULLIF($6,'')::uuid,memory_id,'memory_learning','subject_correction',$6||':'||memory_id::text
- FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID); err != nil {
+ FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID, subject); err != nil {
 		return err
+	}
+	if subject == domain.SubjectRelationship {
+		return nil
 	}
 	correction.Portable = false
 	copies, err := legacyProfileCopies(ctx, tx, scope, userID, correction)

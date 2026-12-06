@@ -75,7 +75,7 @@ func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope dom
 		return false, false, nil
 	}
 	if observation.Correction {
-		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation, "")
+		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation, domain.SubjectUser, "")
 	}
 	if observation.Forget {
 		return true, false, nil

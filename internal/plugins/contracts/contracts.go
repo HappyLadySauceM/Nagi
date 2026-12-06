@@ -45,13 +45,13 @@ const (
 	CategoryMemory = "memory"
 )
 
-// Built-in memory tool IDs. They are read-only and are filtered by the
-// conversation's allow_memory_read / allow_history_read grants at run time.
-// 内置记忆工具 ID。它们只读，并在运行时按会话的 allow_memory_read /
-// allow_history_read 授权过滤。
+// Built-in memory tools use the live read, history, or learning grant.
+// 内置记忆工具在运行时校验对应的读取、历史或学习授权。
 const (
-	MemoryDetailToolID = "memory.detail"
-	MemorySourceToolID = "memory.source"
+	MemoryDetailToolID  = "memory.detail"
+	MemorySourceToolID  = "memory.source"
+	MemorySearchToolID  = "memory.search"
+	MemoryProposeToolID = "memory.propose_update"
 )
 
 // HistorySearchToolID is the read-only tool for authorized chat history.

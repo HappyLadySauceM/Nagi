@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -37,13 +38,15 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	}
 	personal := item.SubjectType == domain.SubjectUser
 	group := item.SubjectType == domain.SubjectGroup
-	if (personal || group) && !sourceMatchesExtractionScope(item, actual, sender) {
+	relationship := item.SubjectType == domain.SubjectRelationship
+	if (personal || group) && !sourceMatchesExtractionScope(item, actual, sender) ||
+		relationship && item.SubjectID != fmt.Sprintf("%d:%d", scope.BotID, sender) {
 		return false, false, nil
 	}
 	direct := item.Confidence >= 0.8 && item.ReviewReason == "" && proposal.Action != "observe"
-	selfReport := personal && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
+	selfReport := (personal || relationship) && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
 	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
-	if personal && (!source.ProfileLearning || direct && proposal.Kind == domain.EvidenceSelfReport && !proposal.Verified) || proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
+	if (personal || relationship) && (!source.ProfileLearning || direct && proposal.Kind == domain.EvidenceSelfReport && !proposal.Verified) || proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
 		return false, false, nil
 	}
 	lookupValue := item.Content
@@ -69,7 +72,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if qualified || groupFact {
 		status = domain.StatusActive
 	}
-	if personal {
+	if personal || relationship {
 		item.Visibility = domain.VisibilityConversation
 		item.OwnerKey = scope.ConversationID
 	}
@@ -134,7 +137,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if proposal.Action == "correct" {
 		correction := domain.ProfileObservation{Predicate: category, Value: proposal.Previous}
 		if !strings.EqualFold(strings.TrimSpace(correction.Value), strings.TrimSpace(lookupValue)) {
-			if err := correctProfilePreference(ctx, tx, scope, sender, correction, id); err != nil {
+			if err := correctProfilePreference(ctx, tx, scope, sender, correction, item.SubjectType, id); err != nil {
 				return false, false, err
 			}
 		}

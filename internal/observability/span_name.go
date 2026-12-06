@@ -42,7 +42,7 @@ func safeSpanName(span sdktrace.ReadOnlySpan) string {
 	case RelationShadowCaptureSpan, "nagi.startup", "nagi.message.receive", "nagi.ingress.scope", "nagi.message.persist",
 		"nagi.message.process", "nagi.message.finalize", "nagi.agent.run", "nagi.response.validate",
 		"nagi.outbound.reserve", "nagi.onebot.send", "nagi.intent.classify", "nagi.intent.load_context",
-		"nagi.media.archive", "nagi.memory.rewrite", "nagi.memory.extract.model", "nagi.memory.rewrite.model", "nagi.memory.maintenance.model":
+		"nagi.media.archive", "nagi.memory.rewrite", "nagi.memory.extract.model", "nagi.memory.rewrite.model", "nagi.memory.maintenance.model", "nagi.memory.core.load", "nagi.memory.lookup":
 		return name
 	case "nagi.tool":
 		if id := safeToolID(spanString(span, "nagi.tool_id")); id != "" {
