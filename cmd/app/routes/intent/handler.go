@@ -213,7 +213,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			detail.Ingress = &v1.MessageIngress{
 				MessageID: msg.ID, PlatformMessageID: msg.PlatformMessageID,
 				SenderID: msg.SenderID, Text: h.mentionText(r.Context(), record.BotID, groupID, text, msg.Segments), SegmentTypes: segmentTypes,
-				ReceivedAt: msg.CreatedAt, JobStatus: ingress.Status,
+				ReceivedAt: msg.CreatedAt, JobStatus: ingress.Status, JobError: ingress.ErrorCode,
 			}
 			if err := h.attachInboundMedia(r.Context(), detail.Ingress, record.BotID, record.ConversationID, []int64{record.ID}); err != nil {
 				common.WriteFailure(w, http.StatusInternalServerError, "read inbound media failed")

@@ -900,7 +900,11 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 	}, record.ClaimToken)
 	status, messageID := outcome.Status, outcome.PlatformMessageID
 	if !status.Settleable() {
-		code := "delivery_unsettled"
+		eventStatus, code := "failed", "delivery_unsettled"
+		var gate *outbounddomain.GateError
+		if errors.As(deliveryErr, &gate) && gate.Reason == outbounddomain.GateAddressCorrected {
+			eventStatus, code = "cancelled", gate.Reason
+		}
 		if errors.Is(deliveryErr, authorizationRevoked) {
 			code = "authorization_revoked"
 		}
@@ -910,7 +914,7 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 				return false, err
 			}
 		}
-		if auditErr := auditcontracts.FinishEvent(ctx, deliveryEvent, "failed", code, map[string]any{
+		if auditErr := auditcontracts.FinishEvent(ctx, deliveryEvent, eventStatus, code, map[string]any{
 			"status": status, "error": errorText(deliveryErr),
 		}); auditErr != nil {
 			return false, auditErr

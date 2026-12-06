@@ -291,11 +291,13 @@ export function DecisionDetailSheet({
 
 
 function IngressPanel({ ingress, jobId }: {
-  ingress: (NonNullable<DecisionDetailEntry['ingress']> & Partial<Pick<ReturnType<typeof toInboundMessage>, 'attachments' | 'jobError' | 'recallOperatorId'>>) | undefined
+  ingress: (NonNullable<DecisionDetailEntry['ingress']> & Partial<Pick<ReturnType<typeof toInboundMessage>, 'attachments' | 'recallOperatorId'>>) | undefined
   jobId: number
 }) {
   const attachments = ingress?.segmentTypes.filter(type => type !== 'at') ?? []
-  const jobError = ingress?.jobError === 'source_recalled' ? reasonText(ingress.jobError) : ingress?.jobError
+  const jobError = ingress?.jobError === 'source_recalled' || ingress?.jobError === 'reply_address_corrected'
+    ? reasonText(ingress.jobError)
+    : ingress?.jobError
   return <Card className="space-y-2 p-5 text-sm">
     <h3 className="font-semibold">QQ 入站消息</h3>
     {ingress ? <>

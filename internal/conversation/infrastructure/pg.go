@@ -28,6 +28,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 )
 
 // Repo is the Ent-backed conversation repository.
@@ -294,7 +295,7 @@ func (r *Repo) JobIngress(ctx context.Context, botID, jobID int64) (*domain.JobI
 	}
 	return &domain.JobIngress{
 		Kind: domain.Kind(conversation.Kind), TargetID: conversation.TargetID,
-		Message: message, TraceParent: job.Traceparent, Status: job.Status, ReceivedAt: job.IngressReceivedAt,
+		Message: message, TraceParent: job.Traceparent, Status: job.Status, ReceivedAt: job.IngressReceivedAt, ErrorCode: job.LastErrorCode,
 	}, nil
 }
 
@@ -832,10 +833,14 @@ func decodeSegments(b []byte) ([]obdomain.Segment, error) {
 // DeliveryError reports terminal delivery problems to the worker.
 // DeliveryError 向工作器报告投递终态问题。
 func (r *Repo) DeliveryError(ctx context.Context, jobID int64) error {
-	var bad bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_outbound_messages WHERE job_id=$1 AND status NOT IN ('sent','cancelled')) OR EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND delivery_outcome='blocked')`, jobID).Scan(&bad)
+	var bad, corrected bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_outbound_messages WHERE job_id=$1 AND status NOT IN ('sent','cancelled')) OR EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND delivery_outcome='blocked'),
+ EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND status='cancelled' AND delivery_reason=$2)`, jobID, outbound.GateAddressCorrected).Scan(&bad, &corrected)
 	if err != nil {
 		return err
+	}
+	if corrected {
+		return &outbound.GateError{Reason: outbound.GateAddressCorrected}
 	}
 	if bad {
 		return fmt.Errorf("conversation: delivery incomplete")

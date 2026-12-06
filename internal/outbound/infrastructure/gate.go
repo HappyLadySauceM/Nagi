@@ -149,6 +149,21 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 			}
 		}
 	}
+	if incoming && scope.sourceKind == "group" && (reason == "" || reason == domain.GatePending) {
+		evidence, err := replyAddressCorrection(ctx, tx, delivery)
+		if err != nil {
+			return err
+		}
+		if evidence != 0 {
+			if err := cancelCorrectedReply(ctx, tx, delivery.job, claim, evidence); err != nil {
+				return err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return err
+			}
+			return &domain.GateError{Reason: domain.GateAddressCorrected}
+		}
+	}
 	if reason == "" && incoming && scope.sourceKind == "group" {
 		var pending, revoked, revised bool
 		query := `SELECT EXISTS(` + intent.ReplyInputCandidatesSQL + ` LIMIT 1),

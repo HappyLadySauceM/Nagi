@@ -455,7 +455,20 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 			return
 		}
 	}
+	finishAddressCorrection := func(err error) bool {
+		var gate *outbound.GateError
+		if !errors.As(err, &gate) || gate.Reason != outbound.GateAddressCorrected {
+			return false
+		}
+		if auditErr := finishAudit("cancelled", gate.Reason); auditErr != nil {
+			w.logger.Warn("finish reply address correction audit failed", "job_id", job.ID, "error", auditErr)
+		}
+		return true
+	}
 	if err := w.processor.Process(jobCtx, job); err != nil {
+		if finishAddressCorrection(err) {
+			return
+		}
 		// A WAIT decision parks the job back into the pending queue without
 		// counting a failed attempt; the claim is released by the reschedule.
 		// WAIT 决策把任务放回 pending 队列且不计失败尝试；认领随重排队一并释放。
@@ -552,6 +565,9 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 		DeliveryError(context.Context, int64) error
 	}); ok {
 		if err := reader.DeliveryError(jobCtx, job.ID); err != nil {
+			if finishAddressCorrection(err) {
+				return
+			}
 			span.RecordError(err)
 			span.SetStatus(codes.Error, "delivery_incomplete")
 			if auditErr := finishAudit("failed", "delivery_incomplete"); auditErr != nil {

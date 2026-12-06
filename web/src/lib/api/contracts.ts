@@ -729,6 +729,7 @@ export interface DecisionDetailEntry extends DecisionEntry {
     receivedAt?: string
     traceId: string
     jobStatus: string
+    jobError?: string
   }
   run?: IntentRun
 }

@@ -1510,6 +1510,24 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 	return history, activity, degraded, nil
 }
 
+func reviewAddresseeBeforeSend(in domain.Input, cls domain.Classification, meta domain.MetadataSignals, decision domain.FinalDecision) bool {
+	p := cls.GroupParticipation
+	if in.Task.Kind != "group" || decision.Decision != domain.DecisionReply ||
+		decision.ReasonCode != domain.ReasonSceneDirected || meta.Explicit || meta.NameCalled ||
+		in.Request != nil || in.Focus != nil || p == nil || p.Status != "complete" ||
+		p.Relation != domain.GroupRelationDirected || p.CandidateBound || p.CandidateID != "" ||
+		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.ForeignMentionsAreReferents {
+		return false
+	}
+	text := strings.ToLower(in.Task.Message.Text)
+	for _, name := range in.CallNames() {
+		if name = strings.ToLower(strings.TrimSpace(name)); name != "" && strings.Contains(text, name) {
+			return false
+		}
+	}
+	return true
+}
+
 // commitDecision mirrors the explainable facts, records the decision with its
 // snapshot and keeps the audit projection aligned.
 // commitDecision 镜像可解释事实，记录决策与快照，并保持审计投影一致。
@@ -1543,6 +1561,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
 				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
 				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
+				ReviewAddresseeBeforeSend:  reviewAddresseeBeforeSend(in, cls, meta, *decision),
 				IndependentQuestion:        independentQuestion(in, cls),
 				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
