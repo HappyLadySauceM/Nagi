@@ -373,7 +373,7 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("reply_path")) {
 			t.Errorf("missing production window or reply path: %v", err)
 		}
-		raw := `{"relation":"same_speaker_continuation","candidate_id":"i1","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","ambiguity_preference":"none","refs":["m3","m1","m2"],"reply_path":"ordinary"}`
+		raw := `{"relation":"same_speaker_continuation","response_need":"needed","recipient_evidence":"turn","candidate_id":"i1","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","ambiguity_preference":"none","refs":["m3","m1","m2"],"reply_path":"ordinary"}`
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, raw)
 	}))
 	defer server.Close()

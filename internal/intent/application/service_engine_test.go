@@ -859,7 +859,7 @@ func TestEngineReevaluationRetainsOriginalGroupRequest(t *testing.T) {
 					t.Fatal(err)
 				}
 				if in.Request == nil {
-					raw, _ := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, CandidateID: "none",
+					raw, _ := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
 						AmbiguityPreference: "none", MessageState: domain.MessageStateIncomplete, Resolution: "unresolved",
 						IncrementalValue: "none", Control: "none", Refs: []string{window.TriggerID}})
 					return ParseGroupParticipation(window, raw)
@@ -1294,7 +1294,7 @@ func TestGroupParticipationObservesOpenQuestion(t *testing.T) {
 				if tc.resolution != "unresolved" {
 					refs = append(refs, window.Messages[1].ID)
 				}
-				raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationOpen, CandidateID: "none", MessageState: "complete",
+				raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationOpen, ResponseNeed: "needed", RecipientEvidence: "group_request", CandidateID: "none", MessageState: "complete",
 					AmbiguityPreference: "none", Resolution: tc.resolution, IncrementalValue: "useful", Control: "none", Refs: refs})
 				if err != nil {
 					t.Fatal(err)

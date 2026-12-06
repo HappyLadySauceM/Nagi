@@ -111,7 +111,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "primary request", 400)
 						return
 					}
-					choices := map[string]string{"relation": "directed_to_nagi", "candidate_id": "none", "ambiguity_preference": "none",
+					choices := map[string]string{"relation": "directed_to_nagi", "response_need": "needed", "recipient_evidence": "self_address", "candidate_id": "none", "ambiguity_preference": "none",
 						"message_state": "complete", "resolution": "unresolved", "incremental_value": "useful", "control": "none", "turn_ref": "none", "other_ref": "none"}
 					if turn == 2 {
 						state := req.State
@@ -121,11 +121,13 @@ func TestContinuationIngressWorker(t *testing.T) {
 							t.Errorf("invalid second participation window: %+v", state)
 						}
 						choices["relation"] = "unknown"
+						choices["recipient_evidence"] = "none"
 						if tc.foreign {
 							choices["relation"] = "directed_to_other"
 						}
 						if tc.otherOwner {
 							choices["relation"] = "no_response"
+							choices["response_need"] = "none"
 						}
 					}
 					answers := map[string]any{}
@@ -160,9 +162,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 						}
 						return
 					}
-					answer := `{"relation":"same_speaker_continuation","candidate_id":"i1","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":["m3","m1","m2"]}`
+					answer := `{"relation":"same_speaker_continuation","response_need":"needed","recipient_evidence":"turn","candidate_id":"i1","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":["m3","m1","m2"]}`
 					if tc.name == "alternate-no-response" {
-						answer = `{"relation":"no_response","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"resolved","incremental_value":"none","control":"none","refs":["m3"]}`
+						answer = `{"relation":"no_response","response_need":"none","recipient_evidence":"none","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"resolved","incremental_value":"none","control":"none","refs":["m3"]}`
 					}
 					fmt.Fprintf(w, `{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, answer)
 				default:

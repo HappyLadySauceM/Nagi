@@ -75,7 +75,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}}}})
 			return
 		}
-		answer := intent.GroupParticipationWire{Relation: id.GroupRelationDirected, CandidateID: "none",
+		answer := intent.GroupParticipationWire{Relation: id.GroupRelationDirected, ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
 			MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{window.TriggerID}}
 		if n == 4 {
 			answer.Relation = id.GroupRelationNoResponse
@@ -128,6 +128,24 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				}
 				answer.Relation, answer.Resolution, answer.IncrementalValue = id.GroupRelationNoResponse, "resolved", "none"
 			}
+		}
+		switch n {
+		case 14:
+			answer.RecipientEvidence = "turn"
+			for _, msg := range window.Messages {
+				if msg.Sender == window.SelfSender {
+					answer.Refs = []string{window.TriggerID, msg.ID}
+				}
+			}
+		case 15:
+			answer.RecipientEvidence = "none"
+		case 16:
+			trigger := window.Messages[len(window.Messages)-1]
+			if len(window.Interactions) != 0 || len(trigger.QQ.Replies) != 1 {
+				t.Errorf("expected a verified quote from a new participant: %+v", trigger)
+			}
+			answer.RecipientEvidence = "protocol"
+			answer.Refs = append(answer.Refs, trigger.QQ.Replies...)
 		}
 		if n == 13 {
 			// Simulate a newer version arriving after the worker read the model window.
@@ -364,6 +382,28 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	}
 	if len(wire.actions) != 6 || requests.Load() != 13 {
 		t.Fatalf("got %d outbound and %d model calls", len(wire.actions), requests.Load())
+	}
+
+	for i, text := range []string{"我的天哪", "快点来网吧啊"} {
+		job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+2, int64(7518+i),
+			[]ob.Segment{ob.Text(text)}, 0)
+		var action string
+		var deliveries int
+		must(pool.QueryRow(ctx, `SELECT decision,(SELECT count(*) FROM agent_outbound_messages WHERE job_id=$1)
+		  FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1`, job).Scan(&action, &deliveries))
+		if action != "silent" || deliveries != 0 || len(wire.actions) != 6 {
+			t.Fatalf("unsupported address %d: action=%s deliveries=%d OneBot sends=%d", i, action, deliveries, len(wire.actions))
+		}
+	}
+	quoted, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+2, 7520,
+		[]ob.Segment{ob.Reply(-106), ob.Text("那红叶一般什么时候最好看？")}, 0)
+	var quotedAction, quotedReason, quotedDelivery string
+	must(pool.QueryRow(ctx, `SELECT d.decision,d.reason_code,o.status FROM intent_decisions d
+	  JOIN agent_outbound_messages o ON o.job_id=d.job_id WHERE d.job_id=$1 ORDER BY d.id DESC LIMIT 1`,
+		quoted).Scan(&quotedAction, &quotedReason, &quotedDelivery))
+	if quotedAction != "reply" || quotedReason != id.ReasonExplicitMention || quotedDelivery != "sent" || len(wire.actions) != 7 || requests.Load() != 16 {
+		t.Fatalf("new participant quote: action=%s reason=%s delivery=%s OneBot sends=%d requests=%d",
+			quotedAction, quotedReason, quotedDelivery, len(wire.actions), requests.Load())
 	}
 
 	// All three tasks have valid decisions referring to the same outbound receipt.
