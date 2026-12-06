@@ -17,8 +17,6 @@ import (
 
 const portableProfileScope = "00000000-0000-0000-0000-000000000000"
 
-const profileMaintenanceEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
-
 const profileMaintenanceCandidates = `
  SELECT DISTINCT ON (f.predicate,lower(btrim(f.value)),f.portable)
    f.id::text, f.predicate, f.value,f.portable,
@@ -28,7 +26,7 @@ const profileMaintenanceCandidates = `
    sum(f.recall_count) OVER item AS recall_count,
    max(f.last_recalled_at) OVER item AS last_recalled_at,
    string_agg(f.id::text||':'||f.xmin::text,',' ) OVER item_revision AS revision
- FROM personal_profile_observations f` + profileMaintenanceEvidenceJoins + `
+ FROM personal_profile_observations f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND c.kind=$3 AND c.target_id=$4
  AND f.bot_id=s.bot_id AND f.user_id=s.sender_id
  AND f.predicate='interest' AND NOT f.pinned AND NOT f.forget
@@ -43,7 +41,7 @@ func (r *Repo) registerProfileMaintenance(ctx context.Context) error {
  INSERT INTO memory_maintenance_runs(id,kind,bot_id,group_id,user_id)
  SELECT gen_random_uuid(),'profile_'||source_kind,bot_id,target_id,user_id FROM (
    SELECT DISTINCT f.bot_id,c.kind AS source_kind,c.target_id,f.user_id
-   FROM personal_profile_observations f`+profileMaintenanceEvidenceJoins+`
+   FROM personal_profile_observations f`+profileEvidenceJoins+`
    WHERE f.bot_id=s.bot_id AND f.user_id=s.sender_id AND f.predicate='interest'
    AND NOT f.forget AND NOT f.pinned AND f.superseded_at IS NULL AND f.archived_at IS NULL
    AND (c.kind='group' OR c.kind='private')`+factSourceConditions+`
@@ -56,7 +54,7 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 	if err := r.pool.QueryRow(ctx, `
  SELECT count(*) FROM (
  SELECT DISTINCT f.predicate,lower(btrim(f.value)),f.portable,c.id
- FROM personal_profile_observations f`+profileMaintenanceEvidenceJoins+`
+ FROM personal_profile_observations f`+profileEvidenceJoins+`
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget`+factSourceConditions+`) items`,
 		batch.Scope.BotID, batch.Scope.UserID).Scan(&batch.Count); err != nil {
@@ -157,7 +155,7 @@ func readProfileLifecycle(ctx context.Context, tx *db.Tx, botID, userID int64, s
  SELECT c.id::text,f.predicate,lower(btrim(f.value)),f.portable,f.pinned,f.predicate<>'interest',
    f.archived_at IS NOT NULL,f.purge_after IS NULL OR f.purge_after>statement_timestamp(),
    GREATEST(f.created_at,f.lifecycle_at),f.archived_at
- FROM personal_profile_observations f`+profileMaintenanceEvidenceJoins+`
+ FROM personal_profile_observations f`+profileEvidenceJoins+`
  WHERE f.id=$1 AND f.bot_id=$2 AND f.user_id=$3 AND c.kind=$4 AND c.target_id=$5 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND NOT f.forget AND f.superseded_at IS NULL`+factSourceConditions+` FOR UPDATE OF f`, id, botID, userID, scopeKind, scopeID).
 		Scan(&out.conversation, &out.predicate, &out.value, &out.portable, &out.pinned, &out.protected, &out.archived, &out.restorable, &out.updatedAt, &archivedAt)
@@ -379,7 +377,7 @@ func profileHasCapacity(ctx context.Context, tx *db.Tx, botID, userID int64, cap
 	err := tx.QueryRow(ctx, `
  SELECT count(*)<$3 FROM (
    SELECT DISTINCT f.predicate,lower(btrim(f.value)),f.portable,s.conversation_id
-   FROM personal_profile_observations f`+profileMaintenanceEvidenceJoins+`
+   FROM personal_profile_observations f`+profileEvidenceJoins+`
    WHERE f.bot_id=$1 AND f.user_id=$2 AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL
    AND f.bot_id=s.bot_id AND f.user_id=s.sender_id`+factSourceConditions+`
  ) items`, botID, userID, capacity).Scan(&allowed)

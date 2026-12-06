@@ -43,7 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: '智能',
     items: [
-      { to: '/memories', label: '知识与记忆', hint: '条目、提示词与抽取设置', icon: BrainCircuit },
+      { to: '/memories', label: '知识与记忆', hint: '记忆条目、档案、提示词与抽取设置', icon: BrainCircuit },
       { to: '/decisions', label: '意图识别', hint: '决策过程与识别配置', icon: ScrollText },
     ],
   },
