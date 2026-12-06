@@ -292,6 +292,7 @@ function IngressPanel({ ingress, jobId }: {
   ingress: (NonNullable<DecisionDetailEntry['ingress']> & Partial<Pick<ReturnType<typeof toInboundMessage>, 'attachments' | 'jobError'>>) | undefined
   jobId: number
 }) {
+  const attachments = ingress?.segmentTypes.filter(type => type !== 'at') ?? []
   return <Card className="space-y-2 p-5 text-sm">
     <h3 className="font-semibold">QQ 入站消息</h3>
     {ingress ? <>
@@ -301,7 +302,7 @@ function IngressPanel({ ingress, jobId }: {
         {ingress.platformMessageId ? ` · QQ 消息 ${ingress.platformMessageId}` : ''}
       </p>
       {ingress.text && <p className="whitespace-pre-wrap break-words">{ingress.text}</p>}
-      {ingress.segmentTypes.length > 0 && <p>{ingress.segmentTypes.map(type => segmentLabels[type] ?? type).join(' · ')}</p>}
+      {attachments.length > 0 && <p>{attachments.map(type => segmentLabels[type] ?? type).join(' · ')}</p>}
       <p className="text-muted-foreground">
         已入库 · 消息 {ingress.messageId}
         {jobId > 0 ? ` · 任务 ${jobId} · ${ingress.jobError === 'archive_only' ? '仅归档' : jobStatus[ingress.jobStatus] ?? ingress.jobStatus}` : ' · 无任务记录'}

@@ -1037,7 +1037,7 @@ func (r *Repo) HistoryImages(ctx context.Context, bot int64, conversation, kind 
 	var data []byte
 	err := r.pool.QueryRow(ctx, `SELECT (SELECT COALESCE(jsonb_agg(seg.value ORDER BY seg.ordinality),'[]'::jsonb)
  FROM jsonb_array_elements(m.segments) WITH ORDINALITY AS seg(value,ordinality)
- WHERE seg.value->>'type' IN ('text','image'))`+ordinaryMessage+`
+ WHERE seg.value->>'type' IN ('text','image','at'))`+ordinaryMessage+`
  AND policy.allow_history_read AND c.kind=$4 AND c.target_id=$5
  AND EXISTS(SELECT 1 FROM jsonb_array_elements(m.segments) seg WHERE seg->>'type'='image')`, bot, conversation, id, kind, target).Scan(&data)
 	if err != nil {

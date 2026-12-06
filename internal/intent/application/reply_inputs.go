@@ -69,9 +69,22 @@ func (e ReplyInputMerger) ExecuteReply(ctx context.Context, task intentdomain.Ta
 			current.ReplyPath = path
 			current.IndependentQuestion = task.IndependentQuestion && path != intentdomain.ReplyPathHistory
 			current.Segments = slices.Clone(task.Segments)
+			if len(current.Segments) == 0 {
+				current.Segments = slices.Clone(task.Message.Segments)
+			}
+			if len(current.Segments) == 0 {
+				current.Segments = append(current.Segments, ob.Text(task.Message.Text))
+			} else if suffix, ok := strings.CutPrefix(task.Message.Text, ob.PlainText(current.Segments)); ok && suffix != "" {
+				current.Segments = append(current.Segments, ob.Text(suffix))
+			}
 			for _, m := range members {
 				current.Message.Text += "\n" + m.Text
-				current.Segments = append(current.Segments, ob.Text("\n"+m.Text))
+				current.Segments = append(current.Segments, ob.Text("\n"))
+				if len(m.Segments) == 0 {
+					current.Segments = append(current.Segments, ob.Text(m.Text))
+				} else {
+					current.Segments = append(current.Segments, m.Segments...)
+				}
 			}
 		}
 		revision := len(members)

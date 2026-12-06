@@ -624,6 +624,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				for _, m := range window {
 					text := []rune(groupEvidence(m, in.Now, "wait_delta").Text)
 					m.Text = string(text[:min(len(text), 192)])
+					m.MentionSegments = mentionProjection(m)
 					if in.GroupParticipation {
 						m.Segments = slices.DeleteFunc(m.Segments, func(s obdomain.Segment) bool {
 							return s.Type != obdomain.SegAt && s.Type != obdomain.SegReply
@@ -1674,12 +1675,41 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	return nil
 }
 
-// snapshotRecent copies the authorized history into the snapshot without
-// segment payloads.
-// snapshotRecent 把授权历史复制进快照，不带消息段载荷。
+func mentionProjection(m domain.Message) []obdomain.Segment {
+	if m.MentionSegments != nil {
+		return m.MentionSegments
+	}
+	if !slices.ContainsFunc(m.Segments, func(seg obdomain.Segment) bool { return seg.Type == obdomain.SegAt }) {
+		return nil
+	}
+	var projection []obdomain.Segment
+	remaining := m.Text
+	for _, seg := range m.Segments {
+		switch seg.Type {
+		case obdomain.SegText:
+			part := seg.Data["text"]
+			after, ok := strings.CutPrefix(remaining, part)
+			if !ok {
+				if remaining != "" && strings.HasPrefix(part, remaining) {
+					projection = append(projection, obdomain.Text(remaining))
+				}
+				return projection
+			}
+			remaining = after
+			projection = append(projection, obdomain.Text(part))
+		case obdomain.SegAt:
+			projection = append(projection, obdomain.Segment{Type: obdomain.SegAt, Data: map[string]string{"qq": seg.Data["qq"]}})
+		}
+	}
+	return projection
+}
+
+// snapshotRecent retains only the text and mention projection of authorized history.
+// snapshotRecent 只保留获准历史的正文和提及投影。
 func snapshotRecent(in domain.Input) []domain.Message {
 	recent := make([]domain.Message, 0, len(in.Recent))
 	for _, m := range in.Recent {
+		m.MentionSegments = mentionProjection(m)
 		m.Segments = nil
 		recent = append(recent, m)
 	}
@@ -1716,6 +1746,7 @@ func snapshotGroupParticipationEvidence(in domain.Input, cls domain.Classificati
 			if message.MessageID != 0 && !known[message.MessageID] &&
 				(in.Task.QuotesMessage(message.MessageID) || slices.Contains(cls.GroupParticipation.EvidenceMessageIDs, message.MessageID)) {
 				known[message.MessageID] = true
+				message.MentionSegments = mentionProjection(message)
 				message.Segments = nil
 				evidence = append(evidence, message)
 			}

@@ -114,6 +114,126 @@ func PlainText(segments []Segment) string {
 	return b.String()
 }
 
+// MentionIDs returns the distinct QQ accounts mentioned by the given segments.
+// MentionIDs 返回消息段提及的去重 QQ 账号。
+func MentionIDs(segments ...[]Segment) []int64 {
+	var ids []int64
+	seen := make(map[int64]bool)
+	for _, message := range segments {
+		for _, seg := range message {
+			if id := mentionID(seg); id != 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+func mentionID(seg Segment) int64 {
+	if seg.Type != SegAt {
+		return 0
+	}
+	qq := seg.Data["qq"]
+	if strings.Trim(qq, "0123456789") != "" {
+		return 0
+	}
+	id, err := strconv.ParseInt(qq, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// RenderMentions projects OneBot mentions into text without modifying the input segments.
+// RenderMentions 将 OneBot 提及投影为文本，保留输入消息段。
+func RenderMentions(segments []Segment, names map[int64]string) []Segment {
+	var rendered []Segment
+	for index, seg := range segments {
+		if seg.Type != SegAt {
+			continue
+		}
+		qq := seg.Data["qq"]
+		var label string
+		switch {
+		case qq == "all":
+			label = "@全体成员"
+		case mentionID(seg) != 0:
+			label = "@" + qq
+			if name := names[mentionID(seg)]; name != "" {
+				label = "@" + name + "（" + qq + "）"
+			}
+		default:
+			continue
+		}
+		if rendered == nil {
+			rendered = append([]Segment(nil), segments...)
+		}
+		rendered[index] = Text(label)
+	}
+	if rendered == nil {
+		return segments
+	}
+	return rendered
+}
+
+// MentionText preserves supplemental text while placing mentions among the original text segments.
+// MentionText 将提及放回原消息段的位置，同时保留附加正文。
+func MentionText(segments []Segment, text string, names map[int64]string) string {
+	var hasMention bool
+	for _, segment := range segments {
+		if segment.Type == SegAt {
+			hasMention = true
+			break
+		}
+	}
+	if !hasMention {
+		return text
+	}
+	literal := PlainText(segments)
+	projected := RenderMentions(segments, names)
+	rendered := PlainText(projected)
+	if rendered == literal {
+		return text
+	}
+	if suffix, ok := strings.CutPrefix(text, literal); ok {
+		return rendered + suffix
+	}
+	// Preserve the text boundary if the segments were filtered or truncated.
+	// 分段文本可能已被过滤或截断，保留现有正文边界。
+	if strings.HasPrefix(literal, text) {
+		var output strings.Builder
+		left := len(text)
+		for i, seg := range segments {
+			switch seg.Type {
+			case SegAt:
+				if projected[i].Type == SegText {
+					output.WriteString(projected[i].Data["text"])
+				}
+			case SegText:
+				part := seg.Data["text"]
+				output.WriteString(part[:min(left, len(part))])
+				left -= min(left, len(part))
+				if left == 0 && len(text) < len(literal) {
+					return output.String()
+				}
+			}
+		}
+		return output.String()
+	}
+	return PlainText(RenderMentions(onlyMentions(segments), names)) + text
+}
+
+func onlyMentions(segments []Segment) []Segment {
+	var mentions []Segment
+	for _, segment := range segments {
+		if segment.Type == SegAt {
+			mentions = append(mentions, segment)
+		}
+	}
+	return mentions
+}
+
 // Action 是一次 OneBot 动作调用。
 type Action struct {
 	Name   ActionName

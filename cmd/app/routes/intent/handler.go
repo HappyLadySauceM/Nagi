@@ -152,9 +152,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	var participation *v1.GroupParticipationDetail
 	if history {
-		participation = attachSnapshotDetails(r.Context(), h.svcCtx.Decisions, record, func(messages []map[string]any) []map[string]any {
-			return h.allowedHistorySources(r.Context(), record, messages)
-		})
+		participation = h.attachSnapshotDetails(r.Context(), record)
 	} else {
 		for i := range record.Steps {
 			step := &record.Steps[i]
@@ -198,6 +196,10 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 				detail.FirstQQReceiptMS = &elapsed
 			}
 			msg := ingress.Message
+			var groupID int64
+			if ingress.Kind == "group" {
+				groupID = ingress.TargetID
+			}
 			text := msg.Text
 			var segmentTypes []string
 			if len(msg.Segments) > 0 {
@@ -210,7 +212,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			}
 			detail.Ingress = &v1.MessageIngress{
 				MessageID: msg.ID, PlatformMessageID: msg.PlatformMessageID,
-				SenderID: msg.SenderID, Text: boundContextText(text), SegmentTypes: segmentTypes,
+				SenderID: msg.SenderID, Text: h.mentionText(r.Context(), record.BotID, groupID, text, msg.Segments), SegmentTypes: segmentTypes,
 				ReceivedAt: msg.CreatedAt, JobStatus: ingress.Status,
 			}
 			if err := h.attachInboundMedia(r.Context(), detail.Ingress, record.BotID, record.ConversationID, []int64{record.ID}); err != nil {
@@ -268,14 +270,28 @@ type snapshotSource interface {
 
 // attachSnapshotDetails projects retained history and participation evidence from the saved decision.
 // attachSnapshotDetails 从已保存决策中投影仍留存且获准读取的历史和参与证据。
-func attachSnapshotDetails(ctx context.Context, decisions intentcontracts.DecisionReader, record intentcontracts.DecisionRecord, filter func([]map[string]any) []map[string]any) *v1.GroupParticipationDetail {
-	source, ok := decisions.(snapshotSource)
+func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontracts.DecisionRecord) *v1.GroupParticipationDetail {
+	source, ok := h.svcCtx.Decisions.(snapshotSource)
 	if !ok {
 		return nil
 	}
 	snapshot, err := source.Snapshot(ctx, record.ID)
 	if err != nil {
 		return nil
+	}
+	var groupID int64
+	if snapshot.Input.Task.Kind == "group" {
+		groupID = snapshot.Input.Task.TargetID
+	}
+	filter := func(messages []map[string]any) []map[string]any {
+		allowed := h.allowedHistorySources(ctx, record, messages)
+		for _, row := range allowed {
+			segments, _ := row["mentionSegments"].([]ob.Segment)
+			text, _ := row["Text"].(string)
+			row["Text"] = h.mentionText(ctx, record.BotID, groupID, text, segments)
+			delete(row, "mentionSegments")
+		}
+		return allowed
 	}
 	messages := filter(snapshotContextMessages(snapshot.Input))
 	for i := range record.Steps {
@@ -310,6 +326,9 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		return out
 	}
 	trigger := snapshot.Input.Task.Message
+	if len(trigger.Segments) == 0 {
+		trigger.Segments = snapshot.Input.Task.Segments
+	}
 	messages := map[int64]intentdomain.Message{trigger.MessageID: trigger}
 	duplicate := map[int64]bool{}
 	history := slices.Concat(snapshot.Input.Recent, snapshot.Input.GroupParticipationEvidence)
@@ -327,11 +346,15 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 	evidence := make([]map[string]any, 0, len(result.Refs))
 	for i, id := range result.EvidenceMessageIDs {
 		if id != 0 && !duplicate[id] {
-			evidence = append(evidence, map[string]any{"MessageID": id, "Ref": result.Refs[i], "Text": boundContextText(messages[id].Text)})
+			message := messages[id]
+			message.MessageID = id
+			row := contextMessageView(message, false)
+			row["Ref"] = result.Refs[i]
+			evidence = append(evidence, row)
 		}
 	}
 	for _, item := range filter(evidence) {
-		out.Evidence = append(out.Evidence, v1.GroupParticipationEvidence{Ref: item["Ref"].(string), Text: item["Text"].(string)})
+		out.Evidence = append(out.Evidence, v1.GroupParticipationEvidence{Ref: item["Ref"].(string), Text: boundContextText(item["Text"].(string))})
 	}
 	return out
 }
@@ -341,29 +364,41 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 // snapshotContextMessages 返回已授权历史，并标出正在判定的那一条。
 // 正文有长度上限，避免单条超长消息占满详情。
 func snapshotContextMessages(in intentdomain.SnapshotInput) []map[string]any {
-	currentID := in.Task.Message.MessageID
+	trigger := in.Task.Message
+	if len(trigger.Segments) == 0 {
+		trigger.Segments = in.Task.Segments
+	}
+	currentID := trigger.MessageID
 	out := make([]map[string]any, 0, len(in.Recent)+1)
 	seenCurrent := false
 	for _, message := range in.Recent {
 		current := currentID != 0 && message.MessageID == currentID
 		if current {
 			seenCurrent = true
+			if len(message.MentionSegments) == 0 && len(message.Segments) == 0 {
+				message.Segments = trigger.Segments
+			}
 		}
 		out = append(out, contextMessageView(message, current))
 	}
 	if !seenCurrent {
-		out = append(out, contextMessageView(in.Task.Message, true))
+		out = append(out, contextMessageView(trigger, true))
 	}
 	return out
 }
 
 func contextMessageView(message intentdomain.Message, current bool) map[string]any {
+	segments := message.MentionSegments
+	if len(segments) == 0 {
+		segments = message.Segments
+	}
 	return map[string]any{
-		"MessageID": message.MessageID,
-		"SenderID":  message.SenderID,
-		"IsBot":     message.IsBot,
-		"Text":      boundContextText(message.Text),
-		"Current":   current,
+		"mentionSegments": segments,
+		"MessageID":       message.MessageID,
+		"SenderID":        message.SenderID,
+		"IsBot":           message.IsBot,
+		"Text":            message.Text,
+		"Current":         current,
 	}
 }
 

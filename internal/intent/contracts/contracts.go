@@ -10,6 +10,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
 // SemanticCostEstimate describes a semantic evaluation that may issue more than
@@ -264,6 +265,8 @@ type InboundRecord struct {
 	ConversationID, Text, TraceParent, JobStatus, JobError    string
 	Decision, ReasonCode, Model                               string
 	SegmentTypes                                              []string
+	MentionSegments                                           []ob.Segment
+	GroupID                                                   int64
 	DecisionIDs                                               []int64
 	ReceivedAt                                                time.Time
 }

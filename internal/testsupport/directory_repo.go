@@ -74,6 +74,10 @@ func (f *DirectoryRepo) ListContacts(_ context.Context, botID int64, q domain.Pa
 func (f *DirectoryRepo) ListGroups(context.Context, int64, domain.PageQuery) (domain.GroupPage, error) {
 	return domain.GroupPage{}, nil
 }
+func (f *DirectoryRepo) GroupMemberNames(context.Context, int64, int64, []int64) (map[int64]string, error) {
+	return nil, nil
+}
+
 func (f *DirectoryRepo) ListGroupMembers(context.Context, int64, int64, domain.PageQuery) (domain.MemberPage, error) {
 	return domain.MemberPage{}, nil
 }

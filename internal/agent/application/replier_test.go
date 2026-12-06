@@ -1012,6 +1012,58 @@ func TestReplierDoesNotWriteHistoryWhenSettlementFails(t *testing.T) {
 
 // TestReplierDropsHistoryAfterPermissionRevocation verifies stale intent history never reaches generation.
 // TestReplierDropsHistoryAfterPermissionRevocation 验证撤销权限后意图阶段的旧历史不会进入生成。
+func TestReplierRendersMentionReferentsAndRespectsHistory(t *testing.T) {
+	at := func(qq string) obdomain.Segment {
+		return obdomain.Segment{Type: obdomain.SegAt, Data: map[string]string{"qq": qq, "name": "untrusted"}}
+	}
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprint(allowed), func(t *testing.T) {
+			fake := &fakeRuntime{text: "@小岚（302）"}
+			sender := &fakeSender{}
+			policies := enabledGroupPolicy()
+			key := scopeKey(100, "group", 700)
+			policy := policies[key]
+			policy.AllowHistoryRead = allowed
+			policies[key] = policy
+			r := newReplier(t, fake, sender, &fakeRecorder{}, policies)
+			task := groupTaskForAgent()
+			task.Message.Text = " 你知道是谁嘛？和 一起问"
+			task.Segments = []obdomain.Segment{at("302"), obdomain.Text(" 你知道是谁嘛？和 "), at("999"), obdomain.Text("一起问"), at("all")}
+			history := []intentdomain.Message{
+				{MessageID: 22, SenderID: 401, Text: "先问一下", MentionSegments: []obdomain.Segment{obdomain.Text("先问"), at("403"), obdomain.Text("一下")}},
+				{MessageID: 23, SenderID: 100, Text: "收到"},
+			}
+			r.mentionNames = func(_ context.Context, bot, group int64, ids []int64) (map[int64]string, error) {
+				want := []int64{302, 999}
+				if allowed {
+					want = append(want, 403)
+				}
+				if bot != 100 || group != 700 || !slices.Equal(ids, want) {
+					t.Fatalf("lookup scope %d/%d, ids %v, want %v", bot, group, ids, want)
+				}
+				return map[int64]string{302: "小岚", 403: "同学"}, nil
+			}
+			if err := r.ExecuteReply(context.Background(), task, history); err != nil {
+				t.Fatal(err)
+			}
+			messages := fake.req.Messages
+			if current := messages[len(messages)-1]; current.Role != "user" || current.Content != "[用户200] @小岚（302） 你知道是谁嘛？和 @999一起问@全体成员" {
+				t.Fatalf("current message: %+v", current)
+			}
+			if allowed {
+				if len(messages) != 4 || messages[1].Content != "[用户401] 先问@同学（403）一下" || messages[2].Role != "assistant" {
+					t.Fatalf("history and roles: %+v", messages)
+				}
+			} else if len(messages) != 2 {
+				t.Fatalf("unauthorized history: %+v", messages)
+			}
+			if len(sender.groupSegments) != 1 || slices.ContainsFunc(sender.groupSegments[0], func(seg obdomain.Segment) bool { return seg.Type == obdomain.SegAt }) {
+				t.Fatalf("generated text was not sent as text: %+v", sender.groupSegments)
+			}
+		})
+	}
+}
+
 func TestReplierDropsHistoryAfterPermissionRevocation(t *testing.T) {
 	fake := &fakeRuntime{text: "ok"}
 	policies := enabledGroupPolicy()
@@ -1681,7 +1733,7 @@ func TestLegacyFinalInteractionPrompt(t *testing.T) {
 			sender := &fakeSender{}
 			ledger := &fakeLedger{}
 			r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, policies, ledger)
-			want, _ := r.buildMessages(context.Background(), task, nil, nil, "")
+			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil)
 			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
 				t.Fatal(err)
 			}

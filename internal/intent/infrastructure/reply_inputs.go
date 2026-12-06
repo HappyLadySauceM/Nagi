@@ -53,7 +53,7 @@ func (r *DecisionsRepo) ReplyInputState(ctx context.Context, task domain.Task) (
 	if err := tx.QueryRow(ctx, `SELECT reply_input_state->>'reply_path' FROM message_jobs WHERE id=$1`, task.JobID).Scan(&path); err != nil {
 		return nil, "", err
 	}
-	rows, err := tx.Query(ctx, `SELECT m.id,m.platform_message_id,m.sender_id,m.text_content,m.created_at
+	rows, err := tx.Query(ctx, `SELECT m.id,m.platform_message_id,m.sender_id,m.text_content,m.segments,m.created_at
  FROM message_jobs origin CROSS JOIN LATERAL jsonb_array_elements_text(origin.reply_input_state->'members') member
  JOIN message_jobs j ON j.id=member.value::bigint AND j.reply_input_state @> jsonb_build_object('merged_into',origin.id)
  JOIN messages m ON m.id=j.incoming_message_id WHERE origin.id=$1 ORDER BY m.id`, task.JobID)
@@ -64,7 +64,12 @@ func (r *DecisionsRepo) ReplyInputState(ctx context.Context, task domain.Task) (
 	var accepted []domain.Message
 	for rows.Next() {
 		var m domain.Message
-		if err := rows.Scan(&m.RowID, &m.MessageID, &m.SenderID, &m.Text, &m.CreatedAt); err != nil {
+		var segments []byte
+		if err := rows.Scan(&m.RowID, &m.MessageID, &m.SenderID, &m.Text, &segments, &m.CreatedAt); err != nil {
+			return nil, "", err
+		}
+		m.Segments, err = ob.SegmentsFromWire(segments)
+		if err != nil {
 			return nil, "", err
 		}
 		accepted = append(accepted, m)
