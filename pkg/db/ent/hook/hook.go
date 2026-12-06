@@ -561,6 +561,30 @@ func (f MemoryReplacementFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryReplacementMutation", m)
 }
 
+// The MemoryResearchParticipantFunc type is an adapter to allow the use of ordinary
+// function as MemoryResearchParticipant mutator.
+type MemoryResearchParticipantFunc func(context.Context, *ent.MemoryResearchParticipantMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryResearchParticipantFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryResearchParticipantMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryResearchParticipantMutation", m)
+}
+
+// The MemoryResearchStudyFunc type is an adapter to allow the use of ordinary
+// function as MemoryResearchStudy mutator.
+type MemoryResearchStudyFunc func(context.Context, *ent.MemoryResearchStudyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryResearchStudyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryResearchStudyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryResearchStudyMutation", m)
+}
+
 // The MessageFunc type is an adapter to allow the use of ordinary
 // function as Message mutator.
 type MessageFunc func(context.Context, *ent.MessageMutation) (ent.Value, error)

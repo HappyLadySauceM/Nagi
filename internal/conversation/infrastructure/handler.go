@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	botcontracts "github.com/HappyLadySauceM/Nagi/internal/bot/contracts"
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	memorydomain "github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -35,10 +36,12 @@ type Ingress struct {
 	// configured; traces then carry no user dimension at all.
 	// 未启用原始模式且未配置假名密钥时 identities 可为 nil；
 	// 此时 trace 不携带用户维度。
-	identities  *observability.Identities
-	logger      *slog.Logger
-	fileNotices bool
-	nameCall    func(int64, string) bool
+	identities      *observability.Identities
+	logger          *slog.Logger
+	fileNotices     bool
+	nameCall        func(int64, string) bool
+	researchIngress memorycontracts.ResearchIngress
+	researchEnabled bool
 }
 
 // NewIngress validates dependencies and builds the handler. The originating
@@ -69,6 +72,12 @@ func (h *Ingress) EnableFileNotices() {
 // SetNameCallMatcher 配置接收账号称呼的本地匹配。
 func (h *Ingress) SetNameCallMatcher(match func(int64, string) bool) {
 	h.nameCall = match
+}
+
+// SetResearchIngress binds the separate, pre-telemetry research proof handler.
+// SetResearchIngress 绑定在遥测之前执行的独立研究证明处理端口。
+func (h *Ingress) SetResearchIngress(ingress memorycontracts.ResearchIngress, enabled bool) {
+	h.researchIngress, h.researchEnabled = ingress, enabled
 }
 
 func (h *Ingress) directText(botID int64, segments []obdomain.Segment) bool {
@@ -130,6 +139,21 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	}
 	if targetID <= 0 {
 		return nil
+	}
+	if !archiveOnly {
+		if control, reserved := memorycontracts.ParseResearchControl(event.Text()); reserved {
+			if h.researchIngress != nil && (h.researchEnabled || control.Withdraw) &&
+				scopeType == scopedomain.ScopePrivate && int64(event.Sender.ID) == targetID &&
+				event.MessageID != 0 && (len(event.Segments) == 0 ||
+				len(event.Segments) == 1 && event.Segments[0].Type == obdomain.SegText) {
+				if err := h.researchIngress.ApplyResearchProof(ctx, memorycontracts.ResearchProof{
+					BotID: botID, SubjectID: targetID, PlatformMessageID: int64(event.MessageID), Control: control,
+				}); err != nil {
+					h.logger.Warn("memory research proof processing failed")
+				}
+			}
+			return nil
+		}
 	}
 	policy, err := h.scopes.Resolve(ctx, botID, scopeType, targetID)
 	if err != nil {

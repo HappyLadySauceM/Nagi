@@ -200,6 +200,7 @@ type Memory struct {
 	Maintenance                  MemoryMaintenance `yaml:"maintenance"`
 	RecallRewriteModelProfileID  string            `yaml:"recall-rewrite-model-profile-id,omitempty"`
 	RecallRewriteMaxOutputTokens int               `yaml:"recall-rewrite-max-output-tokens,omitempty"`
+	ResearchToken                string            `yaml:"-" json:"-"`
 }
 
 type MemoryMaintenance struct {
@@ -599,6 +600,9 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) {
 			cfg.Observability.RawIdentifiers = enabled
 		}
 	}
+	if v, ok := lookup("NAGI_MEMORY_RESEARCH_TOKEN"); ok {
+		cfg.Memory.ResearchToken = strings.TrimSpace(v)
+	}
 	if v, ok := lookup("NAGI_MEMORY_EXTRACTION_ENABLED"); ok && strings.TrimSpace(v) != "" {
 		if enabled, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
 			cfg.Memory.Extraction.Enabled = enabled
@@ -680,6 +684,10 @@ func (c *Config) Validate() error {
 	}
 	if c.Worker.PollInterval.D() <= 0 {
 		return fmt.Errorf("config: worker.poll-interval 必须为正数")
+	}
+	if c.Memory.ResearchToken != "" &&
+		(len(c.Memory.ResearchToken) < 32 || strings.TrimSpace(c.Server.AdminToken) == "" || c.Server.AdminToken == c.Memory.ResearchToken) {
+		return fmt.Errorf("config: memory research requires distinct research and administrator credentials")
 	}
 	if err := c.Memory.Extraction.Validate(); err != nil {
 		return err

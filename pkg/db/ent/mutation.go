@@ -58,6 +58,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -125,6 +127,8 @@ const (
 	TypeMemoryMaintenanceJob          = "MemoryMaintenanceJob"
 	TypeMemoryMaintenanceRun          = "MemoryMaintenanceRun"
 	TypeMemoryReplacement             = "MemoryReplacement"
+	TypeMemoryResearchParticipant     = "MemoryResearchParticipant"
+	TypeMemoryResearchStudy           = "MemoryResearchStudy"
 	TypeMessage                       = "Message"
 	TypeMessageJob                    = "MessageJob"
 	TypePersonalProfileObservation    = "PersonalProfileObservation"
@@ -48678,6 +48682,1852 @@ func (m *MemoryReplacementMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MemoryReplacementMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown MemoryReplacement edge %s", name)
+}
+
+// MemoryResearchParticipantMutation represents an operation that mutates the MemoryResearchParticipant nodes in the graph.
+type MemoryResearchParticipantMutation struct {
+	config
+	op                         Op
+	typ                        string
+	id                         *uuid.UUID
+	subject_id                 *int64
+	addsubject_id              *int64
+	challenge_hash             *string
+	expires_at                 *time.Time
+	confirmed_at               *time.Time
+	confirmation_message_id    *int64
+	addconfirmation_message_id *int64
+	revoked_at                 *time.Time
+	baseline                   *jsontext.Value
+	appendbaseline             jsontext.Value
+	follow_up                  *jsontext.Value
+	appendfollow_up            jsontext.Value
+	clearedFields              map[string]struct{}
+	study                      *uuid.UUID
+	clearedstudy               bool
+	done                       bool
+	oldValue                   func(context.Context) (*MemoryResearchParticipant, error)
+	predicates                 []predicate.MemoryResearchParticipant
+}
+
+var _ ent.Mutation = (*MemoryResearchParticipantMutation)(nil)
+
+// memoryresearchparticipantOption allows management of the mutation configuration using functional options.
+type memoryresearchparticipantOption func(*MemoryResearchParticipantMutation)
+
+// newMemoryResearchParticipantMutation creates new mutation for the MemoryResearchParticipant entity.
+func newMemoryResearchParticipantMutation(c config, op Op, opts ...memoryresearchparticipantOption) *MemoryResearchParticipantMutation {
+	m := &MemoryResearchParticipantMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMemoryResearchParticipant,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMemoryResearchParticipantID sets the ID field of the mutation.
+func withMemoryResearchParticipantID(id uuid.UUID) memoryresearchparticipantOption {
+	return func(m *MemoryResearchParticipantMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MemoryResearchParticipant
+		)
+		m.oldValue = func(ctx context.Context) (*MemoryResearchParticipant, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MemoryResearchParticipant.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMemoryResearchParticipant sets the old MemoryResearchParticipant of the mutation.
+func withMemoryResearchParticipant(node *MemoryResearchParticipant) memoryresearchparticipantOption {
+	return func(m *MemoryResearchParticipantMutation) {
+		m.oldValue = func(context.Context) (*MemoryResearchParticipant, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MemoryResearchParticipantMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MemoryResearchParticipantMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MemoryResearchParticipant entities.
+func (m *MemoryResearchParticipantMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MemoryResearchParticipantMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MemoryResearchParticipantMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MemoryResearchParticipant.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetStudyID sets the "study_id" field.
+func (m *MemoryResearchParticipantMutation) SetStudyID(u uuid.UUID) {
+	m.study = &u
+}
+
+// StudyID returns the value of the "study_id" field in the mutation.
+func (m *MemoryResearchParticipantMutation) StudyID() (r uuid.UUID, exists bool) {
+	v := m.study
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStudyID returns the old "study_id" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldStudyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStudyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStudyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStudyID: %w", err)
+	}
+	return oldValue.StudyID, nil
+}
+
+// ResetStudyID resets all changes to the "study_id" field.
+func (m *MemoryResearchParticipantMutation) ResetStudyID() {
+	m.study = nil
+}
+
+// SetSubjectID sets the "subject_id" field.
+func (m *MemoryResearchParticipantMutation) SetSubjectID(i int64) {
+	m.subject_id = &i
+	m.addsubject_id = nil
+}
+
+// SubjectID returns the value of the "subject_id" field in the mutation.
+func (m *MemoryResearchParticipantMutation) SubjectID() (r int64, exists bool) {
+	v := m.subject_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubjectID returns the old "subject_id" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldSubjectID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubjectID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubjectID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubjectID: %w", err)
+	}
+	return oldValue.SubjectID, nil
+}
+
+// AddSubjectID adds i to the "subject_id" field.
+func (m *MemoryResearchParticipantMutation) AddSubjectID(i int64) {
+	if m.addsubject_id != nil {
+		*m.addsubject_id += i
+	} else {
+		m.addsubject_id = &i
+	}
+}
+
+// AddedSubjectID returns the value that was added to the "subject_id" field in this mutation.
+func (m *MemoryResearchParticipantMutation) AddedSubjectID() (r int64, exists bool) {
+	v := m.addsubject_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSubjectID resets all changes to the "subject_id" field.
+func (m *MemoryResearchParticipantMutation) ResetSubjectID() {
+	m.subject_id = nil
+	m.addsubject_id = nil
+}
+
+// SetChallengeHash sets the "challenge_hash" field.
+func (m *MemoryResearchParticipantMutation) SetChallengeHash(s string) {
+	m.challenge_hash = &s
+}
+
+// ChallengeHash returns the value of the "challenge_hash" field in the mutation.
+func (m *MemoryResearchParticipantMutation) ChallengeHash() (r string, exists bool) {
+	v := m.challenge_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChallengeHash returns the old "challenge_hash" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldChallengeHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChallengeHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChallengeHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChallengeHash: %w", err)
+	}
+	return oldValue.ChallengeHash, nil
+}
+
+// ResetChallengeHash resets all changes to the "challenge_hash" field.
+func (m *MemoryResearchParticipantMutation) ResetChallengeHash() {
+	m.challenge_hash = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *MemoryResearchParticipantMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *MemoryResearchParticipantMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *MemoryResearchParticipantMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetConfirmedAt sets the "confirmed_at" field.
+func (m *MemoryResearchParticipantMutation) SetConfirmedAt(t time.Time) {
+	m.confirmed_at = &t
+}
+
+// ConfirmedAt returns the value of the "confirmed_at" field in the mutation.
+func (m *MemoryResearchParticipantMutation) ConfirmedAt() (r time.Time, exists bool) {
+	v := m.confirmed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfirmedAt returns the old "confirmed_at" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldConfirmedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfirmedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfirmedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfirmedAt: %w", err)
+	}
+	return oldValue.ConfirmedAt, nil
+}
+
+// ClearConfirmedAt clears the value of the "confirmed_at" field.
+func (m *MemoryResearchParticipantMutation) ClearConfirmedAt() {
+	m.confirmed_at = nil
+	m.clearedFields[memoryresearchparticipant.FieldConfirmedAt] = struct{}{}
+}
+
+// ConfirmedAtCleared returns if the "confirmed_at" field was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) ConfirmedAtCleared() bool {
+	_, ok := m.clearedFields[memoryresearchparticipant.FieldConfirmedAt]
+	return ok
+}
+
+// ResetConfirmedAt resets all changes to the "confirmed_at" field.
+func (m *MemoryResearchParticipantMutation) ResetConfirmedAt() {
+	m.confirmed_at = nil
+	delete(m.clearedFields, memoryresearchparticipant.FieldConfirmedAt)
+}
+
+// SetConfirmationMessageID sets the "confirmation_message_id" field.
+func (m *MemoryResearchParticipantMutation) SetConfirmationMessageID(i int64) {
+	m.confirmation_message_id = &i
+	m.addconfirmation_message_id = nil
+}
+
+// ConfirmationMessageID returns the value of the "confirmation_message_id" field in the mutation.
+func (m *MemoryResearchParticipantMutation) ConfirmationMessageID() (r int64, exists bool) {
+	v := m.confirmation_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfirmationMessageID returns the old "confirmation_message_id" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldConfirmationMessageID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfirmationMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfirmationMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfirmationMessageID: %w", err)
+	}
+	return oldValue.ConfirmationMessageID, nil
+}
+
+// AddConfirmationMessageID adds i to the "confirmation_message_id" field.
+func (m *MemoryResearchParticipantMutation) AddConfirmationMessageID(i int64) {
+	if m.addconfirmation_message_id != nil {
+		*m.addconfirmation_message_id += i
+	} else {
+		m.addconfirmation_message_id = &i
+	}
+}
+
+// AddedConfirmationMessageID returns the value that was added to the "confirmation_message_id" field in this mutation.
+func (m *MemoryResearchParticipantMutation) AddedConfirmationMessageID() (r int64, exists bool) {
+	v := m.addconfirmation_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearConfirmationMessageID clears the value of the "confirmation_message_id" field.
+func (m *MemoryResearchParticipantMutation) ClearConfirmationMessageID() {
+	m.confirmation_message_id = nil
+	m.addconfirmation_message_id = nil
+	m.clearedFields[memoryresearchparticipant.FieldConfirmationMessageID] = struct{}{}
+}
+
+// ConfirmationMessageIDCleared returns if the "confirmation_message_id" field was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) ConfirmationMessageIDCleared() bool {
+	_, ok := m.clearedFields[memoryresearchparticipant.FieldConfirmationMessageID]
+	return ok
+}
+
+// ResetConfirmationMessageID resets all changes to the "confirmation_message_id" field.
+func (m *MemoryResearchParticipantMutation) ResetConfirmationMessageID() {
+	m.confirmation_message_id = nil
+	m.addconfirmation_message_id = nil
+	delete(m.clearedFields, memoryresearchparticipant.FieldConfirmationMessageID)
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (m *MemoryResearchParticipantMutation) SetRevokedAt(t time.Time) {
+	m.revoked_at = &t
+}
+
+// RevokedAt returns the value of the "revoked_at" field in the mutation.
+func (m *MemoryResearchParticipantMutation) RevokedAt() (r time.Time, exists bool) {
+	v := m.revoked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedAt returns the old "revoked_at" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
+	}
+	return oldValue.RevokedAt, nil
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (m *MemoryResearchParticipantMutation) ClearRevokedAt() {
+	m.revoked_at = nil
+	m.clearedFields[memoryresearchparticipant.FieldRevokedAt] = struct{}{}
+}
+
+// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) RevokedAtCleared() bool {
+	_, ok := m.clearedFields[memoryresearchparticipant.FieldRevokedAt]
+	return ok
+}
+
+// ResetRevokedAt resets all changes to the "revoked_at" field.
+func (m *MemoryResearchParticipantMutation) ResetRevokedAt() {
+	m.revoked_at = nil
+	delete(m.clearedFields, memoryresearchparticipant.FieldRevokedAt)
+}
+
+// SetBaseline sets the "baseline" field.
+func (m *MemoryResearchParticipantMutation) SetBaseline(j jsontext.Value) {
+	m.baseline = &j
+	m.appendbaseline = nil
+}
+
+// Baseline returns the value of the "baseline" field in the mutation.
+func (m *MemoryResearchParticipantMutation) Baseline() (r jsontext.Value, exists bool) {
+	v := m.baseline
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBaseline returns the old "baseline" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldBaseline(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBaseline is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBaseline requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBaseline: %w", err)
+	}
+	return oldValue.Baseline, nil
+}
+
+// AppendBaseline adds j to the "baseline" field.
+func (m *MemoryResearchParticipantMutation) AppendBaseline(j jsontext.Value) {
+	m.appendbaseline = append(m.appendbaseline, j...)
+}
+
+// AppendedBaseline returns the list of values that were appended to the "baseline" field in this mutation.
+func (m *MemoryResearchParticipantMutation) AppendedBaseline() (jsontext.Value, bool) {
+	if len(m.appendbaseline) == 0 {
+		return nil, false
+	}
+	return m.appendbaseline, true
+}
+
+// ClearBaseline clears the value of the "baseline" field.
+func (m *MemoryResearchParticipantMutation) ClearBaseline() {
+	m.baseline = nil
+	m.appendbaseline = nil
+	m.clearedFields[memoryresearchparticipant.FieldBaseline] = struct{}{}
+}
+
+// BaselineCleared returns if the "baseline" field was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) BaselineCleared() bool {
+	_, ok := m.clearedFields[memoryresearchparticipant.FieldBaseline]
+	return ok
+}
+
+// ResetBaseline resets all changes to the "baseline" field.
+func (m *MemoryResearchParticipantMutation) ResetBaseline() {
+	m.baseline = nil
+	m.appendbaseline = nil
+	delete(m.clearedFields, memoryresearchparticipant.FieldBaseline)
+}
+
+// SetFollowUp sets the "follow_up" field.
+func (m *MemoryResearchParticipantMutation) SetFollowUp(j jsontext.Value) {
+	m.follow_up = &j
+	m.appendfollow_up = nil
+}
+
+// FollowUp returns the value of the "follow_up" field in the mutation.
+func (m *MemoryResearchParticipantMutation) FollowUp() (r jsontext.Value, exists bool) {
+	v := m.follow_up
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFollowUp returns the old "follow_up" field's value of the MemoryResearchParticipant entity.
+// If the MemoryResearchParticipant object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchParticipantMutation) OldFollowUp(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFollowUp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFollowUp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFollowUp: %w", err)
+	}
+	return oldValue.FollowUp, nil
+}
+
+// AppendFollowUp adds j to the "follow_up" field.
+func (m *MemoryResearchParticipantMutation) AppendFollowUp(j jsontext.Value) {
+	m.appendfollow_up = append(m.appendfollow_up, j...)
+}
+
+// AppendedFollowUp returns the list of values that were appended to the "follow_up" field in this mutation.
+func (m *MemoryResearchParticipantMutation) AppendedFollowUp() (jsontext.Value, bool) {
+	if len(m.appendfollow_up) == 0 {
+		return nil, false
+	}
+	return m.appendfollow_up, true
+}
+
+// ClearFollowUp clears the value of the "follow_up" field.
+func (m *MemoryResearchParticipantMutation) ClearFollowUp() {
+	m.follow_up = nil
+	m.appendfollow_up = nil
+	m.clearedFields[memoryresearchparticipant.FieldFollowUp] = struct{}{}
+}
+
+// FollowUpCleared returns if the "follow_up" field was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) FollowUpCleared() bool {
+	_, ok := m.clearedFields[memoryresearchparticipant.FieldFollowUp]
+	return ok
+}
+
+// ResetFollowUp resets all changes to the "follow_up" field.
+func (m *MemoryResearchParticipantMutation) ResetFollowUp() {
+	m.follow_up = nil
+	m.appendfollow_up = nil
+	delete(m.clearedFields, memoryresearchparticipant.FieldFollowUp)
+}
+
+// ClearStudy clears the "study" edge to the MemoryResearchStudy entity.
+func (m *MemoryResearchParticipantMutation) ClearStudy() {
+	m.clearedstudy = true
+	m.clearedFields[memoryresearchparticipant.FieldStudyID] = struct{}{}
+}
+
+// StudyCleared reports if the "study" edge to the MemoryResearchStudy entity was cleared.
+func (m *MemoryResearchParticipantMutation) StudyCleared() bool {
+	return m.clearedstudy
+}
+
+// StudyIDs returns the "study" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// StudyID instead. It exists only for internal usage by the builders.
+func (m *MemoryResearchParticipantMutation) StudyIDs() (ids []uuid.UUID) {
+	if id := m.study; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetStudy resets all changes to the "study" edge.
+func (m *MemoryResearchParticipantMutation) ResetStudy() {
+	m.study = nil
+	m.clearedstudy = false
+}
+
+// Where appends a list predicates to the MemoryResearchParticipantMutation builder.
+func (m *MemoryResearchParticipantMutation) Where(ps ...predicate.MemoryResearchParticipant) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MemoryResearchParticipantMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MemoryResearchParticipantMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MemoryResearchParticipant, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MemoryResearchParticipantMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MemoryResearchParticipantMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MemoryResearchParticipant).
+func (m *MemoryResearchParticipantMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MemoryResearchParticipantMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.study != nil {
+		fields = append(fields, memoryresearchparticipant.FieldStudyID)
+	}
+	if m.subject_id != nil {
+		fields = append(fields, memoryresearchparticipant.FieldSubjectID)
+	}
+	if m.challenge_hash != nil {
+		fields = append(fields, memoryresearchparticipant.FieldChallengeHash)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, memoryresearchparticipant.FieldExpiresAt)
+	}
+	if m.confirmed_at != nil {
+		fields = append(fields, memoryresearchparticipant.FieldConfirmedAt)
+	}
+	if m.confirmation_message_id != nil {
+		fields = append(fields, memoryresearchparticipant.FieldConfirmationMessageID)
+	}
+	if m.revoked_at != nil {
+		fields = append(fields, memoryresearchparticipant.FieldRevokedAt)
+	}
+	if m.baseline != nil {
+		fields = append(fields, memoryresearchparticipant.FieldBaseline)
+	}
+	if m.follow_up != nil {
+		fields = append(fields, memoryresearchparticipant.FieldFollowUp)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MemoryResearchParticipantMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case memoryresearchparticipant.FieldStudyID:
+		return m.StudyID()
+	case memoryresearchparticipant.FieldSubjectID:
+		return m.SubjectID()
+	case memoryresearchparticipant.FieldChallengeHash:
+		return m.ChallengeHash()
+	case memoryresearchparticipant.FieldExpiresAt:
+		return m.ExpiresAt()
+	case memoryresearchparticipant.FieldConfirmedAt:
+		return m.ConfirmedAt()
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		return m.ConfirmationMessageID()
+	case memoryresearchparticipant.FieldRevokedAt:
+		return m.RevokedAt()
+	case memoryresearchparticipant.FieldBaseline:
+		return m.Baseline()
+	case memoryresearchparticipant.FieldFollowUp:
+		return m.FollowUp()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MemoryResearchParticipantMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case memoryresearchparticipant.FieldStudyID:
+		return m.OldStudyID(ctx)
+	case memoryresearchparticipant.FieldSubjectID:
+		return m.OldSubjectID(ctx)
+	case memoryresearchparticipant.FieldChallengeHash:
+		return m.OldChallengeHash(ctx)
+	case memoryresearchparticipant.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case memoryresearchparticipant.FieldConfirmedAt:
+		return m.OldConfirmedAt(ctx)
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		return m.OldConfirmationMessageID(ctx)
+	case memoryresearchparticipant.FieldRevokedAt:
+		return m.OldRevokedAt(ctx)
+	case memoryresearchparticipant.FieldBaseline:
+		return m.OldBaseline(ctx)
+	case memoryresearchparticipant.FieldFollowUp:
+		return m.OldFollowUp(ctx)
+	}
+	return nil, fmt.Errorf("unknown MemoryResearchParticipant field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryResearchParticipantMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case memoryresearchparticipant.FieldStudyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStudyID(v)
+		return nil
+	case memoryresearchparticipant.FieldSubjectID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubjectID(v)
+		return nil
+	case memoryresearchparticipant.FieldChallengeHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChallengeHash(v)
+		return nil
+	case memoryresearchparticipant.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case memoryresearchparticipant.FieldConfirmedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfirmedAt(v)
+		return nil
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfirmationMessageID(v)
+		return nil
+	case memoryresearchparticipant.FieldRevokedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedAt(v)
+		return nil
+	case memoryresearchparticipant.FieldBaseline:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBaseline(v)
+		return nil
+	case memoryresearchparticipant.FieldFollowUp:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFollowUp(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MemoryResearchParticipantMutation) AddedFields() []string {
+	var fields []string
+	if m.addsubject_id != nil {
+		fields = append(fields, memoryresearchparticipant.FieldSubjectID)
+	}
+	if m.addconfirmation_message_id != nil {
+		fields = append(fields, memoryresearchparticipant.FieldConfirmationMessageID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MemoryResearchParticipantMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case memoryresearchparticipant.FieldSubjectID:
+		return m.AddedSubjectID()
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		return m.AddedConfirmationMessageID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryResearchParticipantMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case memoryresearchparticipant.FieldSubjectID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSubjectID(v)
+		return nil
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddConfirmationMessageID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MemoryResearchParticipantMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(memoryresearchparticipant.FieldConfirmedAt) {
+		fields = append(fields, memoryresearchparticipant.FieldConfirmedAt)
+	}
+	if m.FieldCleared(memoryresearchparticipant.FieldConfirmationMessageID) {
+		fields = append(fields, memoryresearchparticipant.FieldConfirmationMessageID)
+	}
+	if m.FieldCleared(memoryresearchparticipant.FieldRevokedAt) {
+		fields = append(fields, memoryresearchparticipant.FieldRevokedAt)
+	}
+	if m.FieldCleared(memoryresearchparticipant.FieldBaseline) {
+		fields = append(fields, memoryresearchparticipant.FieldBaseline)
+	}
+	if m.FieldCleared(memoryresearchparticipant.FieldFollowUp) {
+		fields = append(fields, memoryresearchparticipant.FieldFollowUp)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MemoryResearchParticipantMutation) ClearField(name string) error {
+	switch name {
+	case memoryresearchparticipant.FieldConfirmedAt:
+		m.ClearConfirmedAt()
+		return nil
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		m.ClearConfirmationMessageID()
+		return nil
+	case memoryresearchparticipant.FieldRevokedAt:
+		m.ClearRevokedAt()
+		return nil
+	case memoryresearchparticipant.FieldBaseline:
+		m.ClearBaseline()
+		return nil
+	case memoryresearchparticipant.FieldFollowUp:
+		m.ClearFollowUp()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MemoryResearchParticipantMutation) ResetField(name string) error {
+	switch name {
+	case memoryresearchparticipant.FieldStudyID:
+		m.ResetStudyID()
+		return nil
+	case memoryresearchparticipant.FieldSubjectID:
+		m.ResetSubjectID()
+		return nil
+	case memoryresearchparticipant.FieldChallengeHash:
+		m.ResetChallengeHash()
+		return nil
+	case memoryresearchparticipant.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case memoryresearchparticipant.FieldConfirmedAt:
+		m.ResetConfirmedAt()
+		return nil
+	case memoryresearchparticipant.FieldConfirmationMessageID:
+		m.ResetConfirmationMessageID()
+		return nil
+	case memoryresearchparticipant.FieldRevokedAt:
+		m.ResetRevokedAt()
+		return nil
+	case memoryresearchparticipant.FieldBaseline:
+		m.ResetBaseline()
+		return nil
+	case memoryresearchparticipant.FieldFollowUp:
+		m.ResetFollowUp()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MemoryResearchParticipantMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.study != nil {
+		edges = append(edges, memoryresearchparticipant.EdgeStudy)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MemoryResearchParticipantMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case memoryresearchparticipant.EdgeStudy:
+		if id := m.study; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MemoryResearchParticipantMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MemoryResearchParticipantMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedstudy {
+		edges = append(edges, memoryresearchparticipant.EdgeStudy)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MemoryResearchParticipantMutation) EdgeCleared(name string) bool {
+	switch name {
+	case memoryresearchparticipant.EdgeStudy:
+		return m.clearedstudy
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MemoryResearchParticipantMutation) ClearEdge(name string) error {
+	switch name {
+	case memoryresearchparticipant.EdgeStudy:
+		m.ClearStudy()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MemoryResearchParticipantMutation) ResetEdge(name string) error {
+	switch name {
+	case memoryresearchparticipant.EdgeStudy:
+		m.ResetStudy()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchParticipant edge %s", name)
+}
+
+// MemoryResearchStudyMutation represents an operation that mutates the MemoryResearchStudy nodes in the graph.
+type MemoryResearchStudyMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	bot_id              *int64
+	addbot_id           *int64
+	protocol_hash       *string
+	approved_at         *time.Time
+	starts_at           *time.Time
+	ends_at             *time.Time
+	baseline_at         *time.Time
+	follow_up_at        *time.Time
+	clearedFields       map[string]struct{}
+	participants        map[uuid.UUID]struct{}
+	removedparticipants map[uuid.UUID]struct{}
+	clearedparticipants bool
+	done                bool
+	oldValue            func(context.Context) (*MemoryResearchStudy, error)
+	predicates          []predicate.MemoryResearchStudy
+}
+
+var _ ent.Mutation = (*MemoryResearchStudyMutation)(nil)
+
+// memoryresearchstudyOption allows management of the mutation configuration using functional options.
+type memoryresearchstudyOption func(*MemoryResearchStudyMutation)
+
+// newMemoryResearchStudyMutation creates new mutation for the MemoryResearchStudy entity.
+func newMemoryResearchStudyMutation(c config, op Op, opts ...memoryresearchstudyOption) *MemoryResearchStudyMutation {
+	m := &MemoryResearchStudyMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMemoryResearchStudy,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMemoryResearchStudyID sets the ID field of the mutation.
+func withMemoryResearchStudyID(id uuid.UUID) memoryresearchstudyOption {
+	return func(m *MemoryResearchStudyMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MemoryResearchStudy
+		)
+		m.oldValue = func(ctx context.Context) (*MemoryResearchStudy, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MemoryResearchStudy.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMemoryResearchStudy sets the old MemoryResearchStudy of the mutation.
+func withMemoryResearchStudy(node *MemoryResearchStudy) memoryresearchstudyOption {
+	return func(m *MemoryResearchStudyMutation) {
+		m.oldValue = func(context.Context) (*MemoryResearchStudy, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MemoryResearchStudyMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MemoryResearchStudyMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MemoryResearchStudy entities.
+func (m *MemoryResearchStudyMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MemoryResearchStudyMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MemoryResearchStudyMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MemoryResearchStudy.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *MemoryResearchStudyMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *MemoryResearchStudyMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *MemoryResearchStudyMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *MemoryResearchStudyMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *MemoryResearchStudyMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetProtocolHash sets the "protocol_hash" field.
+func (m *MemoryResearchStudyMutation) SetProtocolHash(s string) {
+	m.protocol_hash = &s
+}
+
+// ProtocolHash returns the value of the "protocol_hash" field in the mutation.
+func (m *MemoryResearchStudyMutation) ProtocolHash() (r string, exists bool) {
+	v := m.protocol_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProtocolHash returns the old "protocol_hash" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldProtocolHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProtocolHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProtocolHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProtocolHash: %w", err)
+	}
+	return oldValue.ProtocolHash, nil
+}
+
+// ResetProtocolHash resets all changes to the "protocol_hash" field.
+func (m *MemoryResearchStudyMutation) ResetProtocolHash() {
+	m.protocol_hash = nil
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (m *MemoryResearchStudyMutation) SetApprovedAt(t time.Time) {
+	m.approved_at = &t
+}
+
+// ApprovedAt returns the value of the "approved_at" field in the mutation.
+func (m *MemoryResearchStudyMutation) ApprovedAt() (r time.Time, exists bool) {
+	v := m.approved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovedAt returns the old "approved_at" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldApprovedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovedAt: %w", err)
+	}
+	return oldValue.ApprovedAt, nil
+}
+
+// ResetApprovedAt resets all changes to the "approved_at" field.
+func (m *MemoryResearchStudyMutation) ResetApprovedAt() {
+	m.approved_at = nil
+}
+
+// SetStartsAt sets the "starts_at" field.
+func (m *MemoryResearchStudyMutation) SetStartsAt(t time.Time) {
+	m.starts_at = &t
+}
+
+// StartsAt returns the value of the "starts_at" field in the mutation.
+func (m *MemoryResearchStudyMutation) StartsAt() (r time.Time, exists bool) {
+	v := m.starts_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartsAt returns the old "starts_at" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldStartsAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartsAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartsAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartsAt: %w", err)
+	}
+	return oldValue.StartsAt, nil
+}
+
+// ResetStartsAt resets all changes to the "starts_at" field.
+func (m *MemoryResearchStudyMutation) ResetStartsAt() {
+	m.starts_at = nil
+}
+
+// SetEndsAt sets the "ends_at" field.
+func (m *MemoryResearchStudyMutation) SetEndsAt(t time.Time) {
+	m.ends_at = &t
+}
+
+// EndsAt returns the value of the "ends_at" field in the mutation.
+func (m *MemoryResearchStudyMutation) EndsAt() (r time.Time, exists bool) {
+	v := m.ends_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndsAt returns the old "ends_at" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldEndsAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndsAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndsAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndsAt: %w", err)
+	}
+	return oldValue.EndsAt, nil
+}
+
+// ResetEndsAt resets all changes to the "ends_at" field.
+func (m *MemoryResearchStudyMutation) ResetEndsAt() {
+	m.ends_at = nil
+}
+
+// SetBaselineAt sets the "baseline_at" field.
+func (m *MemoryResearchStudyMutation) SetBaselineAt(t time.Time) {
+	m.baseline_at = &t
+}
+
+// BaselineAt returns the value of the "baseline_at" field in the mutation.
+func (m *MemoryResearchStudyMutation) BaselineAt() (r time.Time, exists bool) {
+	v := m.baseline_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBaselineAt returns the old "baseline_at" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldBaselineAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBaselineAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBaselineAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBaselineAt: %w", err)
+	}
+	return oldValue.BaselineAt, nil
+}
+
+// ClearBaselineAt clears the value of the "baseline_at" field.
+func (m *MemoryResearchStudyMutation) ClearBaselineAt() {
+	m.baseline_at = nil
+	m.clearedFields[memoryresearchstudy.FieldBaselineAt] = struct{}{}
+}
+
+// BaselineAtCleared returns if the "baseline_at" field was cleared in this mutation.
+func (m *MemoryResearchStudyMutation) BaselineAtCleared() bool {
+	_, ok := m.clearedFields[memoryresearchstudy.FieldBaselineAt]
+	return ok
+}
+
+// ResetBaselineAt resets all changes to the "baseline_at" field.
+func (m *MemoryResearchStudyMutation) ResetBaselineAt() {
+	m.baseline_at = nil
+	delete(m.clearedFields, memoryresearchstudy.FieldBaselineAt)
+}
+
+// SetFollowUpAt sets the "follow_up_at" field.
+func (m *MemoryResearchStudyMutation) SetFollowUpAt(t time.Time) {
+	m.follow_up_at = &t
+}
+
+// FollowUpAt returns the value of the "follow_up_at" field in the mutation.
+func (m *MemoryResearchStudyMutation) FollowUpAt() (r time.Time, exists bool) {
+	v := m.follow_up_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFollowUpAt returns the old "follow_up_at" field's value of the MemoryResearchStudy entity.
+// If the MemoryResearchStudy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryResearchStudyMutation) OldFollowUpAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFollowUpAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFollowUpAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFollowUpAt: %w", err)
+	}
+	return oldValue.FollowUpAt, nil
+}
+
+// ClearFollowUpAt clears the value of the "follow_up_at" field.
+func (m *MemoryResearchStudyMutation) ClearFollowUpAt() {
+	m.follow_up_at = nil
+	m.clearedFields[memoryresearchstudy.FieldFollowUpAt] = struct{}{}
+}
+
+// FollowUpAtCleared returns if the "follow_up_at" field was cleared in this mutation.
+func (m *MemoryResearchStudyMutation) FollowUpAtCleared() bool {
+	_, ok := m.clearedFields[memoryresearchstudy.FieldFollowUpAt]
+	return ok
+}
+
+// ResetFollowUpAt resets all changes to the "follow_up_at" field.
+func (m *MemoryResearchStudyMutation) ResetFollowUpAt() {
+	m.follow_up_at = nil
+	delete(m.clearedFields, memoryresearchstudy.FieldFollowUpAt)
+}
+
+// AddParticipantIDs adds the "participants" edge to the MemoryResearchParticipant entity by ids.
+func (m *MemoryResearchStudyMutation) AddParticipantIDs(ids ...uuid.UUID) {
+	if m.participants == nil {
+		m.participants = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.participants[ids[i]] = struct{}{}
+	}
+}
+
+// ClearParticipants clears the "participants" edge to the MemoryResearchParticipant entity.
+func (m *MemoryResearchStudyMutation) ClearParticipants() {
+	m.clearedparticipants = true
+}
+
+// ParticipantsCleared reports if the "participants" edge to the MemoryResearchParticipant entity was cleared.
+func (m *MemoryResearchStudyMutation) ParticipantsCleared() bool {
+	return m.clearedparticipants
+}
+
+// RemoveParticipantIDs removes the "participants" edge to the MemoryResearchParticipant entity by IDs.
+func (m *MemoryResearchStudyMutation) RemoveParticipantIDs(ids ...uuid.UUID) {
+	if m.removedparticipants == nil {
+		m.removedparticipants = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.participants, ids[i])
+		m.removedparticipants[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedParticipants returns the removed IDs of the "participants" edge to the MemoryResearchParticipant entity.
+func (m *MemoryResearchStudyMutation) RemovedParticipantsIDs() (ids []uuid.UUID) {
+	for id := range m.removedparticipants {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ParticipantsIDs returns the "participants" edge IDs in the mutation.
+func (m *MemoryResearchStudyMutation) ParticipantsIDs() (ids []uuid.UUID) {
+	for id := range m.participants {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetParticipants resets all changes to the "participants" edge.
+func (m *MemoryResearchStudyMutation) ResetParticipants() {
+	m.participants = nil
+	m.clearedparticipants = false
+	m.removedparticipants = nil
+}
+
+// Where appends a list predicates to the MemoryResearchStudyMutation builder.
+func (m *MemoryResearchStudyMutation) Where(ps ...predicate.MemoryResearchStudy) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MemoryResearchStudyMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MemoryResearchStudyMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MemoryResearchStudy, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MemoryResearchStudyMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MemoryResearchStudyMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MemoryResearchStudy).
+func (m *MemoryResearchStudyMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MemoryResearchStudyMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.bot_id != nil {
+		fields = append(fields, memoryresearchstudy.FieldBotID)
+	}
+	if m.protocol_hash != nil {
+		fields = append(fields, memoryresearchstudy.FieldProtocolHash)
+	}
+	if m.approved_at != nil {
+		fields = append(fields, memoryresearchstudy.FieldApprovedAt)
+	}
+	if m.starts_at != nil {
+		fields = append(fields, memoryresearchstudy.FieldStartsAt)
+	}
+	if m.ends_at != nil {
+		fields = append(fields, memoryresearchstudy.FieldEndsAt)
+	}
+	if m.baseline_at != nil {
+		fields = append(fields, memoryresearchstudy.FieldBaselineAt)
+	}
+	if m.follow_up_at != nil {
+		fields = append(fields, memoryresearchstudy.FieldFollowUpAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MemoryResearchStudyMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		return m.BotID()
+	case memoryresearchstudy.FieldProtocolHash:
+		return m.ProtocolHash()
+	case memoryresearchstudy.FieldApprovedAt:
+		return m.ApprovedAt()
+	case memoryresearchstudy.FieldStartsAt:
+		return m.StartsAt()
+	case memoryresearchstudy.FieldEndsAt:
+		return m.EndsAt()
+	case memoryresearchstudy.FieldBaselineAt:
+		return m.BaselineAt()
+	case memoryresearchstudy.FieldFollowUpAt:
+		return m.FollowUpAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MemoryResearchStudyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		return m.OldBotID(ctx)
+	case memoryresearchstudy.FieldProtocolHash:
+		return m.OldProtocolHash(ctx)
+	case memoryresearchstudy.FieldApprovedAt:
+		return m.OldApprovedAt(ctx)
+	case memoryresearchstudy.FieldStartsAt:
+		return m.OldStartsAt(ctx)
+	case memoryresearchstudy.FieldEndsAt:
+		return m.OldEndsAt(ctx)
+	case memoryresearchstudy.FieldBaselineAt:
+		return m.OldBaselineAt(ctx)
+	case memoryresearchstudy.FieldFollowUpAt:
+		return m.OldFollowUpAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown MemoryResearchStudy field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryResearchStudyMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case memoryresearchstudy.FieldProtocolHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProtocolHash(v)
+		return nil
+	case memoryresearchstudy.FieldApprovedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovedAt(v)
+		return nil
+	case memoryresearchstudy.FieldStartsAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartsAt(v)
+		return nil
+	case memoryresearchstudy.FieldEndsAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndsAt(v)
+		return nil
+	case memoryresearchstudy.FieldBaselineAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBaselineAt(v)
+		return nil
+	case memoryresearchstudy.FieldFollowUpAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFollowUpAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MemoryResearchStudyMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, memoryresearchstudy.FieldBotID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MemoryResearchStudyMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		return m.AddedBotID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryResearchStudyMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MemoryResearchStudyMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(memoryresearchstudy.FieldBaselineAt) {
+		fields = append(fields, memoryresearchstudy.FieldBaselineAt)
+	}
+	if m.FieldCleared(memoryresearchstudy.FieldFollowUpAt) {
+		fields = append(fields, memoryresearchstudy.FieldFollowUpAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MemoryResearchStudyMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MemoryResearchStudyMutation) ClearField(name string) error {
+	switch name {
+	case memoryresearchstudy.FieldBaselineAt:
+		m.ClearBaselineAt()
+		return nil
+	case memoryresearchstudy.FieldFollowUpAt:
+		m.ClearFollowUpAt()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MemoryResearchStudyMutation) ResetField(name string) error {
+	switch name {
+	case memoryresearchstudy.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case memoryresearchstudy.FieldProtocolHash:
+		m.ResetProtocolHash()
+		return nil
+	case memoryresearchstudy.FieldApprovedAt:
+		m.ResetApprovedAt()
+		return nil
+	case memoryresearchstudy.FieldStartsAt:
+		m.ResetStartsAt()
+		return nil
+	case memoryresearchstudy.FieldEndsAt:
+		m.ResetEndsAt()
+		return nil
+	case memoryresearchstudy.FieldBaselineAt:
+		m.ResetBaselineAt()
+		return nil
+	case memoryresearchstudy.FieldFollowUpAt:
+		m.ResetFollowUpAt()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MemoryResearchStudyMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.participants != nil {
+		edges = append(edges, memoryresearchstudy.EdgeParticipants)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MemoryResearchStudyMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case memoryresearchstudy.EdgeParticipants:
+		ids := make([]ent.Value, 0, len(m.participants))
+		for id := range m.participants {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MemoryResearchStudyMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.removedparticipants != nil {
+		edges = append(edges, memoryresearchstudy.EdgeParticipants)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MemoryResearchStudyMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case memoryresearchstudy.EdgeParticipants:
+		ids := make([]ent.Value, 0, len(m.removedparticipants))
+		for id := range m.removedparticipants {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MemoryResearchStudyMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedparticipants {
+		edges = append(edges, memoryresearchstudy.EdgeParticipants)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MemoryResearchStudyMutation) EdgeCleared(name string) bool {
+	switch name {
+	case memoryresearchstudy.EdgeParticipants:
+		return m.clearedparticipants
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MemoryResearchStudyMutation) ClearEdge(name string) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MemoryResearchStudyMutation) ResetEdge(name string) error {
+	switch name {
+	case memoryresearchstudy.EdgeParticipants:
+		m.ResetParticipants()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryResearchStudy edge %s", name)
 }
 
 // MessageMutation represents an operation that mutates the Message nodes in the graph.

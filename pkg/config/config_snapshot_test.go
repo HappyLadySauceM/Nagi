@@ -88,6 +88,9 @@ func snapshotValue(value reflect.Value) any {
 			if comma := strings.IndexByte(name, ','); comma >= 0 {
 				name = name[:comma]
 			}
+			if name == "-" {
+				continue
+			}
 			if name == "" {
 				name = field.Name
 			}
