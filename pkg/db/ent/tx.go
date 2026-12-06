@@ -34,6 +34,8 @@ type Tx struct {
 	Contact *ContactClient
 	// Conversation is the client for interacting with the Conversation builders.
 	Conversation *ConversationClient
+	// ForgottenMemory is the client for interacting with the ForgottenMemory builders.
+	ForgottenMemory *ForgottenMemoryClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// GroupSourceRecall is the client for interacting with the GroupSourceRecall builders.
@@ -94,6 +96,8 @@ type Tx struct {
 	MemoryExtractionJob *MemoryExtractionJobClient
 	// MemoryFactSource is the client for interacting with the MemoryFactSource builders.
 	MemoryFactSource *MemoryFactSourceClient
+	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
+	MemoryMaintenanceRun *MemoryMaintenanceRunClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
 	MemoryReplacement *MemoryReplacementClient
 	// Message is the client for interacting with the Message builders.
@@ -253,6 +257,7 @@ func (tx *Tx) init() {
 	tx.BotAccount = NewBotAccountClient(tx.config)
 	tx.Contact = NewContactClient(tx.config)
 	tx.Conversation = NewConversationClient(tx.config)
+	tx.ForgottenMemory = NewForgottenMemoryClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
 	tx.GroupSourceRecall = NewGroupSourceRecallClient(tx.config)
 	tx.GroupTopic = NewGroupTopicClient(tx.config)
@@ -283,6 +288,7 @@ func (tx *Tx) init() {
 	tx.MemoryExtractionCursor = NewMemoryExtractionCursorClient(tx.config)
 	tx.MemoryExtractionJob = NewMemoryExtractionJobClient(tx.config)
 	tx.MemoryFactSource = NewMemoryFactSourceClient(tx.config)
+	tx.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(tx.config)
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.Message = NewMessageClient(tx.config)
 	tx.MessageJob = NewMessageJobClient(tx.config)

@@ -111,6 +111,41 @@ func ArchivedAt(v time.Time) predicate.PersonalProfileObservation {
 	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldArchivedAt, v))
 }
 
+// Pinned applies equality check predicate on the "pinned" field. It's identical to PinnedEQ.
+func Pinned(v bool) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldPinned, v))
+}
+
+// LifecycleAt applies equality check predicate on the "lifecycle_at" field. It's identical to LifecycleAtEQ.
+func LifecycleAt(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldLifecycleAt, v))
+}
+
+// PurgeAfter applies equality check predicate on the "purge_after" field. It's identical to PurgeAfterEQ.
+func PurgeAfter(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldPurgeAfter, v))
+}
+
+// ArchiveReason applies equality check predicate on the "archive_reason" field. It's identical to ArchiveReasonEQ.
+func ArchiveReason(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldArchiveReason, v))
+}
+
+// MaintenanceReviewedAt applies equality check predicate on the "maintenance_reviewed_at" field. It's identical to MaintenanceReviewedAtEQ.
+func MaintenanceReviewedAt(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// RecallCount applies equality check predicate on the "recall_count" field. It's identical to RecallCountEQ.
+func RecallCount(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldRecallCount, v))
+}
+
+// LastRecalledAt applies equality check predicate on the "last_recalled_at" field. It's identical to LastRecalledAtEQ.
+func LastRecalledAt(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldLastRecalledAt, v))
+}
+
 // SupersededAt applies equality check predicate on the "superseded_at" field. It's identical to SupersededAtEQ.
 func SupersededAt(v time.Time) predicate.PersonalProfileObservation {
 	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldSupersededAt, v))
@@ -469,6 +504,331 @@ func ArchivedAtIsNil() predicate.PersonalProfileObservation {
 // ArchivedAtNotNil applies the NotNil predicate on the "archived_at" field.
 func ArchivedAtNotNil() predicate.PersonalProfileObservation {
 	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldArchivedAt))
+}
+
+// PinnedEQ applies the EQ predicate on the "pinned" field.
+func PinnedEQ(v bool) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldPinned, v))
+}
+
+// PinnedNEQ applies the NEQ predicate on the "pinned" field.
+func PinnedNEQ(v bool) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldPinned, v))
+}
+
+// LifecycleAtEQ applies the EQ predicate on the "lifecycle_at" field.
+func LifecycleAtEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldLifecycleAt, v))
+}
+
+// LifecycleAtNEQ applies the NEQ predicate on the "lifecycle_at" field.
+func LifecycleAtNEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldLifecycleAt, v))
+}
+
+// LifecycleAtIn applies the In predicate on the "lifecycle_at" field.
+func LifecycleAtIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldLifecycleAt, vs...))
+}
+
+// LifecycleAtNotIn applies the NotIn predicate on the "lifecycle_at" field.
+func LifecycleAtNotIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldLifecycleAt, vs...))
+}
+
+// LifecycleAtGT applies the GT predicate on the "lifecycle_at" field.
+func LifecycleAtGT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldLifecycleAt, v))
+}
+
+// LifecycleAtGTE applies the GTE predicate on the "lifecycle_at" field.
+func LifecycleAtGTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldLifecycleAt, v))
+}
+
+// LifecycleAtLT applies the LT predicate on the "lifecycle_at" field.
+func LifecycleAtLT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldLifecycleAt, v))
+}
+
+// LifecycleAtLTE applies the LTE predicate on the "lifecycle_at" field.
+func LifecycleAtLTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldLifecycleAt, v))
+}
+
+// LifecycleAtIsNil applies the IsNil predicate on the "lifecycle_at" field.
+func LifecycleAtIsNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIsNull(FieldLifecycleAt))
+}
+
+// LifecycleAtNotNil applies the NotNil predicate on the "lifecycle_at" field.
+func LifecycleAtNotNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldLifecycleAt))
+}
+
+// PurgeAfterEQ applies the EQ predicate on the "purge_after" field.
+func PurgeAfterEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldPurgeAfter, v))
+}
+
+// PurgeAfterNEQ applies the NEQ predicate on the "purge_after" field.
+func PurgeAfterNEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldPurgeAfter, v))
+}
+
+// PurgeAfterIn applies the In predicate on the "purge_after" field.
+func PurgeAfterIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldPurgeAfter, vs...))
+}
+
+// PurgeAfterNotIn applies the NotIn predicate on the "purge_after" field.
+func PurgeAfterNotIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldPurgeAfter, vs...))
+}
+
+// PurgeAfterGT applies the GT predicate on the "purge_after" field.
+func PurgeAfterGT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldPurgeAfter, v))
+}
+
+// PurgeAfterGTE applies the GTE predicate on the "purge_after" field.
+func PurgeAfterGTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldPurgeAfter, v))
+}
+
+// PurgeAfterLT applies the LT predicate on the "purge_after" field.
+func PurgeAfterLT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldPurgeAfter, v))
+}
+
+// PurgeAfterLTE applies the LTE predicate on the "purge_after" field.
+func PurgeAfterLTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldPurgeAfter, v))
+}
+
+// PurgeAfterIsNil applies the IsNil predicate on the "purge_after" field.
+func PurgeAfterIsNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIsNull(FieldPurgeAfter))
+}
+
+// PurgeAfterNotNil applies the NotNil predicate on the "purge_after" field.
+func PurgeAfterNotNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldPurgeAfter))
+}
+
+// ArchiveReasonEQ applies the EQ predicate on the "archive_reason" field.
+func ArchiveReasonEQ(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldArchiveReason, v))
+}
+
+// ArchiveReasonNEQ applies the NEQ predicate on the "archive_reason" field.
+func ArchiveReasonNEQ(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldArchiveReason, v))
+}
+
+// ArchiveReasonIn applies the In predicate on the "archive_reason" field.
+func ArchiveReasonIn(vs ...string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldArchiveReason, vs...))
+}
+
+// ArchiveReasonNotIn applies the NotIn predicate on the "archive_reason" field.
+func ArchiveReasonNotIn(vs ...string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldArchiveReason, vs...))
+}
+
+// ArchiveReasonGT applies the GT predicate on the "archive_reason" field.
+func ArchiveReasonGT(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldArchiveReason, v))
+}
+
+// ArchiveReasonGTE applies the GTE predicate on the "archive_reason" field.
+func ArchiveReasonGTE(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldArchiveReason, v))
+}
+
+// ArchiveReasonLT applies the LT predicate on the "archive_reason" field.
+func ArchiveReasonLT(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldArchiveReason, v))
+}
+
+// ArchiveReasonLTE applies the LTE predicate on the "archive_reason" field.
+func ArchiveReasonLTE(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldArchiveReason, v))
+}
+
+// ArchiveReasonContains applies the Contains predicate on the "archive_reason" field.
+func ArchiveReasonContains(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldContains(FieldArchiveReason, v))
+}
+
+// ArchiveReasonHasPrefix applies the HasPrefix predicate on the "archive_reason" field.
+func ArchiveReasonHasPrefix(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldHasPrefix(FieldArchiveReason, v))
+}
+
+// ArchiveReasonHasSuffix applies the HasSuffix predicate on the "archive_reason" field.
+func ArchiveReasonHasSuffix(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldHasSuffix(FieldArchiveReason, v))
+}
+
+// ArchiveReasonIsNil applies the IsNil predicate on the "archive_reason" field.
+func ArchiveReasonIsNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIsNull(FieldArchiveReason))
+}
+
+// ArchiveReasonNotNil applies the NotNil predicate on the "archive_reason" field.
+func ArchiveReasonNotNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldArchiveReason))
+}
+
+// ArchiveReasonEqualFold applies the EqualFold predicate on the "archive_reason" field.
+func ArchiveReasonEqualFold(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEqualFold(FieldArchiveReason, v))
+}
+
+// ArchiveReasonContainsFold applies the ContainsFold predicate on the "archive_reason" field.
+func ArchiveReasonContainsFold(v string) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldContainsFold(FieldArchiveReason, v))
+}
+
+// MaintenanceReviewedAtEQ applies the EQ predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtNEQ applies the NEQ predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtIn applies the In predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldMaintenanceReviewedAt, vs...))
+}
+
+// MaintenanceReviewedAtNotIn applies the NotIn predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNotIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldMaintenanceReviewedAt, vs...))
+}
+
+// MaintenanceReviewedAtGT applies the GT predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtGT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtGTE applies the GTE predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtGTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtLT applies the LT predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtLT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtLTE applies the LTE predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtLTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtIsNil applies the IsNil predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtIsNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIsNull(FieldMaintenanceReviewedAt))
+}
+
+// MaintenanceReviewedAtNotNil applies the NotNil predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNotNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldMaintenanceReviewedAt))
+}
+
+// RecallCountEQ applies the EQ predicate on the "recall_count" field.
+func RecallCountEQ(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldRecallCount, v))
+}
+
+// RecallCountNEQ applies the NEQ predicate on the "recall_count" field.
+func RecallCountNEQ(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldRecallCount, v))
+}
+
+// RecallCountIn applies the In predicate on the "recall_count" field.
+func RecallCountIn(vs ...int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldRecallCount, vs...))
+}
+
+// RecallCountNotIn applies the NotIn predicate on the "recall_count" field.
+func RecallCountNotIn(vs ...int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldRecallCount, vs...))
+}
+
+// RecallCountGT applies the GT predicate on the "recall_count" field.
+func RecallCountGT(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldRecallCount, v))
+}
+
+// RecallCountGTE applies the GTE predicate on the "recall_count" field.
+func RecallCountGTE(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldRecallCount, v))
+}
+
+// RecallCountLT applies the LT predicate on the "recall_count" field.
+func RecallCountLT(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldRecallCount, v))
+}
+
+// RecallCountLTE applies the LTE predicate on the "recall_count" field.
+func RecallCountLTE(v int64) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldRecallCount, v))
+}
+
+// LastRecalledAtEQ applies the EQ predicate on the "last_recalled_at" field.
+func LastRecalledAtEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldEQ(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtNEQ applies the NEQ predicate on the "last_recalled_at" field.
+func LastRecalledAtNEQ(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNEQ(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtIn applies the In predicate on the "last_recalled_at" field.
+func LastRecalledAtIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIn(FieldLastRecalledAt, vs...))
+}
+
+// LastRecalledAtNotIn applies the NotIn predicate on the "last_recalled_at" field.
+func LastRecalledAtNotIn(vs ...time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotIn(FieldLastRecalledAt, vs...))
+}
+
+// LastRecalledAtGT applies the GT predicate on the "last_recalled_at" field.
+func LastRecalledAtGT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGT(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtGTE applies the GTE predicate on the "last_recalled_at" field.
+func LastRecalledAtGTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldGTE(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtLT applies the LT predicate on the "last_recalled_at" field.
+func LastRecalledAtLT(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLT(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtLTE applies the LTE predicate on the "last_recalled_at" field.
+func LastRecalledAtLTE(v time.Time) predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldLTE(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtIsNil applies the IsNil predicate on the "last_recalled_at" field.
+func LastRecalledAtIsNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldIsNull(FieldLastRecalledAt))
+}
+
+// LastRecalledAtNotNil applies the NotNil predicate on the "last_recalled_at" field.
+func LastRecalledAtNotNil() predicate.PersonalProfileObservation {
+	return predicate.PersonalProfileObservation(sql.FieldNotNull(FieldLastRecalledAt))
 }
 
 // SupersededAtEQ applies the EQ predicate on the "superseded_at" field.

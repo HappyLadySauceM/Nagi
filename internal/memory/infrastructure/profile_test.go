@@ -29,7 +29,9 @@ import (
 func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	pool := dbtest.Open(t)
 	ctx := context.Background()
-	const bot, otherBot, speaker, otherSpeaker int64 = 997821, 997822, 997823, 997824
+	bot := time.Now().UnixNano()
+	otherBot := bot + 1
+	const speaker, otherSpeaker int64 = 997823, 997824
 	for _, id := range []int64{bot, otherBot} {
 		if _, err := pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES($1)", id); err != nil {
 			t.Fatal(err)
@@ -125,7 +127,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		if err := LockMemoryMutation(ctx, tx, scope.BotID); err != nil {
 			return err
 		}
-		if err := storeProfileObservation(ctx, tx, scope, memory); err != nil {
+		if err := repo.storeProfileObservation(ctx, tx, scope, memory); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -229,7 +231,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	}
 
 	item := check(a, speaker, "松柏")[0]
-	dep := []contracts.ReadDependency{{ID: item.ID, UpdatedAt: item.CreatedAt, ProfileUserID: speaker}}
+	dep := []contracts.ReadDependency{{ID: item.ID, UpdatedAt: item.UpdatedAt, ProfileUserID: speaker}}
 	delivery := contracts.DeliveryScope{BotID: bot, Kind: "group", TargetID: a.ScopeID, ConversationID: a.ConversationID, InboundMessageID: source}
 	validate := func(want bool) {
 		t.Helper()

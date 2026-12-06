@@ -109,6 +109,104 @@ func (_c *PersonalProfileObservationCreate) SetNillableArchivedAt(v *time.Time) 
 	return _c
 }
 
+// SetPinned sets the "pinned" field.
+func (_c *PersonalProfileObservationCreate) SetPinned(v bool) *PersonalProfileObservationCreate {
+	_c.mutation.SetPinned(v)
+	return _c
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillablePinned(v *bool) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetPinned(*v)
+	}
+	return _c
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (_c *PersonalProfileObservationCreate) SetLifecycleAt(v time.Time) *PersonalProfileObservationCreate {
+	_c.mutation.SetLifecycleAt(v)
+	return _c
+}
+
+// SetNillableLifecycleAt sets the "lifecycle_at" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillableLifecycleAt(v *time.Time) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetLifecycleAt(*v)
+	}
+	return _c
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_c *PersonalProfileObservationCreate) SetPurgeAfter(v time.Time) *PersonalProfileObservationCreate {
+	_c.mutation.SetPurgeAfter(v)
+	return _c
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillablePurgeAfter(v *time.Time) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetPurgeAfter(*v)
+	}
+	return _c
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_c *PersonalProfileObservationCreate) SetArchiveReason(v string) *PersonalProfileObservationCreate {
+	_c.mutation.SetArchiveReason(v)
+	return _c
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillableArchiveReason(v *string) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetArchiveReason(*v)
+	}
+	return _c
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_c *PersonalProfileObservationCreate) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationCreate {
+	_c.mutation.SetMaintenanceReviewedAt(v)
+	return _c
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillableMaintenanceReviewedAt(v *time.Time) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetMaintenanceReviewedAt(*v)
+	}
+	return _c
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_c *PersonalProfileObservationCreate) SetRecallCount(v int64) *PersonalProfileObservationCreate {
+	_c.mutation.SetRecallCount(v)
+	return _c
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillableRecallCount(v *int64) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetRecallCount(*v)
+	}
+	return _c
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_c *PersonalProfileObservationCreate) SetLastRecalledAt(v time.Time) *PersonalProfileObservationCreate {
+	_c.mutation.SetLastRecalledAt(v)
+	return _c
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_c *PersonalProfileObservationCreate) SetNillableLastRecalledAt(v *time.Time) *PersonalProfileObservationCreate {
+	if v != nil {
+		_c.SetLastRecalledAt(*v)
+	}
+	return _c
+}
+
 // SetSupersededAt sets the "superseded_at" field.
 func (_c *PersonalProfileObservationCreate) SetSupersededAt(v time.Time) *PersonalProfileObservationCreate {
 	_c.mutation.SetSupersededAt(v)
@@ -216,6 +314,14 @@ func (_c *PersonalProfileObservationCreate) defaults() {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := personalprofileobservation.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
+	}
+	if _, ok := _c.mutation.Pinned(); !ok {
+		v := personalprofileobservation.DefaultPinned
+		_c.mutation.SetPinned(v)
+	}
+	if _, ok := _c.mutation.RecallCount(); !ok {
+		v := personalprofileobservation.DefaultRecallCount
+		_c.mutation.SetRecallCount(v)
 	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := personalprofileobservation.DefaultID()
@@ -331,6 +437,34 @@ func (_c *PersonalProfileObservationCreate) createSpec() (*PersonalProfileObserv
 	if value, ok := _c.mutation.ArchivedAt(); ok {
 		_spec.SetField(personalprofileobservation.FieldArchivedAt, field.TypeTime, value)
 		_node.ArchivedAt = &value
+	}
+	if value, ok := _c.mutation.Pinned(); ok {
+		_spec.SetField(personalprofileobservation.FieldPinned, field.TypeBool, value)
+		_node.Pinned = value
+	}
+	if value, ok := _c.mutation.LifecycleAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLifecycleAt, field.TypeTime, value)
+		_node.LifecycleAt = &value
+	}
+	if value, ok := _c.mutation.PurgeAfter(); ok {
+		_spec.SetField(personalprofileobservation.FieldPurgeAfter, field.TypeTime, value)
+		_node.PurgeAfter = &value
+	}
+	if value, ok := _c.mutation.ArchiveReason(); ok {
+		_spec.SetField(personalprofileobservation.FieldArchiveReason, field.TypeString, value)
+		_node.ArchiveReason = &value
+	}
+	if value, ok := _c.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldMaintenanceReviewedAt, field.TypeTime, value)
+		_node.MaintenanceReviewedAt = &value
+	}
+	if value, ok := _c.mutation.RecallCount(); ok {
+		_spec.SetField(personalprofileobservation.FieldRecallCount, field.TypeInt64, value)
+		_node.RecallCount = value
+	}
+	if value, ok := _c.mutation.LastRecalledAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLastRecalledAt, field.TypeTime, value)
+		_node.LastRecalledAt = &value
 	}
 	if value, ok := _c.mutation.SupersededAt(); ok {
 		_spec.SetField(personalprofileobservation.FieldSupersededAt, field.TypeTime, value)
@@ -587,6 +721,126 @@ func (u *PersonalProfileObservationUpsert) ClearArchivedAt() *PersonalProfileObs
 	return u
 }
 
+// SetPinned sets the "pinned" field.
+func (u *PersonalProfileObservationUpsert) SetPinned(v bool) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldPinned, v)
+	return u
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdatePinned() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldPinned)
+	return u
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsert) SetLifecycleAt(v time.Time) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldLifecycleAt, v)
+	return u
+}
+
+// UpdateLifecycleAt sets the "lifecycle_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdateLifecycleAt() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldLifecycleAt)
+	return u
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsert) ClearLifecycleAt() *PersonalProfileObservationUpsert {
+	u.SetNull(personalprofileobservation.FieldLifecycleAt)
+	return u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *PersonalProfileObservationUpsert) SetPurgeAfter(v time.Time) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldPurgeAfter, v)
+	return u
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdatePurgeAfter() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldPurgeAfter)
+	return u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *PersonalProfileObservationUpsert) ClearPurgeAfter() *PersonalProfileObservationUpsert {
+	u.SetNull(personalprofileobservation.FieldPurgeAfter)
+	return u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *PersonalProfileObservationUpsert) SetArchiveReason(v string) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldArchiveReason, v)
+	return u
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdateArchiveReason() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldArchiveReason)
+	return u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *PersonalProfileObservationUpsert) ClearArchiveReason() *PersonalProfileObservationUpsert {
+	u.SetNull(personalprofileobservation.FieldArchiveReason)
+	return u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsert) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldMaintenanceReviewedAt, v)
+	return u
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdateMaintenanceReviewedAt() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldMaintenanceReviewedAt)
+	return u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsert) ClearMaintenanceReviewedAt() *PersonalProfileObservationUpsert {
+	u.SetNull(personalprofileobservation.FieldMaintenanceReviewedAt)
+	return u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *PersonalProfileObservationUpsert) SetRecallCount(v int64) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldRecallCount, v)
+	return u
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdateRecallCount() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldRecallCount)
+	return u
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *PersonalProfileObservationUpsert) AddRecallCount(v int64) *PersonalProfileObservationUpsert {
+	u.Add(personalprofileobservation.FieldRecallCount, v)
+	return u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsert) SetLastRecalledAt(v time.Time) *PersonalProfileObservationUpsert {
+	u.Set(personalprofileobservation.FieldLastRecalledAt, v)
+	return u
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsert) UpdateLastRecalledAt() *PersonalProfileObservationUpsert {
+	u.SetExcluded(personalprofileobservation.FieldLastRecalledAt)
+	return u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsert) ClearLastRecalledAt() *PersonalProfileObservationUpsert {
+	u.SetNull(personalprofileobservation.FieldLastRecalledAt)
+	return u
+}
+
 // SetSupersededAt sets the "superseded_at" field.
 func (u *PersonalProfileObservationUpsert) SetSupersededAt(v time.Time) *PersonalProfileObservationUpsert {
 	u.Set(personalprofileobservation.FieldSupersededAt, v)
@@ -836,6 +1090,146 @@ func (u *PersonalProfileObservationUpsertOne) UpdateArchivedAt() *PersonalProfil
 func (u *PersonalProfileObservationUpsertOne) ClearArchivedAt() *PersonalProfileObservationUpsertOne {
 	return u.Update(func(s *PersonalProfileObservationUpsert) {
 		s.ClearArchivedAt()
+	})
+}
+
+// SetPinned sets the "pinned" field.
+func (u *PersonalProfileObservationUpsertOne) SetPinned(v bool) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetPinned(v)
+	})
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdatePinned() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdatePinned()
+	})
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsertOne) SetLifecycleAt(v time.Time) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetLifecycleAt(v)
+	})
+}
+
+// UpdateLifecycleAt sets the "lifecycle_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdateLifecycleAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateLifecycleAt()
+	})
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsertOne) ClearLifecycleAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearLifecycleAt()
+	})
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *PersonalProfileObservationUpsertOne) SetPurgeAfter(v time.Time) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetPurgeAfter(v)
+	})
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdatePurgeAfter() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdatePurgeAfter()
+	})
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *PersonalProfileObservationUpsertOne) ClearPurgeAfter() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearPurgeAfter()
+	})
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *PersonalProfileObservationUpsertOne) SetArchiveReason(v string) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetArchiveReason(v)
+	})
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdateArchiveReason() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateArchiveReason()
+	})
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *PersonalProfileObservationUpsertOne) ClearArchiveReason() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearArchiveReason()
+	})
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsertOne) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetMaintenanceReviewedAt(v)
+	})
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdateMaintenanceReviewedAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateMaintenanceReviewedAt()
+	})
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsertOne) ClearMaintenanceReviewedAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearMaintenanceReviewedAt()
+	})
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *PersonalProfileObservationUpsertOne) SetRecallCount(v int64) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetRecallCount(v)
+	})
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *PersonalProfileObservationUpsertOne) AddRecallCount(v int64) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.AddRecallCount(v)
+	})
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdateRecallCount() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateRecallCount()
+	})
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsertOne) SetLastRecalledAt(v time.Time) *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetLastRecalledAt(v)
+	})
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertOne) UpdateLastRecalledAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateLastRecalledAt()
+	})
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsertOne) ClearLastRecalledAt() *PersonalProfileObservationUpsertOne {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearLastRecalledAt()
 	})
 }
 
@@ -1261,6 +1655,146 @@ func (u *PersonalProfileObservationUpsertBulk) UpdateArchivedAt() *PersonalProfi
 func (u *PersonalProfileObservationUpsertBulk) ClearArchivedAt() *PersonalProfileObservationUpsertBulk {
 	return u.Update(func(s *PersonalProfileObservationUpsert) {
 		s.ClearArchivedAt()
+	})
+}
+
+// SetPinned sets the "pinned" field.
+func (u *PersonalProfileObservationUpsertBulk) SetPinned(v bool) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetPinned(v)
+	})
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdatePinned() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdatePinned()
+	})
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsertBulk) SetLifecycleAt(v time.Time) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetLifecycleAt(v)
+	})
+}
+
+// UpdateLifecycleAt sets the "lifecycle_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdateLifecycleAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateLifecycleAt()
+	})
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (u *PersonalProfileObservationUpsertBulk) ClearLifecycleAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearLifecycleAt()
+	})
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *PersonalProfileObservationUpsertBulk) SetPurgeAfter(v time.Time) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetPurgeAfter(v)
+	})
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdatePurgeAfter() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdatePurgeAfter()
+	})
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *PersonalProfileObservationUpsertBulk) ClearPurgeAfter() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearPurgeAfter()
+	})
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *PersonalProfileObservationUpsertBulk) SetArchiveReason(v string) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetArchiveReason(v)
+	})
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdateArchiveReason() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateArchiveReason()
+	})
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *PersonalProfileObservationUpsertBulk) ClearArchiveReason() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearArchiveReason()
+	})
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsertBulk) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetMaintenanceReviewedAt(v)
+	})
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdateMaintenanceReviewedAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateMaintenanceReviewedAt()
+	})
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *PersonalProfileObservationUpsertBulk) ClearMaintenanceReviewedAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearMaintenanceReviewedAt()
+	})
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *PersonalProfileObservationUpsertBulk) SetRecallCount(v int64) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetRecallCount(v)
+	})
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *PersonalProfileObservationUpsertBulk) AddRecallCount(v int64) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.AddRecallCount(v)
+	})
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdateRecallCount() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateRecallCount()
+	})
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsertBulk) SetLastRecalledAt(v time.Time) *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.SetLastRecalledAt(v)
+	})
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *PersonalProfileObservationUpsertBulk) UpdateLastRecalledAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.UpdateLastRecalledAt()
+	})
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *PersonalProfileObservationUpsertBulk) ClearLastRecalledAt() *PersonalProfileObservationUpsertBulk {
+	return u.Update(func(s *PersonalProfileObservationUpsert) {
+		s.ClearLastRecalledAt()
 	})
 }
 

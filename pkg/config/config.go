@@ -194,9 +194,37 @@ func (e Extraction) Validate() error {
 // Memory is the long-term memory configuration section.
 // Memory 是长期记忆配置分区。
 type Memory struct {
-	CrossGroupConsentWrite bool       `yaml:"cross-group-consent-write"`
-	CrossGroupConsentRead  bool       `yaml:"cross-group-consent-read"`
-	Extraction             Extraction `yaml:"extraction"`
+	CrossGroupConsentWrite bool              `yaml:"cross-group-consent-write"`
+	CrossGroupConsentRead  bool              `yaml:"cross-group-consent-read"`
+	Extraction             Extraction        `yaml:"extraction"`
+	Maintenance            MemoryMaintenance `yaml:"maintenance"`
+}
+
+type MemoryMaintenance struct {
+	ProfileCapacity  int      `yaml:"profile-capacity"`
+	GroupCapacity    int      `yaml:"group-capacity"`
+	ReviewInterval   Duration `yaml:"review-interval"`
+	ArchiveRetention Duration `yaml:"archive-retention"`
+}
+
+func DefaultMemoryMaintenance() MemoryMaintenance {
+	return MemoryMaintenance{
+		ProfileCapacity: 48, GroupCapacity: 256,
+		ReviewInterval: Duration(24 * time.Hour), ArchiveRetention: Duration(30 * 24 * time.Hour),
+	}
+}
+
+func (m MemoryMaintenance) Validate() error {
+	if m.ProfileCapacity < 1 || m.ProfileCapacity > 1000 || m.GroupCapacity < 1 || m.GroupCapacity > 10000 {
+		return fmt.Errorf("config: memory.maintenance capacities out of range")
+	}
+	if m.ReviewInterval.D() < time.Minute || m.ReviewInterval.D() > 30*24*time.Hour {
+		return fmt.Errorf("config: memory.maintenance.review-interval must be between 1m and 720h")
+	}
+	if m.ArchiveRetention.D() < time.Hour || m.ArchiveRetention.D() > 365*24*time.Hour {
+		return fmt.Errorf("config: memory.maintenance.archive-retention must be between 1h and 8760h")
+	}
+	return nil
 }
 
 // AI supplies the initial generation settings; credentials are imported into the model catalogue once.
@@ -414,7 +442,7 @@ func defaults() Config {
 				MaxTotalCharsPerRun: 0,
 			},
 		},
-		Memory: Memory{Extraction: Extraction{
+		Memory: Memory{Maintenance: DefaultMemoryMaintenance(), Extraction: Extraction{
 			Enabled:          false,
 			Concurrency:      1,
 			BatchMaxMessages: 10,
@@ -639,6 +667,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config: worker.poll-interval 必须为正数")
 	}
 	if err := c.Memory.Extraction.Validate(); err != nil {
+		return err
+	}
+	if err := c.Memory.Maintenance.Validate(); err != nil {
 		return err
 	}
 	if c.AI.Enabled {

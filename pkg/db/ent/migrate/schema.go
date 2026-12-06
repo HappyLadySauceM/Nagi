@@ -337,6 +337,28 @@ var (
 			},
 		},
 	}
+	// ForgottenMemoriesColumns holds the columns for the "forgotten_memories" table.
+	ForgottenMemoriesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "fingerprint", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "reason", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "forgotten_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "permanent", Type: field.TypeBool, Default: schema.Expr("false")},
+	}
+	// ForgottenMemoriesTable holds the schema information for the "forgotten_memories" table.
+	ForgottenMemoriesTable = &schema.Table{
+		Name:       "forgotten_memories",
+		Columns:    ForgottenMemoriesColumns,
+		PrimaryKey: []*schema.Column{ForgottenMemoriesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "forgotten_memories_fingerprint",
+				Unique:  true,
+				Columns: []*schema.Column{ForgottenMemoriesColumns[1], ForgottenMemoriesColumns[2]},
+			},
+		},
+	}
 	// GroupMembersColumns holds the columns for the "group_members" table.
 	GroupMembersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -1226,6 +1248,14 @@ var (
 		{Name: "status", Type: field.TypeString, Default: schema.Expr("'candidate'::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "approved_by", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "pinned", Type: field.TypeBool, Default: schema.Expr("false")},
+		{Name: "archived_at", Type: field.TypeTime, Nullable: true},
+		{Name: "purge_after", Type: field.TypeTime, Nullable: true},
+		{Name: "archive_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "archive_previous_status", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "maintenance_reviewed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "recall_count", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "last_recalled_at", Type: field.TypeTime, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
@@ -1239,22 +1269,30 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memories_bot_accounts_memories_bot_id",
-				Columns:    []*schema.Column{MemoriesColumns[19]},
+				Columns:    []*schema.Column{MemoriesColumns[27]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "memories_messages_memories_source_message_id",
-				Columns:    []*schema.Column{MemoriesColumns[20]},
+				Columns:    []*schema.Column{MemoriesColumns[28]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "memories_due_purge",
+				Unique:  false,
+				Columns: []*schema.Column{MemoriesColumns[19], MemoriesColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(purge_after IS NOT NULL)",
+				},
+			},
+			{
 				Name:    "memories_fact_key_live",
 				Unique:  true,
-				Columns: []*schema.Column{MemoriesColumns[19], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[10]},
+				Columns: []*schema.Column{MemoriesColumns[27], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[10]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((fact_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))",
 				},
@@ -1262,7 +1300,7 @@ var (
 			{
 				Name:    "memories_visibility",
 				Unique:  false,
-				Columns: []*schema.Column{MemoriesColumns[19], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[14]},
+				Columns: []*schema.Column{MemoriesColumns[27], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[14]},
 			},
 			{
 				Name:    "memories_dedupe_key",
@@ -1546,6 +1584,35 @@ var (
 			},
 		},
 	}
+	// MemoryMaintenanceRunsColumns holds the columns for the "memory_maintenance_runs" table.
+	MemoryMaintenanceRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "group_id", Type: field.TypeInt64},
+		{Name: "user_id", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "next_review_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "claim", Type: field.TypeUUID, Nullable: true},
+		{Name: "lease_until", Type: field.TypeTime, Nullable: true},
+	}
+	// MemoryMaintenanceRunsTable holds the schema information for the "memory_maintenance_runs" table.
+	MemoryMaintenanceRunsTable = &schema.Table{
+		Name:       "memory_maintenance_runs",
+		Columns:    MemoryMaintenanceRunsColumns,
+		PrimaryKey: []*schema.Column{MemoryMaintenanceRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_maintenance_scope",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryMaintenanceRunsColumns[1], MemoryMaintenanceRunsColumns[2], MemoryMaintenanceRunsColumns[3], MemoryMaintenanceRunsColumns[4]},
+			},
+			{
+				Name:    "memory_maintenance_due",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryMaintenanceRunsColumns[5], MemoryMaintenanceRunsColumns[0]},
+			},
+		},
+	}
 	// MemoryReplacementsColumns holds the columns for the "memory_replacements" table.
 	MemoryReplacementsColumns = []*schema.Column{
 		{Name: "replacement_id", Type: field.TypeUUID},
@@ -1757,6 +1824,13 @@ var (
 		{Name: "forget", Type: field.TypeBool},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "archived_at", Type: field.TypeTime, Nullable: true},
+		{Name: "pinned", Type: field.TypeBool, Default: schema.Expr("false")},
+		{Name: "lifecycle_at", Type: field.TypeTime, Nullable: true},
+		{Name: "purge_after", Type: field.TypeTime, Nullable: true},
+		{Name: "archive_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "maintenance_reviewed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "recall_count", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "last_recalled_at", Type: field.TypeTime, Nullable: true},
 		{Name: "superseded_at", Type: field.TypeTime, Nullable: true},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
@@ -1771,33 +1845,41 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "personal_profile_bot_fk",
-				Columns:    []*schema.Column{PersonalProfileObservationsColumns[11]},
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[18]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "personal_profile_source_fk",
-				Columns:    []*schema.Column{PersonalProfileObservationsColumns[12]},
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[19]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "personal_profile_auth_fk",
-				Columns:    []*schema.Column{PersonalProfileObservationsColumns[13]},
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[20]},
 				RefColumns: []*schema.Column{ScopeMemoryAuthorizationEventsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "personal_profile_observations_due_purge",
+				Unique:  false,
+				Columns: []*schema.Column{PersonalProfileObservationsColumns[11], PersonalProfileObservationsColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(purge_after IS NOT NULL)",
+				},
+			},
+			{
 				Name:    "personal_profile_observations_source_key",
 				Unique:  true,
-				Columns: []*schema.Column{PersonalProfileObservationsColumns[12], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[3]},
+				Columns: []*schema.Column{PersonalProfileObservationsColumns[19], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[3]},
 			},
 			{
 				Name:    "personal_profile_observations_owner",
 				Unique:  false,
-				Columns: []*schema.Column{PersonalProfileObservationsColumns[11], PersonalProfileObservationsColumns[1], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[7]},
+				Columns: []*schema.Column{PersonalProfileObservationsColumns[18], PersonalProfileObservationsColumns[1], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
 					DescColumns: map[string]bool{
 						PersonalProfileObservationsColumns[7].Name: true,
@@ -1963,6 +2045,7 @@ var (
 		BotAccountsTable,
 		ContactsTable,
 		ConversationsTable,
+		ForgottenMemoriesTable,
 		GroupMembersTable,
 		GroupSourceRecallsTable,
 		GroupTopicsTable,
@@ -1993,6 +2076,7 @@ var (
 		MemoryExtractionCursorsTable,
 		MemoryExtractionJobsTable,
 		MemoryFactSourcesTable,
+		MemoryMaintenanceRunsTable,
 		MemoryReplacementsTable,
 		MessagesTable,
 		MessageJobsTable,
@@ -2057,6 +2141,9 @@ func init() {
 	}
 	ConversationsTable.Annotation.Checks = map[string]string{
 		"conversations_kind_check": "((kind = ANY (ARRAY['group'::text, 'private'::text])))",
+	}
+	ForgottenMemoriesTable.Annotation = &entsql.Annotation{
+		Table: "forgotten_memories",
 	}
 	GroupMembersTable.ForeignKeys[0].RefTable = BotAccountsTable
 	GroupMembersTable.Annotation = &entsql.Annotation{
@@ -2203,7 +2290,7 @@ func init() {
 	}
 	MemoriesTable.Annotation.Checks = map[string]string{
 		"memories_origin_check":       "((origin = ANY (ARRAY['manual'::text, 'extraction'::text])))",
-		"memories_status_check":       "((status = ANY (ARRAY['candidate'::text, 'active'::text, 'superseded'::text, 'deleted'::text])))",
+		"memories_status_check":       "((status = ANY (ARRAY['candidate'::text, 'active'::text, 'superseded'::text, 'deleted'::text, 'archived'::text])))",
 		"memories_subject_type_check": "((subject_type IS NULL) OR (subject_type = ANY (ARRAY['user'::text, 'group'::text, 'unknown'::text])))",
 		"memories_visibility_check":   "((visibility = ANY (ARRAY['bot_shared'::text, 'group'::text, 'private_user'::text, 'conversation'::text])))",
 	}
@@ -2251,6 +2338,9 @@ func init() {
 	MemoryFactSourcesTable.ForeignKeys[1].RefTable = MessagesTable
 	MemoryFactSourcesTable.Annotation = &entsql.Annotation{
 		Table: "memory_fact_sources",
+	}
+	MemoryMaintenanceRunsTable.Annotation = &entsql.Annotation{
+		Table: "memory_maintenance_runs",
 	}
 	MemoryReplacementsTable.Annotation = &entsql.Annotation{
 		Table: "memory_replacements",

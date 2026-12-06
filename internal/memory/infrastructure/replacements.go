@@ -88,6 +88,9 @@ func (r *Repo) ApproveMemoryWithEdit(ctx context.Context, memoryID, actor, conte
 	if err := memory.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", memoryapp.ErrMemoryInvalid, err)
 	}
+	if err := r.checkGroupCapacityForMove(ctx, tx, memory, previous); err != nil {
+		return err
+	}
 	if err := validateFactMutation(ctx, tx, &memory, previous, ""); err != nil {
 		return err
 	}
@@ -136,11 +139,14 @@ func (r *Repo) UpdateMemoryLocked(ctx context.Context, memory domain.Memory) err
 	if err != nil {
 		return err
 	}
-	if previous.Status != memory.Status || previous.ApprovedBy != memory.ApprovedBy || previous.Status == domain.StatusSuperseded || previous.Status == domain.StatusDeleted {
+	if previous.Status != memory.Status || previous.ApprovedBy != memory.ApprovedBy || previous.Status == domain.StatusSuperseded || previous.Status == domain.StatusDeleted || previous.Status == domain.StatusArchived {
 		return memoryapp.ErrMemoryStatusConflict
 	}
 	if previous.Visibility == domain.VisibilityBotShared || memory.Visibility == domain.VisibilityBotShared {
 		return memoryapp.ErrMemoryInvalid
+	}
+	if err := r.checkGroupCapacityForMove(ctx, tx, memory, previous); err != nil {
+		return err
 	}
 	if previous.FactKey != "" || memory.Status == domain.StatusActive {
 		if err := validateFactMutation(ctx, tx, &memory, previous, ""); err != nil {
@@ -189,13 +195,22 @@ func (r *Repo) DeleteMemory(ctx context.Context, memoryID string) (bool, error) 
 	if err := LockMemoryMutation(ctx, tx, botID); err != nil {
 		return false, err
 	}
-	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM memories WHERE memory_id=$1::uuid FOR UPDATE`, memoryID).Scan(&status)
+	var visibility domain.Visibility
+	err = tx.QueryRow(ctx, `SELECT visibility FROM memories WHERE memory_id=$1::uuid FOR UPDATE`, memoryID).Scan(&visibility)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
+	}
+	if visibility == domain.VisibilityGroup {
+		if err := forgetProfileCopyOfGroupMemory(ctx, tx, memoryID); err != nil {
+			return false, err
+		}
+		if err := forgetGroupMemory(ctx, tx, memoryID, true); err != nil {
+			return false, err
+		}
+		return true, tx.Commit(ctx)
 	}
 	result, err := tx.Exec(ctx, `DELETE FROM memories WHERE memory_id=$1::uuid`, memoryID)
 	if err != nil {
@@ -247,6 +262,9 @@ func (r *Repo) InsertCandidateLocked(ctx context.Context, memory domain.Memory) 
 		return existingID, true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+	if err := r.checkGroupCapacityForMove(ctx, tx, memory, domain.Memory{}); err != nil {
 		return "", false, err
 	}
 	id := memory.ID
@@ -406,7 +424,7 @@ func (r *Repo) supersedeWithoutCandidate(ctx context.Context, in domain.Supersed
 // Management 返回一条记忆及所有与其相关的替代关系。
 func (r *Repo) Management(ctx context.Context, memoryID string, botID int64) (domain.Memory, []domain.ReplacementView, bool, error) {
 	memory, found, err := r.Get(ctx, memoryID)
-	if err != nil || !found || memory.BotID != botID {
+	if err != nil || !found || memory.BotID != botID || memory.Status == domain.StatusArchived {
 		return domain.Memory{}, nil, false, err
 	}
 	rows, err := r.pool.Query(ctx, `

@@ -28,6 +28,13 @@ func (PersonalProfileObservation) Fields() []ent.Field {
 		field.Bool("forget"),
 		field.Time("created_at").Default(time.Now),
 		field.Time("archived_at").Optional().Nillable(),
+		field.Bool("pinned").Default(false).Annotations(entsql.DefaultExpr("false")),
+		field.Time("lifecycle_at").Optional().Nillable(),
+		field.Time("purge_after").Optional().Nillable(),
+		field.String("archive_reason").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
+		field.Time("maintenance_reviewed_at").Optional().Nillable(),
+		field.Int64("recall_count").Default(0).Annotations(entsql.DefaultExpr("0")),
+		field.Time("last_recalled_at").Optional().Nillable(),
 		field.Time("superseded_at").Optional().Nillable(),
 		field.Time("expires_at").Optional().Nillable(),
 	}
@@ -43,6 +50,7 @@ func (PersonalProfileObservation) Annotations() []schema.Annotation {
 
 func (PersonalProfileObservation) Indexes() []ent.Index {
 	return []ent.Index{
+		index.Fields("purge_after", "id").StorageKey("personal_profile_observations_due_purge").Annotations(entsql.IndexWhere("(purge_after IS NOT NULL)")),
 		index.Fields("source_message_id", "predicate", "value").Unique().StorageKey("personal_profile_observations_source_key"),
 		index.Fields("bot_id", "user_id", "predicate", "created_at").Annotations(entsql.DescColumns("created_at")).StorageKey("personal_profile_observations_owner"),
 	}

@@ -324,6 +324,7 @@ func (r *Repo) ValidateConsentGeneration(ctx context.Context, picked models.Prof
  AND m.authorization_version=(dep->>'FactVersion')::bigint AND m.updated_at=(dep->>'UpdatedAt')::timestamptz
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND ((m.visibility='group' AND m.owner_key=$2::bigint::text) OR (m.visibility='conversation' AND m.owner_key=$3::uuid::text) OR m.visibility='bot_shared')
+ AND (m.visibility<>'group' OR `+groupMemorySourceAllowed("m")+`)
  AND (m.fact_key IS NOT NULL OR (COALESCE(m.source_message_id,0)=(dep->>'SourceMessageID')::bigint AND COALESCE(m.source_sender_id,0)=(dep->>'SourceSenderID')::bigint))
  AND (NOT (dep->>'HistorySource')::boolean OR (SELECT allow_history_read FROM policy))
  AND ((m.fact_key IS NOT NULL AND `+FactSupportsMessage("m", "(dep->>'SourceMessageID')::bigint")+`)

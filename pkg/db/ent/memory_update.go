@@ -347,6 +347,161 @@ func (_u *MemoryUpdate) ClearExpiresAt() *MemoryUpdate {
 	return _u
 }
 
+// SetPinned sets the "pinned" field.
+func (_u *MemoryUpdate) SetPinned(v bool) *MemoryUpdate {
+	_u.mutation.SetPinned(v)
+	return _u
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillablePinned(v *bool) *MemoryUpdate {
+	if v != nil {
+		_u.SetPinned(*v)
+	}
+	return _u
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (_u *MemoryUpdate) SetArchivedAt(v time.Time) *MemoryUpdate {
+	_u.mutation.SetArchivedAt(v)
+	return _u
+}
+
+// SetNillableArchivedAt sets the "archived_at" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableArchivedAt(v *time.Time) *MemoryUpdate {
+	if v != nil {
+		_u.SetArchivedAt(*v)
+	}
+	return _u
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (_u *MemoryUpdate) ClearArchivedAt() *MemoryUpdate {
+	_u.mutation.ClearArchivedAt()
+	return _u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_u *MemoryUpdate) SetPurgeAfter(v time.Time) *MemoryUpdate {
+	_u.mutation.SetPurgeAfter(v)
+	return _u
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillablePurgeAfter(v *time.Time) *MemoryUpdate {
+	if v != nil {
+		_u.SetPurgeAfter(*v)
+	}
+	return _u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (_u *MemoryUpdate) ClearPurgeAfter() *MemoryUpdate {
+	_u.mutation.ClearPurgeAfter()
+	return _u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_u *MemoryUpdate) SetArchiveReason(v string) *MemoryUpdate {
+	_u.mutation.SetArchiveReason(v)
+	return _u
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableArchiveReason(v *string) *MemoryUpdate {
+	if v != nil {
+		_u.SetArchiveReason(*v)
+	}
+	return _u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (_u *MemoryUpdate) ClearArchiveReason() *MemoryUpdate {
+	_u.mutation.ClearArchiveReason()
+	return _u
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (_u *MemoryUpdate) SetArchivePreviousStatus(v string) *MemoryUpdate {
+	_u.mutation.SetArchivePreviousStatus(v)
+	return _u
+}
+
+// SetNillableArchivePreviousStatus sets the "archive_previous_status" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableArchivePreviousStatus(v *string) *MemoryUpdate {
+	if v != nil {
+		_u.SetArchivePreviousStatus(*v)
+	}
+	return _u
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (_u *MemoryUpdate) ClearArchivePreviousStatus() *MemoryUpdate {
+	_u.mutation.ClearArchivePreviousStatus()
+	return _u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_u *MemoryUpdate) SetMaintenanceReviewedAt(v time.Time) *MemoryUpdate {
+	_u.mutation.SetMaintenanceReviewedAt(v)
+	return _u
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableMaintenanceReviewedAt(v *time.Time) *MemoryUpdate {
+	if v != nil {
+		_u.SetMaintenanceReviewedAt(*v)
+	}
+	return _u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (_u *MemoryUpdate) ClearMaintenanceReviewedAt() *MemoryUpdate {
+	_u.mutation.ClearMaintenanceReviewedAt()
+	return _u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_u *MemoryUpdate) SetRecallCount(v int64) *MemoryUpdate {
+	_u.mutation.ResetRecallCount()
+	_u.mutation.SetRecallCount(v)
+	return _u
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableRecallCount(v *int64) *MemoryUpdate {
+	if v != nil {
+		_u.SetRecallCount(*v)
+	}
+	return _u
+}
+
+// AddRecallCount adds value to the "recall_count" field.
+func (_u *MemoryUpdate) AddRecallCount(v int64) *MemoryUpdate {
+	_u.mutation.AddRecallCount(v)
+	return _u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_u *MemoryUpdate) SetLastRecalledAt(v time.Time) *MemoryUpdate {
+	_u.mutation.SetLastRecalledAt(v)
+	return _u
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableLastRecalledAt(v *time.Time) *MemoryUpdate {
+	if v != nil {
+		_u.SetLastRecalledAt(*v)
+	}
+	return _u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (_u *MemoryUpdate) ClearLastRecalledAt() *MemoryUpdate {
+	_u.mutation.ClearLastRecalledAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *MemoryUpdate) SetCreatedAt(v time.Time) *MemoryUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -579,6 +734,51 @@ func (_u *MemoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ExpiresAtCleared() {
 		_spec.ClearField(memory.FieldExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Pinned(); ok {
+		_spec.SetField(memory.FieldPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ArchivedAt(); ok {
+		_spec.SetField(memory.FieldArchivedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ArchivedAtCleared() {
+		_spec.ClearField(memory.FieldArchivedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PurgeAfter(); ok {
+		_spec.SetField(memory.FieldPurgeAfter, field.TypeTime, value)
+	}
+	if _u.mutation.PurgeAfterCleared() {
+		_spec.ClearField(memory.FieldPurgeAfter, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ArchiveReason(); ok {
+		_spec.SetField(memory.FieldArchiveReason, field.TypeString, value)
+	}
+	if _u.mutation.ArchiveReasonCleared() {
+		_spec.ClearField(memory.FieldArchiveReason, field.TypeString)
+	}
+	if value, ok := _u.mutation.ArchivePreviousStatus(); ok {
+		_spec.SetField(memory.FieldArchivePreviousStatus, field.TypeString, value)
+	}
+	if _u.mutation.ArchivePreviousStatusCleared() {
+		_spec.ClearField(memory.FieldArchivePreviousStatus, field.TypeString)
+	}
+	if value, ok := _u.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(memory.FieldMaintenanceReviewedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MaintenanceReviewedAtCleared() {
+		_spec.ClearField(memory.FieldMaintenanceReviewedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.RecallCount(); ok {
+		_spec.SetField(memory.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRecallCount(); ok {
+		_spec.AddField(memory.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastRecalledAt(); ok {
+		_spec.SetField(memory.FieldLastRecalledAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastRecalledAtCleared() {
+		_spec.ClearField(memory.FieldLastRecalledAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)
@@ -1024,6 +1224,161 @@ func (_u *MemoryUpdateOne) ClearExpiresAt() *MemoryUpdateOne {
 	return _u
 }
 
+// SetPinned sets the "pinned" field.
+func (_u *MemoryUpdateOne) SetPinned(v bool) *MemoryUpdateOne {
+	_u.mutation.SetPinned(v)
+	return _u
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillablePinned(v *bool) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetPinned(*v)
+	}
+	return _u
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (_u *MemoryUpdateOne) SetArchivedAt(v time.Time) *MemoryUpdateOne {
+	_u.mutation.SetArchivedAt(v)
+	return _u
+}
+
+// SetNillableArchivedAt sets the "archived_at" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableArchivedAt(v *time.Time) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetArchivedAt(*v)
+	}
+	return _u
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (_u *MemoryUpdateOne) ClearArchivedAt() *MemoryUpdateOne {
+	_u.mutation.ClearArchivedAt()
+	return _u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_u *MemoryUpdateOne) SetPurgeAfter(v time.Time) *MemoryUpdateOne {
+	_u.mutation.SetPurgeAfter(v)
+	return _u
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillablePurgeAfter(v *time.Time) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetPurgeAfter(*v)
+	}
+	return _u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (_u *MemoryUpdateOne) ClearPurgeAfter() *MemoryUpdateOne {
+	_u.mutation.ClearPurgeAfter()
+	return _u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_u *MemoryUpdateOne) SetArchiveReason(v string) *MemoryUpdateOne {
+	_u.mutation.SetArchiveReason(v)
+	return _u
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableArchiveReason(v *string) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetArchiveReason(*v)
+	}
+	return _u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (_u *MemoryUpdateOne) ClearArchiveReason() *MemoryUpdateOne {
+	_u.mutation.ClearArchiveReason()
+	return _u
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (_u *MemoryUpdateOne) SetArchivePreviousStatus(v string) *MemoryUpdateOne {
+	_u.mutation.SetArchivePreviousStatus(v)
+	return _u
+}
+
+// SetNillableArchivePreviousStatus sets the "archive_previous_status" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableArchivePreviousStatus(v *string) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetArchivePreviousStatus(*v)
+	}
+	return _u
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (_u *MemoryUpdateOne) ClearArchivePreviousStatus() *MemoryUpdateOne {
+	_u.mutation.ClearArchivePreviousStatus()
+	return _u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_u *MemoryUpdateOne) SetMaintenanceReviewedAt(v time.Time) *MemoryUpdateOne {
+	_u.mutation.SetMaintenanceReviewedAt(v)
+	return _u
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableMaintenanceReviewedAt(v *time.Time) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetMaintenanceReviewedAt(*v)
+	}
+	return _u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (_u *MemoryUpdateOne) ClearMaintenanceReviewedAt() *MemoryUpdateOne {
+	_u.mutation.ClearMaintenanceReviewedAt()
+	return _u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_u *MemoryUpdateOne) SetRecallCount(v int64) *MemoryUpdateOne {
+	_u.mutation.ResetRecallCount()
+	_u.mutation.SetRecallCount(v)
+	return _u
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableRecallCount(v *int64) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetRecallCount(*v)
+	}
+	return _u
+}
+
+// AddRecallCount adds value to the "recall_count" field.
+func (_u *MemoryUpdateOne) AddRecallCount(v int64) *MemoryUpdateOne {
+	_u.mutation.AddRecallCount(v)
+	return _u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_u *MemoryUpdateOne) SetLastRecalledAt(v time.Time) *MemoryUpdateOne {
+	_u.mutation.SetLastRecalledAt(v)
+	return _u
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableLastRecalledAt(v *time.Time) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetLastRecalledAt(*v)
+	}
+	return _u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (_u *MemoryUpdateOne) ClearLastRecalledAt() *MemoryUpdateOne {
+	_u.mutation.ClearLastRecalledAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *MemoryUpdateOne) SetCreatedAt(v time.Time) *MemoryUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -1286,6 +1641,51 @@ func (_u *MemoryUpdateOne) sqlSave(ctx context.Context) (_node *Memory, err erro
 	}
 	if _u.mutation.ExpiresAtCleared() {
 		_spec.ClearField(memory.FieldExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Pinned(); ok {
+		_spec.SetField(memory.FieldPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ArchivedAt(); ok {
+		_spec.SetField(memory.FieldArchivedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ArchivedAtCleared() {
+		_spec.ClearField(memory.FieldArchivedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PurgeAfter(); ok {
+		_spec.SetField(memory.FieldPurgeAfter, field.TypeTime, value)
+	}
+	if _u.mutation.PurgeAfterCleared() {
+		_spec.ClearField(memory.FieldPurgeAfter, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ArchiveReason(); ok {
+		_spec.SetField(memory.FieldArchiveReason, field.TypeString, value)
+	}
+	if _u.mutation.ArchiveReasonCleared() {
+		_spec.ClearField(memory.FieldArchiveReason, field.TypeString)
+	}
+	if value, ok := _u.mutation.ArchivePreviousStatus(); ok {
+		_spec.SetField(memory.FieldArchivePreviousStatus, field.TypeString, value)
+	}
+	if _u.mutation.ArchivePreviousStatusCleared() {
+		_spec.ClearField(memory.FieldArchivePreviousStatus, field.TypeString)
+	}
+	if value, ok := _u.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(memory.FieldMaintenanceReviewedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MaintenanceReviewedAtCleared() {
+		_spec.ClearField(memory.FieldMaintenanceReviewedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.RecallCount(); ok {
+		_spec.SetField(memory.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRecallCount(); ok {
+		_spec.AddField(memory.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastRecalledAt(); ok {
+		_spec.SetField(memory.FieldLastRecalledAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastRecalledAtCleared() {
+		_spec.ClearField(memory.FieldLastRecalledAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)

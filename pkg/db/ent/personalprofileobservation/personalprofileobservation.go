@@ -37,6 +37,20 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldArchivedAt holds the string denoting the archived_at field in the database.
 	FieldArchivedAt = "archived_at"
+	// FieldPinned holds the string denoting the pinned field in the database.
+	FieldPinned = "pinned"
+	// FieldLifecycleAt holds the string denoting the lifecycle_at field in the database.
+	FieldLifecycleAt = "lifecycle_at"
+	// FieldPurgeAfter holds the string denoting the purge_after field in the database.
+	FieldPurgeAfter = "purge_after"
+	// FieldArchiveReason holds the string denoting the archive_reason field in the database.
+	FieldArchiveReason = "archive_reason"
+	// FieldMaintenanceReviewedAt holds the string denoting the maintenance_reviewed_at field in the database.
+	FieldMaintenanceReviewedAt = "maintenance_reviewed_at"
+	// FieldRecallCount holds the string denoting the recall_count field in the database.
+	FieldRecallCount = "recall_count"
+	// FieldLastRecalledAt holds the string denoting the last_recalled_at field in the database.
+	FieldLastRecalledAt = "last_recalled_at"
 	// FieldSupersededAt holds the string denoting the superseded_at field in the database.
 	FieldSupersededAt = "superseded_at"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
@@ -88,6 +102,13 @@ var Columns = []string{
 	FieldForget,
 	FieldCreatedAt,
 	FieldArchivedAt,
+	FieldPinned,
+	FieldLifecycleAt,
+	FieldPurgeAfter,
+	FieldArchiveReason,
+	FieldMaintenanceReviewedAt,
+	FieldRecallCount,
+	FieldLastRecalledAt,
 	FieldSupersededAt,
 	FieldExpiresAt,
 }
@@ -105,6 +126,10 @@ func ValidColumn(column string) bool {
 var (
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
+	// DefaultPinned holds the default value on creation for the "pinned" field.
+	DefaultPinned bool
+	// DefaultRecallCount holds the default value on creation for the "recall_count" field.
+	DefaultRecallCount int64
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -170,6 +195,41 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByArchivedAt orders the results by the archived_at field.
 func ByArchivedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldArchivedAt, opts...).ToFunc()
+}
+
+// ByPinned orders the results by the pinned field.
+func ByPinned(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPinned, opts...).ToFunc()
+}
+
+// ByLifecycleAt orders the results by the lifecycle_at field.
+func ByLifecycleAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLifecycleAt, opts...).ToFunc()
+}
+
+// ByPurgeAfter orders the results by the purge_after field.
+func ByPurgeAfter(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPurgeAfter, opts...).ToFunc()
+}
+
+// ByArchiveReason orders the results by the archive_reason field.
+func ByArchiveReason(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArchiveReason, opts...).ToFunc()
+}
+
+// ByMaintenanceReviewedAt orders the results by the maintenance_reviewed_at field.
+func ByMaintenanceReviewedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMaintenanceReviewedAt, opts...).ToFunc()
+}
+
+// ByRecallCount orders the results by the recall_count field.
+func ByRecallCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecallCount, opts...).ToFunc()
+}
+
+// ByLastRecalledAt orders the results by the last_recalled_at field.
+func ByLastRecalledAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastRecalledAt, opts...).ToFunc()
 }
 
 // BySupersededAt orders the results by the superseded_at field.

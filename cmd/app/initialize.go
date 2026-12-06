@@ -214,6 +214,13 @@ func Run(ctx context.Context, opts options.Options) error {
 			}
 		}()
 	}
+	if rt.MemoryMaintenance != nil {
+		loops.Add(1)
+		go func() {
+			defer loops.Done()
+			rt.MemoryMaintenance.Run(runCtx)
+		}()
+	}
 	var archiveDone chan struct{}
 	if rt.MediaArchive != nil {
 		archiveDone = make(chan struct{})

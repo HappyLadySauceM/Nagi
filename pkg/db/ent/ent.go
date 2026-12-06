@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -52,6 +53,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -131,6 +133,7 @@ func checkColumn(t, c string) error {
 			botaccount.Table:                    botaccount.ValidColumn,
 			contact.Table:                       contact.ValidColumn,
 			conversation.Table:                  conversation.ValidColumn,
+			forgottenmemory.Table:               forgottenmemory.ValidColumn,
 			groupmember.Table:                   groupmember.ValidColumn,
 			groupsourcerecall.Table:             groupsourcerecall.ValidColumn,
 			grouptopic.Table:                    grouptopic.ValidColumn,
@@ -161,6 +164,7 @@ func checkColumn(t, c string) error {
 			memoryextractioncursor.Table:        memoryextractioncursor.ValidColumn,
 			memoryextractionjob.Table:           memoryextractionjob.ValidColumn,
 			memoryfactsource.Table:              memoryfactsource.ValidColumn,
+			memorymaintenancerun.Table:          memorymaintenancerun.ValidColumn,
 			memoryreplacement.Table:             memoryreplacement.ValidColumn,
 			message.Table:                       message.ValidColumn,
 			messagejob.Table:                    messagejob.ValidColumn,

@@ -145,7 +145,7 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	mem2.SetReadPolicies(scopes2)
 	mem.SetCrossGroupConsentRead(true)
 	mem2.SetCrossGroupConsentRead(true)
-	convRepo, _ := conversationinfra.NewRepo(pool, conversationinfra.WithConsentIngress(memoryRepo, true))
+	convRepo, _ := conversationinfra.NewRepo(pool, conversationinfra.WithConsentIngress(memoryRepo, true), conversationinfra.WithMemoryAuthorizationStamper(members))
 	conv2, _ := conversationinfra.NewRepo(second, conversationinfra.WithConsentIngress(memory2, true))
 	convDisabled, _ := conversationinfra.NewRepo(second, conversationinfra.WithConsentIngress(memory2, false))
 	conversation, _ := conversationapp.NewService(convRepo, logger)
@@ -1356,6 +1356,14 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	// Bind a stored local fact and a cross-group fact to one ordinary model request.
 	// 将持久化的原域事实和跨群事实绑定到同一个普通模型请求。
 	exec(`UPDATE system_settings SET payload=$1,version=version+1 WHERE id=1`, payload)
+	localPolicy, err := scopes.Resolve(ctx, bot, scopedomain.ScopeGroup, groupB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localPolicy.AllowMemoryWrite = true
+	if err = members.Upsert(ctx, bot, localPolicy); err != nil {
+		t.Fatal(err)
+	}
 	const localMid = -35501
 	incoming(firstIngress, localMid, person, groupB, obdomain.Text("本群隔离事实来源"))
 	exec(`UPDATE group_topic_routes r SET status='unrelated' FROM messages m WHERE r.id=m.id AND m.bot_id=$1 AND m.platform_message_id=$2 AND r.status='pending'`, bot, localMid)

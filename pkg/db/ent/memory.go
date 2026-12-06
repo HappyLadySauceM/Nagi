@@ -56,6 +56,22 @@ type Memory struct {
 	ApprovedBy string `json:"approved_by,omitempty"`
 	// ExpiresAt holds the value of the "expires_at" field.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Pinned holds the value of the "pinned" field.
+	Pinned bool `json:"pinned,omitempty"`
+	// ArchivedAt holds the value of the "archived_at" field.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	// PurgeAfter holds the value of the "purge_after" field.
+	PurgeAfter *time.Time `json:"purge_after,omitempty"`
+	// ArchiveReason holds the value of the "archive_reason" field.
+	ArchiveReason *string `json:"archive_reason,omitempty"`
+	// ArchivePreviousStatus holds the value of the "archive_previous_status" field.
+	ArchivePreviousStatus *string `json:"archive_previous_status,omitempty"`
+	// MaintenanceReviewedAt holds the value of the "maintenance_reviewed_at" field.
+	MaintenanceReviewedAt *time.Time `json:"maintenance_reviewed_at,omitempty"`
+	// RecallCount holds the value of the "recall_count" field.
+	RecallCount int64 `json:"recall_count,omitempty"`
+	// LastRecalledAt holds the value of the "last_recalled_at" field.
+	LastRecalledAt *time.Time `json:"last_recalled_at,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -115,13 +131,15 @@ func (*Memory) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case memory.FieldPinned:
+			values[i] = new(sql.NullBool)
 		case memory.FieldConfidence:
 			values[i] = new(sql.NullFloat64)
-		case memory.FieldBotID, memory.FieldAuthorizationVersion, memory.FieldSourceMessageID, memory.FieldSourceSenderID:
+		case memory.FieldBotID, memory.FieldAuthorizationVersion, memory.FieldSourceMessageID, memory.FieldSourceSenderID, memory.FieldRecallCount:
 			values[i] = new(sql.NullInt64)
-		case memory.FieldVisibility, memory.FieldOwnerKey, memory.FieldContent, memory.FieldSource, memory.FieldOrigin, memory.FieldSubjectType, memory.FieldSubjectID, memory.FieldFactKey, memory.FieldDedupeKey, memory.FieldReviewReason, memory.FieldStatus, memory.FieldApprovedBy:
+		case memory.FieldVisibility, memory.FieldOwnerKey, memory.FieldContent, memory.FieldSource, memory.FieldOrigin, memory.FieldSubjectType, memory.FieldSubjectID, memory.FieldFactKey, memory.FieldDedupeKey, memory.FieldReviewReason, memory.FieldStatus, memory.FieldApprovedBy, memory.FieldArchiveReason, memory.FieldArchivePreviousStatus:
 			values[i] = new(sql.NullString)
-		case memory.FieldExpiresAt, memory.FieldCreatedAt, memory.FieldUpdatedAt:
+		case memory.FieldExpiresAt, memory.FieldArchivedAt, memory.FieldPurgeAfter, memory.FieldMaintenanceReviewedAt, memory.FieldLastRecalledAt, memory.FieldCreatedAt, memory.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		case memory.FieldID:
 			values[i] = new(uuid.UUID)
@@ -261,6 +279,60 @@ func (_m *Memory) assignValues(columns []string, values []any) error {
 				_m.ExpiresAt = new(time.Time)
 				*_m.ExpiresAt = value.Time
 			}
+		case memory.FieldPinned:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field pinned", values[i])
+			} else if value.Valid {
+				_m.Pinned = value.Bool
+			}
+		case memory.FieldArchivedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field archived_at", values[i])
+			} else if value.Valid {
+				_m.ArchivedAt = new(time.Time)
+				*_m.ArchivedAt = value.Time
+			}
+		case memory.FieldPurgeAfter:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field purge_after", values[i])
+			} else if value.Valid {
+				_m.PurgeAfter = new(time.Time)
+				*_m.PurgeAfter = value.Time
+			}
+		case memory.FieldArchiveReason:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field archive_reason", values[i])
+			} else if value.Valid {
+				_m.ArchiveReason = new(string)
+				*_m.ArchiveReason = value.String
+			}
+		case memory.FieldArchivePreviousStatus:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field archive_previous_status", values[i])
+			} else if value.Valid {
+				_m.ArchivePreviousStatus = new(string)
+				*_m.ArchivePreviousStatus = value.String
+			}
+		case memory.FieldMaintenanceReviewedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field maintenance_reviewed_at", values[i])
+			} else if value.Valid {
+				_m.MaintenanceReviewedAt = new(time.Time)
+				*_m.MaintenanceReviewedAt = value.Time
+			}
+		case memory.FieldRecallCount:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field recall_count", values[i])
+			} else if value.Valid {
+				_m.RecallCount = value.Int64
+			}
+		case memory.FieldLastRecalledAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field last_recalled_at", values[i])
+			} else if value.Valid {
+				_m.LastRecalledAt = new(time.Time)
+				*_m.LastRecalledAt = value.Time
+			}
 		case memory.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -389,6 +461,42 @@ func (_m *Memory) String() string {
 	builder.WriteString(", ")
 	if v := _m.ExpiresAt; v != nil {
 		builder.WriteString("expires_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("pinned=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Pinned))
+	builder.WriteString(", ")
+	if v := _m.ArchivedAt; v != nil {
+		builder.WriteString("archived_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.PurgeAfter; v != nil {
+		builder.WriteString("purge_after=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ArchiveReason; v != nil {
+		builder.WriteString("archive_reason=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.ArchivePreviousStatus; v != nil {
+		builder.WriteString("archive_previous_status=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.MaintenanceReviewedAt; v != nil {
+		builder.WriteString("maintenance_reviewed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("recall_count=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RecallCount))
+	builder.WriteString(", ")
+	if v := _m.LastRecalledAt; v != nil {
+		builder.WriteString("last_recalled_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

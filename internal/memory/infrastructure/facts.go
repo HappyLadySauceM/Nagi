@@ -20,27 +20,33 @@ import (
 )
 
 const factSourceJoins = `
- JOIN messages s ON s.id=f.message_id AND s.memory_authorization_event_id=f.authorization_event_id
+ JOIN messages s ON s.id=f.message_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
+
+const memoryEvidenceScopeJoins = `
  JOIN conversations c ON c.id=s.conversation_id
  LEFT JOIN scope_policies direct ON direct.bot_id=c.bot_id AND direct.scope_type=c.kind AND direct.scope_id=c.target_id
  LEFT JOIN scope_policies template ON template.bot_id=c.bot_id AND template.scope_type=c.kind AND template.scope_id=0`
 
-const factSourceConditions = `
+const currentFactSourceConditions = `
  AND s.direction='incoming' AND s.control_kind='' AND s.bot_id=c.bot_id
  AND jsonb_typeof(s.segments)='array' AND jsonb_array_length(s.segments)>0
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s.segments) part WHERE part->>'type' IS DISTINCT FROM 'text')
  AND s.sender_id>0 AND s.sender_id<>s.bot_id
+ AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recall
+   WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id AND recall.platform_message_id=s.platform_message_id AND recall.sender_id=s.sender_id))
  AND (f.expires_at IS NULL OR f.expires_at>statement_timestamp())
  AND COALESCE(direct.enabled,template.enabled,false)
  AND COALESCE(direct.store_messages,template.store_messages,false)
  AND COALESCE(direct.allow_memory_write,template.allow_memory_write,false)
- AND COALESCE(direct.allow_memory_read,template.allow_memory_read,false)
  AND COALESCE(direct.reply_mode,template.reply_mode,'observe_only')<>'observe_only'
  AND f.authorization_event_id=CASE WHEN direct.bot_id IS NOT NULL THEN direct.memory_authorization_event_id ELSE
  GREATEST(template.memory_authorization_event_id, (SELECT max(e.id) FROM scope_memory_authorization_events e
  WHERE e.bot_id=c.bot_id AND e.scope_type=c.kind AND e.scope_id=c.target_id AND e.event_kind='removed')) END
  AND (COALESCE((SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)=0
  OR s.created_at>statement_timestamp()-make_interval(days=>COALESCE((SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)))`
+
+const factSourceConditions = currentFactSourceConditions + `
+ AND COALESCE(direct.allow_memory_read,template.allow_memory_read,false)`
 
 func FactSupportPredicate(memoryAlias string) string {
 	return FactSupportsMessage(memoryAlias, "")
@@ -51,6 +57,10 @@ func FactSupportsMessage(memoryAlias, messageExpression string) string {
 }
 
 func factSupportPredicate(memoryAlias, messageExpression, conversationExpression string) string {
+	return factSupportPredicateWhere(memoryAlias, messageExpression, conversationExpression, factSourceConditions)
+}
+
+func factSupportPredicateWhere(memoryAlias, messageExpression, conversationExpression, sourceConditions string) string {
 	messageConstraint := ""
 	if messageExpression != "" {
 		messageConstraint = " AND s.id=" + messageExpression
@@ -62,7 +72,7 @@ func factSupportPredicate(memoryAlias, messageExpression, conversationExpression
  AND s.bot_id=` + memoryAlias + `.bot_id AND ` + memoryAlias + `.subject_type='user' AND ` + memoryAlias + `.subject_id=s.sender_id::text
  AND ((` + memoryAlias + `.visibility='group' AND c.kind='group' AND ` + memoryAlias + `.owner_key=c.target_id::text)
  OR (` + memoryAlias + `.visibility='private_user' AND c.kind='private' AND ` + memoryAlias + `.owner_key=c.target_id::text AND c.target_id=s.sender_id)
- OR (` + memoryAlias + `.visibility='conversation' AND ` + memoryAlias + `.owner_key=c.id::text))` + factSourceConditions + `)`
+ OR (` + memoryAlias + `.visibility='conversation' AND ` + memoryAlias + `.owner_key=c.id::text))` + sourceConditions + `)`
 }
 
 type factSourceQueryer interface {
@@ -190,6 +200,13 @@ func (r *Repo) finalizeFactCandidate(ctx context.Context, tx *db.Tx, batch domai
 		return false, false, false, nil
 	}
 	memory.Content = fact.Content()
+	if observation, profileCopy := legacyProfileIdentity(*memory); profileCopy {
+		observation.Portable = observation.Portable && scope.ScopeType == "group"
+		blocked, err := profileCopyBlocked(ctx, tx, scope, memory.SourceMessageID, memory.SourceSenderID, observation)
+		if err != nil || blocked {
+			return true, false, blocked, err
+		}
+	}
 	memory.FactKey = fact.Key(*memory, scope)
 	memory.DedupeKey = factExactKey(*memory, scope.AuthorizationEventID)
 	var id string
@@ -204,6 +221,13 @@ func (r *Repo) finalizeFactCandidate(ctx context.Context, tx *db.Tx, batch domai
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, false, false, err
+	}
+	admitted, err := groupMaintenanceAdmission(ctx, tx, *memory, r.maintenance.GroupCapacity)
+	if err != nil {
+		return false, false, false, err
+	}
+	if !admitted {
+		return true, false, true, nil
 	}
 	id = uuid.NewString()
 	if _, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,source,source_message_id,source_sender_id,origin,subject_type,subject_id,fact_key,dedupe_key,confidence,status)
@@ -440,6 +464,7 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
        AND source.bot_id=$2 AND source.direction='incoming' AND source.sender_id>0 AND source.sender_id<>$2
        AND (m.source_sender_id IS NULL OR source.sender_id=m.source_sender_id)
        AND ($3<>'private_user' OR source.sender_id=$4::bigint)))
+ AND (m.visibility<>'group' OR `+groupMemorySourceAllowed("m")+`)
  AND (m.fact_key IS NULL OR (m.approved_by<>'' AND `+FactSupportPredicate("m")+`))
  AND (ref.source_message_id IS NULL OR ($6 AND ((m.fact_key IS NULL AND source.id=ref.source_message_id AND source.bot_id=$2 AND source.conversation_id=$5::uuid)
  OR (m.fact_key IS NOT NULL AND `+FactSupportsMessage("m", "ref.source_message_id")+`))))

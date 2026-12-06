@@ -7,6 +7,7 @@ import (
 	"fmt"
 	memoryapp "github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/config"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent"
 	c "github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
@@ -18,13 +19,21 @@ import (
 	"time"
 )
 
-type Repo struct{ pool *db.Pool }
+type Repo struct {
+	pool        *db.Pool
+	maintenance config.MemoryMaintenance
+	recallUses  chan maintenanceUse
+}
 
-func NewRepo(pool *db.Pool) (*Repo, error) {
+func NewRepo(pool *db.Pool, options ...config.MemoryMaintenance) (*Repo, error) {
 	if pool == nil {
 		return nil, fmt.Errorf("memory: pool required")
 	}
-	return &Repo{pool}, nil
+	maintenance := config.DefaultMemoryMaintenance()
+	if len(options) > 0 && options[0] != (config.MemoryMaintenance{}) {
+		maintenance = options[0]
+	}
+	return &Repo{pool: pool, maintenance: maintenance}, nil
 }
 func uuidNewString() string { return uuid.NewString() }
 func (r *Repo) Insert(ctx context.Context, v domain.Memory) (string, error) {
@@ -94,7 +103,7 @@ func (r *Repo) Update(ctx context.Context, v domain.Memory) error {
 }
 func (r *Repo) Delete(ctx context.Context, id string) (bool, error) { return r.DeleteMemory(ctx, id) }
 func (r *Repo) List(ctx context.Context, f domain.ListFilter) ([]domain.Memory, int64, error) {
-	q := r.pool.Client.Memory.Query()
+	q := r.pool.Client.Memory.Query().Where(m.StatusNEQ("archived"))
 	if f.BotID != nil {
 		q.Where(m.BotID(*f.BotID))
 	}
@@ -258,7 +267,9 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 			sel.Where(sql.Exists(match))
 		}))
 	}
-	return q.Where(m.Or(visible...), m.Or(m.FactKeyIsNil(), m.And(m.ApprovedByNEQ(""), func(sel *sql.Selector) {
+	return q.Where(m.Or(visible...), m.Or(m.VisibilityNEQ("group"), func(sel *sql.Selector) {
+		sel.Where(sql.ExprP(groupMemorySourceAllowed(sel.TableName())))
+	}), m.Or(m.FactKeyIsNil(), m.And(m.ApprovedByNEQ(""), func(sel *sql.Selector) {
 		sel.Where(sql.ExprP(FactSupportPredicate(sel.TableName())))
 	})))
 }
@@ -282,6 +293,16 @@ func memoryModel(v *ent.Memory) domain.Memory {
 	}
 	if v.FactKey != nil {
 		out.FactKey = *v.FactKey
+	}
+	out.Pinned = v.Pinned
+	if v.ArchivedAt != nil {
+		out.ArchivedAt = *v.ArchivedAt
+	}
+	if v.PurgeAfter != nil {
+		out.PurgeAfter = *v.PurgeAfter
+	}
+	if v.ArchiveReason != nil {
+		out.ArchiveReason = domain.ArchiveReason(*v.ArchiveReason)
 	}
 	if v.ExpiresAt != nil {
 		out.ExpiresAt = *v.ExpiresAt
