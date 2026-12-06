@@ -301,9 +301,20 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		}
 	}
 	request.Prompt = &resolved
-	candidates, err := w.extractor.Extract(ctx, request)
+	extractContext := ctx
+	if !batch.LeaseExpiresAt.IsZero() {
+		var cancel context.CancelFunc
+		extractContext, cancel = context.WithDeadline(ctx, batch.LeaseExpiresAt.Add(-time.Second))
+		defer cancel()
+	}
+	candidates, err := w.extractor.Extract(extractContext, request)
 	if err != nil {
-		w.failBatch(ctx, batch, "extractor_failed", err)
+		code := "extractor_failed"
+		var responseFailure domain.ExtractionFailure
+		if errors.As(err, &responseFailure) {
+			code = string(responseFailure)
+		}
+		w.failBatch(ctx, batch, code, err)
 		return
 	}
 	if !w.enabled() {
@@ -389,6 +400,12 @@ func (w *ExtractionWorker) materializeCandidates(batch domain.ExtractionBatch, c
 			}
 			subjectType = domain.SubjectGroup
 			subjectID = strconv.FormatInt(batch.Scope.ScopeID, 10)
+		case "relationship":
+			subjectType = domain.SubjectRelationship
+			subjectID = fmt.Sprintf("%d:%d", batch.Scope.BotID, source.SenderID)
+		case "agent":
+			subjectType = domain.SubjectAgent
+			subjectID = strconv.FormatInt(batch.Scope.BotID, 10)
 		case "unknown", "":
 			subjectType = domain.SubjectUnknown
 			subjectID = domain.ExtractionUnknownSubjectID(source.ID, source.SenderID)
@@ -416,6 +433,7 @@ func (w *ExtractionWorker) materializeCandidates(batch domain.ExtractionBatch, c
 			ReviewReason:    reviewReason,
 			FactProposal:    &candidate.Fact,
 			ProfileProposal: candidate.Profile,
+			Learning:        candidate.Learning,
 			Confidence:      candidate.Confidence,
 			Status:          domain.StatusCandidate,
 		})

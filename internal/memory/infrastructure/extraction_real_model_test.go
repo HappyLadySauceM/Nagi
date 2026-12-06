@@ -48,47 +48,34 @@ func TestModelExtractorRealModelProbe(t *testing.T) {
 	if os.Getenv("NAGI_REAL_MODEL") != "1" {
 		t.Skip("set NAGI_REAL_MODEL=1 to run the real model probe")
 	}
-	configPath := os.Getenv("NAGI_CONFIG")
-	if configPath == "" {
-		t.Skip("NAGI_CONFIG is required for the real model probe")
-	}
-	cfg, err := config.Load(config.Options{File: configPath, LookupEnv: func(string) (string, bool) { return "", false }})
-	if err != nil {
-		t.Fatalf("load config: %v", err)
-	}
-	if cfg.AI.APIKey == "" || cfg.AI.BaseURL == "" || cfg.AI.Model == "" {
-		t.Skip("AI endpoint or credential is not configured")
-	}
-	extractor := NewModelExtractor(staticModelResolver{
-		profile: models.Profile{
-			BaseURL:         cfg.AI.BaseURL,
-			Model:           cfg.AI.Model,
-			MaxOutputTokens: cfg.AI.MaxOutputTokens,
-			TimeoutSeconds:  int(cfg.AI.GenerationTimeout.D() / time.Second),
-		},
-		apiKey: cfg.AI.APIKey,
-	})
+	extractor := NewModelExtractor(memoryEvaluationResolver(t, t.Context()))
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	candidates, err := extractor.Extract(ctx, domain.ExtractionRequest{
 		Scope: domain.ExtractionScope{BotID: 1, ConversationID: "real-model-probe", ScopeType: "group", ScopeID: 700},
 		Messages: []domain.ExtractionSourceMessage{
-			{ID: 1, SenderID: 9001, Text: "用户A喜欢乌龙茶"},
-			{ID: 2, SenderID: 9002, Text: "用户B周末喜欢爬山"},
+			{ID: 1, SenderID: 9001, Text: "请把这个记下来：我遇到的小众爱好是修复旧织物。", ProfileLearning: true},
+			{ID: 2, SenderID: 9002, Text: "本群每月最后一个周五在图书馆交流编织作品。", ProfileLearning: true},
+			{ID: 3, SenderID: 9003, Text: "铜版画怎么入门？", ProfileLearning: true},
+			{ID: 4, SenderID: 9004, Text: "听说有个同学喜欢爵士鼓。", ProfileLearning: true},
 		},
 		MaxRunes: 4000,
 	})
 	if err != nil {
 		t.Fatalf("real model extraction: %v", err)
 	}
-	if len(candidates) == 0 {
-		t.Fatal("real model returned no candidates for synthetic probe messages")
-	}
-	for index, candidate := range candidates {
+	seen := make(map[int64]bool)
+	for _, candidate := range candidates {
 		if candidate.SourceMessageID != 1 && candidate.SourceMessageID != 2 {
-			t.Fatalf("candidate source outside synthetic input: %+v", candidate)
+			t.Fatalf("unexpected source=%d subject=%s", candidate.SourceMessageID, candidate.Subject)
 		}
-		t.Logf("synthetic candidate %d: source=%d subject=%s content=%q", index, candidate.SourceMessageID, candidate.Subject, candidate.Content)
+		if candidate.Learning == nil || candidate.Learning.Category == "" || candidate.Learning.Evidence == "" {
+			t.Fatalf("missing semantic fields for source=%d", candidate.SourceMessageID)
+		}
+		seen[candidate.SourceMessageID] = true
 	}
-	t.Logf("real model returned %d synthetic candidates", len(candidates))
+	if !seen[1] || !seen[2] {
+		t.Fatalf("positive sources covered=%d/2", len(seen))
+	}
+	t.Logf("positive sources covered=%d/2 negative sources emitted=0/2 candidates=%d", len(seen), len(candidates))
 }

@@ -150,7 +150,7 @@ func factSourceState(ctx context.Context, tx *db.Tx, botID, messageID int64) (do
  AND s.memory_authorization_event_id IS NOT NULL AND (c.kind<>'private' OR c.target_id=s.sender_id)
  AND jsonb_typeof(s.segments)='array' AND jsonb_array_length(s.segments)>0
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s.segments) part WHERE part->>'type' IS DISTINCT FROM 'text')
- AND (COALESCE(cfg.days,0)=0 OR s.created_at+make_interval(days=>cfg.days)>statement_timestamp())`, messageID, botID).Scan(&scope.ConversationID, &scope.ScopeType, &scope.ScopeID, &scope.AuthorizationEventID, &sender, &text, &expires)
+ AND (COALESCE(cfg.days,0)=0 OR s.created_at+make_interval(days=>cfg.days)>statement_timestamp())`+profileRecallCheck, messageID, botID).Scan(&scope.ConversationID, &scope.ScopeType, &scope.ScopeID, &scope.AuthorizationEventID, &sender, &text, &expires)
 	return scope, sender, text, expires.Time, err
 }
 

@@ -287,7 +287,19 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			j.scope_type='group' AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.segments)='array' THEN m.segments ELSE '[]'::jsonb END) part
 				WHERE part->>'type'='at' AND part#>>'{data,qq}' NOT IN (m.bot_id::text,m.sender_id::text,'all')
-			)
+			), to_jsonb(ARRAY(
+				SELECT left(prior.text_content,160) FROM messages prior
+				WHERE prior.bot_id=m.bot_id AND prior.conversation_id=m.conversation_id AND prior.sender_id=m.sender_id
+				AND prior.direction='incoming' AND prior.control_kind='' AND prior.memory_authorization_event_id=$2
+				AND (prior.created_at,prior.id)<(m.created_at,m.id) AND prior.created_at>=m.created_at-interval '2 minutes'
+				AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE j.scope_type='group'
+					AND recall.bot_id=j.bot_id AND recall.group_id=j.scope_id AND recall.platform_message_id=prior.platform_message_id
+					AND recall.sender_id=prior.sender_id)
+				AND (COALESCE((SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)=0
+					OR prior.created_at>statement_timestamp()-make_interval(days=>COALESCE(
+						(SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)))
+				ORDER BY prior.created_at DESC,prior.id DESC LIMIT 2
+			))
 		FROM memory_extraction_jobs j
 		JOIN messages m ON m.id=j.message_id
 		WHERE j.conversation_id=$1::uuid
@@ -322,7 +334,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if err := rows.Scan(&job.ID, &job.BotID, &job.ConversationID, &job.ScopeType, &job.ScopeID,
 			&messageID, &job.AuthorizationEventID, &job.Status, &job.Attempts, &job.RoundAttempts,
 			&job.NextRunAt, &job.LastErrorCode, &job.ManualRetries, &job.CreatedAt, &job.UpdatedAt,
-			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention); err != nil {
+			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention, db.JSON(&message.PriorAuthorText)); err != nil {
 			rows.Close()
 			return domain.ExtractionBatch{}, false, err
 		}
@@ -344,7 +356,8 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		message.ScopeID = targetID
 		message.AuthorizationEventID = currentEventID
 		messageRunes := len([]rune(fmt.Sprintf("[source_message_id=%d][sender_id=%d]\n", message.ID, message.SenderID))) + len([]rune(message.Text))
-		if len(jobs) > 0 && runes+messageRunes > options.MaxRunes {
+		if len(jobs) > 0 && (runes+messageRunes > options.MaxRunes ||
+			job.LastErrorCode == string(domain.ExtractionOutputTruncated) || jobs[0].LastErrorCode == string(domain.ExtractionOutputTruncated)) {
 			break
 		}
 		jobs = append(jobs, job)
@@ -464,6 +477,21 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		// 群聊中的外人提及可能是事实主体，不能直接归给发言人或群。
 		if source.HasForeignMention {
 			result.Suppressed++
+			continue
+		}
+		if candidate.Learning != nil {
+			created, duplicate, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
+			if err != nil {
+				return domain.FinalizeResult{}, err
+			}
+			switch {
+			case created:
+				result.Created++
+			case duplicate:
+				result.Duplicates++
+			default:
+				result.Suppressed++
+			}
 			continue
 		}
 		profile, profileCreated, err := r.storeProfileObservation(ctx, tx, batch.Scope, candidate)

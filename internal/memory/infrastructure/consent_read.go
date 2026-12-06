@@ -323,7 +323,8 @@ func (r *Repo) ValidateConsentGeneration(ctx context.Context, picked models.Prof
  AND concat(g.id,':',g.state_version,':',p.id,':',confirmed.id)=dependency->>'Identity'))
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF($14::jsonb,'null'::jsonb),'[]'::jsonb)) dep
  WHERE NOT EXISTS(SELECT 1 FROM memories m
- WHERE m.memory_id=(dep->>'MemoryID')::uuid AND m.bot_id=$1 AND m.status='active' AND m.approved_by<>''
+ WHERE m.memory_id=(dep->>'MemoryID')::uuid AND m.bot_id=$1 AND m.status='active'
+ AND (m.approved_by<>'' OR (m.subject_type='group' AND m.category IS NOT NULL AND m.evidence_kind='fact'))
  AND (m.subject_type IS DISTINCT FROM 'user' OR m.subject_id=(SELECT sender_id::text FROM trigger))
  AND m.authorization_version=(dep->>'FactVersion')::bigint AND m.updated_at=(dep->>'UpdatedAt')::timestamptz
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())

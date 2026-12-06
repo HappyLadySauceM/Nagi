@@ -29,7 +29,7 @@ const profileMaintenanceCandidates = `
  FROM ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND c.kind=$3 AND c.target_id=$4
  AND f.bot_id=s.bot_id AND f.user_id=s.sender_id
- AND f.predicate='interest' AND NOT f.pinned AND NOT f.forget
+ AND NOT f.protected AND NOT f.pinned AND NOT f.forget
  AND f.archived_at IS NULL AND f.superseded_at IS NULL` + factSourceConditions + `
  WINDOW item AS (PARTITION BY f.predicate,lower(btrim(f.value)),f.portable),
  item_revision AS (PARTITION BY f.predicate,lower(btrim(f.value)),f.portable ORDER BY f.id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
@@ -42,7 +42,7 @@ func (r *Repo) registerProfileMaintenance(ctx context.Context) error {
  SELECT gen_random_uuid(),'profile_'||source_kind,bot_id,target_id,user_id FROM (
    SELECT DISTINCT f.bot_id,c.kind AS source_kind,c.target_id,f.user_id
    FROM `+profileRows+` f`+profileEvidenceJoins+`
-   WHERE f.bot_id=s.bot_id AND f.user_id=s.sender_id AND f.predicate='interest'
+   WHERE f.bot_id=s.bot_id AND f.user_id=s.sender_id AND NOT f.protected
    AND NOT f.forget AND NOT f.pinned AND f.superseded_at IS NULL AND f.archived_at IS NULL
    AND (c.kind='group' OR c.kind='private')`+factSourceConditions+`
  ) scopes
@@ -152,7 +152,7 @@ func readProfileLifecycle(ctx context.Context, tx *db.Tx, botID, userID int64, s
 	out := profileLifecycleKeyValue{botID: botID, userID: userID}
 	var archivedAt sql.NullTime
 	err := tx.QueryRow(ctx, `
- SELECT c.id::text,f.predicate,lower(btrim(f.value)),f.portable,f.pinned,f.predicate<>'interest',
+ SELECT c.id::text,f.predicate,lower(btrim(f.value)),f.portable,f.pinned,f.protected,
    f.archived_at IS NOT NULL,f.purge_after IS NULL OR f.purge_after>statement_timestamp(),
    GREATEST(f.created_at,f.lifecycle_at),f.archived_at
  FROM `+profileRows+` f`+profileEvidenceJoins+`
@@ -171,7 +171,7 @@ func (r *Repo) archiveProfile(ctx context.Context, tx *db.Tx, key profileLifecyc
 	purgeAfter := archiveAt.Add(r.maintenance.ArchiveRetention.D())
 	_, err := tx.Exec(ctx, `
  UPDATE memories SET archived_at=$7,updated_at=$7,purge_after=$8,archive_reason=$9,archive_previous_status=status,status='archived',authorization_version=authorization_version+1
- WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL)`,
+ WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.protected AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL)`,
 		append(key.args(), archiveAt, purgeAfter, reason)...)
 	if err != nil {
 		return err
@@ -503,12 +503,17 @@ func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.Ex
 	return err
 }
 
-func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation) error {
+func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, replacementID string) error {
 	if _, err := tx.Exec(ctx, `
- UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
+ WITH retired AS (UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
  WHERE bot_id=$1 AND subject_type='user' AND subject_id=$2::bigint::text AND source_conversation_id=$3::uuid
- AND category=$4 AND lower(btrim(content))=lower(btrim($5)) AND status='active'
- AND structured_content @> '{"profile":true}'`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value); err != nil {
+ AND category=$4 AND lower(btrim(COALESCE(NULLIF(structured_content->>'value',''),content)))=lower(btrim($5)) AND status IN ('active','candidate')
+ AND structured_content @> '{"profile":true}' AND memory_id::text<>$6
+ RETURNING memory_id
+ )
+ INSERT INTO memory_replacements(replacement_id,bot_id,new_memory_id,old_memory_id,actor,reason,idempotency_key)
+ SELECT gen_random_uuid(),$1,NULLIF($6,'')::uuid,memory_id,'memory_learning','subject_correction',$6||':'||memory_id::text
+ FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID); err != nil {
 		return err
 	}
 	correction.Portable = false

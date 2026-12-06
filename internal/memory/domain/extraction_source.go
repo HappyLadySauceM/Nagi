@@ -13,6 +13,7 @@ type ExtractionSourceMessage struct {
 	ScopeID              int64
 	SenderID             int64
 	Text                 string
+	PriorAuthorText      []string
 	HasForeignMention    bool
 	ProfileLearning      bool
 	CreatedAt            time.Time

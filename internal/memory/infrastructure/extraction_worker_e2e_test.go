@@ -243,7 +243,14 @@ func waitForExtractionCount(t *testing.T, pool interface {
 	QueryRow(context.Context, string, ...any) *sql.Row
 }, botID int64, query string, want int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	waitForExtractionCountWithin(t, pool, botID, query, want, 5*time.Second)
+}
+
+func waitForExtractionCountWithin(t *testing.T, pool interface {
+	QueryRow(context.Context, string, ...any) *sql.Row
+}, botID int64, query string, want int, until time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(until)
 	for time.Now().Before(deadline) {
 		var got int
 		if err := pool.QueryRow(context.Background(), query, botID).Scan(&got); err == nil && got == want {

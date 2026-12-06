@@ -100,7 +100,7 @@ func (s *PromptService) resolveFor(ctx context.Context, promptID, kind, provider
 		}
 	}
 	final := builtin
-	layers := []domain.PromptLayer{{Layer: domain.PromptLayerAccountDefault, VersionID: 0, Version: 1, Source: domain.PromptSourceBuiltin, Hash: builtin.Hash, Editable: false, Content: domain.PromptContentJSON(builtin)}}
+	layers := []domain.PromptLayer{{Layer: domain.PromptLayerAccountDefault, VersionID: 0, Version: builtin.Version, Source: domain.PromptSourceBuiltin, Hash: builtin.Hash, Editable: false, Content: domain.PromptContentJSON(builtin)}}
 	if found {
 		parsed, parseErr := s.decoder.Decode(kind, provider, account.Content, s.withContentVariables(extra, account.Content))
 		if parseErr != nil {
@@ -213,7 +213,7 @@ func (s *PromptService) resolveFor(ctx context.Context, promptID, kind, provider
 func finalizePrompt(p domain.Prompt, variables map[string]string) domain.Prompt {
 	if len(p.Layers) == 0 {
 		p.Layers = []domain.PromptLayer{
-			{Layer: domain.PromptLayerAccountDefault, VersionID: 0, Version: 1, Source: domain.PromptSourceBuiltin, Hash: p.Hash, Editable: false, Content: domain.PromptContentJSON(p)},
+			{Layer: domain.PromptLayerAccountDefault, VersionID: 0, Version: p.Version, Source: domain.PromptSourceBuiltin, Hash: p.Hash, Editable: false, Content: domain.PromptContentJSON(p)},
 			{Layer: domain.PromptLayerServerConstraints, Version: 1, Source: domain.PromptServerConstraintsVersion, Hash: domain.PromptTextHash(domain.PromptServerConstraintsText), Editable: false, Summary: domain.PromptServerConstraintsText},
 		}
 	}

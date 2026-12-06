@@ -42,9 +42,11 @@ const profileInteraction = ` AND EXISTS(SELECT 1 FROM message_jobs j JOIN agent_
 // profileRows projects profile membership and evidence from the unified store.
 // profileRows 从统一记忆库投影档案成员及其证据。
 const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS user_id,
- m.source_message_id,m.source_conversation_id,f.authorization_event_id,m.category AS predicate,m.content AS value,
+ m.source_message_id,m.source_conversation_id,f.authorization_event_id,m.category AS predicate,COALESCE(NULLIF(m.structured_content->>'value',''),m.content) AS value,
  COALESCE((m.structured_content->>'portable')::boolean,false) AS portable,
  COALESCE((m.structured_content->>'explicit')::boolean,false) AS explicit,
+ COALESCE((m.structured_content->>'protected')::boolean,false) OR m.category IN ('address','reply_style') AS protected,
+ m.status='candidate' AND NOT COALESCE((m.structured_content->>'admissible')::boolean,false) AS observation_only,
  m.status='deleted' AS forget,m.created_at,m.archived_at,
  CASE WHEN m.status='superseded' THEN m.updated_at END AS superseded_at,
  m.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
@@ -73,7 +75,7 @@ func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope dom
 		return false, false, nil
 	}
 	if observation.Correction {
-		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation)
+		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation, "")
 	}
 	if observation.Forget {
 		return true, false, nil
@@ -126,14 +128,6 @@ func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope dom
 
 const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.conversation_id=f.source_conversation_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
 
-const profileNotSuperseded = `
- AND NOT EXISTS(
-    SELECT 1 FROM ` + profileRows + ` newer JOIN messages n ON n.id=newer.source_message_id
-    WHERE newer.bot_id=f.bot_id AND newer.user_id=f.user_id AND newer.predicate=f.predicate
-    AND (newer.created_at,newer.source_message_id)>(f.created_at,f.source_message_id)
-    AND n.conversation_id=c.id
-    AND ((newer.forget AND lower(newer.value)=lower(f.value)) OR (NOT newer.forget AND f.predicate<>'interest')))`
-
 // profileAdmission tests whether enough authorized replies were actually delivered to build a profile.
 // profileAdmission 检查是否已实际送达足够的获准回复，可据此建立档案。
 func profileAdmission(botID, userID, scopeKind, conversationID string) string {
@@ -162,21 +156,17 @@ var currentProfile = `WITH target AS (
  SELECT f.id, f.predicate, f.value, false AS portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
  FROM target, ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
- AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget
+ AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget AND NOT f.observation_only
  AND c.id=target.id
- ` + factSourceConditions + profileNotSuperseded + `
+ ` + factSourceConditions + `
 ), admitted AS (
  SELECT * FROM eligible WHERE explicit OR ` + profileAdmission("$1", "$2", "$3", "$5::uuid") + `
 ), dedup AS (
- SELECT DISTINCT ON (predicate,CASE WHEN predicate='interest' THEN lower(value) ELSE '' END) *
- FROM admitted ORDER BY predicate, CASE WHEN predicate='interest' THEN lower(value) ELSE '' END,
- local DESC,created_at DESC,source_message_id DESC,id
+ SELECT DISTINCT ON (predicate,lower(btrim(value))) *
+ FROM admitted ORDER BY predicate,lower(btrim(value)),local DESC,created_at DESC,source_message_id DESC,id
 ), visible_profile AS (
- SELECT id,predicate,value,portable,created_at,updated_at FROM (
-    SELECT dedup.*,row_number() OVER (PARTITION BY predicate ORDER BY local DESC,created_at DESC,source_message_id DESC,id) AS position
-    FROM dedup
- ) ranked
- WHERE position<=CASE WHEN predicate='interest' THEN 2 ELSE 1 END
+ SELECT id,predicate,value,portable,created_at,updated_at FROM dedup
+ ORDER BY created_at DESC,source_message_id DESC,id LIMIT 8
 )`
 
 func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest) ([]contracts.ProfileItem, error) {
