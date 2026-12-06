@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 )
 
 const (
@@ -21,14 +22,25 @@ const (
 	FieldGroupID = "group_id"
 	// FieldUserID holds the string denoting the user_id field in the database.
 	FieldUserID = "user_id"
+	// FieldRequestedTrigger holds the string denoting the requested_trigger field in the database.
+	FieldRequestedTrigger = "requested_trigger"
 	// FieldNextReviewAt holds the string denoting the next_review_at field in the database.
 	FieldNextReviewAt = "next_review_at"
 	// FieldClaim holds the string denoting the claim field in the database.
 	FieldClaim = "claim"
 	// FieldLeaseUntil holds the string denoting the lease_until field in the database.
 	FieldLeaseUntil = "lease_until"
+	// EdgeJobs holds the string denoting the jobs edge name in mutations.
+	EdgeJobs = "jobs"
 	// Table holds the table name of the memorymaintenancerun in the database.
 	Table = "memory_maintenance_runs"
+	// JobsTable is the table that holds the jobs relation/edge.
+	JobsTable = "memory_maintenance_jobs"
+	// JobsInverseTable is the table name for the MemoryMaintenanceJob entity.
+	// It exists in this package in order to avoid circular dependency with the "memorymaintenancejob" package.
+	JobsInverseTable = "memory_maintenance_jobs"
+	// JobsColumn is the table column denoting the jobs relation/edge.
+	JobsColumn = "run_id"
 )
 
 // Columns holds all SQL columns for memorymaintenancerun fields.
@@ -38,6 +50,7 @@ var Columns = []string{
 	FieldBotID,
 	FieldGroupID,
 	FieldUserID,
+	FieldRequestedTrigger,
 	FieldNextReviewAt,
 	FieldClaim,
 	FieldLeaseUntil,
@@ -56,6 +69,8 @@ func ValidColumn(column string) bool {
 var (
 	// DefaultUserID holds the default value on creation for the "user_id" field.
 	DefaultUserID int64
+	// DefaultRequestedTrigger holds the default value on creation for the "requested_trigger" field.
+	DefaultRequestedTrigger string
 	// DefaultNextReviewAt holds the default value on creation for the "next_review_at" field.
 	DefaultNextReviewAt func() time.Time
 )
@@ -88,6 +103,11 @@ func ByUserID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUserID, opts...).ToFunc()
 }
 
+// ByRequestedTrigger orders the results by the requested_trigger field.
+func ByRequestedTrigger(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequestedTrigger, opts...).ToFunc()
+}
+
 // ByNextReviewAt orders the results by the next_review_at field.
 func ByNextReviewAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldNextReviewAt, opts...).ToFunc()
@@ -101,4 +121,25 @@ func ByClaim(opts ...sql.OrderTermOption) OrderOption {
 // ByLeaseUntil orders the results by the lease_until field.
 func ByLeaseUntil(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLeaseUntil, opts...).ToFunc()
+}
+
+// ByJobsCount orders the results by jobs count.
+func ByJobsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newJobsStep(), opts...)
+	}
+}
+
+// ByJobs orders the results by jobs terms.
+func ByJobs(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newJobsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+func newJobsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(JobsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, JobsTable, JobsColumn),
+	)
 }

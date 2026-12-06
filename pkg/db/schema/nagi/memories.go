@@ -46,6 +46,8 @@ func (Memory) Fields() []ent.Field {
 		field.Time("maintenance_reviewed_at").Optional().Nillable(),
 		field.Int64("recall_count").Default(0).Annotations(entsql.DefaultExpr("0")),
 		field.Time("last_recalled_at").Optional().Nillable(),
+		field.Int64("effective_use_count").Default(0).Annotations(entsql.DefaultExpr("0")),
+		field.Time("last_effective_use_at").Optional().Nillable(),
 		field.Time("created_at").Annotations(entsql.DefaultExpr("now()")).Default(time.Now),
 		field.Time("updated_at").Annotations(entsql.DefaultExpr("now()")).Default(time.Now),
 	}

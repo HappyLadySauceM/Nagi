@@ -106,6 +106,7 @@ func maintenanceHTTPEvaluator(t *testing.T, repo *Repo, onRequest func(string) s
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "maintenance", "object": "chat.completion", "model": "test",
+			"usage":   map[string]int{"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
 			"choices": []any{map[string]any{"index": 0, "finish_reason": "stop", "message": map[string]any{"role": "assistant", "content": content}}},
 		})
 	}))
@@ -154,11 +155,11 @@ func TestGroupMemoryMaintenanceArchivesRestoresPurgesAndSuppressesReplay(t *test
 			t.Errorf("unscoped evaluator input %q", payload)
 		}
 		if attempts.Add(1) == 1 {
-			return `{"archive":[{"id":"alien","reason":"expired"}]}`
+			return `{"actions":[{"operation":"ARCHIVE","id":"alien","reason":"expired"}]}`
 		}
-		return fmt.Sprintf(`{"archive":[{"id":%q,"reason":"expired"}]}`, oldID)
+		return fmt.Sprintf(`{"actions":[{"operation":"ARCHIVE","id":%q,"reason":"expired"}]}`, oldID)
 	})
-	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler))
+	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler), 1)
 	if err = worker.RunOnce(f.ctx); err == nil {
 		t.Fatal("invalid model response succeeded")
 	}
@@ -166,8 +167,15 @@ func TestGroupMemoryMaintenanceArchivesRestoresPurgesAndSuppressesReplay(t *test
 	if err != nil || stored.Status != domain.StatusActive {
 		t.Fatalf("invalid decision mutated memory: %+v %v", stored, err)
 	}
-	if _, err = f.pool.Exec(f.ctx, `UPDATE memory_maintenance_runs SET next_review_at='1970-01-01' WHERE bot_id=$1`, f.bot); err != nil {
-		t.Fatal(err)
+	failed, total, err := repo.ListMaintenanceJobs(f.ctx, f.bot, "failed", 1, 10)
+	if err != nil || total != 1 || len(failed) != 1 || failed[0].ErrorCode != "invalid_decision" {
+		t.Fatalf("failed maintenance history = %+v total=%d err=%v", failed, total, err)
+	}
+	if queued, retryErr := repo.RetryMaintenanceJob(f.ctx, f.bot, failed[0].ID); retryErr != nil || !queued {
+		t.Fatalf("maintenance retry failed: %t %v", queued, retryErr)
+	}
+	if queued, retryErr := repo.RetryMaintenanceJob(f.ctx, f.bot, failed[0].ID); retryErr != nil || queued {
+		t.Fatalf("maintenance retry was accepted twice: %t %v", queued, retryErr)
 	}
 	if err = worker.RunOnce(f.ctx); err != nil {
 		t.Fatal(err)
@@ -241,13 +249,13 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 		for _, id := range []string{oldID, newID} {
 			if strings.Contains(payload, id) {
 				selected.Store(id)
-				return fmt.Sprintf(`{"archive":[{"id":%q,"reason":"low_use"}]}`, id)
+				return fmt.Sprintf(`{"actions":[{"operation":"ARCHIVE","id":%q,"reason":"low_value"}]}`, id)
 			}
 		}
 		t.Error("expected profile assessment input")
-		return `{"archive":[]}`
+		return `{"actions":[]}`
 	})
-	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler))
+	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler), 1)
 	if err := worker.RunOnce(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -509,4 +517,88 @@ func (f maintenanceFixture) profile(t *testing.T, message int64, category, conte
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestDreamingPersistsActionsUsageAndRevocableEvents(t *testing.T) {
+	f := newMaintenanceFixture(t, 998791)
+	repo, _ := NewRepo(f.pool)
+	owner := strconv.FormatInt(f.group, 10)
+	save := func(body string, expires time.Time) (string, int64) {
+		t.Helper()
+		msg := f.message(t, body)
+		id, err := repo.Insert(f.ctx, domain.Memory{
+			BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: owner, Content: body,
+			Origin: domain.OriginExtraction, SubjectType: domain.SubjectGroup, SubjectID: owner,
+			Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: msg, SourceSenderID: f.user,
+			SourceConversationID: f.conversation.String(), EvidenceKind: domain.EvidenceFact, Category: "schedule", ExpiresAt: expires,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, msg
+	}
+	update, _ := save("旧群规周一检查", time.Time{})
+	merge, mergedSource := save("新版周五检查安排是本群群规", time.Time{})
+	target, _ := save("本群周五检查", time.Time{})
+	compress, _ := save("据公告，本群周二核对手册", time.Time{})
+	forget, source := save("昨天临时抽签", time.Now().Add(-time.Hour))
+	if _, err := f.pool.Exec(f.ctx, `UPDATE memories SET updated_at=clock_timestamp()-interval '10 days' WHERE memory_id=$1`, update); err != nil {
+		t.Fatal(err)
+	}
+	model := maintenanceHTTPEvaluator(t, repo, func(payload string) string {
+		for _, id := range []string{update, merge, target, compress, forget} {
+			if !strings.Contains(payload, id) {
+				t.Errorf("missing memory from maintenance model")
+			}
+		}
+		return fmt.Sprintf(`{"actions":[
+ {"id":%q,"operation":"UPDATE","target_id":%q},
+ {"id":%q,"operation":"MERGE","target_id":%q},
+ {"id":%q,"operation":"COMPRESS","content":"本群周二核对手册"},
+ {"id":%q,"operation":"FORGET","reason":"expired"}]}`, update, target, merge, target, compress, forget)
+	})
+	model.Configure(config.DefaultMemoryMaintenance(), repo.ReserveDreamTokens, repo.RecordDreamUsage)
+	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler), 1)
+	if err := worker.RunOnce(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, total, err := repo.ListMaintenanceJobs(f.ctx, f.bot, "succeeded", 1, 10)
+	if err != nil || total != 1 || len(jobs) != 1 || jobs[0].ItemsChanged != 4 || jobs[0].ItemsExamined != 5 ||
+		jobs[0].TokenUpperBound == 0 || jobs[0].InputTokens == nil || *jobs[0].InputTokens != 11 ||
+		jobs[0].OutputTokens == nil || *jobs[0].OutputTokens != 7 || jobs[0].ActionCounts["KEEP"] != 1 {
+		t.Fatalf("maintenance job = %+v total=%d err=%v", jobs, total, err)
+	}
+	if _, ok, err := repo.Get(f.ctx, forget); err != nil || ok {
+		t.Fatalf("forgotten memory found: %t %v", ok, err)
+	}
+	var sealed bool
+	if err := f.pool.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM forgotten_memory_origins WHERE memory_id=$1 AND message_id=$2)`, forget, source).Scan(&sealed); err != nil || !sealed {
+		t.Fatalf("forgotten source sealed: %t %v", sealed, err)
+	}
+	var linked bool
+	if err := f.pool.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM memory_fact_sources WHERE memory_id=$1 AND message_id=$2)`,
+		target, mergedSource).Scan(&linked); err != nil || !linked {
+		t.Fatalf("merged source linked: %t %v", linked, err)
+	}
+	if item, ok, err := repo.Get(f.ctx, compress); err != nil || !ok || item.Content != "本群周二核对手册" {
+		t.Fatalf("compressed memory = %+v %v %v", item, ok, err)
+	}
+	events, total, found, err := repo.ListMemoryEvents(f.ctx, f.bot, target, 1, 10)
+	if err != nil || !found || total != 2 || len(events) != 2 || events[0].RelatedMemoryID == "" {
+		t.Fatalf("target history = %+v total=%d found=%t err=%v", events, total, found, err)
+	}
+	if _, _, found, err = repo.ListMemoryEvents(f.ctx, f.bot+1, target, 1, 10); err != nil || found {
+		t.Fatalf("cross-account event history: %t %v", found, err)
+	}
+	policy := scopedomain.Default(scopedomain.ScopeGroup, f.group)
+	policy.Enabled, policy.StoreMessages, policy.AllowMemoryRead = true, true, true
+	if err := f.scopeRepo.Upsert(f.ctx, f.bot, policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, found, err = repo.ListMemoryEvents(f.ctx, f.bot, target, 1, 10); err != nil || found {
+		t.Fatalf("event after authorization changed: %t %v", found, err)
+	}
+	if jobs, total, err = repo.ListMaintenanceJobs(f.ctx, f.bot, "", 1, 10); err != nil || total != 0 || len(jobs) != 0 {
+		t.Fatalf("maintenance history after authorization changed: %+v %d %v", jobs, total, err)
+	}
 }

@@ -641,6 +641,29 @@ func MemoryAuthorizationEventIDNotNil() predicate.Message {
 	return predicate.Message(sql.FieldNotNull(FieldMemoryAuthorizationEventID))
 }
 
+// HasForgottenMemoryOrigins applies the HasEdge predicate on the "forgotten_memory_origins" edge.
+func HasForgottenMemoryOrigins() predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, ForgottenMemoryOriginsTable, ForgottenMemoryOriginsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasForgottenMemoryOriginsWith applies the HasEdge predicate on the "forgotten_memory_origins" edge with a given conditions (other predicates).
+func HasForgottenMemoryOriginsWith(preds ...predicate.ForgottenMemoryOrigin) predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := newForgottenMemoryOriginsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasPersonalProfileObservations applies the HasEdge predicate on the "personal_profile_observations" edge.
 func HasPersonalProfileObservations() predicate.Message {
 	return predicate.Message(func(s *sql.Selector) {

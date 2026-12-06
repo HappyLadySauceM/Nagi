@@ -61,6 +61,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/memory-extraction/settings", h.GetExtractionSettings)
 	mux.HandleFunc("PUT /api/v1/memory-extraction/settings", h.PutExtractionSettings)
 	mux.HandleFunc("GET /api/v1/memory-extraction/jobs", h.ListExtractionJobs)
+	mux.HandleFunc("GET /api/v1/memory-maintenance/jobs", h.ListMaintenanceJobs)
+	mux.HandleFunc("POST /api/v1/memory-maintenance/jobs/{id}/retry", h.RetryMaintenanceJob)
+	mux.HandleFunc("GET /api/v1/memories/{id}/events", h.ListMemoryEvents)
 	mux.HandleFunc("POST /api/v1/memory-extraction/jobs/{id}/retry", h.RetryExtractionJob)
 }
 

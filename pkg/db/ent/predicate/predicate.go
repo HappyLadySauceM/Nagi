@@ -39,6 +39,9 @@ type Conversation func(*sql.Selector)
 // ForgottenMemory is the predicate function for forgottenmemory builders.
 type ForgottenMemory func(*sql.Selector)
 
+// ForgottenMemoryOrigin is the predicate function for forgottenmemoryorigin builders.
+type ForgottenMemoryOrigin func(*sql.Selector)
+
 // GroupMember is the predicate function for groupmember builders.
 type GroupMember func(*sql.Selector)
 
@@ -120,6 +123,9 @@ type MemoryConsentGrant func(*sql.Selector)
 // MemoryConsentProposal is the predicate function for memoryconsentproposal builders.
 type MemoryConsentProposal func(*sql.Selector)
 
+// MemoryEvent is the predicate function for memoryevent builders.
+type MemoryEvent func(*sql.Selector)
+
 // MemoryExtractionCursor is the predicate function for memoryextractioncursor builders.
 type MemoryExtractionCursor func(*sql.Selector)
 
@@ -128,6 +134,9 @@ type MemoryExtractionJob func(*sql.Selector)
 
 // MemoryFactSource is the predicate function for memoryfactsource builders.
 type MemoryFactSource func(*sql.Selector)
+
+// MemoryMaintenanceJob is the predicate function for memorymaintenancejob builders.
+type MemoryMaintenanceJob func(*sql.Selector)
 
 // MemoryMaintenanceRun is the predicate function for memorymaintenancerun builders.
 type MemoryMaintenanceRun func(*sql.Selector)

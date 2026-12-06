@@ -36,6 +36,8 @@ type Tx struct {
 	Conversation *ConversationClient
 	// ForgottenMemory is the client for interacting with the ForgottenMemory builders.
 	ForgottenMemory *ForgottenMemoryClient
+	// ForgottenMemoryOrigin is the client for interacting with the ForgottenMemoryOrigin builders.
+	ForgottenMemoryOrigin *ForgottenMemoryOriginClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// GroupSourceRecall is the client for interacting with the GroupSourceRecall builders.
@@ -90,12 +92,16 @@ type Tx struct {
 	MemoryConsentGrant *MemoryConsentGrantClient
 	// MemoryConsentProposal is the client for interacting with the MemoryConsentProposal builders.
 	MemoryConsentProposal *MemoryConsentProposalClient
+	// MemoryEvent is the client for interacting with the MemoryEvent builders.
+	MemoryEvent *MemoryEventClient
 	// MemoryExtractionCursor is the client for interacting with the MemoryExtractionCursor builders.
 	MemoryExtractionCursor *MemoryExtractionCursorClient
 	// MemoryExtractionJob is the client for interacting with the MemoryExtractionJob builders.
 	MemoryExtractionJob *MemoryExtractionJobClient
 	// MemoryFactSource is the client for interacting with the MemoryFactSource builders.
 	MemoryFactSource *MemoryFactSourceClient
+	// MemoryMaintenanceJob is the client for interacting with the MemoryMaintenanceJob builders.
+	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
@@ -258,6 +264,7 @@ func (tx *Tx) init() {
 	tx.Contact = NewContactClient(tx.config)
 	tx.Conversation = NewConversationClient(tx.config)
 	tx.ForgottenMemory = NewForgottenMemoryClient(tx.config)
+	tx.ForgottenMemoryOrigin = NewForgottenMemoryOriginClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)
 	tx.GroupSourceRecall = NewGroupSourceRecallClient(tx.config)
 	tx.GroupTopic = NewGroupTopicClient(tx.config)
@@ -285,9 +292,11 @@ func (tx *Tx) init() {
 	tx.MemoryConsentEvent = NewMemoryConsentEventClient(tx.config)
 	tx.MemoryConsentGrant = NewMemoryConsentGrantClient(tx.config)
 	tx.MemoryConsentProposal = NewMemoryConsentProposalClient(tx.config)
+	tx.MemoryEvent = NewMemoryEventClient(tx.config)
 	tx.MemoryExtractionCursor = NewMemoryExtractionCursorClient(tx.config)
 	tx.MemoryExtractionJob = NewMemoryExtractionJobClient(tx.config)
 	tx.MemoryFactSource = NewMemoryFactSourceClient(tx.config)
+	tx.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(tx.config)
 	tx.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(tx.config)
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.Message = NewMessageClient(tx.config)

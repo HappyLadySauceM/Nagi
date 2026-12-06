@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
@@ -36,6 +37,7 @@ type MessageQuery struct {
 	order                             []message.OrderOption
 	inters                            []Interceptor
 	predicates                        []predicate.Message
+	withForgottenMemoryOrigins        *ForgottenMemoryOriginQuery
 	withPersonalProfileObservations   *PersonalProfileObservationQuery
 	withCurrentInteractions           *IntentInteractionQuery
 	withAdditionalInteractionSources  *IntentInteractionReceiptQuery
@@ -85,6 +87,28 @@ func (_q *MessageQuery) Unique(unique bool) *MessageQuery {
 func (_q *MessageQuery) Order(o ...message.OrderOption) *MessageQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryForgottenMemoryOrigins chains the current query on the "forgotten_memory_origins" edge.
+func (_q *MessageQuery) QueryForgottenMemoryOrigins() *ForgottenMemoryOriginQuery {
+	query := (&ForgottenMemoryOriginClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(forgottenmemoryorigin.Table, forgottenmemoryorigin.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.ForgottenMemoryOriginsTable, message.ForgottenMemoryOriginsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryPersonalProfileObservations chains the current query on the "personal_profile_observations" edge.
@@ -587,6 +611,7 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		order:                             append([]message.OrderOption{}, _q.order...),
 		inters:                            append([]Interceptor{}, _q.inters...),
 		predicates:                        append([]predicate.Message{}, _q.predicates...),
+		withForgottenMemoryOrigins:        _q.withForgottenMemoryOrigins.Clone(),
 		withPersonalProfileObservations:   _q.withPersonalProfileObservations.Clone(),
 		withCurrentInteractions:           _q.withCurrentInteractions.Clone(),
 		withAdditionalInteractionSources:  _q.withAdditionalInteractionSources.Clone(),
@@ -605,6 +630,17 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithForgottenMemoryOrigins tells the query-builder to eager-load the nodes that are connected to
+// the "forgotten_memory_origins" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithForgottenMemoryOrigins(opts ...func(*ForgottenMemoryOriginQuery)) *MessageQuery {
+	query := (&ForgottenMemoryOriginClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withForgottenMemoryOrigins = query
+	return _q
 }
 
 // WithPersonalProfileObservations tells the query-builder to eager-load the nodes that are connected to
@@ -839,7 +875,8 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	var (
 		nodes       = []*Message{}
 		_spec       = _q.querySpec()
-		loadedTypes = [14]bool{
+		loadedTypes = [15]bool{
+			_q.withForgottenMemoryOrigins != nil,
 			_q.withPersonalProfileObservations != nil,
 			_q.withCurrentInteractions != nil,
 			_q.withAdditionalInteractionSources != nil,
@@ -876,6 +913,15 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withForgottenMemoryOrigins; query != nil {
+		if err := _q.loadForgottenMemoryOrigins(ctx, query, nodes,
+			func(n *Message) { n.Edges.ForgottenMemoryOrigins = []*ForgottenMemoryOrigin{} },
+			func(n *Message, e *ForgottenMemoryOrigin) {
+				n.Edges.ForgottenMemoryOrigins = append(n.Edges.ForgottenMemoryOrigins, e)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withPersonalProfileObservations; query != nil {
 		if err := _q.loadPersonalProfileObservations(ctx, query, nodes,
@@ -997,6 +1043,36 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	return nodes, nil
 }
 
+func (_q *MessageQuery) loadForgottenMemoryOrigins(ctx context.Context, query *ForgottenMemoryOriginQuery, nodes []*Message, init func(*Message), assign func(*Message, *ForgottenMemoryOrigin)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(forgottenmemoryorigin.FieldMessageID)
+	}
+	query.Where(predicate.ForgottenMemoryOrigin(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.ForgottenMemoryOriginsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.MessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *MessageQuery) loadPersonalProfileObservations(ctx context.Context, query *PersonalProfileObservationQuery, nodes []*Message, init func(*Message), assign func(*Message, *PersonalProfileObservation)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[int64]*Message)

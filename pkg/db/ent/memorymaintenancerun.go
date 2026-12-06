@@ -26,13 +26,36 @@ type MemoryMaintenanceRun struct {
 	GroupID int64 `json:"group_id,omitempty"`
 	// UserID holds the value of the "user_id" field.
 	UserID int64 `json:"user_id,omitempty"`
+	// RequestedTrigger holds the value of the "requested_trigger" field.
+	RequestedTrigger string `json:"requested_trigger,omitempty"`
 	// NextReviewAt holds the value of the "next_review_at" field.
 	NextReviewAt time.Time `json:"next_review_at,omitempty"`
 	// Claim holds the value of the "claim" field.
 	Claim *uuid.UUID `json:"claim,omitempty"`
 	// LeaseUntil holds the value of the "lease_until" field.
-	LeaseUntil   *time.Time `json:"lease_until,omitempty"`
+	LeaseUntil *time.Time `json:"lease_until,omitempty"`
+	// Edges holds the relations/edges for other nodes in the graph.
+	// The values are being populated by the MemoryMaintenanceRunQuery when eager-loading is set.
+	Edges        MemoryMaintenanceRunEdges `json:"edges"`
 	selectValues sql.SelectValues
+}
+
+// MemoryMaintenanceRunEdges holds the relations/edges for other nodes in the graph.
+type MemoryMaintenanceRunEdges struct {
+	// Jobs holds the value of the jobs edge.
+	Jobs []*MemoryMaintenanceJob `json:"jobs,omitempty"`
+	// loadedTypes holds the information for reporting if a
+	// type was loaded (or requested) in eager-loading or not.
+	loadedTypes [1]bool
+}
+
+// JobsOrErr returns the Jobs value or an error if the edge
+// was not loaded in eager-loading.
+func (e MemoryMaintenanceRunEdges) JobsOrErr() ([]*MemoryMaintenanceJob, error) {
+	if e.loadedTypes[0] {
+		return e.Jobs, nil
+	}
+	return nil, &NotLoadedError{edge: "jobs"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -44,7 +67,7 @@ func (*MemoryMaintenanceRun) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case memorymaintenancerun.FieldBotID, memorymaintenancerun.FieldGroupID, memorymaintenancerun.FieldUserID:
 			values[i] = new(sql.NullInt64)
-		case memorymaintenancerun.FieldKind:
+		case memorymaintenancerun.FieldKind, memorymaintenancerun.FieldRequestedTrigger:
 			values[i] = new(sql.NullString)
 		case memorymaintenancerun.FieldNextReviewAt, memorymaintenancerun.FieldLeaseUntil:
 			values[i] = new(sql.NullTime)
@@ -95,6 +118,12 @@ func (_m *MemoryMaintenanceRun) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.UserID = value.Int64
 			}
+		case memorymaintenancerun.FieldRequestedTrigger:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field requested_trigger", values[i])
+			} else if value.Valid {
+				_m.RequestedTrigger = value.String
+			}
 		case memorymaintenancerun.FieldNextReviewAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field next_review_at", values[i])
@@ -126,6 +155,11 @@ func (_m *MemoryMaintenanceRun) assignValues(columns []string, values []any) err
 // This includes values selected through modifiers, order, etc.
 func (_m *MemoryMaintenanceRun) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryJobs queries the "jobs" edge of the MemoryMaintenanceRun entity.
+func (_m *MemoryMaintenanceRun) QueryJobs() *MemoryMaintenanceJobQuery {
+	return NewMemoryMaintenanceRunClient(_m.config).QueryJobs(_m)
 }
 
 // Update returns a builder for updating this MemoryMaintenanceRun.
@@ -162,6 +196,9 @@ func (_m *MemoryMaintenanceRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("user_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.UserID))
+	builder.WriteString(", ")
+	builder.WriteString("requested_trigger=")
+	builder.WriteString(_m.RequestedTrigger)
 	builder.WriteString(", ")
 	builder.WriteString("next_review_at=")
 	builder.WriteString(_m.NextReviewAt.Format(time.ANSIC))

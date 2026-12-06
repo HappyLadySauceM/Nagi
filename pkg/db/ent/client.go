@@ -27,6 +27,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -54,9 +55,11 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -98,6 +101,8 @@ type Client struct {
 	Conversation *ConversationClient
 	// ForgottenMemory is the client for interacting with the ForgottenMemory builders.
 	ForgottenMemory *ForgottenMemoryClient
+	// ForgottenMemoryOrigin is the client for interacting with the ForgottenMemoryOrigin builders.
+	ForgottenMemoryOrigin *ForgottenMemoryOriginClient
 	// GroupMember is the client for interacting with the GroupMember builders.
 	GroupMember *GroupMemberClient
 	// GroupSourceRecall is the client for interacting with the GroupSourceRecall builders.
@@ -152,12 +157,16 @@ type Client struct {
 	MemoryConsentGrant *MemoryConsentGrantClient
 	// MemoryConsentProposal is the client for interacting with the MemoryConsentProposal builders.
 	MemoryConsentProposal *MemoryConsentProposalClient
+	// MemoryEvent is the client for interacting with the MemoryEvent builders.
+	MemoryEvent *MemoryEventClient
 	// MemoryExtractionCursor is the client for interacting with the MemoryExtractionCursor builders.
 	MemoryExtractionCursor *MemoryExtractionCursorClient
 	// MemoryExtractionJob is the client for interacting with the MemoryExtractionJob builders.
 	MemoryExtractionJob *MemoryExtractionJobClient
 	// MemoryFactSource is the client for interacting with the MemoryFactSource builders.
 	MemoryFactSource *MemoryFactSourceClient
+	// MemoryMaintenanceJob is the client for interacting with the MemoryMaintenanceJob builders.
+	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
@@ -200,6 +209,7 @@ func (c *Client) init() {
 	c.Contact = NewContactClient(c.config)
 	c.Conversation = NewConversationClient(c.config)
 	c.ForgottenMemory = NewForgottenMemoryClient(c.config)
+	c.ForgottenMemoryOrigin = NewForgottenMemoryOriginClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
 	c.GroupSourceRecall = NewGroupSourceRecallClient(c.config)
 	c.GroupTopic = NewGroupTopicClient(c.config)
@@ -227,9 +237,11 @@ func (c *Client) init() {
 	c.MemoryConsentEvent = NewMemoryConsentEventClient(c.config)
 	c.MemoryConsentGrant = NewMemoryConsentGrantClient(c.config)
 	c.MemoryConsentProposal = NewMemoryConsentProposalClient(c.config)
+	c.MemoryEvent = NewMemoryEventClient(c.config)
 	c.MemoryExtractionCursor = NewMemoryExtractionCursorClient(c.config)
 	c.MemoryExtractionJob = NewMemoryExtractionJobClient(c.config)
 	c.MemoryFactSource = NewMemoryFactSourceClient(c.config)
+	c.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(c.config)
 	c.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(c.config)
 	c.MemoryReplacement = NewMemoryReplacementClient(c.config)
 	c.Message = NewMessageClient(c.config)
@@ -343,6 +355,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		ForgottenMemory:               NewForgottenMemoryClient(cfg),
+		ForgottenMemoryOrigin:         NewForgottenMemoryOriginClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
 		GroupSourceRecall:             NewGroupSourceRecallClient(cfg),
 		GroupTopic:                    NewGroupTopicClient(cfg),
@@ -370,9 +383,11 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
 		MemoryConsentGrant:            NewMemoryConsentGrantClient(cfg),
 		MemoryConsentProposal:         NewMemoryConsentProposalClient(cfg),
+		MemoryEvent:                   NewMemoryEventClient(cfg),
 		MemoryExtractionCursor:        NewMemoryExtractionCursorClient(cfg),
 		MemoryExtractionJob:           NewMemoryExtractionJobClient(cfg),
 		MemoryFactSource:              NewMemoryFactSourceClient(cfg),
+		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		Message:                       NewMessageClient(cfg),
@@ -413,6 +428,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		ForgottenMemory:               NewForgottenMemoryClient(cfg),
+		ForgottenMemoryOrigin:         NewForgottenMemoryOriginClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
 		GroupSourceRecall:             NewGroupSourceRecallClient(cfg),
 		GroupTopic:                    NewGroupTopicClient(cfg),
@@ -440,9 +456,11 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
 		MemoryConsentGrant:            NewMemoryConsentGrantClient(cfg),
 		MemoryConsentProposal:         NewMemoryConsentProposalClient(cfg),
+		MemoryEvent:                   NewMemoryEventClient(cfg),
 		MemoryExtractionCursor:        NewMemoryExtractionCursorClient(cfg),
 		MemoryExtractionJob:           NewMemoryExtractionJobClient(cfg),
 		MemoryFactSource:              NewMemoryFactSourceClient(cfg),
+		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		Message:                       NewMessageClient(cfg),
@@ -484,16 +502,17 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ForgottenMemory, c.GroupMember,
-		c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput, c.GroupTopicRoute,
-		c.GroupTopicRouteCandidate, c.InboundAttachment, c.IntentDecision,
-		c.IntentDecisionRun, c.IntentDecisionSnapshot, c.IntentDecisionStep,
-		c.IntentInteraction, c.IntentInteractionReceipt, c.IntentInteractionTurn,
-		c.IntentPromptVersion, c.IntentReplayEvaluation, c.IntentRequest,
-		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryExtractionCursor,
-		c.MemoryExtractionJob, c.MemoryFactSource, c.MemoryMaintenanceRun,
+		c.Contact, c.Conversation, c.ForgottenMemory, c.ForgottenMemoryOrigin,
+		c.GroupMember, c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput,
+		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
+		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
+		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
+		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
+		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
 		c.MemoryReplacement, c.Message, c.MessageJob, c.PersonalProfileObservation,
 		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
 		c.SendScopeSelection, c.SystemSetting,
@@ -508,16 +527,17 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ForgottenMemory, c.GroupMember,
-		c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput, c.GroupTopicRoute,
-		c.GroupTopicRouteCandidate, c.InboundAttachment, c.IntentDecision,
-		c.IntentDecisionRun, c.IntentDecisionSnapshot, c.IntentDecisionStep,
-		c.IntentInteraction, c.IntentInteractionReceipt, c.IntentInteractionTurn,
-		c.IntentPromptVersion, c.IntentReplayEvaluation, c.IntentRequest,
-		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryExtractionCursor,
-		c.MemoryExtractionJob, c.MemoryFactSource, c.MemoryMaintenanceRun,
+		c.Contact, c.Conversation, c.ForgottenMemory, c.ForgottenMemoryOrigin,
+		c.GroupMember, c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput,
+		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
+		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
+		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
+		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
+		c.IntentRequest, c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset,
+		c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
 		c.MemoryReplacement, c.Message, c.MessageJob, c.PersonalProfileObservation,
 		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
 		c.SendScopeSelection, c.SystemSetting,
@@ -551,6 +571,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Conversation.mutate(ctx, m)
 	case *ForgottenMemoryMutation:
 		return c.ForgottenMemory.mutate(ctx, m)
+	case *ForgottenMemoryOriginMutation:
+		return c.ForgottenMemoryOrigin.mutate(ctx, m)
 	case *GroupMemberMutation:
 		return c.GroupMember.mutate(ctx, m)
 	case *GroupSourceRecallMutation:
@@ -605,12 +627,16 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MemoryConsentGrant.mutate(ctx, m)
 	case *MemoryConsentProposalMutation:
 		return c.MemoryConsentProposal.mutate(ctx, m)
+	case *MemoryEventMutation:
+		return c.MemoryEvent.mutate(ctx, m)
 	case *MemoryExtractionCursorMutation:
 		return c.MemoryExtractionCursor.mutate(ctx, m)
 	case *MemoryExtractionJobMutation:
 		return c.MemoryExtractionJob.mutate(ctx, m)
 	case *MemoryFactSourceMutation:
 		return c.MemoryFactSource.mutate(ctx, m)
+	case *MemoryMaintenanceJobMutation:
+		return c.MemoryMaintenanceJob.mutate(ctx, m)
 	case *MemoryMaintenanceRunMutation:
 		return c.MemoryMaintenanceRun.mutate(ctx, m)
 	case *MemoryReplacementMutation:
@@ -2544,6 +2570,155 @@ func (c *ForgottenMemoryClient) mutate(ctx context.Context, m *ForgottenMemoryMu
 		return (&ForgottenMemoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ForgottenMemory mutation op: %q", m.Op())
+	}
+}
+
+// ForgottenMemoryOriginClient is a client for the ForgottenMemoryOrigin schema.
+type ForgottenMemoryOriginClient struct {
+	config
+}
+
+// NewForgottenMemoryOriginClient returns a client for the ForgottenMemoryOrigin from the given config.
+func NewForgottenMemoryOriginClient(c config) *ForgottenMemoryOriginClient {
+	return &ForgottenMemoryOriginClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `forgottenmemoryorigin.Hooks(f(g(h())))`.
+func (c *ForgottenMemoryOriginClient) Use(hooks ...Hook) {
+	c.hooks.ForgottenMemoryOrigin = append(c.hooks.ForgottenMemoryOrigin, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `forgottenmemoryorigin.Intercept(f(g(h())))`.
+func (c *ForgottenMemoryOriginClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ForgottenMemoryOrigin = append(c.inters.ForgottenMemoryOrigin, interceptors...)
+}
+
+// Create returns a builder for creating a ForgottenMemoryOrigin entity.
+func (c *ForgottenMemoryOriginClient) Create() *ForgottenMemoryOriginCreate {
+	mutation := newForgottenMemoryOriginMutation(c.config, OpCreate)
+	return &ForgottenMemoryOriginCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ForgottenMemoryOrigin entities.
+func (c *ForgottenMemoryOriginClient) CreateBulk(builders ...*ForgottenMemoryOriginCreate) *ForgottenMemoryOriginCreateBulk {
+	return &ForgottenMemoryOriginCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ForgottenMemoryOriginClient) MapCreateBulk(slice any, setFunc func(*ForgottenMemoryOriginCreate, int)) *ForgottenMemoryOriginCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ForgottenMemoryOriginCreateBulk{err: fmt.Errorf("calling to ForgottenMemoryOriginClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ForgottenMemoryOriginCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ForgottenMemoryOriginCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ForgottenMemoryOrigin.
+func (c *ForgottenMemoryOriginClient) Update() *ForgottenMemoryOriginUpdate {
+	mutation := newForgottenMemoryOriginMutation(c.config, OpUpdate)
+	return &ForgottenMemoryOriginUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ForgottenMemoryOriginClient) UpdateOne(_m *ForgottenMemoryOrigin) *ForgottenMemoryOriginUpdateOne {
+	mutation := newForgottenMemoryOriginMutation(c.config, OpUpdateOne, withForgottenMemoryOrigin(_m))
+	return &ForgottenMemoryOriginUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ForgottenMemoryOriginClient) UpdateOneID(id uuid.UUID) *ForgottenMemoryOriginUpdateOne {
+	mutation := newForgottenMemoryOriginMutation(c.config, OpUpdateOne, withForgottenMemoryOriginID(id))
+	return &ForgottenMemoryOriginUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ForgottenMemoryOrigin.
+func (c *ForgottenMemoryOriginClient) Delete() *ForgottenMemoryOriginDelete {
+	mutation := newForgottenMemoryOriginMutation(c.config, OpDelete)
+	return &ForgottenMemoryOriginDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ForgottenMemoryOriginClient) DeleteOne(_m *ForgottenMemoryOrigin) *ForgottenMemoryOriginDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ForgottenMemoryOriginClient) DeleteOneID(id uuid.UUID) *ForgottenMemoryOriginDeleteOne {
+	builder := c.Delete().Where(forgottenmemoryorigin.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ForgottenMemoryOriginDeleteOne{builder}
+}
+
+// Query returns a query builder for ForgottenMemoryOrigin.
+func (c *ForgottenMemoryOriginClient) Query() *ForgottenMemoryOriginQuery {
+	return &ForgottenMemoryOriginQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeForgottenMemoryOrigin},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ForgottenMemoryOrigin entity by its id.
+func (c *ForgottenMemoryOriginClient) Get(ctx context.Context, id uuid.UUID) (*ForgottenMemoryOrigin, error) {
+	return c.Query().Where(forgottenmemoryorigin.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ForgottenMemoryOriginClient) GetX(ctx context.Context, id uuid.UUID) *ForgottenMemoryOrigin {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryMessage queries the message edge of a ForgottenMemoryOrigin.
+func (c *ForgottenMemoryOriginClient) QueryMessage(_m *ForgottenMemoryOrigin) *MessageQuery {
+	query := (&MessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(forgottenmemoryorigin.Table, forgottenmemoryorigin.FieldID, id),
+			sqlgraph.To(message.Table, message.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, forgottenmemoryorigin.MessageTable, forgottenmemoryorigin.MessageColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ForgottenMemoryOriginClient) Hooks() []Hook {
+	return c.hooks.ForgottenMemoryOrigin
+}
+
+// Interceptors returns the client interceptors.
+func (c *ForgottenMemoryOriginClient) Interceptors() []Interceptor {
+	return c.inters.ForgottenMemoryOrigin
+}
+
+func (c *ForgottenMemoryOriginClient) mutate(ctx context.Context, m *ForgottenMemoryOriginMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ForgottenMemoryOriginCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ForgottenMemoryOriginUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ForgottenMemoryOriginUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ForgottenMemoryOriginDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ForgottenMemoryOrigin mutation op: %q", m.Op())
 	}
 }
 
@@ -6794,6 +6969,155 @@ func (c *MemoryConsentProposalClient) mutate(ctx context.Context, m *MemoryConse
 	}
 }
 
+// MemoryEventClient is a client for the MemoryEvent schema.
+type MemoryEventClient struct {
+	config
+}
+
+// NewMemoryEventClient returns a client for the MemoryEvent from the given config.
+func NewMemoryEventClient(c config) *MemoryEventClient {
+	return &MemoryEventClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memoryevent.Hooks(f(g(h())))`.
+func (c *MemoryEventClient) Use(hooks ...Hook) {
+	c.hooks.MemoryEvent = append(c.hooks.MemoryEvent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memoryevent.Intercept(f(g(h())))`.
+func (c *MemoryEventClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemoryEvent = append(c.inters.MemoryEvent, interceptors...)
+}
+
+// Create returns a builder for creating a MemoryEvent entity.
+func (c *MemoryEventClient) Create() *MemoryEventCreate {
+	mutation := newMemoryEventMutation(c.config, OpCreate)
+	return &MemoryEventCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemoryEvent entities.
+func (c *MemoryEventClient) CreateBulk(builders ...*MemoryEventCreate) *MemoryEventCreateBulk {
+	return &MemoryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemoryEventClient) MapCreateBulk(slice any, setFunc func(*MemoryEventCreate, int)) *MemoryEventCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemoryEventCreateBulk{err: fmt.Errorf("calling to MemoryEventClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemoryEventCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemoryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemoryEvent.
+func (c *MemoryEventClient) Update() *MemoryEventUpdate {
+	mutation := newMemoryEventMutation(c.config, OpUpdate)
+	return &MemoryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemoryEventClient) UpdateOne(_m *MemoryEvent) *MemoryEventUpdateOne {
+	mutation := newMemoryEventMutation(c.config, OpUpdateOne, withMemoryEvent(_m))
+	return &MemoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemoryEventClient) UpdateOneID(id uuid.UUID) *MemoryEventUpdateOne {
+	mutation := newMemoryEventMutation(c.config, OpUpdateOne, withMemoryEventID(id))
+	return &MemoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemoryEvent.
+func (c *MemoryEventClient) Delete() *MemoryEventDelete {
+	mutation := newMemoryEventMutation(c.config, OpDelete)
+	return &MemoryEventDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemoryEventClient) DeleteOne(_m *MemoryEvent) *MemoryEventDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemoryEventClient) DeleteOneID(id uuid.UUID) *MemoryEventDeleteOne {
+	builder := c.Delete().Where(memoryevent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemoryEventDeleteOne{builder}
+}
+
+// Query returns a query builder for MemoryEvent.
+func (c *MemoryEventClient) Query() *MemoryEventQuery {
+	return &MemoryEventQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemoryEvent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemoryEvent entity by its id.
+func (c *MemoryEventClient) Get(ctx context.Context, id uuid.UUID) (*MemoryEvent, error) {
+	return c.Query().Where(memoryevent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemoryEventClient) GetX(ctx context.Context, id uuid.UUID) *MemoryEvent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryJob queries the job edge of a MemoryEvent.
+func (c *MemoryEventClient) QueryJob(_m *MemoryEvent) *MemoryMaintenanceJobQuery {
+	query := (&MemoryMaintenanceJobClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memoryevent.Table, memoryevent.FieldID, id),
+			sqlgraph.To(memorymaintenancejob.Table, memorymaintenancejob.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, memoryevent.JobTable, memoryevent.JobColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MemoryEventClient) Hooks() []Hook {
+	return c.hooks.MemoryEvent
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemoryEventClient) Interceptors() []Interceptor {
+	return c.inters.MemoryEvent
+}
+
+func (c *MemoryEventClient) mutate(ctx context.Context, m *MemoryEventMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemoryEventCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemoryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemoryEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemoryEvent mutation op: %q", m.Op())
+	}
+}
+
 // MemoryExtractionCursorClient is a client for the MemoryExtractionCursor schema.
 type MemoryExtractionCursorClient struct {
 	config
@@ -7305,6 +7629,171 @@ func (c *MemoryFactSourceClient) mutate(ctx context.Context, m *MemoryFactSource
 	}
 }
 
+// MemoryMaintenanceJobClient is a client for the MemoryMaintenanceJob schema.
+type MemoryMaintenanceJobClient struct {
+	config
+}
+
+// NewMemoryMaintenanceJobClient returns a client for the MemoryMaintenanceJob from the given config.
+func NewMemoryMaintenanceJobClient(c config) *MemoryMaintenanceJobClient {
+	return &MemoryMaintenanceJobClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memorymaintenancejob.Hooks(f(g(h())))`.
+func (c *MemoryMaintenanceJobClient) Use(hooks ...Hook) {
+	c.hooks.MemoryMaintenanceJob = append(c.hooks.MemoryMaintenanceJob, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memorymaintenancejob.Intercept(f(g(h())))`.
+func (c *MemoryMaintenanceJobClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemoryMaintenanceJob = append(c.inters.MemoryMaintenanceJob, interceptors...)
+}
+
+// Create returns a builder for creating a MemoryMaintenanceJob entity.
+func (c *MemoryMaintenanceJobClient) Create() *MemoryMaintenanceJobCreate {
+	mutation := newMemoryMaintenanceJobMutation(c.config, OpCreate)
+	return &MemoryMaintenanceJobCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemoryMaintenanceJob entities.
+func (c *MemoryMaintenanceJobClient) CreateBulk(builders ...*MemoryMaintenanceJobCreate) *MemoryMaintenanceJobCreateBulk {
+	return &MemoryMaintenanceJobCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemoryMaintenanceJobClient) MapCreateBulk(slice any, setFunc func(*MemoryMaintenanceJobCreate, int)) *MemoryMaintenanceJobCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemoryMaintenanceJobCreateBulk{err: fmt.Errorf("calling to MemoryMaintenanceJobClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemoryMaintenanceJobCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemoryMaintenanceJobCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemoryMaintenanceJob.
+func (c *MemoryMaintenanceJobClient) Update() *MemoryMaintenanceJobUpdate {
+	mutation := newMemoryMaintenanceJobMutation(c.config, OpUpdate)
+	return &MemoryMaintenanceJobUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemoryMaintenanceJobClient) UpdateOne(_m *MemoryMaintenanceJob) *MemoryMaintenanceJobUpdateOne {
+	mutation := newMemoryMaintenanceJobMutation(c.config, OpUpdateOne, withMemoryMaintenanceJob(_m))
+	return &MemoryMaintenanceJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemoryMaintenanceJobClient) UpdateOneID(id uuid.UUID) *MemoryMaintenanceJobUpdateOne {
+	mutation := newMemoryMaintenanceJobMutation(c.config, OpUpdateOne, withMemoryMaintenanceJobID(id))
+	return &MemoryMaintenanceJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemoryMaintenanceJob.
+func (c *MemoryMaintenanceJobClient) Delete() *MemoryMaintenanceJobDelete {
+	mutation := newMemoryMaintenanceJobMutation(c.config, OpDelete)
+	return &MemoryMaintenanceJobDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemoryMaintenanceJobClient) DeleteOne(_m *MemoryMaintenanceJob) *MemoryMaintenanceJobDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemoryMaintenanceJobClient) DeleteOneID(id uuid.UUID) *MemoryMaintenanceJobDeleteOne {
+	builder := c.Delete().Where(memorymaintenancejob.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemoryMaintenanceJobDeleteOne{builder}
+}
+
+// Query returns a query builder for MemoryMaintenanceJob.
+func (c *MemoryMaintenanceJobClient) Query() *MemoryMaintenanceJobQuery {
+	return &MemoryMaintenanceJobQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemoryMaintenanceJob},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemoryMaintenanceJob entity by its id.
+func (c *MemoryMaintenanceJobClient) Get(ctx context.Context, id uuid.UUID) (*MemoryMaintenanceJob, error) {
+	return c.Query().Where(memorymaintenancejob.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemoryMaintenanceJobClient) GetX(ctx context.Context, id uuid.UUID) *MemoryMaintenanceJob {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryRun queries the run edge of a MemoryMaintenanceJob.
+func (c *MemoryMaintenanceJobClient) QueryRun(_m *MemoryMaintenanceJob) *MemoryMaintenanceRunQuery {
+	query := (&MemoryMaintenanceRunClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memorymaintenancejob.Table, memorymaintenancejob.FieldID, id),
+			sqlgraph.To(memorymaintenancerun.Table, memorymaintenancerun.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, memorymaintenancejob.RunTable, memorymaintenancejob.RunColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryEvents queries the events edge of a MemoryMaintenanceJob.
+func (c *MemoryMaintenanceJobClient) QueryEvents(_m *MemoryMaintenanceJob) *MemoryEventQuery {
+	query := (&MemoryEventClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memorymaintenancejob.Table, memorymaintenancejob.FieldID, id),
+			sqlgraph.To(memoryevent.Table, memoryevent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, memorymaintenancejob.EventsTable, memorymaintenancejob.EventsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MemoryMaintenanceJobClient) Hooks() []Hook {
+	return c.hooks.MemoryMaintenanceJob
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemoryMaintenanceJobClient) Interceptors() []Interceptor {
+	return c.inters.MemoryMaintenanceJob
+}
+
+func (c *MemoryMaintenanceJobClient) mutate(ctx context.Context, m *MemoryMaintenanceJobMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemoryMaintenanceJobCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemoryMaintenanceJobUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemoryMaintenanceJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemoryMaintenanceJobDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemoryMaintenanceJob mutation op: %q", m.Op())
+	}
+}
+
 // MemoryMaintenanceRunClient is a client for the MemoryMaintenanceRun schema.
 type MemoryMaintenanceRunClient struct {
 	config
@@ -7411,6 +7900,22 @@ func (c *MemoryMaintenanceRunClient) GetX(ctx context.Context, id uuid.UUID) *Me
 		panic(err)
 	}
 	return obj
+}
+
+// QueryJobs queries the jobs edge of a MemoryMaintenanceRun.
+func (c *MemoryMaintenanceRunClient) QueryJobs(_m *MemoryMaintenanceRun) *MemoryMaintenanceJobQuery {
+	query := (&MemoryMaintenanceJobClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memorymaintenancerun.Table, memorymaintenancerun.FieldID, id),
+			sqlgraph.To(memorymaintenancejob.Table, memorymaintenancejob.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, memorymaintenancerun.JobsTable, memorymaintenancerun.JobsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
 }
 
 // Hooks returns the client hooks.
@@ -7677,6 +8182,22 @@ func (c *MessageClient) GetX(ctx context.Context, id int64) *Message {
 		panic(err)
 	}
 	return obj
+}
+
+// QueryForgottenMemoryOrigins queries the forgotten_memory_origins edge of a Message.
+func (c *MessageClient) QueryForgottenMemoryOrigins(_m *Message) *ForgottenMemoryOriginQuery {
+	query := (&ForgottenMemoryOriginClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, id),
+			sqlgraph.To(forgottenmemoryorigin.Table, forgottenmemoryorigin.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.ForgottenMemoryOriginsTable, message.ForgottenMemoryOriginsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
 }
 
 // QueryPersonalProfileObservations queries the personal_profile_observations edge of a Message.
@@ -9088,34 +9609,34 @@ type (
 	hooks struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ForgottenMemory, GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput,
-		GroupTopicRoute, GroupTopicRouteCandidate, InboundAttachment, IntentDecision,
-		IntentDecisionRun, IntentDecisionSnapshot, IntentDecisionStep,
-		IntentInteraction, IntentInteractionReceipt, IntentInteractionTurn,
-		IntentPromptVersion, IntentReplayEvaluation, IntentRequest,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceRun, MemoryReplacement,
-		Message, MessageJob, PersonalProfileObservation, QQGroup,
-		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Hook
+		ForgottenMemory, ForgottenMemoryOrigin, GroupMember, GroupSourceRecall,
+		GroupTopic, GroupTopicInput, GroupTopicRoute, GroupTopicRouteCandidate,
+		InboundAttachment, IntentDecision, IntentDecisionRun, IntentDecisionSnapshot,
+		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
+		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
+		IntentRequest, IntentRuleActivation, IntentRuleEntry, IntentRuleset,
+		IntentRunEvent, IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
+		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
+		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
+		MemoryMaintenanceRun, MemoryReplacement, Message, MessageJob,
+		PersonalProfileObservation, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ForgottenMemory, GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput,
-		GroupTopicRoute, GroupTopicRouteCandidate, InboundAttachment, IntentDecision,
-		IntentDecisionRun, IntentDecisionSnapshot, IntentDecisionStep,
-		IntentInteraction, IntentInteractionReceipt, IntentInteractionTurn,
-		IntentPromptVersion, IntentReplayEvaluation, IntentRequest,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceRun, MemoryReplacement,
-		Message, MessageJob, PersonalProfileObservation, QQGroup,
-		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Interceptor
+		ForgottenMemory, ForgottenMemoryOrigin, GroupMember, GroupSourceRecall,
+		GroupTopic, GroupTopicInput, GroupTopicRoute, GroupTopicRouteCandidate,
+		InboundAttachment, IntentDecision, IntentDecisionRun, IntentDecisionSnapshot,
+		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
+		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
+		IntentRequest, IntentRuleActivation, IntentRuleEntry, IntentRuleset,
+		IntentRunEvent, IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
+		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
+		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
+		MemoryMaintenanceRun, MemoryReplacement, Message, MessageJob,
+		PersonalProfileObservation, QQGroup, ScopeMemoryAuthorizationEvent,
+		ScopePolicy, SendScopeSelection, SystemSetting []ent.Interceptor
 	}
 )
 

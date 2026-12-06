@@ -232,6 +232,9 @@ func (r *Repo) finalizeFactCandidate(ctx context.Context, tx *db.Tx, batch domai
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, false, false, err
 	}
+	if allowed, err := r.memoryStorageAllows(ctx, tx, memory.BotID, scope.ConversationID, memory.Content); err != nil || !allowed {
+		return true, false, !allowed, err
+	}
 	admitted, err := groupMaintenanceAdmission(ctx, tx, *memory, r.maintenance.GroupCapacity)
 	if err != nil {
 		return false, false, false, err

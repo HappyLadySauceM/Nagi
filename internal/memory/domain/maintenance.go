@@ -21,24 +21,35 @@ type MaintenanceScope struct {
 }
 
 type MaintenanceItem struct {
-	ID         string
-	Revision   string
-	Content    string
-	Category   string
-	State      string
-	Evidence   int
-	UpdatedAt  time.Time
-	ExpiresAt  time.Time
-	UseCount   int64
-	LastUsedAt time.Time
+	ID           string
+	Revision     string
+	Content      string
+	Category     string
+	SubjectType  SubjectType
+	SubjectID    string
+	EvidenceKind EvidenceKind
+	Profile      bool
+	Compressible bool
+	State        string
+	Evidence     int
+	UpdatedAt    time.Time
+	ExpiresAt    time.Time
+	ReadCount    int64
+	UseCount     int64
+	LastUsedAt   time.Time
 }
 
 type MaintenanceBatch struct {
-	Scope MaintenanceScope
-	Items []MaintenanceItem
-	Count int
-	Limit int
-	Claim string
+	Scope         MaintenanceScope
+	Items         []MaintenanceItem
+	Count         int
+	Limit         int
+	Claim         string
+	Trigger       string
+	MaxCharacters int
+	MaxTokens     int
+	Characters    int
+	Tokens        int
 }
 
 type ArchiveReason string
@@ -61,7 +72,21 @@ func (r ArchiveReason) ModelValid() bool {
 	return false
 }
 
-type ArchiveDecision struct {
-	ID     string
-	Reason ArchiveReason
+type DreamOperation string
+
+const (
+	DreamKeep     DreamOperation = "KEEP"
+	DreamUpdate   DreamOperation = "UPDATE"
+	DreamMerge    DreamOperation = "MERGE"
+	DreamCompress DreamOperation = "COMPRESS"
+	DreamArchive  DreamOperation = "ARCHIVE"
+	DreamForget   DreamOperation = "FORGET"
+)
+
+type MaintenanceDecision struct {
+	ID        string
+	Operation DreamOperation
+	TargetID  string
+	Content   string
+	Reason    ArchiveReason
 }

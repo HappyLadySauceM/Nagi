@@ -74,6 +74,10 @@ const (
 	FieldRecallCount = "recall_count"
 	// FieldLastRecalledAt holds the string denoting the last_recalled_at field in the database.
 	FieldLastRecalledAt = "last_recalled_at"
+	// FieldEffectiveUseCount holds the string denoting the effective_use_count field in the database.
+	FieldEffectiveUseCount = "effective_use_count"
+	// FieldLastEffectiveUseAt holds the string denoting the last_effective_use_at field in the database.
+	FieldLastEffectiveUseAt = "last_effective_use_at"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -159,6 +163,8 @@ var Columns = []string{
 	FieldMaintenanceReviewedAt,
 	FieldRecallCount,
 	FieldLastRecalledAt,
+	FieldEffectiveUseCount,
+	FieldLastEffectiveUseAt,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -194,6 +200,8 @@ var (
 	DefaultPinned bool
 	// DefaultRecallCount holds the default value on creation for the "recall_count" field.
 	DefaultRecallCount int64
+	// DefaultEffectiveUseCount holds the default value on creation for the "effective_use_count" field.
+	DefaultEffectiveUseCount int64
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -351,6 +359,16 @@ func ByRecallCount(opts ...sql.OrderTermOption) OrderOption {
 // ByLastRecalledAt orders the results by the last_recalled_at field.
 func ByLastRecalledAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastRecalledAt, opts...).ToFunc()
+}
+
+// ByEffectiveUseCount orders the results by the effective_use_count field.
+func ByEffectiveUseCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEffectiveUseCount, opts...).ToFunc()
+}
+
+// ByLastEffectiveUseAt orders the results by the last_effective_use_at field.
+func ByLastEffectiveUseAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastEffectiveUseAt, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

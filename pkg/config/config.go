@@ -201,16 +201,25 @@ type Memory struct {
 }
 
 type MemoryMaintenance struct {
-	ProfileCapacity  int      `yaml:"profile-capacity"`
-	GroupCapacity    int      `yaml:"group-capacity"`
-	ReviewInterval   Duration `yaml:"review-interval"`
-	ArchiveRetention Duration `yaml:"archive-retention"`
+	ProfileCapacity   int      `yaml:"profile-capacity"`
+	GroupCapacity     int      `yaml:"group-capacity"`
+	ReviewInterval    Duration `yaml:"review-interval"`
+	ArchiveRetention  Duration `yaml:"archive-retention"`
+	ModelProfileID    string   `yaml:"model-profile-id"`
+	Concurrency       int      `yaml:"concurrency"`
+	StorageCharacters int      `yaml:"storage-characters"`
+	StorageTokens     int      `yaml:"storage-tokens"`
+	BotStorageTokens  int      `yaml:"bot-storage-tokens"`
+	DailyTokens       int      `yaml:"daily-tokens"`
+	BatchOutputTokens int      `yaml:"batch-output-tokens"`
 }
 
 func DefaultMemoryMaintenance() MemoryMaintenance {
 	return MemoryMaintenance{
 		ProfileCapacity: 48, GroupCapacity: 256,
 		ReviewInterval: Duration(24 * time.Hour), ArchiveRetention: Duration(30 * 24 * time.Hour),
+		Concurrency: 1, StorageCharacters: 120000, StorageTokens: 160000,
+		BotStorageTokens: 2000000, DailyTokens: 200000, BatchOutputTokens: 4096,
 	}
 }
 
@@ -220,6 +229,10 @@ func (m MemoryMaintenance) Validate() error {
 	}
 	if m.ReviewInterval.D() < time.Minute || m.ReviewInterval.D() > 30*24*time.Hour {
 		return fmt.Errorf("config: memory.maintenance.review-interval must be between 1m and 720h")
+	}
+	if m.Concurrency < 1 || m.Concurrency > 8 || m.StorageCharacters < 1 || m.StorageTokens < 1 || m.BotStorageTokens < m.StorageTokens ||
+		m.BatchOutputTokens < 100 || m.BatchOutputTokens > 8192 || m.DailyTokens < m.BatchOutputTokens || m.DailyTokens > 100000000 {
+		return fmt.Errorf("config: memory.maintenance model or storage budget out of range")
 	}
 	if m.ArchiveRetention.D() < time.Hour || m.ArchiveRetention.D() > 365*24*time.Hour {
 		return fmt.Errorf("config: memory.maintenance.archive-retention must be between 1h and 8760h")

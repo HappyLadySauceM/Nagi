@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -41,8 +42,10 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -265,6 +268,20 @@ func init() {
 	forgottenmemoryDescPermanent := forgottenmemoryFields[5].Descriptor()
 	// forgottenmemory.DefaultPermanent holds the default value on creation for the permanent field.
 	forgottenmemory.DefaultPermanent = forgottenmemoryDescPermanent.Default.(bool)
+	forgottenmemoryoriginFields := nagi.ForgottenMemoryOrigin{}.Fields()
+	_ = forgottenmemoryoriginFields
+	// forgottenmemoryoriginDescCategory is the schema descriptor for category field.
+	forgottenmemoryoriginDescCategory := forgottenmemoryoriginFields[3].Descriptor()
+	// forgottenmemoryorigin.DefaultCategory holds the default value on creation for the category field.
+	forgottenmemoryorigin.DefaultCategory = forgottenmemoryoriginDescCategory.Default.(string)
+	// forgottenmemoryoriginDescSubjectType is the schema descriptor for subject_type field.
+	forgottenmemoryoriginDescSubjectType := forgottenmemoryoriginFields[4].Descriptor()
+	// forgottenmemoryorigin.DefaultSubjectType holds the default value on creation for the subject_type field.
+	forgottenmemoryorigin.DefaultSubjectType = forgottenmemoryoriginDescSubjectType.Default.(string)
+	// forgottenmemoryoriginDescSubjectID is the schema descriptor for subject_id field.
+	forgottenmemoryoriginDescSubjectID := forgottenmemoryoriginFields[5].Descriptor()
+	// forgottenmemoryorigin.DefaultSubjectID holds the default value on creation for the subject_id field.
+	forgottenmemoryorigin.DefaultSubjectID = forgottenmemoryoriginDescSubjectID.Default.(string)
 	groupmemberFields := nagi.GroupMember{}.Fields()
 	_ = groupmemberFields
 	// groupmemberDescNickname is the schema descriptor for nickname field.
@@ -761,12 +778,16 @@ func init() {
 	memoryDescRecallCount := memoryFields[29].Descriptor()
 	// memory.DefaultRecallCount holds the default value on creation for the recall_count field.
 	memory.DefaultRecallCount = memoryDescRecallCount.Default.(int64)
+	// memoryDescEffectiveUseCount is the schema descriptor for effective_use_count field.
+	memoryDescEffectiveUseCount := memoryFields[31].Descriptor()
+	// memory.DefaultEffectiveUseCount holds the default value on creation for the effective_use_count field.
+	memory.DefaultEffectiveUseCount = memoryDescEffectiveUseCount.Default.(int64)
 	// memoryDescCreatedAt is the schema descriptor for created_at field.
-	memoryDescCreatedAt := memoryFields[31].Descriptor()
+	memoryDescCreatedAt := memoryFields[33].Descriptor()
 	// memory.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memory.DefaultCreatedAt = memoryDescCreatedAt.Default.(func() time.Time)
 	// memoryDescUpdatedAt is the schema descriptor for updated_at field.
-	memoryDescUpdatedAt := memoryFields[32].Descriptor()
+	memoryDescUpdatedAt := memoryFields[34].Descriptor()
 	// memory.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	memory.DefaultUpdatedAt = memoryDescUpdatedAt.Default.(func() time.Time)
 	memoryconsenteventFields := nagi.MemoryConsentEvent{}.Fields()
@@ -799,6 +820,12 @@ func init() {
 	memoryconsentproposalDescCreatedAt := memoryconsentproposalFields[14].Descriptor()
 	// memoryconsentproposal.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memoryconsentproposal.DefaultCreatedAt = memoryconsentproposalDescCreatedAt.Default.(func() time.Time)
+	memoryeventFields := nagi.MemoryEvent{}.Fields()
+	_ = memoryeventFields
+	// memoryeventDescCreatedAt is the schema descriptor for created_at field.
+	memoryeventDescCreatedAt := memoryeventFields[6].Descriptor()
+	// memoryevent.DefaultCreatedAt holds the default value on creation for the created_at field.
+	memoryevent.DefaultCreatedAt = memoryeventDescCreatedAt.Default.(func() time.Time)
 	memoryextractioncursorFields := nagi.MemoryExtractionCursor{}.Fields()
 	_ = memoryextractioncursorFields
 	// memoryextractioncursorDescLastMessageID is the schema descriptor for last_message_id field.
@@ -847,14 +874,44 @@ func init() {
 	memoryextractionjobDescID := memoryextractionjobFields[0].Descriptor()
 	// memoryextractionjob.DefaultID holds the default value on creation for the id field.
 	memoryextractionjob.DefaultID = memoryextractionjobDescID.Default.(func() uuid.UUID)
+	memorymaintenancejobFields := nagi.MemoryMaintenanceJob{}.Fields()
+	_ = memorymaintenancejobFields
+	// memorymaintenancejobDescItemsExamined is the schema descriptor for items_examined field.
+	memorymaintenancejobDescItemsExamined := memorymaintenancejobFields[7].Descriptor()
+	// memorymaintenancejob.DefaultItemsExamined holds the default value on creation for the items_examined field.
+	memorymaintenancejob.DefaultItemsExamined = memorymaintenancejobDescItemsExamined.Default.(int32)
+	// memorymaintenancejobDescItemsChanged is the schema descriptor for items_changed field.
+	memorymaintenancejobDescItemsChanged := memorymaintenancejobFields[8].Descriptor()
+	// memorymaintenancejob.DefaultItemsChanged holds the default value on creation for the items_changed field.
+	memorymaintenancejob.DefaultItemsChanged = memorymaintenancejobDescItemsChanged.Default.(int32)
+	// memorymaintenancejobDescActionCounts is the schema descriptor for action_counts field.
+	memorymaintenancejobDescActionCounts := memorymaintenancejobFields[9].Descriptor()
+	// memorymaintenancejob.DefaultActionCounts holds the default value on creation for the action_counts field.
+	memorymaintenancejob.DefaultActionCounts = memorymaintenancejobDescActionCounts.Default.(map[string]int)
+	// memorymaintenancejobDescReservedTokens is the schema descriptor for reserved_tokens field.
+	memorymaintenancejobDescReservedTokens := memorymaintenancejobFields[10].Descriptor()
+	// memorymaintenancejob.DefaultReservedTokens holds the default value on creation for the reserved_tokens field.
+	memorymaintenancejob.DefaultReservedTokens = memorymaintenancejobDescReservedTokens.Default.(int32)
+	// memorymaintenancejobDescErrorCode is the schema descriptor for error_code field.
+	memorymaintenancejobDescErrorCode := memorymaintenancejobFields[13].Descriptor()
+	// memorymaintenancejob.DefaultErrorCode holds the default value on creation for the error_code field.
+	memorymaintenancejob.DefaultErrorCode = memorymaintenancejobDescErrorCode.Default.(string)
+	// memorymaintenancejobDescCreatedAt is the schema descriptor for created_at field.
+	memorymaintenancejobDescCreatedAt := memorymaintenancejobFields[14].Descriptor()
+	// memorymaintenancejob.DefaultCreatedAt holds the default value on creation for the created_at field.
+	memorymaintenancejob.DefaultCreatedAt = memorymaintenancejobDescCreatedAt.Default.(func() time.Time)
 	memorymaintenancerunFields := nagi.MemoryMaintenanceRun{}.Fields()
 	_ = memorymaintenancerunFields
 	// memorymaintenancerunDescUserID is the schema descriptor for user_id field.
 	memorymaintenancerunDescUserID := memorymaintenancerunFields[4].Descriptor()
 	// memorymaintenancerun.DefaultUserID holds the default value on creation for the user_id field.
 	memorymaintenancerun.DefaultUserID = memorymaintenancerunDescUserID.Default.(int64)
+	// memorymaintenancerunDescRequestedTrigger is the schema descriptor for requested_trigger field.
+	memorymaintenancerunDescRequestedTrigger := memorymaintenancerunFields[5].Descriptor()
+	// memorymaintenancerun.DefaultRequestedTrigger holds the default value on creation for the requested_trigger field.
+	memorymaintenancerun.DefaultRequestedTrigger = memorymaintenancerunDescRequestedTrigger.Default.(string)
 	// memorymaintenancerunDescNextReviewAt is the schema descriptor for next_review_at field.
-	memorymaintenancerunDescNextReviewAt := memorymaintenancerunFields[5].Descriptor()
+	memorymaintenancerunDescNextReviewAt := memorymaintenancerunFields[6].Descriptor()
 	// memorymaintenancerun.DefaultNextReviewAt holds the default value on creation for the next_review_at field.
 	memorymaintenancerun.DefaultNextReviewAt = memorymaintenancerunDescNextReviewAt.Default.(func() time.Time)
 	memoryreplacementFields := nagi.MemoryReplacement{}.Fields()

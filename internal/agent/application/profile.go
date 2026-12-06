@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
@@ -24,6 +26,11 @@ func (r *Replier) replyProfile(ctx context.Context, task intentdomain.Task, poli
 		return nil
 	}
 	memory.TrackProfile(ctx, reader, in, items)
+	if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
+		for _, item := range items {
+			usage.NoteMemoryRead(item.ID)
+		}
+	}
 	return items
 }
 
@@ -38,4 +45,30 @@ func profilePromptItems(items []memory.ProfileItem) []profilePromptItem {
 		result = append(result, profilePromptItem{Kind: item.Predicate, Value: item.Value})
 	}
 	return result
+}
+
+// noteDeliveredMemoryUse counts literal reuse visible in a confirmed reply.
+// noteDeliveredMemoryUse 只统计在确认送达回复中可观察到的原文复用。
+func (r *Replier) noteDeliveredMemoryUse(reply, incoming string, remembered []memory.RecallItem, profile []memory.ProfileItem) {
+	usage, ok := r.memory.(interface{ NoteEffectiveMemoryUse(string) })
+	if !ok {
+		return
+	}
+	present := func(value string) bool {
+		return utf8.RuneCountInString(value) >= 2 && strings.Contains(reply, value) && !strings.Contains(incoming, value)
+	}
+	used := map[string]bool{}
+	for _, item := range remembered {
+		if present(item.Content) {
+			used[item.MemoryID] = true
+		}
+	}
+	for _, item := range profile {
+		if present(item.Value) {
+			used[item.ID] = true
+		}
+	}
+	for id := range used {
+		usage.NoteEffectiveMemoryUse(id)
+	}
 }

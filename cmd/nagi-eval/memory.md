@@ -69,3 +69,11 @@ go run ./cmd/nagi-eval memory-gate --dataset "$MEMORY_DATASET" \
 `calls` 放隔离实验对应的真实 Langfuse 模型跨度。每条填写 `traceId`、`spanId`、`stage`（`learning` / `maintenance` / `recall` / `reply_on` / `reply_off`）、`latencyMs`、`failed`、`costUsd`。在 v2 Observations API 按 trace 和时间范围读取 `core,basic,time,usage`，与实验调用记录和实际费率或账单核对。故意跳过的调用无需伪造为零成本。未定价用 `null`，零美元保留为已确认零费率。门禁还须有学习、维护和两组回复的定价证据，并单列各阶段已计费调用、失败率和 P95。超时与模型返回不可用内容均计为失败。
 
 `FAIL` 或 `INSUFFICIENT` 均非零退出。不向 Langfuse 上传正文。运行同一命令并加 `--langfuse-scores` 可输出只含数字和 trace ID 的本地评分载荷，便于经授权的维护者使用 [Langfuse Scores API](https://langfuse.com/docs/evaluation/evaluation-methods/scores-via-sdk) 关联到评估项目。分数 ID 对同一版本、命名和 trace 稳定。每个观测的首个 trace 是评分归属，个性化配对各写一条。导出不写远端。真实和固定用例分别记录，模型原始调用、留出标注和真实群聊回执分别复核。
+
+## 后台维护量测
+
+部署配置 `memory.maintenance` 控制专用模型档案、并发、归档期、每次实际模型输出上限和每日模型调用预算。未指定档案时使用已发布的生成模型。模型调用前先预留提示字节数和最大输出 Token，收到模型用量后以实际输入和输出 Token 结算。没有用量时以预留上界计入每日预算。字节存储限制是保守的 Token 估计，实际收费保留给 Langfuse 或账单。
+
+`GET /api/v1/memory-maintenance/jobs` 返回各动作计数、结果和当前获准查看的来源会话目标，并将 `token_upper_bound` 与 `input_tokens`、`output_tokens` 分列。现行已授权作用域可以重试最近仍可重试的失败任务，旧执行结果保留。读取计数记录内容加入查询或档案上下文。有效使用仅计原文确实出现在确认送达的回复、且当前入站未已提供该原文的情形。它能检验直接复用，改写后的间接使用需要成对评估。
+
+六项 M3 固定合成提取探针在真实模型上通过。6 次提取跨度的 P95 是 10,018 ms，输入 2,823 Token，输出 4,920 Token。多阶段整例另包含归属审核。M4 的一例维护请求曾用尽 1,600 个输出 Token 后截断，耗时 12,884 ms。请求低推理后，1,600 Token 上限时再跑六次，5/6 通过。剩余一次仍在 1,600 输出 Token 截断，输入 559 Token，耗时 18,925 ms。部署默认上限因此调整为 4,096，仍以较低的模型档案额度为准，每日预算保持 200,000。随后再测 5 次，5/5 通过、0 次截断，P95 9,827 ms，输入合计 2,795 Token，输出合计 4,537 Token。该结果使用合成输入，真实美元成本、独立留出和真人端到端均待取证。

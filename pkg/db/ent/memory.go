@@ -82,6 +82,10 @@ type Memory struct {
 	RecallCount int64 `json:"recall_count,omitempty"`
 	// LastRecalledAt holds the value of the "last_recalled_at" field.
 	LastRecalledAt *time.Time `json:"last_recalled_at,omitempty"`
+	// EffectiveUseCount holds the value of the "effective_use_count" field.
+	EffectiveUseCount int64 `json:"effective_use_count,omitempty"`
+	// LastEffectiveUseAt holds the value of the "last_effective_use_at" field.
+	LastEffectiveUseAt *time.Time `json:"last_effective_use_at,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -162,11 +166,11 @@ func (*Memory) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case memory.FieldConfidence:
 			values[i] = new(sql.NullFloat64)
-		case memory.FieldBotID, memory.FieldAuthorizationVersion, memory.FieldSourceMessageID, memory.FieldSourceSenderID, memory.FieldRecallCount:
+		case memory.FieldBotID, memory.FieldAuthorizationVersion, memory.FieldSourceMessageID, memory.FieldSourceSenderID, memory.FieldRecallCount, memory.FieldEffectiveUseCount:
 			values[i] = new(sql.NullInt64)
 		case memory.FieldVisibility, memory.FieldOwnerKey, memory.FieldCategory, memory.FieldEvidenceKind, memory.FieldContent, memory.FieldSource, memory.FieldOrigin, memory.FieldSubjectType, memory.FieldSubjectID, memory.FieldFactKey, memory.FieldDedupeKey, memory.FieldReviewReason, memory.FieldStatus, memory.FieldApprovedBy, memory.FieldArchiveReason, memory.FieldArchivePreviousStatus:
 			values[i] = new(sql.NullString)
-		case memory.FieldExpiresAt, memory.FieldArchivedAt, memory.FieldPurgeAfter, memory.FieldMaintenanceReviewedAt, memory.FieldLastRecalledAt, memory.FieldCreatedAt, memory.FieldUpdatedAt:
+		case memory.FieldExpiresAt, memory.FieldArchivedAt, memory.FieldPurgeAfter, memory.FieldMaintenanceReviewedAt, memory.FieldLastRecalledAt, memory.FieldLastEffectiveUseAt, memory.FieldCreatedAt, memory.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		case memory.FieldID:
 			values[i] = new(uuid.UUID)
@@ -389,6 +393,19 @@ func (_m *Memory) assignValues(columns []string, values []any) error {
 				_m.LastRecalledAt = new(time.Time)
 				*_m.LastRecalledAt = value.Time
 			}
+		case memory.FieldEffectiveUseCount:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field effective_use_count", values[i])
+			} else if value.Valid {
+				_m.EffectiveUseCount = value.Int64
+			}
+		case memory.FieldLastEffectiveUseAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field last_effective_use_at", values[i])
+			} else if value.Valid {
+				_m.LastEffectiveUseAt = new(time.Time)
+				*_m.LastEffectiveUseAt = value.Time
+			}
 		case memory.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -576,6 +593,14 @@ func (_m *Memory) String() string {
 	builder.WriteString(", ")
 	if v := _m.LastRecalledAt; v != nil {
 		builder.WriteString("last_recalled_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("effective_use_count=")
+	builder.WriteString(fmt.Sprintf("%v", _m.EffectiveUseCount))
+	builder.WriteString(", ")
+	if v := _m.LastEffectiveUseAt; v != nil {
+		builder.WriteString("last_effective_use_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

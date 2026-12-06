@@ -693,7 +693,10 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	// 来源会话已有投递记录说明该任务已经或可能在该会话发过言；再次发送最终
 	// 文本会产生用户可见的重复消息。发往其它目标不计入。
 	if firstSent {
-		_, err := r.deliverReply(ctx, task, reply, suggestion, "final:part:2")
+		sent, err := r.deliverReply(ctx, task, reply, suggestion, "final:part:2")
+		if sent && err == nil {
+			r.noteDeliveredMemoryUse(emittedPrefix+reply, task.Message.Text, memories, profile)
+		}
 		return err
 	}
 	if delivered, err := r.deliveredToSource(ctx, task); err != nil {
@@ -706,7 +709,10 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
-	_, err = r.deliverReply(ctx, task, reply, suggestion, "final")
+	sent, err := r.deliverReply(ctx, task, reply, suggestion, "final")
+	if sent && err == nil {
+		r.noteDeliveredMemoryUse(reply, task.Message.Text, memories, profile)
+	}
 	return err
 }
 

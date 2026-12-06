@@ -66,6 +66,14 @@ memory:
   cross-group-consent-write: false
   cross-group-consent-read: false
   maintenance:
+    # 设置为 Models 中已验证的生成模型档案 ID，可为维护独立选模。
+    model-profile-id: ""
+    concurrency: 1
+    storage-characters: 120000
+    storage-tokens: 160000
+    bot-storage-tokens: 2000000
+    daily-tokens: 200000
+    batch-output-tokens: 4096
     profile-capacity: 48
     group-capacity: 256
     review-interval: 24h

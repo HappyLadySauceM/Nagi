@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
+	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ func (MemoryMaintenanceRun) Fields() []ent.Field {
 		field.Int64("bot_id"),
 		field.Int64("group_id"),
 		field.Int64("user_id").Default(0).Annotations(entsql.DefaultExpr("0")),
+		field.String("requested_trigger").SchemaType(map[string]string{"postgres": "text"}).Default(""),
 		field.Time("next_review_at").Default(time.Now).Annotations(entsql.DefaultExpr("now()")),
 		field.UUID("claim", uuid.UUID{}).Optional().Nillable(),
 		field.Time("lease_until").Optional().Nillable(),
@@ -35,6 +37,10 @@ func (MemoryMaintenanceRun) Indexes() []ent.Index {
 		index.Fields("kind", "bot_id", "group_id", "user_id").Unique().StorageKey("memory_maintenance_scope"),
 		index.Fields("next_review_at", "id").StorageKey("memory_maintenance_due"),
 	}
+}
+
+func (MemoryMaintenanceRun) Edges() []ent.Edge {
+	return []ent.Edge{edge.To("jobs", MemoryMaintenanceJob.Type).Annotations(entsql.OnDelete(entsql.Cascade)).StorageKey(edge.Symbol("memory_maintenance_jobs_run_id_fkey"))}
 }
 
 type ForgottenMemory struct{ ent.Schema }

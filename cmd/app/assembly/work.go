@@ -456,7 +456,9 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		rt.Memory.SetRecallRewriter(memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
 			return settingsProvider.Settings().Role.BotName
 		}))
-		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch), logger)
+		maintenanceModel := memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch)
+		maintenanceModel.Configure(cfg.Memory.Maintenance, memoryRepo.ReserveDreamTokens, memoryRepo.RecordDreamUsage)
+		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, maintenanceModel, logger, cfg.Memory.Maintenance.Concurrency)
 		extractionWorker, extractionWorkerErr := memoryapp.NewExtractionWorker(
 			memoryRepo,
 			memoryinfra.NewModelExtractor(settingsService, promptService),

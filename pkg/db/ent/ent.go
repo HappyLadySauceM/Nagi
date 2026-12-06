@@ -23,6 +23,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -50,9 +51,11 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -134,6 +137,7 @@ func checkColumn(t, c string) error {
 			contact.Table:                       contact.ValidColumn,
 			conversation.Table:                  conversation.ValidColumn,
 			forgottenmemory.Table:               forgottenmemory.ValidColumn,
+			forgottenmemoryorigin.Table:         forgottenmemoryorigin.ValidColumn,
 			groupmember.Table:                   groupmember.ValidColumn,
 			groupsourcerecall.Table:             groupsourcerecall.ValidColumn,
 			grouptopic.Table:                    grouptopic.ValidColumn,
@@ -161,9 +165,11 @@ func checkColumn(t, c string) error {
 			memoryconsentevent.Table:            memoryconsentevent.ValidColumn,
 			memoryconsentgrant.Table:            memoryconsentgrant.ValidColumn,
 			memoryconsentproposal.Table:         memoryconsentproposal.ValidColumn,
+			memoryevent.Table:                   memoryevent.ValidColumn,
 			memoryextractioncursor.Table:        memoryextractioncursor.ValidColumn,
 			memoryextractionjob.Table:           memoryextractionjob.ValidColumn,
 			memoryfactsource.Table:              memoryfactsource.ValidColumn,
+			memorymaintenancejob.Table:          memorymaintenancejob.ValidColumn,
 			memorymaintenancerun.Table:          memorymaintenancerun.ValidColumn,
 			memoryreplacement.Table:             memoryreplacement.ValidColumn,
 			message.Table:                       message.ValidColumn,

@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/google/uuid"
 )
@@ -52,6 +53,20 @@ func (_c *MemoryMaintenanceRunCreate) SetUserID(v int64) *MemoryMaintenanceRunCr
 func (_c *MemoryMaintenanceRunCreate) SetNillableUserID(v *int64) *MemoryMaintenanceRunCreate {
 	if v != nil {
 		_c.SetUserID(*v)
+	}
+	return _c
+}
+
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (_c *MemoryMaintenanceRunCreate) SetRequestedTrigger(v string) *MemoryMaintenanceRunCreate {
+	_c.mutation.SetRequestedTrigger(v)
+	return _c
+}
+
+// SetNillableRequestedTrigger sets the "requested_trigger" field if the given value is not nil.
+func (_c *MemoryMaintenanceRunCreate) SetNillableRequestedTrigger(v *string) *MemoryMaintenanceRunCreate {
+	if v != nil {
+		_c.SetRequestedTrigger(*v)
 	}
 	return _c
 }
@@ -104,6 +119,21 @@ func (_c *MemoryMaintenanceRunCreate) SetID(v uuid.UUID) *MemoryMaintenanceRunCr
 	return _c
 }
 
+// AddJobIDs adds the "jobs" edge to the MemoryMaintenanceJob entity by IDs.
+func (_c *MemoryMaintenanceRunCreate) AddJobIDs(ids ...uuid.UUID) *MemoryMaintenanceRunCreate {
+	_c.mutation.AddJobIDs(ids...)
+	return _c
+}
+
+// AddJobs adds the "jobs" edges to the MemoryMaintenanceJob entity.
+func (_c *MemoryMaintenanceRunCreate) AddJobs(v ...*MemoryMaintenanceJob) *MemoryMaintenanceRunCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddJobIDs(ids...)
+}
+
 // Mutation returns the MemoryMaintenanceRunMutation object of the builder.
 func (_c *MemoryMaintenanceRunCreate) Mutation() *MemoryMaintenanceRunMutation {
 	return _c.mutation
@@ -143,6 +173,10 @@ func (_c *MemoryMaintenanceRunCreate) defaults() {
 		v := memorymaintenancerun.DefaultUserID
 		_c.mutation.SetUserID(v)
 	}
+	if _, ok := _c.mutation.RequestedTrigger(); !ok {
+		v := memorymaintenancerun.DefaultRequestedTrigger
+		_c.mutation.SetRequestedTrigger(v)
+	}
 	if _, ok := _c.mutation.NextReviewAt(); !ok {
 		v := memorymaintenancerun.DefaultNextReviewAt()
 		_c.mutation.SetNextReviewAt(v)
@@ -159,6 +193,9 @@ func (_c *MemoryMaintenanceRunCreate) check() error {
 	}
 	if _, ok := _c.mutation.GroupID(); !ok {
 		return &ValidationError{Name: "group_id", err: errors.New(`ent: missing required field "MemoryMaintenanceRun.group_id"`)}
+	}
+	if _, ok := _c.mutation.RequestedTrigger(); !ok {
+		return &ValidationError{Name: "requested_trigger", err: errors.New(`ent: missing required field "MemoryMaintenanceRun.requested_trigger"`)}
 	}
 	return nil
 }
@@ -212,6 +249,10 @@ func (_c *MemoryMaintenanceRunCreate) createSpec() (*MemoryMaintenanceRun, *sqlg
 		_spec.SetField(memorymaintenancerun.FieldUserID, field.TypeInt64, value)
 		_node.UserID = value
 	}
+	if value, ok := _c.mutation.RequestedTrigger(); ok {
+		_spec.SetField(memorymaintenancerun.FieldRequestedTrigger, field.TypeString, value)
+		_node.RequestedTrigger = value
+	}
 	if value, ok := _c.mutation.NextReviewAt(); ok {
 		_spec.SetField(memorymaintenancerun.FieldNextReviewAt, field.TypeTime, value)
 		_node.NextReviewAt = value
@@ -223,6 +264,22 @@ func (_c *MemoryMaintenanceRunCreate) createSpec() (*MemoryMaintenanceRun, *sqlg
 	if value, ok := _c.mutation.LeaseUntil(); ok {
 		_spec.SetField(memorymaintenancerun.FieldLeaseUntil, field.TypeTime, value)
 		_node.LeaseUntil = &value
+	}
+	if nodes := _c.mutation.JobsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }
@@ -339,6 +396,18 @@ func (u *MemoryMaintenanceRunUpsert) UpdateUserID() *MemoryMaintenanceRunUpsert 
 // AddUserID adds v to the "user_id" field.
 func (u *MemoryMaintenanceRunUpsert) AddUserID(v int64) *MemoryMaintenanceRunUpsert {
 	u.Add(memorymaintenancerun.FieldUserID, v)
+	return u
+}
+
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (u *MemoryMaintenanceRunUpsert) SetRequestedTrigger(v string) *MemoryMaintenanceRunUpsert {
+	u.Set(memorymaintenancerun.FieldRequestedTrigger, v)
+	return u
+}
+
+// UpdateRequestedTrigger sets the "requested_trigger" field to the value that was provided on create.
+func (u *MemoryMaintenanceRunUpsert) UpdateRequestedTrigger() *MemoryMaintenanceRunUpsert {
+	u.SetExcluded(memorymaintenancerun.FieldRequestedTrigger)
 	return u
 }
 
@@ -512,6 +581,20 @@ func (u *MemoryMaintenanceRunUpsertOne) AddUserID(v int64) *MemoryMaintenanceRun
 func (u *MemoryMaintenanceRunUpsertOne) UpdateUserID() *MemoryMaintenanceRunUpsertOne {
 	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
 		s.UpdateUserID()
+	})
+}
+
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (u *MemoryMaintenanceRunUpsertOne) SetRequestedTrigger(v string) *MemoryMaintenanceRunUpsertOne {
+	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
+		s.SetRequestedTrigger(v)
+	})
+}
+
+// UpdateRequestedTrigger sets the "requested_trigger" field to the value that was provided on create.
+func (u *MemoryMaintenanceRunUpsertOne) UpdateRequestedTrigger() *MemoryMaintenanceRunUpsertOne {
+	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
+		s.UpdateRequestedTrigger()
 	})
 }
 
@@ -860,6 +943,20 @@ func (u *MemoryMaintenanceRunUpsertBulk) AddUserID(v int64) *MemoryMaintenanceRu
 func (u *MemoryMaintenanceRunUpsertBulk) UpdateUserID() *MemoryMaintenanceRunUpsertBulk {
 	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
 		s.UpdateUserID()
+	})
+}
+
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (u *MemoryMaintenanceRunUpsertBulk) SetRequestedTrigger(v string) *MemoryMaintenanceRunUpsertBulk {
+	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
+		s.SetRequestedTrigger(v)
+	})
+}
+
+// UpdateRequestedTrigger sets the "requested_trigger" field to the value that was provided on create.
+func (u *MemoryMaintenanceRunUpsertBulk) UpdateRequestedTrigger() *MemoryMaintenanceRunUpsertBulk {
+	return u.Update(func(s *MemoryMaintenanceRunUpsert) {
+		s.UpdateRequestedTrigger()
 	})
 }
 
