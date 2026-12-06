@@ -83,8 +83,18 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	for k, name := range out.SelfNames {
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
+	var waitEvidence []domain.Message
+	if in.GroupParticipation && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
+		var truncated bool
+		waitEvidence, truncated = participationWaitEvidence(in)
+		out.HistoryGap = out.HistoryGap || truncated
+		out.WaitingRelation = in.Request.ParticipationRelation
+		out.waitingReplyID = in.Request.ParticipationReplyID
+		out.waitingForeignMentionsAreReferents = in.Request.ParticipationForeignMentionsAreReferents
+	}
+	historyLimit := RelationShadowHistoryLimit - len(waitEvidence)
 	var history []domain.Message
-	protectedRows := participationQuotedRows(in, active, trigger)
+	protectedRows := participationProtectedRows(in, active, trigger, historyLimit)
 	idCounts := map[int64]int{trigger.MessageID: 1}
 	if in.Policy.AllowHistoryRead {
 		rows := map[int64]bool{}
@@ -102,9 +112,14 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				history = append(history, msg)
 			}
 		}
-		if len(history) > RelationShadowHistoryLimit {
+		if len(history) > historyLimit {
 			out.HistoryGap = true
-			remaining := RelationShadowHistoryLimit - len(protectedRows)
+			remaining := historyLimit
+			for _, msg := range history {
+				if protectedRows[msg.RowID] {
+					remaining--
+				}
+			}
 			for idx := len(history) - 1; idx >= 0; idx-- {
 				if protectedRows[history[idx].RowID] {
 					continue
@@ -129,29 +144,9 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		return senders[id]
 	}
 	messages := append(slices.Clone(history), trigger)
-	if in.GroupParticipation && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
-		followups := slices.Concat(in.Request.Accumulated, in.Request.Delta)
-		slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
-		out.WaitingRelation = in.Request.ParticipationRelation
-		out.waitingReplyID = in.Request.ParticipationReplyID
-		out.waitingForeignMentionsAreReferents = in.Request.ParticipationForeignMentionsAreReferents
-		var waitEvidence []domain.Message
-		prior := trigger
-		for _, msg := range followups {
-			if (msg.SenderID == trigger.SenderID || out.WaitingRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
-				waitEvidence = append(waitEvidence, msg)
-				prior = msg
-			}
-		}
-		if len(waitEvidence) > participationFragmentLimit {
-			waitEvidence = waitEvidence[len(waitEvidence)-participationFragmentLimit:]
-			out.HistoryGap = true
-		}
-		out.HistoryGap = out.HistoryGap || in.Request.EvidenceTruncated
-		for _, msg := range waitEvidence {
-			idCounts[msg.MessageID]++
-			messages = append(messages, msg)
-		}
+	for _, msg := range waitEvidence {
+		idCounts[msg.MessageID]++
+		messages = append(messages, msg)
 	}
 	out.Messages = make([]RelationShadowMessage, len(messages))
 	byPlatform := map[int64]int{}
@@ -257,36 +252,111 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	return out, nil
 }
 
-func participationQuotedRows(in domain.Input, active []contracts.InteractionSnapshot, trigger domain.Message) map[int64]bool {
+func participationWaitEvidence(in domain.Input) ([]domain.Message, bool) {
+	trigger := in.Task.Message
+	followups := slices.Concat(in.Request.Accumulated, in.Request.Delta)
+	slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
+	var waitEvidence []domain.Message
+	prior := trigger
+	for _, msg := range followups {
+		if (msg.SenderID == trigger.SenderID || in.Request.ParticipationRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
+			waitEvidence = append(waitEvidence, msg)
+			prior = msg
+		}
+	}
+	truncated := len(waitEvidence) > participationFragmentLimit
+	if truncated {
+		// Keep merged material first, then other messages by the requester, then group observations.
+		// 优先保留已并入的材料，其次保留请求人其他消息，最后保留群聊观察。
+		priority := func(m domain.Message) int {
+			if m.SenderID != trigger.SenderID {
+				return 2
+			}
+			if slices.Contains(in.Request.MergedMessageIDs, m.RowID) {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(waitEvidence, func(a, b domain.Message) int {
+			return cmp.Or(cmp.Compare(priority(a), priority(b)), cmp.Compare(b.RowID, a.RowID))
+		})
+		waitEvidence = waitEvidence[:participationFragmentLimit]
+		slices.SortFunc(waitEvidence, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
+	}
+	return waitEvidence, truncated || in.Request.EvidenceTruncated
+}
+
+func participationProtectedRows(in domain.Input, active []contracts.InteractionSnapshot, trigger domain.Message, limit int) map[int64]bool {
 	rows := make(map[int64]bool)
 	if !in.GroupParticipation {
 		return rows
 	}
-	var quote string
+	var quoted int64
+	quoteCount := 0
 	for _, segment := range trigger.Segments {
 		if segment.Type == ob.SegReply {
-			if quote != "" {
-				return rows
-			}
-			quote = segment.Data["id"]
+			quoteCount++
 		}
 	}
-	if quote == "" {
-		return rows
+	if quoteCount == 1 {
+		for _, segment := range trigger.Segments {
+			if segment.Type != ob.SegReply {
+				continue
+			}
+			index := slices.IndexFunc(in.Recent, func(msg domain.Message) bool {
+				return strconv.FormatInt(msg.MessageID, 10) == segment.Data["id"]
+			})
+			if index >= 0 {
+				quoted = in.Recent[index].RowID
+				rows[quoted] = true
+			}
+		}
 	}
-	index := slices.IndexFunc(in.Recent, func(msg domain.Message) bool {
-		return strconv.FormatInt(msg.MessageID, 10) == quote
-	})
-	if index >= 0 {
-		msg := in.Recent[index]
-		rows[msg.RowID] = true
-		for _, interaction := range active {
+	visible := make(map[int64]bool, len(in.Recent))
+	for _, m := range in.Recent {
+		if m.RowID > 0 && m.SenderID > 0 && !m.CreatedAt.IsZero() && shadowBefore(m, trigger) {
+			visible[m.RowID] = true
+		}
+	}
+	protect := func(turn contracts.InteractionTurn) {
+		if !visible[turn.SourceMessageRowID] || !visible[turn.ReplyMessageRowID] {
+			return
+		}
+		needed := 0
+		for _, row := range []int64{turn.SourceMessageRowID, turn.ReplyMessageRowID} {
+			if !rows[row] {
+				needed++
+			}
+		}
+		if len(rows)+needed <= limit {
+			rows[turn.SourceMessageRowID], rows[turn.ReplyMessageRowID] = true, true
+		}
+	}
+	valid := func(interaction contracts.InteractionSnapshot) bool {
+		return interaction.BotID == in.Task.BotID && interaction.GroupID == in.Task.TargetID && interaction.ConversationID == in.Task.ConversationID &&
+			interaction.OwnerSenderID == trigger.SenderID && trigger.CreatedAt.Before(interaction.ExpiresAt)
+	}
+	for _, interaction := range active {
+		if valid(interaction) {
 			for _, turn := range interaction.CompletedTurns {
-				if turn.ReplyMessageRowID == msg.RowID {
-					rows[turn.SourceMessageRowID], rows[turn.ReplyMessageRowID] = true, true
-					return rows
+				if turn.ReplyMessageRowID == quoted {
+					protect(turn)
 				}
 			}
+		}
+	}
+	// Take the newest receipt from each candidate before spending space on earlier rounds.
+	// 先为每个候选保留最新回执，再用剩余空间保留更早的轮次。
+	for offset := 1; ; offset++ {
+		more := false
+		for _, interaction := range active {
+			if n := len(interaction.CompletedTurns); n >= offset && valid(interaction) {
+				protect(interaction.CompletedTurns[n-offset])
+				more = true
+			}
+		}
+		if !more || len(rows) == limit {
+			break
 		}
 	}
 	return rows

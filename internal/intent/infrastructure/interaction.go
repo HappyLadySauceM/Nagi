@@ -263,7 +263,11 @@ func readActiveInteractions(ctx context.Context, db interface {
 }
 
 const activeInteractionsSQL = `WITH eligible AS (
- SELECT t.*, src.created_at AS source_at, h.outbound_id, x.topic_id,
+ SELECT t.*, i.hard_deadline, src.created_at AS source_at, h.outbound_id, x.topic_id, cur.created_at AS arrived_at,
+        ($6::timestamptz IS NULL AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(cur.segments) seg
+          WHERE seg->>'type'='reply' AND seg#>>'{data,id}'=h.platform_message_id::text
+        )) AS quoted,
         receipt.reply_message_id AS segment_id,receipt.replied_at AS segment_at,
         CASE WHEN i.current_source_message_id=t.source_message_id AND i.last_activity_at<=COALESCE($6::timestamptz,cur.created_at)
              THEN GREATEST(receipt.replied_at,i.last_activity_at) ELSE receipt.replied_at END AS activity_at,
@@ -283,12 +287,15 @@ const activeInteractionsSQL = `WITH eligible AS (
  JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.source_message_id=t.source_message_id
  JOIN messages h ON h.id=receipt.reply_message_id AND h.conversation_id=c.id AND h.bot_id=c.bot_id AND h.sender_id=c.bot_id
    AND h.direction='outgoing' AND h.sent_status='sent' AND h.control_kind='' AND h.id<cur.id AND h.created_at<=cur.created_at
+   AND h.created_at=receipt.replied_at
  JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
+   AND o.conversation_id=c.id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id
+ JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.source_kind='incoming' AND source_job.incoming_message_id=src.id
  LEFT JOIN group_topic_inputs x ON x.route_id=src.id AND x.conversation_id=c.id
  WHERE cur.id=$5 AND cur.conversation_id=$1 AND c.bot_id=$2 AND c.target_id=$3 AND c.kind='group'
    AND cur.sender_id=$4 AND cur.sender_id<>c.bot_id AND cur.direction='incoming' AND cur.control_kind=''
    AND cur.created_at<=COALESCE($6::timestamptz,statement_timestamp())
-   AND t.opened_at>COALESCE($6::timestamptz,statement_timestamp())-interval '10 minutes'
+   AND t.opened_at>COALESCE($6::timestamptz,cur.created_at)-interval '10 minutes'
    AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open')))
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=c.id AND ambiguous.bot_id=c.bot_id
      AND ambiguous.platform_message_id=h.platform_message_id AND ambiguous.id<>h.id)
@@ -297,18 +304,19 @@ const activeInteractionsSQL = `WITH eligible AS (
         row_number() OVER (PARTITION BY interaction_id ORDER BY source_message_id DESC,segment_at DESC,segment_id DESC) AS receipt_rank
  FROM eligible
 ), active AS (
- SELECT interaction_id, activity_at AS last_at,
+ SELECT interaction_id, activity_at AS last_at, arrived_at,
+   EXISTS(SELECT 1 FROM recent q WHERE q.interaction_id=recent.interaction_id AND q.quoted) AS quoted,
    LEAST(CASE WHEN $6::timestamptz IS NOT NULL OR expires_at IS NULL THEN
      segment_at+CASE WHEN kind='general' THEN interval '90 seconds' ELSE interval '5 minutes' END
-     ELSE expires_at END,opened_at+interval '10 minutes') AS expires_at,
+     ELSE expires_at END,COALESCE(hard_deadline,opened_at+interval '10 minutes')) AS expires_at,
    expected_slots, visible_state AS state
  FROM recent WHERE receipt_rank=1
  AND visible_state IN ('open','collecting')
 ), visible AS (
- SELECT * FROM active WHERE expires_at>COALESCE($6::timestamptz,statement_timestamp())
- ORDER BY last_at DESC,interaction_id LIMIT 3
+ SELECT * FROM active WHERE expires_at>COALESCE($6::timestamptz,arrived_at)
+ ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3
 )
 SELECT r.interaction_id,r.opened_at,a.last_at,a.expires_at,r.source_message_id,r.segment_id,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
        a.expected_slots,a.state
-FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4
-ORDER BY a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`
+FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted
+ORDER BY a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

@@ -80,7 +80,7 @@ const lockInteractionSQL = `SELECT pg_advisory_xact_lock(hashtextextended('inten
 func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor, state, reason string, allowUnbound bool) (bool, error) {
 	var allowed bool
 	err := scanLive(ctx, tx, `WITH candidate AS MATERIALIZED (
- SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id
+ SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id,i.hard_deadline
  FROM message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
  JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id AND c.kind='group'
  `+interactionPolicySQL+`
@@ -108,8 +108,8 @@ UPDATE intent_interaction_turns t SET
 FROM candidate, message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
 WHERE t.source_message_id=candidate.source AND j.id=$1 AND t.source_message_id<cur.id
  AND t.state IN ('open','collecting')
- AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>clock_timestamp()
- AND t.opened_at+interval '10 minutes'>clock_timestamp()
+ AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>cur.created_at
+ AND COALESCE(candidate.hard_deadline,t.opened_at+interval '10 minutes')>cur.created_at
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(t.transitions) e WHERE e->>'State'=$3::text AND e->>'JobID'=$1::text)
  RETURNING t.interaction_id,t.source_message_id,cur.created_at,t.state
 ), activity AS (
@@ -188,7 +188,7 @@ func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversatio
  ORDER BY t.interaction_id,t.source_message_id DESC ON CONFLICT(id) DO NOTHING`, conversationID, owner); err != nil {
 		return err
 	}
-	_, err := r.pool.Exec(ctx, recoverInteractionStateSQL, conversationID, owner)
+	_, err := r.pool.Exec(ctx, recoverInteractionStateSQL, conversationID, owner, domain.GroupParticipationFreshness.Seconds())
 	return err
 }
 
@@ -234,18 +234,29 @@ const recoverInteractionStateSQL = `WITH next AS MATERIALIZED (
  SELECT t.id,t.source_message_id,t.claim_job_id,t.state AS previous,
  CASE WHEN p.send_permit_instance IS DISTINCT FROM t.policy_instance OR p.version<>t.policy_version OR
             NOT (p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based') THEN 'closed'
-      WHEN i.hard_deadline<=statement_timestamp() OR
-            (t.state IN ('open','collecting') AND (COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp())) THEN 'expired'
+      WHEN expired.deadline AND NOT timely.pending THEN 'expired'
       WHEN EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id AND o.status IN ('unknown','sending')) THEN 'frozen'
-      WHEN NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=t.claim_job_id AND (j.status='processing' OR (j.status='pending' AND j.delivery_continuation))) AND
+      WHEN t.claim_job_id IS NOT NULL
+            AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=t.claim_job_id AND (j.status='processing' OR (j.status='pending' AND j.delivery_continuation))) AND
             NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id AND o.status='sent') THEN
-        CASE WHEN (COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp()) THEN 'expired' ELSE 'open' END
+        CASE WHEN COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp() AND NOT timely.pending
+             THEN 'expired' ELSE 'open' END
       ELSE t.state END AS state
  FROM intent_interaction_turns t JOIN intent_interactions i ON i.current_source_message_id=t.source_message_id AND i.state='open'
  JOIN conversations c ON c.id=i.conversation_id
  LEFT JOIN LATERAL (SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version
    FROM scope_policies WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN (0,c.target_id)
    ORDER BY scope_id DESC LIMIT 1) p ON true
+ CROSS JOIN LATERAL (SELECT i.hard_deadline<=statement_timestamp() OR
+   (t.state IN ('open','collecting') AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp()) AS deadline) expired
+ CROSS JOIN LATERAL (SELECT EXISTS (
+   SELECT 1 FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
+   WHERE j.source_kind='incoming' AND j.status IN ('pending','processing') AND m.conversation_id=i.conversation_id
+     AND m.bot_id=c.bot_id AND m.sender_id=i.owner_sender_id AND m.control_kind='' AND m.id>t.reply_message_id
+     AND m.created_at>=t.replied_at AND m.created_at<LEAST(i.hard_deadline,COALESCE(t.expires_at,t.replied_at+interval '90 seconds'))
+     AND (j.status='processing' AND j.id=t.claim_job_id AND j.lease_expires_at>statement_timestamp()
+          OR m.created_at>statement_timestamp()-make_interval(secs => $3))
+ ) AS pending) timely
  WHERE t.state IN ('open','collecting','claimed','frozen')
  AND ($1='' OR (i.conversation_id=NULLIF($1,'')::uuid AND i.owner_sender_id=$2))
  AND (t.state IN ('claimed','frozen') OR (COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp()) OR
@@ -281,12 +292,19 @@ func (r *DecisionsRepo) CheckInteractionDelivery(ctx context.Context, tx *db.Tx,
  LEFT JOIN intent_interactions i ON i.id=t.interaction_id
  LEFT JOIN intent_interaction_turns current_turn ON current_turn.source_message_id=i.current_source_message_id
  JOIN message_jobs j ON j.id=$2
+ JOIN messages cur ON cur.id=j.incoming_message_id
+ JOIN conversations c ON c.id=src.conversation_id
+ LEFT JOIN LATERAL (SELECT enabled,allow_history_read,store_messages,reply_mode,send_permit_instance,version
+   FROM scope_policies WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id)
+   ORDER BY scope_id DESC LIMIT 1) p ON true
  WHERE (t.claim_job_id=j.id OR t.source_message_id=j.incoming_message_id OR EXISTS(
    SELECT 1 FROM jsonb_array_elements(t.transitions) e WHERE e->>'JobID'=j.id::text AND e->>'State'='claimed'))
   AND (t.state NOT IN ('open','collecting','claimed','consumed') OR
        (t.state='claimed' AND t.claim_job_id IS DISTINCT FROM j.id) OR
        (t.state IN ('open','collecting') AND src.id<>j.incoming_message_id) OR
-       i.state IN ('closed','expired') OR t.opened_at+interval '10 minutes'<=clock_timestamp() OR
+       i.state IN ('closed','expired') OR t.opened_at+interval '10 minutes'<=cur.created_at OR
+       p.send_permit_instance IS DISTINCT FROM t.policy_instance OR p.version IS DISTINCT FROM t.policy_version OR
+       NOT (p.enabled AND p.allow_history_read AND p.store_messages AND p.reply_mode='intent_based') OR
        (current_turn.state IN ('claimed','frozen') AND current_turn.claim_job_id<>j.id)
   ))`, conversationID, job).Scan(&valid)
 	return valid, err

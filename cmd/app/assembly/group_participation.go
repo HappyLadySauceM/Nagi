@@ -2,6 +2,7 @@ package assembly
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -34,6 +35,9 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 			BotID: in.Task.BotID, GroupID: in.Task.TargetID, ConversationID: in.Task.ConversationID,
 			OwnerSenderID: in.Task.Message.SenderID, CurrentMessageRowID: in.Task.Message.RowID,
 		}, intentapp.RelationShadowHistoryAge, intentapp.RelationShadowHistoryLimit+1)
+		if errors.Is(readErr, intentinfra.ErrRelationShadowStale) {
+			return intentdomain.Unavailable(intentdomain.ReasonParticipationTriggerStale, 0, 0), nil
+		}
 		if readErr != nil {
 			return intentdomain.Unavailable("participation_history_unavailable", 0, 0), nil
 		}

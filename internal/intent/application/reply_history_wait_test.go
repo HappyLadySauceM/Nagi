@@ -52,6 +52,7 @@ func TestGroupReplyHistoryUsesBoundEvidence(t *testing.T) {
 		{"history dependence cannot bypass", domain.GroupRelationDirected, "Nagi，你觉得他刚才说的怎么样？", 0, domain.ReplyPathHistory, []int64{104, 101}, nil, false},
 		{"explicit quote", domain.GroupRelationDirected, "Nagi，这里说得对吗？", 103, domain.ReplyPathOrdinary, []int64{104, 103}, []int64{103}, false},
 		{"bound continuation", domain.GroupRelationContinuation, "那你有什么替代方式？", 0, domain.ReplyPathOrdinary, []int64{104, 101, 102, 103}, []int64{101, 102}, false},
+		{"bound continuation keeps only the selected round", domain.GroupRelationContinuation, "那你有什么替代方式？", 103, domain.ReplyPathOrdinary, []int64{104, 101, 102, 103}, []int64{101, 102}, false},
 		{"public topic", domain.GroupRelationOpen, "大家觉得这个游戏怎么样？", 0, domain.ReplyPathOrdinary, []int64{104, 103}, []int64{103}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

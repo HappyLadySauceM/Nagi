@@ -806,6 +806,34 @@ func (f participationMaterialFunc) Decide(_ context.Context, in domain.Input) (d
 	return f(in), nil
 }
 
+func TestEngineStaleGroupTriggerDoesNotReply(t *testing.T) {
+	for _, expiredAtRead := range []bool{false, true} {
+		h := newEngineHarness(t)
+		ctx := context.Background()
+		cfg := h.decider.runtimeFor(ctx)
+		cfg.GroupParticipation, cfg.Enabled = true, true
+		ctx = WithRuntimeConfig(ctx, cfg)
+		task := groupTask(12)
+		task.Segments = atSegment(task.BotID)
+		task.Message.CreatedAt = time.Now().Add(-domain.GroupParticipationFreshness - time.Second)
+		if expiredAtRead {
+			task.Message.CreatedAt = time.Now()
+		}
+		h.decider.semantic = participationMaterialFunc(func(_ domain.Input) domain.Classification {
+			if !expiredAtRead {
+				t.Fatal("stale input reached the classifier")
+			}
+			return domain.Unavailable(domain.ReasonParticipationTriggerStale, 0, 0)
+		})
+		if err := h.decider.ProcessTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.recorder.decisions) != 1 || h.recorder.decisions[0].Decision != domain.DecisionSilent {
+			t.Fatalf("stale direct trigger did not stay silent: %+v", h.recorder.decisions)
+		}
+	}
+}
+
 func TestEngineReevaluationRetainsOriginalGroupRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, wireMaterial, resolution string

@@ -3,6 +3,7 @@
 package infrastructure
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -127,19 +128,28 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
 		return nil, nil
 	}
 	rows, err := r.pool.Query(ctx, `SELECT m.id,COALESCE(m.platform_message_id,0),m.sender_id,m.direction='outgoing',m.text_content,m.segments,m.created_at
- FROM messages m `+threadJoins+` WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.created_at<=$7 AND m.control_kind=''
- AND (m.direction='incoming' OR m.sent_status='sent') AND COALESCE(`+assignedThread+`,$4)=$4
+ FROM messages m `+threadJoins+`
+ CROSS JOIN LATERAL (SELECT $9 AND m.direction='incoming' AND m.sender_id=$8 AND EXISTS (
+   SELECT 1 FROM intent_requests pending WHERE pending.id=$6 AND pending.conversation_id=m.conversation_id
+     AND pending.bot_id=m.bot_id AND pending.origin_sender_id=m.sender_id AND pending.state='open'
+     AND pending.reason_code='collect_fragments' AND pending.merged_message_ids @> jsonb_build_array(m.id)
+ ) AS retained) material
+ WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.created_at<=$7 AND m.control_kind=''
+ AND (m.direction='incoming' OR m.sent_status='sent')
+ AND (material.retained OR (COALESCE(`+assignedThread+`,$4)=$4
  AND (ref.id IS NULL OR ref.id=$6)
  AND (ref.id=$6 OR (m.sender_id=$8 AND sender.thread_key=$4) OR NOT EXISTS (
     SELECT 1 FROM intent_requests rival JOIN message_jobs job ON job.id=rival.origin_job_id
     WHERE rival.id<>$6 AND rival.bot_id=m.bot_id AND rival.conversation_id=m.conversation_id
       AND job.incoming_message_id<m.id AND (rival.state='open' OR rival.updated_at>=m.created_at)
-      AND (route.topic_id IS NULL OR rival.thread_key='topic:' || route.topic_id)))
+      AND (route.topic_id IS NULL OR rival.thread_key='topic:' || route.topic_id)))))
  AND NOT EXISTS (SELECT 1 FROM intent_requests other JOIN message_jobs origin ON origin.id=other.origin_job_id
     WHERE other.conversation_id=m.conversation_id AND other.bot_id=m.bot_id
       AND (other.id<>$6 OR other.reason_code='source_recalled')
       AND (origin.incoming_message_id=m.id OR other.merged_message_ids @> jsonb_build_array(m.id)))
- ORDER BY m.id DESC LIMIT $5`, record.ConversationID, record.BotID, afterRow, record.ThreadKey, min(limit, domain.GroupRecentLimit+1), record.ID, asOf, record.OriginSenderID)
+ ORDER BY material.retained DESC, ($9 AND m.sender_id=$8) DESC, m.id DESC LIMIT $5`,
+		record.ConversationID, record.BotID, afterRow, record.ThreadKey, min(limit, domain.GroupRecentLimit+1), record.ID, asOf,
+		record.OriginSenderID, record.Kind == "group" && record.ReasonCode == string(domain.WaitCollectFragments))
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +167,7 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
 		}
 		out = append(out, m)
 	}
-	slices.Reverse(out)
+	slices.SortFunc(out, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
 	return out, rows.Err()
 }
 

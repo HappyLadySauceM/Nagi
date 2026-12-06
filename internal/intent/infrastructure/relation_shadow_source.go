@@ -112,7 +112,11 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	if err != nil {
 		return in, nil, fence, err
 	}
-	fence.expiresAt = fence.triggerAt.Add(relationShadowFreshness)
+	freshness := relationShadowFreshness
+	if scopeSQL == groupParticipationScopeSQL {
+		freshness = domain.GroupParticipationFreshness
+	}
+	fence.expiresAt = fence.triggerAt.Add(freshness)
 	if fence.triggerAt.After(dbNow) || !dbNow.Before(fence.expiresAt) {
 		return in, nil, fence, ErrRelationShadowStale
 	}
@@ -156,6 +160,8 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
  SELECT id FROM messages WHERE id=$1
  UNION SELECT reply_id FROM quoted
  UNION SELECT source_id FROM quoted
+ UNION SELECT key::bigint FROM jsonb_each_text($7::jsonb)
+ UNION SELECT value::bigint FROM jsonb_each_text($7::jsonb)
  UNION (SELECT id FROM messages WHERE conversation_id=$2 AND bot_id=$3 AND id<$1 AND created_at BETWEEN $4 AND $5
   AND control_kind='' AND (direction='incoming' OR sent_status='sent')
   ORDER BY created_at DESC,id DESC LIMIT $6)
@@ -191,8 +197,10 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	if in.Task.Message.RowID == 0 {
 		return domain.Input{}, nil, fence, ErrRelationShadowUnavailable
 	}
-	for _, snapshot := range active {
-		fence.expiresAt = minTime(fence.expiresAt, snapshot.ExpiresAt)
+	if scopeSQL != groupParticipationScopeSQL {
+		for _, snapshot := range active {
+			fence.expiresAt = minTime(fence.expiresAt, snapshot.ExpiresAt)
+		}
 	}
 	if !dbNow.Before(fence.expiresAt) {
 		return domain.Input{}, nil, fence, ErrRelationShadowStale

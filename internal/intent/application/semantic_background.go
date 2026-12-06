@@ -57,7 +57,8 @@ func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input)
 	if err != nil || ctx.Err() != nil || !policy.Enabled || policy.ReplyMode == "observe_only" {
 		return "background_scope_denied"
 	}
-	if in.GroupParticipation && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead && !policy.AllowHistoryRead) {
+	if in.GroupParticipation && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead &&
+		(!policy.AllowHistoryRead || policy.Version != in.Policy.Version || policy.TemplateVersion != in.Policy.TemplateVersion)) {
 		return "background_history_denied"
 	}
 	if in.ContinuationRepair && (!policy.StoreMessages || !policy.AllowHistoryRead || policy.ReplyMode != "intent_based" || !policy.PermissionGranted("qq.reply.current")) {

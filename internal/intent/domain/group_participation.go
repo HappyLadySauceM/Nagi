@@ -1,12 +1,15 @@
 package domain
 
 import (
-	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"slices"
+	"time"
+
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 const (
-	GroupParticipationVersion = "participation-group.1"
+	GroupParticipationVersion   = "participation-group.1"
+	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -14,8 +17,9 @@ const (
 	GroupRelationOpen         = "open_group"
 	GroupRelationNoResponse   = "no_response"
 
-	ReasonOpenGroupReply         = "open_group_reply"
-	ReasonParticipationUncertain = "participation_ambiguous"
+	ReasonOpenGroupReply            = "open_group_reply"
+	ReasonParticipationUncertain    = "participation_ambiguous"
+	ReasonParticipationTriggerStale = "participation_trigger_stale"
 )
 
 type ReplyPath string
@@ -50,6 +54,9 @@ type GroupParticipationResult struct {
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
 	silent := func(reason string) HardRule {
 		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: reason}
+	}
+	if cls.FailureCode == ReasonParticipationTriggerStale {
+		return silent(ReasonNoResponseNeeded)
 	}
 	if in.Policy.AllowHistoryRead && len(cls.GroupParticipationHistory) > 0 {
 		in.Recent = slices.Concat(in.Recent, cls.GroupParticipationHistory)
