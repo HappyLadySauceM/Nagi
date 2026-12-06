@@ -17,6 +17,7 @@ import (
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -410,5 +411,44 @@ func TestInboundLedgerIncludesUndecidedMessages(t *testing.T) {
 	rows, err = repo.ListInbound(ctx, query)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("other account lookup = %+v, error = %v", rows, err)
+	}
+}
+
+func TestInboundLedgerProjectsMentionsOnlyWithHistoryAccess(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	_, bot, conversation := seedJob(t, pool)
+	_, err := pool.Exec(ctx, `UPDATE messages SET text_content='你知道是谁嘛？',
+ segments='[{"type":"at","data":{"qq":772201,"name":"忽略"}},{"type":"text","data":{"text":"你知道是谁嘛？"}},{"type":"at","data":{"qq":"all"}}]'
+ WHERE conversation_id=$1`, conversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO scope_policies (bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read)
+ SELECT bot_id,kind,target_id,true,true,true FROM conversations WHERE id=$1 ON CONFLICT(bot_id,scope_type,scope_id)
+ DO UPDATE SET enabled=true,store_messages=true,allow_history_read=true`, conversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := NewDecisionsRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := contracts.InboundQuery{BotID: bot, ConversationID: conversation, Limit: 1, AuditVisibleOnly: true}
+	rows, err := repo.ListInbound(ctx, query)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("inbound rows = %+v, err = %v", rows, err)
+	}
+	got := ob.MentionText(rows[0].MentionSegments, rows[0].Text, nil)
+	if got != "@772201你知道是谁嘛？@全体成员" || len(rows[0].MentionSegments[0].Data) != 1 {
+		t.Fatalf("projected mention = %q, segments = %+v", got, rows[0].MentionSegments)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE scope_policies p SET allow_history_read=false FROM conversations c
+ WHERE c.id=$1 AND p.bot_id=c.bot_id AND p.scope_type=c.kind AND p.scope_id=c.target_id`, conversation); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = repo.ListInbound(ctx, query)
+	if err != nil || len(rows) != 1 || rows[0].Text != "" || len(rows[0].MentionSegments) != 0 {
+		t.Fatalf("restricted inbound rows = %+v, err = %v", rows, err)
 	}
 }

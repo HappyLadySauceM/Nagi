@@ -31,13 +31,14 @@ const (
 // Message is one normalized history or current message.
 // Message 是一条归一化的历史或当前消息。
 type Message struct {
-	RowID     int64 `json:",omitempty"`
-	Segments  []obdomain.Segment
-	MessageID int64
-	SenderID  int64
-	IsBot     bool
-	Text      string
-	CreatedAt time.Time
+	RowID           int64 `json:",omitempty"`
+	Segments        []obdomain.Segment
+	MentionSegments []obdomain.Segment `json:",omitempty"`
+	MessageID       int64
+	SenderID        int64
+	IsBot           bool
+	Text            string
+	CreatedAt       time.Time
 }
 
 // IsSelf identifies the receiving account by ID, even when a stored role flag is stale.

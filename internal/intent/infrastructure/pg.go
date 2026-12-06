@@ -22,6 +22,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
 // DecisionsRepo persists final decisions into intent_decisions.
@@ -524,13 +525,21 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 		SELECT m.id, COALESCE(m.platform_message_id, 0), m.sender_id, m.conversation_id::text,
 		       CASE WHEN NOT $6 OR v.allow_history_read THEN left(m.text_content,801) ELSE '' END, m.created_at,
 		       CASE WHEN NOT $6 OR v.allow_history_read THEN jsonb_path_query_array(m.segments, '$[*].type') ELSE '[]'::jsonb END,
+		       CASE WHEN c.kind='group' THEN c.target_id ELSE 0 END,
+		       CASE WHEN (NOT $6 OR v.allow_history_read) AND m.segments @> '[{"type":"at"}]'::jsonb THEN (
+		           SELECT jsonb_agg(jsonb_build_object('type',s.value->>'type','data',
+		                  CASE WHEN s.value->>'type'='at' THEN jsonb_build_object('qq',s.value->'data'->>'qq')
+		                       ELSE jsonb_build_object('text',left(s.value->'data'->>'text',801)) END) ORDER BY s.ordinality)
+		           FROM jsonb_array_elements(m.segments) WITH ORDINALITY s(value,ordinality)
+		           WHERE s.value->>'type' IN ('text','at')
+		       ) ELSE '[]'::jsonb END,
 		       COALESCE(j.id, 0), COALESCE(j.traceparent, ''), COALESCE(j.status, ''),
 		       COALESCE(j.last_error_code, ''), COALESCE(d.id, 0), COALESCE(d.decision, ''),
 		       COALESCE(d.reason_code, ''), COALESCE(d.model, ''),
 		       CASE WHEN $4::bigint > 0 THEN to_jsonb(ARRAY(
 		           SELECT id FROM intent_decisions WHERE job_id=j.id ORDER BY id DESC
 		       )) ELSE '[]'::jsonb END
-		FROM messages m LEFT JOIN visible v ON v.id=m.conversation_id
+		FROM messages m JOIN conversations c ON c.id=m.conversation_id LEFT JOIN visible v ON v.id=m.conversation_id
 		LEFT JOIN message_jobs j ON j.incoming_message_id=m.id
 		LEFT JOIN LATERAL (
 		    SELECT id, decision, reason_code, model FROM intent_decisions
@@ -549,11 +558,15 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 	items := make([]contracts.InboundRecord, 0, q.Limit)
 	for rows.Next() {
 		var item contracts.InboundRecord
-		var types, decisionIDs []byte
+		var types, mentionSegments, decisionIDs []byte
 		if err := rows.Scan(&item.MessageID, &item.PlatformMessageID, &item.SenderID,
-			&item.ConversationID, &item.Text, &item.ReceivedAt, &types, &item.JobID,
+			&item.ConversationID, &item.Text, &item.ReceivedAt, &types, &item.GroupID, &mentionSegments, &item.JobID,
 			&item.TraceParent, &item.JobStatus, &item.JobError, &item.DecisionID,
 			&item.Decision, &item.ReasonCode, &item.Model, &decisionIDs); err != nil {
+			return nil, err
+		}
+		item.MentionSegments, err = ob.SegmentsFromWire(mentionSegments)
+		if err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(types, &item.SegmentTypes); err != nil {

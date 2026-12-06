@@ -12,6 +12,40 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
+func TestGroupMemberNamesUsesOnlyRequestedAccountAndGroup(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	repo, err := NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bot := range []int64{772001, 772002} {
+		if err := repo.UpsertBotAccount(ctx, bot, "机器人"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, scope := range [][2]int64{{772001, 772101}, {772001, 772102}, {772002, 772101}} {
+		members := []domain.GroupMember{{UserID: 772201, Card: "其他群或账号"}}
+		if scope == [2]int64{772001, 772101} {
+			members = []domain.GroupMember{
+				{UserID: 772201, Card: "群名片", Nickname: "昵称"},
+				{UserID: 772202, Card: " ", Nickname: "备用昵称"},
+				{UserID: 772203, Card: "未提及"},
+			}
+		}
+		for i := range members {
+			members[i].GroupID = scope[1]
+		}
+		if err := repo.UpsertGroupMembers(ctx, scope[0], scope[1], members); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names, err := repo.GroupMemberNames(ctx, 772001, 772101, []int64{772201, 772202, 772299})
+	if err != nil || len(names) != 2 || names[772201] != "群名片" || names[772202] != "备用昵称" {
+		t.Fatalf("names = %+v, err = %v", names, err)
+	}
+}
+
 // TestDirectoryRoundTrip verifies bot account, contact, group and member upserts
 // plus the paginated listings.
 // TestDirectoryRoundTrip 验证账号、联系人、群与成员的 upsert 以及分页列表。

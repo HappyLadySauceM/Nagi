@@ -231,6 +231,25 @@ func (r *Repo) ListGroupMembers(ctx context.Context, botID, groupID int64, q dom
 	return page, err
 }
 
+func (r *Repo) GroupMemberNames(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]string, error) {
+	rows, err := r.pool.Client.GroupMember.Query().
+		Where(groupmember.BotID(botID), groupmember.GroupID(groupID), groupmember.UserIDIn(userIDs...)).
+		Select(groupmember.FieldUserID, groupmember.FieldCard, groupmember.FieldNickname).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(rows))
+	for _, row := range rows {
+		name := strings.Join(strings.Fields(row.Card), " ")
+		if name == "" {
+			name = strings.Join(strings.Fields(row.Nickname), " ")
+		}
+		names[row.UserID] = name
+	}
+	return names, nil
+}
+
 // DeleteGroupMember removes one member row; re-running it is harmless.
 // DeleteGroupMember 删除单条成员行；重复执行无副作用。
 func (r *Repo) DeleteGroupMember(ctx context.Context, botID, groupID, userID int64) error {

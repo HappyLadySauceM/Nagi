@@ -83,6 +83,7 @@ type Options struct {
 	// CanSend 解析包含配置默认值的实时发送授权。
 	CanSend       func(map[string]bool) bool
 	Media         media.MessageReader
+	MentionNames  func(context.Context, int64, int64, []int64) (map[int64]string, error)
 	HistoryImages func(context.Context, int64, string, string, int64, int64) ([]obdomain.Segment, error)
 	// Memory supplies approved long-term memories; nil disables recall.
 	// Memory 提供已批准的长期记忆；nil 表示不召回。
@@ -114,6 +115,7 @@ type Options struct {
 type Replier struct {
 	canSend       func(map[string]bool) bool
 	media         media.MessageReader
+	mentionNames  func(context.Context, int64, int64, []int64) (map[int64]string, error)
 	historyImages func(context.Context, int64, string, string, int64, int64) ([]obdomain.Segment, error)
 	memory        memorycontracts.Reader
 	runtime       agentcontracts.Runtime
@@ -142,7 +144,7 @@ func NewReplier(opts Options) (*Replier, error) {
 		opts.MaxTokens = 400
 	}
 	return &Replier{
-		canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
+		canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, mentionNames: opts.MentionNames, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
 		recorder: opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
 		botName: opts.BotName, maxTokens: opts.MaxTokens, prompts: opts.Prompts,
 		botNameNow: opts.BotNameProvider, maxTokensNow: opts.MaxTokensProvider,
@@ -251,7 +253,23 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	if task.ReplySemanticV3 && task.Kind == "group" && task.Message.SenderID > 0 && task.Message.SenderID != task.BotID {
 		marker = "NAGI_FOCUS_" + uuid.NewString()
 	}
-	messages, replyPrompt := r.buildMessages(ctx, task, history, memories, marker)
+	currentSegments := task.Segments
+	if len(currentSegments) == 0 {
+		currentSegments = task.Message.Segments
+	}
+	var mentionNames map[int64]string
+	if task.Kind == "group" && r.mentionNames != nil {
+		segments := [][]obdomain.Segment{currentSegments}
+		for _, m := range history {
+			if !m.IsSelf(task.BotID) && (task.Message.MessageID == 0 || m.MessageID != task.Message.MessageID) {
+				segments = append(segments, replyMentionSegments(m))
+			}
+		}
+		if ids := obdomain.MentionIDs(segments...); len(ids) > 0 {
+			mentionNames, _ = r.mentionNames(ctx, task.BotID, task.TargetID, ids)
+		}
+	}
+	messages, replyPrompt := r.buildMessages(ctx, task, history, memories, marker, currentSegments, mentionNames)
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
@@ -271,7 +289,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 				}
 				bounded = append(bounded, seg)
 			}
-			parts, err := r.media.Parts(mediaCtx, task.BotID, task.ConversationID, bounded, text)
+			parts, err := r.media.Parts(mediaCtx, task.BotID, task.ConversationID, obdomain.RenderMentions(bounded, mentionNames), text)
 			for i := range parts {
 				if parts[i].SourceSegment != nil && limited[*parts[i].SourceSegment] {
 					parts[i].PictureSegment = parts[i].SourceSegment
@@ -280,7 +298,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			return parts, err
 		}
 		phaseStart = time.Now()
-		parts, prepareErr := prepare(ctx, task.Segments, messages[len(messages)-1].Content)
+		parts, prepareErr := prepare(ctx, currentSegments, messages[len(messages)-1].Content)
 		phaseMS["current_media"] = time.Since(phaseStart).Milliseconds()
 		if prepareErr != nil {
 			if err := auditcontracts.FinishEvent(ctx, contextEvent, "failed", "current_media_failed", map[string]any{"phase_ms": phaseMS}); err != nil {
@@ -962,7 +980,7 @@ func splitFinalFocus(text, marker string) (string, string) {
 // buildMessages assembles the system prompt, approved long-term memory,
 // authorized history and the current message.
 // buildMessages 组装系统提示、已批准长期记忆、授权历史与当前消息。
-func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, memories []memorycontracts.RecallItem, marker string) ([]domain.ChatMessage, intentdomain.Prompt) {
+func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, memories []memorycontracts.RecallItem, marker string, currentSegments []obdomain.Segment, mentionNames map[int64]string) ([]domain.ChatMessage, intentdomain.Prompt) {
 	name := r.currentBotName(ctx)
 	if name == "" {
 		name = "助手"
@@ -1019,14 +1037,21 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		}
 		messages = append(messages, domain.ChatMessage{
 			Role:    "user",
-			Content: fmt.Sprintf("[用户%d] %s", m.SenderID, m.Text),
+			Content: fmt.Sprintf("[用户%d] %s", m.SenderID, obdomain.MentionText(replyMentionSegments(m), m.Text, mentionNames)),
 		})
 	}
 	messages = append(messages, domain.ChatMessage{
 		Role:    "user",
-		Content: fmt.Sprintf("[用户%d] %s", task.Message.SenderID, task.Message.Text),
+		Content: fmt.Sprintf("[用户%d] %s", task.Message.SenderID, obdomain.MentionText(currentSegments, task.Message.Text, mentionNames)),
 	})
 	return messages, prompt
+}
+
+func replyMentionSegments(message intentdomain.Message) []obdomain.Segment {
+	if len(message.MentionSegments) > 0 {
+		return message.MentionSegments
+	}
+	return message.Segments
 }
 
 // recallMemories loads a bounded memory context for one reply run. Memory is

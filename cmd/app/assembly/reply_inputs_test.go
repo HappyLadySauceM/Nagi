@@ -98,7 +98,9 @@ func testReplyInputs(t *testing.T, mode string) {
 	other := ingest(owner+1, "我的屏幕刚才黑了")
 	var first, second, later conversation.IngestResult
 	race := &replyInputRaceLedger{Coordinator: ledger, arrive: func() {
-		first = ingest(owner, "能不能找个卫戍协议的教程")
+		first = ingest(owner, "能不能找个卫戍协议的教程",
+			ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": "5720"}},
+			ob.Text("能不能找个卫戍协议的教程"))
 		if mode == "existing plan" {
 			_, err := pool.Exec(ctx, `UPDATE message_jobs SET last_error_code='decision_resume' WHERE id=$1`, first.JobID)
 			must(err)
@@ -170,6 +172,9 @@ func testReplyInputs(t *testing.T, mode string) {
 			if calls == 2 && (task.ReplyPath != intent.ReplyPathToolMedia || !strings.Contains(task.Message.Text, "能不能找个卫戍协议的教程") ||
 				strings.Contains(task.Message.Text, "我打不明白") != thirdBefore) {
 				t.Fatalf("candidate generation received %q (%s)", task.Message.Text, task.ReplyPath)
+			}
+			if calls == 2 && !strings.Contains(ob.MentionText(task.Segments, task.Message.Text, nil), "\n@5720能不能找个卫戍协议的教程") {
+				t.Fatalf("merged mention and text lost their order: %+v", task.Segments)
 			}
 			target := group
 			if mode == "cross-target receipt" {

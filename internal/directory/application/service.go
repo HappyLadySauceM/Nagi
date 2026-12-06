@@ -43,6 +43,7 @@ type Repository interface {
 	ListContacts(ctx context.Context, botID int64, q domain.PageQuery) (domain.ContactPage, error)
 	ListGroups(ctx context.Context, botID int64, q domain.PageQuery) (domain.GroupPage, error)
 	ListGroupMembers(ctx context.Context, botID, groupID int64, q domain.PageQuery) (domain.MemberPage, error)
+	GroupMemberNames(context.Context, int64, int64, []int64) (map[int64]string, error)
 	// ListBotAccounts returns stored account rows for nickname lookup.
 	// ListBotAccounts 返回已存储的账号行，用于查询昵称。
 	ListBotAccounts(ctx context.Context) ([]domain.BotAccount, error)
@@ -205,6 +206,15 @@ func (s *Service) Contacts(ctx context.Context, botID int64, q domain.PageQuery)
 // Groups 返回该账号的一页群目录。
 func (s *Service) Groups(ctx context.Context, botID int64, q domain.PageQuery) (domain.GroupPage, error) {
 	return s.repo.ListGroups(ctx, botID, q.Normalized())
+}
+
+// GroupMemberNames reads cached display names within the specified account and group.
+// GroupMemberNames 读取指定机器人账号和群内的缓存显示名。
+func (s *Service) GroupMemberNames(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]string, error) {
+	if botID <= 0 || groupID <= 0 || len(userIDs) == 0 {
+		return nil, nil
+	}
+	return s.repo.GroupMemberNames(ctx, botID, groupID, userIDs)
 }
 
 // BotGroupRole returns the bot's role in one group for save-time and

@@ -26,7 +26,7 @@ func TestBuildMessagesConsumesChatPrompt(t *testing.T) {
 	messages, replyPrompt := r.buildMessages(context.Background(), intentdomain.Task{
 		BotID: 1, Kind: "group", TargetID: 700, ConversationID: "conv",
 		Message: intentdomain.Message{SenderID: 1001, Text: "你好"},
-	}, nil, nil, "")
+	}, nil, nil, "", nil, nil)
 	if len(messages) == 0 || messages[0].Role != "system" || !strings.Contains(messages[0].Content, "自定义聊天系统提示") {
 		t.Fatalf("chat prompt not consumed: %+v", messages)
 	}

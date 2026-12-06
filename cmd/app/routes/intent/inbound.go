@@ -15,6 +15,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -96,7 +97,7 @@ func (h *Handler) Inbound(w http.ResponseWriter, r *http.Request) {
 		items = append(items, inboundItem{
 			MessageIngress: v1.MessageIngress{
 				MessageID: record.MessageID, PlatformMessageID: record.PlatformMessageID,
-				SenderID: record.SenderID, Text: boundContextText(record.Text),
+				SenderID: record.SenderID, Text: h.mentionText(r.Context(), botID, record.GroupID, record.Text, record.MentionSegments),
 				SegmentTypes: record.SegmentTypes, ReceivedAt: record.ReceivedAt,
 				TraceID: traceID, JobStatus: record.JobStatus,
 			},
@@ -138,6 +139,16 @@ func (h *Handler) Inbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	common.WriteSuccess(w, item)
+}
+
+func (h *Handler) mentionText(ctx context.Context, bot, group int64, text string, segments []ob.Segment) string {
+	var names map[int64]string
+	if h.svcCtx.Directory != nil && group > 0 {
+		if ids := ob.MentionIDs(segments); len(ids) != 0 {
+			names, _ = h.svcCtx.Directory.GroupMemberNames(ctx, bot, group, ids)
+		}
+	}
+	return boundContextText(ob.MentionText(segments, text, names))
 }
 
 // attachInboundMedia uses the shared media projection for retained source evidence.
