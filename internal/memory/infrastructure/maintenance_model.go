@@ -11,8 +11,13 @@ import (
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	einoschema "github.com/cloudwego/eino/schema"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
+	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
@@ -104,11 +109,20 @@ func (m *ModelMaintenance) AssessMemories(ctx context.Context, batch domain.Main
 	if err != nil {
 		return nil, err
 	}
+	ctx, span := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/memory").Start(ctx, "nagi.memory.maintenance.model", trace.WithAttributes(
+		attribute.String("langfuse.observation.type", "generation"),
+		attribute.String("langfuse.observation.model.name", resolved.Profile.Model),
+		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(maintenancePrompt)),
+	))
+	defer span.End()
 	response, err := model.Generate(ctx, []*einoschema.Message{einoschema.SystemMessage(maintenancePrompt), einoschema.UserMessage(string(payload))})
 	if err != nil {
+		span.SetStatus(codes.Error, "model call failed")
 		return nil, err
 	}
+	recordMemoryModelUsage(span, response)
 	if response == nil {
+		span.SetStatus(codes.Error, "empty model response")
 		return nil, fmt.Errorf("memory maintenance: empty model response")
 	}
 	var output struct {
@@ -120,6 +134,7 @@ func (m *ModelMaintenance) AssessMemories(ctx context.Context, batch domain.Main
 	decoder := json.NewDecoder(strings.NewReader(response.Content))
 	decoder.DisallowUnknownFields()
 	if !json.Valid([]byte(response.Content)) || decoder.Decode(&output) != nil || output.Archive == nil {
+		span.SetStatus(codes.Error, "invalid maintenance result")
 		return nil, fmt.Errorf("memory maintenance: invalid model response")
 	}
 	out := make([]domain.ArchiveDecision, 0, len(*output.Archive))
