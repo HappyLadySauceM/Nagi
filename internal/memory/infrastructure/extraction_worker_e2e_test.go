@@ -25,11 +25,15 @@ import (
 )
 
 type recordingExtractor struct {
+	botID    int64
 	mu       sync.Mutex
 	requests []domain.ExtractionRequest
 }
 
 func (r *recordingExtractor) Extract(_ context.Context, request domain.ExtractionRequest) ([]domain.ExtractionCandidate, error) {
+	if request.Scope.BotID != r.botID {
+		return nil, nil
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requests = append(r.requests, request)
@@ -126,7 +130,7 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM bot_accounts WHERE bot_id=$1`, botID)
 	})
 
-	extractor := &recordingExtractor{}
+	extractor := &recordingExtractor{botID: botID}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker, err := memoryapp.NewExtractionWorker(repo, extractor, scopeService, memoryapp.ExtractionWorkerOptions{
 		Enabled:          func() bool { return true },

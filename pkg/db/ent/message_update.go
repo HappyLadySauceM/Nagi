@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
@@ -271,6 +272,21 @@ func (_u *MessageUpdate) ClearMemoryAuthorizationEventID() *MessageUpdate {
 	return _u
 }
 
+// AddForgottenMemoryOriginIDs adds the "forgotten_memory_origins" edge to the ForgottenMemoryOrigin entity by IDs.
+func (_u *MessageUpdate) AddForgottenMemoryOriginIDs(ids ...uuid.UUID) *MessageUpdate {
+	_u.mutation.AddForgottenMemoryOriginIDs(ids...)
+	return _u
+}
+
+// AddForgottenMemoryOrigins adds the "forgotten_memory_origins" edges to the ForgottenMemoryOrigin entity.
+func (_u *MessageUpdate) AddForgottenMemoryOrigins(v ...*ForgottenMemoryOrigin) *MessageUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddForgottenMemoryOriginIDs(ids...)
+}
+
 // AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
 func (_u *MessageUpdate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdate {
 	_u.mutation.AddPersonalProfileObservationIDs(ids...)
@@ -480,6 +496,27 @@ func (_u *MessageUpdate) AddMemoryExtractionJobsMessageID(v ...*MemoryExtraction
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdate) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearForgottenMemoryOrigins clears all "forgotten_memory_origins" edges to the ForgottenMemoryOrigin entity.
+func (_u *MessageUpdate) ClearForgottenMemoryOrigins() *MessageUpdate {
+	_u.mutation.ClearForgottenMemoryOrigins()
+	return _u
+}
+
+// RemoveForgottenMemoryOriginIDs removes the "forgotten_memory_origins" edge to ForgottenMemoryOrigin entities by IDs.
+func (_u *MessageUpdate) RemoveForgottenMemoryOriginIDs(ids ...uuid.UUID) *MessageUpdate {
+	_u.mutation.RemoveForgottenMemoryOriginIDs(ids...)
+	return _u
+}
+
+// RemoveForgottenMemoryOrigins removes "forgotten_memory_origins" edges to ForgottenMemoryOrigin entities.
+func (_u *MessageUpdate) RemoveForgottenMemoryOrigins(v ...*ForgottenMemoryOrigin) *MessageUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveForgottenMemoryOriginIDs(ids...)
 }
 
 // ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
@@ -841,6 +878,51 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.ForgottenMemoryOriginsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedForgottenMemoryOriginsIDs(); len(nodes) > 0 && !_u.mutation.ForgottenMemoryOriginsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ForgottenMemoryOriginsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.PersonalProfileObservationsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1673,6 +1755,21 @@ func (_u *MessageUpdateOne) ClearMemoryAuthorizationEventID() *MessageUpdateOne 
 	return _u
 }
 
+// AddForgottenMemoryOriginIDs adds the "forgotten_memory_origins" edge to the ForgottenMemoryOrigin entity by IDs.
+func (_u *MessageUpdateOne) AddForgottenMemoryOriginIDs(ids ...uuid.UUID) *MessageUpdateOne {
+	_u.mutation.AddForgottenMemoryOriginIDs(ids...)
+	return _u
+}
+
+// AddForgottenMemoryOrigins adds the "forgotten_memory_origins" edges to the ForgottenMemoryOrigin entity.
+func (_u *MessageUpdateOne) AddForgottenMemoryOrigins(v ...*ForgottenMemoryOrigin) *MessageUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddForgottenMemoryOriginIDs(ids...)
+}
+
 // AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
 func (_u *MessageUpdateOne) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdateOne {
 	_u.mutation.AddPersonalProfileObservationIDs(ids...)
@@ -1882,6 +1979,27 @@ func (_u *MessageUpdateOne) AddMemoryExtractionJobsMessageID(v ...*MemoryExtract
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdateOne) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearForgottenMemoryOrigins clears all "forgotten_memory_origins" edges to the ForgottenMemoryOrigin entity.
+func (_u *MessageUpdateOne) ClearForgottenMemoryOrigins() *MessageUpdateOne {
+	_u.mutation.ClearForgottenMemoryOrigins()
+	return _u
+}
+
+// RemoveForgottenMemoryOriginIDs removes the "forgotten_memory_origins" edge to ForgottenMemoryOrigin entities by IDs.
+func (_u *MessageUpdateOne) RemoveForgottenMemoryOriginIDs(ids ...uuid.UUID) *MessageUpdateOne {
+	_u.mutation.RemoveForgottenMemoryOriginIDs(ids...)
+	return _u
+}
+
+// RemoveForgottenMemoryOrigins removes "forgotten_memory_origins" edges to ForgottenMemoryOrigin entities.
+func (_u *MessageUpdateOne) RemoveForgottenMemoryOrigins(v ...*ForgottenMemoryOrigin) *MessageUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveForgottenMemoryOriginIDs(ids...)
 }
 
 // ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
@@ -2273,6 +2391,51 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.ForgottenMemoryOriginsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedForgottenMemoryOriginsIDs(); len(nodes) > 0 && !_u.mutation.ForgottenMemoryOriginsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ForgottenMemoryOriginsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.PersonalProfileObservationsCleared() {
 		edge := &sqlgraph.EdgeSpec{

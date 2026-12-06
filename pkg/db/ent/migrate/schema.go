@@ -359,6 +359,41 @@ var (
 			},
 		},
 	}
+	// ForgottenMemoryOriginsColumns holds the columns for the "forgotten_memory_origins" table.
+	ForgottenMemoryOriginsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "memory_id", Type: field.TypeUUID},
+		{Name: "category", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "subject_type", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "subject_id", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "message_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+	}
+	// ForgottenMemoryOriginsTable holds the schema information for the "forgotten_memory_origins" table.
+	ForgottenMemoryOriginsTable = &schema.Table{
+		Name:       "forgotten_memory_origins",
+		Columns:    ForgottenMemoryOriginsColumns,
+		PrimaryKey: []*schema.Column{ForgottenMemoryOriginsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "forgotten_memory_origins_message_id_fkey",
+				Columns:    []*schema.Column{ForgottenMemoryOriginsColumns[5]},
+				RefColumns: []*schema.Column{MessagesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "forgotten_memory_origins_memory_message",
+				Unique:  true,
+				Columns: []*schema.Column{ForgottenMemoryOriginsColumns[1], ForgottenMemoryOriginsColumns[5]},
+			},
+			{
+				Name:    "forgotten_memory_origins_source",
+				Unique:  false,
+				Columns: []*schema.Column{ForgottenMemoryOriginsColumns[5]},
+			},
+		},
+	}
 	// GroupMembersColumns holds the columns for the "group_members" table.
 	GroupMembersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -1259,6 +1294,8 @@ var (
 		{Name: "maintenance_reviewed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "recall_count", Type: field.TypeInt64, Default: schema.Expr("0")},
 		{Name: "last_recalled_at", Type: field.TypeTime, Nullable: true},
+		{Name: "effective_use_count", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "last_effective_use_at", Type: field.TypeTime, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
@@ -1273,19 +1310,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memories_bot_accounts_memories_bot_id",
-				Columns:    []*schema.Column{MemoriesColumns[30]},
+				Columns:    []*schema.Column{MemoriesColumns[32]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "memories_conversations_source_conversation",
-				Columns:    []*schema.Column{MemoriesColumns[31]},
+				Columns:    []*schema.Column{MemoriesColumns[33]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "memories_messages_memories_source_message_id",
-				Columns:    []*schema.Column{MemoriesColumns[32]},
+				Columns:    []*schema.Column{MemoriesColumns[34]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1294,7 +1331,7 @@ var (
 			{
 				Name:    "memories_conversation_subject",
 				Unique:  false,
-				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[31], MemoriesColumns[11], MemoriesColumns[12], MemoriesColumns[17]},
+				Columns: []*schema.Column{MemoriesColumns[32], MemoriesColumns[33], MemoriesColumns[11], MemoriesColumns[12], MemoriesColumns[17]},
 			},
 			{
 				Name:    "memories_due_purge",
@@ -1307,7 +1344,7 @@ var (
 			{
 				Name:    "memories_fact_key_live",
 				Unique:  true,
-				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[13]},
+				Columns: []*schema.Column{MemoriesColumns[32], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[13]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((fact_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))",
 				},
@@ -1315,7 +1352,7 @@ var (
 			{
 				Name:    "memories_visibility",
 				Unique:  false,
-				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[17]},
+				Columns: []*schema.Column{MemoriesColumns[32], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[17]},
 			},
 			{
 				Name:    "memories_dedupe_key",
@@ -1459,6 +1496,42 @@ var (
 				Name:    "memory_consent_proposal_fact",
 				Unique:  false,
 				Columns: []*schema.Column{MemoryConsentProposalsColumns[1], MemoryConsentProposalsColumns[2], MemoryConsentProposalsColumns[3]},
+			},
+		},
+	}
+	// MemoryEventsColumns holds the columns for the "memory_events" table.
+	MemoryEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "memory_id", Type: field.TypeUUID},
+		{Name: "related_memory_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "operation", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "job_id", Type: field.TypeUUID, Nullable: true},
+	}
+	// MemoryEventsTable holds the schema information for the "memory_events" table.
+	MemoryEventsTable = &schema.Table{
+		Name:       "memory_events",
+		Columns:    MemoryEventsColumns,
+		PrimaryKey: []*schema.Column{MemoryEventsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "memory_events_job_id_fkey",
+				Columns:    []*schema.Column{MemoryEventsColumns[6]},
+				RefColumns: []*schema.Column{MemoryMaintenanceJobsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_events_memory_date",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryEventsColumns[1], MemoryEventsColumns[2], MemoryEventsColumns[5], MemoryEventsColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						MemoryEventsColumns[5].Name: true,
+					},
+				},
 			},
 		},
 	}
@@ -1607,6 +1680,57 @@ var (
 			},
 		},
 	}
+	// MemoryMaintenanceJobsColumns holds the columns for the "memory_maintenance_jobs" table.
+	MemoryMaintenanceJobsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "scope_kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "scope_id", Type: field.TypeInt64},
+		{Name: "trigger_kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "items_examined", Type: field.TypeInt32, Default: 0},
+		{Name: "items_changed", Type: field.TypeInt32, Default: 0},
+		{Name: "action_counts", Type: field.TypeJSON, Default: schema.Expr("'{}'::jsonb")},
+		{Name: "reserved_tokens", Type: field.TypeInt32, Default: 0},
+		{Name: "input_tokens", Type: field.TypeInt32, Nullable: true},
+		{Name: "output_tokens", Type: field.TypeInt32, Nullable: true},
+		{Name: "error_code", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "finished_at", Type: field.TypeTime, Nullable: true},
+		{Name: "retried_at", Type: field.TypeTime, Nullable: true},
+		{Name: "run_id", Type: field.TypeUUID},
+	}
+	// MemoryMaintenanceJobsTable holds the schema information for the "memory_maintenance_jobs" table.
+	MemoryMaintenanceJobsTable = &schema.Table{
+		Name:       "memory_maintenance_jobs",
+		Columns:    MemoryMaintenanceJobsColumns,
+		PrimaryKey: []*schema.Column{MemoryMaintenanceJobsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "memory_maintenance_jobs_run_id_fkey",
+				Columns:    []*schema.Column{MemoryMaintenanceJobsColumns[16]},
+				RefColumns: []*schema.Column{MemoryMaintenanceRunsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_maintenance_jobs_bot_date",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryMaintenanceJobsColumns[1], MemoryMaintenanceJobsColumns[13], MemoryMaintenanceJobsColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						MemoryMaintenanceJobsColumns[13].Name: true,
+					},
+				},
+			},
+			{
+				Name:    "memory_maintenance_jobs_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryMaintenanceJobsColumns[13]},
+			},
+		},
+	}
 	// MemoryMaintenanceRunsColumns holds the columns for the "memory_maintenance_runs" table.
 	MemoryMaintenanceRunsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1614,6 +1738,7 @@ var (
 		{Name: "bot_id", Type: field.TypeInt64},
 		{Name: "group_id", Type: field.TypeInt64},
 		{Name: "user_id", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "requested_trigger", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "next_review_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "claim", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_until", Type: field.TypeTime, Nullable: true},
@@ -1632,7 +1757,7 @@ var (
 			{
 				Name:    "memory_maintenance_due",
 				Unique:  false,
-				Columns: []*schema.Column{MemoryMaintenanceRunsColumns[5], MemoryMaintenanceRunsColumns[0]},
+				Columns: []*schema.Column{MemoryMaintenanceRunsColumns[6], MemoryMaintenanceRunsColumns[0]},
 			},
 		},
 	}
@@ -2069,6 +2194,7 @@ var (
 		ContactsTable,
 		ConversationsTable,
 		ForgottenMemoriesTable,
+		ForgottenMemoryOriginsTable,
 		GroupMembersTable,
 		GroupSourceRecallsTable,
 		GroupTopicsTable,
@@ -2096,9 +2222,11 @@ var (
 		MemoryConsentEventsTable,
 		MemoryConsentGrantsTable,
 		MemoryConsentProposalsTable,
+		MemoryEventsTable,
 		MemoryExtractionCursorsTable,
 		MemoryExtractionJobsTable,
 		MemoryFactSourcesTable,
+		MemoryMaintenanceJobsTable,
 		MemoryMaintenanceRunsTable,
 		MemoryReplacementsTable,
 		MessagesTable,
@@ -2168,6 +2296,7 @@ func init() {
 	ForgottenMemoriesTable.Annotation = &entsql.Annotation{
 		Table: "forgotten_memories",
 	}
+	ForgottenMemoryOriginsTable.ForeignKeys[0].RefTable = MessagesTable
 	GroupMembersTable.ForeignKeys[0].RefTable = BotAccountsTable
 	GroupMembersTable.Annotation = &entsql.Annotation{
 		Table: "group_members",
@@ -2340,6 +2469,7 @@ func init() {
 		"memory_consent_proposal_status_check":   "(status IN ('pending', 'confirmed', 'cancelled', 'invalidated'))",
 		"memory_consent_proposal_targets_check":  "(jsonb_typeof(target_groups) = 'array' AND jsonb_array_length(target_groups) > 0)",
 	}
+	MemoryEventsTable.ForeignKeys[0].RefTable = MemoryMaintenanceJobsTable
 	MemoryExtractionCursorsTable.ForeignKeys[0].RefTable = BotAccountsTable
 	MemoryExtractionCursorsTable.ForeignKeys[1].RefTable = ConversationsTable
 	MemoryExtractionCursorsTable.Annotation = &entsql.Annotation{
@@ -2363,6 +2493,13 @@ func init() {
 	MemoryFactSourcesTable.ForeignKeys[1].RefTable = MessagesTable
 	MemoryFactSourcesTable.Annotation = &entsql.Annotation{
 		Table: "memory_fact_sources",
+	}
+	MemoryMaintenanceJobsTable.ForeignKeys[0].RefTable = MemoryMaintenanceRunsTable
+	MemoryMaintenanceJobsTable.Annotation = &entsql.Annotation{
+		Table: "memory_maintenance_jobs",
+	}
+	MemoryMaintenanceJobsTable.Annotation.Checks = map[string]string{
+		"memory_maintenance_jobs_status_check": "status IN ('running','succeeded','failed')",
 	}
 	MemoryMaintenanceRunsTable.Annotation = &entsql.Annotation{
 		Table: "memory_maintenance_runs",

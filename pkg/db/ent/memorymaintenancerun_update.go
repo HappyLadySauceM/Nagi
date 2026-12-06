@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
@@ -106,6 +107,20 @@ func (_u *MemoryMaintenanceRunUpdate) AddUserID(v int64) *MemoryMaintenanceRunUp
 	return _u
 }
 
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (_u *MemoryMaintenanceRunUpdate) SetRequestedTrigger(v string) *MemoryMaintenanceRunUpdate {
+	_u.mutation.SetRequestedTrigger(v)
+	return _u
+}
+
+// SetNillableRequestedTrigger sets the "requested_trigger" field if the given value is not nil.
+func (_u *MemoryMaintenanceRunUpdate) SetNillableRequestedTrigger(v *string) *MemoryMaintenanceRunUpdate {
+	if v != nil {
+		_u.SetRequestedTrigger(*v)
+	}
+	return _u
+}
+
 // SetNextReviewAt sets the "next_review_at" field.
 func (_u *MemoryMaintenanceRunUpdate) SetNextReviewAt(v time.Time) *MemoryMaintenanceRunUpdate {
 	_u.mutation.SetNextReviewAt(v)
@@ -160,9 +175,45 @@ func (_u *MemoryMaintenanceRunUpdate) ClearLeaseUntil() *MemoryMaintenanceRunUpd
 	return _u
 }
 
+// AddJobIDs adds the "jobs" edge to the MemoryMaintenanceJob entity by IDs.
+func (_u *MemoryMaintenanceRunUpdate) AddJobIDs(ids ...uuid.UUID) *MemoryMaintenanceRunUpdate {
+	_u.mutation.AddJobIDs(ids...)
+	return _u
+}
+
+// AddJobs adds the "jobs" edges to the MemoryMaintenanceJob entity.
+func (_u *MemoryMaintenanceRunUpdate) AddJobs(v ...*MemoryMaintenanceJob) *MemoryMaintenanceRunUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddJobIDs(ids...)
+}
+
 // Mutation returns the MemoryMaintenanceRunMutation object of the builder.
 func (_u *MemoryMaintenanceRunUpdate) Mutation() *MemoryMaintenanceRunMutation {
 	return _u.mutation
+}
+
+// ClearJobs clears all "jobs" edges to the MemoryMaintenanceJob entity.
+func (_u *MemoryMaintenanceRunUpdate) ClearJobs() *MemoryMaintenanceRunUpdate {
+	_u.mutation.ClearJobs()
+	return _u
+}
+
+// RemoveJobIDs removes the "jobs" edge to MemoryMaintenanceJob entities by IDs.
+func (_u *MemoryMaintenanceRunUpdate) RemoveJobIDs(ids ...uuid.UUID) *MemoryMaintenanceRunUpdate {
+	_u.mutation.RemoveJobIDs(ids...)
+	return _u
+}
+
+// RemoveJobs removes "jobs" edges to MemoryMaintenanceJob entities.
+func (_u *MemoryMaintenanceRunUpdate) RemoveJobs(v ...*MemoryMaintenanceJob) *MemoryMaintenanceRunUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveJobIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -222,6 +273,9 @@ func (_u *MemoryMaintenanceRunUpdate) sqlSave(ctx context.Context) (_node int, e
 	if value, ok := _u.mutation.AddedUserID(); ok {
 		_spec.AddField(memorymaintenancerun.FieldUserID, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.RequestedTrigger(); ok {
+		_spec.SetField(memorymaintenancerun.FieldRequestedTrigger, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.NextReviewAt(); ok {
 		_spec.SetField(memorymaintenancerun.FieldNextReviewAt, field.TypeTime, value)
 	}
@@ -236,6 +290,51 @@ func (_u *MemoryMaintenanceRunUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if _u.mutation.LeaseUntilCleared() {
 		_spec.ClearField(memorymaintenancerun.FieldLeaseUntil, field.TypeTime)
+	}
+	if _u.mutation.JobsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedJobsIDs(); len(nodes) > 0 && !_u.mutation.JobsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.JobsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -334,6 +433,20 @@ func (_u *MemoryMaintenanceRunUpdateOne) AddUserID(v int64) *MemoryMaintenanceRu
 	return _u
 }
 
+// SetRequestedTrigger sets the "requested_trigger" field.
+func (_u *MemoryMaintenanceRunUpdateOne) SetRequestedTrigger(v string) *MemoryMaintenanceRunUpdateOne {
+	_u.mutation.SetRequestedTrigger(v)
+	return _u
+}
+
+// SetNillableRequestedTrigger sets the "requested_trigger" field if the given value is not nil.
+func (_u *MemoryMaintenanceRunUpdateOne) SetNillableRequestedTrigger(v *string) *MemoryMaintenanceRunUpdateOne {
+	if v != nil {
+		_u.SetRequestedTrigger(*v)
+	}
+	return _u
+}
+
 // SetNextReviewAt sets the "next_review_at" field.
 func (_u *MemoryMaintenanceRunUpdateOne) SetNextReviewAt(v time.Time) *MemoryMaintenanceRunUpdateOne {
 	_u.mutation.SetNextReviewAt(v)
@@ -388,9 +501,45 @@ func (_u *MemoryMaintenanceRunUpdateOne) ClearLeaseUntil() *MemoryMaintenanceRun
 	return _u
 }
 
+// AddJobIDs adds the "jobs" edge to the MemoryMaintenanceJob entity by IDs.
+func (_u *MemoryMaintenanceRunUpdateOne) AddJobIDs(ids ...uuid.UUID) *MemoryMaintenanceRunUpdateOne {
+	_u.mutation.AddJobIDs(ids...)
+	return _u
+}
+
+// AddJobs adds the "jobs" edges to the MemoryMaintenanceJob entity.
+func (_u *MemoryMaintenanceRunUpdateOne) AddJobs(v ...*MemoryMaintenanceJob) *MemoryMaintenanceRunUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddJobIDs(ids...)
+}
+
 // Mutation returns the MemoryMaintenanceRunMutation object of the builder.
 func (_u *MemoryMaintenanceRunUpdateOne) Mutation() *MemoryMaintenanceRunMutation {
 	return _u.mutation
+}
+
+// ClearJobs clears all "jobs" edges to the MemoryMaintenanceJob entity.
+func (_u *MemoryMaintenanceRunUpdateOne) ClearJobs() *MemoryMaintenanceRunUpdateOne {
+	_u.mutation.ClearJobs()
+	return _u
+}
+
+// RemoveJobIDs removes the "jobs" edge to MemoryMaintenanceJob entities by IDs.
+func (_u *MemoryMaintenanceRunUpdateOne) RemoveJobIDs(ids ...uuid.UUID) *MemoryMaintenanceRunUpdateOne {
+	_u.mutation.RemoveJobIDs(ids...)
+	return _u
+}
+
+// RemoveJobs removes "jobs" edges to MemoryMaintenanceJob entities.
+func (_u *MemoryMaintenanceRunUpdateOne) RemoveJobs(v ...*MemoryMaintenanceJob) *MemoryMaintenanceRunUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveJobIDs(ids...)
 }
 
 // Where appends a list predicates to the MemoryMaintenanceRunUpdate builder.
@@ -480,6 +629,9 @@ func (_u *MemoryMaintenanceRunUpdateOne) sqlSave(ctx context.Context) (_node *Me
 	if value, ok := _u.mutation.AddedUserID(); ok {
 		_spec.AddField(memorymaintenancerun.FieldUserID, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.RequestedTrigger(); ok {
+		_spec.SetField(memorymaintenancerun.FieldRequestedTrigger, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.NextReviewAt(); ok {
 		_spec.SetField(memorymaintenancerun.FieldNextReviewAt, field.TypeTime, value)
 	}
@@ -494,6 +646,51 @@ func (_u *MemoryMaintenanceRunUpdateOne) sqlSave(ctx context.Context) (_node *Me
 	}
 	if _u.mutation.LeaseUntilCleared() {
 		_spec.ClearField(memorymaintenancerun.FieldLeaseUntil, field.TypeTime)
+	}
+	if _u.mutation.JobsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedJobsIDs(); len(nodes) > 0 && !_u.mutation.JobsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.JobsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   memorymaintenancerun.JobsTable,
+			Columns: []string{memorymaintenancerun.JobsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorymaintenancejob.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &MemoryMaintenanceRun{config: _u.config}
 	_spec.Assign = _node.assignValues

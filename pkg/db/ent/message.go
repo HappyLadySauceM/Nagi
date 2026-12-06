@@ -57,6 +57,8 @@ type Message struct {
 
 // MessageEdges holds the relations/edges for other nodes in the graph.
 type MessageEdges struct {
+	// ForgottenMemoryOrigins holds the value of the forgotten_memory_origins edge.
+	ForgottenMemoryOrigins []*ForgottenMemoryOrigin `json:"forgotten_memory_origins,omitempty"`
 	// PersonalProfileObservations holds the value of the personal_profile_observations edge.
 	PersonalProfileObservations []*PersonalProfileObservation `json:"personal_profile_observations,omitempty"`
 	// CurrentInteractions holds the value of the current_interactions edge.
@@ -87,13 +89,22 @@ type MessageEdges struct {
 	MemoryExtractionJobsMessageID []*MemoryExtractionJob `json:"memory_extraction_jobs_message_id,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [14]bool
+	loadedTypes [15]bool
+}
+
+// ForgottenMemoryOriginsOrErr returns the ForgottenMemoryOrigins value or an error if the edge
+// was not loaded in eager-loading.
+func (e MessageEdges) ForgottenMemoryOriginsOrErr() ([]*ForgottenMemoryOrigin, error) {
+	if e.loadedTypes[0] {
+		return e.ForgottenMemoryOrigins, nil
+	}
+	return nil, &NotLoadedError{edge: "forgotten_memory_origins"}
 }
 
 // PersonalProfileObservationsOrErr returns the PersonalProfileObservations value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) PersonalProfileObservationsOrErr() ([]*PersonalProfileObservation, error) {
-	if e.loadedTypes[0] {
+	if e.loadedTypes[1] {
 		return e.PersonalProfileObservations, nil
 	}
 	return nil, &NotLoadedError{edge: "personal_profile_observations"}
@@ -102,7 +113,7 @@ func (e MessageEdges) PersonalProfileObservationsOrErr() ([]*PersonalProfileObse
 // CurrentInteractionsOrErr returns the CurrentInteractions value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) CurrentInteractionsOrErr() ([]*IntentInteraction, error) {
-	if e.loadedTypes[1] {
+	if e.loadedTypes[2] {
 		return e.CurrentInteractions, nil
 	}
 	return nil, &NotLoadedError{edge: "current_interactions"}
@@ -111,7 +122,7 @@ func (e MessageEdges) CurrentInteractionsOrErr() ([]*IntentInteraction, error) {
 // AdditionalInteractionSourcesOrErr returns the AdditionalInteractionSources value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) AdditionalInteractionSourcesOrErr() ([]*IntentInteractionReceipt, error) {
-	if e.loadedTypes[2] {
+	if e.loadedTypes[3] {
 		return e.AdditionalInteractionSources, nil
 	}
 	return nil, &NotLoadedError{edge: "additional_interaction_sources"}
@@ -120,7 +131,7 @@ func (e MessageEdges) AdditionalInteractionSourcesOrErr() ([]*IntentInteractionR
 // AdditionalInteractionRepliesOrErr returns the AdditionalInteractionReplies value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) AdditionalInteractionRepliesOrErr() ([]*IntentInteractionReceipt, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[4] {
 		return e.AdditionalInteractionReplies, nil
 	}
 	return nil, &NotLoadedError{edge: "additional_interaction_replies"}
@@ -129,7 +140,7 @@ func (e MessageEdges) AdditionalInteractionRepliesOrErr() ([]*IntentInteractionR
 // InteractionRootsOrErr returns the InteractionRoots value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) InteractionRootsOrErr() ([]*IntentInteractionTurn, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[5] {
 		return e.InteractionRoots, nil
 	}
 	return nil, &NotLoadedError{edge: "interaction_roots"}
@@ -138,7 +149,7 @@ func (e MessageEdges) InteractionRootsOrErr() ([]*IntentInteractionTurn, error) 
 // InteractionSourcesOrErr returns the InteractionSources value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) InteractionSourcesOrErr() ([]*IntentInteractionTurn, error) {
-	if e.loadedTypes[5] {
+	if e.loadedTypes[6] {
 		return e.InteractionSources, nil
 	}
 	return nil, &NotLoadedError{edge: "interaction_sources"}
@@ -147,7 +158,7 @@ func (e MessageEdges) InteractionSourcesOrErr() ([]*IntentInteractionTurn, error
 // InteractionRepliesOrErr returns the InteractionReplies value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) InteractionRepliesOrErr() ([]*IntentInteractionTurn, error) {
-	if e.loadedTypes[6] {
+	if e.loadedTypes[7] {
 		return e.InteractionReplies, nil
 	}
 	return nil, &NotLoadedError{edge: "interaction_replies"}
@@ -156,7 +167,7 @@ func (e MessageEdges) InteractionRepliesOrErr() ([]*IntentInteractionTurn, error
 // MemoryFactSourcesOrErr returns the MemoryFactSources value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) MemoryFactSourcesOrErr() ([]*MemoryFactSource, error) {
-	if e.loadedTypes[7] {
+	if e.loadedTypes[8] {
 		return e.MemoryFactSources, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_fact_sources"}
@@ -167,7 +178,7 @@ func (e MessageEdges) MemoryFactSourcesOrErr() ([]*MemoryFactSource, error) {
 func (e MessageEdges) ConversationIDRefOrErr() (*Conversation, error) {
 	if e.ConversationIDRef != nil {
 		return e.ConversationIDRef, nil
-	} else if e.loadedTypes[8] {
+	} else if e.loadedTypes[9] {
 		return nil, &NotFoundError{label: conversation.Label}
 	}
 	return nil, &NotLoadedError{edge: "conversation_id_ref"}
@@ -178,7 +189,7 @@ func (e MessageEdges) ConversationIDRefOrErr() (*Conversation, error) {
 func (e MessageEdges) BotIDRefOrErr() (*BotAccount, error) {
 	if e.BotIDRef != nil {
 		return e.BotIDRef, nil
-	} else if e.loadedTypes[9] {
+	} else if e.loadedTypes[10] {
 		return nil, &NotFoundError{label: botaccount.Label}
 	}
 	return nil, &NotLoadedError{edge: "bot_id_ref"}
@@ -187,7 +198,7 @@ func (e MessageEdges) BotIDRefOrErr() (*BotAccount, error) {
 // MessageJobsIncomingMessageIDOrErr returns the MessageJobsIncomingMessageID value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) MessageJobsIncomingMessageIDOrErr() ([]*MessageJob, error) {
-	if e.loadedTypes[10] {
+	if e.loadedTypes[11] {
 		return e.MessageJobsIncomingMessageID, nil
 	}
 	return nil, &NotLoadedError{edge: "message_jobs_incoming_message_id"}
@@ -198,7 +209,7 @@ func (e MessageEdges) MessageJobsIncomingMessageIDOrErr() ([]*MessageJob, error)
 func (e MessageEdges) OutboundIDRefOrErr() (*AgentOutboundMessage, error) {
 	if e.OutboundIDRef != nil {
 		return e.OutboundIDRef, nil
-	} else if e.loadedTypes[11] {
+	} else if e.loadedTypes[12] {
 		return nil, &NotFoundError{label: agentoutboundmessage.Label}
 	}
 	return nil, &NotLoadedError{edge: "outbound_id_ref"}
@@ -207,7 +218,7 @@ func (e MessageEdges) OutboundIDRefOrErr() (*AgentOutboundMessage, error) {
 // MemoriesSourceMessageIDOrErr returns the MemoriesSourceMessageID value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) MemoriesSourceMessageIDOrErr() ([]*Memory, error) {
-	if e.loadedTypes[12] {
+	if e.loadedTypes[13] {
 		return e.MemoriesSourceMessageID, nil
 	}
 	return nil, &NotLoadedError{edge: "memories_source_message_id"}
@@ -216,7 +227,7 @@ func (e MessageEdges) MemoriesSourceMessageIDOrErr() ([]*Memory, error) {
 // MemoryExtractionJobsMessageIDOrErr returns the MemoryExtractionJobsMessageID value or an error if the edge
 // was not loaded in eager-loading.
 func (e MessageEdges) MemoryExtractionJobsMessageIDOrErr() ([]*MemoryExtractionJob, error) {
-	if e.loadedTypes[13] {
+	if e.loadedTypes[14] {
 		return e.MemoryExtractionJobsMessageID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_jobs_message_id"}
@@ -357,6 +368,11 @@ func (_m *Message) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Message) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryForgottenMemoryOrigins queries the "forgotten_memory_origins" edge of the Message entity.
+func (_m *Message) QueryForgottenMemoryOrigins() *ForgottenMemoryOriginQuery {
+	return NewMessageClient(_m.config).QueryForgottenMemoryOrigins(_m)
 }
 
 // QueryPersonalProfileObservations queries the "personal_profile_observations" edge of the Message entity.

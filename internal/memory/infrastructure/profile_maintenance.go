@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,12 +21,13 @@ const portableProfileScope = "00000000-0000-0000-0000-000000000000"
 
 const profileMaintenanceCandidates = `
  SELECT DISTINCT ON (f.predicate,lower(btrim(f.value)),f.portable)
-   f.id::text, f.predicate, f.value,f.portable,
+   f.id::text, f.predicate, f.value,f.portable,f.status,
    GREATEST(f.created_at,f.lifecycle_at) AS changed_at,
    f.expires_at, f.maintenance_reviewed_at,
    count(*) OVER item AS evidence,
-   sum(f.recall_count) OVER item AS recall_count,
-   max(f.last_recalled_at) OVER item AS last_recalled_at,
+   sum(f.recall_count) OVER item AS read_count,
+   sum(f.effective_use_count) OVER item AS use_count,
+   max(f.last_effective_use_at) OVER item AS last_use,
    string_agg(f.id::text||':'||f.xmin::text,',' ) OVER item_revision AS revision
  FROM ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND c.kind=$3 AND c.target_id=$4
@@ -52,17 +55,17 @@ func (r *Repo) registerProfileMaintenance(ctx context.Context) error {
 
 func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.MaintenanceBatch) error {
 	if err := r.pool.QueryRow(ctx, `
- SELECT count(*) FROM (
- SELECT DISTINCT f.predicate,lower(btrim(f.value)),f.portable,c.id
+ SELECT count(*),COALESCE(sum(char_length(value)),0),COALESCE(sum(octet_length(value)),0) FROM (
+ SELECT DISTINCT f.predicate,lower(btrim(f.value)) AS value,f.portable,c.id
  FROM `+profileRows+` f`+profileEvidenceJoins+`
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget`+factSourceConditions+`) items`,
-		batch.Scope.BotID, batch.Scope.UserID).Scan(&batch.Count); err != nil {
+		batch.Scope.BotID, batch.Scope.UserID).Scan(&batch.Count, &batch.Characters, &batch.Tokens); err != nil {
 		return err
 	}
 	rows, err := r.pool.Query(ctx, `
  WITH candidates AS (`+profileMaintenanceCandidates+`)
- SELECT id,predicate,value,changed_at,expires_at,evidence,revision,recall_count,last_recalled_at
+ SELECT id,predicate,value,status,changed_at,expires_at,evidence,revision,read_count,use_count,last_use
  FROM candidates WHERE maintenance_reviewed_at IS NULL OR maintenance_reviewed_at < statement_timestamp()-make_interval(secs=>$5)
  ORDER BY maintenance_reviewed_at NULLS FIRST,changed_at,id LIMIT $6`,
 		batch.Scope.BotID, batch.Scope.UserID, batch.Scope.SourceKind, batch.Scope.GroupID, r.maintenance.ReviewInterval.D().Seconds(), maintenanceBatchLimit)
@@ -73,8 +76,8 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 	for rows.Next() {
 		var item domain.MaintenanceItem
 		var expires, lastUsed sql.NullTime
-		item.State = "active"
-		if err = rows.Scan(&item.ID, &item.Category, &item.Content, &item.UpdatedAt, &expires, &item.Evidence, &item.Revision, &item.UseCount, &lastUsed); err != nil {
+		item.Profile, item.SubjectType, item.SubjectID, item.EvidenceKind = true, domain.SubjectUser, strconv.FormatInt(batch.Scope.UserID, 10), domain.EvidenceSelfReport
+		if err = rows.Scan(&item.ID, &item.Category, &item.Content, &item.State, &item.UpdatedAt, &expires, &item.Evidence, &item.Revision, &item.ReadCount, &item.UseCount, &lastUsed); err != nil {
 			return err
 		}
 		item.ExpiresAt = expires.Time
@@ -84,44 +87,89 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 	return rows.Err()
 }
 
-func (r *Repo) finishProfileMaintenance(ctx context.Context, tx *db.Tx, batch domain.MaintenanceBatch, decisions []domain.ArchiveDecision) error {
-	selected := make(map[string]domain.ArchiveReason, len(decisions))
-	for _, decision := range decisions {
-		selected[decision.ID] = decision.Reason
-	}
+func (r *Repo) finishProfileMaintenance(ctx context.Context, tx *db.Tx, batch domain.MaintenanceBatch, decisions []domain.MaintenanceDecision, counts map[domain.DreamOperation]int) error {
+	selected := dreamDecisions(decisions)
+	keys := make(map[string]profileLifecycleKeyValue, len(batch.Items))
 	for _, item := range batch.Items {
 		key, err := readProfileLifecycle(ctx, tx, batch.Scope.BotID, batch.Scope.UserID, batch.Scope.SourceKind, batch.Scope.GroupID, item.ID)
-		if errors.Is(err, memoryapp.ErrMemoryNotFound) {
-			continue
-		}
 		if err != nil {
 			return err
 		}
 		if key.archived || key.protected || key.pinned {
-			continue
+			return fmt.Errorf("memory maintenance: protected profile memory")
 		}
 		var current string
 		err = tx.QueryRow(ctx, `SELECT revision FROM (`+profileMaintenanceCandidates+`) candidates WHERE id=$5`,
 			batch.Scope.BotID, batch.Scope.UserID, batch.Scope.SourceKind, batch.Scope.GroupID, item.ID).Scan(&current)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
 		if err != nil {
 			return err
 		}
 		if current != item.Revision {
-			continue
+			return fmt.Errorf("memory maintenance: profile revision changed")
 		}
-		if reason := selected[item.ID]; reason != "" {
-			err = r.archiveProfile(ctx, tx, key, reason)
-		} else {
-			_, err = tx.Exec(ctx, `UPDATE memories SET maintenance_reviewed_at=clock_timestamp() WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+`) `, key.args()...)
+		keys[item.ID] = key
+	}
+	for _, item := range batch.Items {
+		key := keys[item.ID]
+		decision := selected[item.ID]
+		if decision.Operation == "" {
+			decision.Operation = domain.DreamKeep
 		}
-		if err != nil {
+		switch decision.Operation {
+		case domain.DreamKeep:
+			if _, err := tx.Exec(ctx, `UPDATE memories SET maintenance_reviewed_at=clock_timestamp() WHERE memory_id IN
+ (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+`)`, key.args()...); err != nil {
+				return err
+			}
+		case domain.DreamArchive:
+			if err := r.archiveProfile(ctx, tx, key, decision.Reason); err != nil {
+				return err
+			}
+		case domain.DreamForget:
+			if err := forgetDreamProfile(ctx, tx, key, decision.Reason); err != nil {
+				return err
+			}
+		case domain.DreamUpdate, domain.DreamMerge:
+			if err := supersedeDreamMemory(ctx, tx, batch, item.ID, decision); err != nil {
+				return err
+			}
+			target := keys[decision.TargetID]
+			if target.portable != key.portable || target.conversation != key.conversation {
+				return fmt.Errorf("memory maintenance: profile replacement scope changed")
+			}
+			if _, err := tx.Exec(ctx, `UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
+ WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.protected AND f.superseded_at IS NULL)`,
+				key.args()...); err != nil {
+				return err
+			}
+			if err := invalidateStaleConsent(ctx, tx, item.ID); err != nil {
+				return err
+			}
+		}
+		if err := markDreamEvent(ctx, tx, batch, item.ID, decision, counts); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func forgetDreamProfile(ctx context.Context, tx *db.Tx, key profileLifecycleKeyValue, reason domain.ArchiveReason) error {
+	_, err := tx.Exec(ctx, `
+ WITH candidates AS (
+   SELECT f.id,f.source_message_id FROM `+profileRows+` f WHERE `+profileLifecycleKey+`
+   AND NOT f.forget AND NOT f.pinned AND NOT f.protected
+ ), sealed AS (
+   INSERT INTO forgotten_memory_origins(id,memory_id,message_id,category,subject_type,subject_id)
+   SELECT gen_random_uuid(),id,source_message_id,$3,'user',$2::bigint::text FROM candidates
+   ON CONFLICT(memory_id,message_id) DO NOTHING
+ ), gone AS (
+   DELETE FROM memories WHERE memory_id IN (SELECT id FROM candidates) RETURNING memory_id
+ )
+ INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent)
+ SELECT gen_random_uuid(),'profile',`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$6::uuid")+`,$7,false
+ FROM gone LIMIT 1 ON CONFLICT(kind,fingerprint) DO UPDATE SET forgotten_at=clock_timestamp(),reason=EXCLUDED.reason`,
+		append(key.args(), reason)...)
+	return err
 }
 
 type profileLifecycleKeyValue struct {
@@ -400,7 +448,10 @@ func (r *Repo) canStoreProfileObservation(ctx context.Context, tx *db.Tx, scope 
 	if err != nil || !allowed {
 		return allowed, err
 	}
-	if observation.Predicate != "interest" {
+	if allowed, err := r.memoryStorageAllows(ctx, tx, scope.BotID, scope.ConversationID, observation.Value); err != nil || !allowed {
+		return allowed, err
+	}
+	if observation.Predicate == "address" || observation.Predicate == "reply_style" {
 		return true, nil
 	}
 	var exists bool

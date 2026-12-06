@@ -479,6 +479,27 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
+		category := candidate.Category
+		if candidate.Learning != nil {
+			category = strings.TrimSpace(candidate.Learning.Category)
+		}
+		if category == "" && candidate.ProfileProposal != nil {
+			category = candidate.ProfileProposal.Predicate
+		}
+		if category == "" && candidate.FactProposal != nil {
+			category = candidate.FactProposal.Predicate
+		}
+		var previouslyForgotten bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM forgotten_memory_origins
+ WHERE message_id=$1 AND (category='' OR category=$2) AND (subject_type='' OR subject_type=$3) AND (subject_id='' OR subject_id=$4))`,
+			candidate.SourceMessageID, category, candidate.SubjectType, candidate.SubjectID).Scan(&previouslyForgotten); err != nil {
+			return domain.FinalizeResult{}, err
+		}
+		if previouslyForgotten {
+			result.Suppressed++
+			continue
+		}
+		candidate.SourceConversationID = batch.Scope.ConversationID
 		if candidate.Learning != nil {
 			created, duplicate, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
 			if err != nil {
@@ -546,6 +567,12 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		if !errors.Is(err, sql.ErrNoRows) {
 			return domain.FinalizeResult{}, err
 		}
+		if allowed, err := r.memoryStorageAllows(ctx, tx, candidate.BotID, candidate.SourceConversationID, candidate.Content); err != nil {
+			return domain.FinalizeResult{}, err
+		} else if !allowed {
+			result.Suppressed++
+			continue
+		}
 		admitted, err := groupMaintenanceAdmission(ctx, tx, candidate, r.maintenance.GroupCapacity)
 		if err != nil {
 			return domain.FinalizeResult{}, err
@@ -554,7 +581,6 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
-		candidate.SourceConversationID = batch.Scope.ConversationID
 		affected, err := insertExtractionMemory(ctx, tx, candidate, key)
 		if err != nil {
 			return domain.FinalizeResult{}, err
@@ -577,6 +603,11 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		}
 		if affected.RowsAffected() != 1 {
 			return domain.FinalizeResult{}, memoryapp.ErrExtractionLeaseLost
+		}
+	}
+	if result.Created > 0 || result.Suppressed > 0 {
+		if err := r.scheduleDreamAfterLearning(ctx, tx, batch.Scope); err != nil {
+			return domain.FinalizeResult{}, err
 		}
 	}
 	return result, tx.Commit(ctx)

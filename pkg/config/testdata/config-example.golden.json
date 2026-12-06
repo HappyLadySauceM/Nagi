@@ -61,9 +61,16 @@
     },
     "maintenance": {
       "archive-retention": "720h0m0s",
+      "batch-output-tokens": 1600,
+      "bot-storage-tokens": 2000000,
+      "concurrency": 1,
+      "daily-tokens": 200000,
       "group-capacity": 256,
+      "model-profile-id": "",
       "profile-capacity": 48,
-      "review-interval": "24h0m0s"
+      "review-interval": "24h0m0s",
+      "storage-characters": 120000,
+      "storage-tokens": 160000
     }
   },
   "messages": {

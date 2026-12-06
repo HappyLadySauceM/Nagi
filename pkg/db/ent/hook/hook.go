@@ -141,6 +141,18 @@ func (f ForgottenMemoryFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Va
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForgottenMemoryMutation", m)
 }
 
+// The ForgottenMemoryOriginFunc type is an adapter to allow the use of ordinary
+// function as ForgottenMemoryOrigin mutator.
+type ForgottenMemoryOriginFunc func(context.Context, *ent.ForgottenMemoryOriginMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForgottenMemoryOriginFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForgottenMemoryOriginMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForgottenMemoryOriginMutation", m)
+}
+
 // The GroupMemberFunc type is an adapter to allow the use of ordinary
 // function as GroupMember mutator.
 type GroupMemberFunc func(context.Context, *ent.GroupMemberMutation) (ent.Value, error)
@@ -465,6 +477,18 @@ func (f MemoryConsentProposalFunc) Mutate(ctx context.Context, m ent.Mutation) (
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryConsentProposalMutation", m)
 }
 
+// The MemoryEventFunc type is an adapter to allow the use of ordinary
+// function as MemoryEvent mutator.
+type MemoryEventFunc func(context.Context, *ent.MemoryEventMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryEventMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryEventMutation", m)
+}
+
 // The MemoryExtractionCursorFunc type is an adapter to allow the use of ordinary
 // function as MemoryExtractionCursor mutator.
 type MemoryExtractionCursorFunc func(context.Context, *ent.MemoryExtractionCursorMutation) (ent.Value, error)
@@ -499,6 +523,18 @@ func (f MemoryFactSourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryFactSourceMutation", m)
+}
+
+// The MemoryMaintenanceJobFunc type is an adapter to allow the use of ordinary
+// function as MemoryMaintenanceJob mutator.
+type MemoryMaintenanceJobFunc func(context.Context, *ent.MemoryMaintenanceJobMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryMaintenanceJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryMaintenanceJobMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryMaintenanceJobMutation", m)
 }
 
 // The MemoryMaintenanceRunFunc type is an adapter to allow the use of ordinary

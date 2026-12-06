@@ -90,6 +90,9 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 		return false, false, nil
 	}
 	if !duplicate {
+		if allowed, err := r.memoryStorageAllows(ctx, tx, item.BotID, scope.ConversationID, item.Content); err != nil || !allowed {
+			return false, false, err
+		}
 		var allowed bool
 		if personal {
 			allowed, err = profileHasCapacity(ctx, tx, scope.BotID, sender, r.maintenance.ProfileCapacity)

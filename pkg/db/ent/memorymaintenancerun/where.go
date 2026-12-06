@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
 )
@@ -73,6 +74,11 @@ func GroupID(v int64) predicate.MemoryMaintenanceRun {
 // UserID applies equality check predicate on the "user_id" field. It's identical to UserIDEQ.
 func UserID(v int64) predicate.MemoryMaintenanceRun {
 	return predicate.MemoryMaintenanceRun(sql.FieldEQ(FieldUserID, v))
+}
+
+// RequestedTrigger applies equality check predicate on the "requested_trigger" field. It's identical to RequestedTriggerEQ.
+func RequestedTrigger(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldEQ(FieldRequestedTrigger, v))
 }
 
 // NextReviewAt applies equality check predicate on the "next_review_at" field. It's identical to NextReviewAtEQ.
@@ -275,6 +281,71 @@ func UserIDLTE(v int64) predicate.MemoryMaintenanceRun {
 	return predicate.MemoryMaintenanceRun(sql.FieldLTE(FieldUserID, v))
 }
 
+// RequestedTriggerEQ applies the EQ predicate on the "requested_trigger" field.
+func RequestedTriggerEQ(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldEQ(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerNEQ applies the NEQ predicate on the "requested_trigger" field.
+func RequestedTriggerNEQ(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldNEQ(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerIn applies the In predicate on the "requested_trigger" field.
+func RequestedTriggerIn(vs ...string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldIn(FieldRequestedTrigger, vs...))
+}
+
+// RequestedTriggerNotIn applies the NotIn predicate on the "requested_trigger" field.
+func RequestedTriggerNotIn(vs ...string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldNotIn(FieldRequestedTrigger, vs...))
+}
+
+// RequestedTriggerGT applies the GT predicate on the "requested_trigger" field.
+func RequestedTriggerGT(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldGT(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerGTE applies the GTE predicate on the "requested_trigger" field.
+func RequestedTriggerGTE(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldGTE(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerLT applies the LT predicate on the "requested_trigger" field.
+func RequestedTriggerLT(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldLT(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerLTE applies the LTE predicate on the "requested_trigger" field.
+func RequestedTriggerLTE(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldLTE(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerContains applies the Contains predicate on the "requested_trigger" field.
+func RequestedTriggerContains(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldContains(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerHasPrefix applies the HasPrefix predicate on the "requested_trigger" field.
+func RequestedTriggerHasPrefix(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldHasPrefix(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerHasSuffix applies the HasSuffix predicate on the "requested_trigger" field.
+func RequestedTriggerHasSuffix(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldHasSuffix(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerEqualFold applies the EqualFold predicate on the "requested_trigger" field.
+func RequestedTriggerEqualFold(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldEqualFold(FieldRequestedTrigger, v))
+}
+
+// RequestedTriggerContainsFold applies the ContainsFold predicate on the "requested_trigger" field.
+func RequestedTriggerContainsFold(v string) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(sql.FieldContainsFold(FieldRequestedTrigger, v))
+}
+
 // NextReviewAtEQ applies the EQ predicate on the "next_review_at" field.
 func NextReviewAtEQ(v time.Time) predicate.MemoryMaintenanceRun {
 	return predicate.MemoryMaintenanceRun(sql.FieldEQ(FieldNextReviewAt, v))
@@ -413,6 +484,29 @@ func LeaseUntilIsNil() predicate.MemoryMaintenanceRun {
 // LeaseUntilNotNil applies the NotNil predicate on the "lease_until" field.
 func LeaseUntilNotNil() predicate.MemoryMaintenanceRun {
 	return predicate.MemoryMaintenanceRun(sql.FieldNotNull(FieldLeaseUntil))
+}
+
+// HasJobs applies the HasEdge predicate on the "jobs" edge.
+func HasJobs() predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, JobsTable, JobsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasJobsWith applies the HasEdge predicate on the "jobs" edge with a given conditions (other predicates).
+func HasJobsWith(preds ...predicate.MemoryMaintenanceJob) predicate.MemoryMaintenanceRun {
+	return predicate.MemoryMaintenanceRun(func(s *sql.Selector) {
+		step := newJobsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // And groups predicates with the AND operator between them.

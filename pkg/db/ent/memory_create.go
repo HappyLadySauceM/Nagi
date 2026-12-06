@@ -416,6 +416,34 @@ func (_c *MemoryCreate) SetNillableLastRecalledAt(v *time.Time) *MemoryCreate {
 	return _c
 }
 
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (_c *MemoryCreate) SetEffectiveUseCount(v int64) *MemoryCreate {
+	_c.mutation.SetEffectiveUseCount(v)
+	return _c
+}
+
+// SetNillableEffectiveUseCount sets the "effective_use_count" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableEffectiveUseCount(v *int64) *MemoryCreate {
+	if v != nil {
+		_c.SetEffectiveUseCount(*v)
+	}
+	return _c
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (_c *MemoryCreate) SetLastEffectiveUseAt(v time.Time) *MemoryCreate {
+	_c.mutation.SetLastEffectiveUseAt(v)
+	return _c
+}
+
+// SetNillableLastEffectiveUseAt sets the "last_effective_use_at" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableLastEffectiveUseAt(v *time.Time) *MemoryCreate {
+	if v != nil {
+		_c.SetLastEffectiveUseAt(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *MemoryCreate) SetCreatedAt(v time.Time) *MemoryCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -574,6 +602,10 @@ func (_c *MemoryCreate) defaults() {
 	if _, ok := _c.mutation.RecallCount(); !ok {
 		v := memory.DefaultRecallCount
 		_c.mutation.SetRecallCount(v)
+	}
+	if _, ok := _c.mutation.EffectiveUseCount(); !ok {
+		v := memory.DefaultEffectiveUseCount
+		_c.mutation.SetEffectiveUseCount(v)
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := memory.DefaultCreatedAt()
@@ -742,6 +774,14 @@ func (_c *MemoryCreate) createSpec() (*Memory, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LastRecalledAt(); ok {
 		_spec.SetField(memory.FieldLastRecalledAt, field.TypeTime, value)
 		_node.LastRecalledAt = &value
+	}
+	if value, ok := _c.mutation.EffectiveUseCount(); ok {
+		_spec.SetField(memory.FieldEffectiveUseCount, field.TypeInt64, value)
+		_node.EffectiveUseCount = value
+	}
+	if value, ok := _c.mutation.LastEffectiveUseAt(); ok {
+		_spec.SetField(memory.FieldLastEffectiveUseAt, field.TypeTime, value)
+		_node.LastEffectiveUseAt = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)
@@ -1353,6 +1393,42 @@ func (u *MemoryUpsert) UpdateLastRecalledAt() *MemoryUpsert {
 // ClearLastRecalledAt clears the value of the "last_recalled_at" field.
 func (u *MemoryUpsert) ClearLastRecalledAt() *MemoryUpsert {
 	u.SetNull(memory.FieldLastRecalledAt)
+	return u
+}
+
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (u *MemoryUpsert) SetEffectiveUseCount(v int64) *MemoryUpsert {
+	u.Set(memory.FieldEffectiveUseCount, v)
+	return u
+}
+
+// UpdateEffectiveUseCount sets the "effective_use_count" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateEffectiveUseCount() *MemoryUpsert {
+	u.SetExcluded(memory.FieldEffectiveUseCount)
+	return u
+}
+
+// AddEffectiveUseCount adds v to the "effective_use_count" field.
+func (u *MemoryUpsert) AddEffectiveUseCount(v int64) *MemoryUpsert {
+	u.Add(memory.FieldEffectiveUseCount, v)
+	return u
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (u *MemoryUpsert) SetLastEffectiveUseAt(v time.Time) *MemoryUpsert {
+	u.Set(memory.FieldLastEffectiveUseAt, v)
+	return u
+}
+
+// UpdateLastEffectiveUseAt sets the "last_effective_use_at" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateLastEffectiveUseAt() *MemoryUpsert {
+	u.SetExcluded(memory.FieldLastEffectiveUseAt)
+	return u
+}
+
+// ClearLastEffectiveUseAt clears the value of the "last_effective_use_at" field.
+func (u *MemoryUpsert) ClearLastEffectiveUseAt() *MemoryUpsert {
+	u.SetNull(memory.FieldLastEffectiveUseAt)
 	return u
 }
 
@@ -1992,6 +2068,48 @@ func (u *MemoryUpsertOne) UpdateLastRecalledAt() *MemoryUpsertOne {
 func (u *MemoryUpsertOne) ClearLastRecalledAt() *MemoryUpsertOne {
 	return u.Update(func(s *MemoryUpsert) {
 		s.ClearLastRecalledAt()
+	})
+}
+
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (u *MemoryUpsertOne) SetEffectiveUseCount(v int64) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetEffectiveUseCount(v)
+	})
+}
+
+// AddEffectiveUseCount adds v to the "effective_use_count" field.
+func (u *MemoryUpsertOne) AddEffectiveUseCount(v int64) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.AddEffectiveUseCount(v)
+	})
+}
+
+// UpdateEffectiveUseCount sets the "effective_use_count" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateEffectiveUseCount() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateEffectiveUseCount()
+	})
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (u *MemoryUpsertOne) SetLastEffectiveUseAt(v time.Time) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetLastEffectiveUseAt(v)
+	})
+}
+
+// UpdateLastEffectiveUseAt sets the "last_effective_use_at" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateLastEffectiveUseAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateLastEffectiveUseAt()
+	})
+}
+
+// ClearLastEffectiveUseAt clears the value of the "last_effective_use_at" field.
+func (u *MemoryUpsertOne) ClearLastEffectiveUseAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearLastEffectiveUseAt()
 	})
 }
 
@@ -2802,6 +2920,48 @@ func (u *MemoryUpsertBulk) UpdateLastRecalledAt() *MemoryUpsertBulk {
 func (u *MemoryUpsertBulk) ClearLastRecalledAt() *MemoryUpsertBulk {
 	return u.Update(func(s *MemoryUpsert) {
 		s.ClearLastRecalledAt()
+	})
+}
+
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (u *MemoryUpsertBulk) SetEffectiveUseCount(v int64) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetEffectiveUseCount(v)
+	})
+}
+
+// AddEffectiveUseCount adds v to the "effective_use_count" field.
+func (u *MemoryUpsertBulk) AddEffectiveUseCount(v int64) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.AddEffectiveUseCount(v)
+	})
+}
+
+// UpdateEffectiveUseCount sets the "effective_use_count" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateEffectiveUseCount() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateEffectiveUseCount()
+	})
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (u *MemoryUpsertBulk) SetLastEffectiveUseAt(v time.Time) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetLastEffectiveUseAt(v)
+	})
+}
+
+// UpdateLastEffectiveUseAt sets the "last_effective_use_at" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateLastEffectiveUseAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateLastEffectiveUseAt()
+	})
+}
+
+// ClearLastEffectiveUseAt clears the value of the "last_effective_use_at" field.
+func (u *MemoryUpsertBulk) ClearLastEffectiveUseAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearLastEffectiveUseAt()
 	})
 }
 

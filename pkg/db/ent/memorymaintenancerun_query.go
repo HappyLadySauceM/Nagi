@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -12,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
@@ -24,6 +26,7 @@ type MemoryMaintenanceRunQuery struct {
 	order      []memorymaintenancerun.OrderOption
 	inters     []Interceptor
 	predicates []predicate.MemoryMaintenanceRun
+	withJobs   *MemoryMaintenanceJobQuery
 	modifiers  []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -59,6 +62,28 @@ func (_q *MemoryMaintenanceRunQuery) Unique(unique bool) *MemoryMaintenanceRunQu
 func (_q *MemoryMaintenanceRunQuery) Order(o ...memorymaintenancerun.OrderOption) *MemoryMaintenanceRunQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryJobs chains the current query on the "jobs" edge.
+func (_q *MemoryMaintenanceRunQuery) QueryJobs() *MemoryMaintenanceJobQuery {
+	query := (&MemoryMaintenanceJobClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memorymaintenancerun.Table, memorymaintenancerun.FieldID, selector),
+			sqlgraph.To(memorymaintenancejob.Table, memorymaintenancejob.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, memorymaintenancerun.JobsTable, memorymaintenancerun.JobsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // First returns the first MemoryMaintenanceRun entity from the query.
@@ -253,10 +278,22 @@ func (_q *MemoryMaintenanceRunQuery) Clone() *MemoryMaintenanceRunQuery {
 		order:      append([]memorymaintenancerun.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.MemoryMaintenanceRun{}, _q.predicates...),
+		withJobs:   _q.withJobs.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithJobs tells the query-builder to eager-load the nodes that are connected to
+// the "jobs" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MemoryMaintenanceRunQuery) WithJobs(opts ...func(*MemoryMaintenanceJobQuery)) *MemoryMaintenanceRunQuery {
+	query := (&MemoryMaintenanceJobClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withJobs = query
+	return _q
 }
 
 // GroupBy is used to group vertices by one or more fields/columns.
@@ -335,8 +372,11 @@ func (_q *MemoryMaintenanceRunQuery) prepareQuery(ctx context.Context) error {
 
 func (_q *MemoryMaintenanceRunQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*MemoryMaintenanceRun, error) {
 	var (
-		nodes = []*MemoryMaintenanceRun{}
-		_spec = _q.querySpec()
+		nodes       = []*MemoryMaintenanceRun{}
+		_spec       = _q.querySpec()
+		loadedTypes = [1]bool{
+			_q.withJobs != nil,
+		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
 		return (*MemoryMaintenanceRun).scanValues(nil, columns)
@@ -344,6 +384,7 @@ func (_q *MemoryMaintenanceRunQuery) sqlAll(ctx context.Context, hooks ...queryH
 	_spec.Assign = func(columns []string, values []any) error {
 		node := &MemoryMaintenanceRun{config: _q.config}
 		nodes = append(nodes, node)
+		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
 	if len(_q.modifiers) > 0 {
@@ -358,7 +399,45 @@ func (_q *MemoryMaintenanceRunQuery) sqlAll(ctx context.Context, hooks ...queryH
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withJobs; query != nil {
+		if err := _q.loadJobs(ctx, query, nodes,
+			func(n *MemoryMaintenanceRun) { n.Edges.Jobs = []*MemoryMaintenanceJob{} },
+			func(n *MemoryMaintenanceRun, e *MemoryMaintenanceJob) { n.Edges.Jobs = append(n.Edges.Jobs, e) }); err != nil {
+			return nil, err
+		}
+	}
 	return nodes, nil
+}
+
+func (_q *MemoryMaintenanceRunQuery) loadJobs(ctx context.Context, query *MemoryMaintenanceJobQuery, nodes []*MemoryMaintenanceRun, init func(*MemoryMaintenanceRun), assign func(*MemoryMaintenanceRun, *MemoryMaintenanceJob)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*MemoryMaintenanceRun)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(memorymaintenancejob.FieldRunID)
+	}
+	query.Where(predicate.MemoryMaintenanceJob(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(memorymaintenancerun.JobsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.RunID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "run_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
 }
 
 func (_q *MemoryMaintenanceRunQuery) sqlCount(ctx context.Context) (int, error) {

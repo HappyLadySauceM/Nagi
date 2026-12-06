@@ -201,6 +201,16 @@ func LastRecalledAt(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldLastRecalledAt, v))
 }
 
+// EffectiveUseCount applies equality check predicate on the "effective_use_count" field. It's identical to EffectiveUseCountEQ.
+func EffectiveUseCount(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldEffectiveUseCount, v))
+}
+
+// LastEffectiveUseAt applies equality check predicate on the "last_effective_use_at" field. It's identical to LastEffectiveUseAtEQ.
+func LastEffectiveUseAt(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldLastEffectiveUseAt, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldCreatedAt, v))
@@ -1849,6 +1859,96 @@ func LastRecalledAtIsNil() predicate.Memory {
 // LastRecalledAtNotNil applies the NotNil predicate on the "last_recalled_at" field.
 func LastRecalledAtNotNil() predicate.Memory {
 	return predicate.Memory(sql.FieldNotNull(FieldLastRecalledAt))
+}
+
+// EffectiveUseCountEQ applies the EQ predicate on the "effective_use_count" field.
+func EffectiveUseCountEQ(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldEffectiveUseCount, v))
+}
+
+// EffectiveUseCountNEQ applies the NEQ predicate on the "effective_use_count" field.
+func EffectiveUseCountNEQ(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldEffectiveUseCount, v))
+}
+
+// EffectiveUseCountIn applies the In predicate on the "effective_use_count" field.
+func EffectiveUseCountIn(vs ...int64) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldEffectiveUseCount, vs...))
+}
+
+// EffectiveUseCountNotIn applies the NotIn predicate on the "effective_use_count" field.
+func EffectiveUseCountNotIn(vs ...int64) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldEffectiveUseCount, vs...))
+}
+
+// EffectiveUseCountGT applies the GT predicate on the "effective_use_count" field.
+func EffectiveUseCountGT(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldEffectiveUseCount, v))
+}
+
+// EffectiveUseCountGTE applies the GTE predicate on the "effective_use_count" field.
+func EffectiveUseCountGTE(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldEffectiveUseCount, v))
+}
+
+// EffectiveUseCountLT applies the LT predicate on the "effective_use_count" field.
+func EffectiveUseCountLT(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldEffectiveUseCount, v))
+}
+
+// EffectiveUseCountLTE applies the LTE predicate on the "effective_use_count" field.
+func EffectiveUseCountLTE(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldEffectiveUseCount, v))
+}
+
+// LastEffectiveUseAtEQ applies the EQ predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtNEQ applies the NEQ predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtNEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtIn applies the In predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldLastEffectiveUseAt, vs...))
+}
+
+// LastEffectiveUseAtNotIn applies the NotIn predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtNotIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldLastEffectiveUseAt, vs...))
+}
+
+// LastEffectiveUseAtGT applies the GT predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtGT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtGTE applies the GTE predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtGTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtLT applies the LT predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtLT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtLTE applies the LTE predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtLTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldLastEffectiveUseAt, v))
+}
+
+// LastEffectiveUseAtIsNil applies the IsNil predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldLastEffectiveUseAt))
+}
+
+// LastEffectiveUseAtNotNil applies the NotNil predicate on the "last_effective_use_at" field.
+func LastEffectiveUseAtNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldLastEffectiveUseAt))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

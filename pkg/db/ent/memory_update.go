@@ -575,6 +575,47 @@ func (_u *MemoryUpdate) ClearLastRecalledAt() *MemoryUpdate {
 	return _u
 }
 
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (_u *MemoryUpdate) SetEffectiveUseCount(v int64) *MemoryUpdate {
+	_u.mutation.ResetEffectiveUseCount()
+	_u.mutation.SetEffectiveUseCount(v)
+	return _u
+}
+
+// SetNillableEffectiveUseCount sets the "effective_use_count" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableEffectiveUseCount(v *int64) *MemoryUpdate {
+	if v != nil {
+		_u.SetEffectiveUseCount(*v)
+	}
+	return _u
+}
+
+// AddEffectiveUseCount adds value to the "effective_use_count" field.
+func (_u *MemoryUpdate) AddEffectiveUseCount(v int64) *MemoryUpdate {
+	_u.mutation.AddEffectiveUseCount(v)
+	return _u
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (_u *MemoryUpdate) SetLastEffectiveUseAt(v time.Time) *MemoryUpdate {
+	_u.mutation.SetLastEffectiveUseAt(v)
+	return _u
+}
+
+// SetNillableLastEffectiveUseAt sets the "last_effective_use_at" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableLastEffectiveUseAt(v *time.Time) *MemoryUpdate {
+	if v != nil {
+		_u.SetLastEffectiveUseAt(*v)
+	}
+	return _u
+}
+
+// ClearLastEffectiveUseAt clears the value of the "last_effective_use_at" field.
+func (_u *MemoryUpdate) ClearLastEffectiveUseAt() *MemoryUpdate {
+	_u.mutation.ClearLastEffectiveUseAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *MemoryUpdate) SetCreatedAt(v time.Time) *MemoryUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -881,6 +922,18 @@ func (_u *MemoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.LastRecalledAtCleared() {
 		_spec.ClearField(memory.FieldLastRecalledAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.EffectiveUseCount(); ok {
+		_spec.SetField(memory.FieldEffectiveUseCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedEffectiveUseCount(); ok {
+		_spec.AddField(memory.FieldEffectiveUseCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastEffectiveUseAt(); ok {
+		_spec.SetField(memory.FieldLastEffectiveUseAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastEffectiveUseAtCleared() {
+		_spec.ClearField(memory.FieldLastEffectiveUseAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)
@@ -1582,6 +1635,47 @@ func (_u *MemoryUpdateOne) ClearLastRecalledAt() *MemoryUpdateOne {
 	return _u
 }
 
+// SetEffectiveUseCount sets the "effective_use_count" field.
+func (_u *MemoryUpdateOne) SetEffectiveUseCount(v int64) *MemoryUpdateOne {
+	_u.mutation.ResetEffectiveUseCount()
+	_u.mutation.SetEffectiveUseCount(v)
+	return _u
+}
+
+// SetNillableEffectiveUseCount sets the "effective_use_count" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableEffectiveUseCount(v *int64) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetEffectiveUseCount(*v)
+	}
+	return _u
+}
+
+// AddEffectiveUseCount adds value to the "effective_use_count" field.
+func (_u *MemoryUpdateOne) AddEffectiveUseCount(v int64) *MemoryUpdateOne {
+	_u.mutation.AddEffectiveUseCount(v)
+	return _u
+}
+
+// SetLastEffectiveUseAt sets the "last_effective_use_at" field.
+func (_u *MemoryUpdateOne) SetLastEffectiveUseAt(v time.Time) *MemoryUpdateOne {
+	_u.mutation.SetLastEffectiveUseAt(v)
+	return _u
+}
+
+// SetNillableLastEffectiveUseAt sets the "last_effective_use_at" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableLastEffectiveUseAt(v *time.Time) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetLastEffectiveUseAt(*v)
+	}
+	return _u
+}
+
+// ClearLastEffectiveUseAt clears the value of the "last_effective_use_at" field.
+func (_u *MemoryUpdateOne) ClearLastEffectiveUseAt() *MemoryUpdateOne {
+	_u.mutation.ClearLastEffectiveUseAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *MemoryUpdateOne) SetCreatedAt(v time.Time) *MemoryUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -1918,6 +2012,18 @@ func (_u *MemoryUpdateOne) sqlSave(ctx context.Context) (_node *Memory, err erro
 	}
 	if _u.mutation.LastRecalledAtCleared() {
 		_spec.ClearField(memory.FieldLastRecalledAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.EffectiveUseCount(); ok {
+		_spec.SetField(memory.FieldEffectiveUseCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedEffectiveUseCount(); ok {
+		_spec.AddField(memory.FieldEffectiveUseCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastEffectiveUseAt(); ok {
+		_spec.SetField(memory.FieldLastEffectiveUseAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastEffectiveUseAtCleared() {
+		_spec.ClearField(memory.FieldLastEffectiveUseAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)

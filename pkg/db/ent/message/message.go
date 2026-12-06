@@ -41,6 +41,8 @@ const (
 	FieldOutboundID = "outbound_id"
 	// FieldMemoryAuthorizationEventID holds the string denoting the memory_authorization_event_id field in the database.
 	FieldMemoryAuthorizationEventID = "memory_authorization_event_id"
+	// EdgeForgottenMemoryOrigins holds the string denoting the forgotten_memory_origins edge name in mutations.
+	EdgeForgottenMemoryOrigins = "forgotten_memory_origins"
 	// EdgePersonalProfileObservations holds the string denoting the personal_profile_observations edge name in mutations.
 	EdgePersonalProfileObservations = "personal_profile_observations"
 	// EdgeCurrentInteractions holds the string denoting the current_interactions edge name in mutations.
@@ -75,6 +77,13 @@ const (
 	MemoryFieldID = "memory_id"
 	// Table holds the table name of the message in the database.
 	Table = "messages"
+	// ForgottenMemoryOriginsTable is the table that holds the forgotten_memory_origins relation/edge.
+	ForgottenMemoryOriginsTable = "forgotten_memory_origins"
+	// ForgottenMemoryOriginsInverseTable is the table name for the ForgottenMemoryOrigin entity.
+	// It exists in this package in order to avoid circular dependency with the "forgottenmemoryorigin" package.
+	ForgottenMemoryOriginsInverseTable = "forgotten_memory_origins"
+	// ForgottenMemoryOriginsColumn is the table column denoting the forgotten_memory_origins relation/edge.
+	ForgottenMemoryOriginsColumn = "message_id"
 	// PersonalProfileObservationsTable is the table that holds the personal_profile_observations relation/edge.
 	PersonalProfileObservationsTable = "personal_profile_observations"
 	// PersonalProfileObservationsInverseTable is the table name for the PersonalProfileObservation entity.
@@ -277,6 +286,20 @@ func ByMemoryAuthorizationEventID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMemoryAuthorizationEventID, opts...).ToFunc()
 }
 
+// ByForgottenMemoryOriginsCount orders the results by forgotten_memory_origins count.
+func ByForgottenMemoryOriginsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newForgottenMemoryOriginsStep(), opts...)
+	}
+}
+
+// ByForgottenMemoryOrigins orders the results by forgotten_memory_origins terms.
+func ByForgottenMemoryOrigins(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newForgottenMemoryOriginsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByPersonalProfileObservationsCount orders the results by personal_profile_observations count.
 func ByPersonalProfileObservationsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -450,6 +473,13 @@ func ByMemoryExtractionJobsMessageID(term sql.OrderTerm, terms ...sql.OrderTerm)
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newMemoryExtractionJobsMessageIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
+}
+func newForgottenMemoryOriginsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ForgottenMemoryOriginsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, ForgottenMemoryOriginsTable, ForgottenMemoryOriginsColumn),
+	)
 }
 func newPersonalProfileObservationsStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionreceipt"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteractionturn"
@@ -173,6 +174,21 @@ func (_c *MessageCreate) SetNillableMemoryAuthorizationEventID(v *int64) *Messag
 func (_c *MessageCreate) SetID(v int64) *MessageCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddForgottenMemoryOriginIDs adds the "forgotten_memory_origins" edge to the ForgottenMemoryOrigin entity by IDs.
+func (_c *MessageCreate) AddForgottenMemoryOriginIDs(ids ...uuid.UUID) *MessageCreate {
+	_c.mutation.AddForgottenMemoryOriginIDs(ids...)
+	return _c
+}
+
+// AddForgottenMemoryOrigins adds the "forgotten_memory_origins" edges to the ForgottenMemoryOrigin entity.
+func (_c *MessageCreate) AddForgottenMemoryOrigins(v ...*ForgottenMemoryOrigin) *MessageCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddForgottenMemoryOriginIDs(ids...)
 }
 
 // AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
@@ -526,6 +542,22 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(message.FieldMemoryAuthorizationEventID, field.TypeInt64, value)
 		_node.MemoryAuthorizationEventID = &value
+	}
+	if nodes := _c.mutation.ForgottenMemoryOriginsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.ForgottenMemoryOriginsTable,
+			Columns: []string{message.ForgottenMemoryOriginsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(forgottenmemoryorigin.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

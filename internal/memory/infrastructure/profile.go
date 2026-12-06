@@ -47,10 +47,10 @@ const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS 
  COALESCE((m.structured_content->>'explicit')::boolean,false) AS explicit,
  COALESCE((m.structured_content->>'protected')::boolean,false) OR m.category IN ('address','reply_style') AS protected,
  m.status='candidate' AND NOT COALESCE((m.structured_content->>'admissible')::boolean,false) AS observation_only,
- m.status='deleted' AS forget,m.created_at,m.archived_at,
+ m.status AS status,m.status='deleted' AS forget,m.created_at,m.archived_at,
  CASE WHEN m.status='superseded' THEN m.updated_at END AS superseded_at,
  m.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
- m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.xmin
+ m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.effective_use_count,m.last_effective_use_at,m.xmin
  FROM memories m JOIN memory_fact_sources f ON f.memory_id=m.memory_id AND f.message_id=m.source_message_id
  WHERE m.structured_content @> '{"profile":true}')`
 
@@ -190,9 +190,6 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	for _, item := range out {
-		r.noteMaintenanceUse(maintenanceUse{id: item.ID, profile: true})
 	}
 	return out, nil
 }

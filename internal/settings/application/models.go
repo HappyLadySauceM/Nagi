@@ -451,6 +451,19 @@ func (s *Service) resolveModel(c models.Catalog, usage string, bot int64, kind s
 			id = ref
 		}
 	}
+	return s.resolveModelByID(c, usage, id)
+}
+
+// ResolveModelByID resolves a verified profile explicitly selected for a background workload.
+// ResolveModelByID 解析后台任务显式选定的已验证模型档案。
+func (s *Service) ResolveModelByID(ctx context.Context, usage, id string) (models.Resolved, error) {
+	if err := ctx.Err(); err != nil {
+		return models.Resolved{}, err
+	}
+	return s.resolveModelByID(s.modelCatalog(ctx), usage, id)
+}
+
+func (s *Service) resolveModelByID(c models.Catalog, usage, id string) (models.Resolved, error) {
 	for _, p := range c.Profiles {
 		if p.ID == id && p.Usage == usage {
 			if !p.Verified() {
