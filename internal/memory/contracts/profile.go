@@ -17,6 +17,7 @@ type ProfileItem struct {
 	Value     string    `json:"value"`
 	Portable  bool      `json:"portable"`
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type ProfileReader interface {
@@ -33,7 +34,7 @@ func TrackProfile(ctx context.Context, reader ProfileReader, in ProfileRequest, 
 	reads.mu.Lock()
 	defer reads.mu.Unlock()
 	for _, item := range items {
-		reads.dependencies = append(reads.dependencies, ReadDependency{ID: item.ID, UpdatedAt: item.CreatedAt, ProfileUserID: in.UserID})
+		reads.dependencies = append(reads.dependencies, ReadDependency{ID: item.ID, UpdatedAt: item.UpdatedAt, ProfileUserID: in.UserID})
 	}
 	reads.checks = append(reads.checks, func(call context.Context) error {
 		current, err := reader.PersonalProfile(call, in)

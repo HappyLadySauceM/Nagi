@@ -58,6 +58,12 @@
         "30s",
         "2m0s"
       ]
+    },
+    "maintenance": {
+      "archive-retention": "720h0m0s",
+      "group-capacity": 256,
+      "profile-capacity": 48,
+      "review-interval": "24h0m0s"
     }
   },
   "messages": {

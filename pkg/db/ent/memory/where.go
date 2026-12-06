@@ -146,6 +146,46 @@ func ExpiresAt(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldExpiresAt, v))
 }
 
+// Pinned applies equality check predicate on the "pinned" field. It's identical to PinnedEQ.
+func Pinned(v bool) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldPinned, v))
+}
+
+// ArchivedAt applies equality check predicate on the "archived_at" field. It's identical to ArchivedAtEQ.
+func ArchivedAt(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchivedAt, v))
+}
+
+// PurgeAfter applies equality check predicate on the "purge_after" field. It's identical to PurgeAfterEQ.
+func PurgeAfter(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldPurgeAfter, v))
+}
+
+// ArchiveReason applies equality check predicate on the "archive_reason" field. It's identical to ArchiveReasonEQ.
+func ArchiveReason(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchiveReason, v))
+}
+
+// ArchivePreviousStatus applies equality check predicate on the "archive_previous_status" field. It's identical to ArchivePreviousStatusEQ.
+func ArchivePreviousStatus(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchivePreviousStatus, v))
+}
+
+// MaintenanceReviewedAt applies equality check predicate on the "maintenance_reviewed_at" field. It's identical to MaintenanceReviewedAtEQ.
+func MaintenanceReviewedAt(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// RecallCount applies equality check predicate on the "recall_count" field. It's identical to RecallCountEQ.
+func RecallCount(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldRecallCount, v))
+}
+
+// LastRecalledAt applies equality check predicate on the "last_recalled_at" field. It's identical to LastRecalledAtEQ.
+func LastRecalledAt(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldLastRecalledAt, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldEQ(FieldCreatedAt, v))
@@ -1204,6 +1244,406 @@ func ExpiresAtIsNil() predicate.Memory {
 // ExpiresAtNotNil applies the NotNil predicate on the "expires_at" field.
 func ExpiresAtNotNil() predicate.Memory {
 	return predicate.Memory(sql.FieldNotNull(FieldExpiresAt))
+}
+
+// PinnedEQ applies the EQ predicate on the "pinned" field.
+func PinnedEQ(v bool) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldPinned, v))
+}
+
+// PinnedNEQ applies the NEQ predicate on the "pinned" field.
+func PinnedNEQ(v bool) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldPinned, v))
+}
+
+// ArchivedAtEQ applies the EQ predicate on the "archived_at" field.
+func ArchivedAtEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchivedAt, v))
+}
+
+// ArchivedAtNEQ applies the NEQ predicate on the "archived_at" field.
+func ArchivedAtNEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldArchivedAt, v))
+}
+
+// ArchivedAtIn applies the In predicate on the "archived_at" field.
+func ArchivedAtIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldArchivedAt, vs...))
+}
+
+// ArchivedAtNotIn applies the NotIn predicate on the "archived_at" field.
+func ArchivedAtNotIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldArchivedAt, vs...))
+}
+
+// ArchivedAtGT applies the GT predicate on the "archived_at" field.
+func ArchivedAtGT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldArchivedAt, v))
+}
+
+// ArchivedAtGTE applies the GTE predicate on the "archived_at" field.
+func ArchivedAtGTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldArchivedAt, v))
+}
+
+// ArchivedAtLT applies the LT predicate on the "archived_at" field.
+func ArchivedAtLT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldArchivedAt, v))
+}
+
+// ArchivedAtLTE applies the LTE predicate on the "archived_at" field.
+func ArchivedAtLTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldArchivedAt, v))
+}
+
+// ArchivedAtIsNil applies the IsNil predicate on the "archived_at" field.
+func ArchivedAtIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldArchivedAt))
+}
+
+// ArchivedAtNotNil applies the NotNil predicate on the "archived_at" field.
+func ArchivedAtNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldArchivedAt))
+}
+
+// PurgeAfterEQ applies the EQ predicate on the "purge_after" field.
+func PurgeAfterEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldPurgeAfter, v))
+}
+
+// PurgeAfterNEQ applies the NEQ predicate on the "purge_after" field.
+func PurgeAfterNEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldPurgeAfter, v))
+}
+
+// PurgeAfterIn applies the In predicate on the "purge_after" field.
+func PurgeAfterIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldPurgeAfter, vs...))
+}
+
+// PurgeAfterNotIn applies the NotIn predicate on the "purge_after" field.
+func PurgeAfterNotIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldPurgeAfter, vs...))
+}
+
+// PurgeAfterGT applies the GT predicate on the "purge_after" field.
+func PurgeAfterGT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldPurgeAfter, v))
+}
+
+// PurgeAfterGTE applies the GTE predicate on the "purge_after" field.
+func PurgeAfterGTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldPurgeAfter, v))
+}
+
+// PurgeAfterLT applies the LT predicate on the "purge_after" field.
+func PurgeAfterLT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldPurgeAfter, v))
+}
+
+// PurgeAfterLTE applies the LTE predicate on the "purge_after" field.
+func PurgeAfterLTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldPurgeAfter, v))
+}
+
+// PurgeAfterIsNil applies the IsNil predicate on the "purge_after" field.
+func PurgeAfterIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldPurgeAfter))
+}
+
+// PurgeAfterNotNil applies the NotNil predicate on the "purge_after" field.
+func PurgeAfterNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldPurgeAfter))
+}
+
+// ArchiveReasonEQ applies the EQ predicate on the "archive_reason" field.
+func ArchiveReasonEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchiveReason, v))
+}
+
+// ArchiveReasonNEQ applies the NEQ predicate on the "archive_reason" field.
+func ArchiveReasonNEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldArchiveReason, v))
+}
+
+// ArchiveReasonIn applies the In predicate on the "archive_reason" field.
+func ArchiveReasonIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldArchiveReason, vs...))
+}
+
+// ArchiveReasonNotIn applies the NotIn predicate on the "archive_reason" field.
+func ArchiveReasonNotIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldArchiveReason, vs...))
+}
+
+// ArchiveReasonGT applies the GT predicate on the "archive_reason" field.
+func ArchiveReasonGT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldArchiveReason, v))
+}
+
+// ArchiveReasonGTE applies the GTE predicate on the "archive_reason" field.
+func ArchiveReasonGTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldArchiveReason, v))
+}
+
+// ArchiveReasonLT applies the LT predicate on the "archive_reason" field.
+func ArchiveReasonLT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldArchiveReason, v))
+}
+
+// ArchiveReasonLTE applies the LTE predicate on the "archive_reason" field.
+func ArchiveReasonLTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldArchiveReason, v))
+}
+
+// ArchiveReasonContains applies the Contains predicate on the "archive_reason" field.
+func ArchiveReasonContains(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContains(FieldArchiveReason, v))
+}
+
+// ArchiveReasonHasPrefix applies the HasPrefix predicate on the "archive_reason" field.
+func ArchiveReasonHasPrefix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasPrefix(FieldArchiveReason, v))
+}
+
+// ArchiveReasonHasSuffix applies the HasSuffix predicate on the "archive_reason" field.
+func ArchiveReasonHasSuffix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasSuffix(FieldArchiveReason, v))
+}
+
+// ArchiveReasonIsNil applies the IsNil predicate on the "archive_reason" field.
+func ArchiveReasonIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldArchiveReason))
+}
+
+// ArchiveReasonNotNil applies the NotNil predicate on the "archive_reason" field.
+func ArchiveReasonNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldArchiveReason))
+}
+
+// ArchiveReasonEqualFold applies the EqualFold predicate on the "archive_reason" field.
+func ArchiveReasonEqualFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEqualFold(FieldArchiveReason, v))
+}
+
+// ArchiveReasonContainsFold applies the ContainsFold predicate on the "archive_reason" field.
+func ArchiveReasonContainsFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContainsFold(FieldArchiveReason, v))
+}
+
+// ArchivePreviousStatusEQ applies the EQ predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusNEQ applies the NEQ predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusNEQ(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusIn applies the In predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldArchivePreviousStatus, vs...))
+}
+
+// ArchivePreviousStatusNotIn applies the NotIn predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusNotIn(vs ...string) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldArchivePreviousStatus, vs...))
+}
+
+// ArchivePreviousStatusGT applies the GT predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusGT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusGTE applies the GTE predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusGTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusLT applies the LT predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusLT(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusLTE applies the LTE predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusLTE(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusContains applies the Contains predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusContains(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContains(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusHasPrefix applies the HasPrefix predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusHasPrefix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasPrefix(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusHasSuffix applies the HasSuffix predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusHasSuffix(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldHasSuffix(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusIsNil applies the IsNil predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldArchivePreviousStatus))
+}
+
+// ArchivePreviousStatusNotNil applies the NotNil predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldArchivePreviousStatus))
+}
+
+// ArchivePreviousStatusEqualFold applies the EqualFold predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusEqualFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldEqualFold(FieldArchivePreviousStatus, v))
+}
+
+// ArchivePreviousStatusContainsFold applies the ContainsFold predicate on the "archive_previous_status" field.
+func ArchivePreviousStatusContainsFold(v string) predicate.Memory {
+	return predicate.Memory(sql.FieldContainsFold(FieldArchivePreviousStatus, v))
+}
+
+// MaintenanceReviewedAtEQ applies the EQ predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtNEQ applies the NEQ predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtIn applies the In predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldMaintenanceReviewedAt, vs...))
+}
+
+// MaintenanceReviewedAtNotIn applies the NotIn predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNotIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldMaintenanceReviewedAt, vs...))
+}
+
+// MaintenanceReviewedAtGT applies the GT predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtGT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtGTE applies the GTE predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtGTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtLT applies the LT predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtLT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtLTE applies the LTE predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtLTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldMaintenanceReviewedAt, v))
+}
+
+// MaintenanceReviewedAtIsNil applies the IsNil predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldMaintenanceReviewedAt))
+}
+
+// MaintenanceReviewedAtNotNil applies the NotNil predicate on the "maintenance_reviewed_at" field.
+func MaintenanceReviewedAtNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldMaintenanceReviewedAt))
+}
+
+// RecallCountEQ applies the EQ predicate on the "recall_count" field.
+func RecallCountEQ(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldRecallCount, v))
+}
+
+// RecallCountNEQ applies the NEQ predicate on the "recall_count" field.
+func RecallCountNEQ(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldRecallCount, v))
+}
+
+// RecallCountIn applies the In predicate on the "recall_count" field.
+func RecallCountIn(vs ...int64) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldRecallCount, vs...))
+}
+
+// RecallCountNotIn applies the NotIn predicate on the "recall_count" field.
+func RecallCountNotIn(vs ...int64) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldRecallCount, vs...))
+}
+
+// RecallCountGT applies the GT predicate on the "recall_count" field.
+func RecallCountGT(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldRecallCount, v))
+}
+
+// RecallCountGTE applies the GTE predicate on the "recall_count" field.
+func RecallCountGTE(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldRecallCount, v))
+}
+
+// RecallCountLT applies the LT predicate on the "recall_count" field.
+func RecallCountLT(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldRecallCount, v))
+}
+
+// RecallCountLTE applies the LTE predicate on the "recall_count" field.
+func RecallCountLTE(v int64) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldRecallCount, v))
+}
+
+// LastRecalledAtEQ applies the EQ predicate on the "last_recalled_at" field.
+func LastRecalledAtEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldEQ(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtNEQ applies the NEQ predicate on the "last_recalled_at" field.
+func LastRecalledAtNEQ(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNEQ(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtIn applies the In predicate on the "last_recalled_at" field.
+func LastRecalledAtIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldIn(FieldLastRecalledAt, vs...))
+}
+
+// LastRecalledAtNotIn applies the NotIn predicate on the "last_recalled_at" field.
+func LastRecalledAtNotIn(vs ...time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldNotIn(FieldLastRecalledAt, vs...))
+}
+
+// LastRecalledAtGT applies the GT predicate on the "last_recalled_at" field.
+func LastRecalledAtGT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGT(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtGTE applies the GTE predicate on the "last_recalled_at" field.
+func LastRecalledAtGTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldGTE(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtLT applies the LT predicate on the "last_recalled_at" field.
+func LastRecalledAtLT(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLT(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtLTE applies the LTE predicate on the "last_recalled_at" field.
+func LastRecalledAtLTE(v time.Time) predicate.Memory {
+	return predicate.Memory(sql.FieldLTE(FieldLastRecalledAt, v))
+}
+
+// LastRecalledAtIsNil applies the IsNil predicate on the "last_recalled_at" field.
+func LastRecalledAtIsNil() predicate.Memory {
+	return predicate.Memory(sql.FieldIsNull(FieldLastRecalledAt))
+}
+
+// LastRecalledAtNotNil applies the NotNil predicate on the "last_recalled_at" field.
+func LastRecalledAtNotNil() predicate.Memory {
+	return predicate.Memory(sql.FieldNotNull(FieldLastRecalledAt))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

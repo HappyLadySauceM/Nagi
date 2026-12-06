@@ -43,6 +43,20 @@ type PersonalProfileObservation struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// ArchivedAt holds the value of the "archived_at" field.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	// Pinned holds the value of the "pinned" field.
+	Pinned bool `json:"pinned,omitempty"`
+	// LifecycleAt holds the value of the "lifecycle_at" field.
+	LifecycleAt *time.Time `json:"lifecycle_at,omitempty"`
+	// PurgeAfter holds the value of the "purge_after" field.
+	PurgeAfter *time.Time `json:"purge_after,omitempty"`
+	// ArchiveReason holds the value of the "archive_reason" field.
+	ArchiveReason *string `json:"archive_reason,omitempty"`
+	// MaintenanceReviewedAt holds the value of the "maintenance_reviewed_at" field.
+	MaintenanceReviewedAt *time.Time `json:"maintenance_reviewed_at,omitempty"`
+	// RecallCount holds the value of the "recall_count" field.
+	RecallCount int64 `json:"recall_count,omitempty"`
+	// LastRecalledAt holds the value of the "last_recalled_at" field.
+	LastRecalledAt *time.Time `json:"last_recalled_at,omitempty"`
 	// SupersededAt holds the value of the "superseded_at" field.
 	SupersededAt *time.Time `json:"superseded_at,omitempty"`
 	// ExpiresAt holds the value of the "expires_at" field.
@@ -104,13 +118,13 @@ func (*PersonalProfileObservation) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case personalprofileobservation.FieldPortable, personalprofileobservation.FieldExplicit, personalprofileobservation.FieldForget:
+		case personalprofileobservation.FieldPortable, personalprofileobservation.FieldExplicit, personalprofileobservation.FieldForget, personalprofileobservation.FieldPinned:
 			values[i] = new(sql.NullBool)
-		case personalprofileobservation.FieldBotID, personalprofileobservation.FieldUserID, personalprofileobservation.FieldSourceMessageID, personalprofileobservation.FieldAuthorizationEventID:
+		case personalprofileobservation.FieldBotID, personalprofileobservation.FieldUserID, personalprofileobservation.FieldSourceMessageID, personalprofileobservation.FieldAuthorizationEventID, personalprofileobservation.FieldRecallCount:
 			values[i] = new(sql.NullInt64)
-		case personalprofileobservation.FieldPredicate, personalprofileobservation.FieldValue:
+		case personalprofileobservation.FieldPredicate, personalprofileobservation.FieldValue, personalprofileobservation.FieldArchiveReason:
 			values[i] = new(sql.NullString)
-		case personalprofileobservation.FieldCreatedAt, personalprofileobservation.FieldArchivedAt, personalprofileobservation.FieldSupersededAt, personalprofileobservation.FieldExpiresAt:
+		case personalprofileobservation.FieldCreatedAt, personalprofileobservation.FieldArchivedAt, personalprofileobservation.FieldLifecycleAt, personalprofileobservation.FieldPurgeAfter, personalprofileobservation.FieldMaintenanceReviewedAt, personalprofileobservation.FieldLastRecalledAt, personalprofileobservation.FieldSupersededAt, personalprofileobservation.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
 		case personalprofileobservation.FieldID:
 			values[i] = new(uuid.UUID)
@@ -201,6 +215,53 @@ func (_m *PersonalProfileObservation) assignValues(columns []string, values []an
 			} else if value.Valid {
 				_m.ArchivedAt = new(time.Time)
 				*_m.ArchivedAt = value.Time
+			}
+		case personalprofileobservation.FieldPinned:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field pinned", values[i])
+			} else if value.Valid {
+				_m.Pinned = value.Bool
+			}
+		case personalprofileobservation.FieldLifecycleAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field lifecycle_at", values[i])
+			} else if value.Valid {
+				_m.LifecycleAt = new(time.Time)
+				*_m.LifecycleAt = value.Time
+			}
+		case personalprofileobservation.FieldPurgeAfter:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field purge_after", values[i])
+			} else if value.Valid {
+				_m.PurgeAfter = new(time.Time)
+				*_m.PurgeAfter = value.Time
+			}
+		case personalprofileobservation.FieldArchiveReason:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field archive_reason", values[i])
+			} else if value.Valid {
+				_m.ArchiveReason = new(string)
+				*_m.ArchiveReason = value.String
+			}
+		case personalprofileobservation.FieldMaintenanceReviewedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field maintenance_reviewed_at", values[i])
+			} else if value.Valid {
+				_m.MaintenanceReviewedAt = new(time.Time)
+				*_m.MaintenanceReviewedAt = value.Time
+			}
+		case personalprofileobservation.FieldRecallCount:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field recall_count", values[i])
+			} else if value.Valid {
+				_m.RecallCount = value.Int64
+			}
+		case personalprofileobservation.FieldLastRecalledAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field last_recalled_at", values[i])
+			} else if value.Valid {
+				_m.LastRecalledAt = new(time.Time)
+				*_m.LastRecalledAt = value.Time
 			}
 		case personalprofileobservation.FieldSupersededAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -299,6 +360,37 @@ func (_m *PersonalProfileObservation) String() string {
 	builder.WriteString(", ")
 	if v := _m.ArchivedAt; v != nil {
 		builder.WriteString("archived_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("pinned=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Pinned))
+	builder.WriteString(", ")
+	if v := _m.LifecycleAt; v != nil {
+		builder.WriteString("lifecycle_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.PurgeAfter; v != nil {
+		builder.WriteString("purge_after=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ArchiveReason; v != nil {
+		builder.WriteString("archive_reason=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.MaintenanceReviewedAt; v != nil {
+		builder.WriteString("maintenance_reviewed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("recall_count=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RecallCount))
+	builder.WriteString(", ")
+	if v := _m.LastRecalledAt; v != nil {
+		builder.WriteString("last_recalled_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

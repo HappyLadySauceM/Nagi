@@ -129,6 +129,18 @@ func (f ConversationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ConversationMutation", m)
 }
 
+// The ForgottenMemoryFunc type is an adapter to allow the use of ordinary
+// function as ForgottenMemory mutator.
+type ForgottenMemoryFunc func(context.Context, *ent.ForgottenMemoryMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForgottenMemoryFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForgottenMemoryMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForgottenMemoryMutation", m)
+}
+
 // The GroupMemberFunc type is an adapter to allow the use of ordinary
 // function as GroupMember mutator.
 type GroupMemberFunc func(context.Context, *ent.GroupMemberMutation) (ent.Value, error)
@@ -487,6 +499,18 @@ func (f MemoryFactSourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryFactSourceMutation", m)
+}
+
+// The MemoryMaintenanceRunFunc type is an adapter to allow the use of ordinary
+// function as MemoryMaintenanceRun mutator.
+type MemoryMaintenanceRunFunc func(context.Context, *ent.MemoryMaintenanceRunMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryMaintenanceRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryMaintenanceRunMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryMaintenanceRunMutation", m)
 }
 
 // The MemoryReplacementFunc type is an adapter to allow the use of ordinary

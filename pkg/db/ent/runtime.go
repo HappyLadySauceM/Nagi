@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -42,6 +43,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -253,6 +255,16 @@ func init() {
 	contactDescRemark := contactFields[4].Descriptor()
 	// contact.DefaultRemark holds the default value on creation for the remark field.
 	contact.DefaultRemark = contactDescRemark.Default.(string)
+	forgottenmemoryFields := nagi.ForgottenMemory{}.Fields()
+	_ = forgottenmemoryFields
+	// forgottenmemoryDescForgottenAt is the schema descriptor for forgotten_at field.
+	forgottenmemoryDescForgottenAt := forgottenmemoryFields[4].Descriptor()
+	// forgottenmemory.DefaultForgottenAt holds the default value on creation for the forgotten_at field.
+	forgottenmemory.DefaultForgottenAt = forgottenmemoryDescForgottenAt.Default.(func() time.Time)
+	// forgottenmemoryDescPermanent is the schema descriptor for permanent field.
+	forgottenmemoryDescPermanent := forgottenmemoryFields[5].Descriptor()
+	// forgottenmemory.DefaultPermanent holds the default value on creation for the permanent field.
+	forgottenmemory.DefaultPermanent = forgottenmemoryDescPermanent.Default.(bool)
 	groupmemberFields := nagi.GroupMember{}.Fields()
 	_ = groupmemberFields
 	// groupmemberDescNickname is the schema descriptor for nickname field.
@@ -741,12 +753,20 @@ func init() {
 	memoryDescApprovedBy := memoryFields[17].Descriptor()
 	// memory.DefaultApprovedBy holds the default value on creation for the approved_by field.
 	memory.DefaultApprovedBy = memoryDescApprovedBy.Default.(string)
+	// memoryDescPinned is the schema descriptor for pinned field.
+	memoryDescPinned := memoryFields[19].Descriptor()
+	// memory.DefaultPinned holds the default value on creation for the pinned field.
+	memory.DefaultPinned = memoryDescPinned.Default.(bool)
+	// memoryDescRecallCount is the schema descriptor for recall_count field.
+	memoryDescRecallCount := memoryFields[25].Descriptor()
+	// memory.DefaultRecallCount holds the default value on creation for the recall_count field.
+	memory.DefaultRecallCount = memoryDescRecallCount.Default.(int64)
 	// memoryDescCreatedAt is the schema descriptor for created_at field.
-	memoryDescCreatedAt := memoryFields[19].Descriptor()
+	memoryDescCreatedAt := memoryFields[27].Descriptor()
 	// memory.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memory.DefaultCreatedAt = memoryDescCreatedAt.Default.(func() time.Time)
 	// memoryDescUpdatedAt is the schema descriptor for updated_at field.
-	memoryDescUpdatedAt := memoryFields[20].Descriptor()
+	memoryDescUpdatedAt := memoryFields[28].Descriptor()
 	// memory.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	memory.DefaultUpdatedAt = memoryDescUpdatedAt.Default.(func() time.Time)
 	memoryconsenteventFields := nagi.MemoryConsentEvent{}.Fields()
@@ -827,6 +847,16 @@ func init() {
 	memoryextractionjobDescID := memoryextractionjobFields[0].Descriptor()
 	// memoryextractionjob.DefaultID holds the default value on creation for the id field.
 	memoryextractionjob.DefaultID = memoryextractionjobDescID.Default.(func() uuid.UUID)
+	memorymaintenancerunFields := nagi.MemoryMaintenanceRun{}.Fields()
+	_ = memorymaintenancerunFields
+	// memorymaintenancerunDescUserID is the schema descriptor for user_id field.
+	memorymaintenancerunDescUserID := memorymaintenancerunFields[4].Descriptor()
+	// memorymaintenancerun.DefaultUserID holds the default value on creation for the user_id field.
+	memorymaintenancerun.DefaultUserID = memorymaintenancerunDescUserID.Default.(int64)
+	// memorymaintenancerunDescNextReviewAt is the schema descriptor for next_review_at field.
+	memorymaintenancerunDescNextReviewAt := memorymaintenancerunFields[5].Descriptor()
+	// memorymaintenancerun.DefaultNextReviewAt holds the default value on creation for the next_review_at field.
+	memorymaintenancerun.DefaultNextReviewAt = memorymaintenancerunDescNextReviewAt.Default.(func() time.Time)
 	memoryreplacementFields := nagi.MemoryReplacement{}.Fields()
 	_ = memoryreplacementFields
 	// memoryreplacementDescReason is the schema descriptor for reason field.
@@ -919,6 +949,14 @@ func init() {
 	personalprofileobservationDescCreatedAt := personalprofileobservationFields[10].Descriptor()
 	// personalprofileobservation.DefaultCreatedAt holds the default value on creation for the created_at field.
 	personalprofileobservation.DefaultCreatedAt = personalprofileobservationDescCreatedAt.Default.(func() time.Time)
+	// personalprofileobservationDescPinned is the schema descriptor for pinned field.
+	personalprofileobservationDescPinned := personalprofileobservationFields[12].Descriptor()
+	// personalprofileobservation.DefaultPinned holds the default value on creation for the pinned field.
+	personalprofileobservation.DefaultPinned = personalprofileobservationDescPinned.Default.(bool)
+	// personalprofileobservationDescRecallCount is the schema descriptor for recall_count field.
+	personalprofileobservationDescRecallCount := personalprofileobservationFields[17].Descriptor()
+	// personalprofileobservation.DefaultRecallCount holds the default value on creation for the recall_count field.
+	personalprofileobservation.DefaultRecallCount = personalprofileobservationDescRecallCount.Default.(int64)
 	// personalprofileobservationDescID is the schema descriptor for id field.
 	personalprofileobservationDescID := personalprofileobservationFields[0].Descriptor()
 	// personalprofileobservation.DefaultID holds the default value on creation for the id field.

@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/grouptopic"
@@ -52,6 +53,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
@@ -84,6 +86,7 @@ const (
 	TypeBotAccount                    = "BotAccount"
 	TypeContact                       = "Contact"
 	TypeConversation                  = "Conversation"
+	TypeForgottenMemory               = "ForgottenMemory"
 	TypeGroupMember                   = "GroupMember"
 	TypeGroupSourceRecall             = "GroupSourceRecall"
 	TypeGroupTopic                    = "GroupTopic"
@@ -114,6 +117,7 @@ const (
 	TypeMemoryExtractionCursor        = "MemoryExtractionCursor"
 	TypeMemoryExtractionJob           = "MemoryExtractionJob"
 	TypeMemoryFactSource              = "MemoryFactSource"
+	TypeMemoryMaintenanceRun          = "MemoryMaintenanceRun"
 	TypeMemoryReplacement             = "MemoryReplacement"
 	TypeMessage                       = "Message"
 	TypeMessageJob                    = "MessageJob"
@@ -11412,6 +11416,554 @@ func (m *ConversationMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown Conversation edge %s", name)
+}
+
+// ForgottenMemoryMutation represents an operation that mutates the ForgottenMemory nodes in the graph.
+type ForgottenMemoryMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	kind          *string
+	fingerprint   *string
+	reason        *string
+	forgotten_at  *time.Time
+	permanent     *bool
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*ForgottenMemory, error)
+	predicates    []predicate.ForgottenMemory
+}
+
+var _ ent.Mutation = (*ForgottenMemoryMutation)(nil)
+
+// forgottenmemoryOption allows management of the mutation configuration using functional options.
+type forgottenmemoryOption func(*ForgottenMemoryMutation)
+
+// newForgottenMemoryMutation creates new mutation for the ForgottenMemory entity.
+func newForgottenMemoryMutation(c config, op Op, opts ...forgottenmemoryOption) *ForgottenMemoryMutation {
+	m := &ForgottenMemoryMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeForgottenMemory,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withForgottenMemoryID sets the ID field of the mutation.
+func withForgottenMemoryID(id uuid.UUID) forgottenmemoryOption {
+	return func(m *ForgottenMemoryMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ForgottenMemory
+		)
+		m.oldValue = func(ctx context.Context) (*ForgottenMemory, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ForgottenMemory.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withForgottenMemory sets the old ForgottenMemory of the mutation.
+func withForgottenMemory(node *ForgottenMemory) forgottenmemoryOption {
+	return func(m *ForgottenMemoryMutation) {
+		m.oldValue = func(context.Context) (*ForgottenMemory, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ForgottenMemoryMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ForgottenMemoryMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ForgottenMemory entities.
+func (m *ForgottenMemoryMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ForgottenMemoryMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ForgottenMemoryMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ForgottenMemory.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetKind sets the "kind" field.
+func (m *ForgottenMemoryMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *ForgottenMemoryMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the ForgottenMemory entity.
+// If the ForgottenMemory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForgottenMemoryMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *ForgottenMemoryMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetFingerprint sets the "fingerprint" field.
+func (m *ForgottenMemoryMutation) SetFingerprint(s string) {
+	m.fingerprint = &s
+}
+
+// Fingerprint returns the value of the "fingerprint" field in the mutation.
+func (m *ForgottenMemoryMutation) Fingerprint() (r string, exists bool) {
+	v := m.fingerprint
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFingerprint returns the old "fingerprint" field's value of the ForgottenMemory entity.
+// If the ForgottenMemory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForgottenMemoryMutation) OldFingerprint(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFingerprint is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFingerprint requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFingerprint: %w", err)
+	}
+	return oldValue.Fingerprint, nil
+}
+
+// ResetFingerprint resets all changes to the "fingerprint" field.
+func (m *ForgottenMemoryMutation) ResetFingerprint() {
+	m.fingerprint = nil
+}
+
+// SetReason sets the "reason" field.
+func (m *ForgottenMemoryMutation) SetReason(s string) {
+	m.reason = &s
+}
+
+// Reason returns the value of the "reason" field in the mutation.
+func (m *ForgottenMemoryMutation) Reason() (r string, exists bool) {
+	v := m.reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReason returns the old "reason" field's value of the ForgottenMemory entity.
+// If the ForgottenMemory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForgottenMemoryMutation) OldReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReason: %w", err)
+	}
+	return oldValue.Reason, nil
+}
+
+// ResetReason resets all changes to the "reason" field.
+func (m *ForgottenMemoryMutation) ResetReason() {
+	m.reason = nil
+}
+
+// SetForgottenAt sets the "forgotten_at" field.
+func (m *ForgottenMemoryMutation) SetForgottenAt(t time.Time) {
+	m.forgotten_at = &t
+}
+
+// ForgottenAt returns the value of the "forgotten_at" field in the mutation.
+func (m *ForgottenMemoryMutation) ForgottenAt() (r time.Time, exists bool) {
+	v := m.forgotten_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldForgottenAt returns the old "forgotten_at" field's value of the ForgottenMemory entity.
+// If the ForgottenMemory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForgottenMemoryMutation) OldForgottenAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldForgottenAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldForgottenAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldForgottenAt: %w", err)
+	}
+	return oldValue.ForgottenAt, nil
+}
+
+// ResetForgottenAt resets all changes to the "forgotten_at" field.
+func (m *ForgottenMemoryMutation) ResetForgottenAt() {
+	m.forgotten_at = nil
+}
+
+// SetPermanent sets the "permanent" field.
+func (m *ForgottenMemoryMutation) SetPermanent(b bool) {
+	m.permanent = &b
+}
+
+// Permanent returns the value of the "permanent" field in the mutation.
+func (m *ForgottenMemoryMutation) Permanent() (r bool, exists bool) {
+	v := m.permanent
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPermanent returns the old "permanent" field's value of the ForgottenMemory entity.
+// If the ForgottenMemory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForgottenMemoryMutation) OldPermanent(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPermanent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPermanent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPermanent: %w", err)
+	}
+	return oldValue.Permanent, nil
+}
+
+// ResetPermanent resets all changes to the "permanent" field.
+func (m *ForgottenMemoryMutation) ResetPermanent() {
+	m.permanent = nil
+}
+
+// Where appends a list predicates to the ForgottenMemoryMutation builder.
+func (m *ForgottenMemoryMutation) Where(ps ...predicate.ForgottenMemory) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ForgottenMemoryMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ForgottenMemoryMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ForgottenMemory, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ForgottenMemoryMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ForgottenMemoryMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ForgottenMemory).
+func (m *ForgottenMemoryMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ForgottenMemoryMutation) Fields() []string {
+	fields := make([]string, 0, 5)
+	if m.kind != nil {
+		fields = append(fields, forgottenmemory.FieldKind)
+	}
+	if m.fingerprint != nil {
+		fields = append(fields, forgottenmemory.FieldFingerprint)
+	}
+	if m.reason != nil {
+		fields = append(fields, forgottenmemory.FieldReason)
+	}
+	if m.forgotten_at != nil {
+		fields = append(fields, forgottenmemory.FieldForgottenAt)
+	}
+	if m.permanent != nil {
+		fields = append(fields, forgottenmemory.FieldPermanent)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ForgottenMemoryMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case forgottenmemory.FieldKind:
+		return m.Kind()
+	case forgottenmemory.FieldFingerprint:
+		return m.Fingerprint()
+	case forgottenmemory.FieldReason:
+		return m.Reason()
+	case forgottenmemory.FieldForgottenAt:
+		return m.ForgottenAt()
+	case forgottenmemory.FieldPermanent:
+		return m.Permanent()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ForgottenMemoryMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case forgottenmemory.FieldKind:
+		return m.OldKind(ctx)
+	case forgottenmemory.FieldFingerprint:
+		return m.OldFingerprint(ctx)
+	case forgottenmemory.FieldReason:
+		return m.OldReason(ctx)
+	case forgottenmemory.FieldForgottenAt:
+		return m.OldForgottenAt(ctx)
+	case forgottenmemory.FieldPermanent:
+		return m.OldPermanent(ctx)
+	}
+	return nil, fmt.Errorf("unknown ForgottenMemory field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ForgottenMemoryMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case forgottenmemory.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case forgottenmemory.FieldFingerprint:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFingerprint(v)
+		return nil
+	case forgottenmemory.FieldReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReason(v)
+		return nil
+	case forgottenmemory.FieldForgottenAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetForgottenAt(v)
+		return nil
+	case forgottenmemory.FieldPermanent:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPermanent(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ForgottenMemory field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ForgottenMemoryMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ForgottenMemoryMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ForgottenMemoryMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown ForgottenMemory numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ForgottenMemoryMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ForgottenMemoryMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ForgottenMemoryMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ForgottenMemory nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ForgottenMemoryMutation) ResetField(name string) error {
+	switch name {
+	case forgottenmemory.FieldKind:
+		m.ResetKind()
+		return nil
+	case forgottenmemory.FieldFingerprint:
+		m.ResetFingerprint()
+		return nil
+	case forgottenmemory.FieldReason:
+		m.ResetReason()
+		return nil
+	case forgottenmemory.FieldForgottenAt:
+		m.ResetForgottenAt()
+		return nil
+	case forgottenmemory.FieldPermanent:
+		m.ResetPermanent()
+		return nil
+	}
+	return fmt.Errorf("unknown ForgottenMemory field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ForgottenMemoryMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ForgottenMemoryMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ForgottenMemoryMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ForgottenMemoryMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ForgottenMemoryMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ForgottenMemoryMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ForgottenMemoryMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ForgottenMemory unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ForgottenMemoryMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ForgottenMemory edge %s", name)
 }
 
 // GroupMemberMutation represents an operation that mutates the GroupMember nodes in the graph.
@@ -33838,6 +34390,15 @@ type MemoryMutation struct {
 	status                       *string
 	approved_by                  *string
 	expires_at                   *time.Time
+	pinned                       *bool
+	archived_at                  *time.Time
+	purge_after                  *time.Time
+	archive_reason               *string
+	archive_previous_status      *string
+	maintenance_reviewed_at      *time.Time
+	recall_count                 *int64
+	addrecall_count              *int64
+	last_recalled_at             *time.Time
 	created_at                   *time.Time
 	updated_at                   *time.Time
 	clearedFields                map[string]struct{}
@@ -34757,6 +35318,392 @@ func (m *MemoryMutation) ResetExpiresAt() {
 	delete(m.clearedFields, memory.FieldExpiresAt)
 }
 
+// SetPinned sets the "pinned" field.
+func (m *MemoryMutation) SetPinned(b bool) {
+	m.pinned = &b
+}
+
+// Pinned returns the value of the "pinned" field in the mutation.
+func (m *MemoryMutation) Pinned() (r bool, exists bool) {
+	v := m.pinned
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPinned returns the old "pinned" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldPinned(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPinned is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPinned requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPinned: %w", err)
+	}
+	return oldValue.Pinned, nil
+}
+
+// ResetPinned resets all changes to the "pinned" field.
+func (m *MemoryMutation) ResetPinned() {
+	m.pinned = nil
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (m *MemoryMutation) SetArchivedAt(t time.Time) {
+	m.archived_at = &t
+}
+
+// ArchivedAt returns the value of the "archived_at" field in the mutation.
+func (m *MemoryMutation) ArchivedAt() (r time.Time, exists bool) {
+	v := m.archived_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArchivedAt returns the old "archived_at" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldArchivedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArchivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArchivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArchivedAt: %w", err)
+	}
+	return oldValue.ArchivedAt, nil
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (m *MemoryMutation) ClearArchivedAt() {
+	m.archived_at = nil
+	m.clearedFields[memory.FieldArchivedAt] = struct{}{}
+}
+
+// ArchivedAtCleared returns if the "archived_at" field was cleared in this mutation.
+func (m *MemoryMutation) ArchivedAtCleared() bool {
+	_, ok := m.clearedFields[memory.FieldArchivedAt]
+	return ok
+}
+
+// ResetArchivedAt resets all changes to the "archived_at" field.
+func (m *MemoryMutation) ResetArchivedAt() {
+	m.archived_at = nil
+	delete(m.clearedFields, memory.FieldArchivedAt)
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (m *MemoryMutation) SetPurgeAfter(t time.Time) {
+	m.purge_after = &t
+}
+
+// PurgeAfter returns the value of the "purge_after" field in the mutation.
+func (m *MemoryMutation) PurgeAfter() (r time.Time, exists bool) {
+	v := m.purge_after
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPurgeAfter returns the old "purge_after" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldPurgeAfter(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPurgeAfter is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPurgeAfter requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPurgeAfter: %w", err)
+	}
+	return oldValue.PurgeAfter, nil
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (m *MemoryMutation) ClearPurgeAfter() {
+	m.purge_after = nil
+	m.clearedFields[memory.FieldPurgeAfter] = struct{}{}
+}
+
+// PurgeAfterCleared returns if the "purge_after" field was cleared in this mutation.
+func (m *MemoryMutation) PurgeAfterCleared() bool {
+	_, ok := m.clearedFields[memory.FieldPurgeAfter]
+	return ok
+}
+
+// ResetPurgeAfter resets all changes to the "purge_after" field.
+func (m *MemoryMutation) ResetPurgeAfter() {
+	m.purge_after = nil
+	delete(m.clearedFields, memory.FieldPurgeAfter)
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (m *MemoryMutation) SetArchiveReason(s string) {
+	m.archive_reason = &s
+}
+
+// ArchiveReason returns the value of the "archive_reason" field in the mutation.
+func (m *MemoryMutation) ArchiveReason() (r string, exists bool) {
+	v := m.archive_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArchiveReason returns the old "archive_reason" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldArchiveReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArchiveReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArchiveReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArchiveReason: %w", err)
+	}
+	return oldValue.ArchiveReason, nil
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (m *MemoryMutation) ClearArchiveReason() {
+	m.archive_reason = nil
+	m.clearedFields[memory.FieldArchiveReason] = struct{}{}
+}
+
+// ArchiveReasonCleared returns if the "archive_reason" field was cleared in this mutation.
+func (m *MemoryMutation) ArchiveReasonCleared() bool {
+	_, ok := m.clearedFields[memory.FieldArchiveReason]
+	return ok
+}
+
+// ResetArchiveReason resets all changes to the "archive_reason" field.
+func (m *MemoryMutation) ResetArchiveReason() {
+	m.archive_reason = nil
+	delete(m.clearedFields, memory.FieldArchiveReason)
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (m *MemoryMutation) SetArchivePreviousStatus(s string) {
+	m.archive_previous_status = &s
+}
+
+// ArchivePreviousStatus returns the value of the "archive_previous_status" field in the mutation.
+func (m *MemoryMutation) ArchivePreviousStatus() (r string, exists bool) {
+	v := m.archive_previous_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArchivePreviousStatus returns the old "archive_previous_status" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldArchivePreviousStatus(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArchivePreviousStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArchivePreviousStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArchivePreviousStatus: %w", err)
+	}
+	return oldValue.ArchivePreviousStatus, nil
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (m *MemoryMutation) ClearArchivePreviousStatus() {
+	m.archive_previous_status = nil
+	m.clearedFields[memory.FieldArchivePreviousStatus] = struct{}{}
+}
+
+// ArchivePreviousStatusCleared returns if the "archive_previous_status" field was cleared in this mutation.
+func (m *MemoryMutation) ArchivePreviousStatusCleared() bool {
+	_, ok := m.clearedFields[memory.FieldArchivePreviousStatus]
+	return ok
+}
+
+// ResetArchivePreviousStatus resets all changes to the "archive_previous_status" field.
+func (m *MemoryMutation) ResetArchivePreviousStatus() {
+	m.archive_previous_status = nil
+	delete(m.clearedFields, memory.FieldArchivePreviousStatus)
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (m *MemoryMutation) SetMaintenanceReviewedAt(t time.Time) {
+	m.maintenance_reviewed_at = &t
+}
+
+// MaintenanceReviewedAt returns the value of the "maintenance_reviewed_at" field in the mutation.
+func (m *MemoryMutation) MaintenanceReviewedAt() (r time.Time, exists bool) {
+	v := m.maintenance_reviewed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMaintenanceReviewedAt returns the old "maintenance_reviewed_at" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldMaintenanceReviewedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMaintenanceReviewedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMaintenanceReviewedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMaintenanceReviewedAt: %w", err)
+	}
+	return oldValue.MaintenanceReviewedAt, nil
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (m *MemoryMutation) ClearMaintenanceReviewedAt() {
+	m.maintenance_reviewed_at = nil
+	m.clearedFields[memory.FieldMaintenanceReviewedAt] = struct{}{}
+}
+
+// MaintenanceReviewedAtCleared returns if the "maintenance_reviewed_at" field was cleared in this mutation.
+func (m *MemoryMutation) MaintenanceReviewedAtCleared() bool {
+	_, ok := m.clearedFields[memory.FieldMaintenanceReviewedAt]
+	return ok
+}
+
+// ResetMaintenanceReviewedAt resets all changes to the "maintenance_reviewed_at" field.
+func (m *MemoryMutation) ResetMaintenanceReviewedAt() {
+	m.maintenance_reviewed_at = nil
+	delete(m.clearedFields, memory.FieldMaintenanceReviewedAt)
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (m *MemoryMutation) SetRecallCount(i int64) {
+	m.recall_count = &i
+	m.addrecall_count = nil
+}
+
+// RecallCount returns the value of the "recall_count" field in the mutation.
+func (m *MemoryMutation) RecallCount() (r int64, exists bool) {
+	v := m.recall_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecallCount returns the old "recall_count" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldRecallCount(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecallCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecallCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecallCount: %w", err)
+	}
+	return oldValue.RecallCount, nil
+}
+
+// AddRecallCount adds i to the "recall_count" field.
+func (m *MemoryMutation) AddRecallCount(i int64) {
+	if m.addrecall_count != nil {
+		*m.addrecall_count += i
+	} else {
+		m.addrecall_count = &i
+	}
+}
+
+// AddedRecallCount returns the value that was added to the "recall_count" field in this mutation.
+func (m *MemoryMutation) AddedRecallCount() (r int64, exists bool) {
+	v := m.addrecall_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRecallCount resets all changes to the "recall_count" field.
+func (m *MemoryMutation) ResetRecallCount() {
+	m.recall_count = nil
+	m.addrecall_count = nil
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (m *MemoryMutation) SetLastRecalledAt(t time.Time) {
+	m.last_recalled_at = &t
+}
+
+// LastRecalledAt returns the value of the "last_recalled_at" field in the mutation.
+func (m *MemoryMutation) LastRecalledAt() (r time.Time, exists bool) {
+	v := m.last_recalled_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastRecalledAt returns the old "last_recalled_at" field's value of the Memory entity.
+// If the Memory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMutation) OldLastRecalledAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastRecalledAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastRecalledAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastRecalledAt: %w", err)
+	}
+	return oldValue.LastRecalledAt, nil
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (m *MemoryMutation) ClearLastRecalledAt() {
+	m.last_recalled_at = nil
+	m.clearedFields[memory.FieldLastRecalledAt] = struct{}{}
+}
+
+// LastRecalledAtCleared returns if the "last_recalled_at" field was cleared in this mutation.
+func (m *MemoryMutation) LastRecalledAtCleared() bool {
+	_, ok := m.clearedFields[memory.FieldLastRecalledAt]
+	return ok
+}
+
+// ResetLastRecalledAt resets all changes to the "last_recalled_at" field.
+func (m *MemoryMutation) ResetLastRecalledAt() {
+	m.last_recalled_at = nil
+	delete(m.clearedFields, memory.FieldLastRecalledAt)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *MemoryMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -34997,7 +35944,7 @@ func (m *MemoryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 28)
 	if m.bot_id_ref != nil {
 		fields = append(fields, memory.FieldBotID)
 	}
@@ -35052,6 +35999,30 @@ func (m *MemoryMutation) Fields() []string {
 	if m.expires_at != nil {
 		fields = append(fields, memory.FieldExpiresAt)
 	}
+	if m.pinned != nil {
+		fields = append(fields, memory.FieldPinned)
+	}
+	if m.archived_at != nil {
+		fields = append(fields, memory.FieldArchivedAt)
+	}
+	if m.purge_after != nil {
+		fields = append(fields, memory.FieldPurgeAfter)
+	}
+	if m.archive_reason != nil {
+		fields = append(fields, memory.FieldArchiveReason)
+	}
+	if m.archive_previous_status != nil {
+		fields = append(fields, memory.FieldArchivePreviousStatus)
+	}
+	if m.maintenance_reviewed_at != nil {
+		fields = append(fields, memory.FieldMaintenanceReviewedAt)
+	}
+	if m.recall_count != nil {
+		fields = append(fields, memory.FieldRecallCount)
+	}
+	if m.last_recalled_at != nil {
+		fields = append(fields, memory.FieldLastRecalledAt)
+	}
 	if m.created_at != nil {
 		fields = append(fields, memory.FieldCreatedAt)
 	}
@@ -35102,6 +36073,22 @@ func (m *MemoryMutation) Field(name string) (ent.Value, bool) {
 		return m.ApprovedBy()
 	case memory.FieldExpiresAt:
 		return m.ExpiresAt()
+	case memory.FieldPinned:
+		return m.Pinned()
+	case memory.FieldArchivedAt:
+		return m.ArchivedAt()
+	case memory.FieldPurgeAfter:
+		return m.PurgeAfter()
+	case memory.FieldArchiveReason:
+		return m.ArchiveReason()
+	case memory.FieldArchivePreviousStatus:
+		return m.ArchivePreviousStatus()
+	case memory.FieldMaintenanceReviewedAt:
+		return m.MaintenanceReviewedAt()
+	case memory.FieldRecallCount:
+		return m.RecallCount()
+	case memory.FieldLastRecalledAt:
+		return m.LastRecalledAt()
 	case memory.FieldCreatedAt:
 		return m.CreatedAt()
 	case memory.FieldUpdatedAt:
@@ -35151,6 +36138,22 @@ func (m *MemoryMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldApprovedBy(ctx)
 	case memory.FieldExpiresAt:
 		return m.OldExpiresAt(ctx)
+	case memory.FieldPinned:
+		return m.OldPinned(ctx)
+	case memory.FieldArchivedAt:
+		return m.OldArchivedAt(ctx)
+	case memory.FieldPurgeAfter:
+		return m.OldPurgeAfter(ctx)
+	case memory.FieldArchiveReason:
+		return m.OldArchiveReason(ctx)
+	case memory.FieldArchivePreviousStatus:
+		return m.OldArchivePreviousStatus(ctx)
+	case memory.FieldMaintenanceReviewedAt:
+		return m.OldMaintenanceReviewedAt(ctx)
+	case memory.FieldRecallCount:
+		return m.OldRecallCount(ctx)
+	case memory.FieldLastRecalledAt:
+		return m.OldLastRecalledAt(ctx)
 	case memory.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case memory.FieldUpdatedAt:
@@ -35290,6 +36293,62 @@ func (m *MemoryMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetExpiresAt(v)
 		return nil
+	case memory.FieldPinned:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPinned(v)
+		return nil
+	case memory.FieldArchivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArchivedAt(v)
+		return nil
+	case memory.FieldPurgeAfter:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPurgeAfter(v)
+		return nil
+	case memory.FieldArchiveReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArchiveReason(v)
+		return nil
+	case memory.FieldArchivePreviousStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArchivePreviousStatus(v)
+		return nil
+	case memory.FieldMaintenanceReviewedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMaintenanceReviewedAt(v)
+		return nil
+	case memory.FieldRecallCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecallCount(v)
+		return nil
+	case memory.FieldLastRecalledAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastRecalledAt(v)
+		return nil
 	case memory.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -35321,6 +36380,9 @@ func (m *MemoryMutation) AddedFields() []string {
 	if m.addconfidence != nil {
 		fields = append(fields, memory.FieldConfidence)
 	}
+	if m.addrecall_count != nil {
+		fields = append(fields, memory.FieldRecallCount)
+	}
 	return fields
 }
 
@@ -35335,6 +36397,8 @@ func (m *MemoryMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedSourceSenderID()
 	case memory.FieldConfidence:
 		return m.AddedConfidence()
+	case memory.FieldRecallCount:
+		return m.AddedRecallCount()
 	}
 	return nil, false
 }
@@ -35365,6 +36429,13 @@ func (m *MemoryMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddConfidence(v)
 		return nil
+	case memory.FieldRecallCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecallCount(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Memory numeric field %s", name)
 }
@@ -35393,6 +36464,24 @@ func (m *MemoryMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(memory.FieldExpiresAt) {
 		fields = append(fields, memory.FieldExpiresAt)
+	}
+	if m.FieldCleared(memory.FieldArchivedAt) {
+		fields = append(fields, memory.FieldArchivedAt)
+	}
+	if m.FieldCleared(memory.FieldPurgeAfter) {
+		fields = append(fields, memory.FieldPurgeAfter)
+	}
+	if m.FieldCleared(memory.FieldArchiveReason) {
+		fields = append(fields, memory.FieldArchiveReason)
+	}
+	if m.FieldCleared(memory.FieldArchivePreviousStatus) {
+		fields = append(fields, memory.FieldArchivePreviousStatus)
+	}
+	if m.FieldCleared(memory.FieldMaintenanceReviewedAt) {
+		fields = append(fields, memory.FieldMaintenanceReviewedAt)
+	}
+	if m.FieldCleared(memory.FieldLastRecalledAt) {
+		fields = append(fields, memory.FieldLastRecalledAt)
 	}
 	return fields
 }
@@ -35428,6 +36517,24 @@ func (m *MemoryMutation) ClearField(name string) error {
 		return nil
 	case memory.FieldExpiresAt:
 		m.ClearExpiresAt()
+		return nil
+	case memory.FieldArchivedAt:
+		m.ClearArchivedAt()
+		return nil
+	case memory.FieldPurgeAfter:
+		m.ClearPurgeAfter()
+		return nil
+	case memory.FieldArchiveReason:
+		m.ClearArchiveReason()
+		return nil
+	case memory.FieldArchivePreviousStatus:
+		m.ClearArchivePreviousStatus()
+		return nil
+	case memory.FieldMaintenanceReviewedAt:
+		m.ClearMaintenanceReviewedAt()
+		return nil
+	case memory.FieldLastRecalledAt:
+		m.ClearLastRecalledAt()
 		return nil
 	}
 	return fmt.Errorf("unknown Memory nullable field %s", name)
@@ -35490,6 +36597,30 @@ func (m *MemoryMutation) ResetField(name string) error {
 		return nil
 	case memory.FieldExpiresAt:
 		m.ResetExpiresAt()
+		return nil
+	case memory.FieldPinned:
+		m.ResetPinned()
+		return nil
+	case memory.FieldArchivedAt:
+		m.ResetArchivedAt()
+		return nil
+	case memory.FieldPurgeAfter:
+		m.ResetPurgeAfter()
+		return nil
+	case memory.FieldArchiveReason:
+		m.ResetArchiveReason()
+		return nil
+	case memory.FieldArchivePreviousStatus:
+		m.ResetArchivePreviousStatus()
+		return nil
+	case memory.FieldMaintenanceReviewedAt:
+		m.ResetMaintenanceReviewedAt()
+		return nil
+	case memory.FieldRecallCount:
+		m.ResetRecallCount()
+		return nil
+	case memory.FieldLastRecalledAt:
+		m.ResetLastRecalledAt()
 		return nil
 	case memory.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -42281,6 +43412,805 @@ func (m *MemoryFactSourceMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown MemoryFactSource edge %s", name)
 }
 
+// MemoryMaintenanceRunMutation represents an operation that mutates the MemoryMaintenanceRun nodes in the graph.
+type MemoryMaintenanceRunMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *uuid.UUID
+	kind           *string
+	bot_id         *int64
+	addbot_id      *int64
+	group_id       *int64
+	addgroup_id    *int64
+	user_id        *int64
+	adduser_id     *int64
+	next_review_at *time.Time
+	claim          *uuid.UUID
+	lease_until    *time.Time
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*MemoryMaintenanceRun, error)
+	predicates     []predicate.MemoryMaintenanceRun
+}
+
+var _ ent.Mutation = (*MemoryMaintenanceRunMutation)(nil)
+
+// memorymaintenancerunOption allows management of the mutation configuration using functional options.
+type memorymaintenancerunOption func(*MemoryMaintenanceRunMutation)
+
+// newMemoryMaintenanceRunMutation creates new mutation for the MemoryMaintenanceRun entity.
+func newMemoryMaintenanceRunMutation(c config, op Op, opts ...memorymaintenancerunOption) *MemoryMaintenanceRunMutation {
+	m := &MemoryMaintenanceRunMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMemoryMaintenanceRun,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMemoryMaintenanceRunID sets the ID field of the mutation.
+func withMemoryMaintenanceRunID(id uuid.UUID) memorymaintenancerunOption {
+	return func(m *MemoryMaintenanceRunMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MemoryMaintenanceRun
+		)
+		m.oldValue = func(ctx context.Context) (*MemoryMaintenanceRun, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MemoryMaintenanceRun.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMemoryMaintenanceRun sets the old MemoryMaintenanceRun of the mutation.
+func withMemoryMaintenanceRun(node *MemoryMaintenanceRun) memorymaintenancerunOption {
+	return func(m *MemoryMaintenanceRunMutation) {
+		m.oldValue = func(context.Context) (*MemoryMaintenanceRun, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MemoryMaintenanceRunMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MemoryMaintenanceRunMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MemoryMaintenanceRun entities.
+func (m *MemoryMaintenanceRunMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MemoryMaintenanceRunMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MemoryMaintenanceRunMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MemoryMaintenanceRun.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetKind sets the "kind" field.
+func (m *MemoryMaintenanceRunMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *MemoryMaintenanceRunMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *MemoryMaintenanceRunMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *MemoryMaintenanceRunMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *MemoryMaintenanceRunMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *MemoryMaintenanceRunMutation) SetGroupID(i int64) {
+	m.group_id = &i
+	m.addgroup_id = nil
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) GroupID() (r int64, exists bool) {
+	v := m.group_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldGroupID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// AddGroupID adds i to the "group_id" field.
+func (m *MemoryMaintenanceRunMutation) AddGroupID(i int64) {
+	if m.addgroup_id != nil {
+		*m.addgroup_id += i
+	} else {
+		m.addgroup_id = &i
+	}
+}
+
+// AddedGroupID returns the value that was added to the "group_id" field in this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedGroupID() (r int64, exists bool) {
+	v := m.addgroup_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *MemoryMaintenanceRunMutation) ResetGroupID() {
+	m.group_id = nil
+	m.addgroup_id = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *MemoryMaintenanceRunMutation) SetUserID(i int64) {
+	m.user_id = &i
+	m.adduser_id = nil
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) UserID() (r int64, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldUserID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// AddUserID adds i to the "user_id" field.
+func (m *MemoryMaintenanceRunMutation) AddUserID(i int64) {
+	if m.adduser_id != nil {
+		*m.adduser_id += i
+	} else {
+		m.adduser_id = &i
+	}
+}
+
+// AddedUserID returns the value that was added to the "user_id" field in this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedUserID() (r int64, exists bool) {
+	v := m.adduser_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *MemoryMaintenanceRunMutation) ResetUserID() {
+	m.user_id = nil
+	m.adduser_id = nil
+}
+
+// SetNextReviewAt sets the "next_review_at" field.
+func (m *MemoryMaintenanceRunMutation) SetNextReviewAt(t time.Time) {
+	m.next_review_at = &t
+}
+
+// NextReviewAt returns the value of the "next_review_at" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) NextReviewAt() (r time.Time, exists bool) {
+	v := m.next_review_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextReviewAt returns the old "next_review_at" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldNextReviewAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextReviewAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextReviewAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextReviewAt: %w", err)
+	}
+	return oldValue.NextReviewAt, nil
+}
+
+// ResetNextReviewAt resets all changes to the "next_review_at" field.
+func (m *MemoryMaintenanceRunMutation) ResetNextReviewAt() {
+	m.next_review_at = nil
+}
+
+// SetClaim sets the "claim" field.
+func (m *MemoryMaintenanceRunMutation) SetClaim(u uuid.UUID) {
+	m.claim = &u
+}
+
+// Claim returns the value of the "claim" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) Claim() (r uuid.UUID, exists bool) {
+	v := m.claim
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaim returns the old "claim" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldClaim(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaim is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaim requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaim: %w", err)
+	}
+	return oldValue.Claim, nil
+}
+
+// ClearClaim clears the value of the "claim" field.
+func (m *MemoryMaintenanceRunMutation) ClearClaim() {
+	m.claim = nil
+	m.clearedFields[memorymaintenancerun.FieldClaim] = struct{}{}
+}
+
+// ClaimCleared returns if the "claim" field was cleared in this mutation.
+func (m *MemoryMaintenanceRunMutation) ClaimCleared() bool {
+	_, ok := m.clearedFields[memorymaintenancerun.FieldClaim]
+	return ok
+}
+
+// ResetClaim resets all changes to the "claim" field.
+func (m *MemoryMaintenanceRunMutation) ResetClaim() {
+	m.claim = nil
+	delete(m.clearedFields, memorymaintenancerun.FieldClaim)
+}
+
+// SetLeaseUntil sets the "lease_until" field.
+func (m *MemoryMaintenanceRunMutation) SetLeaseUntil(t time.Time) {
+	m.lease_until = &t
+}
+
+// LeaseUntil returns the value of the "lease_until" field in the mutation.
+func (m *MemoryMaintenanceRunMutation) LeaseUntil() (r time.Time, exists bool) {
+	v := m.lease_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseUntil returns the old "lease_until" field's value of the MemoryMaintenanceRun entity.
+// If the MemoryMaintenanceRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryMaintenanceRunMutation) OldLeaseUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseUntil: %w", err)
+	}
+	return oldValue.LeaseUntil, nil
+}
+
+// ClearLeaseUntil clears the value of the "lease_until" field.
+func (m *MemoryMaintenanceRunMutation) ClearLeaseUntil() {
+	m.lease_until = nil
+	m.clearedFields[memorymaintenancerun.FieldLeaseUntil] = struct{}{}
+}
+
+// LeaseUntilCleared returns if the "lease_until" field was cleared in this mutation.
+func (m *MemoryMaintenanceRunMutation) LeaseUntilCleared() bool {
+	_, ok := m.clearedFields[memorymaintenancerun.FieldLeaseUntil]
+	return ok
+}
+
+// ResetLeaseUntil resets all changes to the "lease_until" field.
+func (m *MemoryMaintenanceRunMutation) ResetLeaseUntil() {
+	m.lease_until = nil
+	delete(m.clearedFields, memorymaintenancerun.FieldLeaseUntil)
+}
+
+// Where appends a list predicates to the MemoryMaintenanceRunMutation builder.
+func (m *MemoryMaintenanceRunMutation) Where(ps ...predicate.MemoryMaintenanceRun) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MemoryMaintenanceRunMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MemoryMaintenanceRunMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MemoryMaintenanceRun, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MemoryMaintenanceRunMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MemoryMaintenanceRunMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MemoryMaintenanceRun).
+func (m *MemoryMaintenanceRunMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MemoryMaintenanceRunMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.kind != nil {
+		fields = append(fields, memorymaintenancerun.FieldKind)
+	}
+	if m.bot_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldBotID)
+	}
+	if m.group_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldGroupID)
+	}
+	if m.user_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldUserID)
+	}
+	if m.next_review_at != nil {
+		fields = append(fields, memorymaintenancerun.FieldNextReviewAt)
+	}
+	if m.claim != nil {
+		fields = append(fields, memorymaintenancerun.FieldClaim)
+	}
+	if m.lease_until != nil {
+		fields = append(fields, memorymaintenancerun.FieldLeaseUntil)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MemoryMaintenanceRunMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case memorymaintenancerun.FieldKind:
+		return m.Kind()
+	case memorymaintenancerun.FieldBotID:
+		return m.BotID()
+	case memorymaintenancerun.FieldGroupID:
+		return m.GroupID()
+	case memorymaintenancerun.FieldUserID:
+		return m.UserID()
+	case memorymaintenancerun.FieldNextReviewAt:
+		return m.NextReviewAt()
+	case memorymaintenancerun.FieldClaim:
+		return m.Claim()
+	case memorymaintenancerun.FieldLeaseUntil:
+		return m.LeaseUntil()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MemoryMaintenanceRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case memorymaintenancerun.FieldKind:
+		return m.OldKind(ctx)
+	case memorymaintenancerun.FieldBotID:
+		return m.OldBotID(ctx)
+	case memorymaintenancerun.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case memorymaintenancerun.FieldUserID:
+		return m.OldUserID(ctx)
+	case memorymaintenancerun.FieldNextReviewAt:
+		return m.OldNextReviewAt(ctx)
+	case memorymaintenancerun.FieldClaim:
+		return m.OldClaim(ctx)
+	case memorymaintenancerun.FieldLeaseUntil:
+		return m.OldLeaseUntil(ctx)
+	}
+	return nil, fmt.Errorf("unknown MemoryMaintenanceRun field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryMaintenanceRunMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case memorymaintenancerun.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case memorymaintenancerun.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case memorymaintenancerun.FieldGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case memorymaintenancerun.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case memorymaintenancerun.FieldNextReviewAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextReviewAt(v)
+		return nil
+	case memorymaintenancerun.FieldClaim:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaim(v)
+		return nil
+	case memorymaintenancerun.FieldLeaseUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseUntil(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryMaintenanceRun field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldBotID)
+	}
+	if m.addgroup_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldGroupID)
+	}
+	if m.adduser_id != nil {
+		fields = append(fields, memorymaintenancerun.FieldUserID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MemoryMaintenanceRunMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case memorymaintenancerun.FieldBotID:
+		return m.AddedBotID()
+	case memorymaintenancerun.FieldGroupID:
+		return m.AddedGroupID()
+	case memorymaintenancerun.FieldUserID:
+		return m.AddedUserID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemoryMaintenanceRunMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case memorymaintenancerun.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case memorymaintenancerun.FieldGroupID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGroupID(v)
+		return nil
+	case memorymaintenancerun.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUserID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryMaintenanceRun numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MemoryMaintenanceRunMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(memorymaintenancerun.FieldClaim) {
+		fields = append(fields, memorymaintenancerun.FieldClaim)
+	}
+	if m.FieldCleared(memorymaintenancerun.FieldLeaseUntil) {
+		fields = append(fields, memorymaintenancerun.FieldLeaseUntil)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MemoryMaintenanceRunMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MemoryMaintenanceRunMutation) ClearField(name string) error {
+	switch name {
+	case memorymaintenancerun.FieldClaim:
+		m.ClearClaim()
+		return nil
+	case memorymaintenancerun.FieldLeaseUntil:
+		m.ClearLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryMaintenanceRun nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MemoryMaintenanceRunMutation) ResetField(name string) error {
+	switch name {
+	case memorymaintenancerun.FieldKind:
+		m.ResetKind()
+		return nil
+	case memorymaintenancerun.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case memorymaintenancerun.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case memorymaintenancerun.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case memorymaintenancerun.FieldNextReviewAt:
+		m.ResetNextReviewAt()
+		return nil
+	case memorymaintenancerun.FieldClaim:
+		m.ResetClaim()
+		return nil
+	case memorymaintenancerun.FieldLeaseUntil:
+		m.ResetLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown MemoryMaintenanceRun field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MemoryMaintenanceRunMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MemoryMaintenanceRunMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MemoryMaintenanceRunMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MemoryMaintenanceRunMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MemoryMaintenanceRunMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MemoryMaintenanceRunMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown MemoryMaintenanceRun unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MemoryMaintenanceRunMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown MemoryMaintenanceRun edge %s", name)
+}
+
 // MemoryReplacementMutation represents an operation that mutates the MemoryReplacement nodes in the graph.
 type MemoryReplacementMutation struct {
 	config
@@ -47381,30 +49311,38 @@ func (m *MessageJobMutation) ResetEdge(name string) error {
 // PersonalProfileObservationMutation represents an operation that mutates the PersonalProfileObservation nodes in the graph.
 type PersonalProfileObservationMutation struct {
 	config
-	op                   Op
-	typ                  string
-	id                   *uuid.UUID
-	user_id              *int64
-	adduser_id           *int64
-	predicate            *string
-	value                *string
-	portable             *bool
-	explicit             *bool
-	forget               *bool
-	created_at           *time.Time
-	archived_at          *time.Time
-	superseded_at        *time.Time
-	expires_at           *time.Time
-	clearedFields        map[string]struct{}
-	bot                  *int64
-	clearedbot           bool
-	source               *int64
-	clearedsource        bool
-	authorization        *int64
-	clearedauthorization bool
-	done                 bool
-	oldValue             func(context.Context) (*PersonalProfileObservation, error)
-	predicates           []predicate.PersonalProfileObservation
+	op                      Op
+	typ                     string
+	id                      *uuid.UUID
+	user_id                 *int64
+	adduser_id              *int64
+	predicate               *string
+	value                   *string
+	portable                *bool
+	explicit                *bool
+	forget                  *bool
+	created_at              *time.Time
+	archived_at             *time.Time
+	pinned                  *bool
+	lifecycle_at            *time.Time
+	purge_after             *time.Time
+	archive_reason          *string
+	maintenance_reviewed_at *time.Time
+	recall_count            *int64
+	addrecall_count         *int64
+	last_recalled_at        *time.Time
+	superseded_at           *time.Time
+	expires_at              *time.Time
+	clearedFields           map[string]struct{}
+	bot                     *int64
+	clearedbot              bool
+	source                  *int64
+	clearedsource           bool
+	authorization           *int64
+	clearedauthorization    bool
+	done                    bool
+	oldValue                func(context.Context) (*PersonalProfileObservation, error)
+	predicates              []predicate.PersonalProfileObservation
 }
 
 var _ ent.Mutation = (*PersonalProfileObservationMutation)(nil)
@@ -47940,6 +49878,343 @@ func (m *PersonalProfileObservationMutation) ResetArchivedAt() {
 	delete(m.clearedFields, personalprofileobservation.FieldArchivedAt)
 }
 
+// SetPinned sets the "pinned" field.
+func (m *PersonalProfileObservationMutation) SetPinned(b bool) {
+	m.pinned = &b
+}
+
+// Pinned returns the value of the "pinned" field in the mutation.
+func (m *PersonalProfileObservationMutation) Pinned() (r bool, exists bool) {
+	v := m.pinned
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPinned returns the old "pinned" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldPinned(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPinned is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPinned requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPinned: %w", err)
+	}
+	return oldValue.Pinned, nil
+}
+
+// ResetPinned resets all changes to the "pinned" field.
+func (m *PersonalProfileObservationMutation) ResetPinned() {
+	m.pinned = nil
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (m *PersonalProfileObservationMutation) SetLifecycleAt(t time.Time) {
+	m.lifecycle_at = &t
+}
+
+// LifecycleAt returns the value of the "lifecycle_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) LifecycleAt() (r time.Time, exists bool) {
+	v := m.lifecycle_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLifecycleAt returns the old "lifecycle_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldLifecycleAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLifecycleAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLifecycleAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLifecycleAt: %w", err)
+	}
+	return oldValue.LifecycleAt, nil
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (m *PersonalProfileObservationMutation) ClearLifecycleAt() {
+	m.lifecycle_at = nil
+	m.clearedFields[personalprofileobservation.FieldLifecycleAt] = struct{}{}
+}
+
+// LifecycleAtCleared returns if the "lifecycle_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) LifecycleAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldLifecycleAt]
+	return ok
+}
+
+// ResetLifecycleAt resets all changes to the "lifecycle_at" field.
+func (m *PersonalProfileObservationMutation) ResetLifecycleAt() {
+	m.lifecycle_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldLifecycleAt)
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (m *PersonalProfileObservationMutation) SetPurgeAfter(t time.Time) {
+	m.purge_after = &t
+}
+
+// PurgeAfter returns the value of the "purge_after" field in the mutation.
+func (m *PersonalProfileObservationMutation) PurgeAfter() (r time.Time, exists bool) {
+	v := m.purge_after
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPurgeAfter returns the old "purge_after" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldPurgeAfter(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPurgeAfter is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPurgeAfter requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPurgeAfter: %w", err)
+	}
+	return oldValue.PurgeAfter, nil
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (m *PersonalProfileObservationMutation) ClearPurgeAfter() {
+	m.purge_after = nil
+	m.clearedFields[personalprofileobservation.FieldPurgeAfter] = struct{}{}
+}
+
+// PurgeAfterCleared returns if the "purge_after" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) PurgeAfterCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldPurgeAfter]
+	return ok
+}
+
+// ResetPurgeAfter resets all changes to the "purge_after" field.
+func (m *PersonalProfileObservationMutation) ResetPurgeAfter() {
+	m.purge_after = nil
+	delete(m.clearedFields, personalprofileobservation.FieldPurgeAfter)
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (m *PersonalProfileObservationMutation) SetArchiveReason(s string) {
+	m.archive_reason = &s
+}
+
+// ArchiveReason returns the value of the "archive_reason" field in the mutation.
+func (m *PersonalProfileObservationMutation) ArchiveReason() (r string, exists bool) {
+	v := m.archive_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArchiveReason returns the old "archive_reason" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldArchiveReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArchiveReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArchiveReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArchiveReason: %w", err)
+	}
+	return oldValue.ArchiveReason, nil
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (m *PersonalProfileObservationMutation) ClearArchiveReason() {
+	m.archive_reason = nil
+	m.clearedFields[personalprofileobservation.FieldArchiveReason] = struct{}{}
+}
+
+// ArchiveReasonCleared returns if the "archive_reason" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) ArchiveReasonCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldArchiveReason]
+	return ok
+}
+
+// ResetArchiveReason resets all changes to the "archive_reason" field.
+func (m *PersonalProfileObservationMutation) ResetArchiveReason() {
+	m.archive_reason = nil
+	delete(m.clearedFields, personalprofileobservation.FieldArchiveReason)
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (m *PersonalProfileObservationMutation) SetMaintenanceReviewedAt(t time.Time) {
+	m.maintenance_reviewed_at = &t
+}
+
+// MaintenanceReviewedAt returns the value of the "maintenance_reviewed_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) MaintenanceReviewedAt() (r time.Time, exists bool) {
+	v := m.maintenance_reviewed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMaintenanceReviewedAt returns the old "maintenance_reviewed_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldMaintenanceReviewedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMaintenanceReviewedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMaintenanceReviewedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMaintenanceReviewedAt: %w", err)
+	}
+	return oldValue.MaintenanceReviewedAt, nil
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (m *PersonalProfileObservationMutation) ClearMaintenanceReviewedAt() {
+	m.maintenance_reviewed_at = nil
+	m.clearedFields[personalprofileobservation.FieldMaintenanceReviewedAt] = struct{}{}
+}
+
+// MaintenanceReviewedAtCleared returns if the "maintenance_reviewed_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) MaintenanceReviewedAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldMaintenanceReviewedAt]
+	return ok
+}
+
+// ResetMaintenanceReviewedAt resets all changes to the "maintenance_reviewed_at" field.
+func (m *PersonalProfileObservationMutation) ResetMaintenanceReviewedAt() {
+	m.maintenance_reviewed_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldMaintenanceReviewedAt)
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (m *PersonalProfileObservationMutation) SetRecallCount(i int64) {
+	m.recall_count = &i
+	m.addrecall_count = nil
+}
+
+// RecallCount returns the value of the "recall_count" field in the mutation.
+func (m *PersonalProfileObservationMutation) RecallCount() (r int64, exists bool) {
+	v := m.recall_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecallCount returns the old "recall_count" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldRecallCount(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecallCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecallCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecallCount: %w", err)
+	}
+	return oldValue.RecallCount, nil
+}
+
+// AddRecallCount adds i to the "recall_count" field.
+func (m *PersonalProfileObservationMutation) AddRecallCount(i int64) {
+	if m.addrecall_count != nil {
+		*m.addrecall_count += i
+	} else {
+		m.addrecall_count = &i
+	}
+}
+
+// AddedRecallCount returns the value that was added to the "recall_count" field in this mutation.
+func (m *PersonalProfileObservationMutation) AddedRecallCount() (r int64, exists bool) {
+	v := m.addrecall_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRecallCount resets all changes to the "recall_count" field.
+func (m *PersonalProfileObservationMutation) ResetRecallCount() {
+	m.recall_count = nil
+	m.addrecall_count = nil
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (m *PersonalProfileObservationMutation) SetLastRecalledAt(t time.Time) {
+	m.last_recalled_at = &t
+}
+
+// LastRecalledAt returns the value of the "last_recalled_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) LastRecalledAt() (r time.Time, exists bool) {
+	v := m.last_recalled_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastRecalledAt returns the old "last_recalled_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldLastRecalledAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastRecalledAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastRecalledAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastRecalledAt: %w", err)
+	}
+	return oldValue.LastRecalledAt, nil
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (m *PersonalProfileObservationMutation) ClearLastRecalledAt() {
+	m.last_recalled_at = nil
+	m.clearedFields[personalprofileobservation.FieldLastRecalledAt] = struct{}{}
+}
+
+// LastRecalledAtCleared returns if the "last_recalled_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) LastRecalledAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldLastRecalledAt]
+	return ok
+}
+
+// ResetLastRecalledAt resets all changes to the "last_recalled_at" field.
+func (m *PersonalProfileObservationMutation) ResetLastRecalledAt() {
+	m.last_recalled_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldLastRecalledAt)
+}
+
 // SetSupersededAt sets the "superseded_at" field.
 func (m *PersonalProfileObservationMutation) SetSupersededAt(t time.Time) {
 	m.superseded_at = &t
@@ -48179,7 +50454,7 @@ func (m *PersonalProfileObservationMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PersonalProfileObservationMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 20)
 	if m.bot != nil {
 		fields = append(fields, personalprofileobservation.FieldBotID)
 	}
@@ -48212,6 +50487,27 @@ func (m *PersonalProfileObservationMutation) Fields() []string {
 	}
 	if m.archived_at != nil {
 		fields = append(fields, personalprofileobservation.FieldArchivedAt)
+	}
+	if m.pinned != nil {
+		fields = append(fields, personalprofileobservation.FieldPinned)
+	}
+	if m.lifecycle_at != nil {
+		fields = append(fields, personalprofileobservation.FieldLifecycleAt)
+	}
+	if m.purge_after != nil {
+		fields = append(fields, personalprofileobservation.FieldPurgeAfter)
+	}
+	if m.archive_reason != nil {
+		fields = append(fields, personalprofileobservation.FieldArchiveReason)
+	}
+	if m.maintenance_reviewed_at != nil {
+		fields = append(fields, personalprofileobservation.FieldMaintenanceReviewedAt)
+	}
+	if m.recall_count != nil {
+		fields = append(fields, personalprofileobservation.FieldRecallCount)
+	}
+	if m.last_recalled_at != nil {
+		fields = append(fields, personalprofileobservation.FieldLastRecalledAt)
 	}
 	if m.superseded_at != nil {
 		fields = append(fields, personalprofileobservation.FieldSupersededAt)
@@ -48249,6 +50545,20 @@ func (m *PersonalProfileObservationMutation) Field(name string) (ent.Value, bool
 		return m.CreatedAt()
 	case personalprofileobservation.FieldArchivedAt:
 		return m.ArchivedAt()
+	case personalprofileobservation.FieldPinned:
+		return m.Pinned()
+	case personalprofileobservation.FieldLifecycleAt:
+		return m.LifecycleAt()
+	case personalprofileobservation.FieldPurgeAfter:
+		return m.PurgeAfter()
+	case personalprofileobservation.FieldArchiveReason:
+		return m.ArchiveReason()
+	case personalprofileobservation.FieldMaintenanceReviewedAt:
+		return m.MaintenanceReviewedAt()
+	case personalprofileobservation.FieldRecallCount:
+		return m.RecallCount()
+	case personalprofileobservation.FieldLastRecalledAt:
+		return m.LastRecalledAt()
 	case personalprofileobservation.FieldSupersededAt:
 		return m.SupersededAt()
 	case personalprofileobservation.FieldExpiresAt:
@@ -48284,6 +50594,20 @@ func (m *PersonalProfileObservationMutation) OldField(ctx context.Context, name 
 		return m.OldCreatedAt(ctx)
 	case personalprofileobservation.FieldArchivedAt:
 		return m.OldArchivedAt(ctx)
+	case personalprofileobservation.FieldPinned:
+		return m.OldPinned(ctx)
+	case personalprofileobservation.FieldLifecycleAt:
+		return m.OldLifecycleAt(ctx)
+	case personalprofileobservation.FieldPurgeAfter:
+		return m.OldPurgeAfter(ctx)
+	case personalprofileobservation.FieldArchiveReason:
+		return m.OldArchiveReason(ctx)
+	case personalprofileobservation.FieldMaintenanceReviewedAt:
+		return m.OldMaintenanceReviewedAt(ctx)
+	case personalprofileobservation.FieldRecallCount:
+		return m.OldRecallCount(ctx)
+	case personalprofileobservation.FieldLastRecalledAt:
+		return m.OldLastRecalledAt(ctx)
 	case personalprofileobservation.FieldSupersededAt:
 		return m.OldSupersededAt(ctx)
 	case personalprofileobservation.FieldExpiresAt:
@@ -48374,6 +50698,55 @@ func (m *PersonalProfileObservationMutation) SetField(name string, value ent.Val
 		}
 		m.SetArchivedAt(v)
 		return nil
+	case personalprofileobservation.FieldPinned:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPinned(v)
+		return nil
+	case personalprofileobservation.FieldLifecycleAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLifecycleAt(v)
+		return nil
+	case personalprofileobservation.FieldPurgeAfter:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPurgeAfter(v)
+		return nil
+	case personalprofileobservation.FieldArchiveReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArchiveReason(v)
+		return nil
+	case personalprofileobservation.FieldMaintenanceReviewedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMaintenanceReviewedAt(v)
+		return nil
+	case personalprofileobservation.FieldRecallCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecallCount(v)
+		return nil
+	case personalprofileobservation.FieldLastRecalledAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastRecalledAt(v)
+		return nil
 	case personalprofileobservation.FieldSupersededAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -48399,6 +50772,9 @@ func (m *PersonalProfileObservationMutation) AddedFields() []string {
 	if m.adduser_id != nil {
 		fields = append(fields, personalprofileobservation.FieldUserID)
 	}
+	if m.addrecall_count != nil {
+		fields = append(fields, personalprofileobservation.FieldRecallCount)
+	}
 	return fields
 }
 
@@ -48409,6 +50785,8 @@ func (m *PersonalProfileObservationMutation) AddedField(name string) (ent.Value,
 	switch name {
 	case personalprofileobservation.FieldUserID:
 		return m.AddedUserID()
+	case personalprofileobservation.FieldRecallCount:
+		return m.AddedRecallCount()
 	}
 	return nil, false
 }
@@ -48425,6 +50803,13 @@ func (m *PersonalProfileObservationMutation) AddField(name string, value ent.Val
 		}
 		m.AddUserID(v)
 		return nil
+	case personalprofileobservation.FieldRecallCount:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecallCount(v)
+		return nil
 	}
 	return fmt.Errorf("unknown PersonalProfileObservation numeric field %s", name)
 }
@@ -48435,6 +50820,21 @@ func (m *PersonalProfileObservationMutation) ClearedFields() []string {
 	var fields []string
 	if m.FieldCleared(personalprofileobservation.FieldArchivedAt) {
 		fields = append(fields, personalprofileobservation.FieldArchivedAt)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldLifecycleAt) {
+		fields = append(fields, personalprofileobservation.FieldLifecycleAt)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldPurgeAfter) {
+		fields = append(fields, personalprofileobservation.FieldPurgeAfter)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldArchiveReason) {
+		fields = append(fields, personalprofileobservation.FieldArchiveReason)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldMaintenanceReviewedAt) {
+		fields = append(fields, personalprofileobservation.FieldMaintenanceReviewedAt)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldLastRecalledAt) {
+		fields = append(fields, personalprofileobservation.FieldLastRecalledAt)
 	}
 	if m.FieldCleared(personalprofileobservation.FieldSupersededAt) {
 		fields = append(fields, personalprofileobservation.FieldSupersededAt)
@@ -48458,6 +50858,21 @@ func (m *PersonalProfileObservationMutation) ClearField(name string) error {
 	switch name {
 	case personalprofileobservation.FieldArchivedAt:
 		m.ClearArchivedAt()
+		return nil
+	case personalprofileobservation.FieldLifecycleAt:
+		m.ClearLifecycleAt()
+		return nil
+	case personalprofileobservation.FieldPurgeAfter:
+		m.ClearPurgeAfter()
+		return nil
+	case personalprofileobservation.FieldArchiveReason:
+		m.ClearArchiveReason()
+		return nil
+	case personalprofileobservation.FieldMaintenanceReviewedAt:
+		m.ClearMaintenanceReviewedAt()
+		return nil
+	case personalprofileobservation.FieldLastRecalledAt:
+		m.ClearLastRecalledAt()
 		return nil
 	case personalprofileobservation.FieldSupersededAt:
 		m.ClearSupersededAt()
@@ -48505,6 +50920,27 @@ func (m *PersonalProfileObservationMutation) ResetField(name string) error {
 		return nil
 	case personalprofileobservation.FieldArchivedAt:
 		m.ResetArchivedAt()
+		return nil
+	case personalprofileobservation.FieldPinned:
+		m.ResetPinned()
+		return nil
+	case personalprofileobservation.FieldLifecycleAt:
+		m.ResetLifecycleAt()
+		return nil
+	case personalprofileobservation.FieldPurgeAfter:
+		m.ResetPurgeAfter()
+		return nil
+	case personalprofileobservation.FieldArchiveReason:
+		m.ResetArchiveReason()
+		return nil
+	case personalprofileobservation.FieldMaintenanceReviewedAt:
+		m.ResetMaintenanceReviewedAt()
+		return nil
+	case personalprofileobservation.FieldRecallCount:
+		m.ResetRecallCount()
+		return nil
+	case personalprofileobservation.FieldLastRecalledAt:
+		m.ResetLastRecalledAt()
 		return nil
 	case personalprofileobservation.FieldSupersededAt:
 		m.ResetSupersededAt()

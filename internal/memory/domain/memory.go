@@ -45,6 +45,7 @@ const (
 	StatusCandidate  Status = "candidate"
 	StatusActive     Status = "active"
 	StatusSuperseded Status = "superseded"
+	StatusArchived   Status = "archived"
 	StatusDeleted    Status = "deleted"
 )
 
@@ -81,7 +82,7 @@ func (t SubjectType) Valid() bool {
 // Valid 报告状态是否受支持。
 func (s Status) Valid() bool {
 	switch s {
-	case StatusCandidate, StatusActive, StatusSuperseded, StatusDeleted:
+	case StatusCandidate, StatusActive, StatusSuperseded, StatusArchived, StatusDeleted:
 		return true
 	}
 	return false
@@ -112,6 +113,10 @@ type Memory struct {
 	Confidence           float64
 	Status               Status
 	ApprovedBy           string
+	Pinned               bool
+	ArchivedAt           time.Time
+	PurgeAfter           time.Time
+	ArchiveReason        ArchiveReason
 	ExpiresAt            time.Time
 	CreatedAt            time.Time
 	UpdatedAt            time.Time

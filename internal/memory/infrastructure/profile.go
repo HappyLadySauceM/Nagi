@@ -41,7 +41,7 @@ const profileInteraction = ` AND EXISTS(SELECT 1 FROM message_jobs j JOIN agent_
 
 // storeProfileObservation is called under the memory mutation and extraction source locks.
 // storeProfileObservation 由同时持有记忆变更锁与提取来源授权锁的调用方执行。
-func storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, candidate domain.Memory) error {
+func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, candidate domain.Memory) error {
 	if candidate.ProfileProposal == nil || candidate.SubjectType != domain.SubjectUser || candidate.ReviewReason != "" || candidate.Confidence < 0.8 {
 		return nil
 	}
@@ -62,7 +62,12 @@ func storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.Extrac
 	if scope.ScopeType != "group" {
 		observation.Portable = false
 	}
-	_, err = tx.Exec(ctx, `WITH inserted AS (
+	allowed, err := r.canStoreProfileObservation(ctx, tx, scope, candidate.SourceMessageID, sender, observation)
+	if err != nil || !allowed {
+		return err
+	}
+	var inserted bool
+	err = tx.QueryRow(ctx, `WITH inserted AS (
  INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at,expires_at,superseded_at)
  SELECT s.bot_id,s.sender_id,s.id,s.memory_authorization_event_id,$4,$5,$6,$7,$8,s.created_at,$9,
  CASE WHEN NOT $8 AND EXISTS(
@@ -76,17 +81,23 @@ func storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.Extrac
  AND s.created_at>=(SELECT applied_at FROM schema_migrations WHERE version=20261206170000)`+profileScopeAuthorized+profileRecallCheck+`
  ON CONFLICT(source_message_id,predicate,value) DO NOTHING
  RETURNING *
- )
+ ), superseded AS (
  UPDATE personal_profile_observations older SET superseded_at=statement_timestamp()
  FROM inserted newer, messages old_source
  WHERE older.bot_id=newer.bot_id AND older.user_id=newer.user_id AND older.predicate=newer.predicate
  AND older.source_message_id=old_source.id AND older.superseded_at IS NULL AND NOT older.forget
  AND (older.created_at,older.source_message_id)<(newer.created_at,newer.source_message_id)
  AND ((older.portable AND newer.portable) OR (NOT older.portable AND NOT newer.portable AND old_source.conversation_id=$10::uuid))
- AND ((newer.forget AND lower(older.value)=lower(newer.value)) OR (NOT newer.forget AND newer.predicate<>'interest'))`,
+ AND ((newer.forget AND lower(older.value)=lower(newer.value)) OR (NOT newer.forget AND newer.predicate<>'interest'))
+ RETURNING 1
+ )
+ SELECT EXISTS(SELECT 1 FROM inserted)`,
 		candidate.SourceMessageID, scope.BotID, scope.AuthorizationEventID,
 		observation.Predicate, observation.Value, observation.Portable, observation.Explicit,
-		observation.Forget, memoryNullableTime(expires), scope.ConversationID)
+		observation.Forget, memoryNullableTime(expires), scope.ConversationID).Scan(&inserted)
+	if err == nil && inserted && observation.Forget {
+		err = applyExplicitProfileForget(ctx, tx, scope, sender, observation)
+	}
 	return err
 }
 
@@ -102,13 +113,13 @@ const currentProfile = `WITH target AS (
  WHERE c.bot_id=$1 AND c.kind=$3 AND c.target_id=$4 AND c.id=$5::uuid
  AND (c.kind='group' OR c.target_id=$2)
 ), eligible AS MATERIALIZED (
- SELECT f.id, f.predicate, f.value, f.portable, f.explicit, f.created_at, f.source_message_id, c.id=target.id AS local
+ SELECT f.id, f.predicate, f.value, f.portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
  FROM target, personal_profile_observations f
  JOIN messages s ON s.id=f.source_message_id AND s.memory_authorization_event_id=f.authorization_event_id` + profileScopeJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget
  AND (c.id=target.id OR (f.portable AND c.kind='group' AND target.kind='group'))
- ` + factSourceConditions + profileRecallCheck + `
+ ` + factSourceConditions + `
  AND NOT EXISTS(
     SELECT 1 FROM personal_profile_observations newer JOIN messages n ON n.id=newer.source_message_id
     WHERE newer.bot_id=f.bot_id AND newer.user_id=f.user_id AND newer.predicate=f.predicate
@@ -135,7 +146,7 @@ const currentProfile = `WITH target AS (
  FROM admitted ORDER BY predicate, CASE WHEN predicate='interest' THEN lower(value) ELSE '' END,
  local DESC,created_at DESC,source_message_id DESC,id
 ), visible_profile AS (
- SELECT id,predicate,value,portable,created_at FROM (
+ SELECT id,predicate,value,portable,created_at,updated_at FROM (
     SELECT dedup.*,row_number() OVER (PARTITION BY predicate ORDER BY local DESC,created_at DESC,source_message_id DESC,id) AS position
     FROM dedup
  ) ranked
@@ -147,7 +158,7 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	if err != nil || in.BotID <= 0 || in.UserID <= 0 || in.UserID == in.BotID || in.TargetID <= 0 || (in.Kind != "group" && in.Kind != "private") {
 		return nil, nil
 	}
-	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,portable,created_at FROM visible_profile ORDER BY predicate,created_at DESC,id`,
+	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,portable,created_at,updated_at FROM visible_profile ORDER BY predicate,created_at DESC,id`,
 		in.BotID, in.UserID, in.Kind, in.TargetID, conversation)
 	if err != nil {
 		return nil, err
@@ -156,18 +167,24 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	var out []contracts.ProfileItem
 	for rows.Next() {
 		var item contracts.ProfileItem
-		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.Portable, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.Portable, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, item := range out {
+		r.noteMaintenanceUse(maintenanceUse{id: item.ID, profile: true})
+	}
+	return out, nil
 }
 
 func validateDeliveryProfile(ctx context.Context, tx contracts.DeliveryTransaction, scope contracts.DeliveryScope, read contracts.ReadDependency) (bool, error) {
 	var valid bool
 	err := tx.QueryRowContext(ctx, currentProfile+`SELECT EXISTS(
- SELECT 1 FROM visible_profile p WHERE p.id=$6::uuid AND p.created_at=$7
+ SELECT 1 FROM visible_profile p WHERE p.id=$6::uuid AND p.updated_at=$7
  AND EXISTS(SELECT 1 FROM messages inbound WHERE inbound.id=$8 AND inbound.conversation_id=$5::uuid
      AND inbound.bot_id=$1 AND inbound.sender_id=$2 AND inbound.direction='incoming' AND inbound.control_kind=''))`,
 		scope.BotID, read.ProfileUserID, scope.Kind, scope.TargetID, scope.ConversationID, read.ID, read.UpdatedAt, scope.InboundMessageID).Scan(&valid)

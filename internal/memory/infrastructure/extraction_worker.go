@@ -466,8 +466,19 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
-		if err := storeProfileObservation(ctx, tx, batch.Scope, candidate); err != nil {
+		if err := r.storeProfileObservation(ctx, tx, batch.Scope, candidate); err != nil {
 			return domain.FinalizeResult{}, err
+		}
+		if observation, profileCopy := legacyProfileIdentity(candidate); profileCopy {
+			observation.Portable = observation.Portable && batch.Scope.ScopeType == "group"
+			blocked, err := profileCopyBlocked(ctx, tx, batch.Scope, candidate.SourceMessageID, candidate.SourceSenderID, observation)
+			if err != nil {
+				return domain.FinalizeResult{}, err
+			}
+			if blocked {
+				result.Suppressed++
+				continue
+			}
 		}
 		handled, created, suppressed, err := r.finalizeFactCandidate(ctx, tx, batch, &candidate)
 		if err != nil {
@@ -486,9 +497,9 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		}
 		key := domain.ComputeDedupeKey(candidate.BotID, candidate.Visibility, candidate.OwnerKey, candidate.SubjectType, candidate.SubjectID, candidate.Content)
 		var existingStatus string
-		err = tx.QueryRow(ctx, `SELECT status FROM memories WHERE dedupe_key=$1 AND status IN ('candidate','active','deleted','superseded') ORDER BY created_at LIMIT 1`, key).Scan(&existingStatus)
+		err = tx.QueryRow(ctx, `SELECT status FROM memories WHERE dedupe_key=$1 AND status IN ('candidate','active','deleted','superseded','archived') ORDER BY created_at LIMIT 1`, key).Scan(&existingStatus)
 		if err == nil {
-			if existingStatus == string(domain.StatusDeleted) || existingStatus == string(domain.StatusSuperseded) {
+			if existingStatus == string(domain.StatusDeleted) || existingStatus == string(domain.StatusSuperseded) || existingStatus == string(domain.StatusArchived) {
 				result.Suppressed++
 			} else {
 				result.Duplicates++
@@ -497,6 +508,14 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return domain.FinalizeResult{}, err
+		}
+		admitted, err := groupMaintenanceAdmission(ctx, tx, candidate, r.maintenance.GroupCapacity)
+		if err != nil {
+			return domain.FinalizeResult{}, err
+		}
+		if !admitted {
+			result.Suppressed++
+			continue
 		}
 		affected, err := insertExtractionMemory(ctx, tx, candidate, key)
 		if err != nil {

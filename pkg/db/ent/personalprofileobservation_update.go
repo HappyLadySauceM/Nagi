@@ -198,6 +198,141 @@ func (_u *PersonalProfileObservationUpdate) ClearArchivedAt() *PersonalProfileOb
 	return _u
 }
 
+// SetPinned sets the "pinned" field.
+func (_u *PersonalProfileObservationUpdate) SetPinned(v bool) *PersonalProfileObservationUpdate {
+	_u.mutation.SetPinned(v)
+	return _u
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillablePinned(v *bool) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetPinned(*v)
+	}
+	return _u
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (_u *PersonalProfileObservationUpdate) SetLifecycleAt(v time.Time) *PersonalProfileObservationUpdate {
+	_u.mutation.SetLifecycleAt(v)
+	return _u
+}
+
+// SetNillableLifecycleAt sets the "lifecycle_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillableLifecycleAt(v *time.Time) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetLifecycleAt(*v)
+	}
+	return _u
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (_u *PersonalProfileObservationUpdate) ClearLifecycleAt() *PersonalProfileObservationUpdate {
+	_u.mutation.ClearLifecycleAt()
+	return _u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_u *PersonalProfileObservationUpdate) SetPurgeAfter(v time.Time) *PersonalProfileObservationUpdate {
+	_u.mutation.SetPurgeAfter(v)
+	return _u
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillablePurgeAfter(v *time.Time) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetPurgeAfter(*v)
+	}
+	return _u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (_u *PersonalProfileObservationUpdate) ClearPurgeAfter() *PersonalProfileObservationUpdate {
+	_u.mutation.ClearPurgeAfter()
+	return _u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_u *PersonalProfileObservationUpdate) SetArchiveReason(v string) *PersonalProfileObservationUpdate {
+	_u.mutation.SetArchiveReason(v)
+	return _u
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillableArchiveReason(v *string) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetArchiveReason(*v)
+	}
+	return _u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (_u *PersonalProfileObservationUpdate) ClearArchiveReason() *PersonalProfileObservationUpdate {
+	_u.mutation.ClearArchiveReason()
+	return _u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_u *PersonalProfileObservationUpdate) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationUpdate {
+	_u.mutation.SetMaintenanceReviewedAt(v)
+	return _u
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillableMaintenanceReviewedAt(v *time.Time) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetMaintenanceReviewedAt(*v)
+	}
+	return _u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (_u *PersonalProfileObservationUpdate) ClearMaintenanceReviewedAt() *PersonalProfileObservationUpdate {
+	_u.mutation.ClearMaintenanceReviewedAt()
+	return _u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_u *PersonalProfileObservationUpdate) SetRecallCount(v int64) *PersonalProfileObservationUpdate {
+	_u.mutation.ResetRecallCount()
+	_u.mutation.SetRecallCount(v)
+	return _u
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillableRecallCount(v *int64) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetRecallCount(*v)
+	}
+	return _u
+}
+
+// AddRecallCount adds value to the "recall_count" field.
+func (_u *PersonalProfileObservationUpdate) AddRecallCount(v int64) *PersonalProfileObservationUpdate {
+	_u.mutation.AddRecallCount(v)
+	return _u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_u *PersonalProfileObservationUpdate) SetLastRecalledAt(v time.Time) *PersonalProfileObservationUpdate {
+	_u.mutation.SetLastRecalledAt(v)
+	return _u
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdate) SetNillableLastRecalledAt(v *time.Time) *PersonalProfileObservationUpdate {
+	if v != nil {
+		_u.SetLastRecalledAt(*v)
+	}
+	return _u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (_u *PersonalProfileObservationUpdate) ClearLastRecalledAt() *PersonalProfileObservationUpdate {
+	_u.mutation.ClearLastRecalledAt()
+	return _u
+}
+
 // SetSupersededAt sets the "superseded_at" field.
 func (_u *PersonalProfileObservationUpdate) SetSupersededAt(v time.Time) *PersonalProfileObservationUpdate {
 	_u.mutation.SetSupersededAt(v)
@@ -370,6 +505,45 @@ func (_u *PersonalProfileObservationUpdate) sqlSave(ctx context.Context) (_node 
 	}
 	if _u.mutation.ArchivedAtCleared() {
 		_spec.ClearField(personalprofileobservation.FieldArchivedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Pinned(); ok {
+		_spec.SetField(personalprofileobservation.FieldPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LifecycleAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLifecycleAt, field.TypeTime, value)
+	}
+	if _u.mutation.LifecycleAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldLifecycleAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PurgeAfter(); ok {
+		_spec.SetField(personalprofileobservation.FieldPurgeAfter, field.TypeTime, value)
+	}
+	if _u.mutation.PurgeAfterCleared() {
+		_spec.ClearField(personalprofileobservation.FieldPurgeAfter, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ArchiveReason(); ok {
+		_spec.SetField(personalprofileobservation.FieldArchiveReason, field.TypeString, value)
+	}
+	if _u.mutation.ArchiveReasonCleared() {
+		_spec.ClearField(personalprofileobservation.FieldArchiveReason, field.TypeString)
+	}
+	if value, ok := _u.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldMaintenanceReviewedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MaintenanceReviewedAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldMaintenanceReviewedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.RecallCount(); ok {
+		_spec.SetField(personalprofileobservation.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRecallCount(); ok {
+		_spec.AddField(personalprofileobservation.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastRecalledAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLastRecalledAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastRecalledAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldLastRecalledAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.SupersededAt(); ok {
 		_spec.SetField(personalprofileobservation.FieldSupersededAt, field.TypeTime, value)
@@ -657,6 +831,141 @@ func (_u *PersonalProfileObservationUpdateOne) ClearArchivedAt() *PersonalProfil
 	return _u
 }
 
+// SetPinned sets the "pinned" field.
+func (_u *PersonalProfileObservationUpdateOne) SetPinned(v bool) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetPinned(v)
+	return _u
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillablePinned(v *bool) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetPinned(*v)
+	}
+	return _u
+}
+
+// SetLifecycleAt sets the "lifecycle_at" field.
+func (_u *PersonalProfileObservationUpdateOne) SetLifecycleAt(v time.Time) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetLifecycleAt(v)
+	return _u
+}
+
+// SetNillableLifecycleAt sets the "lifecycle_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillableLifecycleAt(v *time.Time) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetLifecycleAt(*v)
+	}
+	return _u
+}
+
+// ClearLifecycleAt clears the value of the "lifecycle_at" field.
+func (_u *PersonalProfileObservationUpdateOne) ClearLifecycleAt() *PersonalProfileObservationUpdateOne {
+	_u.mutation.ClearLifecycleAt()
+	return _u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_u *PersonalProfileObservationUpdateOne) SetPurgeAfter(v time.Time) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetPurgeAfter(v)
+	return _u
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillablePurgeAfter(v *time.Time) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetPurgeAfter(*v)
+	}
+	return _u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (_u *PersonalProfileObservationUpdateOne) ClearPurgeAfter() *PersonalProfileObservationUpdateOne {
+	_u.mutation.ClearPurgeAfter()
+	return _u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_u *PersonalProfileObservationUpdateOne) SetArchiveReason(v string) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetArchiveReason(v)
+	return _u
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillableArchiveReason(v *string) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetArchiveReason(*v)
+	}
+	return _u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (_u *PersonalProfileObservationUpdateOne) ClearArchiveReason() *PersonalProfileObservationUpdateOne {
+	_u.mutation.ClearArchiveReason()
+	return _u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_u *PersonalProfileObservationUpdateOne) SetMaintenanceReviewedAt(v time.Time) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetMaintenanceReviewedAt(v)
+	return _u
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillableMaintenanceReviewedAt(v *time.Time) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetMaintenanceReviewedAt(*v)
+	}
+	return _u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (_u *PersonalProfileObservationUpdateOne) ClearMaintenanceReviewedAt() *PersonalProfileObservationUpdateOne {
+	_u.mutation.ClearMaintenanceReviewedAt()
+	return _u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_u *PersonalProfileObservationUpdateOne) SetRecallCount(v int64) *PersonalProfileObservationUpdateOne {
+	_u.mutation.ResetRecallCount()
+	_u.mutation.SetRecallCount(v)
+	return _u
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillableRecallCount(v *int64) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetRecallCount(*v)
+	}
+	return _u
+}
+
+// AddRecallCount adds value to the "recall_count" field.
+func (_u *PersonalProfileObservationUpdateOne) AddRecallCount(v int64) *PersonalProfileObservationUpdateOne {
+	_u.mutation.AddRecallCount(v)
+	return _u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_u *PersonalProfileObservationUpdateOne) SetLastRecalledAt(v time.Time) *PersonalProfileObservationUpdateOne {
+	_u.mutation.SetLastRecalledAt(v)
+	return _u
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_u *PersonalProfileObservationUpdateOne) SetNillableLastRecalledAt(v *time.Time) *PersonalProfileObservationUpdateOne {
+	if v != nil {
+		_u.SetLastRecalledAt(*v)
+	}
+	return _u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (_u *PersonalProfileObservationUpdateOne) ClearLastRecalledAt() *PersonalProfileObservationUpdateOne {
+	_u.mutation.ClearLastRecalledAt()
+	return _u
+}
+
 // SetSupersededAt sets the "superseded_at" field.
 func (_u *PersonalProfileObservationUpdateOne) SetSupersededAt(v time.Time) *PersonalProfileObservationUpdateOne {
 	_u.mutation.SetSupersededAt(v)
@@ -859,6 +1168,45 @@ func (_u *PersonalProfileObservationUpdateOne) sqlSave(ctx context.Context) (_no
 	}
 	if _u.mutation.ArchivedAtCleared() {
 		_spec.ClearField(personalprofileobservation.FieldArchivedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Pinned(); ok {
+		_spec.SetField(personalprofileobservation.FieldPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LifecycleAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLifecycleAt, field.TypeTime, value)
+	}
+	if _u.mutation.LifecycleAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldLifecycleAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PurgeAfter(); ok {
+		_spec.SetField(personalprofileobservation.FieldPurgeAfter, field.TypeTime, value)
+	}
+	if _u.mutation.PurgeAfterCleared() {
+		_spec.ClearField(personalprofileobservation.FieldPurgeAfter, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ArchiveReason(); ok {
+		_spec.SetField(personalprofileobservation.FieldArchiveReason, field.TypeString, value)
+	}
+	if _u.mutation.ArchiveReasonCleared() {
+		_spec.ClearField(personalprofileobservation.FieldArchiveReason, field.TypeString)
+	}
+	if value, ok := _u.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldMaintenanceReviewedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MaintenanceReviewedAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldMaintenanceReviewedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.RecallCount(); ok {
+		_spec.SetField(personalprofileobservation.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRecallCount(); ok {
+		_spec.AddField(personalprofileobservation.FieldRecallCount, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.LastRecalledAt(); ok {
+		_spec.SetField(personalprofileobservation.FieldLastRecalledAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastRecalledAtCleared() {
+		_spec.ClearField(personalprofileobservation.FieldLastRecalledAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.SupersededAt(); ok {
 		_spec.SetField(personalprofileobservation.FieldSupersededAt, field.TypeTime, value)

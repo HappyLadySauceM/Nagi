@@ -50,6 +50,22 @@ const (
 	FieldApprovedBy = "approved_by"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
 	FieldExpiresAt = "expires_at"
+	// FieldPinned holds the string denoting the pinned field in the database.
+	FieldPinned = "pinned"
+	// FieldArchivedAt holds the string denoting the archived_at field in the database.
+	FieldArchivedAt = "archived_at"
+	// FieldPurgeAfter holds the string denoting the purge_after field in the database.
+	FieldPurgeAfter = "purge_after"
+	// FieldArchiveReason holds the string denoting the archive_reason field in the database.
+	FieldArchiveReason = "archive_reason"
+	// FieldArchivePreviousStatus holds the string denoting the archive_previous_status field in the database.
+	FieldArchivePreviousStatus = "archive_previous_status"
+	// FieldMaintenanceReviewedAt holds the string denoting the maintenance_reviewed_at field in the database.
+	FieldMaintenanceReviewedAt = "maintenance_reviewed_at"
+	// FieldRecallCount holds the string denoting the recall_count field in the database.
+	FieldRecallCount = "recall_count"
+	// FieldLastRecalledAt holds the string denoting the last_recalled_at field in the database.
+	FieldLastRecalledAt = "last_recalled_at"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -112,6 +128,14 @@ var Columns = []string{
 	FieldStatus,
 	FieldApprovedBy,
 	FieldExpiresAt,
+	FieldPinned,
+	FieldArchivedAt,
+	FieldPurgeAfter,
+	FieldArchiveReason,
+	FieldArchivePreviousStatus,
+	FieldMaintenanceReviewedAt,
+	FieldRecallCount,
+	FieldLastRecalledAt,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -143,6 +167,10 @@ var (
 	DefaultStatus string
 	// DefaultApprovedBy holds the default value on creation for the "approved_by" field.
 	DefaultApprovedBy string
+	// DefaultPinned holds the default value on creation for the "pinned" field.
+	DefaultPinned bool
+	// DefaultRecallCount holds the default value on creation for the "recall_count" field.
+	DefaultRecallCount int64
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -245,6 +273,46 @@ func ByApprovedBy(opts ...sql.OrderTermOption) OrderOption {
 // ByExpiresAt orders the results by the expires_at field.
 func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldExpiresAt, opts...).ToFunc()
+}
+
+// ByPinned orders the results by the pinned field.
+func ByPinned(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPinned, opts...).ToFunc()
+}
+
+// ByArchivedAt orders the results by the archived_at field.
+func ByArchivedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArchivedAt, opts...).ToFunc()
+}
+
+// ByPurgeAfter orders the results by the purge_after field.
+func ByPurgeAfter(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPurgeAfter, opts...).ToFunc()
+}
+
+// ByArchiveReason orders the results by the archive_reason field.
+func ByArchiveReason(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArchiveReason, opts...).ToFunc()
+}
+
+// ByArchivePreviousStatus orders the results by the archive_previous_status field.
+func ByArchivePreviousStatus(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArchivePreviousStatus, opts...).ToFunc()
+}
+
+// ByMaintenanceReviewedAt orders the results by the maintenance_reviewed_at field.
+func ByMaintenanceReviewedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMaintenanceReviewedAt, opts...).ToFunc()
+}
+
+// ByRecallCount orders the results by the recall_count field.
+func ByRecallCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecallCount, opts...).ToFunc()
+}
+
+// ByLastRecalledAt orders the results by the last_recalled_at field.
+func ByLastRecalledAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastRecalledAt, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

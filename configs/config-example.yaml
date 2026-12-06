@@ -65,6 +65,11 @@ memory:
   # 跨群记忆需本人在原群确认。迁移后先保留关闭，所有副本验收通过再启用。
   cross-group-consent-write: false
   cross-group-consent-read: false
+  maintenance:
+    profile-capacity: 48
+    group-capacity: 256
+    review-interval: 24h
+    archive-retention: 720h
   extraction:
     # 长期记忆候选自动抽取；缺省关闭。开启后只处理同时授予
     # enabled、store_messages、allow_memory_write 的会话。

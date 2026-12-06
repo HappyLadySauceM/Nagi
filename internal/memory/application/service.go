@@ -633,7 +633,11 @@ func (s *Service) Recall(ctx context.Context, in contracts.RecallRequest) (contr
 		return result, nil
 	}
 	result.Items = make([]contracts.RecallItem, 0, len(hits))
+	usage, trackUsage := s.repo.(interface{ NoteMemoryUse(domain.Memory) })
 	for _, hit := range hits {
+		if trackUsage {
+			usage.NoteMemoryUse(hit.Memory)
+		}
 		result.Items = append(result.Items, contracts.RecallItem{
 			MemoryID:             hit.Memory.ID,
 			AuthorizationVersion: hit.Memory.AuthorizationVersion, ConsentIdentity: hit.Memory.ConsentIdentity,

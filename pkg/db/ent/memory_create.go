@@ -255,6 +255,118 @@ func (_c *MemoryCreate) SetNillableExpiresAt(v *time.Time) *MemoryCreate {
 	return _c
 }
 
+// SetPinned sets the "pinned" field.
+func (_c *MemoryCreate) SetPinned(v bool) *MemoryCreate {
+	_c.mutation.SetPinned(v)
+	return _c
+}
+
+// SetNillablePinned sets the "pinned" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillablePinned(v *bool) *MemoryCreate {
+	if v != nil {
+		_c.SetPinned(*v)
+	}
+	return _c
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (_c *MemoryCreate) SetArchivedAt(v time.Time) *MemoryCreate {
+	_c.mutation.SetArchivedAt(v)
+	return _c
+}
+
+// SetNillableArchivedAt sets the "archived_at" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableArchivedAt(v *time.Time) *MemoryCreate {
+	if v != nil {
+		_c.SetArchivedAt(*v)
+	}
+	return _c
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (_c *MemoryCreate) SetPurgeAfter(v time.Time) *MemoryCreate {
+	_c.mutation.SetPurgeAfter(v)
+	return _c
+}
+
+// SetNillablePurgeAfter sets the "purge_after" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillablePurgeAfter(v *time.Time) *MemoryCreate {
+	if v != nil {
+		_c.SetPurgeAfter(*v)
+	}
+	return _c
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (_c *MemoryCreate) SetArchiveReason(v string) *MemoryCreate {
+	_c.mutation.SetArchiveReason(v)
+	return _c
+}
+
+// SetNillableArchiveReason sets the "archive_reason" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableArchiveReason(v *string) *MemoryCreate {
+	if v != nil {
+		_c.SetArchiveReason(*v)
+	}
+	return _c
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (_c *MemoryCreate) SetArchivePreviousStatus(v string) *MemoryCreate {
+	_c.mutation.SetArchivePreviousStatus(v)
+	return _c
+}
+
+// SetNillableArchivePreviousStatus sets the "archive_previous_status" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableArchivePreviousStatus(v *string) *MemoryCreate {
+	if v != nil {
+		_c.SetArchivePreviousStatus(*v)
+	}
+	return _c
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (_c *MemoryCreate) SetMaintenanceReviewedAt(v time.Time) *MemoryCreate {
+	_c.mutation.SetMaintenanceReviewedAt(v)
+	return _c
+}
+
+// SetNillableMaintenanceReviewedAt sets the "maintenance_reviewed_at" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableMaintenanceReviewedAt(v *time.Time) *MemoryCreate {
+	if v != nil {
+		_c.SetMaintenanceReviewedAt(*v)
+	}
+	return _c
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (_c *MemoryCreate) SetRecallCount(v int64) *MemoryCreate {
+	_c.mutation.SetRecallCount(v)
+	return _c
+}
+
+// SetNillableRecallCount sets the "recall_count" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableRecallCount(v *int64) *MemoryCreate {
+	if v != nil {
+		_c.SetRecallCount(*v)
+	}
+	return _c
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (_c *MemoryCreate) SetLastRecalledAt(v time.Time) *MemoryCreate {
+	_c.mutation.SetLastRecalledAt(v)
+	return _c
+}
+
+// SetNillableLastRecalledAt sets the "last_recalled_at" field if the given value is not nil.
+func (_c *MemoryCreate) SetNillableLastRecalledAt(v *time.Time) *MemoryCreate {
+	if v != nil {
+		_c.SetLastRecalledAt(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *MemoryCreate) SetCreatedAt(v time.Time) *MemoryCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -401,6 +513,14 @@ func (_c *MemoryCreate) defaults() {
 		v := memory.DefaultApprovedBy
 		_c.mutation.SetApprovedBy(v)
 	}
+	if _, ok := _c.mutation.Pinned(); !ok {
+		v := memory.DefaultPinned
+		_c.mutation.SetPinned(v)
+	}
+	if _, ok := _c.mutation.RecallCount(); !ok {
+		v := memory.DefaultRecallCount
+		_c.mutation.SetRecallCount(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := memory.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -524,6 +644,38 @@ func (_c *MemoryCreate) createSpec() (*Memory, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ExpiresAt(); ok {
 		_spec.SetField(memory.FieldExpiresAt, field.TypeTime, value)
 		_node.ExpiresAt = &value
+	}
+	if value, ok := _c.mutation.Pinned(); ok {
+		_spec.SetField(memory.FieldPinned, field.TypeBool, value)
+		_node.Pinned = value
+	}
+	if value, ok := _c.mutation.ArchivedAt(); ok {
+		_spec.SetField(memory.FieldArchivedAt, field.TypeTime, value)
+		_node.ArchivedAt = &value
+	}
+	if value, ok := _c.mutation.PurgeAfter(); ok {
+		_spec.SetField(memory.FieldPurgeAfter, field.TypeTime, value)
+		_node.PurgeAfter = &value
+	}
+	if value, ok := _c.mutation.ArchiveReason(); ok {
+		_spec.SetField(memory.FieldArchiveReason, field.TypeString, value)
+		_node.ArchiveReason = &value
+	}
+	if value, ok := _c.mutation.ArchivePreviousStatus(); ok {
+		_spec.SetField(memory.FieldArchivePreviousStatus, field.TypeString, value)
+		_node.ArchivePreviousStatus = &value
+	}
+	if value, ok := _c.mutation.MaintenanceReviewedAt(); ok {
+		_spec.SetField(memory.FieldMaintenanceReviewedAt, field.TypeTime, value)
+		_node.MaintenanceReviewedAt = &value
+	}
+	if value, ok := _c.mutation.RecallCount(); ok {
+		_spec.SetField(memory.FieldRecallCount, field.TypeInt64, value)
+		_node.RecallCount = value
+	}
+	if value, ok := _c.mutation.LastRecalledAt(); ok {
+		_spec.SetField(memory.FieldLastRecalledAt, field.TypeTime, value)
+		_node.LastRecalledAt = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(memory.FieldCreatedAt, field.TypeTime, value)
@@ -908,6 +1060,144 @@ func (u *MemoryUpsert) UpdateExpiresAt() *MemoryUpsert {
 // ClearExpiresAt clears the value of the "expires_at" field.
 func (u *MemoryUpsert) ClearExpiresAt() *MemoryUpsert {
 	u.SetNull(memory.FieldExpiresAt)
+	return u
+}
+
+// SetPinned sets the "pinned" field.
+func (u *MemoryUpsert) SetPinned(v bool) *MemoryUpsert {
+	u.Set(memory.FieldPinned, v)
+	return u
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdatePinned() *MemoryUpsert {
+	u.SetExcluded(memory.FieldPinned)
+	return u
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (u *MemoryUpsert) SetArchivedAt(v time.Time) *MemoryUpsert {
+	u.Set(memory.FieldArchivedAt, v)
+	return u
+}
+
+// UpdateArchivedAt sets the "archived_at" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateArchivedAt() *MemoryUpsert {
+	u.SetExcluded(memory.FieldArchivedAt)
+	return u
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (u *MemoryUpsert) ClearArchivedAt() *MemoryUpsert {
+	u.SetNull(memory.FieldArchivedAt)
+	return u
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *MemoryUpsert) SetPurgeAfter(v time.Time) *MemoryUpsert {
+	u.Set(memory.FieldPurgeAfter, v)
+	return u
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdatePurgeAfter() *MemoryUpsert {
+	u.SetExcluded(memory.FieldPurgeAfter)
+	return u
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *MemoryUpsert) ClearPurgeAfter() *MemoryUpsert {
+	u.SetNull(memory.FieldPurgeAfter)
+	return u
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *MemoryUpsert) SetArchiveReason(v string) *MemoryUpsert {
+	u.Set(memory.FieldArchiveReason, v)
+	return u
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateArchiveReason() *MemoryUpsert {
+	u.SetExcluded(memory.FieldArchiveReason)
+	return u
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *MemoryUpsert) ClearArchiveReason() *MemoryUpsert {
+	u.SetNull(memory.FieldArchiveReason)
+	return u
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (u *MemoryUpsert) SetArchivePreviousStatus(v string) *MemoryUpsert {
+	u.Set(memory.FieldArchivePreviousStatus, v)
+	return u
+}
+
+// UpdateArchivePreviousStatus sets the "archive_previous_status" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateArchivePreviousStatus() *MemoryUpsert {
+	u.SetExcluded(memory.FieldArchivePreviousStatus)
+	return u
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (u *MemoryUpsert) ClearArchivePreviousStatus() *MemoryUpsert {
+	u.SetNull(memory.FieldArchivePreviousStatus)
+	return u
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *MemoryUpsert) SetMaintenanceReviewedAt(v time.Time) *MemoryUpsert {
+	u.Set(memory.FieldMaintenanceReviewedAt, v)
+	return u
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateMaintenanceReviewedAt() *MemoryUpsert {
+	u.SetExcluded(memory.FieldMaintenanceReviewedAt)
+	return u
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *MemoryUpsert) ClearMaintenanceReviewedAt() *MemoryUpsert {
+	u.SetNull(memory.FieldMaintenanceReviewedAt)
+	return u
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *MemoryUpsert) SetRecallCount(v int64) *MemoryUpsert {
+	u.Set(memory.FieldRecallCount, v)
+	return u
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateRecallCount() *MemoryUpsert {
+	u.SetExcluded(memory.FieldRecallCount)
+	return u
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *MemoryUpsert) AddRecallCount(v int64) *MemoryUpsert {
+	u.Add(memory.FieldRecallCount, v)
+	return u
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *MemoryUpsert) SetLastRecalledAt(v time.Time) *MemoryUpsert {
+	u.Set(memory.FieldLastRecalledAt, v)
+	return u
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *MemoryUpsert) UpdateLastRecalledAt() *MemoryUpsert {
+	u.SetExcluded(memory.FieldLastRecalledAt)
+	return u
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *MemoryUpsert) ClearLastRecalledAt() *MemoryUpsert {
+	u.SetNull(memory.FieldLastRecalledAt)
 	return u
 }
 
@@ -1302,6 +1592,167 @@ func (u *MemoryUpsertOne) UpdateExpiresAt() *MemoryUpsertOne {
 func (u *MemoryUpsertOne) ClearExpiresAt() *MemoryUpsertOne {
 	return u.Update(func(s *MemoryUpsert) {
 		s.ClearExpiresAt()
+	})
+}
+
+// SetPinned sets the "pinned" field.
+func (u *MemoryUpsertOne) SetPinned(v bool) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetPinned(v)
+	})
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdatePinned() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdatePinned()
+	})
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (u *MemoryUpsertOne) SetArchivedAt(v time.Time) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchivedAt(v)
+	})
+}
+
+// UpdateArchivedAt sets the "archived_at" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateArchivedAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchivedAt()
+	})
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (u *MemoryUpsertOne) ClearArchivedAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchivedAt()
+	})
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *MemoryUpsertOne) SetPurgeAfter(v time.Time) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetPurgeAfter(v)
+	})
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdatePurgeAfter() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdatePurgeAfter()
+	})
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *MemoryUpsertOne) ClearPurgeAfter() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearPurgeAfter()
+	})
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *MemoryUpsertOne) SetArchiveReason(v string) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchiveReason(v)
+	})
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateArchiveReason() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchiveReason()
+	})
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *MemoryUpsertOne) ClearArchiveReason() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchiveReason()
+	})
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (u *MemoryUpsertOne) SetArchivePreviousStatus(v string) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchivePreviousStatus(v)
+	})
+}
+
+// UpdateArchivePreviousStatus sets the "archive_previous_status" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateArchivePreviousStatus() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchivePreviousStatus()
+	})
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (u *MemoryUpsertOne) ClearArchivePreviousStatus() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchivePreviousStatus()
+	})
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *MemoryUpsertOne) SetMaintenanceReviewedAt(v time.Time) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetMaintenanceReviewedAt(v)
+	})
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateMaintenanceReviewedAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateMaintenanceReviewedAt()
+	})
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *MemoryUpsertOne) ClearMaintenanceReviewedAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearMaintenanceReviewedAt()
+	})
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *MemoryUpsertOne) SetRecallCount(v int64) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetRecallCount(v)
+	})
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *MemoryUpsertOne) AddRecallCount(v int64) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.AddRecallCount(v)
+	})
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateRecallCount() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateRecallCount()
+	})
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *MemoryUpsertOne) SetLastRecalledAt(v time.Time) *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetLastRecalledAt(v)
+	})
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *MemoryUpsertOne) UpdateLastRecalledAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateLastRecalledAt()
+	})
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *MemoryUpsertOne) ClearLastRecalledAt() *MemoryUpsertOne {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearLastRecalledAt()
 	})
 }
 
@@ -1867,6 +2318,167 @@ func (u *MemoryUpsertBulk) UpdateExpiresAt() *MemoryUpsertBulk {
 func (u *MemoryUpsertBulk) ClearExpiresAt() *MemoryUpsertBulk {
 	return u.Update(func(s *MemoryUpsert) {
 		s.ClearExpiresAt()
+	})
+}
+
+// SetPinned sets the "pinned" field.
+func (u *MemoryUpsertBulk) SetPinned(v bool) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetPinned(v)
+	})
+}
+
+// UpdatePinned sets the "pinned" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdatePinned() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdatePinned()
+	})
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (u *MemoryUpsertBulk) SetArchivedAt(v time.Time) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchivedAt(v)
+	})
+}
+
+// UpdateArchivedAt sets the "archived_at" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateArchivedAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchivedAt()
+	})
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (u *MemoryUpsertBulk) ClearArchivedAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchivedAt()
+	})
+}
+
+// SetPurgeAfter sets the "purge_after" field.
+func (u *MemoryUpsertBulk) SetPurgeAfter(v time.Time) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetPurgeAfter(v)
+	})
+}
+
+// UpdatePurgeAfter sets the "purge_after" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdatePurgeAfter() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdatePurgeAfter()
+	})
+}
+
+// ClearPurgeAfter clears the value of the "purge_after" field.
+func (u *MemoryUpsertBulk) ClearPurgeAfter() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearPurgeAfter()
+	})
+}
+
+// SetArchiveReason sets the "archive_reason" field.
+func (u *MemoryUpsertBulk) SetArchiveReason(v string) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchiveReason(v)
+	})
+}
+
+// UpdateArchiveReason sets the "archive_reason" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateArchiveReason() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchiveReason()
+	})
+}
+
+// ClearArchiveReason clears the value of the "archive_reason" field.
+func (u *MemoryUpsertBulk) ClearArchiveReason() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchiveReason()
+	})
+}
+
+// SetArchivePreviousStatus sets the "archive_previous_status" field.
+func (u *MemoryUpsertBulk) SetArchivePreviousStatus(v string) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetArchivePreviousStatus(v)
+	})
+}
+
+// UpdateArchivePreviousStatus sets the "archive_previous_status" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateArchivePreviousStatus() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateArchivePreviousStatus()
+	})
+}
+
+// ClearArchivePreviousStatus clears the value of the "archive_previous_status" field.
+func (u *MemoryUpsertBulk) ClearArchivePreviousStatus() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearArchivePreviousStatus()
+	})
+}
+
+// SetMaintenanceReviewedAt sets the "maintenance_reviewed_at" field.
+func (u *MemoryUpsertBulk) SetMaintenanceReviewedAt(v time.Time) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetMaintenanceReviewedAt(v)
+	})
+}
+
+// UpdateMaintenanceReviewedAt sets the "maintenance_reviewed_at" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateMaintenanceReviewedAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateMaintenanceReviewedAt()
+	})
+}
+
+// ClearMaintenanceReviewedAt clears the value of the "maintenance_reviewed_at" field.
+func (u *MemoryUpsertBulk) ClearMaintenanceReviewedAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearMaintenanceReviewedAt()
+	})
+}
+
+// SetRecallCount sets the "recall_count" field.
+func (u *MemoryUpsertBulk) SetRecallCount(v int64) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetRecallCount(v)
+	})
+}
+
+// AddRecallCount adds v to the "recall_count" field.
+func (u *MemoryUpsertBulk) AddRecallCount(v int64) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.AddRecallCount(v)
+	})
+}
+
+// UpdateRecallCount sets the "recall_count" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateRecallCount() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateRecallCount()
+	})
+}
+
+// SetLastRecalledAt sets the "last_recalled_at" field.
+func (u *MemoryUpsertBulk) SetLastRecalledAt(v time.Time) *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.SetLastRecalledAt(v)
+	})
+}
+
+// UpdateLastRecalledAt sets the "last_recalled_at" field to the value that was provided on create.
+func (u *MemoryUpsertBulk) UpdateLastRecalledAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.UpdateLastRecalledAt()
+	})
+}
+
+// ClearLastRecalledAt clears the value of the "last_recalled_at" field.
+func (u *MemoryUpsertBulk) ClearLastRecalledAt() *MemoryUpsertBulk {
+	return u.Update(func(s *MemoryUpsert) {
+		s.ClearLastRecalledAt()
 	})
 }
 

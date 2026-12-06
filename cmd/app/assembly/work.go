@@ -140,7 +140,8 @@ type Runtime struct {
 	SettingsProvider *settingsapp.Provider
 	// ExtractionWorker runs asynchronous memory candidate extraction when configured.
 	// ExtractionWorker 在已配置数据库时运行异步记忆候选提取。
-	ExtractionWorker *memoryapp.ExtractionWorker
+	ExtractionWorker  *memoryapp.ExtractionWorker
+	MemoryMaintenance *memoryapp.MaintenanceWorker
 }
 
 // Assemble wires one connection per configured endpoint, registers the shared
@@ -201,6 +202,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 
 	identities := observability.NewIdentities(cfg.Observability.UserIDSecret, cfg.Observability.RawIdentifiers)
 
+	var memoryRepo *memoryinfra.Repo
 	if pool != nil {
 		if rt.Directory, err = buildDirectory(registry, pool, logger); err != nil {
 			return nil, err
@@ -211,7 +213,11 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if rt.Conversation, err = buildConversation(pool, logger, cfg.Observability.MediaArchive.Enabled, cfg.Memory.CrossGroupConsentWrite); err != nil {
 			return nil, err
 		}
-		if rt.Memory, err = buildMemory(pool, rt.Scope, cfg.Memory.CrossGroupConsentRead); err != nil {
+		if memoryRepo, err = memoryinfra.NewRepo(pool, cfg.Memory.Maintenance); err != nil {
+			return nil, err
+		}
+		memoryRepo.EnableMemoryUsage()
+		if rt.Memory, err = buildMemory(memoryRepo, rt.Scope, cfg.Memory.CrossGroupConsentRead); err != nil {
 			return nil, err
 		}
 		if rt.Audit, err = auditinfra.NewRecorder(pool); err != nil {
@@ -450,12 +456,9 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		rt.Memory.SetRecallRewriter(memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
 			return settingsProvider.Settings().Role.BotName
 		}))
-		extractionRepo, extractionRepoErr := memoryinfra.NewRepo(pool)
-		if extractionRepoErr != nil {
-			return nil, extractionRepoErr
-		}
+		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch), logger)
 		extractionWorker, extractionWorkerErr := memoryapp.NewExtractionWorker(
-			extractionRepo,
+			memoryRepo,
 			memoryinfra.NewModelExtractor(settingsService, promptService),
 			rt.Scope,
 			memoryapp.ExtractionWorkerOptions{
@@ -641,11 +644,7 @@ func buildConversation(pool *db.Pool, logger *slog.Logger, archiveEnabled, conse
 
 // buildMemory binds the pgx repository to the memory service.
 // buildMemory 将 pgx 仓库绑定到记忆服务。
-func buildMemory(pool *db.Pool, scopeService *scopeapp.Service, crossGroupConsent ...bool) (*memoryapp.Service, error) {
-	repo, err := memoryinfra.NewRepo(pool)
-	if err != nil {
-		return nil, err
-	}
+func buildMemory(repo *memoryinfra.Repo, scopeService *scopeapp.Service, crossGroupConsent ...bool) (*memoryapp.Service, error) {
 	service, err := memoryapp.NewService(repo)
 	if err != nil {
 		return nil, err
