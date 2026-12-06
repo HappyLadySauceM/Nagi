@@ -525,6 +525,18 @@ func (f MessageJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MessageJobMutation", m)
 }
 
+// The PersonalProfileObservationFunc type is an adapter to allow the use of ordinary
+// function as PersonalProfileObservation mutator.
+type PersonalProfileObservationFunc func(context.Context, *ent.PersonalProfileObservationMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PersonalProfileObservationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PersonalProfileObservationMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PersonalProfileObservationMutation", m)
+}
+
 // The QQGroupFunc type is an adapter to allow the use of ordinary
 // function as QQGroup mutator.
 type QQGroupFunc func(context.Context, *ent.QQGroupMutation) (ent.Value, error)

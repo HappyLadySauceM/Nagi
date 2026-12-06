@@ -642,9 +642,14 @@ func (r *Repo) currentSendingPolicy(ctx context.Context, tx *db.Tx, scope delive
 		if err := json.Unmarshal(d.memoryDependencies, &refs); err != nil {
 			return nil, limits, err
 		}
+		for _, ref := range refs {
+			if cross && ref.ProfileUserID != 0 {
+				return nil, limits, nil
+			}
+		}
 		valid, err := r.memoryReads.ValidateDeliveryReads(ctx, tx, memory.DeliveryScope{
 			BotID: scope.botID, Kind: scope.sourceKind, TargetID: scope.sourceTarget,
-			ConversationID: scope.sourceID, AllowHistoryRead: src.AllowHistoryRead,
+			ConversationID: scope.sourceID, AllowHistoryRead: src.AllowHistoryRead, InboundMessageID: d.input,
 		}, refs)
 		if err != nil || !valid {
 			return nil, limits, err

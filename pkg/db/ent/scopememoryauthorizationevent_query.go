@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -13,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 )
@@ -20,12 +22,13 @@ import (
 // ScopeMemoryAuthorizationEventQuery is the builder for querying ScopeMemoryAuthorizationEvent entities.
 type ScopeMemoryAuthorizationEventQuery struct {
 	config
-	ctx          *QueryContext
-	order        []scopememoryauthorizationevent.OrderOption
-	inters       []Interceptor
-	predicates   []predicate.ScopeMemoryAuthorizationEvent
-	withBotIDRef *BotAccountQuery
-	modifiers    []func(*sql.Selector)
+	ctx                             *QueryContext
+	order                           []scopememoryauthorizationevent.OrderOption
+	inters                          []Interceptor
+	predicates                      []predicate.ScopeMemoryAuthorizationEvent
+	withPersonalProfileObservations *PersonalProfileObservationQuery
+	withBotIDRef                    *BotAccountQuery
+	modifiers                       []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -60,6 +63,28 @@ func (_q *ScopeMemoryAuthorizationEventQuery) Unique(unique bool) *ScopeMemoryAu
 func (_q *ScopeMemoryAuthorizationEventQuery) Order(o ...scopememoryauthorizationevent.OrderOption) *ScopeMemoryAuthorizationEventQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryPersonalProfileObservations chains the current query on the "personal_profile_observations" edge.
+func (_q *ScopeMemoryAuthorizationEventQuery) QueryPersonalProfileObservations() *PersonalProfileObservationQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(scopememoryauthorizationevent.Table, scopememoryauthorizationevent.FieldID, selector),
+			sqlgraph.To(personalprofileobservation.Table, personalprofileobservation.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, scopememoryauthorizationevent.PersonalProfileObservationsTable, scopememoryauthorizationevent.PersonalProfileObservationsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryBotIDRef chains the current query on the "bot_id_ref" edge.
@@ -271,16 +296,28 @@ func (_q *ScopeMemoryAuthorizationEventQuery) Clone() *ScopeMemoryAuthorizationE
 		return nil
 	}
 	return &ScopeMemoryAuthorizationEventQuery{
-		config:       _q.config,
-		ctx:          _q.ctx.Clone(),
-		order:        append([]scopememoryauthorizationevent.OrderOption{}, _q.order...),
-		inters:       append([]Interceptor{}, _q.inters...),
-		predicates:   append([]predicate.ScopeMemoryAuthorizationEvent{}, _q.predicates...),
-		withBotIDRef: _q.withBotIDRef.Clone(),
+		config:                          _q.config,
+		ctx:                             _q.ctx.Clone(),
+		order:                           append([]scopememoryauthorizationevent.OrderOption{}, _q.order...),
+		inters:                          append([]Interceptor{}, _q.inters...),
+		predicates:                      append([]predicate.ScopeMemoryAuthorizationEvent{}, _q.predicates...),
+		withPersonalProfileObservations: _q.withPersonalProfileObservations.Clone(),
+		withBotIDRef:                    _q.withBotIDRef.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithPersonalProfileObservations tells the query-builder to eager-load the nodes that are connected to
+// the "personal_profile_observations" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ScopeMemoryAuthorizationEventQuery) WithPersonalProfileObservations(opts ...func(*PersonalProfileObservationQuery)) *ScopeMemoryAuthorizationEventQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withPersonalProfileObservations = query
+	return _q
 }
 
 // WithBotIDRef tells the query-builder to eager-load the nodes that are connected to
@@ -372,7 +409,8 @@ func (_q *ScopeMemoryAuthorizationEventQuery) sqlAll(ctx context.Context, hooks 
 	var (
 		nodes       = []*ScopeMemoryAuthorizationEvent{}
 		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
+		loadedTypes = [2]bool{
+			_q.withPersonalProfileObservations != nil,
 			_q.withBotIDRef != nil,
 		}
 	)
@@ -397,6 +435,17 @@ func (_q *ScopeMemoryAuthorizationEventQuery) sqlAll(ctx context.Context, hooks 
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withPersonalProfileObservations; query != nil {
+		if err := _q.loadPersonalProfileObservations(ctx, query, nodes,
+			func(n *ScopeMemoryAuthorizationEvent) {
+				n.Edges.PersonalProfileObservations = []*PersonalProfileObservation{}
+			},
+			func(n *ScopeMemoryAuthorizationEvent, e *PersonalProfileObservation) {
+				n.Edges.PersonalProfileObservations = append(n.Edges.PersonalProfileObservations, e)
+			}); err != nil {
+			return nil, err
+		}
+	}
 	if query := _q.withBotIDRef; query != nil {
 		if err := _q.loadBotIDRef(ctx, query, nodes, nil,
 			func(n *ScopeMemoryAuthorizationEvent, e *BotAccount) { n.Edges.BotIDRef = e }); err != nil {
@@ -406,6 +455,36 @@ func (_q *ScopeMemoryAuthorizationEventQuery) sqlAll(ctx context.Context, hooks 
 	return nodes, nil
 }
 
+func (_q *ScopeMemoryAuthorizationEventQuery) loadPersonalProfileObservations(ctx context.Context, query *PersonalProfileObservationQuery, nodes []*ScopeMemoryAuthorizationEvent, init func(*ScopeMemoryAuthorizationEvent), assign func(*ScopeMemoryAuthorizationEvent, *PersonalProfileObservation)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*ScopeMemoryAuthorizationEvent)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(personalprofileobservation.FieldAuthorizationEventID)
+	}
+	query.Where(predicate.PersonalProfileObservation(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(scopememoryauthorizationevent.PersonalProfileObservationsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.AuthorizationEventID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "authorization_event_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *ScopeMemoryAuthorizationEventQuery) loadBotIDRef(ctx context.Context, query *BotAccountQuery, nodes []*ScopeMemoryAuthorizationEvent, init func(*ScopeMemoryAuthorizationEvent), assign func(*ScopeMemoryAuthorizationEvent, *BotAccount)) error {
 	ids := make([]int64, 0, len(nodes))
 	nodeids := make(map[int64][]*ScopeMemoryAuthorizationEvent)

@@ -35,5 +35,5 @@ func (ScopeMemoryAuthorizationEvent) Indexes() []ent.Index {
 }
 
 func (ScopeMemoryAuthorizationEvent) Edges() []ent.Edge {
-	return []ent.Edge{edge.From("bot_id_ref", BotAccount.Type).Ref("scope_memory_authorization_events_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required()}
+	return []ent.Edge{edge.To("personal_profile_observations", PersonalProfileObservation.Type).StorageKey(edge.Symbol("personal_profile_auth_fk")), edge.From("bot_id_ref", BotAccount.Type).Ref("scope_memory_authorization_events_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required()}
 }

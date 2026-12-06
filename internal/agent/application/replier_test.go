@@ -1733,7 +1733,7 @@ func TestLegacyFinalInteractionPrompt(t *testing.T) {
 			sender := &fakeSender{}
 			ledger := &fakeLedger{}
 			r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, policies, ledger)
-			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil)
+			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil, nil)
 			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
 				t.Fatal(err)
 			}

@@ -1624,6 +1624,17 @@ var (
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "messages_profile_interactions",
+				Unique:  false,
+				Columns: []*schema.Column{MessagesColumns[12], MessagesColumns[4], MessagesColumns[9]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						MessagesColumns[9].Name: true,
+					},
+					Where: "((direction = 'incoming'::text) AND (memory_authorization_event_id IS NOT NULL))",
+				},
+			},
+			{
 				Name:    "messages_bound_direction",
 				Unique:  true,
 				Columns: []*schema.Column{MessagesColumns[0], MessagesColumns[2]},
@@ -1731,6 +1742,66 @@ var (
 				Columns: []*schema.Column{MessageJobsColumns[18]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "status = 'processing'",
+				},
+			},
+		},
+	}
+	// PersonalProfileObservationsColumns holds the columns for the "personal_profile_observations" table.
+	PersonalProfileObservationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID, Default: schema.Expr("gen_random_uuid()")},
+		{Name: "user_id", Type: field.TypeInt64},
+		{Name: "predicate", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "value", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "portable", Type: field.TypeBool},
+		{Name: "explicit", Type: field.TypeBool},
+		{Name: "forget", Type: field.TypeBool},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "archived_at", Type: field.TypeTime, Nullable: true},
+		{Name: "superseded_at", Type: field.TypeTime, Nullable: true},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "source_message_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "authorization_event_id", Type: field.TypeInt64},
+	}
+	// PersonalProfileObservationsTable holds the schema information for the "personal_profile_observations" table.
+	PersonalProfileObservationsTable = &schema.Table{
+		Name:       "personal_profile_observations",
+		Columns:    PersonalProfileObservationsColumns,
+		PrimaryKey: []*schema.Column{PersonalProfileObservationsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "personal_profile_bot_fk",
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[11]},
+				RefColumns: []*schema.Column{BotAccountsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "personal_profile_source_fk",
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[12]},
+				RefColumns: []*schema.Column{MessagesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "personal_profile_auth_fk",
+				Columns:    []*schema.Column{PersonalProfileObservationsColumns[13]},
+				RefColumns: []*schema.Column{ScopeMemoryAuthorizationEventsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "personal_profile_observations_source_key",
+				Unique:  true,
+				Columns: []*schema.Column{PersonalProfileObservationsColumns[12], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[3]},
+			},
+			{
+				Name:    "personal_profile_observations_owner",
+				Unique:  false,
+				Columns: []*schema.Column{PersonalProfileObservationsColumns[11], PersonalProfileObservationsColumns[1], PersonalProfileObservationsColumns[2], PersonalProfileObservationsColumns[7]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						PersonalProfileObservationsColumns[7].Name: true,
+					},
 				},
 			},
 		},
@@ -1925,6 +1996,7 @@ var (
 		MemoryReplacementsTable,
 		MessagesTable,
 		MessageJobsTable,
+		PersonalProfileObservationsTable,
 		QqGroupsTable,
 		ScopeMemoryAuthorizationEventsTable,
 		ScopePoliciesTable,
@@ -2208,6 +2280,17 @@ func init() {
 		"message_jobs_lease_check":              "((status = 'processing' AND claim_token IS NOT NULL AND lease_expires_at IS NOT NULL) OR (status <> 'processing' AND claim_token IS NULL AND lease_expires_at IS NULL))",
 		"message_jobs_source_check":             "((source_kind = 'incoming' AND incoming_message_id IS NOT NULL AND consent_proposal_id IS NULL) OR (source_kind = 'memory_consent_prompt' AND incoming_message_id IS NULL AND consent_proposal_id IS NOT NULL))",
 		"message_jobs_status_check":             "((status = ANY (ARRAY['pending'::text, 'processing'::text, 'done'::text, 'failed'::text, 'cancelled'::text])))",
+	}
+	PersonalProfileObservationsTable.ForeignKeys[0].RefTable = BotAccountsTable
+	PersonalProfileObservationsTable.ForeignKeys[1].RefTable = MessagesTable
+	PersonalProfileObservationsTable.ForeignKeys[2].RefTable = ScopeMemoryAuthorizationEventsTable
+	PersonalProfileObservationsTable.Annotation = &entsql.Annotation{
+		Table: "personal_profile_observations",
+	}
+	PersonalProfileObservationsTable.Annotation.Checks = map[string]string{
+		"personal_profile_observations_predicate_check": "(predicate IN ('address', 'interest', 'reply_style'))",
+		"personal_profile_observations_user_id_check":   "(user_id > 0 AND user_id <> bot_id)",
+		"personal_profile_observations_value_check":     "(char_length(value) BETWEEN 1 AND 60)",
 	}
 	QqGroupsTable.ForeignKeys[0].RefTable = BotAccountsTable
 	QqGroupsTable.Annotation = &entsql.Annotation{

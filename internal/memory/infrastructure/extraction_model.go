@@ -70,10 +70,15 @@ const extractionSystemPrompt = `你是长期记忆候选抽取器。请只从给
 6. 每个候选只包含一项原子事实。自称与称呼偏好分别返回。仅明确且符合列出谓词的本人自述使用 fact，evidence 逐字对应原话完整分句。其他可核对的长期事实省略 fact，content 逐字保留该项原话的完整分句。提问、转述及玩笑不可作本人自述。
 7. 没有合适候选时输出 {"candidates":[]}。不要输出 Markdown 代码块。`
 
+const profileExtractionInstructions = `
+仅当来源消息标记 profile_learning=true 时，候选可以附带可选的 profile 对象 {"predicate":"address|interest|reply_style","value":"原话中的称呼、爱好或回答风格","evidence":"来源消息中完整的本人原话分句","operation":"learn|forget","scope":"personal|source"}。
+只为发送者本人明确表达的稳定称呼、长期兴趣或回答风格提议档案。请给出原话中的短值与逐字证据。若消息以「请记住」等指令开头，证据保留紧随其后的完整自述分句。这一字段只用在当事人自己的话；问题、群内经历、群规、推测、引用、他人转述及短期选择都不能提议为档案。若本人明确要求忘掉一项已表达偏好，operation 用 forget，证据为忘记指令后的完整分句。本人直接说不再喜欢某项时，用原话作为 forget 证据。先前喜欢某项的叙述不构成现有偏好。对本人可普遍适用的日常称呼、公开兴趣或回复偏好才填写 personal；限当前群、仅私聊、涉及共同经历、信息敏感或范围不确定时填写 source。`
+
 type extractionInputMessage struct {
-	MessageID int64  `json:"message_id"`
-	SenderID  int64  `json:"sender_id"`
-	Text      string `json:"text"`
+	MessageID       int64  `json:"message_id"`
+	SenderID        int64  `json:"sender_id"`
+	Text            string `json:"text"`
+	ProfileLearning bool   `json:"profile_learning,omitempty"`
 }
 
 type extractionInput struct {
@@ -99,7 +104,8 @@ type rawExtractionCandidate struct {
 		Value     string `json:"value"`
 		Evidence  string `json:"evidence"`
 	} `json:"fact"`
-	ReviewReason string `json:"review_reason"`
+	ReviewReason string                  `json:"review_reason"`
+	Profile      *domain.ProfileProposal `json:"profile"`
 }
 
 // Extract performs one bounded model call and validates the structured result.
@@ -120,9 +126,10 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	}
 	for _, message := range request.Messages {
 		input.Messages = append(input.Messages, extractionInputMessage{
-			MessageID: message.ID,
-			SenderID:  message.SenderID,
-			Text:      message.Text,
+			MessageID:       message.ID,
+			SenderID:        message.SenderID,
+			Text:            message.Text,
+			ProfileLearning: message.ProfileLearning,
 		})
 	}
 	input, err := fitExtractionInput(input, request.MaxRunes)
@@ -176,6 +183,13 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		prompt = e.resolvePrompt(ctx, request)
 	}
 
+	profileSystem := prompt.SystemPrompt
+	for _, message := range input.Messages {
+		if message.ProfileLearning {
+			profileSystem += profileExtractionInstructions
+			break
+		}
+	}
 	userMessage := strings.ReplaceAll(prompt.UserTemplate, "{{messages_json}}", string(payload))
 	layers, _ := json.Marshal(prompt.Snapshot.Layers)
 	ctx, modelSpan := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/memory").Start(ctx, "nagi.memory.extract.model", trace.WithAttributes(
@@ -184,11 +198,11 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		attribute.String("langfuse.observation.metadata.prompt_template_hash", prompt.Snapshot.FinalHash),
 		attribute.String("langfuse.observation.metadata.prompt_rendered_hash", prompt.Snapshot.RenderedHash),
 		attribute.String("langfuse.observation.metadata.prompt_layers", string(layers)),
-		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(prompt.SystemPrompt)),
+		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(profileSystem)),
 	))
 	defer modelSpan.End()
 	response, err := chatModel.Generate(ctx, []*einoschema.Message{
-		einoschema.SystemMessage(prompt.SystemPrompt),
+		einoschema.SystemMessage(profileSystem),
 		einoschema.UserMessage(userMessage),
 	})
 	if err != nil {
@@ -266,6 +280,7 @@ func parseExtractionCandidates(raw string) ([]domain.ExtractionCandidate, error)
 			SubjectLabel:    boundRunes(strings.TrimSpace(item.SubjectLabel), 100),
 			Fact:            domain.FactProposal{Predicate: item.Fact.Predicate, Value: item.Fact.Value, Evidence: item.Fact.Evidence},
 			ReviewReason:    strings.TrimSpace(item.ReviewReason),
+			Profile:         item.Profile,
 		})
 	}
 	return out, nil

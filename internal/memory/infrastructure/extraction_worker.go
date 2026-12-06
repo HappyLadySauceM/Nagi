@@ -283,6 +283,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
 			j.created_at, j.updated_at, j.extraction_payload,
 			m.id, m.sender_id, m.text_content, m.created_at,
+			m.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261206170000),
 			j.scope_type='group' AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.segments)='array' THEN m.segments ELSE '[]'::jsonb END) part
 				WHERE part->>'type'='at' AND part#>>'{data,qq}' NOT IN (m.bot_id::text,m.sender_id::text,'all')
@@ -321,7 +322,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if err := rows.Scan(&job.ID, &job.BotID, &job.ConversationID, &job.ScopeType, &job.ScopeID,
 			&messageID, &job.AuthorizationEventID, &job.Status, &job.Attempts, &job.RoundAttempts,
 			&job.NextRunAt, &job.LastErrorCode, &job.ManualRetries, &job.CreatedAt, &job.UpdatedAt,
-			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.HasForeignMention); err != nil {
+			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention); err != nil {
 			rows.Close()
 			return domain.ExtractionBatch{}, false, err
 		}
@@ -464,6 +465,9 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		if source.HasForeignMention {
 			result.Suppressed++
 			continue
+		}
+		if err := storeProfileObservation(ctx, tx, batch.Scope, candidate); err != nil {
+			return domain.FinalizeResult{}, err
 		}
 		handled, created, suppressed, err := r.finalizeFactCandidate(ctx, tx, batch, &candidate)
 		if err != nil {

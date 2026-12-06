@@ -409,7 +409,21 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 	if tx == nil || scope.BotID <= 0 || scope.TargetID <= 0 || len(reads) == 0 {
 		return false, nil
 	}
-	raw, err := json.Marshal(reads)
+	local := make([]contracts.ReadDependency, 0, len(reads))
+	for _, read := range reads {
+		if read.ProfileUserID == 0 {
+			local = append(local, read)
+			continue
+		}
+		valid, err := validateDeliveryProfile(ctx, tx, scope, read)
+		if err != nil || !valid {
+			return false, err
+		}
+	}
+	if len(local) == 0 {
+		return true, nil
+	}
+	raw, err := json.Marshal(local)
 	if err != nil {
 		return false, err
 	}

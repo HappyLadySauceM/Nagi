@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -68,6 +69,21 @@ func (_c *BotAccountCreate) SetNillableLastSeenAt(v *time.Time) *BotAccountCreat
 func (_c *BotAccountCreate) SetID(v int64) *BotAccountCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_c *BotAccountCreate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *BotAccountCreate {
+	_c.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _c
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_c *BotAccountCreate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *BotAccountCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddPersonalProfileObservationIDs(ids...)
 }
 
 // AddContactsBotIDIDs adds the "contacts_bot_id" edge to the Contact entity by IDs.
@@ -348,6 +364,22 @@ func (_c *BotAccountCreate) createSpec() (*BotAccount, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LastSeenAt(); ok {
 		_spec.SetField(botaccount.FieldLastSeenAt, field.TypeTime, value)
 		_node.LastSeenAt = &value
+	}
+	if nodes := _c.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.ContactsBotIDIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

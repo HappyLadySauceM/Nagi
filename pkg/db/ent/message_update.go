@@ -24,6 +24,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
 )
@@ -270,6 +271,21 @@ func (_u *MessageUpdate) ClearMemoryAuthorizationEventID() *MessageUpdate {
 	return _u
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *MessageUpdate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdate {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *MessageUpdate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *MessageUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
+}
+
 // AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by IDs.
 func (_u *MessageUpdate) AddCurrentInteractionIDs(ids ...uuid.UUID) *MessageUpdate {
 	_u.mutation.AddCurrentInteractionIDs(ids...)
@@ -464,6 +480,27 @@ func (_u *MessageUpdate) AddMemoryExtractionJobsMessageID(v ...*MemoryExtraction
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdate) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *MessageUpdate) ClearPersonalProfileObservations() *MessageUpdate {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *MessageUpdate) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdate {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *MessageUpdate) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *MessageUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearCurrentInteractions clears all "current_interactions" edges to the IntentInteraction entity.
@@ -804,6 +841,51 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.CurrentInteractionsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1591,6 +1673,21 @@ func (_u *MessageUpdateOne) ClearMemoryAuthorizationEventID() *MessageUpdateOne 
 	return _u
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *MessageUpdateOne) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdateOne {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *MessageUpdateOne) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *MessageUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
+}
+
 // AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by IDs.
 func (_u *MessageUpdateOne) AddCurrentInteractionIDs(ids ...uuid.UUID) *MessageUpdateOne {
 	_u.mutation.AddCurrentInteractionIDs(ids...)
@@ -1785,6 +1882,27 @@ func (_u *MessageUpdateOne) AddMemoryExtractionJobsMessageID(v ...*MemoryExtract
 // Mutation returns the MessageMutation object of the builder.
 func (_u *MessageUpdateOne) Mutation() *MessageMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *MessageUpdateOne) ClearPersonalProfileObservations() *MessageUpdateOne {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *MessageUpdateOne) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *MessageUpdateOne {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *MessageUpdateOne) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *MessageUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearCurrentInteractions clears all "current_interactions" edges to the IntentInteraction entity.
@@ -2155,6 +2273,51 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	}
 	if _u.mutation.MemoryAuthorizationEventIDCleared() {
 		_spec.ClearField(message.FieldMemoryAuthorizationEventID, field.TypeInt64)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.CurrentInteractionsCleared() {
 		edge := &sqlgraph.EdgeSpec{

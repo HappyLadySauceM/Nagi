@@ -12,7 +12,9 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
+	"github.com/google/uuid"
 )
 
 // ScopeMemoryAuthorizationEventCreate is the builder for creating a ScopeMemoryAuthorizationEvent entity.
@@ -93,6 +95,21 @@ func (_c *ScopeMemoryAuthorizationEventCreate) SetNillableCreatedAt(v *time.Time
 func (_c *ScopeMemoryAuthorizationEventCreate) SetID(v int64) *ScopeMemoryAuthorizationEventCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_c *ScopeMemoryAuthorizationEventCreate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *ScopeMemoryAuthorizationEventCreate {
+	_c.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _c
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_c *ScopeMemoryAuthorizationEventCreate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *ScopeMemoryAuthorizationEventCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddPersonalProfileObservationIDs(ids...)
 }
 
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
@@ -228,6 +245,22 @@ func (_c *ScopeMemoryAuthorizationEventCreate) createSpec() (*ScopeMemoryAuthori
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(scopememoryauthorizationevent.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
+	}
+	if nodes := _c.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.BotIDRefIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

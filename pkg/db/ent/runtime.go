@@ -45,6 +45,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -912,6 +913,16 @@ func init() {
 	messagejobDescReplyInputState := messagejobFields[18].Descriptor()
 	// messagejob.DefaultReplyInputState holds the default value on creation for the reply_input_state field.
 	messagejob.DefaultReplyInputState = messagejobDescReplyInputState.Default.(jsontext.Value)
+	personalprofileobservationFields := nagi.PersonalProfileObservation{}.Fields()
+	_ = personalprofileobservationFields
+	// personalprofileobservationDescCreatedAt is the schema descriptor for created_at field.
+	personalprofileobservationDescCreatedAt := personalprofileobservationFields[10].Descriptor()
+	// personalprofileobservation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	personalprofileobservation.DefaultCreatedAt = personalprofileobservationDescCreatedAt.Default.(func() time.Time)
+	// personalprofileobservationDescID is the schema descriptor for id field.
+	personalprofileobservationDescID := personalprofileobservationFields[0].Descriptor()
+	// personalprofileobservation.DefaultID holds the default value on creation for the id field.
+	personalprofileobservation.DefaultID = personalprofileobservationDescID.Default.(func() uuid.UUID)
 	qqgroupFields := nagi.QQGroup{}.Fields()
 	_ = qqgroupFields
 	// qqgroupDescName is the schema descriptor for name field.

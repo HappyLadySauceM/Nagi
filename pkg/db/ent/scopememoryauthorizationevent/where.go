@@ -370,6 +370,29 @@ func CreatedAtLTE(v time.Time) predicate.ScopeMemoryAuthorizationEvent {
 	return predicate.ScopeMemoryAuthorizationEvent(sql.FieldLTE(FieldCreatedAt, v))
 }
 
+// HasPersonalProfileObservations applies the HasEdge predicate on the "personal_profile_observations" edge.
+func HasPersonalProfileObservations() predicate.ScopeMemoryAuthorizationEvent {
+	return predicate.ScopeMemoryAuthorizationEvent(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasPersonalProfileObservationsWith applies the HasEdge predicate on the "personal_profile_observations" edge with a given conditions (other predicates).
+func HasPersonalProfileObservationsWith(preds ...predicate.PersonalProfileObservation) predicate.ScopeMemoryAuthorizationEvent {
+	return predicate.ScopeMemoryAuthorizationEvent(func(s *sql.Selector) {
+		step := newPersonalProfileObservationsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasBotIDRef applies the HasEdge predicate on the "bot_id_ref" edge.
 func HasBotIDRef() predicate.ScopeMemoryAuthorizationEvent {
 	return predicate.ScopeMemoryAuthorizationEvent(func(s *sql.Selector) {

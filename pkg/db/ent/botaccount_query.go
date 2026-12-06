@@ -24,6 +24,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
@@ -37,6 +38,7 @@ type BotAccountQuery struct {
 	order                                   []botaccount.OrderOption
 	inters                                  []Interceptor
 	predicates                              []predicate.BotAccount
+	withPersonalProfileObservations         *PersonalProfileObservationQuery
 	withContactsBotID                       *ContactQuery
 	withQqGroupsBotID                       *QQGroupQuery
 	withGroupMembersBotID                   *GroupMemberQuery
@@ -85,6 +87,28 @@ func (_q *BotAccountQuery) Unique(unique bool) *BotAccountQuery {
 func (_q *BotAccountQuery) Order(o ...botaccount.OrderOption) *BotAccountQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryPersonalProfileObservations chains the current query on the "personal_profile_observations" edge.
+func (_q *BotAccountQuery) QueryPersonalProfileObservations() *PersonalProfileObservationQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(botaccount.Table, botaccount.FieldID, selector),
+			sqlgraph.To(personalprofileobservation.Table, personalprofileobservation.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, botaccount.PersonalProfileObservationsTable, botaccount.PersonalProfileObservationsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryContactsBotID chains the current query on the "contacts_bot_id" edge.
@@ -565,6 +589,7 @@ func (_q *BotAccountQuery) Clone() *BotAccountQuery {
 		order:                                   append([]botaccount.OrderOption{}, _q.order...),
 		inters:                                  append([]Interceptor{}, _q.inters...),
 		predicates:                              append([]predicate.BotAccount{}, _q.predicates...),
+		withPersonalProfileObservations:         _q.withPersonalProfileObservations.Clone(),
 		withContactsBotID:                       _q.withContactsBotID.Clone(),
 		withQqGroupsBotID:                       _q.withQqGroupsBotID.Clone(),
 		withGroupMembersBotID:                   _q.withGroupMembersBotID.Clone(),
@@ -582,6 +607,17 @@ func (_q *BotAccountQuery) Clone() *BotAccountQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithPersonalProfileObservations tells the query-builder to eager-load the nodes that are connected to
+// the "personal_profile_observations" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *BotAccountQuery) WithPersonalProfileObservations(opts ...func(*PersonalProfileObservationQuery)) *BotAccountQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withPersonalProfileObservations = query
+	return _q
 }
 
 // WithContactsBotID tells the query-builder to eager-load the nodes that are connected to
@@ -805,7 +841,8 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 	var (
 		nodes       = []*BotAccount{}
 		_spec       = _q.querySpec()
-		loadedTypes = [13]bool{
+		loadedTypes = [14]bool{
+			_q.withPersonalProfileObservations != nil,
 			_q.withContactsBotID != nil,
 			_q.withQqGroupsBotID != nil,
 			_q.withGroupMembersBotID != nil,
@@ -841,6 +878,15 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withPersonalProfileObservations; query != nil {
+		if err := _q.loadPersonalProfileObservations(ctx, query, nodes,
+			func(n *BotAccount) { n.Edges.PersonalProfileObservations = []*PersonalProfileObservation{} },
+			func(n *BotAccount, e *PersonalProfileObservation) {
+				n.Edges.PersonalProfileObservations = append(n.Edges.PersonalProfileObservations, e)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withContactsBotID; query != nil {
 		if err := _q.loadContactsBotID(ctx, query, nodes,
@@ -952,6 +998,36 @@ func (_q *BotAccountQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*B
 	return nodes, nil
 }
 
+func (_q *BotAccountQuery) loadPersonalProfileObservations(ctx context.Context, query *PersonalProfileObservationQuery, nodes []*BotAccount, init func(*BotAccount), assign func(*BotAccount, *PersonalProfileObservation)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*BotAccount)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(personalprofileobservation.FieldBotID)
+	}
+	query.Where(predicate.PersonalProfileObservation(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(botaccount.PersonalProfileObservationsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.BotID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "bot_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *BotAccountQuery) loadContactsBotID(ctx context.Context, query *ContactQuery, nodes []*BotAccount, init func(*BotAccount), assign func(*BotAccount, *Contact)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[int64]*BotAccount)

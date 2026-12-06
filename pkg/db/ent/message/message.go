@@ -41,6 +41,8 @@ const (
 	FieldOutboundID = "outbound_id"
 	// FieldMemoryAuthorizationEventID holds the string denoting the memory_authorization_event_id field in the database.
 	FieldMemoryAuthorizationEventID = "memory_authorization_event_id"
+	// EdgePersonalProfileObservations holds the string denoting the personal_profile_observations edge name in mutations.
+	EdgePersonalProfileObservations = "personal_profile_observations"
 	// EdgeCurrentInteractions holds the string denoting the current_interactions edge name in mutations.
 	EdgeCurrentInteractions = "current_interactions"
 	// EdgeAdditionalInteractionSources holds the string denoting the additional_interaction_sources edge name in mutations.
@@ -73,6 +75,13 @@ const (
 	MemoryFieldID = "memory_id"
 	// Table holds the table name of the message in the database.
 	Table = "messages"
+	// PersonalProfileObservationsTable is the table that holds the personal_profile_observations relation/edge.
+	PersonalProfileObservationsTable = "personal_profile_observations"
+	// PersonalProfileObservationsInverseTable is the table name for the PersonalProfileObservation entity.
+	// It exists in this package in order to avoid circular dependency with the "personalprofileobservation" package.
+	PersonalProfileObservationsInverseTable = "personal_profile_observations"
+	// PersonalProfileObservationsColumn is the table column denoting the personal_profile_observations relation/edge.
+	PersonalProfileObservationsColumn = "source_message_id"
 	// CurrentInteractionsTable is the table that holds the current_interactions relation/edge.
 	CurrentInteractionsTable = "intent_interactions"
 	// CurrentInteractionsInverseTable is the table name for the IntentInteraction entity.
@@ -268,6 +277,20 @@ func ByMemoryAuthorizationEventID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMemoryAuthorizationEventID, opts...).ToFunc()
 }
 
+// ByPersonalProfileObservationsCount orders the results by personal_profile_observations count.
+func ByPersonalProfileObservationsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newPersonalProfileObservationsStep(), opts...)
+	}
+}
+
+// ByPersonalProfileObservations orders the results by personal_profile_observations terms.
+func ByPersonalProfileObservations(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newPersonalProfileObservationsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByCurrentInteractionsCount orders the results by current_interactions count.
 func ByCurrentInteractionsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -427,6 +450,13 @@ func ByMemoryExtractionJobsMessageID(term sql.OrderTerm, terms ...sql.OrderTerm)
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newMemoryExtractionJobsMessageIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
+}
+func newPersonalProfileObservationsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(PersonalProfileObservationsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+	)
 }
 func newCurrentInteractionsStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

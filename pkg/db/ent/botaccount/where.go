@@ -180,6 +180,29 @@ func LastSeenAtNotNil() predicate.BotAccount {
 	return predicate.BotAccount(sql.FieldNotNull(FieldLastSeenAt))
 }
 
+// HasPersonalProfileObservations applies the HasEdge predicate on the "personal_profile_observations" edge.
+func HasPersonalProfileObservations() predicate.BotAccount {
+	return predicate.BotAccount(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasPersonalProfileObservationsWith applies the HasEdge predicate on the "personal_profile_observations" edge with a given conditions (other predicates).
+func HasPersonalProfileObservationsWith(preds ...predicate.PersonalProfileObservation) predicate.BotAccount {
+	return predicate.BotAccount(func(s *sql.Selector) {
+		step := newPersonalProfileObservationsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasContactsBotID applies the HasEdge predicate on the "contacts_bot_id" edge.
 func HasContactsBotID() predicate.BotAccount {
 	return predicate.BotAccount(func(s *sql.Selector) {

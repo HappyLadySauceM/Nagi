@@ -106,6 +106,7 @@ type ExtractionCandidate struct {
 	Subject         string
 	SubjectLabel    string
 	Fact            FactProposal
+	Profile         *ProfileProposal
 	ReviewReason    string
 }
 

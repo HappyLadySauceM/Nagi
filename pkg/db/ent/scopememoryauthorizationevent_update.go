@@ -12,8 +12,10 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
+	"github.com/google/uuid"
 )
 
 // ScopeMemoryAuthorizationEventUpdate is the builder for updating ScopeMemoryAuthorizationEvent entities.
@@ -141,6 +143,21 @@ func (_u *ScopeMemoryAuthorizationEventUpdate) SetNillableCreatedAt(v *time.Time
 	return _u
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *ScopeMemoryAuthorizationEventUpdate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *ScopeMemoryAuthorizationEventUpdate {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *ScopeMemoryAuthorizationEventUpdate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *ScopeMemoryAuthorizationEventUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
+}
+
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
 func (_u *ScopeMemoryAuthorizationEventUpdate) SetBotIDRefID(id int64) *ScopeMemoryAuthorizationEventUpdate {
 	_u.mutation.SetBotIDRefID(id)
@@ -155,6 +172,27 @@ func (_u *ScopeMemoryAuthorizationEventUpdate) SetBotIDRef(v *BotAccount) *Scope
 // Mutation returns the ScopeMemoryAuthorizationEventMutation object of the builder.
 func (_u *ScopeMemoryAuthorizationEventUpdate) Mutation() *ScopeMemoryAuthorizationEventMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *ScopeMemoryAuthorizationEventUpdate) ClearPersonalProfileObservations() *ScopeMemoryAuthorizationEventUpdate {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *ScopeMemoryAuthorizationEventUpdate) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *ScopeMemoryAuthorizationEventUpdate {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *ScopeMemoryAuthorizationEventUpdate) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *ScopeMemoryAuthorizationEventUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
@@ -233,6 +271,51 @@ func (_u *ScopeMemoryAuthorizationEventUpdate) sqlSave(ctx context.Context) (_no
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(scopememoryauthorizationevent.FieldCreatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.BotIDRefCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -395,6 +478,21 @@ func (_u *ScopeMemoryAuthorizationEventUpdateOne) SetNillableCreatedAt(v *time.T
 	return _u
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *ScopeMemoryAuthorizationEventUpdateOne) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *ScopeMemoryAuthorizationEventUpdateOne {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *ScopeMemoryAuthorizationEventUpdateOne) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *ScopeMemoryAuthorizationEventUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
+}
+
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by ID.
 func (_u *ScopeMemoryAuthorizationEventUpdateOne) SetBotIDRefID(id int64) *ScopeMemoryAuthorizationEventUpdateOne {
 	_u.mutation.SetBotIDRefID(id)
@@ -409,6 +507,27 @@ func (_u *ScopeMemoryAuthorizationEventUpdateOne) SetBotIDRef(v *BotAccount) *Sc
 // Mutation returns the ScopeMemoryAuthorizationEventMutation object of the builder.
 func (_u *ScopeMemoryAuthorizationEventUpdateOne) Mutation() *ScopeMemoryAuthorizationEventMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *ScopeMemoryAuthorizationEventUpdateOne) ClearPersonalProfileObservations() *ScopeMemoryAuthorizationEventUpdateOne {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *ScopeMemoryAuthorizationEventUpdateOne) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *ScopeMemoryAuthorizationEventUpdateOne {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *ScopeMemoryAuthorizationEventUpdateOne) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *ScopeMemoryAuthorizationEventUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearBotIDRef clears the "bot_id_ref" edge to the BotAccount entity.
@@ -517,6 +636,51 @@ func (_u *ScopeMemoryAuthorizationEventUpdateOne) sqlSave(ctx context.Context) (
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(scopememoryauthorizationevent.FieldCreatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   scopememoryauthorizationevent.PersonalProfileObservationsTable,
+			Columns: []string{scopememoryauthorizationevent.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.BotIDRefCleared() {
 		edge := &sqlgraph.EdgeSpec{

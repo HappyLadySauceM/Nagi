@@ -135,6 +135,9 @@ type Message func(*sql.Selector)
 // MessageJob is the predicate function for messagejob builders.
 type MessageJob func(*sql.Selector)
 
+// PersonalProfileObservation is the predicate function for personalprofileobservation builders.
+type PersonalProfileObservation func(*sql.Selector)
+
 // QQGroup is the predicate function for qqgroup builders.
 type QQGroup func(*sql.Selector)
 

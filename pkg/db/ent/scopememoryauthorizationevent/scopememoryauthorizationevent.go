@@ -28,12 +28,21 @@ const (
 	FieldPolicyVersion = "policy_version"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
+	// EdgePersonalProfileObservations holds the string denoting the personal_profile_observations edge name in mutations.
+	EdgePersonalProfileObservations = "personal_profile_observations"
 	// EdgeBotIDRef holds the string denoting the bot_id_ref edge name in mutations.
 	EdgeBotIDRef = "bot_id_ref"
 	// BotAccountFieldID holds the string denoting the ID field of the BotAccount.
 	BotAccountFieldID = "bot_id"
 	// Table holds the table name of the scopememoryauthorizationevent in the database.
 	Table = "scope_memory_authorization_events"
+	// PersonalProfileObservationsTable is the table that holds the personal_profile_observations relation/edge.
+	PersonalProfileObservationsTable = "personal_profile_observations"
+	// PersonalProfileObservationsInverseTable is the table name for the PersonalProfileObservation entity.
+	// It exists in this package in order to avoid circular dependency with the "personalprofileobservation" package.
+	PersonalProfileObservationsInverseTable = "personal_profile_observations"
+	// PersonalProfileObservationsColumn is the table column denoting the personal_profile_observations relation/edge.
+	PersonalProfileObservationsColumn = "authorization_event_id"
 	// BotIDRefTable is the table that holds the bot_id_ref relation/edge.
 	BotIDRefTable = "scope_memory_authorization_events"
 	// BotIDRefInverseTable is the table name for the BotAccount entity.
@@ -117,11 +126,32 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
 }
 
+// ByPersonalProfileObservationsCount orders the results by personal_profile_observations count.
+func ByPersonalProfileObservationsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newPersonalProfileObservationsStep(), opts...)
+	}
+}
+
+// ByPersonalProfileObservations orders the results by personal_profile_observations terms.
+func ByPersonalProfileObservations(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newPersonalProfileObservationsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByBotIDRefField orders the results by bot_id_ref field.
 func ByBotIDRefField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newBotIDRefStep(), sql.OrderByField(field, opts...))
 	}
+}
+func newPersonalProfileObservationsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(PersonalProfileObservationsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+	)
 }
 func newBotIDRefStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

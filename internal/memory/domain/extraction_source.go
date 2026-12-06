@@ -14,6 +14,7 @@ type ExtractionSourceMessage struct {
 	SenderID             int64
 	Text                 string
 	HasForeignMention    bool
+	ProfileLearning      bool
 	CreatedAt            time.Time
 	AuthorizationEventID int64
 }

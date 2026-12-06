@@ -16,6 +16,8 @@ const (
 	FieldNickname = "nickname"
 	// FieldLastSeenAt holds the string denoting the last_seen_at field in the database.
 	FieldLastSeenAt = "last_seen_at"
+	// EdgePersonalProfileObservations holds the string denoting the personal_profile_observations edge name in mutations.
+	EdgePersonalProfileObservations = "personal_profile_observations"
 	// EdgeContactsBotID holds the string denoting the contacts_bot_id edge name in mutations.
 	EdgeContactsBotID = "contacts_bot_id"
 	// EdgeQqGroupsBotID holds the string denoting the qq_groups_bot_id edge name in mutations.
@@ -42,6 +44,8 @@ const (
 	EdgeIntentRequestsBotID = "intent_requests_bot_id"
 	// EdgeIntentSilencesBotID holds the string denoting the intent_silences_bot_id edge name in mutations.
 	EdgeIntentSilencesBotID = "intent_silences_bot_id"
+	// PersonalProfileObservationFieldID holds the string denoting the ID field of the PersonalProfileObservation.
+	PersonalProfileObservationFieldID = "id"
 	// ContactFieldID holds the string denoting the ID field of the Contact.
 	ContactFieldID = "id"
 	// QQGroupFieldID holds the string denoting the ID field of the QQGroup.
@@ -70,6 +74,13 @@ const (
 	IntentSilenceFieldID = "id"
 	// Table holds the table name of the botaccount in the database.
 	Table = "bot_accounts"
+	// PersonalProfileObservationsTable is the table that holds the personal_profile_observations relation/edge.
+	PersonalProfileObservationsTable = "personal_profile_observations"
+	// PersonalProfileObservationsInverseTable is the table name for the PersonalProfileObservation entity.
+	// It exists in this package in order to avoid circular dependency with the "personalprofileobservation" package.
+	PersonalProfileObservationsInverseTable = "personal_profile_observations"
+	// PersonalProfileObservationsColumn is the table column denoting the personal_profile_observations relation/edge.
+	PersonalProfileObservationsColumn = "bot_id"
 	// ContactsBotIDTable is the table that holds the contacts_bot_id relation/edge.
 	ContactsBotIDTable = "contacts"
 	// ContactsBotIDInverseTable is the table name for the Contact entity.
@@ -201,6 +212,20 @@ func ByNickname(opts ...sql.OrderTermOption) OrderOption {
 // ByLastSeenAt orders the results by the last_seen_at field.
 func ByLastSeenAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastSeenAt, opts...).ToFunc()
+}
+
+// ByPersonalProfileObservationsCount orders the results by personal_profile_observations count.
+func ByPersonalProfileObservationsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newPersonalProfileObservationsStep(), opts...)
+	}
+}
+
+// ByPersonalProfileObservations orders the results by personal_profile_observations terms.
+func ByPersonalProfileObservations(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newPersonalProfileObservationsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
 }
 
 // ByContactsBotIDCount orders the results by contacts_bot_id count.
@@ -383,6 +408,13 @@ func ByIntentSilencesBotID(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOpti
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newIntentSilencesBotIDStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
+}
+func newPersonalProfileObservationsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(PersonalProfileObservationsInverseTable, PersonalProfileObservationFieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+	)
 }
 func newContactsBotIDStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

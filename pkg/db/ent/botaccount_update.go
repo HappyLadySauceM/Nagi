@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
@@ -74,6 +75,21 @@ func (_u *BotAccountUpdate) SetNillableLastSeenAt(v *time.Time) *BotAccountUpdat
 func (_u *BotAccountUpdate) ClearLastSeenAt() *BotAccountUpdate {
 	_u.mutation.ClearLastSeenAt()
 	return _u
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *BotAccountUpdate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *BotAccountUpdate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
 }
 
 // AddContactsBotIDIDs adds the "contacts_bot_id" edge to the Contact entity by IDs.
@@ -274,6 +290,27 @@ func (_u *BotAccountUpdate) AddIntentSilencesBotID(v ...*IntentSilence) *BotAcco
 // Mutation returns the BotAccountMutation object of the builder.
 func (_u *BotAccountUpdate) Mutation() *BotAccountMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *BotAccountUpdate) ClearPersonalProfileObservations() *BotAccountUpdate {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *BotAccountUpdate) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *BotAccountUpdate {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *BotAccountUpdate) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *BotAccountUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearContactsBotID clears all "contacts_bot_id" edges to the Contact entity.
@@ -593,6 +630,51 @@ func (_u *BotAccountUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if _u.mutation.LastSeenAtCleared() {
 		_spec.ClearField(botaccount.FieldLastSeenAt, field.TypeTime)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.ContactsBotIDCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1233,6 +1315,21 @@ func (_u *BotAccountUpdateOne) ClearLastSeenAt() *BotAccountUpdateOne {
 	return _u
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_u *BotAccountUpdateOne) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *BotAccountUpdateOne) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddPersonalProfileObservationIDs(ids...)
+}
+
 // AddContactsBotIDIDs adds the "contacts_bot_id" edge to the Contact entity by IDs.
 func (_u *BotAccountUpdateOne) AddContactsBotIDIDs(ids ...int64) *BotAccountUpdateOne {
 	_u.mutation.AddContactsBotIDIDs(ids...)
@@ -1431,6 +1528,27 @@ func (_u *BotAccountUpdateOne) AddIntentSilencesBotID(v ...*IntentSilence) *BotA
 // Mutation returns the BotAccountMutation object of the builder.
 func (_u *BotAccountUpdateOne) Mutation() *BotAccountMutation {
 	return _u.mutation
+}
+
+// ClearPersonalProfileObservations clears all "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_u *BotAccountUpdateOne) ClearPersonalProfileObservations() *BotAccountUpdateOne {
+	_u.mutation.ClearPersonalProfileObservations()
+	return _u
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to PersonalProfileObservation entities by IDs.
+func (_u *BotAccountUpdateOne) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) *BotAccountUpdateOne {
+	_u.mutation.RemovePersonalProfileObservationIDs(ids...)
+	return _u
+}
+
+// RemovePersonalProfileObservations removes "personal_profile_observations" edges to PersonalProfileObservation entities.
+func (_u *BotAccountUpdateOne) RemovePersonalProfileObservations(v ...*PersonalProfileObservation) *BotAccountUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemovePersonalProfileObservationIDs(ids...)
 }
 
 // ClearContactsBotID clears all "contacts_bot_id" edges to the Contact entity.
@@ -1780,6 +1898,51 @@ func (_u *BotAccountUpdateOne) sqlSave(ctx context.Context) (_node *BotAccount, 
 	}
 	if _u.mutation.LastSeenAtCleared() {
 		_spec.ClearField(botaccount.FieldLastSeenAt, field.TypeTime)
+	}
+	if _u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedPersonalProfileObservationsIDs(); len(nodes) > 0 && !_u.mutation.PersonalProfileObservationsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   botaccount.PersonalProfileObservationsTable,
+			Columns: []string{botaccount.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.ContactsBotIDCleared() {
 		edge := &sqlgraph.EdgeSpec{

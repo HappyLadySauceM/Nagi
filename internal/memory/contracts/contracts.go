@@ -254,6 +254,7 @@ type ReadDependency struct {
 	ID              string    `json:"id"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	SourceMessageID int64     `json:"source_message_id,omitempty"`
+	ProfileUserID   int64     `json:"profile_user_id,omitempty"`
 }
 
 type DeliveryTransaction interface {
@@ -267,6 +268,7 @@ type DeliveryScope struct {
 	TargetID         int64
 	ConversationID   string
 	AllowHistoryRead bool
+	InboundMessageID int64
 }
 
 type DeliveryReadValidator interface {
