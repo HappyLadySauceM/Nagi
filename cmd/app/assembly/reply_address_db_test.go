@@ -1,0 +1,328 @@
+//go:build integration
+
+package assembly
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
+	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
+	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/config"
+)
+
+type addressClassifier func(intent.Input) intent.Classification
+
+func (f addressClassifier) Decide(_ context.Context, in intent.Input) (intent.Classification, error) {
+	return f(in), nil
+}
+
+type addressFixtureGenerator struct{}
+
+func (addressFixtureGenerator) Run(context.Context, agentcontracts.Request) (agentcontracts.Result, error) {
+	return agentcontracts.Result{Text: "隔离测试回复"}, nil
+}
+
+type addressGateLedger struct {
+	*outboundapp.Coordinator
+	arrive    func() error
+	afterMark bool
+}
+
+func (l addressGateLedger) MarkSending(ctx context.Context, id string, claims ...string) error {
+	if !l.afterMark {
+		if err := l.arrive(); err != nil {
+			return err
+		}
+	}
+	if err := l.Coordinator.MarkSending(ctx, id, claims...); err != nil {
+		return err
+	}
+	if l.afterMark {
+		return l.arrive()
+	}
+	return nil
+}
+
+func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	pool := isolatedE4WorkerPool(t, ctx)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(label string, found func() bool) {
+		t.Helper()
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for !found() {
+			select {
+			case <-deadline.C:
+				t.Fatalf("timed out waiting for %s", label)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+	const bot, recipient = 7851, 7852
+	scopes, err := scopeinfra.NewRepo(pool)
+	must(err)
+	_, err = pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES($1)", bot)
+	must(err)
+	inbox, err := conversationinfra.NewRepo(pool)
+	must(err)
+	journal, err := intentinfra.NewDecisionsRepo(pool)
+	must(err)
+	book, err := outboundinfra.NewRepo(pool)
+	must(err)
+	ledger, err := outboundapp.NewCoordinator(book)
+	must(err)
+
+	connections := make(chan *websocket.Conn, 1)
+	upgrader := websocket.Upgrader{}
+	var sendCalls atomic.Int64
+	var wireWrite sync.Mutex
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wire, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer wire.Close()
+		connections <- wire
+		for {
+			var action struct {
+				Action string
+				Echo   string
+			}
+			if err := wire.ReadJSON(&action); err != nil {
+				return
+			}
+			data := map[string]any{"user_id": bot}
+			if action.Action == "send_group_msg" {
+				data["message_id"] = 9000 + sendCalls.Add(1)
+			}
+			wireWrite.Lock()
+			err = wire.WriteJSON(map[string]any{"status": "ok", "retcode": 0, "echo": action.Echo, "data": data})
+			wireWrite.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer bridge.Close()
+
+	cfg, err := config.Load(config.Options{LookupEnv: func(string) (string, bool) { return "", false }})
+	must(err)
+	cfg.Onebot.Endpoints[0].URL = "ws" + strings.TrimPrefix(bridge.URL, "http")
+	cfg.Echo.Enabled, cfg.Intent.Enabled, cfg.AI.Enabled = false, false, false
+	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
+	rt, err := Assemble(ctx, cfg, logger, pool)
+	must(err)
+	account := rt.Accounts[0]
+	must(account.Client.BindIdentity(bot))
+	transportCtx, stopTransport := context.WithCancel(ctx)
+	var transport sync.WaitGroup
+	transport.Go(func() { account.Transport.Run(transportCtx) })
+	transport.Go(func() { _ = account.Dispatcher.Run(transportCtx) })
+	defer func() { stopTransport(); _ = account.Transport.Close(); _ = account.Client.Close(); transport.Wait() }()
+	var wire *websocket.Conn
+	select {
+	case wire = <-connections:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	foreign := fmt.Sprintf("[CQ:at,qq=%d]", recipient)
+	for i, tc := range []struct {
+		name, original, update, second         string
+		otherSender, otherGroup                bool
+		afterMark, referent, bound, wantCancel bool
+	}{
+		{name: "bare foreign mention", update: foreign, wantCancel: true},
+		{name: "reference to another person", original: "Nagi，" + foreign + "说的是哪家网吧？", update: foreign, referent: true},
+		{name: "named bot", original: "Nagi，快点来网吧啊", update: foreign},
+		{name: "name after question", original: "能告诉我吗，Nagi", update: foreign},
+		{name: "bound turn", update: foreign, bound: true},
+		{name: "explicit bot mention", original: "[CQ:at,qq=7851] 快点来网吧啊", update: foreign},
+		{name: "different request", update: foreign + "你明天去哪里？"},
+		{name: "different speaker", update: foreign, otherSender: true},
+		{name: "different group", update: foreign, otherGroup: true},
+		{name: "multiple recipients", update: foreign + "[CQ:at,qq=7853]"},
+		{name: "multiple followups", update: foreign, second: "[CQ:at,qq=7853]"},
+		{name: "after send boundary", update: foreign, afterMark: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			group, sender := int64(7900+i*2), int64(8000+i*3)
+			originalID := -int64(100 + i*10)
+			for _, target := range []int64{group, group + 1} {
+				p := scope.Default(scope.ScopeGroup, target)
+				p.Enabled, p.StoreMessages, p.AllowHistoryRead, p.ReplyMode = true, true, true, scope.ModeIntentBased
+				p.MessageIntervalMS = 0
+				must(scopes.Upsert(ctx, bot, p))
+			}
+			ingest := func(target, owner, message int64, text string) (int64, int64, error) {
+				wireWrite.Lock()
+				err := wire.WriteJSON(map[string]any{"self_id": bot, "time": time.Now().Unix(),
+					"post_type": "message", "message_type": "group", "group_id": target, "user_id": owner, "message_id": message, "message": ob.WireSegments(ob.ParseCQ(text))})
+				wireWrite.Unlock()
+				if err != nil {
+					return 0, 0, err
+				}
+				var row, job int64
+				timeout, done := context.WithTimeout(ctx, 3*time.Second)
+				defer done()
+				for {
+					err := pool.QueryRow(timeout, `SELECT m.id,j.id FROM messages m JOIN message_jobs j ON j.incoming_message_id=m.id
+ WHERE m.bot_id=$1 AND m.platform_message_id=$2 AND m.direction='incoming'`, bot, message).Scan(&row, &job)
+					if err == nil {
+						return row, job, nil
+					}
+					select {
+					case <-timeout.Done():
+						return 0, 0, err
+					case <-time.After(5 * time.Millisecond):
+					}
+				}
+			}
+			original := tc.original
+			if original == "" {
+				original = "快点来网吧啊"
+			}
+			originalRow, job, err := ingest(group, sender, originalID, original)
+			must(err)
+			_, err = pool.Exec(ctx, "UPDATE group_topic_routes SET status='unrelated',claim_token=NULL,lease_expires_at=NULL WHERE id=$1", originalRow)
+			must(err)
+			var evidence atomic.Int64
+			arrive := func() error {
+				target, owner := group, sender
+				if tc.otherGroup {
+					target++
+				}
+				if tc.otherSender {
+					owner++
+				}
+				row, _, err := ingest(target, owner, originalID-1, tc.update)
+				evidence.Store(row)
+				if err != nil || tc.second == "" {
+					return err
+				}
+				_, _, err = ingest(target, owner, originalID-2, tc.second)
+				return err
+			}
+			var arrival sync.Once
+			var arrivalErr error
+			gate := addressGateLedger{Coordinator: ledger, afterMark: tc.afterMark, arrive: func() error {
+				arrival.Do(func() { arrivalErr = arrive() })
+				return arrivalErr
+			}}
+			replier, err := agentapp.NewReplier(agentapp.Options{
+				Runtime: addressFixtureGenerator{}, Scopes: rt.Scope, Senders: rt.Registry,
+				Recorder: rt.Conversation, Outbound: gate, Logger: logger,
+			})
+			must(err)
+			executor := intentapp.ReplyInputMerger{
+				Store: journal,
+				Classify: func(context.Context, intent.Task, []intent.Message, intent.Message) (bool, intent.ReplyPath, error) {
+					return false, "", nil
+				},
+				Next: replier,
+			}
+			decider, err := intentapp.NewDecider(intentapp.Options{
+				Scopes: rt.Scope, Recorder: journal, Executor: executor, Logger: logger,
+				CallName: func(context.Context, int64) (string, string) { return "Nagi", "fixture" },
+				Dynamic: func() intentapp.RuntimeConfig {
+					return intentapp.RuntimeConfig{Enabled: true, AIEnabled: true, GroupParticipation: true}
+				},
+				Semantic: addressClassifier(func(in intent.Input) intent.Classification {
+					p := &intent.GroupParticipationResult{Status: "complete", Relation: intent.GroupRelationNoResponse, MessageState: intent.MessageStateComplete}
+					if in.Task.Message.MessageID == originalID {
+						p.Relation, p.ForeignMentionsAreReferents = intent.GroupRelationDirected, tc.referent
+						p.CandidateBound = tc.bound
+						if tc.bound {
+							p.CandidateID, p.BoundSourceMessageID, p.BoundReplyMessageID = "f1", -81, -82
+						}
+					}
+					return intent.Classification{Available: true, GroupParticipation: p}
+				}),
+			})
+			must(err)
+			worker, err := conversationinfra.NewWorker(inbox, intentProcessor{decider: decider}, conversationinfra.WorkerOptions{
+				Concurrency: 1, MaxAttempts: 1, Audit: rt.AIAudit, PollInterval: 5 * time.Millisecond,
+			}, logger)
+			must(err)
+			baseline := sendCalls.Load()
+			workerCtx, stop := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- worker.Run(workerCtx) }()
+			defer func() {
+				stop()
+				if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+					t.Error(err)
+				}
+			}()
+			var status, code, decision, outState, auditStatus, deliveryAudit string
+			var row, receipt, reserved int64
+			wait("original job and audit", func() bool {
+				err := pool.QueryRow(ctx, `SELECT j.status,COALESCE(j.last_error_code,''),d.decision,
+ COALESCE((j.reply_input_state->>'address_correction_message_id')::bigint,0),o.status,COALESCE(o.platform_message_id,0),
+ b.reserved_messages,a.status,COALESCE((SELECT e.status FROM ai_audit_events e WHERE e.run_id=a.id AND e.stage='outbound.deliver' LIMIT 1),'')
+ FROM message_jobs j JOIN intent_decisions d ON d.job_id=j.id JOIN agent_outbound_messages o ON o.job_id=j.id
+ JOIN agent_run_budgets b ON b.job_id=j.id JOIN ai_audit_runs a ON a.job_id=j.id
+ WHERE j.id=$1`, job).Scan(&status, &code, &decision, &row, &outState, &receipt, &reserved, &auditStatus, &deliveryAudit)
+				return err == nil && status != "processing" && status != "pending" && auditStatus != "running"
+			})
+			if decision != "reply" || evidence.Load() == 0 {
+				t.Fatalf("unexercised gate: decision=%q evidence=%d", decision, evidence.Load())
+			}
+			if tc.wantCancel {
+				if status != "cancelled" || code != outbound.GateAddressCorrected || row != evidence.Load() ||
+					outState != "cancelled" || receipt != 0 || reserved != 0 || sendCalls.Load() != baseline || auditStatus != "cancelled" || deliveryAudit != "cancelled" {
+					t.Fatalf("correction not enforced: job=%s (%s) evidence=%d outbound=%s receipt=%d budget=%d sends=%d audit=%s delivery=%s",
+						status, code, row, outState, receipt, reserved, sendCalls.Load()-baseline, auditStatus, deliveryAudit)
+				}
+				var independent bool
+				must(pool.QueryRow(ctx, `SELECT NOT (reply_input_state ? 'merged_into') AND last_error_code IS DISTINCT FROM $2
+ FROM message_jobs WHERE incoming_message_id=$1`, row, outbound.GateAddressCorrected).Scan(&independent))
+				if !independent {
+					t.Fatal("address evidence lost its independent job")
+				}
+				reopened, err := conversationinfra.NewRepo(pool)
+				must(err)
+				must(reopened.RecoverStaleJobs(ctx))
+				var refusal *outbound.GateError
+				if err := reopened.DeliveryError(ctx, job); !errors.As(err, &refusal) || refusal.Reason != outbound.GateAddressCorrected {
+					t.Fatalf("recovery lost correction: %v", err)
+				}
+			} else if status != "done" || row != 0 || outState != "sent" || receipt <= 0 || sendCalls.Load() != baseline+1 {
+				t.Fatalf("reply lost: job=%s (%s) evidence=%d outbound=%s receipt=%d sends=%d",
+					status, code, row, outState, receipt, sendCalls.Load()-baseline)
+			}
+		})
+	}
+}

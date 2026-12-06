@@ -54,6 +54,7 @@ type SnapshotInput struct {
 	Engine               EngineConfig
 	Now                  time.Time
 
+	ReviewAddresseeBeforeSend  bool      `json:",omitempty"`
 	IndependentQuestion        bool      `json:",omitempty"`
 	GroupParticipation         bool      `json:",omitempty"`
 	GroupParticipationEvidence []Message `json:",omitempty"`

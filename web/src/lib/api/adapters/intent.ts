@@ -73,6 +73,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       receivedAt: readOptionalTime(ingress, 'ReceivedAt', DECISIONS_ENDPOINT),
       traceId: readString(ingress, 'TraceID', DECISIONS_ENDPOINT, ''),
       jobStatus: readString(ingress, 'JobStatus', DECISIONS_ENDPOINT, ''),
+      jobError: readString(ingress, 'JobError', DECISIONS_ENDPOINT, ''),
       media: toInboundMedia(ingress.Media),
     },
     scores: toScores(record.Scores),

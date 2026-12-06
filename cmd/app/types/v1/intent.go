@@ -97,7 +97,8 @@ type MessageIngress struct {
 	ReceivedAt        time.Time
 	TraceID           string
 	JobStatus         string
-	RecallOperatorID  int64 `json:",omitempty"`
+	JobError          *string `json:",omitempty"`
+	RecallOperatorID  int64   `json:",omitempty"`
 }
 
 // StepInfo is one explainable stage of a decision.

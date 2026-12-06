@@ -242,16 +242,17 @@ func (e *GateError) Error() string     { return "outbound: " + e.Reason }
 func (e *GateError) ErrorCode() string { return e.Reason }
 
 const (
-	GatePending     = "topic_routing_pending"
-	GateStale       = "topic_version_stale"
-	GateExpired     = "topic_routing_expired"
-	GateUnavailable = "topic_routing_unavailable"
-	GateRevoked     = "authorization_revoked"
-	GateBudget      = "budget_changed"
-	GatePayload     = "pending_payload_unrecoverable"
-	GateAudio       = "pending_audio_unrecoverable"
-	GateInterval    = "delivery_interval"
-	GateOffline     = "delivery_account_offline"
+	GatePending          = "topic_routing_pending"
+	GateAddressCorrected = "reply_address_corrected"
+	GateStale            = "topic_version_stale"
+	GateExpired          = "topic_routing_expired"
+	GateUnavailable      = "topic_routing_unavailable"
+	GateRevoked          = "authorization_revoked"
+	GateBudget           = "budget_changed"
+	GatePayload          = "pending_payload_unrecoverable"
+	GateAudio            = "pending_audio_unrecoverable"
+	GateInterval         = "delivery_interval"
+	GateOffline          = "delivery_account_offline"
 )
 
 // ErrDispatchNotWritten marks a continuation that could not begin the platform write.

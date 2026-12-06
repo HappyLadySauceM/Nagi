@@ -135,6 +135,7 @@ const REASON_TEXT: Record<string, string> = {
   reply: '等待请求以回复结束',
   observed: '等待请求以观察结束',
   source_recalled: '来源消息被撤回',
+  reply_address_corrected: '发言者紧接着明确 @ 了其他人，已取消待发送回复',
   stale_origin_job: '来源任务已终止，清理未决等待',
   explicit_mention: '明确 @ 或引用机器人',
   active_thread_continuation: '延续机器人最近的话题',

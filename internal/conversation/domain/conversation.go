@@ -108,6 +108,7 @@ type JobIngress struct {
 	Message     Message
 	TraceParent string
 	Status      string
+	ErrorCode   *string
 }
 
 // Job is one pending decision task derived from an inbound message.
