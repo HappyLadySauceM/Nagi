@@ -57,11 +57,15 @@ type RelationShadowInteraction struct {
 	ID            string               `json:"id"`
 	Turns         []RelationShadowTurn `json:"turns"`
 	ExpectedSlots []string             `json:"expected_slots,omitempty"`
+	interactionID string
+	version       int64
 }
 
 type RelationShadowTurn struct {
-	SourceID string `json:"source_id"`
-	ReplyID  string `json:"reply_id"`
+	SourceID                string `json:"source_id"`
+	ReplyID                 string `json:"reply_id"`
+	Current                 bool   `json:"current,omitempty"`
+	sourceRowID, replyRowID int64
 }
 
 // BuildRelationShadowInput projects the caller's authorized, chronological group
@@ -232,6 +236,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		candidate := RelationShadowInteraction{ID: "i" + strconv.Itoa(len(out.Interactions)+1)}
 		if in.GroupParticipation {
 			candidate.ExpectedSlots = interaction.PendingObligations
+			candidate.interactionID, candidate.version = interaction.ID, interaction.Version
 		}
 		for _, turn := range interaction.CompletedTurns {
 			src, hasSource := byRow[turn.SourceMessageRowID]
@@ -243,7 +248,12 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				out.HistoryGap = true
 				continue
 			}
-			candidate.Turns = append(candidate.Turns, RelationShadowTurn{SourceID: out.Messages[src].ID, ReplyID: out.Messages[reply].ID})
+			projection := RelationShadowTurn{SourceID: out.Messages[src].ID, ReplyID: out.Messages[reply].ID}
+			if in.GroupParticipation && interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID {
+				projection.Current = true
+				projection.sourceRowID, projection.replyRowID = turn.SourceMessageRowID, turn.ReplyMessageRowID
+			}
+			candidate.Turns = append(candidate.Turns, projection)
 		}
 		if len(candidate.Turns) > 0 {
 			out.Interactions = append(out.Interactions, candidate)

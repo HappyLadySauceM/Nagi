@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -15,11 +17,15 @@ const GroupParticipationPrompt = `判断触发消息的对话关系、完成状�
 
 const GroupParticipationReview = `独立复核这次群聊触发是否有充分的可核验依据。重点寻找明确转向其他群友、正在被他人回答、已经解决、补充材料未发完及仅仅是公开可见的证据。证据不足时选 unknown。`
 
-const participationMentionRole = "foreign_mention_role"
+const (
+	participationMentionRole = "foreign_mention_role"
+	participationClosure     = "turn_closure"
+)
 
 const participationMentionInstructions = "QQ 的 mentions 字段记录真实 @ 目标。正文中相应位置用成员别名表示。foreign_mention_role 选 referent 要同时满足两点：提及的人是事实中的第三人称，且整句话有仍需机器人响应的明确问句、请求或承接动作。发言者正与机器人交谈时，member_2 最喜欢玩三角洲，你知道嘛 中的 member_2 是被谈论者，后半句问的是机器人。member_2 你最喜欢玩什么 直接问 member_2，应选 addressee。提及的人只是被谈论者，但后半句点名问另一个人，选 other_listener，例如 member_2 最喜欢玩三角洲，老王你知道嘛。只有第三人称陈述、已经收尾或无法确认机器人还需回应，选 unknown。判断承接时仍须选中已确认回合，引用已送达回复及其来源。"
 
 type GroupParticipationWire struct {
+	TurnClosure         string   `json:"turn_closure,omitempty"`
 	ForeignMentionRole  string   `json:"foreign_mention_role,omitempty"`
 	Relation            string   `json:"relation"`
 	CandidateID         string   `json:"candidate_id"`
@@ -55,7 +61,61 @@ func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
 	for _, candidate := range in.Interactions {
 		choices["candidate_id"] = append(choices["candidate_id"], candidate.ID)
 	}
+	if replies := participationClosureReplies(in); len(replies) > 0 {
+		choices[participationClosure] = append([]string{"none"}, replies...)
+	}
 	return choices
+}
+
+func participationClosureReplies(in RelationShadowInput) []string {
+	if in.ObservingHumanAnswer || len(in.FollowupIDs) != 0 {
+		return nil
+	}
+	messages := make(map[string]RelationShadowMessage, len(in.Messages))
+	for _, m := range in.Messages {
+		messages[m.ID] = m
+	}
+	trigger := messages[in.TriggerID]
+	var replies []string
+	for _, candidate := range in.Interactions {
+		var matched []string
+		for _, turn := range candidate.Turns {
+			if !turn.Current {
+				continue
+			}
+			if len(trigger.QQ.Replies) == 1 && trigger.QQ.Replies[0] == turn.ReplyID ||
+				len(trigger.QQ.Replies) == 0 && (len(in.Interactions) == 1 ||
+					sharesParticipationTopic(trigger.Text, messages[turn.SourceID].Text)) {
+				matched = append(matched, turn.ReplyID)
+			}
+		}
+		// A shared term may corroborate one candidate, but cannot resolve competing candidates.
+		// 共享词片段可核对单个候选，多个候选同时匹配时保留歧义。
+		if len(replies) != 0 && len(matched) != 0 {
+			return nil
+		}
+		replies = append(replies, matched...)
+	}
+	return replies
+}
+
+func sharesParticipationTopic(trigger, source string) bool {
+	source = strings.ToLower(source)
+	for _, term := range strings.FieldsFunc(strings.ToLower(trigger), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len(term) >= 4 && strings.Contains(source, term) {
+			return true
+		}
+		runes := []rune(term)
+		for i := 1; i < len(runes); i++ {
+			if unicode.Is(unicode.Han, runes[i-1]) && unicode.Is(unicode.Han, runes[i]) &&
+				strings.Contains(source, string(runes[i-1:i+1])) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.GroupParticipationRequest {
@@ -73,6 +133,9 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 			EvidenceInstructions: "refs 必须包含触发消息。已交付须同时引用提供材料的同人后续消息；已解决须引用在触发之后给出完整答案的其他群友。"}
 	}
 	choices := GroupParticipationChoices(in)
+	if review {
+		delete(choices, participationClosure)
+	}
 	instructions := GroupParticipationPrompt
 	directReplyPath := false
 	for _, message := range in.Messages {
@@ -82,6 +145,14 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 		called, _ := domain.NameCall(message.Text, in.SelfNames)
 		directReplyPath = (called || slices.Contains(message.QQ.Mentions, in.SelfSender)) &&
 			!slices.ContainsFunc(message.QQ.Mentions, func(id string) bool { return id != in.SelfSender })
+	}
+	evidence := "引用触发消息。延续必须选 candidate_id，并且同时引用候选中一条已确认回合的送达回复及其来源。按需要引用证明转向、解决或增量价值的消息。最多引用四条。"
+	if len(choices[participationClosure]) > 0 {
+		instructions += "\nturn_closure 询问发言者是否明确结束与机器人的唯一可确定当前回合。若明确结束，选该当前回合的送达回复别名，例如针对送达答复说懂了不用再继续。致谢后继续问、他人答完、转向他人、另起话题、一般寒暄、一句无所指的知道了，或存在多个可能回合都选 none。是否解决不决定是否收尾。选中回复时，relation 为 no_response，message_state 为 complete，incremental_value 为 none 或 redundant，control 与 ambiguity_preference 为 none。"
+		evidence += " 自然收尾选择对应的 candidate_id，且仅引用触发、同一当前回合（current 为 true）的来源和已确认送达回复。延续和明确收尾之外的关系，candidate_id 选 none。"
+	}
+	if len(choices[participationClosure]) == 0 {
+		evidence += " 其他关系 candidate_id 选 none。"
 	}
 	if len(choices[participationMentionRole]) > 0 {
 		instructions += "\n" + participationMentionInstructions
@@ -99,13 +170,17 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 		refs = append(refs, m.ID)
 	}
 	turns := make(map[string]string)
+	closureCandidates := make(map[string]string)
 	for _, interaction := range in.Interactions {
 		for _, turn := range interaction.Turns {
 			turns[turn.ReplyID] = turn.SourceID
+			if slices.Contains(choices[participationClosure], turn.ReplyID) {
+				closureCandidates[turn.ReplyID] = interaction.ID
+			}
 		}
 	}
-	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns, DirectReplyPath: directReplyPath,
-		EvidenceInstructions: "引用触发消息。延续必须选 candidate_id，并且同时引用候选中一条已确认回合的送达回复及其来源。其他关系 candidate_id 选 none。按需要引用证明转向、解决或增量价值的消息。最多引用四条。",
+	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns, ClosureCandidates: closureCandidates, DirectReplyPath: directReplyPath,
+		EvidenceInstructions: evidence,
 		Choices:              choices, Refs: refs}
 }
 
@@ -133,6 +208,13 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 			}
 			continue
 		}
+		if key == participationClosure && in.WaitingRelation == "" {
+			var reply string
+			if decoder.Decode(&reply) != nil || reply == "" {
+				return out
+			}
+			continue
+		}
 		if key == "reply_path" && in.WaitingRelation == "" {
 			var value json.RawMessage
 			if err := decoder.Decode(&value); err != nil {
@@ -152,6 +234,12 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	expected := len(choices) + 1
 	if in.WaitingRelation == "" && !seen["reply_path"] {
 		expected--
+	}
+	if len(choices[participationClosure]) != 0 {
+		expected--
+	}
+	if seen[participationClosure] {
+		expected++
 	}
 	if end, err := decoder.Token(); err != nil || end != json.Delim('}') || len(seen) != expected {
 		return out
@@ -214,6 +302,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	if wire.Relation == "directed_to_other" && !hasForeignMention && !foreign && !humanAnchor {
 		wire.Relation = "unknown"
 	}
+	var closure *domain.GroupTurnClosure
 	var preference string
 	var boundSource, boundReply string
 	exact := selection
@@ -282,14 +371,26 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 			return ambiguous()
 		}
 	case "no_response":
-		if selection.InteractionID != "" {
+		if wire.TurnClosure != "" && wire.TurnClosure != "none" {
+			if slices.Contains(choices[participationClosure], wire.TurnClosure) &&
+				!foreign && !hasForeignMention && !trigger.QQ.Incomplete && len(wire.Refs) == 3 &&
+				wire.MessageState == domain.MessageStateComplete && (wire.IncrementalValue == "none" || wire.IncrementalValue == "redundant") &&
+				wire.Control == string(domain.ControlNone) && wire.AmbiguityPreference == "none" && verified != nil && verified.ReplyID == wire.TurnClosure {
+				closure = participationClosureTarget(in, *verified)
+			}
+			if closure != nil {
+				bound, boundSource, boundReply = true, verified.SourceID, verified.ReplyID
+			} else {
+				selection.InteractionID = ""
+			}
+		} else if selection.InteractionID != "" {
 			return ambiguous()
 		}
 	case "unknown":
 		return ambiguous()
 	}
 	out.Available, out.FailureCode = true, ""
-	out.GroupParticipation = &domain.GroupParticipationResult{Status: "complete", ReplyPath: path, Relation: wire.Relation, ForeignMentionsAreReferents: referents, CandidateBound: bound, CandidateID: selection.InteractionID, Refs: selection.Refs, AmbiguityPreference: preference, MessageState: wire.MessageState, Resolution: wire.Resolution, IncrementalValue: wire.IncrementalValue}
+	out.GroupParticipation = &domain.GroupParticipationResult{Status: "complete", ReplyPath: path, Closure: closure, Relation: wire.Relation, ForeignMentionsAreReferents: referents, CandidateBound: bound, CandidateID: selection.InteractionID, Refs: selection.Refs, AmbiguityPreference: preference, MessageState: wire.MessageState, Resolution: wire.Resolution, IncrementalValue: wire.IncrementalValue}
 	for _, ref := range selection.Refs {
 		for _, m := range in.Messages {
 			if m.ID == ref && m.PlatformMessageID != 0 {
@@ -383,6 +484,21 @@ func parseParticipationMaterial(in RelationShadowInput, raw []byte, out domain.C
 	return out
 }
 
+func participationClosureTarget(in RelationShadowInput, binding RelationShadowTurnBinding) *domain.GroupTurnClosure {
+	for _, candidate := range in.Interactions {
+		if candidate.ID != binding.InteractionID || candidate.interactionID == "" || candidate.version <= 0 {
+			continue
+		}
+		for _, turn := range candidate.Turns {
+			if turn.Current && turn.SourceID == binding.SourceID && turn.ReplyID == binding.ReplyID {
+				return &domain.GroupTurnClosure{InteractionID: candidate.interactionID, Version: candidate.version,
+					SourceRowID: turn.sourceRowID, ReplyRowID: turn.replyRowID}
+			}
+		}
+	}
+	return nil
+}
+
 func participationWaitTurn(in RelationShadowInput) *RelationShadowTurnBinding {
 	if in.waitingForeignMentionsAreReferents {
 		trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
@@ -425,7 +541,7 @@ func RunGroupParticipation(in RelationShadowInput, call func(review bool) ([]byt
 	if err != nil {
 		return answer, err
 	}
-	if reviewed := ParseGroupParticipation(in, raw); reviewed.Available {
+	if reviewed := ParseGroupParticipation(in, raw); reviewed.Available && reviewed.GroupParticipation.Closure == nil {
 		return reviewed, nil
 	}
 	return answer, nil

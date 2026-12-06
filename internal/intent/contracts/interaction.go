@@ -20,6 +20,7 @@ type InteractionQuery struct {
 type InteractionSnapshot struct {
 	ID, ConversationID, State           string
 	BotID, GroupID, OwnerSenderID       int64
+	CurrentSourceMessageRowID, Version  int64
 	OpenedAt, LastActivityAt, ExpiresAt time.Time
 	CompletedTurns                      []InteractionTurn
 	PendingObligations                  []string
@@ -57,6 +58,7 @@ type GroupParticipationRequest struct {
 	Choices              map[string][]string
 	TriggerID            string
 	Turns                map[string]string
+	ClosureCandidates    map[string]string
 	Refs                 []string
 	FollowupIDs          []string
 	WaitingForMaterial   bool

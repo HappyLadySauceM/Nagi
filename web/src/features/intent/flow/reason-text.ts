@@ -77,6 +77,7 @@ const REASON_TEXT: Record<string, string> = {
   focus_followup: '同一位群友继续向 Nagi 提问',
   focus_other_recipient: '判断这句话在问其他群友',
   target_other_recipient: '判断这句话在问其他群友',
+  group_turn_closed: '发言者明确结束所选回合',
   focus_closed: '发送者已确认或结束本轮对话',
   snapshot_legacy: '历史记录缺少决策快照',
   snapshot_partial: '决策快照部分缺失',

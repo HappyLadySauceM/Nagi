@@ -746,7 +746,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && !(in.GroupParticipation && in.Request.WaitReason == domain.WaitObserveHumanAnswer) && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
+	if meta.MergeCandidate && found && decision.ReasonCode != domain.ReasonTurnClosed && !(in.GroupParticipation && in.Request.WaitReason == domain.WaitObserveHumanAnswer) && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
 		switch {
 		case decision.Decision == domain.DecisionReply:
 			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonSupersede)

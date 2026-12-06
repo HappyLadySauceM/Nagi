@@ -247,7 +247,7 @@ func readActiveInteractions(ctx context.Context, db interface {
 		s := contracts.InteractionSnapshot{ConversationID: turn.ConversationID, BotID: turn.BotID, GroupID: turn.GroupID, OwnerSenderID: turn.OwnerSenderID, PendingObligations: []string{}}
 		var completed contracts.InteractionTurn
 		var slots []byte
-		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &slots, &s.State); err != nil {
+		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &slots, &s.State, &s.CurrentSourceMessageRowID, &s.Version); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != s.ID {
@@ -263,7 +263,7 @@ func readActiveInteractions(ctx context.Context, db interface {
 }
 
 const activeInteractionsSQL = `WITH eligible AS (
- SELECT t.*, i.hard_deadline, src.created_at AS source_at, h.outbound_id, x.topic_id, cur.created_at AS arrived_at,
+ SELECT t.*, i.hard_deadline, i.current_source_message_id, i.version, src.created_at AS source_at, h.outbound_id, x.topic_id, cur.created_at AS arrived_at,
         ($6::timestamptz IS NULL AND EXISTS (
           SELECT 1 FROM jsonb_array_elements(cur.segments) seg
           WHERE seg->>'type'='reply' AND seg#>>'{data,id}'=h.platform_message_id::text
@@ -317,6 +317,6 @@ const activeInteractionsSQL = `WITH eligible AS (
  ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3
 )
 SELECT r.interaction_id,r.opened_at,a.last_at,a.expires_at,r.source_message_id,r.segment_id,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
-       a.expected_slots,a.state
+       a.expected_slots,a.state,COALESCE(r.current_source_message_id,0),COALESCE(r.version,0)
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted
 ORDER BY a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.1"
+	GroupParticipationVersion   = "participation-group.2"
 	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
@@ -17,6 +17,7 @@ const (
 	GroupRelationOpen         = "open_group"
 	GroupRelationNoResponse   = "no_response"
 
+	ReasonTurnClosed                = "group_turn_closed"
 	ReasonOpenGroupReply            = "open_group_reply"
 	ReasonWaitHumanAnswer           = "observe_human_answer"
 	ReasonWaitUnanswered            = "wait_unanswered"
@@ -32,23 +33,29 @@ const (
 	ReplyPathToolMedia ReplyPath = "tool_or_media"
 )
 
+type GroupTurnClosure struct {
+	InteractionID                    string
+	Version, SourceRowID, ReplyRowID int64
+}
+
 type GroupParticipationResult struct {
-	ReplyPath            ReplyPath     `json:"reply_path,omitempty"`
-	Status               string        `json:"status"`
-	Relation             string        `json:"relation,omitempty"`
-	CandidateBound       bool          `json:"candidate_bound,omitempty"`
-	CandidateID          string        `json:"candidate_id,omitempty"`
-	Refs                 []string      `json:"refs,omitempty"`
-	AmbiguityPreference  string        `json:"ambiguity_preference,omitempty"`
-	EvidenceMessageIDs   []int64       `json:"evidence_message_ids,omitempty"`
-	BoundSourceMessageID int64         `json:"bound_source_message_id,omitempty"`
-	BoundReplyMessageID  int64         `json:"bound_reply_message_id,omitempty"`
-	ShadowControl        ControlIntent `json:"-"`
-	ShadowDecision       string        `json:"shadow_decision,omitempty"`
-	ShadowReason         string        `json:"shadow_reason,omitempty"`
-	MessageState         string        `json:"message_state,omitempty"`
-	Resolution           string        `json:"resolution,omitempty"`
-	IncrementalValue     string        `json:"incremental_value,omitempty"`
+	Closure              *GroupTurnClosure `json:"closure,omitempty"`
+	ReplyPath            ReplyPath         `json:"reply_path,omitempty"`
+	Status               string            `json:"status"`
+	Relation             string            `json:"relation,omitempty"`
+	CandidateBound       bool              `json:"candidate_bound,omitempty"`
+	CandidateID          string            `json:"candidate_id,omitempty"`
+	Refs                 []string          `json:"refs,omitempty"`
+	AmbiguityPreference  string            `json:"ambiguity_preference,omitempty"`
+	EvidenceMessageIDs   []int64           `json:"evidence_message_ids,omitempty"`
+	BoundSourceMessageID int64             `json:"bound_source_message_id,omitempty"`
+	BoundReplyMessageID  int64             `json:"bound_reply_message_id,omitempty"`
+	ShadowControl        ControlIntent     `json:"-"`
+	ShadowDecision       string            `json:"shadow_decision,omitempty"`
+	ShadowReason         string            `json:"shadow_reason,omitempty"`
+	MessageState         string            `json:"message_state,omitempty"`
+	Resolution           string            `json:"resolution,omitempty"`
+	IncrementalValue     string            `json:"incremental_value,omitempty"`
 
 	ForeignMentionsAreReferents bool `json:"foreign_mentions_are_referents,omitempty"`
 }
@@ -99,6 +106,8 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonClassifierDown)
 	}
 	switch {
+	case p.Closure != nil && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
+		return silent(ReasonTurnClosed)
 	case p.Relation == GroupRelationOther:
 		return silent(ReasonFocusOther)
 	case p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:

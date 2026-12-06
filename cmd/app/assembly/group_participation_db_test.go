@@ -99,6 +99,45 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				answer.MessageState = "incomplete"
 			}
 		}
+		if n >= 8 {
+			switch n {
+			case 8, 10, 11, 12, 13:
+				trigger := window.Messages[len(window.Messages)-1]
+				for _, candidate := range window.Interactions {
+					for _, turn := range candidate.Turns {
+						if len(trigger.QQ.Replies) != 1 || trigger.QQ.Replies[0] != turn.ReplyID {
+							continue
+						}
+						answer.Relation, answer.CandidateID = id.GroupRelationContinuation, candidate.ID
+						answer.Refs = append(answer.Refs, turn.SourceID, turn.ReplyID)
+						switch n {
+						case 8, 11, 13:
+							answer.Relation, answer.Resolution, answer.IncrementalValue = id.GroupRelationNoResponse, "resolved", "none"
+							answer.TurnClosure = turn.ReplyID
+						case 10:
+							answer.MessageState = "incomplete"
+						}
+					}
+				}
+				if answer.CandidateID == "none" {
+					t.Errorf("turn %d missing quoted candidate: %+v", n, window.Interactions)
+				}
+			case 9:
+				if len(window.Interactions) != 0 {
+					t.Errorf("other sender saw candidate: %+v", window.Interactions)
+				}
+				answer.Relation, answer.Resolution, answer.IncrementalValue = id.GroupRelationNoResponse, "resolved", "none"
+			}
+		}
+		if n == 13 {
+			// Simulate a newer version arriving after the worker read the model window.
+			// 模拟工作器读取模型窗口后收到更新版本。
+			if _, err := pool.Exec(r.Context(), `UPDATE intent_interactions i SET version=version+1
+			 FROM intent_interaction_turns t JOIN messages h ON h.id=t.reply_message_id
+			 WHERE t.source_message_id=i.current_source_message_id AND h.platform_message_id=-106`); err != nil {
+				t.Errorf("change candidate version: %v", err)
+			}
+		}
 		content, _ := json.Marshal(answer)
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}}}})
 	}))
@@ -233,6 +272,98 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	must(pool.QueryRow(ctx, `SELECT count(DISTINCT interaction_id),count(*) FROM intent_interaction_turns`).Scan(&interactions, &turns))
 	if interactions != 1 || turns != 3 || len(wire.actions) != 3 || requests.Load() != 5 {
 		t.Fatalf("interactions=%d turns=%d outbound=%d requests=%d", interactions, turns, len(wire.actions), requests.Load())
+	}
+
+	first, firstTopic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7510,
+		[]ob.Segment{ob.Text("Nagi，战锤是什么游戏？")}, 0, hasTurn)
+	second, secondTopic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7511,
+		[]ob.Segment{ob.Text("Nagi，哪里适合观鸟？")}, 0, hasTurn)
+	assertState := func(job int64, want string) {
+		t.Helper()
+		var turn, interaction string
+		must(pool.QueryRow(ctx, `SELECT t.state,i.state FROM intent_interaction_turns t
+		  JOIN intent_interactions i ON i.id=t.interaction_id
+		  JOIN message_jobs j ON j.incoming_message_id=t.source_message_id WHERE j.id=$1`, job).Scan(&turn, &interaction))
+		if turn != want || interaction != "open" && want != "closed" || want == "closed" && interaction != "closed" {
+			t.Fatalf("job %d turn=%s interaction=%s, want turn %s", job, turn, interaction, want)
+		}
+	}
+	runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7512,
+		[]ob.Segment{ob.Reply(-101), ob.Text("懂了，这就够了")}, topic.TopicID)
+	runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+1, 7513,
+		[]ob.Segment{ob.Reply(-104), ob.Text("好，这个话题结束")}, firstTopic)
+	assertState(waitingJob, "open")
+	assertState(first, "open")
+	assertState(second, "open")
+
+	must(ingress.Handle(ctx, ob.BotID(bot), ob.Event{Post: ob.PostMessage, Type: ob.TypeGroup, GroupID: ob.GroupID(group),
+		UserID: ob.UserID(owner), Sender: ob.Sender{ID: ob.UserID(owner)}, MessageID: 7514,
+		Segments: []ob.Segment{ob.Reply(-104), ob.Text("还想问一下，我下一条发角色截图。")}}))
+	route, err := repo.ClaimTopicRoute(ctx, time.Second)
+	must(err)
+	if route == nil {
+		t.Fatal("missing bound wait topic route")
+	}
+	_, err = repo.ResolveTopicRoute(ctx, *route, cd.TopicRouteResolution{Action: cd.TopicRouteFollowUp, TopicID: firstTopic, ExpiresAt: time.Now().Add(time.Minute)})
+	must(err)
+	var boundWaitingJob int64
+	must(pool.QueryRow(ctx, `SELECT id FROM message_jobs WHERE incoming_message_id=$1`, route.MessageID).Scan(&boundWaitingJob))
+	func() {
+		workerCtx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- worker.Run(workerCtx) }()
+		defer func() { stop(); <-done }()
+		for {
+			var parked bool
+			must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM message_jobs j JOIN intent_requests r ON r.origin_job_id=j.id
+			  JOIN intent_decisions d ON d.job_id=j.id WHERE j.id=$1 AND j.status='pending' AND r.state='open' AND d.decision='defer')`, boundWaitingJob).Scan(&parked))
+			if parked {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+	assertState(first, "collecting")
+	closureJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7515,
+		[]ob.Segment{ob.Reply(-104), ob.Text("我知道了，截图也不用看了，到这里吧。")}, firstTopic)
+	assertState(first, "closed")
+	assertState(waitingJob, "open")
+	assertState(second, "open")
+	var closureDecision int64
+	var waitState, waitReason string
+	must(pool.QueryRow(ctx, `SELECT d.id FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
+	  WHERE d.job_id=$1 AND d.decision='silent' AND d.reason_code=$2
+	  AND s.semantic @> '{"group_participation":{"evidence_message_ids":[7515,7510,-104]}}'`, closureJob, id.ReasonTurnClosed).Scan(&closureDecision))
+	changes, err := decisions.InteractionChanges(ctx, closureDecision)
+	must(err)
+	if len(changes) != 1 || changes[0].Previous != "collecting" || changes[0].State != "closed" ||
+		changes[0].Reason != id.ReasonTurnClosed || changes[0].OutboundID == "" {
+		t.Fatalf("closure ledger = %+v", changes)
+	}
+	must(pool.QueryRow(ctx, `SELECT state,reason_code FROM intent_requests WHERE origin_job_id=$1`, boundWaitingJob).Scan(&waitState, &waitReason))
+	if waitState != "cancelled" || waitReason != id.ReasonTurnClosed || len(wire.actions) != 5 {
+		t.Fatalf("closure wait state=%s reason=%s sent=%d", waitState, waitReason, len(wire.actions))
+	}
+	sibling, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7516,
+		[]ob.Segment{ob.Reply(-105), ob.Text("谢谢，什么季节去更合适？")}, secondTopic, hasTurn)
+	assertState(second, "consumed")
+	assertState(sibling, "open")
+	assertState(first, "closed")
+	stale, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7517,
+		[]ob.Segment{ob.Reply(-106), ob.Text("到这里就行，已经弄明白了。")}, secondTopic)
+	assertState(sibling, "open")
+	var staleChanges int
+	must(pool.QueryRow(ctx, `SELECT count(*) FROM intent_interaction_turns t,
+	  LATERAL jsonb_array_elements(t.transitions) e WHERE e->>'JobID'=$1::bigint::text`, stale).Scan(&staleChanges))
+	if staleChanges != 0 {
+		t.Fatalf("stale decision recorded %d changes", staleChanges)
+	}
+	if len(wire.actions) != 6 || requests.Load() != 13 {
+		t.Fatalf("got %d outbound and %d model calls", len(wire.actions), requests.Load())
 	}
 
 	// All three tasks have valid decisions referring to the same outbound receipt.
