@@ -39,7 +39,6 @@ import { KnowledgeSummaryCards } from '../knowledge/components/knowledge-summary
 import { MemoryTabs } from '../knowledge/components/memory-tabs'
 import { MemoryProfiles } from '../knowledge/components/memory-profiles'
 import { ExtractionPanel } from '../knowledge/components/extraction-panel'
-import { PromptManagementPage } from '../prompts/prompt-management-page'
 import { useApproveMemory, useDeleteMemory, useMemories } from './queries'
 
 const STATUS_VARIANTS: Record<MemoryStatus, 'success' | 'warning' | 'secondary' | 'destructive'> = {
@@ -60,9 +59,7 @@ export function MemoriesPage() {
   return (
     <div className="space-y-4">
       <MemoryTabs tab={search.tab} onTabChange={changeTab} />
-      {search.tab === 'prompts' ? (
-        <PromptManagementPage />
-      ) : search.tab === 'profiles' ? (
+      {search.tab === 'profiles' ? (
         <MemoryProfiles />
       ) : search.tab === 'extraction' ? (
         <ExtractionPanel />

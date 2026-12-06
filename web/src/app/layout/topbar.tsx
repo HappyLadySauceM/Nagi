@@ -19,6 +19,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/decisions': '意图识别',
   '/decisions/history': '决策记录',
   '/rules': '规则管理',
+  '/agent-settings': 'Agent 配置',
   '/settings': '系统配置',
 }
 

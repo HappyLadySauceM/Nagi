@@ -68,7 +68,7 @@ export function parseGroupDetailSearch(input: Record<string, unknown>): GroupDet
 
 const MEMORY_VISIBILITY_VALUES = ['bot_shared', 'group', 'private_user', 'conversation'] as const
 const MEMORY_STATUS_VALUES = ['candidate', 'active', 'superseded', 'deleted'] as const
-const MEMORY_TAB_VALUES = ['entries', 'profiles', 'prompts', 'extraction'] as const
+const MEMORY_TAB_VALUES = ['entries', 'profiles', 'extraction'] as const
 
 export const memorySearchSchema = z.object({
   ...pageFields,

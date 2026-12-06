@@ -159,6 +159,15 @@ const settingsRoute = createRoute({
   ),
 })
 
+const agentSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/agent-settings',
+  component: lazyRouteComponent(
+    () => import('../features/prompts/prompt-management-page'),
+    'PromptManagementPage',
+  ),
+})
+
 const memoriesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/memories',
@@ -192,6 +201,7 @@ const routeTree = rootRoute.addChildren([
   scopesRedirectRoute,
   scopeEditRedirectRoute,
   memoriesRoute,
+  agentSettingsRoute,
   settingsRoute,
 ])
 

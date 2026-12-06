@@ -1,4 +1,4 @@
-import { BookOpen, ListChecks, ScrollText, UsersRound } from 'lucide-react'
+import { ListChecks, ScrollText, UsersRound } from 'lucide-react'
 import type { MemorySearch } from '../../../lib/search-params'
 import { cn } from '../../../lib/utils'
 
@@ -7,7 +7,6 @@ type MemoryTab = MemorySearch['tab']
 const TABS: { value: MemoryTab; label: string; icon: typeof ListChecks }[] = [
   { value: 'entries', label: '记忆条目', icon: ListChecks },
   { value: 'profiles', label: '个人与群档案', icon: UsersRound },
-  { value: 'prompts', label: '角色与提示词', icon: BookOpen },
   { value: 'extraction', label: '抽取设置与任务', icon: ScrollText },
 ]
 
