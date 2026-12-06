@@ -40,6 +40,9 @@ func evalExitCode(err error) int {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "memory-gate" {
+		return runMemoryGate(args[1:], os.Stdin, os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "evidence" {
 		if len(args) > 1 && args[1] == "cohort" {
 			return runCohort(args[2:])

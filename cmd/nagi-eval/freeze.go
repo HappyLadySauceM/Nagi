@@ -30,6 +30,7 @@ type freezeRow struct {
 	Split            string           `json:"split"`
 	Group            string           `json:"group"`
 	Conversation     string           `json:"conversation"`
+	UserAliases      []string         `json:"userAliases,omitempty"`
 	ExpressionFamily string           `json:"expressionFamily"`
 	PairID           string           `json:"pairId,omitempty"`
 	AliasVersion     string           `json:"aliasVersion"`
@@ -79,6 +80,13 @@ func (r freezeRow) validate() error {
 	if !freezeObject(r.Input) || (len(r.ExpectedOutput) > 0 && !freezeObject(r.ExpectedOutput)) {
 		return errors.New("input and supplied expectedOutput must be nonempty objects")
 	}
+	users := map[string]bool{}
+	for _, user := range r.UserAliases {
+		if !freezeAlias.MatchString(user) || users[user] {
+			return errors.New("need distinct stable user aliases")
+		}
+		users[user] = true
+	}
 	seen := map[string]bool{}
 	for _, review := range r.Reviews {
 		if !freezeAlias.MatchString(review.Reviewer) || seen[review.Reviewer] || !freezeObject(review.Label) {
@@ -125,7 +133,11 @@ func makeFreezeManifest(input io.Reader) (freezeManifest, error) {
 			return m, fmt.Errorf("row %d: conversation changed group", row)
 		}
 		convGroup[r.Conversation] = r.Group
-		for _, key := range [][2]string{{"group", r.Group}, {"conversation", r.Conversation}, {"family", r.ExpressionFamily}, {"pair", r.PairID}} {
+		keys := [][2]string{{"group", r.Group}, {"conversation", r.Conversation}, {"family", r.ExpressionFamily}, {"pair", r.PairID}}
+		for _, user := range r.UserAliases {
+			keys = append(keys, [2]string{"user", user})
+		}
+		for _, key := range keys {
 			if key[1] == "" {
 				continue
 			}

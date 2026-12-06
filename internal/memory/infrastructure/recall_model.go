@@ -3,7 +3,6 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -75,17 +74,10 @@ func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.Rec
 		schema.UserMessage(request.Query),
 	})
 	if err != nil {
-		// A deadline on this best-effort enrichment is expected degradation,
-		// not an error: record it as an attribute so traces stay clean.
-		// 这个尽力而为的改写遇到截止时间是预期降级而非错误：
-		// 记为属性，保持追踪视图不被误标红。
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			span.SetAttributes(attribute.String("nagi.memory.rewrite_status", "timeout"))
-			return nil, err
-		}
 		span.SetStatus(codes.Error, "model call failed")
 		return nil, err
 	}
+	recordMemoryModelUsage(span, response)
 	var terms []string
 	if response == nil || len(response.Content) > 512 ||
 		json.Unmarshal([]byte(response.Content), &terms) != nil || terms == nil || len(terms) > 3 {
@@ -101,6 +93,21 @@ func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.Rec
 		}
 	}
 	return terms, nil
+}
+
+func recordMemoryModelUsage(span trace.Span, response *schema.Message) {
+	if response == nil || response.ResponseMeta == nil || response.ResponseMeta.Usage == nil {
+		return
+	}
+	usage := response.ResponseMeta.Usage
+	if usage.TotalTokens <= 0 && usage.PromptTokens <= 0 && usage.CompletionTokens <= 0 {
+		return
+	}
+	span.SetAttributes(attribute.Int("gen_ai.usage.input_tokens", usage.PromptTokens),
+		attribute.Int("gen_ai.usage.output_tokens", usage.CompletionTokens))
+	if usage.TotalTokens > 0 {
+		span.SetAttributes(attribute.Int("gen_ai.usage.total_tokens", usage.TotalTokens))
+	}
 }
 
 // resolvePrompt uses the current published layers and the actual speaker, which
