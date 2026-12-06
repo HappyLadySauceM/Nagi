@@ -247,10 +247,24 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var job int64
+	replyTask := func(k scopeKey, senderID int64, query string) intentdomain.Task {
+		t.Helper()
+		task := intentdomain.Task{BotID: k.bot, Kind: k.kind, TargetID: k.target, ConversationID: conversations[k],
+			Message: intentdomain.Message{SenderID: senderID, Text: query}}
+		if err := pool.QueryRow(ctx, `WITH input AS (
+ INSERT INTO messages(conversation_id,bot_id,direction,sender_id,text_content)
+ VALUES($1,$2,'incoming',$3,$4) RETURNING id
+ )
+ INSERT INTO message_jobs(incoming_message_id,status,claim_token,lease_expires_at)
+ SELECT id,'processing',gen_random_uuid(),now()+interval '1 minute' FROM input
+ RETURNING id,claim_token::text,incoming_message_id`, task.ConversationID, k.bot, senderID, query).
+			Scan(&task.JobID, &task.ClaimToken, &task.Message.MessageID); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
 	run := func(k scopeKey, senderID int64, query string) error {
-		job++
-		return reply.ExecuteReply(ctx, intentdomain.Task{JobID: job, BotID: k.bot, Kind: k.kind, TargetID: k.target, ConversationID: conversations[k], Message: intentdomain.Message{MessageID: job, SenderID: senderID, Text: query}}, nil)
+		return reply.ExecuteReply(ctx, replyTask(k, senderID, query), nil)
 	}
 	type probe struct {
 		name                           string
@@ -276,11 +290,13 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 	for _, q := range probes {
 		k := scopeKey{q.account, q.target, q.kind}
 		senderID, _ := strconv.ParseInt(q.subject, 10, 64)
-		recall, err := service.Recall(ctx, contracts.RecallRequest{BotID: q.account, Kind: q.kind, TargetID: q.target, ConversationID: conversations[k], SubjectType: q.typ, SubjectID: q.subject, Query: q.query})
+		task := replyTask(k, senderID, q.query)
+		jobContext := contracts.WithReplyJob(ctx, task.JobID, task.ClaimToken)
+		recall, err := service.Recall(jobContext, contracts.RecallRequest{BotID: q.account, Kind: q.kind, TargetID: q.target, ConversationID: conversations[k], SubjectType: q.typ, SubjectID: q.subject, Query: q.query})
 		if err != nil {
 			t.Fatal(err)
 		}
-		detailResult, err := detail.Invoke(pluginsapp.WithScope(ctx, pluginsapp.Scope{BotID: q.account, Kind: q.kind, TargetID: q.target, ConversationID: conversations[k], AllowMemoryRead: true}), fmt.Sprintf(`{"memory_id":%q}`, ids[q.key]))
+		detailResult, err := detail.Invoke(pluginsapp.WithScope(jobContext, pluginsapp.Scope{BotID: q.account, Kind: q.kind, TargetID: q.target, ConversationID: conversations[k], AllowMemoryRead: true}), fmt.Sprintf(`{"memory_id":%q}`, ids[q.key]))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -426,9 +442,7 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		reset(nil)
-		job++
-		err := reply.ExecuteReply(ctx, intentdomain.Task{JobID: job, BotID: bot, Kind: "group", TargetID: groupA,
-			ConversationID: conversations[origin], Message: intentdomain.Message{MessageID: job, SenderID: 10101, Text: "我叫苍紫"}},
+		err := reply.ExecuteReply(ctx, replyTask(origin, 10101, "我叫苍紫"),
 			[]intentdomain.Message{{SenderID: 10101, Text: historyMarker}})
 		requests := readWire()
 		if err != nil || len(requests) != 1 || strings.Contains(requests[0], historyMarker) != allowHistory || strings.Contains(requests[0], texts["legacy_shared"]) {
@@ -440,7 +454,9 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 	legacyID := ids["legacy_shared"]
 	assertLegacyReads := func(want bool) {
 		t.Helper()
-		recall, err := service.Recall(ctx, contracts.RecallRequest{BotID: bot, Kind: "group", TargetID: groupA,
+		task := replyTask(origin, 10101, "苍紫")
+		jobContext := contracts.WithReplyJob(ctx, task.JobID, task.ClaimToken)
+		recall, err := service.Recall(jobContext, contracts.RecallRequest{BotID: bot, Kind: "group", TargetID: groupA,
 			ConversationID: conversations[origin], Query: "苍紫", SubjectType: "user", SubjectID: "10101"})
 		if err != nil {
 			t.Fatal(err)
@@ -453,20 +469,15 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 			t.Fatalf("legacy recall want=%v, items=%d", want, len(recall.Items))
 		}
 		toolScope := pluginsapp.Scope{BotID: bot, Kind: "group", TargetID: groupA, ConversationID: conversations[origin], AllowMemoryRead: true}
-		result, err := detail.Invoke(pluginsapp.WithScope(ctx, toolScope), fmt.Sprintf(`{"memory_id":%q}`, legacyID))
+		result, err := detail.Invoke(pluginsapp.WithScope(jobContext, toolScope), fmt.Sprintf(`{"memory_id":%q}`, legacyID))
 		if err != nil || strings.Contains(result, texts["legacy_shared"]) != want {
 			t.Fatalf("legacy detail want=%v err=%v", want, err)
 		}
 	}
 	assertLegacyReads(true)
 	for _, clear := range []bool{false, true} {
-		var messageID, jobID int64
-		if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,direction,sender_id,text_content) VALUES($1,$2,'incoming',10101,'隔离提交闸门') RETURNING id`, conversations[origin], bot).Scan(&messageID); err != nil {
-			t.Fatal(err)
-		}
-		if err := pool.QueryRow(ctx, `INSERT INTO message_jobs(incoming_message_id,status) VALUES($1,'done') RETURNING id`, messageID).Scan(&jobID); err != nil {
-			t.Fatal(err)
-		}
+		task := replyTask(origin, 10101, "我叫苍紫")
+		jobID := task.JobID
 		recorder, err := auditpg.NewAIRecorder(pool)
 		if err != nil {
 			t.Fatal(err)
@@ -481,7 +492,7 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 		result := make(chan error, 1)
 		reset(nil)
 		go func() {
-			result <- reply.ExecuteReply(call, intentdomain.Task{JobID: jobID, BotID: bot, Kind: "group", TargetID: groupA, ConversationID: conversations[origin], Message: intentdomain.Message{MessageID: messageID, SenderID: 10101, Text: "我叫苍紫"}}, nil)
+			result <- reply.ExecuteReply(call, task, nil)
 		}()
 		select {
 		case <-arrived:

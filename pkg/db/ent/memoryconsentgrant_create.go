@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -75,6 +76,20 @@ func (_c *MemoryConsentGrantCreate) SetNillableConfirmationMessageID(v *int64) *
 	return _c
 }
 
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (_c *MemoryConsentGrantCreate) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantCreate {
+	_c.mutation.SetTargetConversationID(v)
+	return _c
+}
+
+// SetNillableTargetConversationID sets the "target_conversation_id" field if the given value is not nil.
+func (_c *MemoryConsentGrantCreate) SetNillableTargetConversationID(v *uuid.UUID) *MemoryConsentGrantCreate {
+	if v != nil {
+		_c.SetTargetConversationID(*v)
+	}
+	return _c
+}
+
 // SetConfirmedAt sets the "confirmed_at" field.
 func (_c *MemoryConsentGrantCreate) SetConfirmedAt(v time.Time) *MemoryConsentGrantCreate {
 	_c.mutation.SetConfirmedAt(v)
@@ -127,6 +142,11 @@ func (_c *MemoryConsentGrantCreate) SetNillableRevocationSource(v *string) *Memo
 func (_c *MemoryConsentGrantCreate) SetID(v int64) *MemoryConsentGrantCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// SetTargetConversation sets the "target_conversation" edge to the Conversation entity.
+func (_c *MemoryConsentGrantCreate) SetTargetConversation(v *Conversation) *MemoryConsentGrantCreate {
+	return _c.SetTargetConversationID(v.ID)
 }
 
 // SetProposal sets the "proposal" edge to the MemoryConsentProposal entity.
@@ -278,6 +298,23 @@ func (_c *MemoryConsentGrantCreate) createSpec() (*MemoryConsentGrant, *sqlgraph
 	if value, ok := _c.mutation.RevocationSource(); ok {
 		_spec.SetField(memoryconsentgrant.FieldRevocationSource, field.TypeString, value)
 		_node.RevocationSource = value
+	}
+	if nodes := _c.mutation.TargetConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memoryconsentgrant.TargetConversationTable,
+			Columns: []string{memoryconsentgrant.TargetConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_node.TargetConversationID = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.ProposalIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -476,6 +513,24 @@ func (u *MemoryConsentGrantUpsert) UpdateConfirmationMessageID() *MemoryConsentG
 // ClearConfirmationMessageID clears the value of the "confirmation_message_id" field.
 func (u *MemoryConsentGrantUpsert) ClearConfirmationMessageID() *MemoryConsentGrantUpsert {
 	u.SetNull(memoryconsentgrant.FieldConfirmationMessageID)
+	return u
+}
+
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsert) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantUpsert {
+	u.Set(memoryconsentgrant.FieldTargetConversationID, v)
+	return u
+}
+
+// UpdateTargetConversationID sets the "target_conversation_id" field to the value that was provided on create.
+func (u *MemoryConsentGrantUpsert) UpdateTargetConversationID() *MemoryConsentGrantUpsert {
+	u.SetExcluded(memoryconsentgrant.FieldTargetConversationID)
+	return u
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsert) ClearTargetConversationID() *MemoryConsentGrantUpsert {
+	u.SetNull(memoryconsentgrant.FieldTargetConversationID)
 	return u
 }
 
@@ -717,6 +772,27 @@ func (u *MemoryConsentGrantUpsertOne) UpdateConfirmationMessageID() *MemoryConse
 func (u *MemoryConsentGrantUpsertOne) ClearConfirmationMessageID() *MemoryConsentGrantUpsertOne {
 	return u.Update(func(s *MemoryConsentGrantUpsert) {
 		s.ClearConfirmationMessageID()
+	})
+}
+
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsertOne) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantUpsertOne {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.SetTargetConversationID(v)
+	})
+}
+
+// UpdateTargetConversationID sets the "target_conversation_id" field to the value that was provided on create.
+func (u *MemoryConsentGrantUpsertOne) UpdateTargetConversationID() *MemoryConsentGrantUpsertOne {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.UpdateTargetConversationID()
+	})
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsertOne) ClearTargetConversationID() *MemoryConsentGrantUpsertOne {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.ClearTargetConversationID()
 	})
 }
 
@@ -1134,6 +1210,27 @@ func (u *MemoryConsentGrantUpsertBulk) UpdateConfirmationMessageID() *MemoryCons
 func (u *MemoryConsentGrantUpsertBulk) ClearConfirmationMessageID() *MemoryConsentGrantUpsertBulk {
 	return u.Update(func(s *MemoryConsentGrantUpsert) {
 		s.ClearConfirmationMessageID()
+	})
+}
+
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsertBulk) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantUpsertBulk {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.SetTargetConversationID(v)
+	})
+}
+
+// UpdateTargetConversationID sets the "target_conversation_id" field to the value that was provided on create.
+func (u *MemoryConsentGrantUpsertBulk) UpdateTargetConversationID() *MemoryConsentGrantUpsertBulk {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.UpdateTargetConversationID()
+	})
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (u *MemoryConsentGrantUpsertBulk) ClearTargetConversationID() *MemoryConsentGrantUpsertBulk {
+	return u.Update(func(s *MemoryConsentGrantUpsert) {
+		s.ClearTargetConversationID()
 	})
 }
 

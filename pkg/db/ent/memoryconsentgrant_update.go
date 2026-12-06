@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -163,6 +164,26 @@ func (_u *MemoryConsentGrantUpdate) ClearConfirmationMessageID() *MemoryConsentG
 	return _u
 }
 
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (_u *MemoryConsentGrantUpdate) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantUpdate {
+	_u.mutation.SetTargetConversationID(v)
+	return _u
+}
+
+// SetNillableTargetConversationID sets the "target_conversation_id" field if the given value is not nil.
+func (_u *MemoryConsentGrantUpdate) SetNillableTargetConversationID(v *uuid.UUID) *MemoryConsentGrantUpdate {
+	if v != nil {
+		_u.SetTargetConversationID(*v)
+	}
+	return _u
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (_u *MemoryConsentGrantUpdate) ClearTargetConversationID() *MemoryConsentGrantUpdate {
+	_u.mutation.ClearTargetConversationID()
+	return _u
+}
+
 // SetConfirmedAt sets the "confirmed_at" field.
 func (_u *MemoryConsentGrantUpdate) SetConfirmedAt(v time.Time) *MemoryConsentGrantUpdate {
 	_u.mutation.SetConfirmedAt(v)
@@ -232,6 +253,11 @@ func (_u *MemoryConsentGrantUpdate) SetNillableRevocationSource(v *string) *Memo
 	return _u
 }
 
+// SetTargetConversation sets the "target_conversation" edge to the Conversation entity.
+func (_u *MemoryConsentGrantUpdate) SetTargetConversation(v *Conversation) *MemoryConsentGrantUpdate {
+	return _u.SetTargetConversationID(v.ID)
+}
+
 // SetProposal sets the "proposal" edge to the MemoryConsentProposal entity.
 func (_u *MemoryConsentGrantUpdate) SetProposal(v *MemoryConsentProposal) *MemoryConsentGrantUpdate {
 	return _u.SetProposalID(v.ID)
@@ -245,6 +271,12 @@ func (_u *MemoryConsentGrantUpdate) SetConfirmationMessage(v *Message) *MemoryCo
 // Mutation returns the MemoryConsentGrantMutation object of the builder.
 func (_u *MemoryConsentGrantUpdate) Mutation() *MemoryConsentGrantMutation {
 	return _u.mutation
+}
+
+// ClearTargetConversation clears the "target_conversation" edge to the Conversation entity.
+func (_u *MemoryConsentGrantUpdate) ClearTargetConversation() *MemoryConsentGrantUpdate {
+	_u.mutation.ClearTargetConversation()
+	return _u
 }
 
 // ClearProposal clears the "proposal" edge to the MemoryConsentProposal entity.
@@ -350,6 +382,35 @@ func (_u *MemoryConsentGrantUpdate) sqlSave(ctx context.Context) (_node int, err
 	}
 	if value, ok := _u.mutation.RevocationSource(); ok {
 		_spec.SetField(memoryconsentgrant.FieldRevocationSource, field.TypeString, value)
+	}
+	if _u.mutation.TargetConversationCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memoryconsentgrant.TargetConversationTable,
+			Columns: []string{memoryconsentgrant.TargetConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TargetConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memoryconsentgrant.TargetConversationTable,
+			Columns: []string{memoryconsentgrant.TargetConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.ProposalCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -561,6 +622,26 @@ func (_u *MemoryConsentGrantUpdateOne) ClearConfirmationMessageID() *MemoryConse
 	return _u
 }
 
+// SetTargetConversationID sets the "target_conversation_id" field.
+func (_u *MemoryConsentGrantUpdateOne) SetTargetConversationID(v uuid.UUID) *MemoryConsentGrantUpdateOne {
+	_u.mutation.SetTargetConversationID(v)
+	return _u
+}
+
+// SetNillableTargetConversationID sets the "target_conversation_id" field if the given value is not nil.
+func (_u *MemoryConsentGrantUpdateOne) SetNillableTargetConversationID(v *uuid.UUID) *MemoryConsentGrantUpdateOne {
+	if v != nil {
+		_u.SetTargetConversationID(*v)
+	}
+	return _u
+}
+
+// ClearTargetConversationID clears the value of the "target_conversation_id" field.
+func (_u *MemoryConsentGrantUpdateOne) ClearTargetConversationID() *MemoryConsentGrantUpdateOne {
+	_u.mutation.ClearTargetConversationID()
+	return _u
+}
+
 // SetConfirmedAt sets the "confirmed_at" field.
 func (_u *MemoryConsentGrantUpdateOne) SetConfirmedAt(v time.Time) *MemoryConsentGrantUpdateOne {
 	_u.mutation.SetConfirmedAt(v)
@@ -630,6 +711,11 @@ func (_u *MemoryConsentGrantUpdateOne) SetNillableRevocationSource(v *string) *M
 	return _u
 }
 
+// SetTargetConversation sets the "target_conversation" edge to the Conversation entity.
+func (_u *MemoryConsentGrantUpdateOne) SetTargetConversation(v *Conversation) *MemoryConsentGrantUpdateOne {
+	return _u.SetTargetConversationID(v.ID)
+}
+
 // SetProposal sets the "proposal" edge to the MemoryConsentProposal entity.
 func (_u *MemoryConsentGrantUpdateOne) SetProposal(v *MemoryConsentProposal) *MemoryConsentGrantUpdateOne {
 	return _u.SetProposalID(v.ID)
@@ -643,6 +729,12 @@ func (_u *MemoryConsentGrantUpdateOne) SetConfirmationMessage(v *Message) *Memor
 // Mutation returns the MemoryConsentGrantMutation object of the builder.
 func (_u *MemoryConsentGrantUpdateOne) Mutation() *MemoryConsentGrantMutation {
 	return _u.mutation
+}
+
+// ClearTargetConversation clears the "target_conversation" edge to the Conversation entity.
+func (_u *MemoryConsentGrantUpdateOne) ClearTargetConversation() *MemoryConsentGrantUpdateOne {
+	_u.mutation.ClearTargetConversation()
+	return _u
 }
 
 // ClearProposal clears the "proposal" edge to the MemoryConsentProposal entity.
@@ -778,6 +870,35 @@ func (_u *MemoryConsentGrantUpdateOne) sqlSave(ctx context.Context) (_node *Memo
 	}
 	if value, ok := _u.mutation.RevocationSource(); ok {
 		_spec.SetField(memoryconsentgrant.FieldRevocationSource, field.TypeString, value)
+	}
+	if _u.mutation.TargetConversationCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memoryconsentgrant.TargetConversationTable,
+			Columns: []string{memoryconsentgrant.TargetConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TargetConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memoryconsentgrant.TargetConversationTable,
+			Columns: []string{memoryconsentgrant.TargetConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.ProposalCleared() {
 		edge := &sqlgraph.EdgeSpec{

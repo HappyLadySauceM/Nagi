@@ -9,6 +9,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentproposal"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -34,6 +35,8 @@ type MemoryConsentGrant struct {
 	ProposalID uuid.UUID `json:"proposal_id,omitempty"`
 	// ConfirmationMessageID holds the value of the "confirmation_message_id" field.
 	ConfirmationMessageID *int64 `json:"confirmation_message_id,omitempty"`
+	// TargetConversationID holds the value of the "target_conversation_id" field.
+	TargetConversationID *uuid.UUID `json:"target_conversation_id,omitempty"`
 	// ConfirmedAt holds the value of the "confirmed_at" field.
 	ConfirmedAt time.Time `json:"confirmed_at,omitempty"`
 	// StateVersion holds the value of the "state_version" field.
@@ -50,13 +53,26 @@ type MemoryConsentGrant struct {
 
 // MemoryConsentGrantEdges holds the relations/edges for other nodes in the graph.
 type MemoryConsentGrantEdges struct {
+	// TargetConversation holds the value of the target_conversation edge.
+	TargetConversation *Conversation `json:"target_conversation,omitempty"`
 	// Proposal holds the value of the proposal edge.
 	Proposal *MemoryConsentProposal `json:"proposal,omitempty"`
 	// ConfirmationMessage holds the value of the confirmation_message edge.
 	ConfirmationMessage *Message `json:"confirmation_message,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [3]bool
+}
+
+// TargetConversationOrErr returns the TargetConversation value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e MemoryConsentGrantEdges) TargetConversationOrErr() (*Conversation, error) {
+	if e.TargetConversation != nil {
+		return e.TargetConversation, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: conversation.Label}
+	}
+	return nil, &NotLoadedError{edge: "target_conversation"}
 }
 
 // ProposalOrErr returns the Proposal value or an error if the edge
@@ -64,7 +80,7 @@ type MemoryConsentGrantEdges struct {
 func (e MemoryConsentGrantEdges) ProposalOrErr() (*MemoryConsentProposal, error) {
 	if e.Proposal != nil {
 		return e.Proposal, nil
-	} else if e.loadedTypes[0] {
+	} else if e.loadedTypes[1] {
 		return nil, &NotFoundError{label: memoryconsentproposal.Label}
 	}
 	return nil, &NotLoadedError{edge: "proposal"}
@@ -75,7 +91,7 @@ func (e MemoryConsentGrantEdges) ProposalOrErr() (*MemoryConsentProposal, error)
 func (e MemoryConsentGrantEdges) ConfirmationMessageOrErr() (*Message, error) {
 	if e.ConfirmationMessage != nil {
 		return e.ConfirmationMessage, nil
-	} else if e.loadedTypes[1] {
+	} else if e.loadedTypes[2] {
 		return nil, &NotFoundError{label: message.Label}
 	}
 	return nil, &NotLoadedError{edge: "confirmation_message"}
@@ -86,6 +102,8 @@ func (*MemoryConsentGrant) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case memoryconsentgrant.FieldTargetConversationID:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case memoryconsentgrant.FieldID, memoryconsentgrant.FieldBotID, memoryconsentgrant.FieldFactVersion, memoryconsentgrant.FieldSubjectID, memoryconsentgrant.FieldTargetGroupID, memoryconsentgrant.FieldConfirmationMessageID, memoryconsentgrant.FieldStateVersion:
 			values[i] = new(sql.NullInt64)
 		case memoryconsentgrant.FieldRevocationSource:
@@ -158,6 +176,13 @@ func (_m *MemoryConsentGrant) assignValues(columns []string, values []any) error
 				_m.ConfirmationMessageID = new(int64)
 				*_m.ConfirmationMessageID = value.Int64
 			}
+		case memoryconsentgrant.FieldTargetConversationID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field target_conversation_id", values[i])
+			} else if value.Valid {
+				_m.TargetConversationID = new(uuid.UUID)
+				*_m.TargetConversationID = *value.S.(*uuid.UUID)
+			}
 		case memoryconsentgrant.FieldConfirmedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field confirmed_at", values[i])
@@ -194,6 +219,11 @@ func (_m *MemoryConsentGrant) assignValues(columns []string, values []any) error
 // This includes values selected through modifiers, order, etc.
 func (_m *MemoryConsentGrant) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryTargetConversation queries the "target_conversation" edge of the MemoryConsentGrant entity.
+func (_m *MemoryConsentGrant) QueryTargetConversation() *ConversationQuery {
+	return NewMemoryConsentGrantClient(_m.config).QueryTargetConversation(_m)
 }
 
 // QueryProposal queries the "proposal" edge of the MemoryConsentGrant entity.
@@ -249,6 +279,11 @@ func (_m *MemoryConsentGrant) String() string {
 	builder.WriteString(", ")
 	if v := _m.ConfirmationMessageID; v != nil {
 		builder.WriteString("confirmation_message_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.TargetConversationID; v != nil {
+		builder.WriteString("target_conversation_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

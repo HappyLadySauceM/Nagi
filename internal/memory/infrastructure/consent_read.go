@@ -22,7 +22,7 @@ import (
 )
 
 func validConsentRead(in domain.SearchRequest) bool {
-	if in.Kind != "group" || in.ReplyJob.ID <= 0 {
+	if !in.AllowCrossGroup || in.Kind != "group" || in.ReplyJob.ID <= 0 {
 		return false
 	}
 	if _, err := uuid.Parse(in.ConversationID); err != nil {
@@ -38,7 +38,10 @@ var verifiedConsent = `
  JOIN memories m ON m.memory_id=g.memory_id AND m.bot_id=g.bot_id AND m.authorization_version=g.fact_version` + consentSourceJoin("p.source_message_id") + `
  JOIN messages confirmed ON confirmed.id=g.confirmation_message_id AND confirmed.bot_id=p.bot_id AND confirmed.conversation_id=p.source_conversation_id AND confirmed.sender_id=p.subject_id AND confirmed.direction='incoming' AND confirmed.control_kind='memory_consent_command' AND confirmed.platform_message_id<>0
  JOIN memory_consent_events event ON event.proposal_id=p.id AND event.bot_id=p.bot_id AND event.conversation_id=p.source_conversation_id AND event.platform_message_id=confirmed.platform_message_id AND event.outcome='confirmed'` + consentDelivery + `
- WHERE g.revoked_at IS NULL AND src.sender_id=p.subject_id AND c.id=p.source_conversation_id AND c.target_id=p.source_group_id
+ JOIN conversations destination ON destination.id=g.target_conversation_id AND destination.bot_id=g.bot_id
+ AND destination.kind='group' AND destination.target_id=g.target_group_id
+ WHERE g.revoked_at IS NULL AND p.target_conversations->>g.target_group_id::text=destination.id::text
+ AND src.sender_id=p.subject_id AND c.id=p.source_conversation_id AND c.target_id=p.source_group_id
  AND p.source_group_id<>g.target_group_id AND p.target_groups @> jsonb_build_array(g.target_group_id) AND ` + consentSourceValid
 
 func (r *Repo) consentRead(ctx context.Context, in domain.SearchRequest, id string, keywords []domain.QueryTerm) ([]domain.Memory, error) {
@@ -52,7 +55,7 @@ func (r *Repo) consentRead(ctx context.Context, in domain.SearchRequest, id stri
 	encoded, _ := json.Marshal(terms)
 	args := []any{in.BotID, in.TargetID, in.ConversationID, in.ReplyJob.ID, in.ReplyJob.Claim, encoded}
 	query := `SELECT m.memory_id::text,m.content,m.subject_id,m.confidence,m.updated_at,m.authorization_version,concat(g.id,':',g.state_version,':',p.id,':',confirmed.id)` + verifiedConsent + `
- AND g.bot_id=$1 AND g.target_group_id=$2
+ AND g.bot_id=$1 AND g.target_group_id=$2 AND g.target_conversation_id=$3::uuid
  AND COALESCE((SELECT enabled AND store_messages AND allow_memory_read AND reply_mode<>'observe_only'
  FROM scope_policies WHERE bot_id=$1 AND scope_type='group' AND scope_id IN ($2,0) ORDER BY scope_id DESC LIMIT 1),false)
  AND EXISTS(SELECT 1 FROM message_jobs job JOIN messages incoming ON incoming.id=job.incoming_message_id JOIN conversations target ON target.id=incoming.conversation_id WHERE job.id=$4 AND job.claim_token=$5::uuid AND job.status='processing' AND job.lease_expires_at>clock_timestamp() AND job.source_kind='incoming' AND incoming.direction='incoming' AND incoming.control_kind='' AND incoming.platform_message_id<>0 AND incoming.bot_id=g.bot_id AND incoming.sender_id=g.subject_id AND target.id=$3::uuid AND target.bot_id=g.bot_id AND target.kind='group' AND target.target_id=g.target_group_id)
@@ -132,8 +135,8 @@ func (g ConsentSendGate) ValidateConsentReply(ctx context.Context, tx *db.Tx, bo
 		var found int64
 		err := tx.QueryRow(ctx, `SELECT g.id`+verifiedConsent+`
  AND g.bot_id=$1 AND g.target_group_id=$2 AND g.subject_id=$3 AND g.memory_id=$4::uuid AND g.fact_version=$5
- AND concat(g.id,':',g.state_version,':',p.id,':',confirmed.id)=$6
- FOR SHARE OF g,p,m,src,confirmed,event,j,o,h`, bot, group, sender, read.MemoryID, read.FactVersion, read.Identity).Scan(&found)
+ AND concat(g.id,':',g.state_version,':',p.id,':',confirmed.id)=$6 AND g.target_conversation_id=$7::uuid
+ FOR SHARE OF g,p,m,src,confirmed,event,j,o,h`, bot, group, sender, read.MemoryID, read.FactVersion, read.Identity, conversation).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return outbound.ErrConsentSendDenied
 		}
@@ -315,16 +318,18 @@ func (r *Repo) ValidateConsentGeneration(ctx context.Context, picked models.Prof
  AND profile->>'Protocol'=$9 AND profile->>'Model'=$10 AND profile->>'BaseURL'=$11
  AND $7=COALESCE(NULLIF(models->'Selections'->>$12,''),NULLIF(models->'Selections'->>$13,''),models->'Defaults'->>'generation'))
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements($6::jsonb) dependency WHERE NOT EXISTS(SELECT 1`+verifiedConsent+`
- AND g.bot_id=$1 AND g.target_group_id=$2 AND g.subject_id=(SELECT sender_id FROM trigger)
+ AND g.bot_id=$1 AND g.target_group_id=$2 AND g.target_conversation_id=$3::uuid AND g.subject_id=(SELECT sender_id FROM trigger)
  AND m.memory_id=(dependency->>'MemoryID')::uuid AND m.authorization_version=(dependency->>'FactVersion')::bigint
  AND concat(g.id,':',g.state_version,':',p.id,':',confirmed.id)=dependency->>'Identity'))
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF($14::jsonb,'null'::jsonb),'[]'::jsonb)) dep
  WHERE NOT EXISTS(SELECT 1 FROM memories m
  WHERE m.memory_id=(dep->>'MemoryID')::uuid AND m.bot_id=$1 AND m.status='active' AND m.approved_by<>''
+ AND (m.subject_type IS DISTINCT FROM 'user' OR m.subject_id=(SELECT sender_id::text FROM trigger))
  AND m.authorization_version=(dep->>'FactVersion')::bigint AND m.updated_at=(dep->>'UpdatedAt')::timestamptz
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND ((m.visibility='group' AND m.owner_key=$2::bigint::text) OR (m.visibility='conversation' AND m.owner_key=$3::uuid::text) OR m.visibility='bot_shared')
  AND (m.visibility<>'group' OR `+groupMemorySourceAllowed("m")+`)
+ AND `+localExtractionSourceAllowed("m")+`
  AND (m.fact_key IS NOT NULL OR (COALESCE(m.source_message_id,0)=(dep->>'SourceMessageID')::bigint AND COALESCE(m.source_sender_id,0)=(dep->>'SourceSenderID')::bigint))
  AND (NOT (dep->>'HistorySource')::boolean OR (SELECT allow_history_read FROM policy))
  AND ((m.fact_key IS NOT NULL AND `+FactSupportsMessage("m", "(dep->>'SourceMessageID')::bigint")+`)

@@ -1234,6 +1234,9 @@ var (
 		{Name: "memory_id", Type: field.TypeUUID},
 		{Name: "visibility", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "owner_key", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "category", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "evidence_kind", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "structured_content", Type: field.TypeJSON, Nullable: true},
 		{Name: "content", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "authorization_version", Type: field.TypeInt64, Default: schema.Expr("1")},
 		{Name: "source", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
@@ -1259,6 +1262,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "bot_id", Type: field.TypeInt64, SchemaType: map[string]string{"postgres": "bigint"}},
+		{Name: "source_conversation_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "source_message_id", Type: field.TypeInt64, Nullable: true, SchemaType: map[string]string{"postgres": "bigint"}},
 	}
 	// MemoriesTable holds the schema information for the "memories" table.
@@ -1269,22 +1273,33 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memories_bot_accounts_memories_bot_id",
-				Columns:    []*schema.Column{MemoriesColumns[27]},
+				Columns:    []*schema.Column{MemoriesColumns[30]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
+				Symbol:     "memories_conversations_source_conversation",
+				Columns:    []*schema.Column{MemoriesColumns[31]},
+				RefColumns: []*schema.Column{ConversationsColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+			{
 				Symbol:     "memories_messages_memories_source_message_id",
-				Columns:    []*schema.Column{MemoriesColumns[28]},
+				Columns:    []*schema.Column{MemoriesColumns[32]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "memories_conversation_subject",
+				Unique:  false,
+				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[31], MemoriesColumns[11], MemoriesColumns[12], MemoriesColumns[17]},
+			},
+			{
 				Name:    "memories_due_purge",
 				Unique:  false,
-				Columns: []*schema.Column{MemoriesColumns[19], MemoriesColumns[0]},
+				Columns: []*schema.Column{MemoriesColumns[22], MemoriesColumns[0]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(purge_after IS NOT NULL)",
 				},
@@ -1292,7 +1307,7 @@ var (
 			{
 				Name:    "memories_fact_key_live",
 				Unique:  true,
-				Columns: []*schema.Column{MemoriesColumns[27], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[10]},
+				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[13]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((fact_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))",
 				},
@@ -1300,12 +1315,12 @@ var (
 			{
 				Name:    "memories_visibility",
 				Unique:  false,
-				Columns: []*schema.Column{MemoriesColumns[27], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[14]},
+				Columns: []*schema.Column{MemoriesColumns[30], MemoriesColumns[1], MemoriesColumns[2], MemoriesColumns[17]},
 			},
 			{
 				Name:    "memories_dedupe_key",
 				Unique:  true,
-				Columns: []*schema.Column{MemoriesColumns[11]},
+				Columns: []*schema.Column{MemoriesColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((dedupe_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))",
 				},
@@ -1355,6 +1370,7 @@ var (
 		{Name: "state_version", Type: field.TypeInt64, Default: schema.Expr("1")},
 		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
 		{Name: "revocation_source", Type: field.TypeString, Default: schema.Expr("''::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "target_conversation_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "confirmation_message_id", Type: field.TypeInt64, Nullable: true, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "proposal_id", Type: field.TypeUUID},
 	}
@@ -1365,14 +1381,20 @@ var (
 		PrimaryKey: []*schema.Column{MemoryConsentGrantsColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "memory_consent_grants_messages_confirmation_message",
+				Symbol:     "memory_consent_grants_conversations_target_conversation",
 				Columns:    []*schema.Column{MemoryConsentGrantsColumns[10]},
+				RefColumns: []*schema.Column{ConversationsColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+			{
+				Symbol:     "memory_consent_grants_messages_confirmation_message",
+				Columns:    []*schema.Column{MemoryConsentGrantsColumns[11]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "memory_consent_grants_memory_consent_proposals_grants",
-				Columns:    []*schema.Column{MemoryConsentGrantsColumns[11]},
+				Columns:    []*schema.Column{MemoryConsentGrantsColumns[12]},
 				RefColumns: []*schema.Column{MemoryConsentProposalsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1400,6 +1422,7 @@ var (
 		{Name: "source_conversation_id", Type: field.TypeUUID},
 		{Name: "source_group_id", Type: field.TypeInt64},
 		{Name: "target_groups", Type: field.TypeJSON},
+		{Name: "target_conversations", Type: field.TypeJSON, Nullable: true},
 		{Name: "display_digest", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "idempotency_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "status", Type: field.TypeString, Default: schema.Expr("'pending'::text"), SchemaType: map[string]string{"postgres": "text"}},
@@ -1416,7 +1439,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memory_consent_proposals_messages_source_message",
-				Columns:    []*schema.Column{MemoryConsentProposalsColumns[14]},
+				Columns:    []*schema.Column{MemoryConsentProposalsColumns[15]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1430,7 +1453,7 @@ var (
 			{
 				Name:    "memory_consent_proposal_idempotency",
 				Unique:  true,
-				Columns: []*schema.Column{MemoryConsentProposalsColumns[1], MemoryConsentProposalsColumns[9]},
+				Columns: []*schema.Column{MemoryConsentProposalsColumns[1], MemoryConsentProposalsColumns[10]},
 			},
 			{
 				Name:    "memory_consent_proposal_fact",
@@ -2284,22 +2307,24 @@ func init() {
 		Table: "intent_stream_heads",
 	}
 	MemoriesTable.ForeignKeys[0].RefTable = BotAccountsTable
-	MemoriesTable.ForeignKeys[1].RefTable = MessagesTable
+	MemoriesTable.ForeignKeys[1].RefTable = ConversationsTable
+	MemoriesTable.ForeignKeys[2].RefTable = MessagesTable
 	MemoriesTable.Annotation = &entsql.Annotation{
 		Table: "memories",
 	}
 	MemoriesTable.Annotation.Checks = map[string]string{
 		"memories_origin_check":       "((origin = ANY (ARRAY['manual'::text, 'extraction'::text])))",
 		"memories_status_check":       "((status = ANY (ARRAY['candidate'::text, 'active'::text, 'superseded'::text, 'deleted'::text, 'archived'::text])))",
-		"memories_subject_type_check": "((subject_type IS NULL) OR (subject_type = ANY (ARRAY['user'::text, 'group'::text, 'unknown'::text])))",
+		"memories_subject_type_check": "((subject_type IS NULL) OR (subject_type = ANY (ARRAY['user'::text, 'group'::text, 'unknown'::text, 'relationship'::text, 'agent'::text])))",
 		"memories_visibility_check":   "((visibility = ANY (ARRAY['bot_shared'::text, 'group'::text, 'private_user'::text, 'conversation'::text])))",
 	}
 	MemoryConsentEventsTable.ForeignKeys[0].RefTable = MemoryConsentProposalsTable
 	MemoryConsentEventsTable.Annotation = &entsql.Annotation{
 		Table: "memory_consent_events",
 	}
-	MemoryConsentGrantsTable.ForeignKeys[0].RefTable = MessagesTable
-	MemoryConsentGrantsTable.ForeignKeys[1].RefTable = MemoryConsentProposalsTable
+	MemoryConsentGrantsTable.ForeignKeys[0].RefTable = ConversationsTable
+	MemoryConsentGrantsTable.ForeignKeys[1].RefTable = MessagesTable
+	MemoryConsentGrantsTable.ForeignKeys[2].RefTable = MemoryConsentProposalsTable
 	MemoryConsentGrantsTable.Annotation = &entsql.Annotation{
 		Table: "memory_consent_grants",
 	}

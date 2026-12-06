@@ -466,8 +466,17 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
-		if err := r.storeProfileObservation(ctx, tx, batch.Scope, candidate); err != nil {
+		profile, profileCreated, err := r.storeProfileObservation(ctx, tx, batch.Scope, candidate)
+		if err != nil {
 			return domain.FinalizeResult{}, err
+		}
+		if profile {
+			if profileCreated {
+				result.Created++
+			} else {
+				result.Suppressed++
+			}
+			continue
 		}
 		if observation, profileCopy := legacyProfileIdentity(candidate); profileCopy {
 			observation.Portable = observation.Portable && batch.Scope.ScopeType == "group"
@@ -517,6 +526,7 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			result.Suppressed++
 			continue
 		}
+		candidate.SourceConversationID = batch.Scope.ConversationID
 		affected, err := insertExtractionMemory(ctx, tx, candidate, key)
 		if err != nil {
 			return domain.FinalizeResult{}, err
@@ -809,12 +819,12 @@ func insertExtractionMemory(ctx context.Context, tx *db.Tx, memory domain.Memory
 		INSERT INTO memories
 			(memory_id, visibility, owner_key, content, source, confidence, status, approved_by,
 			 bot_id, source_message_id, source_sender_id, origin, subject_type, subject_id,
-			 dedupe_key, review_reason)
-		VALUES ($1::uuid,$2,$3,$4,$5,$6,'candidate','',$7,$8,$9,'extraction',$10,$11,$12,$13)
+			 dedupe_key, review_reason, source_conversation_id)
+		VALUES ($1::uuid,$2,$3,$4,$5,$6,'candidate','',$7,$8,$9,'extraction',$10,$11,$12,$13,NULLIF($14,'')::uuid)
 		ON CONFLICT DO NOTHING`,
 		uuid.NewString(), memory.Visibility, memory.OwnerKey, memory.Content, memory.Source,
 		memory.Confidence, memory.BotID, memory.SourceMessageID, memory.SourceSenderID,
-		string(subjectType), subjectID, dedupeKey, memory.ReviewReason)
+		string(subjectType), subjectID, dedupeKey, memory.ReviewReason, memory.SourceConversationID)
 	if err != nil {
 		return 0, err
 	}

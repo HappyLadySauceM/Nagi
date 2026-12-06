@@ -167,3 +167,86 @@ func TestEntAndSQLUseOneBoundedPool(t *testing.T) {
 		t.Fatalf("Ent and SQL used separate pools: %d/%d", pid, outside)
 	}
 }
+
+func TestUnifiedMemoryBackfillPreservesProfilesAndRollsBackNewWrites(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply := func(name, direction string) {
+		t.Helper()
+		sql, err := fs.ReadFile(migrations.FS, name+"."+direction+".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(sql))
+	}
+	apply("20261206223001_unified_memory_backfill", "down")
+	exec(`INSERT INTO bot_accounts(bot_id) VALUES(99022623001)`)
+	exec(`INSERT INTO conversations(id,bot_id,kind,target_id)
+ VALUES('6d34e964-d756-4fe7-82e3-ce8a6cce8b7f',99022623001,'group',42)`)
+	exec(`INSERT INTO scope_memory_authorization_events(id,bot_id,scope_type,scope_id,event_kind,authorized)
+ VALUES(99022623001,99022623001,'group',42,'created',true)`)
+	exec(`INSERT INTO messages(id,conversation_id,bot_id,direction,platform_message_id,sender_id,text_content,segments,memory_authorization_event_id)
+ VALUES(99022623001,'6d34e964-d756-4fe7-82e3-ce8a6cce8b7f',99022623001,'incoming',101,102,'原始自述','[]',99022623001)`)
+	const oldID = "faf1f85b-04c0-4b15-a306-d61a11e946ce"
+	const newID = "7e2133fe-b2de-4840-997a-bcf7f67b5dbd"
+	exec(`INSERT INTO personal_profile_observations(id,bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at,pinned)
+ VALUES($1,99022623001,102,99022623001,99022623001,'interest','修理相机',true,true,false,now(),true)`, oldID)
+	exec(`INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,origin,source_message_id,status)
+ VALUES('736a2507-21e2-4dbf-b73e-242e371cfa19',99022623001,'group','42','人工待核对','manual',99022623001,'candidate')`)
+	const legacyPersonalID = "3caa2bba-9b6f-40fb-82e8-788d1319c96a"
+	exec(`INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,origin,source_message_id,status,subject_type,subject_id)
+ VALUES($1,99022623001,'group','42','个人偏好','manual',99022623001,'active','user','102')`, legacyPersonalID)
+	apply("20261206223001_unified_memory_backfill", "up")
+	assert := func(query string, args ...any) {
+		t.Helper()
+		var ok bool
+		if err := tx.QueryRow(ctx, query, args...).Scan(&ok); err != nil || !ok {
+			t.Fatalf("migration invariant=%t, %v", ok, err)
+		}
+	}
+	assert(`SELECT EXISTS(SELECT 1 FROM memories m JOIN memory_fact_sources f ON f.memory_id=m.memory_id
+ WHERE m.memory_id=$1 AND m.source_conversation_id='6d34e964-d756-4fe7-82e3-ce8a6cce8b7f'
+ AND (m.structured_content->>'portable')::boolean AND m.content='修理相机' AND m.subject_id='102' AND m.status='active' AND m.pinned AND f.authorization_event_id=99022623001)`, oldID)
+	assert(`SELECT EXISTS(SELECT 1 FROM memories WHERE memory_id='736a2507-21e2-4dbf-b73e-242e371cfa19' AND status='candidate')`)
+	exec(`UPDATE memories SET content='修理胶片相机', pinned=false WHERE memory_id=$1`, oldID)
+	exec(`INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,structured_content,
+ source_conversation_id,source_message_id,source_sender_id,subject_type,subject_id,origin,status)
+ VALUES($1,99022623001,'conversation','6d34e964-d756-4fe7-82e3-ce8a6cce8b7f','小蓝','address','self_report',
+ '{"profile":true,"explicit":true}','6d34e964-d756-4fe7-82e3-ce8a6cce8b7f',99022623001,102,'user','102','extraction','active')`, newID)
+	exec(`INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id)
+ VALUES(gen_random_uuid(),$1,99022623001,99022623001)`, newID)
+	apply("20261206223001_unified_memory_backfill", "down")
+	assert(`SELECT EXISTS(SELECT 1 FROM personal_profile_observations WHERE id=$1 AND value='修理胶片相机' AND NOT pinned AND NOT portable)`, oldID)
+	assert(`SELECT EXISTS(SELECT 1 FROM personal_profile_observations WHERE id=$1 AND value='小蓝' AND explicit AND NOT portable)`, newID)
+	assert(`SELECT EXISTS(SELECT 1 FROM memories WHERE memory_id=$1 AND content='个人偏好'
+ AND status='archived' AND archive_previous_status='active' AND archive_reason='rollback_scope')`, legacyPersonalID)
+	apply("20261206223001_unified_memory_backfill", "up")
+	assert(`SELECT count(*)=2 FROM memories WHERE memory_id IN ($1,$2) AND structured_content @> '{"profile":true}'`, oldID, newID)
+	const proposal = "922a8cbd-3520-42cb-8d97-22d2056543a1"
+	const pending = "c4c0db46-b90c-4abd-ab16-7ebfa6141590"
+	const target = "df2dd167-a07c-46a7-bbe6-3f79ae6de75e"
+	exec(`INSERT INTO conversations(id,bot_id,kind,target_id) VALUES($1,99022623001,'group',43)`, target)
+	exec(`INSERT INTO memory_consent_proposals(id,bot_id,memory_id,fact_version,subject_id,source_conversation_id,
+ source_group_id,source_message_id,target_groups,target_conversations,display_digest,idempotency_key,status,expires_at)
+ VALUES($1,99022623001,$3,1,102,'6d34e964-d756-4fe7-82e3-ce8a6cce8b7f',42,99022623001,'[43]',
+   jsonb_build_object('43',$4::uuid),'fixture',$1::uuid::text,'confirmed',now()+interval '1 day'),
+ ($2,99022623001,$3,1,102,'6d34e964-d756-4fe7-82e3-ce8a6cce8b7f',42,99022623001,'[43]',
+   jsonb_build_object('43',$4::uuid),'fixture',$2::uuid::text,'pending',now()+interval '1 day')`, proposal, pending, newID, target)
+	exec(`INSERT INTO memory_consent_grants(bot_id,memory_id,fact_version,subject_id,target_group_id,proposal_id,
+ target_conversation_id,confirmed_at) VALUES(99022623001,$1,1,102,43,$2,$3,now())`, newID, proposal, target)
+	apply("20261206223002_memory_consent_conversations", "down")
+	assert(`SELECT EXISTS(SELECT 1 FROM memory_consent_grants WHERE proposal_id=$1 AND revoked_at IS NOT NULL)`, proposal)
+	assert(`SELECT EXISTS(SELECT 1 FROM memory_consent_proposals WHERE id=$1 AND status='invalidated')`, pending)
+
+}

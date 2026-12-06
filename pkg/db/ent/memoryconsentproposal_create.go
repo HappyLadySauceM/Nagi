@@ -85,6 +85,12 @@ func (_c *MemoryConsentProposalCreate) SetTargetGroups(v jsontext.Value) *Memory
 	return _c
 }
 
+// SetTargetConversations sets the "target_conversations" field.
+func (_c *MemoryConsentProposalCreate) SetTargetConversations(v map[string]string) *MemoryConsentProposalCreate {
+	_c.mutation.SetTargetConversations(v)
+	return _c
+}
+
 // SetDisplayDigest sets the "display_digest" field.
 func (_c *MemoryConsentProposalCreate) SetDisplayDigest(v string) *MemoryConsentProposalCreate {
 	_c.mutation.SetDisplayDigest(v)
@@ -345,6 +351,10 @@ func (_c *MemoryConsentProposalCreate) createSpec() (*MemoryConsentProposal, *sq
 	if value, ok := _c.mutation.TargetGroups(); ok {
 		_spec.SetField(memoryconsentproposal.FieldTargetGroups, field.TypeJSON, value)
 		_node.TargetGroups = value
+	}
+	if value, ok := _c.mutation.TargetConversations(); ok {
+		_spec.SetField(memoryconsentproposal.FieldTargetConversations, field.TypeJSON, value)
+		_node.TargetConversations = value
 	}
 	if value, ok := _c.mutation.DisplayDigest(); ok {
 		_spec.SetField(memoryconsentproposal.FieldDisplayDigest, field.TypeString, value)
@@ -610,6 +620,24 @@ func (u *MemoryConsentProposalUpsert) SetTargetGroups(v jsontext.Value) *MemoryC
 // UpdateTargetGroups sets the "target_groups" field to the value that was provided on create.
 func (u *MemoryConsentProposalUpsert) UpdateTargetGroups() *MemoryConsentProposalUpsert {
 	u.SetExcluded(memoryconsentproposal.FieldTargetGroups)
+	return u
+}
+
+// SetTargetConversations sets the "target_conversations" field.
+func (u *MemoryConsentProposalUpsert) SetTargetConversations(v map[string]string) *MemoryConsentProposalUpsert {
+	u.Set(memoryconsentproposal.FieldTargetConversations, v)
+	return u
+}
+
+// UpdateTargetConversations sets the "target_conversations" field to the value that was provided on create.
+func (u *MemoryConsentProposalUpsert) UpdateTargetConversations() *MemoryConsentProposalUpsert {
+	u.SetExcluded(memoryconsentproposal.FieldTargetConversations)
+	return u
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (u *MemoryConsentProposalUpsert) ClearTargetConversations() *MemoryConsentProposalUpsert {
+	u.SetNull(memoryconsentproposal.FieldTargetConversations)
 	return u
 }
 
@@ -883,6 +911,27 @@ func (u *MemoryConsentProposalUpsertOne) SetTargetGroups(v jsontext.Value) *Memo
 func (u *MemoryConsentProposalUpsertOne) UpdateTargetGroups() *MemoryConsentProposalUpsertOne {
 	return u.Update(func(s *MemoryConsentProposalUpsert) {
 		s.UpdateTargetGroups()
+	})
+}
+
+// SetTargetConversations sets the "target_conversations" field.
+func (u *MemoryConsentProposalUpsertOne) SetTargetConversations(v map[string]string) *MemoryConsentProposalUpsertOne {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.SetTargetConversations(v)
+	})
+}
+
+// UpdateTargetConversations sets the "target_conversations" field to the value that was provided on create.
+func (u *MemoryConsentProposalUpsertOne) UpdateTargetConversations() *MemoryConsentProposalUpsertOne {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.UpdateTargetConversations()
+	})
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (u *MemoryConsentProposalUpsertOne) ClearTargetConversations() *MemoryConsentProposalUpsertOne {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.ClearTargetConversations()
 	})
 }
 
@@ -1336,6 +1385,27 @@ func (u *MemoryConsentProposalUpsertBulk) SetTargetGroups(v jsontext.Value) *Mem
 func (u *MemoryConsentProposalUpsertBulk) UpdateTargetGroups() *MemoryConsentProposalUpsertBulk {
 	return u.Update(func(s *MemoryConsentProposalUpsert) {
 		s.UpdateTargetGroups()
+	})
+}
+
+// SetTargetConversations sets the "target_conversations" field.
+func (u *MemoryConsentProposalUpsertBulk) SetTargetConversations(v map[string]string) *MemoryConsentProposalUpsertBulk {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.SetTargetConversations(v)
+	})
+}
+
+// UpdateTargetConversations sets the "target_conversations" field to the value that was provided on create.
+func (u *MemoryConsentProposalUpsertBulk) UpdateTargetConversations() *MemoryConsentProposalUpsertBulk {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.UpdateTargetConversations()
+	})
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (u *MemoryConsentProposalUpsertBulk) ClearTargetConversations() *MemoryConsentProposalUpsertBulk {
+	return u.Update(func(s *MemoryConsentProposalUpsert) {
+		s.ClearTargetConversations()
 	})
 }
 

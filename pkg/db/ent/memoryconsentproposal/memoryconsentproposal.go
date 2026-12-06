@@ -30,6 +30,8 @@ const (
 	FieldSourceMessageID = "source_message_id"
 	// FieldTargetGroups holds the string denoting the target_groups field in the database.
 	FieldTargetGroups = "target_groups"
+	// FieldTargetConversations holds the string denoting the target_conversations field in the database.
+	FieldTargetConversations = "target_conversations"
 	// FieldDisplayDigest holds the string denoting the display_digest field in the database.
 	FieldDisplayDigest = "display_digest"
 	// FieldIdempotencyKey holds the string denoting the idempotency_key field in the database.
@@ -93,6 +95,7 @@ var Columns = []string{
 	FieldSourceGroupID,
 	FieldSourceMessageID,
 	FieldTargetGroups,
+	FieldTargetConversations,
 	FieldDisplayDigest,
 	FieldIdempotencyKey,
 	FieldStatus,

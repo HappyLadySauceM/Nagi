@@ -24,6 +24,7 @@ func (MemoryConsentProposal) Fields() []ent.Field {
 		field.Int64("subject_id"), field.UUID("source_conversation_id", uuid.UUID{}), field.Int64("source_group_id"),
 		field.Int64("source_message_id").Optional().Nillable(),
 		field.JSON("target_groups", json.RawMessage{}),
+		field.JSON("target_conversations", map[string]string{}).Optional(),
 		field.String("display_digest").SchemaType(map[string]string{"postgres": "text"}),
 		field.String("idempotency_key").SchemaType(map[string]string{"postgres": "text"}),
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}).Default("pending").Annotations(entsql.DefaultExpr("'pending'::text")),
@@ -53,6 +54,7 @@ func (MemoryConsentGrant) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id"), field.Int64("bot_id"), field.UUID("memory_id", uuid.UUID{}), field.Int64("fact_version"), field.Int64("subject_id"), field.Int64("target_group_id"),
 		field.UUID("proposal_id", uuid.UUID{}), field.Int64("confirmation_message_id").Optional().Nillable(),
+		field.UUID("target_conversation_id", uuid.UUID{}).Optional().Nillable(),
 		field.Time("confirmed_at"), field.Int64("state_version").Default(1).Annotations(entsql.DefaultExpr("1")),
 		field.Time("revoked_at").Optional().Nillable(), field.String("revocation_source").SchemaType(map[string]string{"postgres": "text"}).Default("").Annotations(entsql.DefaultExpr("''::text")),
 	}
@@ -66,7 +68,7 @@ func (MemoryConsentGrant) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("bot_id", "memory_id", "fact_version", "subject_id", "target_group_id").Unique().StorageKey("memory_consent_grant_current"), index.Fields("bot_id", "target_group_id", "subject_id").StorageKey("memory_consent_grant_target")}
 }
 func (MemoryConsentGrant) Edges() []ent.Edge {
-	return []ent.Edge{edge.From("proposal", MemoryConsentProposal.Type).Ref("grants").Field("proposal_id").Unique().Required().Annotations(entsql.OnDelete("NO ACTION")), edge.To("confirmation_message", Message.Type).Field("confirmation_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
+	return []ent.Edge{edge.To("target_conversation", Conversation.Type).Field("target_conversation_id").Unique().Annotations(entsql.OnDelete("SET NULL")), edge.From("proposal", MemoryConsentProposal.Type).Ref("grants").Field("proposal_id").Unique().Required().Annotations(entsql.OnDelete("NO ACTION")), edge.To("confirmation_message", Message.Type).Field("confirmation_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
 }
 
 // MemoryConsentEvent preserves the disposition of a direct inbound action.

@@ -179,6 +179,18 @@ func (_u *MemoryConsentProposalUpdate) AppendTargetGroups(v jsontext.Value) *Mem
 	return _u
 }
 
+// SetTargetConversations sets the "target_conversations" field.
+func (_u *MemoryConsentProposalUpdate) SetTargetConversations(v map[string]string) *MemoryConsentProposalUpdate {
+	_u.mutation.SetTargetConversations(v)
+	return _u
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (_u *MemoryConsentProposalUpdate) ClearTargetConversations() *MemoryConsentProposalUpdate {
+	_u.mutation.ClearTargetConversations()
+	return _u
+}
+
 // SetDisplayDigest sets the "display_digest" field.
 func (_u *MemoryConsentProposalUpdate) SetDisplayDigest(v string) *MemoryConsentProposalUpdate {
 	_u.mutation.SetDisplayDigest(v)
@@ -467,6 +479,12 @@ func (_u *MemoryConsentProposalUpdate) sqlSave(ctx context.Context) (_node int, 
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, memoryconsentproposal.FieldTargetGroups, value)
 		})
+	}
+	if value, ok := _u.mutation.TargetConversations(); ok {
+		_spec.SetField(memoryconsentproposal.FieldTargetConversations, field.TypeJSON, value)
+	}
+	if _u.mutation.TargetConversationsCleared() {
+		_spec.ClearField(memoryconsentproposal.FieldTargetConversations, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.DisplayDigest(); ok {
 		_spec.SetField(memoryconsentproposal.FieldDisplayDigest, field.TypeString, value)
@@ -817,6 +835,18 @@ func (_u *MemoryConsentProposalUpdateOne) AppendTargetGroups(v jsontext.Value) *
 	return _u
 }
 
+// SetTargetConversations sets the "target_conversations" field.
+func (_u *MemoryConsentProposalUpdateOne) SetTargetConversations(v map[string]string) *MemoryConsentProposalUpdateOne {
+	_u.mutation.SetTargetConversations(v)
+	return _u
+}
+
+// ClearTargetConversations clears the value of the "target_conversations" field.
+func (_u *MemoryConsentProposalUpdateOne) ClearTargetConversations() *MemoryConsentProposalUpdateOne {
+	_u.mutation.ClearTargetConversations()
+	return _u
+}
+
 // SetDisplayDigest sets the "display_digest" field.
 func (_u *MemoryConsentProposalUpdateOne) SetDisplayDigest(v string) *MemoryConsentProposalUpdateOne {
 	_u.mutation.SetDisplayDigest(v)
@@ -1135,6 +1165,12 @@ func (_u *MemoryConsentProposalUpdateOne) sqlSave(ctx context.Context) (_node *M
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, memoryconsentproposal.FieldTargetGroups, value)
 		})
+	}
+	if value, ok := _u.mutation.TargetConversations(); ok {
+		_spec.SetField(memoryconsentproposal.FieldTargetConversations, field.TypeJSON, value)
+	}
+	if _u.mutation.TargetConversationsCleared() {
+		_spec.ClearField(memoryconsentproposal.FieldTargetConversations, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.DisplayDigest(); ok {
 		_spec.SetField(memoryconsentproposal.FieldDisplayDigest, field.TypeString, value)

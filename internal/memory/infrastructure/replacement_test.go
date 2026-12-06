@@ -83,7 +83,15 @@ func TestMemorySupersedeLifecycle(t *testing.T) {
 	if err != nil || !found || oldMemory.Status != domain.StatusSuperseded {
 		t.Fatalf("old memory = %+v found=%v err=%v", oldMemory, found, err)
 	}
-	oldVisible, err := repo.SearchVisible(ctx, domain.SearchRequest{BotID: 993001, Kind: "group", TargetID: 700, Query: "爱喝", Limit: 5})
+	var conversationID string
+	if err := repo.pool.QueryRow(ctx, `INSERT INTO conversations(id,bot_id,kind,target_id)
+ VALUES(gen_random_uuid(),993001,'group',700)
+ ON CONFLICT(bot_id,kind,target_id) DO UPDATE SET target_id=EXCLUDED.target_id RETURNING id::text`).Scan(&conversationID); err != nil {
+		t.Fatal(err)
+	}
+	job := seedPersonalRecallJob(t, repo.pool, conversationID, 993001, 1001)
+	oldVisible, err := repo.SearchVisible(ctx, domain.SearchRequest{BotID: 993001, Kind: "group", TargetID: 700,
+		ConversationID: conversationID, ReplyJob: job, Query: "爱喝", Limit: 5})
 	if err != nil {
 		t.Fatalf("search visible: %v", err)
 	}

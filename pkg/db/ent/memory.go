@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/google/uuid"
@@ -26,10 +28,18 @@ type Memory struct {
 	Visibility string `json:"visibility,omitempty"`
 	// OwnerKey holds the value of the "owner_key" field.
 	OwnerKey string `json:"owner_key,omitempty"`
+	// Category holds the value of the "category" field.
+	Category *string `json:"category,omitempty"`
+	// EvidenceKind holds the value of the "evidence_kind" field.
+	EvidenceKind *string `json:"evidence_kind,omitempty"`
+	// StructuredContent holds the value of the "structured_content" field.
+	StructuredContent map[string]interface{} `json:"structured_content,omitempty"`
 	// Content holds the value of the "content" field.
 	Content string `json:"content,omitempty"`
 	// AuthorizationVersion holds the value of the "authorization_version" field.
 	AuthorizationVersion int64 `json:"authorization_version,omitempty"`
+	// SourceConversationID holds the value of the "source_conversation_id" field.
+	SourceConversationID *uuid.UUID `json:"source_conversation_id,omitempty"`
 	// SourceMessageID holds the value of the "source_message_id" field.
 	SourceMessageID *int64 `json:"source_message_id,omitempty"`
 	// Source holds the value of the "source" field.
@@ -84,6 +94,8 @@ type Memory struct {
 
 // MemoryEdges holds the relations/edges for other nodes in the graph.
 type MemoryEdges struct {
+	// SourceConversation holds the value of the source_conversation edge.
+	SourceConversation *Conversation `json:"source_conversation,omitempty"`
 	// FactSources holds the value of the fact_sources edge.
 	FactSources []*MemoryFactSource `json:"fact_sources,omitempty"`
 	// BotIDRef holds the value of the bot_id_ref edge.
@@ -92,13 +104,24 @@ type MemoryEdges struct {
 	SourceMessageIDRef *Message `json:"source_message_id_ref,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [4]bool
+}
+
+// SourceConversationOrErr returns the SourceConversation value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e MemoryEdges) SourceConversationOrErr() (*Conversation, error) {
+	if e.SourceConversation != nil {
+		return e.SourceConversation, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: conversation.Label}
+	}
+	return nil, &NotLoadedError{edge: "source_conversation"}
 }
 
 // FactSourcesOrErr returns the FactSources value or an error if the edge
 // was not loaded in eager-loading.
 func (e MemoryEdges) FactSourcesOrErr() ([]*MemoryFactSource, error) {
-	if e.loadedTypes[0] {
+	if e.loadedTypes[1] {
 		return e.FactSources, nil
 	}
 	return nil, &NotLoadedError{edge: "fact_sources"}
@@ -109,7 +132,7 @@ func (e MemoryEdges) FactSourcesOrErr() ([]*MemoryFactSource, error) {
 func (e MemoryEdges) BotIDRefOrErr() (*BotAccount, error) {
 	if e.BotIDRef != nil {
 		return e.BotIDRef, nil
-	} else if e.loadedTypes[1] {
+	} else if e.loadedTypes[2] {
 		return nil, &NotFoundError{label: botaccount.Label}
 	}
 	return nil, &NotLoadedError{edge: "bot_id_ref"}
@@ -120,7 +143,7 @@ func (e MemoryEdges) BotIDRefOrErr() (*BotAccount, error) {
 func (e MemoryEdges) SourceMessageIDRefOrErr() (*Message, error) {
 	if e.SourceMessageIDRef != nil {
 		return e.SourceMessageIDRef, nil
-	} else if e.loadedTypes[2] {
+	} else if e.loadedTypes[3] {
 		return nil, &NotFoundError{label: message.Label}
 	}
 	return nil, &NotLoadedError{edge: "source_message_id_ref"}
@@ -131,13 +154,17 @@ func (*Memory) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case memory.FieldSourceConversationID:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case memory.FieldStructuredContent:
+			values[i] = new([]byte)
 		case memory.FieldPinned:
 			values[i] = new(sql.NullBool)
 		case memory.FieldConfidence:
 			values[i] = new(sql.NullFloat64)
 		case memory.FieldBotID, memory.FieldAuthorizationVersion, memory.FieldSourceMessageID, memory.FieldSourceSenderID, memory.FieldRecallCount:
 			values[i] = new(sql.NullInt64)
-		case memory.FieldVisibility, memory.FieldOwnerKey, memory.FieldContent, memory.FieldSource, memory.FieldOrigin, memory.FieldSubjectType, memory.FieldSubjectID, memory.FieldFactKey, memory.FieldDedupeKey, memory.FieldReviewReason, memory.FieldStatus, memory.FieldApprovedBy, memory.FieldArchiveReason, memory.FieldArchivePreviousStatus:
+		case memory.FieldVisibility, memory.FieldOwnerKey, memory.FieldCategory, memory.FieldEvidenceKind, memory.FieldContent, memory.FieldSource, memory.FieldOrigin, memory.FieldSubjectType, memory.FieldSubjectID, memory.FieldFactKey, memory.FieldDedupeKey, memory.FieldReviewReason, memory.FieldStatus, memory.FieldApprovedBy, memory.FieldArchiveReason, memory.FieldArchivePreviousStatus:
 			values[i] = new(sql.NullString)
 		case memory.FieldExpiresAt, memory.FieldArchivedAt, memory.FieldPurgeAfter, memory.FieldMaintenanceReviewedAt, memory.FieldLastRecalledAt, memory.FieldCreatedAt, memory.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -182,6 +209,28 @@ func (_m *Memory) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.OwnerKey = value.String
 			}
+		case memory.FieldCategory:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field category", values[i])
+			} else if value.Valid {
+				_m.Category = new(string)
+				*_m.Category = value.String
+			}
+		case memory.FieldEvidenceKind:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field evidence_kind", values[i])
+			} else if value.Valid {
+				_m.EvidenceKind = new(string)
+				*_m.EvidenceKind = value.String
+			}
+		case memory.FieldStructuredContent:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field structured_content", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.StructuredContent); err != nil {
+					return fmt.Errorf("unmarshal field structured_content: %w", err)
+				}
+			}
 		case memory.FieldContent:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field content", values[i])
@@ -193,6 +242,13 @@ func (_m *Memory) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field authorization_version", values[i])
 			} else if value.Valid {
 				_m.AuthorizationVersion = value.Int64
+			}
+		case memory.FieldSourceConversationID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field source_conversation_id", values[i])
+			} else if value.Valid {
+				_m.SourceConversationID = new(uuid.UUID)
+				*_m.SourceConversationID = *value.S.(*uuid.UUID)
 			}
 		case memory.FieldSourceMessageID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -358,6 +414,11 @@ func (_m *Memory) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
+// QuerySourceConversation queries the "source_conversation" edge of the Memory entity.
+func (_m *Memory) QuerySourceConversation() *ConversationQuery {
+	return NewMemoryClient(_m.config).QuerySourceConversation(_m)
+}
+
 // QueryFactSources queries the "fact_sources" edge of the Memory entity.
 func (_m *Memory) QueryFactSources() *MemoryFactSourceQuery {
 	return NewMemoryClient(_m.config).QueryFactSources(_m)
@@ -405,11 +466,29 @@ func (_m *Memory) String() string {
 	builder.WriteString("owner_key=")
 	builder.WriteString(_m.OwnerKey)
 	builder.WriteString(", ")
+	if v := _m.Category; v != nil {
+		builder.WriteString("category=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.EvidenceKind; v != nil {
+		builder.WriteString("evidence_kind=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("structured_content=")
+	builder.WriteString(fmt.Sprintf("%v", _m.StructuredContent))
+	builder.WriteString(", ")
 	builder.WriteString("content=")
 	builder.WriteString(_m.Content)
 	builder.WriteString(", ")
 	builder.WriteString("authorization_version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationVersion))
+	builder.WriteString(", ")
+	if v := _m.SourceConversationID; v != nil {
+		builder.WriteString("source_conversation_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	if v := _m.SourceMessageID; v != nil {
 		builder.WriteString("source_message_id=")

@@ -39,76 +39,99 @@ const profileInteraction = ` AND EXISTS(SELECT 1 FROM message_jobs j JOIN agent_
      WHERE j.incoming_message_id=s.id AND NOT j.source_recalled AND o.status='sent'
      AND o.bot_id=s.bot_id AND o.conversation_id=c.id AND o.target_kind=c.kind AND o.target_id=c.target_id)`
 
+// profileRows projects profile membership and evidence from the unified store.
+// profileRows 从统一记忆库投影档案成员及其证据。
+const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS user_id,
+ m.source_message_id,m.source_conversation_id,f.authorization_event_id,m.category AS predicate,m.content AS value,
+ COALESCE((m.structured_content->>'portable')::boolean,false) AS portable,
+ COALESCE((m.structured_content->>'explicit')::boolean,false) AS explicit,
+ m.status='deleted' AS forget,m.created_at,m.archived_at,
+ CASE WHEN m.status='superseded' THEN m.updated_at END AS superseded_at,
+ m.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
+ m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.xmin
+ FROM memories m JOIN memory_fact_sources f ON f.memory_id=m.memory_id AND f.message_id=m.source_message_id
+ WHERE m.structured_content @> '{"profile":true}')`
+
 // storeProfileObservation is called under the memory mutation and extraction source locks.
 // storeProfileObservation 由同时持有记忆变更锁与提取来源授权锁的调用方执行。
-func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, candidate domain.Memory) error {
+func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, candidate domain.Memory) (handled bool, created bool, err error) {
 	if candidate.ProfileProposal == nil || candidate.SubjectType != domain.SubjectUser || candidate.ReviewReason != "" || candidate.Confidence < 0.8 {
-		return nil
+		return false, false, nil
 	}
 	actual, sender, text, expires, err := factSourceState(ctx, tx, scope.BotID, candidate.SourceMessageID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, false, nil
 	}
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	if actual != scope || !sourceMatchesExtractionScope(candidate, actual, sender) {
-		return nil
+		return false, false, nil
 	}
 	observation, ok := domain.VerifiedProfile(text, *candidate.ProfileProposal)
 	if !ok {
-		return nil
+		return false, false, nil
+	}
+	if observation.Correction {
+		return true, false, correctProfilePreference(ctx, tx, scope, sender, observation)
+	}
+	if observation.Forget {
+		return true, false, nil
 	}
 	if scope.ScopeType != "group" {
 		observation.Portable = false
 	}
 	allowed, err := r.canStoreProfileObservation(ctx, tx, scope, candidate.SourceMessageID, sender, observation)
 	if err != nil || !allowed {
-		return err
+		return true, false, err
 	}
 	var inserted bool
 	err = tx.QueryRow(ctx, `WITH inserted AS (
- INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at,expires_at,superseded_at)
- SELECT s.bot_id,s.sender_id,s.id,s.memory_authorization_event_id,$4,$5,$6,$7,$8,s.created_at,$9,
- CASE WHEN NOT $8 AND EXISTS(
-    SELECT 1 FROM personal_profile_observations newer JOIN messages n ON n.id=newer.source_message_id
+ INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,structured_content,
+    source_conversation_id,source_message_id,source_sender_id,subject_type,subject_id,origin,status,created_at,updated_at,expires_at)
+ SELECT gen_random_uuid(),s.bot_id,'conversation',s.conversation_id::text,$5,$4,'self_report',
+    jsonb_build_object('profile',true,'portable',$6::boolean,'explicit',$7::boolean),
+    s.conversation_id,s.id,s.sender_id,'user',s.sender_id::text,'extraction',
+ CASE WHEN EXISTS(
+    SELECT 1 FROM `+profileRows+` newer JOIN messages n ON n.id=newer.source_message_id
     WHERE newer.bot_id=s.bot_id AND newer.user_id=s.sender_id AND newer.predicate=$4
     AND (newer.created_at,newer.source_message_id)>(s.created_at,s.id)
-    AND ((newer.portable AND $6) OR (NOT newer.portable AND NOT $6 AND n.conversation_id=s.conversation_id))
-    AND ((newer.forget AND lower(newer.value)=lower($5)) OR (NOT newer.forget AND $4<>'interest'))) THEN statement_timestamp() END
+    AND n.conversation_id=s.conversation_id
+    AND ((newer.forget AND lower(newer.value)=lower($5)) OR (NOT newer.forget AND $4<>'interest'))) THEN 'superseded' ELSE 'active' END,
+    s.created_at,s.created_at,$8
  FROM messages s`+profileScopeJoins+`
  WHERE s.id=$1 AND s.bot_id=$2 AND s.memory_authorization_event_id=$3
  AND s.created_at>=(SELECT applied_at FROM schema_migrations WHERE version=20261206170000)`+profileScopeAuthorized+profileRecallCheck+`
- ON CONFLICT(source_message_id,predicate,value) DO NOTHING
+ AND NOT EXISTS(SELECT 1 FROM `+profileRows+` duplicate WHERE duplicate.source_message_id=s.id AND duplicate.predicate=$4 AND duplicate.value=$5)
  RETURNING *
+ ), evidence AS (
+ INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id,expires_at)
+ SELECT gen_random_uuid(),memory_id,source_message_id,$3,expires_at FROM inserted
  ), superseded AS (
- UPDATE personal_profile_observations older SET superseded_at=statement_timestamp()
- FROM inserted newer, messages old_source
- WHERE older.bot_id=newer.bot_id AND older.user_id=newer.user_id AND older.predicate=newer.predicate
- AND older.source_message_id=old_source.id AND older.superseded_at IS NULL AND NOT older.forget
+ UPDATE memories m SET status='superseded',updated_at=statement_timestamp(),authorization_version=m.authorization_version+1
+ FROM inserted newer, `+profileRows+` older
+ WHERE m.memory_id=older.id AND older.bot_id=newer.bot_id AND older.user_id=newer.source_sender_id AND older.predicate=newer.category
+ AND older.superseded_at IS NULL AND NOT older.forget
  AND (older.created_at,older.source_message_id)<(newer.created_at,newer.source_message_id)
- AND ((older.portable AND newer.portable) OR (NOT older.portable AND NOT newer.portable AND old_source.conversation_id=$10::uuid))
- AND ((newer.forget AND lower(older.value)=lower(newer.value)) OR (NOT newer.forget AND newer.predicate<>'interest'))
+ AND m.source_conversation_id=$9::uuid
+ AND newer.category<>'interest'
  RETURNING 1
  )
  SELECT EXISTS(SELECT 1 FROM inserted)`,
 		candidate.SourceMessageID, scope.BotID, scope.AuthorizationEventID,
 		observation.Predicate, observation.Value, observation.Portable, observation.Explicit,
-		observation.Forget, memoryNullableTime(expires), scope.ConversationID).Scan(&inserted)
-	if err == nil && inserted && observation.Forget {
-		err = applyExplicitProfileForget(ctx, tx, scope, sender, observation)
-	}
-	return err
+		memoryNullableTime(expires), scope.ConversationID).Scan(&inserted)
+	return true, inserted, err
 }
 
-const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
+const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.conversation_id=f.source_conversation_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
 
 const profileNotSuperseded = `
  AND NOT EXISTS(
-    SELECT 1 FROM personal_profile_observations newer JOIN messages n ON n.id=newer.source_message_id
+    SELECT 1 FROM ` + profileRows + ` newer JOIN messages n ON n.id=newer.source_message_id
     WHERE newer.bot_id=f.bot_id AND newer.user_id=f.user_id AND newer.predicate=f.predicate
     AND (newer.created_at,newer.source_message_id)>(f.created_at,f.source_message_id)
-    AND ((newer.portable AND f.portable) OR (NOT newer.portable AND NOT f.portable AND n.conversation_id=c.id))
+    AND n.conversation_id=c.id
     AND ((newer.forget AND lower(newer.value)=lower(f.value)) OR (NOT newer.forget AND f.predicate<>'interest')))`
 
 // profileAdmission tests whether enough authorized replies were actually delivered to build a profile.
@@ -118,7 +141,7 @@ func profileAdmission(botID, userID, scopeKind, conversationID string) string {
     SELECT 1 FROM messages s` + profileScopeJoins + `
     WHERE s.bot_id=` + botID + ` AND s.sender_id=` + userID + ` AND s.direction='incoming' AND s.control_kind=''
     AND s.memory_authorization_event_id IS NOT NULL AND (c.kind='group' OR c.target_id=` + userID + `)
-    AND ((` + scopeKind + `='group' AND c.kind='group') OR c.id=` + conversationID + `)
+    AND c.kind=` + scopeKind + ` AND c.id=` + conversationID + `
     ` + profileScopeAuthorized + profileRecallCheck + profileInteraction + `
     HAVING count(*)>=3
     AND min((s.created_at AT TIME ZONE 'Asia/Shanghai')::date)<>max((s.created_at AT TIME ZONE 'Asia/Shanghai')::date))`
@@ -136,11 +159,11 @@ var currentProfile = `WITH target AS (
  WHERE c.bot_id=$1 AND c.kind=$3 AND c.target_id=$4 AND c.id=$5::uuid
  AND (c.kind='group' OR c.target_id=$2)
 ), eligible AS MATERIALIZED (
- SELECT f.id, f.predicate, f.value, f.portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
- FROM target, personal_profile_observations f` + profileEvidenceJoins + `
+ SELECT f.id, f.predicate, f.value, false AS portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
+ FROM target, ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget
- AND (c.id=target.id OR (f.portable AND c.kind='group' AND target.kind='group'))
+ AND c.id=target.id
  ` + factSourceConditions + profileNotSuperseded + `
 ), admitted AS (
  SELECT * FROM eligible WHERE explicit OR ` + profileAdmission("$1", "$2", "$3", "$5::uuid") + `

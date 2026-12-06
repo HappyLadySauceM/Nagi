@@ -20,9 +20,14 @@ import (
 )
 
 const consentSourceScope = `c.bot_id=m.bot_id AND c.kind='group'
+ AND (m.source_conversation_id IS NULL OR m.source_conversation_id=c.id)
  AND ((m.visibility='group' AND m.owner_key=c.target_id::text) OR (m.visibility='conversation' AND m.owner_key=c.id::text))`
 
-var consentSourceValid = `m.status='active' AND m.approved_by<>'' AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
+var consentSourceValid = `m.status='active'
+ AND (m.approved_by<>'' OR EXISTS(SELECT 1 FROM ` + profileRows + ` f` + profileEvidenceJoins + `
+ WHERE f.id=m.memory_id AND s.id=src.id AND s.sender_id=f.user_id
+ ` + factSourceConditions + `
+ AND (f.explicit OR ` + profileAdmission("f.bot_id", "f.user_id", "'group'", "s.conversation_id") + `))) AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND src.bot_id=m.bot_id AND src.conversation_id=c.id AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id<>0
  AND m.subject_type='user' AND src.sender_id>0 AND src.sender_id<>m.bot_id AND m.subject_id=src.sender_id::text
  AND ` + consentSourceScope + `
@@ -145,7 +150,13 @@ func (r *Repo) CreateConsent(ctx context.Context, in contracts.CreateConsent) (c
 	if in.MaxPromptRunes <= 0 || utf8.RuneCountInString(prompt) > in.MaxPromptRunes {
 		return old, contracts.ErrConsentInvalid
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO memory_consent_proposals(id,bot_id,memory_id,fact_version,subject_id,source_conversation_id,source_group_id,source_message_id,target_groups,display_digest,idempotency_key,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,clock_timestamp()+interval '24 hours')`, id, in.BotID, in.MemoryID, in.FactVersion, subject, conversation, group, source, encoded, domain.ConsentPromptDigest(prompt), in.IdempotencyKey); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO conversations(id,bot_id,kind,target_id)
+ SELECT gen_random_uuid(),$1,'group',value::bigint FROM jsonb_array_elements_text($2::jsonb)
+ ON CONFLICT (bot_id,kind,target_id) DO NOTHING`, in.BotID, encoded); err != nil {
+		return old, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO memory_consent_proposals(id,bot_id,memory_id,fact_version,subject_id,source_conversation_id,source_group_id,source_message_id,target_groups,display_digest,idempotency_key,target_conversations,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+ (SELECT jsonb_object_agg(target_id::text,id) FROM conversations WHERE bot_id=$2 AND kind='group' AND $9::jsonb @> jsonb_build_array(target_id)),clock_timestamp()+interval '24 hours')`, id, in.BotID, in.MemoryID, in.FactVersion, subject, conversation, group, source, encoded, domain.ConsentPromptDigest(prompt), in.IdempotencyKey); err != nil {
 		return old, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO message_jobs(source_kind,consent_proposal_id) VALUES('memory_consent_prompt',$1)`, id); err != nil {
@@ -328,13 +339,18 @@ func consumeConsent(ctx context.Context, q consentTx, bot int64, conversation st
  AND EXISTS(SELECT 1 FROM memory_consent_proposals p WHERE p.id=$5 AND p.expires_at>clock_timestamp() AND p.subject_id=src.sender_id AND p.source_group_id=c.target_id)
  AND COALESCE((SELECT enabled AND store_messages FROM scope_policies WHERE bot_id=$1 AND scope_type='group' AND scope_id IN(c.target_id,0) ORDER BY scope_id DESC LIMIT 1),false)
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text((SELECT target_groups FROM memory_consent_proposals WHERE id=$5)) target
- WHERE NOT EXISTS(SELECT 1 FROM qq_groups WHERE bot_id=$1 AND group_id=target.value::bigint)) FOR SHARE OF m,src`, bot, p.MemoryID, p.FactVersion, conversation, p.ID).scan(&content, &digest)
+ WHERE NOT EXISTS(SELECT 1 FROM qq_groups membership JOIN conversations destination
+   ON destination.bot_id=membership.bot_id AND destination.kind='group' AND destination.target_id=membership.group_id
+   WHERE membership.bot_id=$1 AND membership.group_id=target.value::bigint
+   AND destination.id::text=(SELECT target_conversations->>target.value FROM memory_consent_proposals WHERE id=$5))) FOR SHARE OF m,src`, bot, p.MemoryID, p.FactVersion, conversation, p.ID).scan(&content, &digest)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return result, err
 		}
 		if err == nil && domain.ConsentPromptDigest(domain.ConsentPrompt(p.ID, content, p.TargetGroups)) == digest {
 			targets, _ := json.Marshal(p.TargetGroups)
-			if _, err = q.ExecContext(ctx, `INSERT INTO memory_consent_grants(bot_id,memory_id,fact_version,subject_id,target_group_id,proposal_id,confirmation_message_id,confirmed_at) SELECT $1,$2,$3,$4,value::bigint,$5,$6,clock_timestamp() FROM jsonb_array_elements_text($7::jsonb) ON CONFLICT (bot_id,memory_id,fact_version,subject_id,target_group_id) DO UPDATE SET proposal_id=EXCLUDED.proposal_id,confirmation_message_id=EXCLUDED.confirmation_message_id,confirmed_at=EXCLUDED.confirmed_at,revoked_at=NULL,revocation_source='',state_version=memory_consent_grants.state_version+1`, bot, p.MemoryID, p.FactVersion, sender, p.ID, message, targets); err != nil {
+			if _, err = q.ExecContext(ctx, `INSERT INTO memory_consent_grants(bot_id,memory_id,fact_version,subject_id,target_group_id,proposal_id,confirmation_message_id,confirmed_at,target_conversation_id)
+ SELECT $1,$2,$3,$4,value::bigint,$5,$6,clock_timestamp(),(p.target_conversations->>value)::uuid
+ FROM jsonb_array_elements_text($7::jsonb), memory_consent_proposals p WHERE p.id=$5 ON CONFLICT (bot_id,memory_id,fact_version,subject_id,target_group_id) DO UPDATE SET proposal_id=EXCLUDED.proposal_id,target_conversation_id=EXCLUDED.target_conversation_id,confirmation_message_id=EXCLUDED.confirmation_message_id,confirmed_at=EXCLUDED.confirmed_at,revoked_at=NULL,revocation_source='',state_version=memory_consent_grants.state_version+1`, bot, p.MemoryID, p.FactVersion, sender, p.ID, message, targets); err != nil {
 				return result, err
 			}
 			if _, err = q.ExecContext(ctx, `UPDATE memory_consent_proposals SET status='confirmed',state_version=state_version+1 WHERE id=$1`, p.ID); err != nil {

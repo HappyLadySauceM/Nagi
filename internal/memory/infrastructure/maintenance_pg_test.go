@@ -224,15 +224,7 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	second := f.message(t, "我喜欢"+value)
 	address := f.message(t, "我叫木木")
 	insert := func(message int64, predicate, text string) string {
-		t.Helper()
-		var id string
-		err := f.pool.QueryRow(f.ctx, `
- INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at)
- VALUES($1,$2,$3,$4,$5,$6,true,true,false,now()) RETURNING id::text`, f.bot, f.user, message, f.event, predicate, text).Scan(&id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return id
+		return f.profile(t, message, predicate, text, domain.StatusActive)
 	}
 	oldID := insert(first, "interest", value)
 	newID := insert(second, "interest", value)
@@ -264,11 +256,11 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 		t.Fatal("profile was never evaluated")
 	}
 	var archived int
-	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM personal_profile_observations WHERE bot_id=$1 AND archived_at IS NOT NULL`, f.bot).Scan(&archived); err != nil || archived != 2 {
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND archived_at IS NOT NULL`, f.bot).Scan(&archived); err != nil || archived != 2 {
 		t.Fatalf("archive did not cover equivalent evidence: count=%d err=%v", archived, err)
 	}
 	var revision time.Time
-	if err := f.pool.QueryRow(f.ctx, `SELECT GREATEST(created_at,lifecycle_at) FROM personal_profile_observations WHERE id=$1`, id).Scan(&revision); err != nil {
+	if err := f.pool.QueryRow(f.ctx, `SELECT GREATEST(created_at,lifecycle_at) FROM `+profileRows+` p WHERE id=$1`, id).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryRestore); err != nil {
@@ -277,7 +269,7 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	if err := repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryArchive); !errors.Is(err, memoryapp.ErrMemoryStatusConflict) {
 		t.Fatalf("outdated revision was accepted: %v", err)
 	}
-	if err := f.pool.QueryRow(f.ctx, `SELECT lifecycle_at FROM personal_profile_observations WHERE id=$1`, id).Scan(&revision); err != nil {
+	if err := f.pool.QueryRow(f.ctx, `SELECT lifecycle_at FROM `+profileRows+` p WHERE id=$1`, id).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
 	legacy, err := repo.Insert(f.ctx, domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
@@ -289,7 +281,7 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	if err := repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryArchive); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.pool.QueryRow(f.ctx, `SELECT lifecycle_at FROM personal_profile_observations WHERE id=$1`, id).Scan(&revision); err != nil {
+	if err := f.pool.QueryRow(f.ctx, `SELECT lifecycle_at FROM `+profileRows+` p WHERE id=$1`, id).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
 	if entry, found, err := repo.Get(f.ctx, legacy); err != nil || !found || entry.Status != domain.StatusArchived {
@@ -302,14 +294,14 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	if err := repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryRestore); !errors.Is(err, memoryapp.ErrMemoryNotFound) {
 		t.Fatalf("restoring revoked profile: %v", err)
 	}
-	if _, err := f.pool.Exec(f.ctx, `UPDATE personal_profile_observations SET purge_after=now()-interval '1 minute' WHERE bot_id=$1 AND archived_at IS NOT NULL`, f.bot); err != nil {
+	if _, err := f.pool.Exec(f.ctx, `UPDATE memories SET purge_after=now()-interval '1 minute' WHERE bot_id=$1 AND archived_at IS NOT NULL AND structured_content @> '{"profile":true}'`, f.bot); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.PurgeMemoryArchives(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	var remaining int
-	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM personal_profile_observations WHERE bot_id=$1 AND predicate='interest'`, f.bot).Scan(&remaining); err != nil || remaining != 0 {
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND predicate='interest'`, f.bot).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("purged interest evidence still exists: count=%d err=%v", remaining, err)
 	}
 }
@@ -345,7 +337,7 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		if err = LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
 			t.Fatal(err)
 		}
-		if err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
+		if _, _, err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
 			t.Fatal(err)
 		}
 		if err = tx.Commit(f.ctx); err != nil {
@@ -355,7 +347,7 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 	learn(source)
 	var id string
 	var revision time.Time
-	if err = f.pool.QueryRow(f.ctx, `SELECT id::text,created_at FROM personal_profile_observations WHERE source_message_id=$1`, source).Scan(&id, &revision); err != nil {
+	if err = f.pool.QueryRow(f.ctx, `SELECT id::text,created_at FROM `+profileRows+` p WHERE source_message_id=$1`, source).Scan(&id, &revision); err != nil {
 		t.Fatal(err)
 	}
 	if err = repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryForget); err != nil {
@@ -367,7 +359,7 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 	freshSource := f.message(t, text)
 	learn(freshSource)
 	var remaining int
-	if err = f.pool.QueryRow(f.ctx, `SELECT count(*) FROM personal_profile_observations WHERE bot_id=$1 AND user_id=$2`, f.bot, f.user).Scan(&remaining); err != nil || remaining != 0 {
+	if err = f.pool.QueryRow(f.ctx, `SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND user_id=$2`, f.bot, f.user).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("forgotten profile returned after replay: %d %v", remaining, err)
 	}
 	tx, err := f.pool.Begin(f.ctx)
@@ -382,7 +374,7 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 	}
 }
 
-func TestExplicitPortableForgetRemovesIndependentGroupCopies(t *testing.T) {
+func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 	f := newMaintenanceFixture(t, 998771)
 	repo, _ := NewRepo(f.pool)
 	second := f
@@ -404,11 +396,7 @@ func TestExplicitPortableForgetRemovesIndependentGroupCopies(t *testing.T) {
 	value := "皮影戏" + uuid.NewString()[:8]
 	for _, origin := range []maintenanceFixture{f, second} {
 		message := origin.message(t, "我喜欢"+value)
-		if _, err := f.pool.Exec(f.ctx, `
- INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at)
- VALUES($1,$2,$3,$4,'interest',$5,true,true,false,now())`, f.bot, f.user, message, origin.event, value); err != nil {
-			t.Fatal(err)
-		}
+		origin.profile(t, message, "interest", value, domain.StatusActive)
 		if _, err := repo.Insert(f.ctx, domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(origin.group, 10),
 			Content: "本人自述：我喜欢" + value, Origin: domain.OriginExtraction, SubjectType: domain.SubjectUser,
 			SubjectID: strconv.FormatInt(f.user, 10), Status: domain.StatusActive, ApprovedBy: "test", SourceMessageID: message, SourceSenderID: f.user}); err != nil {
@@ -429,7 +417,7 @@ func TestExplicitPortableForgetRemovesIndependentGroupCopies(t *testing.T) {
 		SourceSenderID: f.user, SubjectType: domain.SubjectUser, SubjectID: strconv.FormatInt(f.user, 10),
 		Content: "我不再喜欢" + value + "了", Origin: domain.OriginExtraction, Confidence: .95,
 		ProfileProposal: &domain.ProfileProposal{Predicate: "interest", Value: value, Evidence: "我不再喜欢" + value + "了", Operation: "forget", Scope: "personal"}}
-	if err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
+	if _, _, err = repo.storeProfileObservation(f.ctx, tx, scope, candidate); err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Commit(f.ctx); err != nil {
@@ -437,26 +425,9 @@ func TestExplicitPortableForgetRemovesIndependentGroupCopies(t *testing.T) {
 	}
 	var profiles, memories int
 	if err = f.pool.QueryRow(f.ctx, `SELECT
- (SELECT count(*) FROM personal_profile_observations WHERE bot_id=$1),
- (SELECT count(*) FROM memories WHERE bot_id=$1)`, f.bot).Scan(&profiles, &memories); err != nil || profiles != 0 || memories != 0 {
-		t.Fatalf("portable forget incomplete: profiles=%d memories=%d err=%v", profiles, memories, err)
-	}
-	freshSource := second.message(t, "我喜欢"+value)
-	tx, err = f.pool.Begin(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(f.ctx)
-	scope.ConversationID, scope.ScopeID, scope.AuthorizationEventID = second.conversation.String(), second.group, second.event
-	o := domain.ProfileObservation{Predicate: "interest", Value: value, Portable: true}
-	portableBlocked, err := profileCopyBlocked(f.ctx, tx, scope, freshSource, f.user, o)
-	if err != nil || !portableBlocked {
-		t.Fatalf("portable replay blocked=%v err=%v", portableBlocked, err)
-	}
-	o.Portable = false
-	localBlocked, err := profileCopyBlocked(f.ctx, tx, scope, freshSource, f.user, o)
-	if err != nil || localBlocked {
-		t.Fatalf("independent new local value blocked=%v err=%v", localBlocked, err)
+ (SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND superseded_at IS NULL),
+ (SELECT count(*) FROM memories WHERE bot_id=$1 AND status='active' AND visibility='group')`, f.bot).Scan(&profiles, &memories); err != nil || profiles != 1 || memories != 1 {
+		t.Fatalf("correction crossed conversation: active profiles=%d memories=%d err=%v", profiles, memories, err)
 	}
 }
 
@@ -480,11 +451,7 @@ func TestMaintenanceRetiresRevokedAndSupersededEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	boundary := f.message(t, "我叫旧称呼")
-	if _, err = f.pool.Exec(f.ctx, `
- INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at,superseded_at)
- VALUES($1,$2,$3,$4,'address','旧称呼',true,true,false,now(),now())`, f.bot, f.user, boundary, f.event); err != nil {
-		t.Fatal(err)
-	}
+	f.profile(t, boundary, "address", "旧称呼", domain.StatusSuperseded)
 	f.policy.AllowMemoryRead = false
 	if err = f.scopeRepo.Upsert(f.ctx, f.bot, f.policy); err != nil {
 		t.Fatal(err)
@@ -511,7 +478,7 @@ func TestMaintenanceRetiresRevokedAndSupersededEvidence(t *testing.T) {
 	}
 	var retiredBoundary bool
 	if err = f.pool.QueryRow(f.ctx, `SELECT archived_at IS NOT NULL AND archive_reason='superseded'
- FROM personal_profile_observations WHERE source_message_id=$1`, boundary).Scan(&retiredBoundary); err != nil || !retiredBoundary {
+ FROM `+profileRows+` p WHERE source_message_id=$1`, boundary).Scan(&retiredBoundary); err != nil || !retiredBoundary {
 		t.Fatalf("superseded boundary did not enter retention: %v %v", retiredBoundary, err)
 	}
 	tx, err := f.pool.Begin(f.ctx)
@@ -523,4 +490,23 @@ func TestMaintenanceRetiresRevokedAndSupersededEvidence(t *testing.T) {
 	if err != nil || admitted {
 		t.Fatalf("write-only candidate bypassed capacity: %v %v", admitted, err)
 	}
+}
+
+func (f maintenanceFixture) profile(t *testing.T, message int64, category, content string, status domain.Status) string {
+	t.Helper()
+	var id string
+	err := f.pool.QueryRow(f.ctx, `WITH item AS (
+ INSERT INTO memories(memory_id,bot_id,visibility,owner_key,source_message_id,source_conversation_id,source_sender_id,
+   subject_type,subject_id,category,content,evidence_kind,structured_content,status,origin)
+ VALUES(gen_random_uuid(),$1,'conversation',$5::uuid::text,$2,$5,$3,'user',$3::bigint::text,$6,$7,'self_report',
+   '{"profile":true,"portable":true,"explicit":true}',$8,'extraction')
+ RETURNING memory_id
+ )
+ INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id)
+ SELECT gen_random_uuid(),memory_id,$2,$4 FROM item RETURNING memory_id::text`,
+		f.bot, message, f.user, f.event, f.conversation, category, content, status).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

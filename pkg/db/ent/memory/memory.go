@@ -20,10 +20,18 @@ const (
 	FieldVisibility = "visibility"
 	// FieldOwnerKey holds the string denoting the owner_key field in the database.
 	FieldOwnerKey = "owner_key"
+	// FieldCategory holds the string denoting the category field in the database.
+	FieldCategory = "category"
+	// FieldEvidenceKind holds the string denoting the evidence_kind field in the database.
+	FieldEvidenceKind = "evidence_kind"
+	// FieldStructuredContent holds the string denoting the structured_content field in the database.
+	FieldStructuredContent = "structured_content"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
 	// FieldAuthorizationVersion holds the string denoting the authorization_version field in the database.
 	FieldAuthorizationVersion = "authorization_version"
+	// FieldSourceConversationID holds the string denoting the source_conversation_id field in the database.
+	FieldSourceConversationID = "source_conversation_id"
 	// FieldSourceMessageID holds the string denoting the source_message_id field in the database.
 	FieldSourceMessageID = "source_message_id"
 	// FieldSource holds the string denoting the source field in the database.
@@ -70,12 +78,16 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
+	// EdgeSourceConversation holds the string denoting the source_conversation edge name in mutations.
+	EdgeSourceConversation = "source_conversation"
 	// EdgeFactSources holds the string denoting the fact_sources edge name in mutations.
 	EdgeFactSources = "fact_sources"
 	// EdgeBotIDRef holds the string denoting the bot_id_ref edge name in mutations.
 	EdgeBotIDRef = "bot_id_ref"
 	// EdgeSourceMessageIDRef holds the string denoting the source_message_id_ref edge name in mutations.
 	EdgeSourceMessageIDRef = "source_message_id_ref"
+	// ConversationFieldID holds the string denoting the ID field of the Conversation.
+	ConversationFieldID = "id"
 	// MemoryFactSourceFieldID holds the string denoting the ID field of the MemoryFactSource.
 	MemoryFactSourceFieldID = "id"
 	// BotAccountFieldID holds the string denoting the ID field of the BotAccount.
@@ -84,6 +96,13 @@ const (
 	MessageFieldID = "id"
 	// Table holds the table name of the memory in the database.
 	Table = "memories"
+	// SourceConversationTable is the table that holds the source_conversation relation/edge.
+	SourceConversationTable = "memories"
+	// SourceConversationInverseTable is the table name for the Conversation entity.
+	// It exists in this package in order to avoid circular dependency with the "conversation" package.
+	SourceConversationInverseTable = "conversations"
+	// SourceConversationColumn is the table column denoting the source_conversation relation/edge.
+	SourceConversationColumn = "source_conversation_id"
 	// FactSourcesTable is the table that holds the fact_sources relation/edge.
 	FactSourcesTable = "memory_fact_sources"
 	// FactSourcesInverseTable is the table name for the MemoryFactSource entity.
@@ -113,8 +132,12 @@ var Columns = []string{
 	FieldBotID,
 	FieldVisibility,
 	FieldOwnerKey,
+	FieldCategory,
+	FieldEvidenceKind,
+	FieldStructuredContent,
 	FieldContent,
 	FieldAuthorizationVersion,
+	FieldSourceConversationID,
 	FieldSourceMessageID,
 	FieldSource,
 	FieldSourceSenderID,
@@ -200,6 +223,16 @@ func ByOwnerKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOwnerKey, opts...).ToFunc()
 }
 
+// ByCategory orders the results by the category field.
+func ByCategory(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCategory, opts...).ToFunc()
+}
+
+// ByEvidenceKind orders the results by the evidence_kind field.
+func ByEvidenceKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEvidenceKind, opts...).ToFunc()
+}
+
 // ByContent orders the results by the content field.
 func ByContent(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContent, opts...).ToFunc()
@@ -208,6 +241,11 @@ func ByContent(opts ...sql.OrderTermOption) OrderOption {
 // ByAuthorizationVersion orders the results by the authorization_version field.
 func ByAuthorizationVersion(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAuthorizationVersion, opts...).ToFunc()
+}
+
+// BySourceConversationID orders the results by the source_conversation_id field.
+func BySourceConversationID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSourceConversationID, opts...).ToFunc()
 }
 
 // BySourceMessageID orders the results by the source_message_id field.
@@ -325,6 +363,13 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
 }
 
+// BySourceConversationField orders the results by source_conversation field.
+func BySourceConversationField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSourceConversationStep(), sql.OrderByField(field, opts...))
+	}
+}
+
 // ByFactSourcesCount orders the results by fact_sources count.
 func ByFactSourcesCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -351,6 +396,13 @@ func BySourceMessageIDRefField(field string, opts ...sql.OrderTermOption) OrderO
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newSourceMessageIDRefStep(), sql.OrderByField(field, opts...))
 	}
+}
+func newSourceConversationStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SourceConversationInverseTable, ConversationFieldID),
+		sqlgraph.Edge(sqlgraph.M2O, false, SourceConversationTable, SourceConversationColumn),
+	)
 }
 func newFactSourcesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(

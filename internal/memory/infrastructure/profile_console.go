@@ -15,7 +15,7 @@ var consolePersonalEntries = `
  c.kind AS source_kind, c.target_id::text AS source_id, f.portable AND c.kind='group' AS portable,
  f.pinned, f.predicate<>'interest' AS protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
- FROM personal_profile_observations f` + profileEvidenceJoins + `
+ FROM ` + profileRows + ` f` + profileEvidenceJoins + `
  CROSS JOIN LATERAL (SELECT c.kind,c.id) source
  WHERE f.bot_id=$1 AND ($2::bigint=0 OR f.user_id=$2)
  AND s.bot_id=f.bot_id AND s.sender_id=f.user_id

@@ -69,10 +69,20 @@ func factSupportPredicateWhere(memoryAlias, messageExpression, conversationExpre
 		messageConstraint += " AND c.id=" + conversationExpression
 	}
 	return `EXISTS(SELECT 1 FROM memory_fact_sources f` + factSourceJoins + ` WHERE f.memory_id=` + memoryAlias + `.memory_id` + messageConstraint + `
+ AND (` + memoryAlias + `.source_conversation_id IS NULL OR ` + memoryAlias + `.source_conversation_id=c.id)
  AND s.bot_id=` + memoryAlias + `.bot_id AND ` + memoryAlias + `.subject_type='user' AND ` + memoryAlias + `.subject_id=s.sender_id::text
  AND ((` + memoryAlias + `.visibility='group' AND c.kind='group' AND ` + memoryAlias + `.owner_key=c.target_id::text)
  OR (` + memoryAlias + `.visibility='private_user' AND c.kind='private' AND ` + memoryAlias + `.owner_key=c.target_id::text AND c.target_id=s.sender_id)
  OR (` + memoryAlias + `.visibility='conversation' AND ` + memoryAlias + `.owner_key=c.id::text))` + sourceConditions + `)`
+}
+
+func localExtractionSourceAllowed(alias string) string {
+	return `(` + alias + `.origin<>'extraction' OR ` + alias + `.visibility='group' OR ` + alias + `.fact_key IS NOT NULL OR EXISTS (
+ SELECT 1 FROM (SELECT id message_id,memory_authorization_event_id authorization_event_id,NULL::timestamptz expires_at FROM messages) f` + factSourceJoins + `
+ WHERE s.id=` + alias + `.source_message_id AND s.bot_id=` + alias + `.bot_id AND s.sender_id=` + alias + `.source_sender_id
+ AND c.id=` + alias + `.source_conversation_id
+ AND ((` + alias + `.visibility='private_user' AND c.kind='private' AND c.target_id::text=` + alias + `.owner_key AND c.target_id=s.sender_id)
+ OR (` + alias + `.visibility='conversation' AND c.id::text=` + alias + `.owner_key))` + factSourceConditions + `))`
 }
 
 type factSourceQueryer interface {
@@ -230,8 +240,8 @@ func (r *Repo) finalizeFactCandidate(ctx context.Context, tx *db.Tx, batch domai
 		return true, false, true, nil
 	}
 	id = uuid.NewString()
-	if _, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,source,source_message_id,source_sender_id,origin,subject_type,subject_id,fact_key,dedupe_key,confidence,status)
- VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,'extraction',$9,$10,$11,$12,$13,'candidate')`, id, memory.BotID, memory.Visibility, memory.OwnerKey, memory.Content, memory.Source, memory.SourceMessageID, memory.SourceSenderID, memory.SubjectType, memory.SubjectID, memory.FactKey, memory.DedupeKey, memory.Confidence); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,source,source_message_id,source_sender_id,origin,subject_type,subject_id,fact_key,dedupe_key,confidence,status,source_conversation_id)
+ VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,'extraction',$9,$10,$11,$12,$13,'candidate',$14::uuid)`, id, memory.BotID, memory.Visibility, memory.OwnerKey, memory.Content, memory.Source, memory.SourceMessageID, memory.SourceSenderID, memory.SubjectType, memory.SubjectID, memory.FactKey, memory.DedupeKey, memory.Confidence, scope.ConversationID); err != nil {
 		return false, false, false, err
 	}
 	return true, true, false, insertFactSource(ctx, tx, id, memory.SourceMessageID, scope.AuthorizationEventID, expires)
@@ -457,6 +467,9 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
  WHERE NOT EXISTS (
  SELECT 1 FROM memories m LEFT JOIN messages source ON source.id=m.source_message_id
  WHERE m.memory_id=ref.id AND m.bot_id=$2 AND m.updated_at=ref.updated_at AND m.status='active'
+ AND (m.subject_type IS DISTINCT FROM 'user' OR ($3='private_user' AND m.subject_id=$4::bigint::text)
+ OR EXISTS(SELECT 1 FROM messages inbound WHERE inbound.id=$7 AND inbound.conversation_id=$5::uuid
+     AND inbound.bot_id=$2 AND inbound.direction='incoming' AND inbound.control_kind='' AND inbound.sender_id::text=m.subject_id))
  AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND ((m.visibility=$3 AND m.owner_key=$4::bigint::text)
    OR (m.visibility='conversation' AND m.owner_key=$5::uuid::text)
@@ -465,9 +478,10 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
        AND (m.source_sender_id IS NULL OR source.sender_id=m.source_sender_id)
        AND ($3<>'private_user' OR source.sender_id=$4::bigint)))
  AND (m.visibility<>'group' OR `+groupMemorySourceAllowed("m")+`)
+ AND `+localExtractionSourceAllowed("m")+`
  AND (m.fact_key IS NULL OR (m.approved_by<>'' AND `+FactSupportPredicate("m")+`))
  AND (ref.source_message_id IS NULL OR ($6 AND ((m.fact_key IS NULL AND source.id=ref.source_message_id AND source.bot_id=$2 AND source.conversation_id=$5::uuid)
  OR (m.fact_key IS NOT NULL AND `+FactSupportsMessage("m", "ref.source_message_id")+`))))
- ))`, raw, scope.BotID, visibility, scope.TargetID, scope.ConversationID, scope.AllowHistoryRead).Scan(&valid)
+ ))`, raw, scope.BotID, visibility, scope.TargetID, scope.ConversationID, scope.AllowHistoryRead, scope.InboundMessageID).Scan(&valid)
 	return valid, err
 }

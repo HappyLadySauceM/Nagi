@@ -474,6 +474,8 @@ func (s *Service) SearchVisible(ctx context.Context, in domain.SearchRequest) ([
 	if in.Limit <= 0 {
 		in.Limit = 5
 	}
+	in.ReplyJob = contracts.ReplyJobFrom(ctx)
+	in.AllowCrossGroup = s.crossGroupConsent
 	return s.searchVisible(ctx, in)
 }
 
@@ -562,9 +564,8 @@ func (s *Service) Recall(ctx context.Context, in contracts.RecallRequest) (contr
 	search := domain.SearchRequest{
 		BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID, Query: in.Query,
 	}
-	if s.crossGroupConsent {
-		search.ReplyJob = contracts.ReplyJobFrom(ctx)
-	}
+	search.ReplyJob = contracts.ReplyJobFrom(ctx)
+	search.AllowCrossGroup = s.crossGroupConsent
 	allowed, err := s.canRead(ctx, search)
 	if err != nil || !allowed {
 		return result, err
@@ -717,9 +718,8 @@ func (s *Service) RecallDetail(ctx context.Context, in contracts.DetailRequest) 
 		return contracts.Memory{}, false, fmt.Errorf("%w: %q", ErrInvalidID, in.MemoryID)
 	}
 	search := domain.SearchRequest{BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID}
-	if s.crossGroupConsent {
-		search.ReplyJob = contracts.ReplyJobFrom(ctx)
-	}
+	search.ReplyJob = contracts.ReplyJobFrom(ctx)
+	search.AllowCrossGroup = s.crossGroupConsent
 	allowed, err := s.canRead(ctx, search)
 	if err != nil || !allowed {
 		return contracts.Memory{}, false, err

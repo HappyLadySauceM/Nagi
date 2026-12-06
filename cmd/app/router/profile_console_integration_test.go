@@ -100,9 +100,15 @@ func TestMemoryProfileConsole(t *testing.T) {
 			INSERT INTO messages(conversation_id,bot_id,direction,platform_message_id,sender_id,text_content,segments,memory_authorization_event_id)
 			VALUES ($1,$2,'incoming',$3,$4,$5,jsonb_build_array(jsonb_build_object('type','text','data',jsonb_build_object('text',$5::text))),$6)
 			RETURNING id,created_at
+		), item AS (
+			INSERT INTO memories(memory_id,bot_id,visibility,owner_key,source_message_id,source_conversation_id,source_sender_id,
+				subject_type,subject_id,category,content,evidence_kind,structured_content,status,origin,created_at,updated_at)
+			SELECT gen_random_uuid(),$2,'conversation',$1::uuid::text,id,$1,$4,'user',$4::bigint::text,'interest',$5,'self_report',
+				jsonb_build_object('profile',true,'portable',$7::boolean,'explicit',$8::boolean),'active','extraction',created_at,created_at FROM source
+			RETURNING memory_id,source_message_id
 		)
-		INSERT INTO personal_profile_observations(bot_id,user_id,source_message_id,authorization_event_id,predicate,value,portable,explicit,forget,created_at)
-		SELECT $2,$4,id,$6,'interest',$5,$7,$8,false,created_at FROM source`,
+		INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id)
+		SELECT gen_random_uuid(),memory_id,source_message_id,$6 FROM item`,
 			conversation, botID, platformID, sender, value, event, kind == scopedomain.ScopeGroup, explicit)
 	}
 	source(bot, scopedomain.ScopeGroup, group, user, 100, "南山徒步", true, true)

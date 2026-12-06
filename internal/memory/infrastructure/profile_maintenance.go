@@ -26,7 +26,7 @@ const profileMaintenanceCandidates = `
    sum(f.recall_count) OVER item AS recall_count,
    max(f.last_recalled_at) OVER item AS last_recalled_at,
    string_agg(f.id::text||':'||f.xmin::text,',' ) OVER item_revision AS revision
- FROM personal_profile_observations f` + profileEvidenceJoins + `
+ FROM ` + profileRows + ` f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND c.kind=$3 AND c.target_id=$4
  AND f.bot_id=s.bot_id AND f.user_id=s.sender_id
  AND f.predicate='interest' AND NOT f.pinned AND NOT f.forget
@@ -41,7 +41,7 @@ func (r *Repo) registerProfileMaintenance(ctx context.Context) error {
  INSERT INTO memory_maintenance_runs(id,kind,bot_id,group_id,user_id)
  SELECT gen_random_uuid(),'profile_'||source_kind,bot_id,target_id,user_id FROM (
    SELECT DISTINCT f.bot_id,c.kind AS source_kind,c.target_id,f.user_id
-   FROM personal_profile_observations f`+profileEvidenceJoins+`
+   FROM `+profileRows+` f`+profileEvidenceJoins+`
    WHERE f.bot_id=s.bot_id AND f.user_id=s.sender_id AND f.predicate='interest'
    AND NOT f.forget AND NOT f.pinned AND f.superseded_at IS NULL AND f.archived_at IS NULL
    AND (c.kind='group' OR c.kind='private')`+factSourceConditions+`
@@ -54,7 +54,7 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 	if err := r.pool.QueryRow(ctx, `
  SELECT count(*) FROM (
  SELECT DISTINCT f.predicate,lower(btrim(f.value)),f.portable,c.id
- FROM personal_profile_observations f`+profileEvidenceJoins+`
+ FROM `+profileRows+` f`+profileEvidenceJoins+`
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget`+factSourceConditions+`) items`,
 		batch.Scope.BotID, batch.Scope.UserID).Scan(&batch.Count); err != nil {
@@ -115,7 +115,7 @@ func (r *Repo) finishProfileMaintenance(ctx context.Context, tx *db.Tx, batch do
 		if reason := selected[item.ID]; reason != "" {
 			err = r.archiveProfile(ctx, tx, key, reason)
 		} else {
-			_, err = tx.Exec(ctx, `UPDATE personal_profile_observations f SET maintenance_reviewed_at=clock_timestamp() WHERE `+profileLifecycleKey, key.args()...)
+			_, err = tx.Exec(ctx, `UPDATE memories SET maintenance_reviewed_at=clock_timestamp() WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+`) `, key.args()...)
 		}
 		if err != nil {
 			return err
@@ -155,9 +155,9 @@ func readProfileLifecycle(ctx context.Context, tx *db.Tx, botID, userID int64, s
  SELECT c.id::text,f.predicate,lower(btrim(f.value)),f.portable,f.pinned,f.predicate<>'interest',
    f.archived_at IS NOT NULL,f.purge_after IS NULL OR f.purge_after>statement_timestamp(),
    GREATEST(f.created_at,f.lifecycle_at),f.archived_at
- FROM personal_profile_observations f`+profileEvidenceJoins+`
+ FROM `+profileRows+` f`+profileEvidenceJoins+`
  WHERE f.id=$1 AND f.bot_id=$2 AND f.user_id=$3 AND c.kind=$4 AND c.target_id=$5 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
- AND NOT f.forget AND f.superseded_at IS NULL`+factSourceConditions+` FOR UPDATE OF f`, id, botID, userID, scopeKind, scopeID).
+ AND NOT f.forget AND f.superseded_at IS NULL`+factSourceConditions+``, id, botID, userID, scopeKind, scopeID).
 		Scan(&out.conversation, &out.predicate, &out.value, &out.portable, &out.pinned, &out.protected, &out.archived, &out.restorable, &out.updatedAt, &archivedAt)
 	out.archivedAt = archivedAt.Time
 	if errors.Is(err, sql.ErrNoRows) {
@@ -170,8 +170,8 @@ func (r *Repo) archiveProfile(ctx context.Context, tx *db.Tx, key profileLifecyc
 	archiveAt := time.Now().UTC().Truncate(time.Microsecond)
 	purgeAfter := archiveAt.Add(r.maintenance.ArchiveRetention.D())
 	_, err := tx.Exec(ctx, `
- UPDATE personal_profile_observations f SET archived_at=$7,lifecycle_at=$7,purge_after=$8,archive_reason=$9
- WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL`,
+ UPDATE memories SET archived_at=$7,updated_at=$7,purge_after=$8,archive_reason=$9,archive_previous_status=status,status='archived',authorization_version=authorization_version+1
+ WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL)`,
 		append(key.args(), archiveAt, purgeAfter, reason)...)
 	if err != nil {
 		return err
@@ -274,9 +274,9 @@ func (r *Repo) ProfileLifecycle(ctx context.Context, botID, userID int64, source
 			return memoryapp.ErrMemoryStatusConflict
 		}
 		_, err = tx.Exec(ctx, `
- UPDATE personal_profile_observations f SET archived_at=NULL,purge_after=NULL,archive_reason=NULL,
-   lifecycle_at=clock_timestamp(),maintenance_reviewed_at=clock_timestamp()
- WHERE `+profileLifecycleKey+` AND f.archived_at IS NOT NULL AND f.purge_after>statement_timestamp()`, key.args()...)
+ UPDATE memories SET archived_at=NULL,purge_after=NULL,archive_reason=NULL,
+   updated_at=clock_timestamp(),maintenance_reviewed_at=clock_timestamp(),status=COALESCE(archive_previous_status,'active'),archive_previous_status=NULL,authorization_version=authorization_version+1
+ WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND f.archived_at IS NOT NULL AND f.purge_after>statement_timestamp())`, key.args()...)
 		if err == nil {
 			err = r.restoreProfileCopies(ctx, tx, key)
 		}
@@ -284,8 +284,8 @@ func (r *Repo) ProfileLifecycle(ctx context.Context, botID, userID int64, source
 		if key.archived {
 			return memoryapp.ErrMemoryStatusConflict
 		}
-		_, err = tx.Exec(ctx, `UPDATE personal_profile_observations f SET pinned=$7,lifecycle_at=clock_timestamp()
-   WHERE `+profileLifecycleKey+` AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget AND f.pinned<>$7`,
+		_, err = tx.Exec(ctx, `UPDATE memories SET pinned=$7,updated_at=clock_timestamp(),authorization_version=authorization_version+1
+   WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget AND f.pinned<>$7)`,
 			append(key.args(), action == domain.MemoryPin)...)
 	case domain.MemoryForget:
 		err = forgetProfile(ctx, tx, key, true)
@@ -314,9 +314,9 @@ func forgetProfile(ctx context.Context, tx *db.Tx, key profileLifecycleKeyValue,
 	}
 	_, err := tx.Exec(ctx, `
  WITH gone AS (
-   DELETE FROM personal_profile_observations f WHERE `+group+`
-   AND NOT f.forget AND ($7 OR (f.archived_at IS NOT NULL AND NOT f.pinned AND f.purge_after<=statement_timestamp()))
-   RETURNING f.archive_reason
+   DELETE FROM memories WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+group+`
+   AND NOT f.forget AND ($7 OR (f.archived_at IS NOT NULL AND NOT f.pinned AND f.purge_after<=statement_timestamp())))
+   RETURNING archive_reason
  )
  INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent)
  SELECT gen_random_uuid(),'profile',`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$6::uuid")+`,
@@ -329,7 +329,7 @@ func forgetProfile(ctx context.Context, tx *db.Tx, key profileLifecycleKeyValue,
 func (r *Repo) purgeProfileArchives(ctx context.Context) error {
 	rows, err := r.pool.Query(ctx, `
  SELECT DISTINCT f.bot_id,f.user_id,c.id::text,f.predicate,lower(btrim(f.value)),f.portable
- FROM personal_profile_observations f JOIN messages s ON s.id=f.source_message_id JOIN conversations c ON c.id=s.conversation_id
+ FROM `+profileRows+` f JOIN messages s ON s.id=f.source_message_id JOIN conversations c ON c.id=s.conversation_id
  WHERE f.archived_at IS NOT NULL AND NOT f.pinned AND f.purge_after<=statement_timestamp()
  ORDER BY f.bot_id,f.user_id,c.id::text,f.predicate,lower(btrim(f.value)),f.portable LIMIT 100`)
 	if err != nil {
@@ -377,7 +377,7 @@ func profileHasCapacity(ctx context.Context, tx *db.Tx, botID, userID int64, cap
 	err := tx.QueryRow(ctx, `
  SELECT count(*)<$3 FROM (
    SELECT DISTINCT f.predicate,lower(btrim(f.value)),f.portable,s.conversation_id
-   FROM personal_profile_observations f`+profileEvidenceJoins+`
+   FROM `+profileRows+` f`+profileEvidenceJoins+`
    WHERE f.bot_id=$1 AND f.user_id=$2 AND NOT f.forget AND f.archived_at IS NULL AND f.superseded_at IS NULL
    AND f.bot_id=s.bot_id AND f.user_id=s.sender_id`+factSourceConditions+`
  ) items`, botID, userID, capacity).Scan(&allowed)
@@ -394,7 +394,7 @@ func (r *Repo) canStoreProfileObservation(ctx context.Context, tx *db.Tx, scope 
 	}
 	var allowed bool
 	err = tx.QueryRow(ctx, `
- SELECT count(*)<8 FROM personal_profile_observations f WHERE `+profileLifecycleKey+`
+ SELECT count(*)<8 FROM `+profileRows+` f WHERE `+profileLifecycleKey+`
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget`,
 		scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)), observation.Portable, scope.ConversationID).Scan(&allowed)
 	if err != nil || !allowed {
@@ -404,7 +404,7 @@ func (r *Repo) canStoreProfileObservation(ctx context.Context, tx *db.Tx, scope 
 		return true, nil
 	}
 	var exists bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM personal_profile_observations f WHERE `+profileLifecycleKey+`
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+profileRows+` f WHERE `+profileLifecycleKey+`
    AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget)`,
 		scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)), observation.Portable, scope.ConversationID).Scan(&exists)
 	if err != nil || exists {
@@ -432,7 +432,7 @@ func profileCopyBlocked(ctx context.Context, tx *db.Tx, scope domain.ExtractionS
    OR ($7 AND x.fingerprint=`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "'"+portableProfileScope+"'::uuid")+`))
      AND (x.permanent OR s.created_at<=x.forgotten_at)
  ) OR EXISTS (
-   SELECT 1 FROM personal_profile_observations f JOIN messages s ON s.id=f.source_message_id
+   SELECT 1 FROM `+profileRows+` f JOIN messages s ON s.id=f.source_message_id
    WHERE f.bot_id=$1 AND f.user_id=$2 AND f.predicate=$3 AND lower(btrim(f.value))=$4 AND s.conversation_id=$5::uuid
      AND f.archived_at IS NOT NULL
  )`, scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)), scope.ConversationID, messageID, observation.Portable).Scan(&blocked)
@@ -444,11 +444,12 @@ func legacyProfileCopies(ctx context.Context, tx *db.Tx, scope domain.Extraction
  SELECT m.memory_id::text,m.visibility,m.content FROM memories m
  WHERE EXISTS(SELECT 1 FROM messages s JOIN conversations c ON c.id=s.conversation_id AND c.bot_id=s.bot_id
    WHERE (s.conversation_id=$3::uuid OR ($4 AND c.kind='group' AND NOT EXISTS(
-       SELECT 1 FROM personal_profile_observations local
+       SELECT 1 FROM `+profileRows+` local
        WHERE local.source_message_id=s.id AND local.predicate=$5 AND lower(btrim(local.value))=$6 AND NOT local.portable
    ))) AND s.sender_id=$2 AND s.bot_id=m.bot_id
    AND (s.id=m.source_message_id OR EXISTS(SELECT 1 FROM memory_fact_sources f WHERE f.memory_id=m.memory_id AND f.message_id=s.id)))
  AND m.bot_id=$1 AND m.subject_id=$2::bigint::text AND m.subject_type='user' AND m.origin='extraction'
+ AND NOT COALESCE(m.structured_content @> '{"profile":true}',false)
  AND m.visibility IN ('group','private_user','conversation') ORDER BY m.memory_id FOR UPDATE OF m`, scope.BotID, userID, scope.ConversationID, observation.Portable, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)))
 	if err != nil {
 		return nil, err
@@ -502,33 +503,25 @@ func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.Ex
 	return err
 }
 
-func applyExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, observation domain.ProfileObservation) error {
-	if observation.Portable {
-		portable := scope
-		portable.ConversationID = portableProfileScope
-		if err := recordExplicitProfileForget(ctx, tx, portable, userID, observation); err != nil {
+func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation) error {
+	if _, err := tx.Exec(ctx, `
+ UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
+ WHERE bot_id=$1 AND subject_type='user' AND subject_id=$2::bigint::text AND source_conversation_id=$3::uuid
+ AND category=$4 AND lower(btrim(content))=lower(btrim($5)) AND status='active'
+ AND structured_content @> '{"profile":true}'`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value); err != nil {
+		return err
+	}
+	correction.Portable = false
+	copies, err := legacyProfileCopies(ctx, tx, scope, userID, correction)
+	if err != nil {
+		return err
+	}
+	for _, memory := range copies {
+		if err := updateMemoryStatus(ctx, tx, memory.ID, string(domain.StatusActive), string(domain.StatusSuperseded), ""); err != nil && !errors.Is(err, memoryapp.ErrMemoryStatusConflict) {
 			return err
 		}
-		if err := forgetLegacyProfileCopies(ctx, tx, portable, userID, observation); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `DELETE FROM personal_profile_observations
- WHERE bot_id=$1 AND user_id=$2 AND predicate=$3 AND lower(btrim(value))=$4 AND portable`,
-			scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)))
-		return err
 	}
-	if err := recordExplicitProfileForget(ctx, tx, scope, userID, observation); err != nil {
-		return err
-	}
-	key := profileLifecycleKeyValue{botID: scope.BotID, userID: userID, predicate: observation.Predicate, value: strings.ToLower(strings.TrimSpace(observation.Value)),
-		portable: observation.Portable, conversation: scope.ConversationID}
-	if err := forgetProfile(ctx, tx, key, true); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM personal_profile_observations f WHERE `+profileLifecycleKey+` AND f.forget`, key.args()...); err != nil {
-		return err
-	}
-	return forgetLegacyProfileCopies(ctx, tx, scope, userID, observation)
+	return nil
 }
 
 func forgetProfileCopyOfGroupMemory(ctx context.Context, tx *db.Tx, id string) error {

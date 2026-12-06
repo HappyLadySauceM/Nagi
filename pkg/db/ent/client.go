@@ -6178,6 +6178,22 @@ func (c *MemoryClient) GetX(ctx context.Context, id uuid.UUID) *Memory {
 	return obj
 }
 
+// QuerySourceConversation queries the source_conversation edge of a Memory.
+func (c *MemoryClient) QuerySourceConversation(_m *Memory) *ConversationQuery {
+	query := (&ConversationClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memory.Table, memory.FieldID, id),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, memory.SourceConversationTable, memory.SourceConversationColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryFactSources queries the fact_sources edge of a Memory.
 func (c *MemoryClient) QueryFactSources(_m *Memory) *MemoryFactSourceQuery {
 	query := (&MemoryFactSourceClient{config: c.config}).Query()
@@ -6506,6 +6522,22 @@ func (c *MemoryConsentGrantClient) GetX(ctx context.Context, id int64) *MemoryCo
 		panic(err)
 	}
 	return obj
+}
+
+// QueryTargetConversation queries the target_conversation edge of a MemoryConsentGrant.
+func (c *MemoryConsentGrantClient) QueryTargetConversation(_m *MemoryConsentGrant) *ConversationQuery {
+	query := (&ConversationClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memoryconsentgrant.Table, memoryconsentgrant.FieldID, id),
+			sqlgraph.To(conversation.Table, conversation.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, memoryconsentgrant.TargetConversationTable, memoryconsentgrant.TargetConversationColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
 }
 
 // QueryProposal queries the proposal edge of a MemoryConsentGrant.

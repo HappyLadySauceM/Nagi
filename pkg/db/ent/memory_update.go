@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -74,6 +75,58 @@ func (_u *MemoryUpdate) SetNillableOwnerKey(v *string) *MemoryUpdate {
 	return _u
 }
 
+// SetCategory sets the "category" field.
+func (_u *MemoryUpdate) SetCategory(v string) *MemoryUpdate {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableCategory(v *string) *MemoryUpdate {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
+// ClearCategory clears the value of the "category" field.
+func (_u *MemoryUpdate) ClearCategory() *MemoryUpdate {
+	_u.mutation.ClearCategory()
+	return _u
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (_u *MemoryUpdate) SetEvidenceKind(v string) *MemoryUpdate {
+	_u.mutation.SetEvidenceKind(v)
+	return _u
+}
+
+// SetNillableEvidenceKind sets the "evidence_kind" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableEvidenceKind(v *string) *MemoryUpdate {
+	if v != nil {
+		_u.SetEvidenceKind(*v)
+	}
+	return _u
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (_u *MemoryUpdate) ClearEvidenceKind() *MemoryUpdate {
+	_u.mutation.ClearEvidenceKind()
+	return _u
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (_u *MemoryUpdate) SetStructuredContent(v map[string]interface{}) *MemoryUpdate {
+	_u.mutation.SetStructuredContent(v)
+	return _u
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (_u *MemoryUpdate) ClearStructuredContent() *MemoryUpdate {
+	_u.mutation.ClearStructuredContent()
+	return _u
+}
+
 // SetContent sets the "content" field.
 func (_u *MemoryUpdate) SetContent(v string) *MemoryUpdate {
 	_u.mutation.SetContent(v)
@@ -106,6 +159,26 @@ func (_u *MemoryUpdate) SetNillableAuthorizationVersion(v *int64) *MemoryUpdate 
 // AddAuthorizationVersion adds value to the "authorization_version" field.
 func (_u *MemoryUpdate) AddAuthorizationVersion(v int64) *MemoryUpdate {
 	_u.mutation.AddAuthorizationVersion(v)
+	return _u
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (_u *MemoryUpdate) SetSourceConversationID(v uuid.UUID) *MemoryUpdate {
+	_u.mutation.SetSourceConversationID(v)
+	return _u
+}
+
+// SetNillableSourceConversationID sets the "source_conversation_id" field if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableSourceConversationID(v *uuid.UUID) *MemoryUpdate {
+	if v != nil {
+		_u.SetSourceConversationID(*v)
+	}
+	return _u
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (_u *MemoryUpdate) ClearSourceConversationID() *MemoryUpdate {
+	_u.mutation.ClearSourceConversationID()
 	return _u
 }
 
@@ -530,6 +603,11 @@ func (_u *MemoryUpdate) SetNillableUpdatedAt(v *time.Time) *MemoryUpdate {
 	return _u
 }
 
+// SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
+func (_u *MemoryUpdate) SetSourceConversation(v *Conversation) *MemoryUpdate {
+	return _u.SetSourceConversationID(v.ID)
+}
+
 // AddFactSourceIDs adds the "fact_sources" edge to the MemoryFactSource entity by IDs.
 func (_u *MemoryUpdate) AddFactSourceIDs(ids ...uuid.UUID) *MemoryUpdate {
 	_u.mutation.AddFactSourceIDs(ids...)
@@ -578,6 +656,12 @@ func (_u *MemoryUpdate) SetSourceMessageIDRef(v *Message) *MemoryUpdate {
 // Mutation returns the MemoryMutation object of the builder.
 func (_u *MemoryUpdate) Mutation() *MemoryMutation {
 	return _u.mutation
+}
+
+// ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
+func (_u *MemoryUpdate) ClearSourceConversation() *MemoryUpdate {
+	_u.mutation.ClearSourceConversation()
+	return _u
 }
 
 // ClearFactSources clears all "fact_sources" edges to the MemoryFactSource entity.
@@ -665,6 +749,24 @@ func (_u *MemoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.OwnerKey(); ok {
 		_spec.SetField(memory.FieldOwnerKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(memory.FieldCategory, field.TypeString, value)
+	}
+	if _u.mutation.CategoryCleared() {
+		_spec.ClearField(memory.FieldCategory, field.TypeString)
+	}
+	if value, ok := _u.mutation.EvidenceKind(); ok {
+		_spec.SetField(memory.FieldEvidenceKind, field.TypeString, value)
+	}
+	if _u.mutation.EvidenceKindCleared() {
+		_spec.ClearField(memory.FieldEvidenceKind, field.TypeString)
+	}
+	if value, ok := _u.mutation.StructuredContent(); ok {
+		_spec.SetField(memory.FieldStructuredContent, field.TypeJSON, value)
+	}
+	if _u.mutation.StructuredContentCleared() {
+		_spec.ClearField(memory.FieldStructuredContent, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(memory.FieldContent, field.TypeString, value)
@@ -785,6 +887,35 @@ func (_u *MemoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.SourceConversationCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memory.SourceConversationTable,
+			Columns: []string{memory.SourceConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SourceConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memory.SourceConversationTable,
+			Columns: []string{memory.SourceConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.FactSourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -951,6 +1082,58 @@ func (_u *MemoryUpdateOne) SetNillableOwnerKey(v *string) *MemoryUpdateOne {
 	return _u
 }
 
+// SetCategory sets the "category" field.
+func (_u *MemoryUpdateOne) SetCategory(v string) *MemoryUpdateOne {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableCategory(v *string) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
+// ClearCategory clears the value of the "category" field.
+func (_u *MemoryUpdateOne) ClearCategory() *MemoryUpdateOne {
+	_u.mutation.ClearCategory()
+	return _u
+}
+
+// SetEvidenceKind sets the "evidence_kind" field.
+func (_u *MemoryUpdateOne) SetEvidenceKind(v string) *MemoryUpdateOne {
+	_u.mutation.SetEvidenceKind(v)
+	return _u
+}
+
+// SetNillableEvidenceKind sets the "evidence_kind" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableEvidenceKind(v *string) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetEvidenceKind(*v)
+	}
+	return _u
+}
+
+// ClearEvidenceKind clears the value of the "evidence_kind" field.
+func (_u *MemoryUpdateOne) ClearEvidenceKind() *MemoryUpdateOne {
+	_u.mutation.ClearEvidenceKind()
+	return _u
+}
+
+// SetStructuredContent sets the "structured_content" field.
+func (_u *MemoryUpdateOne) SetStructuredContent(v map[string]interface{}) *MemoryUpdateOne {
+	_u.mutation.SetStructuredContent(v)
+	return _u
+}
+
+// ClearStructuredContent clears the value of the "structured_content" field.
+func (_u *MemoryUpdateOne) ClearStructuredContent() *MemoryUpdateOne {
+	_u.mutation.ClearStructuredContent()
+	return _u
+}
+
 // SetContent sets the "content" field.
 func (_u *MemoryUpdateOne) SetContent(v string) *MemoryUpdateOne {
 	_u.mutation.SetContent(v)
@@ -983,6 +1166,26 @@ func (_u *MemoryUpdateOne) SetNillableAuthorizationVersion(v *int64) *MemoryUpda
 // AddAuthorizationVersion adds value to the "authorization_version" field.
 func (_u *MemoryUpdateOne) AddAuthorizationVersion(v int64) *MemoryUpdateOne {
 	_u.mutation.AddAuthorizationVersion(v)
+	return _u
+}
+
+// SetSourceConversationID sets the "source_conversation_id" field.
+func (_u *MemoryUpdateOne) SetSourceConversationID(v uuid.UUID) *MemoryUpdateOne {
+	_u.mutation.SetSourceConversationID(v)
+	return _u
+}
+
+// SetNillableSourceConversationID sets the "source_conversation_id" field if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableSourceConversationID(v *uuid.UUID) *MemoryUpdateOne {
+	if v != nil {
+		_u.SetSourceConversationID(*v)
+	}
+	return _u
+}
+
+// ClearSourceConversationID clears the value of the "source_conversation_id" field.
+func (_u *MemoryUpdateOne) ClearSourceConversationID() *MemoryUpdateOne {
+	_u.mutation.ClearSourceConversationID()
 	return _u
 }
 
@@ -1407,6 +1610,11 @@ func (_u *MemoryUpdateOne) SetNillableUpdatedAt(v *time.Time) *MemoryUpdateOne {
 	return _u
 }
 
+// SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
+func (_u *MemoryUpdateOne) SetSourceConversation(v *Conversation) *MemoryUpdateOne {
+	return _u.SetSourceConversationID(v.ID)
+}
+
 // AddFactSourceIDs adds the "fact_sources" edge to the MemoryFactSource entity by IDs.
 func (_u *MemoryUpdateOne) AddFactSourceIDs(ids ...uuid.UUID) *MemoryUpdateOne {
 	_u.mutation.AddFactSourceIDs(ids...)
@@ -1455,6 +1663,12 @@ func (_u *MemoryUpdateOne) SetSourceMessageIDRef(v *Message) *MemoryUpdateOne {
 // Mutation returns the MemoryMutation object of the builder.
 func (_u *MemoryUpdateOne) Mutation() *MemoryMutation {
 	return _u.mutation
+}
+
+// ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
+func (_u *MemoryUpdateOne) ClearSourceConversation() *MemoryUpdateOne {
+	_u.mutation.ClearSourceConversation()
+	return _u
 }
 
 // ClearFactSources clears all "fact_sources" edges to the MemoryFactSource entity.
@@ -1572,6 +1786,24 @@ func (_u *MemoryUpdateOne) sqlSave(ctx context.Context) (_node *Memory, err erro
 	}
 	if value, ok := _u.mutation.OwnerKey(); ok {
 		_spec.SetField(memory.FieldOwnerKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(memory.FieldCategory, field.TypeString, value)
+	}
+	if _u.mutation.CategoryCleared() {
+		_spec.ClearField(memory.FieldCategory, field.TypeString)
+	}
+	if value, ok := _u.mutation.EvidenceKind(); ok {
+		_spec.SetField(memory.FieldEvidenceKind, field.TypeString, value)
+	}
+	if _u.mutation.EvidenceKindCleared() {
+		_spec.ClearField(memory.FieldEvidenceKind, field.TypeString)
+	}
+	if value, ok := _u.mutation.StructuredContent(); ok {
+		_spec.SetField(memory.FieldStructuredContent, field.TypeJSON, value)
+	}
+	if _u.mutation.StructuredContentCleared() {
+		_spec.ClearField(memory.FieldStructuredContent, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(memory.FieldContent, field.TypeString, value)
@@ -1692,6 +1924,35 @@ func (_u *MemoryUpdateOne) sqlSave(ctx context.Context) (_node *Memory, err erro
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.SourceConversationCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memory.SourceConversationTable,
+			Columns: []string{memory.SourceConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SourceConversationIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: false,
+			Table:   memory.SourceConversationTable,
+			Columns: []string{memory.SourceConversationColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(conversation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.FactSourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -726,47 +726,47 @@ func init() {
 	// memory.DefaultOwnerKey holds the default value on creation for the owner_key field.
 	memory.DefaultOwnerKey = memoryDescOwnerKey.Default.(string)
 	// memoryDescAuthorizationVersion is the schema descriptor for authorization_version field.
-	memoryDescAuthorizationVersion := memoryFields[5].Descriptor()
+	memoryDescAuthorizationVersion := memoryFields[8].Descriptor()
 	// memory.DefaultAuthorizationVersion holds the default value on creation for the authorization_version field.
 	memory.DefaultAuthorizationVersion = memoryDescAuthorizationVersion.Default.(int64)
 	// memoryDescSource is the schema descriptor for source field.
-	memoryDescSource := memoryFields[7].Descriptor()
+	memoryDescSource := memoryFields[11].Descriptor()
 	// memory.DefaultSource holds the default value on creation for the source field.
 	memory.DefaultSource = memoryDescSource.Default.(string)
 	// memoryDescOrigin is the schema descriptor for origin field.
-	memoryDescOrigin := memoryFields[9].Descriptor()
+	memoryDescOrigin := memoryFields[13].Descriptor()
 	// memory.DefaultOrigin holds the default value on creation for the origin field.
 	memory.DefaultOrigin = memoryDescOrigin.Default.(string)
 	// memoryDescReviewReason is the schema descriptor for review_reason field.
-	memoryDescReviewReason := memoryFields[14].Descriptor()
+	memoryDescReviewReason := memoryFields[18].Descriptor()
 	// memory.DefaultReviewReason holds the default value on creation for the review_reason field.
 	memory.DefaultReviewReason = memoryDescReviewReason.Default.(string)
 	// memoryDescConfidence is the schema descriptor for confidence field.
-	memoryDescConfidence := memoryFields[15].Descriptor()
+	memoryDescConfidence := memoryFields[19].Descriptor()
 	// memory.DefaultConfidence holds the default value on creation for the confidence field.
 	memory.DefaultConfidence = memoryDescConfidence.Default.(float32)
 	// memoryDescStatus is the schema descriptor for status field.
-	memoryDescStatus := memoryFields[16].Descriptor()
+	memoryDescStatus := memoryFields[20].Descriptor()
 	// memory.DefaultStatus holds the default value on creation for the status field.
 	memory.DefaultStatus = memoryDescStatus.Default.(string)
 	// memoryDescApprovedBy is the schema descriptor for approved_by field.
-	memoryDescApprovedBy := memoryFields[17].Descriptor()
+	memoryDescApprovedBy := memoryFields[21].Descriptor()
 	// memory.DefaultApprovedBy holds the default value on creation for the approved_by field.
 	memory.DefaultApprovedBy = memoryDescApprovedBy.Default.(string)
 	// memoryDescPinned is the schema descriptor for pinned field.
-	memoryDescPinned := memoryFields[19].Descriptor()
+	memoryDescPinned := memoryFields[23].Descriptor()
 	// memory.DefaultPinned holds the default value on creation for the pinned field.
 	memory.DefaultPinned = memoryDescPinned.Default.(bool)
 	// memoryDescRecallCount is the schema descriptor for recall_count field.
-	memoryDescRecallCount := memoryFields[25].Descriptor()
+	memoryDescRecallCount := memoryFields[29].Descriptor()
 	// memory.DefaultRecallCount holds the default value on creation for the recall_count field.
 	memory.DefaultRecallCount = memoryDescRecallCount.Default.(int64)
 	// memoryDescCreatedAt is the schema descriptor for created_at field.
-	memoryDescCreatedAt := memoryFields[27].Descriptor()
+	memoryDescCreatedAt := memoryFields[31].Descriptor()
 	// memory.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memory.DefaultCreatedAt = memoryDescCreatedAt.Default.(func() time.Time)
 	// memoryDescUpdatedAt is the schema descriptor for updated_at field.
-	memoryDescUpdatedAt := memoryFields[28].Descriptor()
+	memoryDescUpdatedAt := memoryFields[32].Descriptor()
 	// memory.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	memory.DefaultUpdatedAt = memoryDescUpdatedAt.Default.(func() time.Time)
 	memoryconsenteventFields := nagi.MemoryConsentEvent{}.Fields()
@@ -778,25 +778,25 @@ func init() {
 	memoryconsentgrantFields := nagi.MemoryConsentGrant{}.Fields()
 	_ = memoryconsentgrantFields
 	// memoryconsentgrantDescStateVersion is the schema descriptor for state_version field.
-	memoryconsentgrantDescStateVersion := memoryconsentgrantFields[9].Descriptor()
+	memoryconsentgrantDescStateVersion := memoryconsentgrantFields[10].Descriptor()
 	// memoryconsentgrant.DefaultStateVersion holds the default value on creation for the state_version field.
 	memoryconsentgrant.DefaultStateVersion = memoryconsentgrantDescStateVersion.Default.(int64)
 	// memoryconsentgrantDescRevocationSource is the schema descriptor for revocation_source field.
-	memoryconsentgrantDescRevocationSource := memoryconsentgrantFields[11].Descriptor()
+	memoryconsentgrantDescRevocationSource := memoryconsentgrantFields[12].Descriptor()
 	// memoryconsentgrant.DefaultRevocationSource holds the default value on creation for the revocation_source field.
 	memoryconsentgrant.DefaultRevocationSource = memoryconsentgrantDescRevocationSource.Default.(string)
 	memoryconsentproposalFields := nagi.MemoryConsentProposal{}.Fields()
 	_ = memoryconsentproposalFields
 	// memoryconsentproposalDescStatus is the schema descriptor for status field.
-	memoryconsentproposalDescStatus := memoryconsentproposalFields[11].Descriptor()
+	memoryconsentproposalDescStatus := memoryconsentproposalFields[12].Descriptor()
 	// memoryconsentproposal.DefaultStatus holds the default value on creation for the status field.
 	memoryconsentproposal.DefaultStatus = memoryconsentproposalDescStatus.Default.(string)
 	// memoryconsentproposalDescStateVersion is the schema descriptor for state_version field.
-	memoryconsentproposalDescStateVersion := memoryconsentproposalFields[12].Descriptor()
+	memoryconsentproposalDescStateVersion := memoryconsentproposalFields[13].Descriptor()
 	// memoryconsentproposal.DefaultStateVersion holds the default value on creation for the state_version field.
 	memoryconsentproposal.DefaultStateVersion = memoryconsentproposalDescStateVersion.Default.(int64)
 	// memoryconsentproposalDescCreatedAt is the schema descriptor for created_at field.
-	memoryconsentproposalDescCreatedAt := memoryconsentproposalFields[13].Descriptor()
+	memoryconsentproposalDescCreatedAt := memoryconsentproposalFields[14].Descriptor()
 	// memoryconsentproposal.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memoryconsentproposal.DefaultCreatedAt = memoryconsentproposalDescCreatedAt.Default.(func() time.Time)
 	memoryextractioncursorFields := nagi.MemoryExtractionCursor{}.Fields()

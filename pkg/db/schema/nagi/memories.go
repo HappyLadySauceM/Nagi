@@ -19,8 +19,12 @@ func (Memory) Fields() []ent.Field {
 		field.Int64("bot_id").SchemaType(map[string]string{"postgres": "bigint"}),
 		field.String("visibility").SchemaType(map[string]string{"postgres": "text"}),
 		field.String("owner_key").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("''::text")).Default(""),
+		field.String("category").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
+		field.String("evidence_kind").SchemaType(map[string]string{"postgres": "text"}).Optional().Nillable(),
+		field.JSON("structured_content", map[string]any{}).Optional(),
 		field.String("content").SchemaType(map[string]string{"postgres": "text"}),
 		field.Int64("authorization_version").Default(1).Annotations(entsql.DefaultExpr("1")),
+		field.UUID("source_conversation_id", uuid.UUID{}).Optional().Nillable(),
 		field.Int64("source_message_id").SchemaType(map[string]string{"postgres": "bigint"}).Optional().Nillable(),
 		field.String("source").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("''::text")).Default(""),
 		field.Int64("source_sender_id").SchemaType(map[string]string{"postgres": "bigint"}).Optional().Nillable(),
@@ -47,12 +51,12 @@ func (Memory) Fields() []ent.Field {
 	}
 }
 func (Memory) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "memories", Checks: map[string]string{"memories_visibility_check": "((visibility = ANY (ARRAY['bot_shared'::text, 'group'::text, 'private_user'::text, 'conversation'::text])))", "memories_status_check": "((status = ANY (ARRAY['candidate'::text, 'active'::text, 'superseded'::text, 'deleted'::text, 'archived'::text])))", "memories_subject_type_check": "((subject_type IS NULL) OR (subject_type = ANY (ARRAY['user'::text, 'group'::text, 'unknown'::text])))", "memories_origin_check": "((origin = ANY (ARRAY['manual'::text, 'extraction'::text])))"}}}
+	return []schema.Annotation{entsql.Annotation{Table: "memories", Checks: map[string]string{"memories_visibility_check": "((visibility = ANY (ARRAY['bot_shared'::text, 'group'::text, 'private_user'::text, 'conversation'::text])))", "memories_status_check": "((status = ANY (ARRAY['candidate'::text, 'active'::text, 'superseded'::text, 'deleted'::text, 'archived'::text])))", "memories_subject_type_check": "((subject_type IS NULL) OR (subject_type = ANY (ARRAY['user'::text, 'group'::text, 'unknown'::text, 'relationship'::text, 'agent'::text])))", "memories_origin_check": "((origin = ANY (ARRAY['manual'::text, 'extraction'::text])))"}}}
 }
 func (Memory) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("purge_after", "id").StorageKey("memories_due_purge").Annotations(entsql.IndexWhere("(purge_after IS NOT NULL)")), index.Fields("bot_id", "visibility", "owner_key", "fact_key").Unique().StorageKey("memories_fact_key_live").Annotations(entsql.IndexWhere("((fact_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))")), index.Fields("bot_id", "visibility", "owner_key", "status").StorageKey("memories_visibility"), index.Fields("dedupe_key").Unique().StorageKey("memories_dedupe_key").Annotations(entsql.IndexWhere("((dedupe_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))"))}
+	return []ent.Index{index.Fields("bot_id", "source_conversation_id", "subject_type", "subject_id", "status").StorageKey("memories_conversation_subject"), index.Fields("purge_after", "id").StorageKey("memories_due_purge").Annotations(entsql.IndexWhere("(purge_after IS NOT NULL)")), index.Fields("bot_id", "visibility", "owner_key", "fact_key").Unique().StorageKey("memories_fact_key_live").Annotations(entsql.IndexWhere("((fact_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))")), index.Fields("bot_id", "visibility", "owner_key", "status").StorageKey("memories_visibility"), index.Fields("dedupe_key").Unique().StorageKey("memories_dedupe_key").Annotations(entsql.IndexWhere("((dedupe_key IS NOT NULL) AND (status = ANY (ARRAY['candidate'::text, 'active'::text])))"))}
 }
 
 func (Memory) Edges() []ent.Edge {
-	return []ent.Edge{edge.To("fact_sources", MemoryFactSource.Type).Annotations(entsql.OnDelete("CASCADE")), edge.From("bot_id_ref", BotAccount.Type).Ref("memories_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required(), edge.From("source_message_id_ref", Message.Type).Ref("memories_source_message_id").Field("source_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
+	return []ent.Edge{edge.To("source_conversation", Conversation.Type).Field("source_conversation_id").Unique().Annotations(entsql.OnDelete("SET NULL")), edge.To("fact_sources", MemoryFactSource.Type).Annotations(entsql.OnDelete("CASCADE")), edge.From("bot_id_ref", BotAccount.Type).Ref("memories_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required(), edge.From("source_message_id_ref", Message.Type).Ref("memories_source_message_id").Field("source_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
 }

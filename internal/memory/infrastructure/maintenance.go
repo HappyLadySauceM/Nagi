@@ -485,10 +485,6 @@ collect:
 	for use, n := range counts {
 		statement := `UPDATE memories SET recall_count=recall_count+$2,last_recalled_at=clock_timestamp()
  WHERE memory_id=$1 AND status='active'`
-		if use.profile {
-			statement = `UPDATE personal_profile_observations SET recall_count=recall_count+$2,last_recalled_at=clock_timestamp()
- WHERE id=$1 AND archived_at IS NULL AND superseded_at IS NULL AND NOT forget`
-		}
 		if _, err := r.pool.Exec(ctx, statement, use.id, n); err != nil {
 			return fmt.Errorf("memory maintenance: record recall count: %w", err)
 		}
@@ -517,7 +513,7 @@ func (r *Repo) archiveInactiveMemory(ctx context.Context) error {
  SELECT bot_id FROM (
  SELECT m.bot_id,m.updated_at AS changed_at FROM memories m WHERE `+inactiveGroupMemoryPredicate()+`
  UNION ALL
- SELECT f.bot_id,f.created_at AS changed_at FROM personal_profile_observations f WHERE `+inactiveProfileMemory+`
+ SELECT f.bot_id,f.created_at AS changed_at FROM `+profileRows+` f WHERE `+inactiveProfileMemory+`
  ) inactive ORDER BY changed_at,bot_id LIMIT 1`).Scan(&botID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -566,10 +562,10 @@ func (r *Repo) archiveInactiveMemory(ctx context.Context) error {
 		}
 	}
 	if _, err = tx.Exec(ctx, `
- UPDATE personal_profile_observations f SET archived_at=clock_timestamp(),lifecycle_at=clock_timestamp(),
+ UPDATE memories m SET archived_at=clock_timestamp(),updated_at=clock_timestamp(),archive_previous_status=status,status='archived',authorization_version=authorization_version+1,
    purge_after=clock_timestamp()+make_interval(secs=>$2),
-   archive_reason=CASE WHEN f.superseded_at IS NOT NULL THEN 'superseded' ELSE 'source_unavailable' END
- WHERE f.id IN (SELECT f.id FROM personal_profile_observations f WHERE f.bot_id=$1 AND `+inactiveProfileMemory+`
+   archive_reason=CASE WHEN m.status='superseded' THEN 'superseded' ELSE 'source_unavailable' END
+ WHERE m.memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE f.bot_id=$1 AND `+inactiveProfileMemory+`
    ORDER BY f.created_at,f.id LIMIT 100)`, botID, r.maintenance.ArchiveRetention.D().Seconds()); err != nil {
 		return err
 	}
