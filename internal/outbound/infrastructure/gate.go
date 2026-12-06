@@ -150,12 +150,21 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 		var stale bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) d
  LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(s.input#>'{Request,Delta}','null'::jsonb),'[]'::jsonb) AS delta) observed
- WHERE d.reason_code='wait_unanswered' AND NOT EXISTS (
+ CROSS JOIN LATERAL (SELECT
+  COALESCE(NULLIF(s.input#>'{Request,Delta}','null'::jsonb),'[]'::jsonb) ||
+  COALESCE(NULLIF(s.input#>'{Request,Accumulated}','null'::jsonb),'[]'::jsonb) AS delta) observed
+ WHERE d.reason_code='wait_unanswered' AND ((s.input @> '{"GroupParticipation":true}' AND (NOT $4 OR $5>1)) OR NOT EXISTS (
  SELECT 1 FROM intent_requests r JOIN message_jobs j ON j.id=r.origin_job_id
  JOIN group_topics t ON t.id=$2 AND t.conversation_id=r.conversation_id AND NOT t.closed AND t.expires_at>$3
+ JOIN LATERAL (SELECT enabled,reply_mode,store_messages,allow_history_read,tool_permissions FROM scope_policies
+   WHERE bot_id=r.bot_id AND scope_type='group' AND scope_id IN (0,r.scope_id) ORDER BY scope_id DESC LIMIT 1) p
+   ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
+     AND COALESCE(p.tool_permissions->'qq.reply.current','true'::jsonb)='true'::jsonb
  CROSS JOIN (SELECT $3::timestamptz AS at) quiet_clock
- WHERE j.id=$1 AND r.thread_key='topic:' || t.id`+ordering.QuietEvidenceSQL+`))`, delivery.job, delivery.topic, now).Scan(&stale)
+ WHERE j.id=$1 AND r.thread_key='topic:' || t.id
+ AND NOT EXISTS (SELECT 1 FROM intent_silences sil WHERE sil.bot_id=r.bot_id AND sil.scope_type=r.scope_type
+   AND sil.scope_id=r.scope_id AND sil.user_id=r.origin_sender_id AND sil.state='active' AND sil.expires_at>quiet_clock.at)`+ordering.QuietEvidenceSQL+`)))`, delivery.job, delivery.topic, now,
+			scope.targetKind == scope.sourceKind && scope.targetID == scope.sourceTarget, sequence).Scan(&stale)
 		if err != nil {
 			return err
 		}
@@ -321,7 +330,9 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 	var decidedTopic int64
 	var evaluatedContributions bool
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(CASE WHEN jsonb_typeof(s.input->'TopicChange')='object' THEN (s.input#>>'{TopicChange,ID}')::bigint END,0),
- COALESCE(i.reason_code='wait_unanswered' AND jsonb_typeof(s.input#>'{Request,Delta}')='array' AND s.input#>'{Request,Delta}'<>'[]'::jsonb,false)
+ COALESCE(i.reason_code='wait_unanswered' AND (
+   jsonb_typeof(s.input#>'{Request,Delta}')='array' AND s.input#>'{Request,Delta}'<>'[]'::jsonb OR
+   jsonb_typeof(s.input#>'{Request,Accumulated}')='array' AND s.input#>'{Request,Accumulated}'<>'[]'::jsonb),false)
  FROM (SELECT 1) anchor LEFT JOIN LATERAL (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) i ON true
  LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id`, d.job).Scan(&decidedTopic, &evaluatedContributions); err != nil {
 		return d, "", err
@@ -383,7 +394,14 @@ func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now
 	var pending bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
  SELECT 1 FROM group_topic_route_candidates p JOIN group_topic_routes r ON (r.id,r.conversation_id)=(p.route_id,p.conversation_id)
- WHERE p.topic_id=$1 AND p.version<=$2 AND r.id>$3 AND r.status IN ('pending','routing') AND r.deadline>$4)`, d.topic, d.version, d.input, now).Scan(&pending)
+ WHERE p.topic_id=$1 AND p.version<=$2 AND r.id>$3 AND r.status IN ('pending','routing') AND r.deadline>$4
+ AND NOT EXISTS (
+  SELECT 1 FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
+  WHERE d.id=(SELECT max(id) FROM intent_decisions WHERE job_id=$5) AND d.reason_code='wait_unanswered'
+  AND s.input @> '{"GroupParticipation":true}'
+  AND (s.input#>'{Request,Delta}' @> jsonb_build_array(jsonb_build_object('RowID',r.id))
+    OR s.input#>'{Request,Accumulated}' @> jsonb_build_array(jsonb_build_object('RowID',r.id)))
+ ))`, d.topic, d.version, d.input, now, d.job).Scan(&pending)
 	if pending {
 		return domain.GatePending, err
 	}

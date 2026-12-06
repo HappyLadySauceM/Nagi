@@ -262,8 +262,10 @@ func currentQuietWindow(ctx context.Context, q liveWriter, job int64, run string
  ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based' AND COALESCE(p.tool_permissions->'qq.reply.current','true'::jsonb)='true'::jsonb
  JOIN intent_decision_runs plan ON plan.id=$2 AND plan.job_id=j.id
  LEFT JOIN intent_decision_snapshots snap ON snap.decision_id=plan.decision_id
- CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(COALESCE(snap.input#>'{Request,Delta}',plan.recovery_decision#>'{Snapshot,Input,Request,Delta}'),'null'::jsonb),'[]'::jsonb) AS delta) observed
- WHERE j.id=$1 AND r.wait_expires_at<=quiet_clock.at AND r.reevaluations=0
+ CROSS JOIN LATERAL (SELECT
+  COALESCE(NULLIF(COALESCE(snap.input#>'{Request,Delta}',plan.recovery_decision#>'{Snapshot,Input,Request,Delta}'),'null'::jsonb),'[]'::jsonb) ||
+  COALESCE(NULLIF(COALESCE(snap.input#>'{Request,Accumulated}',plan.recovery_decision#>'{Snapshot,Input,Request,Accumulated}'),'null'::jsonb),'[]'::jsonb) AS delta) observed
+ WHERE j.id=$1 AND r.wait_expires_at<=quiet_clock.at AND (r.reevaluations=0 OR r.scores->>'participation_wait_observe'='1')
  AND quiet_clock.at <= r.wait_started_at + make_interval(secs => COALESCE(plan.recovery_decision#>>'{Snapshot,Input,Engine,Wait,MaxWaitMS}',snap.input#>>'{Engine,Wait,MaxWaitMS}')::bigint / 1000.0)
  AND r.scope_type='group' AND r.thread_key='topic:' || t.id AND NOT t.closed AND t.expires_at>quiet_clock.at
  AND NOT EXISTS(SELECT 1 FROM intent_silences sil WHERE sil.bot_id=r.bot_id AND sil.scope_type=r.scope_type AND sil.scope_id=r.scope_id AND sil.user_id=r.origin_sender_id AND sil.state='active' AND sil.expires_at>quiet_clock.at)`+conversation.QuietEvidenceSQL+`)`, []any{job, run}, &current)

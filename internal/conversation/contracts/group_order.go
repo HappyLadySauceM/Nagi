@@ -118,14 +118,20 @@ const ClaimOrderGuard = `
   HAVING count(*)>=2 OR COALESCE(bool_or(NOT (` + GroupJobsIndependent + `)),false)
  )`
 
-// QuietEvidenceSQL allows only evaluated same-topic input and resolved other-topic input.
+// QuietEvidenceSQL requires every later input to be evaluated or attributed to another topic.
+// Participation may evaluate unrouted human input, pending a later topic assignment.
+// QuietEvidenceSQL 要求后续输入已重评或明确归属其他话题。
+// 群参与可以在最终路由归属前重评尚未归属的群友消息。
 const QuietEvidenceSQL = ` AND NOT EXISTS (
  SELECT 1 FROM jsonb_array_elements(observed.delta) e
  WHERE NOT EXISTS (SELECT 1 FROM messages m
-   JOIN group_topic_inputs i ON i.route_id=m.id AND i.conversation_id=m.conversation_id AND i.topic_id=t.id
-   JOIN group_topic_routes route ON route.id=m.id AND route.conversation_id=m.conversation_id AND route.status='resolved'
+   JOIN group_topic_routes route ON route.id=m.id AND route.conversation_id=m.conversation_id
+   LEFT JOIN group_topic_inputs i ON i.route_id=m.id AND i.conversation_id=m.conversation_id
    WHERE m.id=(e->>'RowID')::bigint AND m.id>j.incoming_message_id AND m.bot_id=r.bot_id
-     AND m.conversation_id=r.conversation_id AND m.direction='incoming' AND m.control_kind='' AND m.created_at<=quiet_clock.at))
+     AND m.conversation_id=r.conversation_id AND m.direction='incoming' AND m.control_kind='' AND m.created_at<=quiet_clock.at
+     AND (i.topic_id=t.id AND route.status='resolved' OR
+       r.scores->>'participation_wait_observe'='1' AND route.status<>'unavailable' AND (i.topic_id IS NULL OR
+       m.sender_id=r.origin_sender_id AND r.merged_message_ids @> jsonb_build_array(m.id)))))
  AND t.version=(SELECT max(i.version) FROM group_topic_inputs i WHERE i.conversation_id=r.conversation_id AND i.topic_id=t.id
    AND (i.route_id=j.incoming_message_id OR EXISTS (SELECT 1 FROM jsonb_array_elements(observed.delta) e WHERE (e->>'RowID')::bigint=i.route_id)))
  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.bot_id=r.bot_id AND m.conversation_id=r.conversation_id

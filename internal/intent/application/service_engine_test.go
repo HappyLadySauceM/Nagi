@@ -123,7 +123,7 @@ func (f *fakeRequests) QuietObservation(_ context.Context, _ domain.RequestRecor
 	return f.quiet, nil
 }
 
-func (f *fakeRequests) CreateRequest(_ context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error) {
+func (f *fakeRequests) CreateRequest(_ context.Context, record domain.RequestRecord, waitExpiresAt time.Time, _ ...string) (domain.RequestRecord, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if existing, found := f.findOpen(record.BotID, record.Kind, record.ScopeID, record.ThreadKey, record.OriginSenderID); found {
@@ -1249,5 +1249,155 @@ func TestV3QuestionProvenanceReachesDecision(t *testing.T) {
 	snapshot := h.recorder.decisions[0].Snapshot
 	if out.Decision.SystemOneWire == nil || *out.Decision.SystemOneWire != *wire || snapshot.Classification.SemanticV3.SystemOneWire == nil || *snapshot.Classification.SemanticV3.SystemOneWire != *wire {
 		t.Fatal("lost effective SystemOne question provenance")
+	}
+}
+
+func TestGroupParticipationObservesOpenQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		name, resolution string
+		revoke, late     bool
+		wantReplies      int
+	}{
+		{name: "quiet reuses decision", wantReplies: 1},
+		{name: "resolved", resolution: "resolved"},
+		{name: "partial only adds missing information", resolution: "partial", wantReplies: 1},
+		{name: "unrelated chatter", resolution: "unresolved", wantReplies: 1},
+		{name: "reply grant withdrawn", revoke: true},
+		{name: "expired window", late: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			cfg := h.decider.runtimeFor(t.Context())
+			cfg.Enabled, cfg.AIEnabled, cfg.GroupParticipation = true, true, true
+			ctx := WithRuntimeConfig(t.Context(), cfg)
+			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
+			capture := &focusReplyCapture{}
+			h.decider.executor = capture
+			task := groupTask(80)
+			task.Message.CreatedAt, task.Message.Text = time.Now().Add(-time.Second), "大家知道怎么安装和运行吗？"
+			h.requests.threads[task.Message.RowID] = "topic:80"
+			origin := domain.Classification{Available: true, ExternalRequests: 1, GroupParticipation: &domain.GroupParticipationResult{
+				Status: "complete", Relation: domain.GroupRelationOpen, Resolution: "unresolved", MessageState: domain.MessageStateComplete,
+				IncrementalValue: "useful", ReplyPath: domain.ReplyPathOrdinary, EvidenceMessageIDs: []int64{task.Message.MessageID},
+			}}
+			calls := 0
+			h.decider.semantic = participationMaterialFunc(func(in domain.Input) domain.Classification {
+				calls++
+				if calls == 1 {
+					return origin
+				}
+				window, err := BuildRelationShadowInput(in, nil)
+				if err != nil || !window.ObservingHumanAnswer || len(window.Messages) != 2 {
+					t.Fatalf("observation evidence = %+v, err=%v", window, err)
+				}
+				refs := []string{window.TriggerID}
+				if tc.resolution != "unresolved" {
+					refs = append(refs, window.Messages[1].ID)
+				}
+				raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationOpen, CandidateID: "none", MessageState: "complete",
+					AmbiguityPreference: "none", Resolution: tc.resolution, IncrementalValue: "useful", Control: "none", Refs: refs})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ParseGroupParticipation(window, raw)
+			})
+			var wait *conversationdomain.WaitRescheduleError
+			before := time.Now()
+			if err := h.decider.ProcessTask(ctx, task); !errors.As(err, &wait) || wait.Until.Before(before.Add(8*time.Second)) ||
+				wait.Until.After(time.Now().Add(8*time.Second)) || len(capture.turns) != 0 {
+				t.Fatalf("first decision = %v, sends=%d", err, len(capture.turns))
+			}
+			open := h.requests.created[0]
+			if open.ReasonCode != string(domain.WaitObserveHumanAnswer) || open.EvidenceCursor != task.Message.RowID ||
+				h.recorder.decisions[0].ReasonCode != domain.ReasonWaitHumanAnswer {
+				t.Fatalf("observation not persisted: %+v", open)
+			}
+			if err := h.decider.ProcessTask(ctx, task); !isWait(err) || calls != 1 {
+				t.Fatalf("early claim = %v, semantic calls=%d", err, calls)
+			}
+			now := time.Now()
+			open.WaitStartedAt, open.WaitExpiresAt = now.Add(-9*time.Second), now.Add(-time.Second)
+			if tc.late {
+				open.WaitStartedAt = now.Add(-21 * time.Second)
+			}
+			h.requests.open[open.ID] = open
+			h.requests.quiet = origin
+			latest := groupTask(81).Message
+			if tc.resolution != "" {
+				latest.SenderID, latest.CreatedAt, latest.Text = 42, now.Add(-100*time.Millisecond), "先用 go install 安装。"
+				h.requests.threads[latest.RowID] = open.ThreadKey
+				h.requests.messages[task.ConversationID] = []domain.Message{latest}
+			}
+			if tc.revoke {
+				h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: false}
+			}
+			for range 2 {
+				if err := h.decider.ProcessTask(ctx, task); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantCalls := 1
+			if tc.resolution != "" {
+				wantCalls++
+			}
+			if calls != wantCalls || len(capture.turns) != tc.wantReplies || h.requests.open[open.ID].Open() {
+				t.Fatalf("semantic calls=%d, sends=%d, state=%s", calls, len(capture.turns), h.requests.open[open.ID].State)
+			}
+			if tc.wantReplies != 0 {
+				partial := tc.resolution == "partial"
+				if !capture.tasks[0].ObservedGroupQuestion || capture.tasks[0].SupplementGroupAnswer != partial ||
+					partial && (len(capture.turns[0]) != 1 || capture.turns[0][0].MessageID != latest.MessageID) {
+					t.Fatalf("partial=%v, task=%+v, history=%+v", partial, capture.tasks[0], capture.turns[0])
+				}
+			}
+		})
+	}
+}
+
+func TestOpenFragmentStartsObservationAfterMaterialArrives(t *testing.T) {
+	h := newEngineHarness(t)
+	cfg := h.decider.runtimeFor(t.Context())
+	cfg.Enabled, cfg.AIEnabled, cfg.GroupParticipation = true, true, true
+	ctx := WithRuntimeConfig(t.Context(), cfg)
+	h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
+	capture := &focusReplyCapture{}
+	h.decider.executor = capture
+	origin := groupTask(90)
+	origin.Message.CreatedAt = time.Now().Add(-time.Second)
+	h.requests.threads[origin.Message.RowID] = "topic:90"
+	material := groupTask(91).Message
+	material.CreatedAt, material.Text = time.Now(), "这是前面要问的具体问题。"
+	h.requests.threads[material.RowID] = "topic:90"
+	first := domain.Classification{Available: true, MessageState: domain.MessageStateIncomplete, GroupParticipation: &domain.GroupParticipationResult{
+		Status: "complete", Relation: domain.GroupRelationOpen, MessageState: domain.MessageStateIncomplete, Resolution: "unresolved",
+	}}
+	second := domain.Classification{Available: true, MessageState: domain.MessageStateComplete, GroupParticipation: &domain.GroupParticipationResult{
+		Status: "complete", Relation: domain.GroupRelationOpen, MessageState: domain.MessageStateComplete, Resolution: "unresolved",
+		IncrementalValue: "useful", EvidenceMessageIDs: []int64{origin.Message.MessageID, material.MessageID},
+	}}
+	h.classifier.answer = []domain.Classification{first, second}
+	if err := h.decider.ProcessTask(ctx, origin); !isWait(err) || len(h.requests.created) != 1 {
+		t.Fatalf("fragment wait: %v", err)
+	}
+	record := h.requests.created[0]
+	record.WaitStartedAt = time.Now().Add(-3 * time.Second)
+	record.MergedMessageIDs = append(record.MergedMessageIDs, material.RowID)
+	h.requests.open[record.ID] = record
+	h.requests.messages[origin.ConversationID] = []domain.Message{material}
+	if err := h.decider.ProcessTask(ctx, origin); !isWait(err) {
+		t.Fatalf("completed open question should observe: %v", err)
+	}
+	record = h.requests.open[record.ID]
+	if record.ReasonCode != string(domain.WaitObserveHumanAnswer) || record.EvidenceCursor != material.RowID || len(capture.turns) != 0 {
+		t.Fatalf("new observation = %+v, sends=%d", record, len(capture.turns))
+	}
+	record.WaitExpiresAt = time.Now().Add(-time.Millisecond)
+	h.requests.open[record.ID] = record
+	h.requests.quiet = second
+	if err := h.decider.ProcessTask(ctx, origin); err != nil {
+		t.Fatal(err)
+	}
+	if h.classifier.calls != 2 || len(capture.turns) != 1 || len(capture.turns[0]) != 1 || capture.turns[0][0].MessageID != material.MessageID {
+		t.Fatalf("calls=%d, reply history=%+v", h.classifier.calls, capture.turns)
 	}
 }

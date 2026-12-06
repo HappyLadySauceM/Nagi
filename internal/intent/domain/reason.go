@@ -47,6 +47,10 @@ var reasonText = map[string]string{
 	"stale_origin_job":       "来源任务已终止，清理未决等待",
 	"resolved_by_others":     "问题已被其他成员解决",
 
+	ReasonWaitHumanAnswer:        "先观察群友是否回答开放问题",
+	ReasonWaitUnanswered:         "观察结束，群内仍有可补充的问题",
+	"wait_observation_elapsed":   "观察期内没有新证据，沿用原判断",
+	"wait_observation_stale":     "发送前观察证据已变化或失效，取消回复",
 	ReasonOpenGroupReply:         "群内有尚待回应的开放需求，机器人可以提供有效补充",
 	ReasonParticipationUncertain: "对话归属未确定",
 
