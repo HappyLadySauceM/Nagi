@@ -1,7 +1,7 @@
 # Nagi 群聊语义参与与评估系统 V3 · 总体设计
 
-> 状态：研发评审草案 | 日期：2026-12-03
-> 基线：最近一次源码 Review 的 `0ff099fdadd389ee58cba726bf826c8d9396a68a`，以及本轮用户提供的 QQ、控制台截图。当前部署 SHA、完整模型原始输出及线上指标尚未核实。
+> 状态：生产架构已更新，阶段 1 合成基线已记录 | 更新：2026-12-06
+> 当前架构以 `129ee6621fc2` 的生产链路为起点。第 1 节保留早期问题与观测限制，第 11 节记录当前评估进展及待验收项。
 > 范围：单 Agent 多人群聊的语义接续、目标判断、等待介入及评估闭环。多 Agent 仲裁沿用既有信任契约，暂不作为本阶段上线前提。
 > 核心原则：**语义由模型理解，状态与权限由程序维护，策略由数据校准，质量由独立评估证明。**
 
@@ -18,7 +18,7 @@ Nagi 已有 12 类 60 场景目录、确定性评分、规则引擎、话题路�
 | Agent 回答文明6并询问玩法、机制或资料 →「文明6里面有哪些资源呢？」 | 本轮 #61，17:08:01，B01、目标显示全体成员、命中 R09、`no_response_needed`、无发送；上下文面板有完整前四条消息 | 继续回答资源问题 | 截图未展示完整 `focus_relation`、模型输出及焦点查询结果，不断言具体分支 |
 | 「你想查什么」与「你有想查的东西直接说就行」 | 用户报告前者可识别、后者漏识别 | 同一真实邀请意图应有一致行为 | 作为用户报告的待复现语义等价样本，不冒充已核实 trace |
 
-重要：B01 是场景信息，`target=group` 是目标判断，两者冲突不应由固定分数或一条短语规则决定。当前代码也存在焦点正向关系与目标判定联动过紧的问题：`FocusContinuation` 对一般 followup 要求 self_agent，而部分邀请关系允许 group；有焦点但 B 类未匹配接续会直接沉默。#61 与此风险相符，但需要原始快照确认。
+重要：B01 是场景信息，`target=group` 是目标判断，两者冲突不应由固定分数或一条短语规则决定。旧场景链曾把焦点正向关系与目标判定绑定过紧。旧版 `FocusContinuation` 对一般 followup 要求 self_agent，部分邀请关系允许 group。有焦点但 B 类未匹配接续会直接沉默。#61 与此风险相符，但需要原始快照确认。
 
 ### 1.2 不再采用的解决方式
 
@@ -66,25 +66,24 @@ G2 的分母只含人工标注 must_reply 且允许主动参与的冷场请求�
 
 ```mermaid
 flowchart TD
-  A[OneBot 事件] --> B[协议事实与权限校验]
-  B --> C[话题路由与焦点候选检索]
-  C --> D[一次结构化语义理解]
-  D --> E[目标一致性与状态归属校验]
-  E --> F[确定性决策策略]
-  F -->|REPLY| G[生成与执行]
-  F -->|WAIT| H[按原因等待与增量证据]
+  A[OneBot 群事件] --> B[协议事实与权限校验]
+  B --> C[有界历史与该发言者的已送达回合]
+  C --> D[GroupParticipation 模型判定]
+  D --> E[核验收话方向、引用与实际绑定回合]
+  E --> F[确定性参与规则]
+  F -->|REPLY| G[按 reply_path 与权限构建回复]
+  F -->|WAIT| H[增量收集材料并重评]
   F -->|SILENT| I[决策审计]
   H --> C
   G --> J[Outbound Gate]
-  J --> K[真实送达回执]
-  K --> L[事务更新交互状态]
-  C -.-> M[Langfuse traces]
-  D -.-> M
+  J --> K[QQ 确认送达]
+  K --> L[事务更新交互回合]
+  D -.-> M[Langfuse 追踪]
   F -.-> M
   K -.-> M
-  M --> N[人工标注与评估实验]
-  N --> O[Prompt 模型策略版本优化]
-  O -.-> D
+  C -.-> N[冻结输入与独立标注]
+  N --> O[nagi-eval E3 与评分]
+  O -.-> M
 ```
 
 | 层 | 负责 | 不负责 |
@@ -99,6 +98,8 @@ flowchart TD
 现有 `scene_id` 和五维评分保留用于兼容和观测；场景标签不再是决定是否参与的唯一入口。先判断是否有真实交互义务，再判断是否值得主动参与。两者不能共享单一门槛。
 
 ## 4. 语义理解契约
+
+当前 `intent_based` 群聊由 `GroupParticipation` 判定。模型给出 `relation`、消息完整性、解决程度、增量价值、控制意图及 `reply_path`，并提供局部消息引用。应用层只接受可核验的引用，并校验承接实际绑定的来源与已送达回复。仅观察到协议 @ 或引用时，由确定性规则结合收话方向、授权和静默条件决定动作。下文保留早期 Semantic V3 的字段设计及历史评估口径。
 
 ### 4.1 输入
 
@@ -424,16 +425,29 @@ metadata 固定 `git_sha`, `deployment_id`, `prompt_hash`, `model_id`, `schema_v
 
 ### 11.1 与当前源码衔接
 
-以下均以已审查的 `0ff099f` 固定提交为锚点；实现前对照实际 main。不是要求将所有建议塞入单个 service.go。
-
-| 模块 | 现有代码 | V3 变更 |
+| 模块 | 当前入口 | 实际职责 |
 |---|---|---|
-| Focus | [intent_focus.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/cmd/app/assembly/intent_focus.go)、[focus.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/domain/focus.go) | 候选检索及状态机、认领/消费、回执更新 |
-| Semantic | [classification.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/domain/classification.go)、[local.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/infrastructure/local.go)、[jev.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/infrastructure/jev.go) | 版本化输出、部分失败解析、目标与接续联合判断 |
-| Policy | [rules_engine.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/domain/rules_engine.go)、[score.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/domain/score.go) | 统一目标闸门、义务/主动双路径、语义证据评分 |
-| Scheduler | [service.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/application/service.go)、[schedule.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/domain/schedule.go)、[requests.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/infrastructure/requests.go) | WaitReason、累积证据、幂等终态 |
-| Evaluation | [nagi-eval](https://github.com/HappyLadySauceM/Nagi/tree/0ff099f/cmd/nagi-eval)、[replay.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/application/replay.go)、[多轮回放说明](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/intent/application/testdata/conversation-replay/README.md) | 真实分类实验、标签/终态 scorer、指标与 CI 门禁 |
-| Outbound | [gate.go](https://github.com/HappyLadySauceM/Nagi/blob/0ff099f/internal/outbound/infrastructure/gate.go) | 保留现有发送保护，连接已确认回执与状态更新 |
+| 窗口与回合 | [relation_shadow.go](../internal/intent/application/relation_shadow.go)、[interaction_lifecycle.go](../internal/intent/infrastructure/interaction_lifecycle.go) | 投影获准历史、协议引用及该发言者可核验的已送达回合 |
+| 模型与证据 | [生产装配](../cmd/app/assembly/group_participation.go)、[请求及结果校验](../internal/intent/application/group_participation.go) | 一次主调用，合适且配置已授权时独立复核，验证引用、归属和回合绑定 |
+| 策略与等待 | [群聊参与规则](../internal/intent/domain/group_participation.go)、[意图应用服务](../internal/intent/application/service.go) | 按协议、策略和语义证据选择回复、等待或沉默，维护材料等待及重评状态 |
+| 回执 | [Outbound Gate](../internal/outbound/infrastructure/gate.go)、[交互生命周期](../internal/intent/infrastructure/interaction_lifecycle.go) | 处理发送状态，使用已确认回执更新交互状态 |
+| 评估 | [nagi-eval experiment](../cmd/nagi-eval/experiment.md)、[独立计分](../cmd/semantic-metrics/participation.py) | 重放 GroupParticipation 判定，用独立期待分别评分动作、关系、证据、真实绑定回合、回复路径及 QQ 送达，继续生成旧行为指标 |
+
+### 11.2 阶段 1 合成基线
+
+使用群测已保存的设置 revision 15、JEV `decision-model-preview`、单样本最多一条模型请求和 8 秒判定超时。五套既有冻结合成集共 64 条，实际发出 64 次模型请求，HTTP 全部返回 200，生产校验接受 47 条，其余 17 条由生产规则决定回退动作。结果按不同样本分母报告，合成数据、群测账号健康与实际回复质量分别核对。
+
+| 冻结数据集 | 观测数 | 校验接受 | 有动作标签的正确数 |
+|---|---:|---:|---:|
+| semantic-pilot | 12 | 10 | 9/12 |
+| focus-regression-v2 | 16 | 14 | 10/16 |
+| addressee-blind-v1 | 12 | 9 | — |
+| interaction-regression-v1 | 18 | 11 | 11/18 |
+| turn-link-unseen | 6 | 3 | — |
+
+既有标签可核验关系 7/14、实际绑定回合 6/22、必需引用 8/14、显式协议引用重建 18/18。关系与证据只使用旧标签中明确绑定的前序回合或已标字段。现有数据没有独立 `reply_path` 金标，42 条期待可评分送达或明确未送达的样本均无目标 QQ 回执。旧八类行为指标继续输出，当前批次缺少生成上下文、等待窗口、实际回执及违规审计等证据。独立复核、定时重评、生成工具与真实 QQ 发送留待对应验收。本轮未向群发送测试消息，历史截图个案仍需完整证据。
+
+16 条动作差异中，8 条应静默却回复，4 条应等待却回复，2 条应回复却等待，2 条应回复却沉默。含两个已确认候选的 `syn-12`、`syn-13` 无可核验选边，回退为沉默；`syn-04`、`syn-16` 有候选但错误关联后回复。内置试题 `7d14b9` 只提供协议引用，缺少已送达候选，最终仍因协议触发回复。抢答题 `923dab` 的约定时限只在冻结场景中描述，离线动作没有经过实际调度，需单列验证。
 
 ## 12. Definition of Done
 
