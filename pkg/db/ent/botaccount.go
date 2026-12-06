@@ -29,6 +29,8 @@ type BotAccount struct {
 
 // BotAccountEdges holds the relations/edges for other nodes in the graph.
 type BotAccountEdges struct {
+	// PersonalProfileObservations holds the value of the personal_profile_observations edge.
+	PersonalProfileObservations []*PersonalProfileObservation `json:"personal_profile_observations,omitempty"`
 	// ContactsBotID holds the value of the contacts_bot_id edge.
 	ContactsBotID []*Contact `json:"contacts_bot_id,omitempty"`
 	// QqGroupsBotID holds the value of the qq_groups_bot_id edge.
@@ -57,13 +59,22 @@ type BotAccountEdges struct {
 	IntentSilencesBotID []*IntentSilence `json:"intent_silences_bot_id,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [13]bool
+	loadedTypes [14]bool
+}
+
+// PersonalProfileObservationsOrErr returns the PersonalProfileObservations value or an error if the edge
+// was not loaded in eager-loading.
+func (e BotAccountEdges) PersonalProfileObservationsOrErr() ([]*PersonalProfileObservation, error) {
+	if e.loadedTypes[0] {
+		return e.PersonalProfileObservations, nil
+	}
+	return nil, &NotLoadedError{edge: "personal_profile_observations"}
 }
 
 // ContactsBotIDOrErr returns the ContactsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) ContactsBotIDOrErr() ([]*Contact, error) {
-	if e.loadedTypes[0] {
+	if e.loadedTypes[1] {
 		return e.ContactsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "contacts_bot_id"}
@@ -72,7 +83,7 @@ func (e BotAccountEdges) ContactsBotIDOrErr() ([]*Contact, error) {
 // QqGroupsBotIDOrErr returns the QqGroupsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) QqGroupsBotIDOrErr() ([]*QQGroup, error) {
-	if e.loadedTypes[1] {
+	if e.loadedTypes[2] {
 		return e.QqGroupsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "qq_groups_bot_id"}
@@ -81,7 +92,7 @@ func (e BotAccountEdges) QqGroupsBotIDOrErr() ([]*QQGroup, error) {
 // GroupMembersBotIDOrErr returns the GroupMembersBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) GroupMembersBotIDOrErr() ([]*GroupMember, error) {
-	if e.loadedTypes[2] {
+	if e.loadedTypes[3] {
 		return e.GroupMembersBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "group_members_bot_id"}
@@ -90,7 +101,7 @@ func (e BotAccountEdges) GroupMembersBotIDOrErr() ([]*GroupMember, error) {
 // ScopePoliciesBotIDOrErr returns the ScopePoliciesBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) ScopePoliciesBotIDOrErr() ([]*ScopePolicy, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[4] {
 		return e.ScopePoliciesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "scope_policies_bot_id"}
@@ -99,7 +110,7 @@ func (e BotAccountEdges) ScopePoliciesBotIDOrErr() ([]*ScopePolicy, error) {
 // ScopeMemoryAuthorizationEventsBotIDOrErr returns the ScopeMemoryAuthorizationEventsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) ScopeMemoryAuthorizationEventsBotIDOrErr() ([]*ScopeMemoryAuthorizationEvent, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[5] {
 		return e.ScopeMemoryAuthorizationEventsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "scope_memory_authorization_events_bot_id"}
@@ -108,7 +119,7 @@ func (e BotAccountEdges) ScopeMemoryAuthorizationEventsBotIDOrErr() ([]*ScopeMem
 // MemoryExtractionCursorsBotIDOrErr returns the MemoryExtractionCursorsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) MemoryExtractionCursorsBotIDOrErr() ([]*MemoryExtractionCursor, error) {
-	if e.loadedTypes[5] {
+	if e.loadedTypes[6] {
 		return e.MemoryExtractionCursorsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_cursors_bot_id"}
@@ -117,7 +128,7 @@ func (e BotAccountEdges) MemoryExtractionCursorsBotIDOrErr() ([]*MemoryExtractio
 // MemoryExtractionJobsBotIDOrErr returns the MemoryExtractionJobsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) MemoryExtractionJobsBotIDOrErr() ([]*MemoryExtractionJob, error) {
-	if e.loadedTypes[6] {
+	if e.loadedTypes[7] {
 		return e.MemoryExtractionJobsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "memory_extraction_jobs_bot_id"}
@@ -126,7 +137,7 @@ func (e BotAccountEdges) MemoryExtractionJobsBotIDOrErr() ([]*MemoryExtractionJo
 // ConversationsBotIDOrErr returns the ConversationsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) ConversationsBotIDOrErr() ([]*Conversation, error) {
-	if e.loadedTypes[7] {
+	if e.loadedTypes[8] {
 		return e.ConversationsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "conversations_bot_id"}
@@ -135,7 +146,7 @@ func (e BotAccountEdges) ConversationsBotIDOrErr() ([]*Conversation, error) {
 // MessagesBotIDOrErr returns the MessagesBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) MessagesBotIDOrErr() ([]*Message, error) {
-	if e.loadedTypes[8] {
+	if e.loadedTypes[9] {
 		return e.MessagesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "messages_bot_id"}
@@ -144,7 +155,7 @@ func (e BotAccountEdges) MessagesBotIDOrErr() ([]*Message, error) {
 // MemoriesBotIDOrErr returns the MemoriesBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) MemoriesBotIDOrErr() ([]*Memory, error) {
-	if e.loadedTypes[9] {
+	if e.loadedTypes[10] {
 		return e.MemoriesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "memories_bot_id"}
@@ -153,7 +164,7 @@ func (e BotAccountEdges) MemoriesBotIDOrErr() ([]*Memory, error) {
 // AgentOutboundMessagesBotIDOrErr returns the AgentOutboundMessagesBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) AgentOutboundMessagesBotIDOrErr() ([]*AgentOutboundMessage, error) {
-	if e.loadedTypes[10] {
+	if e.loadedTypes[11] {
 		return e.AgentOutboundMessagesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "agent_outbound_messages_bot_id"}
@@ -162,7 +173,7 @@ func (e BotAccountEdges) AgentOutboundMessagesBotIDOrErr() ([]*AgentOutboundMess
 // IntentRequestsBotIDOrErr returns the IntentRequestsBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) IntentRequestsBotIDOrErr() ([]*IntentRequest, error) {
-	if e.loadedTypes[11] {
+	if e.loadedTypes[12] {
 		return e.IntentRequestsBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "intent_requests_bot_id"}
@@ -171,7 +182,7 @@ func (e BotAccountEdges) IntentRequestsBotIDOrErr() ([]*IntentRequest, error) {
 // IntentSilencesBotIDOrErr returns the IntentSilencesBotID value or an error if the edge
 // was not loaded in eager-loading.
 func (e BotAccountEdges) IntentSilencesBotIDOrErr() ([]*IntentSilence, error) {
-	if e.loadedTypes[12] {
+	if e.loadedTypes[13] {
 		return e.IntentSilencesBotID, nil
 	}
 	return nil, &NotLoadedError{edge: "intent_silences_bot_id"}
@@ -233,6 +244,11 @@ func (_m *BotAccount) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *BotAccount) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryPersonalProfileObservations queries the "personal_profile_observations" edge of the BotAccount entity.
+func (_m *BotAccount) QueryPersonalProfileObservations() *PersonalProfileObservationQuery {
+	return NewBotAccountClient(_m.config).QueryPersonalProfileObservations(_m)
 }
 
 // QueryContactsBotID queries the "contacts_bot_id" edge of the BotAccount entity.

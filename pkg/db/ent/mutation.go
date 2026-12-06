@@ -55,6 +55,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
@@ -116,6 +117,7 @@ const (
 	TypeMemoryReplacement             = "MemoryReplacement"
 	TypeMessage                       = "Message"
 	TypeMessageJob                    = "MessageJob"
+	TypePersonalProfileObservation    = "PersonalProfileObservation"
 	TypeQQGroup                       = "QQGroup"
 	TypeScopeMemoryAuthorizationEvent = "ScopeMemoryAuthorizationEvent"
 	TypeScopePolicy                   = "ScopePolicy"
@@ -7966,6 +7968,9 @@ type BotAccountMutation struct {
 	nickname                                        *string
 	last_seen_at                                    *time.Time
 	clearedFields                                   map[string]struct{}
+	personal_profile_observations                   map[uuid.UUID]struct{}
+	removedpersonal_profile_observations            map[uuid.UUID]struct{}
+	clearedpersonal_profile_observations            bool
 	contacts_bot_id                                 map[int64]struct{}
 	removedcontacts_bot_id                          map[int64]struct{}
 	clearedcontacts_bot_id                          bool
@@ -8197,6 +8202,60 @@ func (m *BotAccountMutation) LastSeenAtCleared() bool {
 func (m *BotAccountMutation) ResetLastSeenAt() {
 	m.last_seen_at = nil
 	delete(m.clearedFields, botaccount.FieldLastSeenAt)
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by ids.
+func (m *BotAccountMutation) AddPersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.personal_profile_observations == nil {
+		m.personal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.personal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// ClearPersonalProfileObservations clears the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *BotAccountMutation) ClearPersonalProfileObservations() {
+	m.clearedpersonal_profile_observations = true
+}
+
+// PersonalProfileObservationsCleared reports if the "personal_profile_observations" edge to the PersonalProfileObservation entity was cleared.
+func (m *BotAccountMutation) PersonalProfileObservationsCleared() bool {
+	return m.clearedpersonal_profile_observations
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (m *BotAccountMutation) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.removedpersonal_profile_observations == nil {
+		m.removedpersonal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.personal_profile_observations, ids[i])
+		m.removedpersonal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedPersonalProfileObservations returns the removed IDs of the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *BotAccountMutation) RemovedPersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.removedpersonal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// PersonalProfileObservationsIDs returns the "personal_profile_observations" edge IDs in the mutation.
+func (m *BotAccountMutation) PersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.personal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetPersonalProfileObservations resets all changes to the "personal_profile_observations" edge.
+func (m *BotAccountMutation) ResetPersonalProfileObservations() {
+	m.personal_profile_observations = nil
+	m.clearedpersonal_profile_observations = false
+	m.removedpersonal_profile_observations = nil
 }
 
 // AddContactsBotIDIDs adds the "contacts_bot_id" edge to the Contact entity by ids.
@@ -9060,7 +9119,10 @@ func (m *BotAccountMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *BotAccountMutation) AddedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.personal_profile_observations != nil {
+		edges = append(edges, botaccount.EdgePersonalProfileObservations)
+	}
 	if m.contacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -9107,6 +9169,12 @@ func (m *BotAccountMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *BotAccountMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case botaccount.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.personal_profile_observations))
+		for id := range m.personal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
 	case botaccount.EdgeContactsBotID:
 		ids := make([]ent.Value, 0, len(m.contacts_bot_id))
 		for id := range m.contacts_bot_id {
@@ -9191,7 +9259,10 @@ func (m *BotAccountMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *BotAccountMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.removedpersonal_profile_observations != nil {
+		edges = append(edges, botaccount.EdgePersonalProfileObservations)
+	}
 	if m.removedcontacts_bot_id != nil {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -9238,6 +9309,12 @@ func (m *BotAccountMutation) RemovedEdges() []string {
 // the given name in this mutation.
 func (m *BotAccountMutation) RemovedIDs(name string) []ent.Value {
 	switch name {
+	case botaccount.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.removedpersonal_profile_observations))
+		for id := range m.removedpersonal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
 	case botaccount.EdgeContactsBotID:
 		ids := make([]ent.Value, 0, len(m.removedcontacts_bot_id))
 		for id := range m.removedcontacts_bot_id {
@@ -9322,7 +9399,10 @@ func (m *BotAccountMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *BotAccountMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.clearedpersonal_profile_observations {
+		edges = append(edges, botaccount.EdgePersonalProfileObservations)
+	}
 	if m.clearedcontacts_bot_id {
 		edges = append(edges, botaccount.EdgeContactsBotID)
 	}
@@ -9369,6 +9449,8 @@ func (m *BotAccountMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *BotAccountMutation) EdgeCleared(name string) bool {
 	switch name {
+	case botaccount.EdgePersonalProfileObservations:
+		return m.clearedpersonal_profile_observations
 	case botaccount.EdgeContactsBotID:
 		return m.clearedcontacts_bot_id
 	case botaccount.EdgeQqGroupsBotID:
@@ -9411,6 +9493,9 @@ func (m *BotAccountMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *BotAccountMutation) ResetEdge(name string) error {
 	switch name {
+	case botaccount.EdgePersonalProfileObservations:
+		m.ResetPersonalProfileObservations()
+		return nil
 	case botaccount.EdgeContactsBotID:
 		m.ResetContactsBotID()
 		return nil
@@ -42910,6 +42995,9 @@ type MessageMutation struct {
 	memory_authorization_event_id            *int64
 	addmemory_authorization_event_id         *int64
 	clearedFields                            map[string]struct{}
+	personal_profile_observations            map[uuid.UUID]struct{}
+	removedpersonal_profile_observations     map[uuid.UUID]struct{}
+	clearedpersonal_profile_observations     bool
 	current_interactions                     map[uuid.UUID]struct{}
 	removedcurrent_interactions              map[uuid.UUID]struct{}
 	clearedcurrent_interactions              bool
@@ -43679,6 +43767,60 @@ func (m *MessageMutation) ResetMemoryAuthorizationEventID() {
 	m.memory_authorization_event_id = nil
 	m.addmemory_authorization_event_id = nil
 	delete(m.clearedFields, message.FieldMemoryAuthorizationEventID)
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by ids.
+func (m *MessageMutation) AddPersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.personal_profile_observations == nil {
+		m.personal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.personal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// ClearPersonalProfileObservations clears the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *MessageMutation) ClearPersonalProfileObservations() {
+	m.clearedpersonal_profile_observations = true
+}
+
+// PersonalProfileObservationsCleared reports if the "personal_profile_observations" edge to the PersonalProfileObservation entity was cleared.
+func (m *MessageMutation) PersonalProfileObservationsCleared() bool {
+	return m.clearedpersonal_profile_observations
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (m *MessageMutation) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.removedpersonal_profile_observations == nil {
+		m.removedpersonal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.personal_profile_observations, ids[i])
+		m.removedpersonal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedPersonalProfileObservations returns the removed IDs of the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *MessageMutation) RemovedPersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.removedpersonal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// PersonalProfileObservationsIDs returns the "personal_profile_observations" edge IDs in the mutation.
+func (m *MessageMutation) PersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.personal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetPersonalProfileObservations resets all changes to the "personal_profile_observations" edge.
+func (m *MessageMutation) ResetPersonalProfileObservations() {
+	m.personal_profile_observations = nil
+	m.clearedpersonal_profile_observations = false
+	m.removedpersonal_profile_observations = nil
 }
 
 // AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by ids.
@@ -44750,7 +44892,10 @@ func (m *MessageMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MessageMutation) AddedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.personal_profile_observations != nil {
+		edges = append(edges, message.EdgePersonalProfileObservations)
+	}
 	if m.current_interactions != nil {
 		edges = append(edges, message.EdgeCurrentInteractions)
 	}
@@ -44797,6 +44942,12 @@ func (m *MessageMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MessageMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case message.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.personal_profile_observations))
+		for id := range m.personal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
 	case message.EdgeCurrentInteractions:
 		ids := make([]ent.Value, 0, len(m.current_interactions))
 		for id := range m.current_interactions {
@@ -44875,7 +45026,10 @@ func (m *MessageMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MessageMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.removedpersonal_profile_observations != nil {
+		edges = append(edges, message.EdgePersonalProfileObservations)
+	}
 	if m.removedcurrent_interactions != nil {
 		edges = append(edges, message.EdgeCurrentInteractions)
 	}
@@ -44913,6 +45067,12 @@ func (m *MessageMutation) RemovedEdges() []string {
 // the given name in this mutation.
 func (m *MessageMutation) RemovedIDs(name string) []ent.Value {
 	switch name {
+	case message.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.removedpersonal_profile_observations))
+		for id := range m.removedpersonal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
 	case message.EdgeCurrentInteractions:
 		ids := make([]ent.Value, 0, len(m.removedcurrent_interactions))
 		for id := range m.removedcurrent_interactions {
@@ -44979,7 +45139,10 @@ func (m *MessageMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MessageMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 13)
+	edges := make([]string, 0, 14)
+	if m.clearedpersonal_profile_observations {
+		edges = append(edges, message.EdgePersonalProfileObservations)
+	}
 	if m.clearedcurrent_interactions {
 		edges = append(edges, message.EdgeCurrentInteractions)
 	}
@@ -45026,6 +45189,8 @@ func (m *MessageMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MessageMutation) EdgeCleared(name string) bool {
 	switch name {
+	case message.EdgePersonalProfileObservations:
+		return m.clearedpersonal_profile_observations
 	case message.EdgeCurrentInteractions:
 		return m.clearedcurrent_interactions
 	case message.EdgeAdditionalInteractionSources:
@@ -45077,6 +45242,9 @@ func (m *MessageMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MessageMutation) ResetEdge(name string) error {
 	switch name {
+	case message.EdgePersonalProfileObservations:
+		m.ResetPersonalProfileObservations()
+		return nil
 	case message.EdgeCurrentInteractions:
 		m.ResetCurrentInteractions()
 		return nil
@@ -47210,6 +47378,1254 @@ func (m *MessageJobMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown MessageJob edge %s", name)
 }
 
+// PersonalProfileObservationMutation represents an operation that mutates the PersonalProfileObservation nodes in the graph.
+type PersonalProfileObservationMutation struct {
+	config
+	op                   Op
+	typ                  string
+	id                   *uuid.UUID
+	user_id              *int64
+	adduser_id           *int64
+	predicate            *string
+	value                *string
+	portable             *bool
+	explicit             *bool
+	forget               *bool
+	created_at           *time.Time
+	archived_at          *time.Time
+	superseded_at        *time.Time
+	expires_at           *time.Time
+	clearedFields        map[string]struct{}
+	bot                  *int64
+	clearedbot           bool
+	source               *int64
+	clearedsource        bool
+	authorization        *int64
+	clearedauthorization bool
+	done                 bool
+	oldValue             func(context.Context) (*PersonalProfileObservation, error)
+	predicates           []predicate.PersonalProfileObservation
+}
+
+var _ ent.Mutation = (*PersonalProfileObservationMutation)(nil)
+
+// personalprofileobservationOption allows management of the mutation configuration using functional options.
+type personalprofileobservationOption func(*PersonalProfileObservationMutation)
+
+// newPersonalProfileObservationMutation creates new mutation for the PersonalProfileObservation entity.
+func newPersonalProfileObservationMutation(c config, op Op, opts ...personalprofileobservationOption) *PersonalProfileObservationMutation {
+	m := &PersonalProfileObservationMutation{
+		config:        c,
+		op:            op,
+		typ:           TypePersonalProfileObservation,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withPersonalProfileObservationID sets the ID field of the mutation.
+func withPersonalProfileObservationID(id uuid.UUID) personalprofileobservationOption {
+	return func(m *PersonalProfileObservationMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *PersonalProfileObservation
+		)
+		m.oldValue = func(ctx context.Context) (*PersonalProfileObservation, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().PersonalProfileObservation.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPersonalProfileObservation sets the old PersonalProfileObservation of the mutation.
+func withPersonalProfileObservation(node *PersonalProfileObservation) personalprofileobservationOption {
+	return func(m *PersonalProfileObservationMutation) {
+		m.oldValue = func(context.Context) (*PersonalProfileObservation, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PersonalProfileObservationMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PersonalProfileObservationMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of PersonalProfileObservation entities.
+func (m *PersonalProfileObservationMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PersonalProfileObservationMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PersonalProfileObservationMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().PersonalProfileObservation.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *PersonalProfileObservationMutation) SetBotID(i int64) {
+	m.bot = &i
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *PersonalProfileObservationMutation) BotID() (r int64, exists bool) {
+	v := m.bot
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *PersonalProfileObservationMutation) ResetBotID() {
+	m.bot = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *PersonalProfileObservationMutation) SetUserID(i int64) {
+	m.user_id = &i
+	m.adduser_id = nil
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *PersonalProfileObservationMutation) UserID() (r int64, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldUserID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// AddUserID adds i to the "user_id" field.
+func (m *PersonalProfileObservationMutation) AddUserID(i int64) {
+	if m.adduser_id != nil {
+		*m.adduser_id += i
+	} else {
+		m.adduser_id = &i
+	}
+}
+
+// AddedUserID returns the value that was added to the "user_id" field in this mutation.
+func (m *PersonalProfileObservationMutation) AddedUserID() (r int64, exists bool) {
+	v := m.adduser_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *PersonalProfileObservationMutation) ResetUserID() {
+	m.user_id = nil
+	m.adduser_id = nil
+}
+
+// SetSourceMessageID sets the "source_message_id" field.
+func (m *PersonalProfileObservationMutation) SetSourceMessageID(i int64) {
+	m.source = &i
+}
+
+// SourceMessageID returns the value of the "source_message_id" field in the mutation.
+func (m *PersonalProfileObservationMutation) SourceMessageID() (r int64, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceMessageID returns the old "source_message_id" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldSourceMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceMessageID: %w", err)
+	}
+	return oldValue.SourceMessageID, nil
+}
+
+// ResetSourceMessageID resets all changes to the "source_message_id" field.
+func (m *PersonalProfileObservationMutation) ResetSourceMessageID() {
+	m.source = nil
+}
+
+// SetAuthorizationEventID sets the "authorization_event_id" field.
+func (m *PersonalProfileObservationMutation) SetAuthorizationEventID(i int64) {
+	m.authorization = &i
+}
+
+// AuthorizationEventID returns the value of the "authorization_event_id" field in the mutation.
+func (m *PersonalProfileObservationMutation) AuthorizationEventID() (r int64, exists bool) {
+	v := m.authorization
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationEventID returns the old "authorization_event_id" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldAuthorizationEventID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationEventID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationEventID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationEventID: %w", err)
+	}
+	return oldValue.AuthorizationEventID, nil
+}
+
+// ResetAuthorizationEventID resets all changes to the "authorization_event_id" field.
+func (m *PersonalProfileObservationMutation) ResetAuthorizationEventID() {
+	m.authorization = nil
+}
+
+// SetPredicate sets the "predicate" field.
+func (m *PersonalProfileObservationMutation) SetPredicate(s string) {
+	m.predicate = &s
+}
+
+// Predicate returns the value of the "predicate" field in the mutation.
+func (m *PersonalProfileObservationMutation) Predicate() (r string, exists bool) {
+	v := m.predicate
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPredicate returns the old "predicate" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldPredicate(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPredicate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPredicate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPredicate: %w", err)
+	}
+	return oldValue.Predicate, nil
+}
+
+// ResetPredicate resets all changes to the "predicate" field.
+func (m *PersonalProfileObservationMutation) ResetPredicate() {
+	m.predicate = nil
+}
+
+// SetValue sets the "value" field.
+func (m *PersonalProfileObservationMutation) SetValue(s string) {
+	m.value = &s
+}
+
+// Value returns the value of the "value" field in the mutation.
+func (m *PersonalProfileObservationMutation) Value() (r string, exists bool) {
+	v := m.value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldValue returns the old "value" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldValue(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldValue: %w", err)
+	}
+	return oldValue.Value, nil
+}
+
+// ResetValue resets all changes to the "value" field.
+func (m *PersonalProfileObservationMutation) ResetValue() {
+	m.value = nil
+}
+
+// SetPortable sets the "portable" field.
+func (m *PersonalProfileObservationMutation) SetPortable(b bool) {
+	m.portable = &b
+}
+
+// Portable returns the value of the "portable" field in the mutation.
+func (m *PersonalProfileObservationMutation) Portable() (r bool, exists bool) {
+	v := m.portable
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPortable returns the old "portable" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldPortable(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPortable is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPortable requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPortable: %w", err)
+	}
+	return oldValue.Portable, nil
+}
+
+// ResetPortable resets all changes to the "portable" field.
+func (m *PersonalProfileObservationMutation) ResetPortable() {
+	m.portable = nil
+}
+
+// SetExplicit sets the "explicit" field.
+func (m *PersonalProfileObservationMutation) SetExplicit(b bool) {
+	m.explicit = &b
+}
+
+// Explicit returns the value of the "explicit" field in the mutation.
+func (m *PersonalProfileObservationMutation) Explicit() (r bool, exists bool) {
+	v := m.explicit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExplicit returns the old "explicit" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldExplicit(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExplicit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExplicit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExplicit: %w", err)
+	}
+	return oldValue.Explicit, nil
+}
+
+// ResetExplicit resets all changes to the "explicit" field.
+func (m *PersonalProfileObservationMutation) ResetExplicit() {
+	m.explicit = nil
+}
+
+// SetForget sets the "forget" field.
+func (m *PersonalProfileObservationMutation) SetForget(b bool) {
+	m.forget = &b
+}
+
+// Forget returns the value of the "forget" field in the mutation.
+func (m *PersonalProfileObservationMutation) Forget() (r bool, exists bool) {
+	v := m.forget
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldForget returns the old "forget" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldForget(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldForget is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldForget requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldForget: %w", err)
+	}
+	return oldValue.Forget, nil
+}
+
+// ResetForget resets all changes to the "forget" field.
+func (m *PersonalProfileObservationMutation) ResetForget() {
+	m.forget = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *PersonalProfileObservationMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *PersonalProfileObservationMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetArchivedAt sets the "archived_at" field.
+func (m *PersonalProfileObservationMutation) SetArchivedAt(t time.Time) {
+	m.archived_at = &t
+}
+
+// ArchivedAt returns the value of the "archived_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) ArchivedAt() (r time.Time, exists bool) {
+	v := m.archived_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArchivedAt returns the old "archived_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldArchivedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArchivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArchivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArchivedAt: %w", err)
+	}
+	return oldValue.ArchivedAt, nil
+}
+
+// ClearArchivedAt clears the value of the "archived_at" field.
+func (m *PersonalProfileObservationMutation) ClearArchivedAt() {
+	m.archived_at = nil
+	m.clearedFields[personalprofileobservation.FieldArchivedAt] = struct{}{}
+}
+
+// ArchivedAtCleared returns if the "archived_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) ArchivedAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldArchivedAt]
+	return ok
+}
+
+// ResetArchivedAt resets all changes to the "archived_at" field.
+func (m *PersonalProfileObservationMutation) ResetArchivedAt() {
+	m.archived_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldArchivedAt)
+}
+
+// SetSupersededAt sets the "superseded_at" field.
+func (m *PersonalProfileObservationMutation) SetSupersededAt(t time.Time) {
+	m.superseded_at = &t
+}
+
+// SupersededAt returns the value of the "superseded_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) SupersededAt() (r time.Time, exists bool) {
+	v := m.superseded_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSupersededAt returns the old "superseded_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldSupersededAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSupersededAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSupersededAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSupersededAt: %w", err)
+	}
+	return oldValue.SupersededAt, nil
+}
+
+// ClearSupersededAt clears the value of the "superseded_at" field.
+func (m *PersonalProfileObservationMutation) ClearSupersededAt() {
+	m.superseded_at = nil
+	m.clearedFields[personalprofileobservation.FieldSupersededAt] = struct{}{}
+}
+
+// SupersededAtCleared returns if the "superseded_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) SupersededAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldSupersededAt]
+	return ok
+}
+
+// ResetSupersededAt resets all changes to the "superseded_at" field.
+func (m *PersonalProfileObservationMutation) ResetSupersededAt() {
+	m.superseded_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldSupersededAt)
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *PersonalProfileObservationMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *PersonalProfileObservationMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the PersonalProfileObservation entity.
+// If the PersonalProfileObservation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PersonalProfileObservationMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *PersonalProfileObservationMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[personalprofileobservation.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[personalprofileobservation.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *PersonalProfileObservationMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, personalprofileobservation.FieldExpiresAt)
+}
+
+// ClearBot clears the "bot" edge to the BotAccount entity.
+func (m *PersonalProfileObservationMutation) ClearBot() {
+	m.clearedbot = true
+	m.clearedFields[personalprofileobservation.FieldBotID] = struct{}{}
+}
+
+// BotCleared reports if the "bot" edge to the BotAccount entity was cleared.
+func (m *PersonalProfileObservationMutation) BotCleared() bool {
+	return m.clearedbot
+}
+
+// BotIDs returns the "bot" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// BotID instead. It exists only for internal usage by the builders.
+func (m *PersonalProfileObservationMutation) BotIDs() (ids []int64) {
+	if id := m.bot; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetBot resets all changes to the "bot" edge.
+func (m *PersonalProfileObservationMutation) ResetBot() {
+	m.bot = nil
+	m.clearedbot = false
+}
+
+// SetSourceID sets the "source" edge to the Message entity by id.
+func (m *PersonalProfileObservationMutation) SetSourceID(id int64) {
+	m.source = &id
+}
+
+// ClearSource clears the "source" edge to the Message entity.
+func (m *PersonalProfileObservationMutation) ClearSource() {
+	m.clearedsource = true
+	m.clearedFields[personalprofileobservation.FieldSourceMessageID] = struct{}{}
+}
+
+// SourceCleared reports if the "source" edge to the Message entity was cleared.
+func (m *PersonalProfileObservationMutation) SourceCleared() bool {
+	return m.clearedsource
+}
+
+// SourceID returns the "source" edge ID in the mutation.
+func (m *PersonalProfileObservationMutation) SourceID() (id int64, exists bool) {
+	if m.source != nil {
+		return *m.source, true
+	}
+	return
+}
+
+// SourceIDs returns the "source" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SourceID instead. It exists only for internal usage by the builders.
+func (m *PersonalProfileObservationMutation) SourceIDs() (ids []int64) {
+	if id := m.source; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSource resets all changes to the "source" edge.
+func (m *PersonalProfileObservationMutation) ResetSource() {
+	m.source = nil
+	m.clearedsource = false
+}
+
+// SetAuthorizationID sets the "authorization" edge to the ScopeMemoryAuthorizationEvent entity by id.
+func (m *PersonalProfileObservationMutation) SetAuthorizationID(id int64) {
+	m.authorization = &id
+}
+
+// ClearAuthorization clears the "authorization" edge to the ScopeMemoryAuthorizationEvent entity.
+func (m *PersonalProfileObservationMutation) ClearAuthorization() {
+	m.clearedauthorization = true
+	m.clearedFields[personalprofileobservation.FieldAuthorizationEventID] = struct{}{}
+}
+
+// AuthorizationCleared reports if the "authorization" edge to the ScopeMemoryAuthorizationEvent entity was cleared.
+func (m *PersonalProfileObservationMutation) AuthorizationCleared() bool {
+	return m.clearedauthorization
+}
+
+// AuthorizationID returns the "authorization" edge ID in the mutation.
+func (m *PersonalProfileObservationMutation) AuthorizationID() (id int64, exists bool) {
+	if m.authorization != nil {
+		return *m.authorization, true
+	}
+	return
+}
+
+// AuthorizationIDs returns the "authorization" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// AuthorizationID instead. It exists only for internal usage by the builders.
+func (m *PersonalProfileObservationMutation) AuthorizationIDs() (ids []int64) {
+	if id := m.authorization; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetAuthorization resets all changes to the "authorization" edge.
+func (m *PersonalProfileObservationMutation) ResetAuthorization() {
+	m.authorization = nil
+	m.clearedauthorization = false
+}
+
+// Where appends a list predicates to the PersonalProfileObservationMutation builder.
+func (m *PersonalProfileObservationMutation) Where(ps ...predicate.PersonalProfileObservation) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the PersonalProfileObservationMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *PersonalProfileObservationMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.PersonalProfileObservation, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *PersonalProfileObservationMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *PersonalProfileObservationMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (PersonalProfileObservation).
+func (m *PersonalProfileObservationMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *PersonalProfileObservationMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.bot != nil {
+		fields = append(fields, personalprofileobservation.FieldBotID)
+	}
+	if m.user_id != nil {
+		fields = append(fields, personalprofileobservation.FieldUserID)
+	}
+	if m.source != nil {
+		fields = append(fields, personalprofileobservation.FieldSourceMessageID)
+	}
+	if m.authorization != nil {
+		fields = append(fields, personalprofileobservation.FieldAuthorizationEventID)
+	}
+	if m.predicate != nil {
+		fields = append(fields, personalprofileobservation.FieldPredicate)
+	}
+	if m.value != nil {
+		fields = append(fields, personalprofileobservation.FieldValue)
+	}
+	if m.portable != nil {
+		fields = append(fields, personalprofileobservation.FieldPortable)
+	}
+	if m.explicit != nil {
+		fields = append(fields, personalprofileobservation.FieldExplicit)
+	}
+	if m.forget != nil {
+		fields = append(fields, personalprofileobservation.FieldForget)
+	}
+	if m.created_at != nil {
+		fields = append(fields, personalprofileobservation.FieldCreatedAt)
+	}
+	if m.archived_at != nil {
+		fields = append(fields, personalprofileobservation.FieldArchivedAt)
+	}
+	if m.superseded_at != nil {
+		fields = append(fields, personalprofileobservation.FieldSupersededAt)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, personalprofileobservation.FieldExpiresAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *PersonalProfileObservationMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case personalprofileobservation.FieldBotID:
+		return m.BotID()
+	case personalprofileobservation.FieldUserID:
+		return m.UserID()
+	case personalprofileobservation.FieldSourceMessageID:
+		return m.SourceMessageID()
+	case personalprofileobservation.FieldAuthorizationEventID:
+		return m.AuthorizationEventID()
+	case personalprofileobservation.FieldPredicate:
+		return m.Predicate()
+	case personalprofileobservation.FieldValue:
+		return m.Value()
+	case personalprofileobservation.FieldPortable:
+		return m.Portable()
+	case personalprofileobservation.FieldExplicit:
+		return m.Explicit()
+	case personalprofileobservation.FieldForget:
+		return m.Forget()
+	case personalprofileobservation.FieldCreatedAt:
+		return m.CreatedAt()
+	case personalprofileobservation.FieldArchivedAt:
+		return m.ArchivedAt()
+	case personalprofileobservation.FieldSupersededAt:
+		return m.SupersededAt()
+	case personalprofileobservation.FieldExpiresAt:
+		return m.ExpiresAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PersonalProfileObservationMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case personalprofileobservation.FieldBotID:
+		return m.OldBotID(ctx)
+	case personalprofileobservation.FieldUserID:
+		return m.OldUserID(ctx)
+	case personalprofileobservation.FieldSourceMessageID:
+		return m.OldSourceMessageID(ctx)
+	case personalprofileobservation.FieldAuthorizationEventID:
+		return m.OldAuthorizationEventID(ctx)
+	case personalprofileobservation.FieldPredicate:
+		return m.OldPredicate(ctx)
+	case personalprofileobservation.FieldValue:
+		return m.OldValue(ctx)
+	case personalprofileobservation.FieldPortable:
+		return m.OldPortable(ctx)
+	case personalprofileobservation.FieldExplicit:
+		return m.OldExplicit(ctx)
+	case personalprofileobservation.FieldForget:
+		return m.OldForget(ctx)
+	case personalprofileobservation.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case personalprofileobservation.FieldArchivedAt:
+		return m.OldArchivedAt(ctx)
+	case personalprofileobservation.FieldSupersededAt:
+		return m.OldSupersededAt(ctx)
+	case personalprofileobservation.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown PersonalProfileObservation field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PersonalProfileObservationMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case personalprofileobservation.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case personalprofileobservation.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case personalprofileobservation.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceMessageID(v)
+		return nil
+	case personalprofileobservation.FieldAuthorizationEventID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationEventID(v)
+		return nil
+	case personalprofileobservation.FieldPredicate:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPredicate(v)
+		return nil
+	case personalprofileobservation.FieldValue:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetValue(v)
+		return nil
+	case personalprofileobservation.FieldPortable:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPortable(v)
+		return nil
+	case personalprofileobservation.FieldExplicit:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExplicit(v)
+		return nil
+	case personalprofileobservation.FieldForget:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetForget(v)
+		return nil
+	case personalprofileobservation.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case personalprofileobservation.FieldArchivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArchivedAt(v)
+		return nil
+	case personalprofileobservation.FieldSupersededAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSupersededAt(v)
+		return nil
+	case personalprofileobservation.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *PersonalProfileObservationMutation) AddedFields() []string {
+	var fields []string
+	if m.adduser_id != nil {
+		fields = append(fields, personalprofileobservation.FieldUserID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *PersonalProfileObservationMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case personalprofileobservation.FieldUserID:
+		return m.AddedUserID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PersonalProfileObservationMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case personalprofileobservation.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUserID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *PersonalProfileObservationMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(personalprofileobservation.FieldArchivedAt) {
+		fields = append(fields, personalprofileobservation.FieldArchivedAt)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldSupersededAt) {
+		fields = append(fields, personalprofileobservation.FieldSupersededAt)
+	}
+	if m.FieldCleared(personalprofileobservation.FieldExpiresAt) {
+		fields = append(fields, personalprofileobservation.FieldExpiresAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *PersonalProfileObservationMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *PersonalProfileObservationMutation) ClearField(name string) error {
+	switch name {
+	case personalprofileobservation.FieldArchivedAt:
+		m.ClearArchivedAt()
+		return nil
+	case personalprofileobservation.FieldSupersededAt:
+		m.ClearSupersededAt()
+		return nil
+	case personalprofileobservation.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *PersonalProfileObservationMutation) ResetField(name string) error {
+	switch name {
+	case personalprofileobservation.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case personalprofileobservation.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case personalprofileobservation.FieldSourceMessageID:
+		m.ResetSourceMessageID()
+		return nil
+	case personalprofileobservation.FieldAuthorizationEventID:
+		m.ResetAuthorizationEventID()
+		return nil
+	case personalprofileobservation.FieldPredicate:
+		m.ResetPredicate()
+		return nil
+	case personalprofileobservation.FieldValue:
+		m.ResetValue()
+		return nil
+	case personalprofileobservation.FieldPortable:
+		m.ResetPortable()
+		return nil
+	case personalprofileobservation.FieldExplicit:
+		m.ResetExplicit()
+		return nil
+	case personalprofileobservation.FieldForget:
+		m.ResetForget()
+		return nil
+	case personalprofileobservation.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case personalprofileobservation.FieldArchivedAt:
+		m.ResetArchivedAt()
+		return nil
+	case personalprofileobservation.FieldSupersededAt:
+		m.ResetSupersededAt()
+		return nil
+	case personalprofileobservation.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *PersonalProfileObservationMutation) AddedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.bot != nil {
+		edges = append(edges, personalprofileobservation.EdgeBot)
+	}
+	if m.source != nil {
+		edges = append(edges, personalprofileobservation.EdgeSource)
+	}
+	if m.authorization != nil {
+		edges = append(edges, personalprofileobservation.EdgeAuthorization)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *PersonalProfileObservationMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case personalprofileobservation.EdgeBot:
+		if id := m.bot; id != nil {
+			return []ent.Value{*id}
+		}
+	case personalprofileobservation.EdgeSource:
+		if id := m.source; id != nil {
+			return []ent.Value{*id}
+		}
+	case personalprofileobservation.EdgeAuthorization:
+		if id := m.authorization; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *PersonalProfileObservationMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 3)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *PersonalProfileObservationMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *PersonalProfileObservationMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.clearedbot {
+		edges = append(edges, personalprofileobservation.EdgeBot)
+	}
+	if m.clearedsource {
+		edges = append(edges, personalprofileobservation.EdgeSource)
+	}
+	if m.clearedauthorization {
+		edges = append(edges, personalprofileobservation.EdgeAuthorization)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *PersonalProfileObservationMutation) EdgeCleared(name string) bool {
+	switch name {
+	case personalprofileobservation.EdgeBot:
+		return m.clearedbot
+	case personalprofileobservation.EdgeSource:
+		return m.clearedsource
+	case personalprofileobservation.EdgeAuthorization:
+		return m.clearedauthorization
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *PersonalProfileObservationMutation) ClearEdge(name string) error {
+	switch name {
+	case personalprofileobservation.EdgeBot:
+		m.ClearBot()
+		return nil
+	case personalprofileobservation.EdgeSource:
+		m.ClearSource()
+		return nil
+	case personalprofileobservation.EdgeAuthorization:
+		m.ClearAuthorization()
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *PersonalProfileObservationMutation) ResetEdge(name string) error {
+	switch name {
+	case personalprofileobservation.EdgeBot:
+		m.ResetBot()
+		return nil
+	case personalprofileobservation.EdgeSource:
+		m.ResetSource()
+		return nil
+	case personalprofileobservation.EdgeAuthorization:
+		m.ResetAuthorization()
+		return nil
+	}
+	return fmt.Errorf("unknown PersonalProfileObservation edge %s", name)
+}
+
 // QQGroupMutation represents an operation that mutates the QQGroup nodes in the graph.
 type QQGroupMutation struct {
 	config
@@ -47919,23 +49335,26 @@ func (m *QQGroupMutation) ResetEdge(name string) error {
 // ScopeMemoryAuthorizationEventMutation represents an operation that mutates the ScopeMemoryAuthorizationEvent nodes in the graph.
 type ScopeMemoryAuthorizationEventMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *int64
-	scope_type        *string
-	scope_id          *int64
-	addscope_id       *int64
-	event_kind        *string
-	authorized        *bool
-	policy_version    *int64
-	addpolicy_version *int64
-	created_at        *time.Time
-	clearedFields     map[string]struct{}
-	bot_id_ref        *int64
-	clearedbot_id_ref bool
-	done              bool
-	oldValue          func(context.Context) (*ScopeMemoryAuthorizationEvent, error)
-	predicates        []predicate.ScopeMemoryAuthorizationEvent
+	op                                   Op
+	typ                                  string
+	id                                   *int64
+	scope_type                           *string
+	scope_id                             *int64
+	addscope_id                          *int64
+	event_kind                           *string
+	authorized                           *bool
+	policy_version                       *int64
+	addpolicy_version                    *int64
+	created_at                           *time.Time
+	clearedFields                        map[string]struct{}
+	personal_profile_observations        map[uuid.UUID]struct{}
+	removedpersonal_profile_observations map[uuid.UUID]struct{}
+	clearedpersonal_profile_observations bool
+	bot_id_ref                           *int64
+	clearedbot_id_ref                    bool
+	done                                 bool
+	oldValue                             func(context.Context) (*ScopeMemoryAuthorizationEvent, error)
+	predicates                           []predicate.ScopeMemoryAuthorizationEvent
 }
 
 var _ ent.Mutation = (*ScopeMemoryAuthorizationEventMutation)(nil)
@@ -48334,6 +49753,60 @@ func (m *ScopeMemoryAuthorizationEventMutation) ResetCreatedAt() {
 	m.created_at = nil
 }
 
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by ids.
+func (m *ScopeMemoryAuthorizationEventMutation) AddPersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.personal_profile_observations == nil {
+		m.personal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.personal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// ClearPersonalProfileObservations clears the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *ScopeMemoryAuthorizationEventMutation) ClearPersonalProfileObservations() {
+	m.clearedpersonal_profile_observations = true
+}
+
+// PersonalProfileObservationsCleared reports if the "personal_profile_observations" edge to the PersonalProfileObservation entity was cleared.
+func (m *ScopeMemoryAuthorizationEventMutation) PersonalProfileObservationsCleared() bool {
+	return m.clearedpersonal_profile_observations
+}
+
+// RemovePersonalProfileObservationIDs removes the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (m *ScopeMemoryAuthorizationEventMutation) RemovePersonalProfileObservationIDs(ids ...uuid.UUID) {
+	if m.removedpersonal_profile_observations == nil {
+		m.removedpersonal_profile_observations = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.personal_profile_observations, ids[i])
+		m.removedpersonal_profile_observations[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedPersonalProfileObservations returns the removed IDs of the "personal_profile_observations" edge to the PersonalProfileObservation entity.
+func (m *ScopeMemoryAuthorizationEventMutation) RemovedPersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.removedpersonal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// PersonalProfileObservationsIDs returns the "personal_profile_observations" edge IDs in the mutation.
+func (m *ScopeMemoryAuthorizationEventMutation) PersonalProfileObservationsIDs() (ids []uuid.UUID) {
+	for id := range m.personal_profile_observations {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetPersonalProfileObservations resets all changes to the "personal_profile_observations" edge.
+func (m *ScopeMemoryAuthorizationEventMutation) ResetPersonalProfileObservations() {
+	m.personal_profile_observations = nil
+	m.clearedpersonal_profile_observations = false
+	m.removedpersonal_profile_observations = nil
+}
+
 // SetBotIDRefID sets the "bot_id_ref" edge to the BotAccount entity by id.
 func (m *ScopeMemoryAuthorizationEventMutation) SetBotIDRefID(id int64) {
 	m.bot_id_ref = &id
@@ -48636,7 +50109,10 @@ func (m *ScopeMemoryAuthorizationEventMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.personal_profile_observations != nil {
+		edges = append(edges, scopememoryauthorizationevent.EdgePersonalProfileObservations)
+	}
 	if m.bot_id_ref != nil {
 		edges = append(edges, scopememoryauthorizationevent.EdgeBotIDRef)
 	}
@@ -48647,6 +50123,12 @@ func (m *ScopeMemoryAuthorizationEventMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case scopememoryauthorizationevent.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.personal_profile_observations))
+		for id := range m.personal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
 	case scopememoryauthorizationevent.EdgeBotIDRef:
 		if id := m.bot_id_ref; id != nil {
 			return []ent.Value{*id}
@@ -48657,19 +50139,33 @@ func (m *ScopeMemoryAuthorizationEventMutation) AddedIDs(name string) []ent.Valu
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.removedpersonal_profile_observations != nil {
+		edges = append(edges, scopememoryauthorizationevent.EdgePersonalProfileObservations)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case scopememoryauthorizationevent.EdgePersonalProfileObservations:
+		ids := make([]ent.Value, 0, len(m.removedpersonal_profile_observations))
+		for id := range m.removedpersonal_profile_observations {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.clearedpersonal_profile_observations {
+		edges = append(edges, scopememoryauthorizationevent.EdgePersonalProfileObservations)
+	}
 	if m.clearedbot_id_ref {
 		edges = append(edges, scopememoryauthorizationevent.EdgeBotIDRef)
 	}
@@ -48680,6 +50176,8 @@ func (m *ScopeMemoryAuthorizationEventMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *ScopeMemoryAuthorizationEventMutation) EdgeCleared(name string) bool {
 	switch name {
+	case scopememoryauthorizationevent.EdgePersonalProfileObservations:
+		return m.clearedpersonal_profile_observations
 	case scopememoryauthorizationevent.EdgeBotIDRef:
 		return m.clearedbot_id_ref
 	}
@@ -48701,6 +50199,9 @@ func (m *ScopeMemoryAuthorizationEventMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *ScopeMemoryAuthorizationEventMutation) ResetEdge(name string) error {
 	switch name {
+	case scopememoryauthorizationevent.EdgePersonalProfileObservations:
+		m.ResetPersonalProfileObservations()
+		return nil
 	case scopememoryauthorizationevent.EdgeBotIDRef:
 		m.ResetBotIDRef()
 		return nil

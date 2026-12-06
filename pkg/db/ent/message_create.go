@@ -23,6 +23,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/google/uuid"
 )
 
@@ -172,6 +173,21 @@ func (_c *MessageCreate) SetNillableMemoryAuthorizationEventID(v *int64) *Messag
 func (_c *MessageCreate) SetID(v int64) *MessageCreate {
 	_c.mutation.SetID(v)
 	return _c
+}
+
+// AddPersonalProfileObservationIDs adds the "personal_profile_observations" edge to the PersonalProfileObservation entity by IDs.
+func (_c *MessageCreate) AddPersonalProfileObservationIDs(ids ...uuid.UUID) *MessageCreate {
+	_c.mutation.AddPersonalProfileObservationIDs(ids...)
+	return _c
+}
+
+// AddPersonalProfileObservations adds the "personal_profile_observations" edges to the PersonalProfileObservation entity.
+func (_c *MessageCreate) AddPersonalProfileObservations(v ...*PersonalProfileObservation) *MessageCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddPersonalProfileObservationIDs(ids...)
 }
 
 // AddCurrentInteractionIDs adds the "current_interactions" edge to the IntentInteraction entity by IDs.
@@ -510,6 +526,22 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(message.FieldMemoryAuthorizationEventID, field.TypeInt64, value)
 		_node.MemoryAuthorizationEventID = &value
+	}
+	if nodes := _c.mutation.PersonalProfileObservationsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   message.PersonalProfileObservationsTable,
+			Columns: []string{message.PersonalProfileObservationsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(personalprofileobservation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.CurrentInteractionsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

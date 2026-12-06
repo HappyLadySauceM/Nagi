@@ -1,0 +1,45 @@
+package contracts
+
+import (
+	"context"
+	"slices"
+	"time"
+)
+
+type ProfileRequest struct {
+	BotID, UserID, TargetID int64
+	Kind, ConversationID    string
+}
+
+type ProfileItem struct {
+	ID        string    `json:"id"`
+	Predicate string    `json:"predicate"`
+	Value     string    `json:"value"`
+	Portable  bool      `json:"portable"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type ProfileReader interface {
+	PersonalProfile(context.Context, ProfileRequest) ([]ProfileItem, error)
+}
+
+// TrackProfile records a single snapshot for generation and delivery validation.
+// TrackProfile 为生成与投递复核记录同一份档案快照。
+func TrackProfile(ctx context.Context, reader ProfileReader, in ProfileRequest, items []ProfileItem) {
+	reads, _ := ctx.Value(runReadsKey{}).(*RunReads)
+	if reads == nil || len(items) == 0 {
+		return
+	}
+	reads.mu.Lock()
+	defer reads.mu.Unlock()
+	for _, item := range items {
+		reads.dependencies = append(reads.dependencies, ReadDependency{ID: item.ID, UpdatedAt: item.CreatedAt, ProfileUserID: in.UserID})
+	}
+	reads.checks = append(reads.checks, func(call context.Context) error {
+		current, err := reader.PersonalProfile(call, in)
+		if err != nil || !slices.Equal(current, items) {
+			return ErrReadChanged
+		}
+		return nil
+	})
+}

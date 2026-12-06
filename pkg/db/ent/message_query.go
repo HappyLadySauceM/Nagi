@@ -24,6 +24,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
 )
@@ -35,6 +36,7 @@ type MessageQuery struct {
 	order                             []message.OrderOption
 	inters                            []Interceptor
 	predicates                        []predicate.Message
+	withPersonalProfileObservations   *PersonalProfileObservationQuery
 	withCurrentInteractions           *IntentInteractionQuery
 	withAdditionalInteractionSources  *IntentInteractionReceiptQuery
 	withAdditionalInteractionReplies  *IntentInteractionReceiptQuery
@@ -83,6 +85,28 @@ func (_q *MessageQuery) Unique(unique bool) *MessageQuery {
 func (_q *MessageQuery) Order(o ...message.OrderOption) *MessageQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryPersonalProfileObservations chains the current query on the "personal_profile_observations" edge.
+func (_q *MessageQuery) QueryPersonalProfileObservations() *PersonalProfileObservationQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(message.Table, message.FieldID, selector),
+			sqlgraph.To(personalprofileobservation.Table, personalprofileobservation.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, message.PersonalProfileObservationsTable, message.PersonalProfileObservationsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QueryCurrentInteractions chains the current query on the "current_interactions" edge.
@@ -563,6 +587,7 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		order:                             append([]message.OrderOption{}, _q.order...),
 		inters:                            append([]Interceptor{}, _q.inters...),
 		predicates:                        append([]predicate.Message{}, _q.predicates...),
+		withPersonalProfileObservations:   _q.withPersonalProfileObservations.Clone(),
 		withCurrentInteractions:           _q.withCurrentInteractions.Clone(),
 		withAdditionalInteractionSources:  _q.withAdditionalInteractionSources.Clone(),
 		withAdditionalInteractionReplies:  _q.withAdditionalInteractionReplies.Clone(),
@@ -580,6 +605,17 @@ func (_q *MessageQuery) Clone() *MessageQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithPersonalProfileObservations tells the query-builder to eager-load the nodes that are connected to
+// the "personal_profile_observations" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MessageQuery) WithPersonalProfileObservations(opts ...func(*PersonalProfileObservationQuery)) *MessageQuery {
+	query := (&PersonalProfileObservationClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withPersonalProfileObservations = query
+	return _q
 }
 
 // WithCurrentInteractions tells the query-builder to eager-load the nodes that are connected to
@@ -803,7 +839,8 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	var (
 		nodes       = []*Message{}
 		_spec       = _q.querySpec()
-		loadedTypes = [13]bool{
+		loadedTypes = [14]bool{
+			_q.withPersonalProfileObservations != nil,
 			_q.withCurrentInteractions != nil,
 			_q.withAdditionalInteractionSources != nil,
 			_q.withAdditionalInteractionReplies != nil,
@@ -839,6 +876,15 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withPersonalProfileObservations; query != nil {
+		if err := _q.loadPersonalProfileObservations(ctx, query, nodes,
+			func(n *Message) { n.Edges.PersonalProfileObservations = []*PersonalProfileObservation{} },
+			func(n *Message, e *PersonalProfileObservation) {
+				n.Edges.PersonalProfileObservations = append(n.Edges.PersonalProfileObservations, e)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withCurrentInteractions; query != nil {
 		if err := _q.loadCurrentInteractions(ctx, query, nodes,
@@ -951,6 +997,36 @@ func (_q *MessageQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Mess
 	return nodes, nil
 }
 
+func (_q *MessageQuery) loadPersonalProfileObservations(ctx context.Context, query *PersonalProfileObservationQuery, nodes []*Message, init func(*Message), assign func(*Message, *PersonalProfileObservation)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int64]*Message)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(personalprofileobservation.FieldSourceMessageID)
+	}
+	query.Where(predicate.PersonalProfileObservation(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(message.PersonalProfileObservationsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.SourceMessageID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "source_message_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *MessageQuery) loadCurrentInteractions(ctx context.Context, query *IntentInteractionQuery, nodes []*Message, init func(*Message), assign func(*Message, *IntentInteraction)) error {
 	fks := make([]driver.Value, 0, len(nodes))
 	nodeids := make(map[int64]*Message)

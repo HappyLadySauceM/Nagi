@@ -100,6 +100,8 @@ type Tx struct {
 	Message *MessageClient
 	// MessageJob is the client for interacting with the MessageJob builders.
 	MessageJob *MessageJobClient
+	// PersonalProfileObservation is the client for interacting with the PersonalProfileObservation builders.
+	PersonalProfileObservation *PersonalProfileObservationClient
 	// QQGroup is the client for interacting with the QQGroup builders.
 	QQGroup *QQGroupClient
 	// ScopeMemoryAuthorizationEvent is the client for interacting with the ScopeMemoryAuthorizationEvent builders.
@@ -284,6 +286,7 @@ func (tx *Tx) init() {
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.Message = NewMessageClient(tx.config)
 	tx.MessageJob = NewMessageJobClient(tx.config)
+	tx.PersonalProfileObservation = NewPersonalProfileObservationClient(tx.config)
 	tx.QQGroup = NewQQGroupClient(tx.config)
 	tx.ScopeMemoryAuthorizationEvent = NewScopeMemoryAuthorizationEventClient(tx.config)
 	tx.ScopePolicy = NewScopePolicyClient(tx.config)

@@ -210,14 +210,14 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 			return domain.Record{}, err
 		}
 	}
-	var jobID int64
+	var jobID, inboundID int64
 	var source string
 	var hasProposal, recalled bool
-	if err := tx.QueryRow(ctx, `SELECT j.id,j.source_kind,j.consent_proposal_id IS NOT NULL,j.source_recalled FROM message_jobs j
+	if err := tx.QueryRow(ctx, `SELECT j.id,COALESCE(j.incoming_message_id,0),j.source_kind,j.consent_proposal_id IS NOT NULL,j.source_recalled FROM message_jobs j
  LEFT JOIN messages m ON m.id=j.incoming_message_id LEFT JOIN memory_consent_proposals p ON p.id=j.consent_proposal_id
  WHERE j.id=$1 AND COALESCE(m.bot_id,p.bot_id)=$2 AND COALESCE(m.conversation_id,p.source_conversation_id)=$3
  AND j.claim_token=$4::uuid AND j.status='processing' AND NOT j.delivery_continuation AND j.lease_expires_at>clock_timestamp() FOR UPDATE OF j`,
-		in.JobID, in.BotID, in.ConversationID, in.ClaimToken).Scan(&jobID, &source, &hasProposal, &recalled); err != nil {
+		in.JobID, in.BotID, in.ConversationID, in.ClaimToken).Scan(&jobID, &inboundID, &source, &hasProposal, &recalled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Record{}, fmt.Errorf("outbound: reserve job %d: %w", in.JobID, domain.ErrRecordNotFound)
 		}
@@ -329,7 +329,7 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 			return denyReservingOriginal(ctx, tx, reusable.ID, in.JobID)
 		}
 		var limits domain.Limits
-		permit, limits, err = r.currentSendingPolicy(ctx, tx, scope, preparedDelivery{topic: topic, action: in.Action, payload: in.Payload, memoryDependencies: dependencies})
+		permit, limits, err = r.currentSendingPolicy(ctx, tx, scope, preparedDelivery{topic: topic, input: inboundID, action: in.Action, payload: in.Payload, memoryDependencies: dependencies})
 		if err != nil {
 			return domain.Record{}, err
 		}

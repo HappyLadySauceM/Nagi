@@ -415,6 +415,7 @@ func (w *ExtractionWorker) materializeCandidates(batch domain.ExtractionBatch, c
 			DedupeKey:       domain.ComputeDedupeKey(batch.Scope.BotID, visibility, ownerKey, subjectType, subjectID, content),
 			ReviewReason:    reviewReason,
 			FactProposal:    &candidate.Fact,
+			ProfileProposal: candidate.Profile,
 			Confidence:      candidate.Confidence,
 			Status:          domain.StatusCandidate,
 		})

@@ -641,6 +641,29 @@ func MemoryAuthorizationEventIDNotNil() predicate.Message {
 	return predicate.Message(sql.FieldNotNull(FieldMemoryAuthorizationEventID))
 }
 
+// HasPersonalProfileObservations applies the HasEdge predicate on the "personal_profile_observations" edge.
+func HasPersonalProfileObservations() predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, PersonalProfileObservationsTable, PersonalProfileObservationsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasPersonalProfileObservationsWith applies the HasEdge predicate on the "personal_profile_observations" edge with a given conditions (other predicates).
+func HasPersonalProfileObservationsWith(preds ...predicate.PersonalProfileObservation) predicate.Message {
+	return predicate.Message(func(s *sql.Selector) {
+		step := newPersonalProfileObservationsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasCurrentInteractions applies the HasEdge predicate on the "current_interactions" edge.
 func HasCurrentInteractions() predicate.Message {
 	return predicate.Message(func(s *sql.Selector) {

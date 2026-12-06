@@ -55,6 +55,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -163,6 +164,7 @@ func checkColumn(t, c string) error {
 			memoryreplacement.Table:             memoryreplacement.ValidColumn,
 			message.Table:                       message.ValidColumn,
 			messagejob.Table:                    messagejob.ValidColumn,
+			personalprofileobservation.Table:    personalprofileobservation.ValidColumn,
 			qqgroup.Table:                       qqgroup.ValidColumn,
 			scopememoryauthorizationevent.Table: scopememoryauthorizationevent.ValidColumn,
 			scopepolicy.Table:                   scopepolicy.ValidColumn,

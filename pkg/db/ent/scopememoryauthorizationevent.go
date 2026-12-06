@@ -40,11 +40,22 @@ type ScopeMemoryAuthorizationEvent struct {
 
 // ScopeMemoryAuthorizationEventEdges holds the relations/edges for other nodes in the graph.
 type ScopeMemoryAuthorizationEventEdges struct {
+	// PersonalProfileObservations holds the value of the personal_profile_observations edge.
+	PersonalProfileObservations []*PersonalProfileObservation `json:"personal_profile_observations,omitempty"`
 	// BotIDRef holds the value of the bot_id_ref edge.
 	BotIDRef *BotAccount `json:"bot_id_ref,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
+}
+
+// PersonalProfileObservationsOrErr returns the PersonalProfileObservations value or an error if the edge
+// was not loaded in eager-loading.
+func (e ScopeMemoryAuthorizationEventEdges) PersonalProfileObservationsOrErr() ([]*PersonalProfileObservation, error) {
+	if e.loadedTypes[0] {
+		return e.PersonalProfileObservations, nil
+	}
+	return nil, &NotLoadedError{edge: "personal_profile_observations"}
 }
 
 // BotIDRefOrErr returns the BotIDRef value or an error if the edge
@@ -52,7 +63,7 @@ type ScopeMemoryAuthorizationEventEdges struct {
 func (e ScopeMemoryAuthorizationEventEdges) BotIDRefOrErr() (*BotAccount, error) {
 	if e.BotIDRef != nil {
 		return e.BotIDRef, nil
-	} else if e.loadedTypes[0] {
+	} else if e.loadedTypes[1] {
 		return nil, &NotFoundError{label: botaccount.Label}
 	}
 	return nil, &NotLoadedError{edge: "bot_id_ref"}
@@ -145,6 +156,11 @@ func (_m *ScopeMemoryAuthorizationEvent) assignValues(columns []string, values [
 // This includes values selected through modifiers, order, etc.
 func (_m *ScopeMemoryAuthorizationEvent) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryPersonalProfileObservations queries the "personal_profile_observations" edge of the ScopeMemoryAuthorizationEvent entity.
+func (_m *ScopeMemoryAuthorizationEvent) QueryPersonalProfileObservations() *PersonalProfileObservationQuery {
+	return NewScopeMemoryAuthorizationEventClient(_m.config).QueryPersonalProfileObservations(_m)
 }
 
 // QueryBotIDRef queries the "bot_id_ref" edge of the ScopeMemoryAuthorizationEvent entity.
