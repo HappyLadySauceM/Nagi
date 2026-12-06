@@ -49,17 +49,19 @@ func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == bo
 type Task struct {
 	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
 	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
-	ReplySemanticV3     bool      `json:"-"`
-	ReplyPath           ReplyPath `json:"-"`
-	IndependentQuestion bool      `json:"-"`
-	ClaimToken          string
-	JobID               int64
-	BotID               int64
-	Kind                string
-	TargetID            int64
-	ConversationID      string
-	Message             Message
-	Segments            []obdomain.Segment
+	ReplySemanticV3       bool      `json:"-"`
+	ReplyPath             ReplyPath `json:"-"`
+	IndependentQuestion   bool      `json:"-"`
+	ObservedGroupQuestion bool      `json:"-"`
+	SupplementGroupAnswer bool      `json:"-"`
+	ClaimToken            string
+	JobID                 int64
+	BotID                 int64
+	Kind                  string
+	TargetID              int64
+	ConversationID        string
+	Message               Message
+	Segments              []obdomain.Segment
 }
 
 // QuotesMessage reports whether the incoming protocol payload quotes this platform ID.

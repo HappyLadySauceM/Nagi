@@ -32,6 +32,10 @@ func registerTopicRoute(ctx context.Context, client *ent.Client, conversation uu
  SELECT gen_random_uuid(), t.conversation_id, $1, t.id, t.version
  FROM group_topics t JOIN messages m ON m.id=$1 AND m.conversation_id=t.conversation_id
  WHERE t.conversation_id=$2 AND NOT t.closed AND t.expires_at>m.created_at
+ AND (EXISTS (SELECT 1 FROM jsonb_array_elements(m.segments) seg WHERE seg->>'type'='reply')
+  OR NOT EXISTS (SELECT 1 FROM intent_requests r
+   WHERE r.origin_job_id=t.id AND r.conversation_id=t.conversation_id AND r.thread_key='topic:' || t.id
+   AND r.scores->>'participation_wait_observe'='1' AND (r.reason_code='observe_human_answer' OR r.state<>'open')))
  AND (NOT $3 OR EXISTS (SELECT 1 FROM group_topic_inputs i JOIN messages owner ON owner.id=i.route_id
    WHERE i.topic_id=t.id AND i.conversation_id=t.conversation_id AND i.version=t.version AND owner.sender_id=m.sender_id))
  ORDER BY t.id`, message, conversation, directText)

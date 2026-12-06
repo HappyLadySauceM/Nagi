@@ -31,6 +31,7 @@ type RelationShadowInput struct {
 	Messages                           []RelationShadowMessage     `json:"messages"`
 	Interactions                       []RelationShadowInteraction `json:"interactions"`
 	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
+	ObservingHumanAnswer               bool                        `json:"observing_human_answer,omitempty"`
 	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
 	waitingReplyID                     int64
 	waitingForeignMentionsAreReferents bool
@@ -89,6 +90,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		waitEvidence, truncated = participationWaitEvidence(in)
 		out.HistoryGap = out.HistoryGap || truncated
 		out.WaitingRelation = in.Request.ParticipationRelation
+		out.ObservingHumanAnswer = in.Request.WaitReason == domain.WaitObserveHumanAnswer
 		out.waitingReplyID = in.Request.ParticipationReplyID
 		out.waitingForeignMentionsAreReferents = in.Request.ParticipationForeignMentionsAreReferents
 	}
@@ -258,13 +260,15 @@ func participationWaitEvidence(in domain.Input) ([]domain.Message, bool) {
 	slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
 	var waitEvidence []domain.Message
 	prior := trigger
+	observing := in.Request.WaitReason == domain.WaitObserveHumanAnswer
 	for _, msg := range followups {
-		if (msg.SenderID == trigger.SenderID || in.Request.ParticipationRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
+		if observing && msg.RowID > trigger.RowID ||
+			(msg.SenderID == trigger.SenderID || in.Request.ParticipationRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
 			waitEvidence = append(waitEvidence, msg)
 			prior = msg
 		}
 	}
-	truncated := len(waitEvidence) > participationFragmentLimit
+	truncated := !observing && len(waitEvidence) > participationFragmentLimit
 	if truncated {
 		// Keep merged material first, then other messages by the requester, then group observations.
 		// 优先保留已并入的材料，其次保留请求人其他消息，最后保留群聊观察。

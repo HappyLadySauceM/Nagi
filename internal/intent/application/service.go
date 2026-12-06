@@ -91,7 +91,7 @@ type RequestCoordinator interface {
 	LookupThreadKey(ctx context.Context, task domain.Task) (string, error)
 	WaitMessages(ctx context.Context, request domain.RequestRecord, afterRow int64, asOf time.Time, limit int) ([]domain.Message, error)
 	QuietObservation(ctx context.Context, request domain.RequestRecord, asOf time.Time) (domain.Classification, error)
-	CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error)
+	CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time, claim ...string) (domain.RequestRecord, bool, error)
 	MergeMessage(ctx context.Context, requestID string, messageID int64, waitExpiresAt time.Time) error
 	RescheduleRequest(ctx context.Context, requestID string, reevaluations int, waitExpiresAt time.Time, cursor int64, reason domain.WaitReason) error
 	CancelStaleForScope(ctx context.Context, botID int64, kind string, scopeID int64) (bool, error)
@@ -365,10 +365,12 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode {
 				return nil
 			}
-			if decision.ReasonCode == "wait_unanswered" && (!runtime.SemanticV3 || !runtime.Enabled || !runtime.Engine.AllowProactive || !policy.AllowHistoryRead || !policy.PermissionGranted("qq.reply.current") || policy.ReplyMode != scopedomain.ModeIntentBased) {
+			snapshot := decision.Snapshot.Input
+			if decision.ReasonCode == domain.ReasonWaitUnanswered && (!runtime.Enabled || !runtime.Engine.AllowProactive ||
+				snapshot.GroupParticipation && !runtime.GroupParticipation || !snapshot.GroupParticipation && !runtime.SemanticV3 ||
+				!policy.AllowHistoryRead || !policy.PermissionGranted("qq.reply.current") || policy.ReplyMode != scopedomain.ModeIntentBased) {
 				return nil
 			}
-			snapshot := decision.Snapshot.Input
 			if snapshot.GroupParticipation && (time.Since(task.Message.CreatedAt) >= domain.GroupParticipationFreshness ||
 				snapshot.Policy.AllowHistoryRead && (!policy.AllowHistoryRead || policy.Version != snapshot.Policy.Version ||
 					policy.TemplateVersion != snapshot.Policy.TemplateVersion)) {
@@ -498,7 +500,17 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// 无需分类的强制闸门直接结束本次处理。
 	if preReason != "" {
 		recordClassificationSkip(ctx, preReason)
-		return d.finishSimple(ctx, task, in, runID, preReason, preReason, journal, nil)
+		var finish *domain.WaitFinish
+		if d.requests != nil && task.Kind == "group" {
+			open, found, err := d.requests.OriginRequest(ctx, task.JobID)
+			if err != nil {
+				return err
+			}
+			if found && open.Open() && open.ReasonCode == string(domain.WaitObserveHumanAnswer) {
+				finish = open.Finish(domain.RequestStateCancelled, preReason)
+			}
+		}
+		return d.finishSimple(ctx, task, in, runID, preReason, preReason, journal, finish)
 	}
 
 	if !in.GroupParticipation && d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
@@ -544,6 +556,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		return d.finishSimple(ctx, task, in, runID, domain.ReasonNoResponseNeeded, domain.ReasonParticipationTriggerStale, journal, finish)
 	}
 	var quietAnswer domain.Classification
+	var participationObservation bool
 	if found {
 		in.Request = &domain.RequestContext{WaitReason: domain.WaitReason(open.ReasonCode), ID: open.ID, OriginJobID: open.OriginJobID, OriginSenderID: open.OriginSenderID, Reevaluations: open.Reevaluations,
 			WaitStartedAt: open.WaitStartedAt, MergedMessageIDs: open.MergedMessageIDs}
@@ -564,9 +577,10 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				recordClassificationSkip(ctx, "wait_request_closed")
 				return d.finishSimple(ctx, task, in, runID, open.ReasonCode, "wait_request_closed", journal, nil)
 			}
-			if runtime.GroupParticipation && task.Kind == "group" && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
-				if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || in.Policy.ReplyMode != scopedomain.ModeIntentBased ||
-					!in.Policy.PermissionGranted("qq.reply.current") || !in.Engine.AllowProactive {
+			if (runtime.GroupParticipation || open.Scores["participation_wait_observe"] == 1) && task.Kind == "group" && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
+				if !in.GroupParticipation || !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead ||
+					!in.Policy.PermissionGranted("qq.reply.current") || !in.Engine.AllowProactive || !runtime.Enabled ||
+					meta.Silenced || meta.SilenceUnknown || !in.Activity.Known || historyDegraded {
 					const reason = "wait_reply_not_granted"
 					recordClassificationSkip(ctx, reason)
 					return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
@@ -574,9 +588,17 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 				if in.Now.Before(open.WaitExpiresAt) {
 					return &conversationdomain.WaitRescheduleError{Until: open.WaitExpiresAt}
 				}
-				const reason = "wait_policy_changed"
-				recordClassificationSkip(ctx, reason)
-				return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+				if open.Scores["participation_wait_observe"] != 1 {
+					const reason = "wait_policy_changed"
+					recordClassificationSkip(ctx, reason)
+					return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+				}
+				participationObservation = true
+				if in.Now.Sub(open.WaitStartedAt) > time.Duration(min(in.Engine.Wait.MaxWaitMS, domain.ParticipationObservationMaxMS))*time.Millisecond {
+					reason := domain.RequestReasonTimeout
+					recordClassificationSkip(ctx, reason)
+					return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
+				}
 			}
 			if in.SemanticV3 && in.Request.WaitReason == domain.WaitObserveHumanAnswer {
 				if !in.Policy.PermissionGranted("qq.reply.current") {
@@ -616,11 +638,11 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 					}
 				}
 			}
-			if len(in.Request.Delta) == 0 && open.ReasonCode == string(domain.WaitObserveHumanAnswer) && open.Reevaluations == 0 &&
-				in.SemanticV3 && in.Engine.AllowProactive && runtime.Enabled && d.classificationSkip(in, runtime) == "" && !historyDegraded &&
+			if len(in.Request.Delta) == 0 && open.ReasonCode == string(domain.WaitObserveHumanAnswer) && (open.Reevaluations == 0 || participationObservation) &&
+				(in.SemanticV3 || participationObservation) && in.Engine.AllowProactive && runtime.Enabled && d.classificationSkip(in, runtime) == "" && !historyDegraded &&
 				d.silences != nil && !meta.Silenced && !meta.SilenceUnknown && in.Policy.AllowHistoryRead && in.Policy.StoreMessages &&
 				in.Policy.ReplyMode == scopedomain.ModeIntentBased && in.Policy.PermissionGranted("qq.reply.current") &&
-				!slices.ContainsFunc(task.Segments, func(s obdomain.Segment) bool { return s.Type != obdomain.SegText }) {
+				(participationObservation || !slices.ContainsFunc(task.Segments, func(s obdomain.Segment) bool { return s.Type != obdomain.SegText })) {
 				if in.Now.Sub(open.WaitStartedAt) <= time.Duration(in.Engine.Wait.MaxWaitMS)*time.Millisecond {
 					quietAnswer, err = d.requests.QuietObservation(ctx, open, in.Now)
 					if err != nil {
@@ -628,7 +650,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 					}
 				}
 			}
-			if len(in.Request.Delta) == 0 && !domain.MayIntervene(in, quietAnswer) {
+			if len(in.Request.Delta) == 0 && !(participationObservation && quietAnswer.Available) && !domain.MayIntervene(in, quietAnswer) {
 				reason := domain.RequestReasonNoNewEvidence
 				recordClassificationSkip(ctx, domain.RequestReasonNoNewEvidence)
 				return d.finishSimple(ctx, task, in, runID, reason, reason, journal, open.Finish(domain.RequestStateCancelled, reason))
@@ -690,7 +712,13 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	}
 
 	decision := composeDecision(in, cls, meta, hard, latency)
-	observing := in.SemanticV3 && meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer
+	if participationObservation {
+		decision.RequestID = open.ID
+		if in.Request.EvidenceTruncated || decision.Decision != domain.DecisionSilent && decision.ReasonCode != domain.ReasonWaitUnanswered {
+			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.ReasonNoResponseNeeded
+		}
+	}
+	observing := !participationObservation && in.SemanticV3 && meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer
 	if observing && hard.ReasonCode == "" && (decision.ReasonCode == domain.ReasonWaitScore || decision.ReasonCode == domain.ReasonScoreReply) {
 		eligible := quietAnswer.Available || len(in.Request.Delta) > 0 && !in.Request.EvidenceTruncated && !historyDegraded &&
 			in.Policy.ReplyMode == scopedomain.ModeIntentBased && !in.Now.Before(open.WaitExpiresAt) &&
@@ -717,7 +745,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
+	if meta.MergeCandidate && found && !(in.GroupParticipation && in.Request.WaitReason == domain.WaitObserveHumanAnswer) && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
 		switch {
 		case decision.Decision == domain.DecisionReply:
 			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonSupersede)
@@ -780,6 +808,8 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 	decision := domain.FinalDecision{WaitFinish: finish, Decision: domain.DecisionSilent, ReasonCode: reason, RunID: runID, FlowVersion: domain.FlowVersion}
 	if in.Request != nil {
 		decision.RequestID = in.Request.ID
+	} else if finish != nil {
+		decision.RequestID = finish.RequestID
 	}
 	decision.Steps = []domain.Step{{
 		Index: 0, Phase: domain.StepPreprocess, NodeID: domain.NodePreprocess, NodeVersion: 1,
@@ -969,7 +999,12 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 		snapshot := decision.Snapshot
 		participation = snapshot.Classification.GroupParticipation
 		scopedGroup = snapshot.Input.GroupParticipation || participation != nil
-		history = append(slices.Clone(history), snapshot.Input.GroupParticipationEvidence...)
+		history = slices.Clone(history)
+		for _, evidence := range snapshot.Input.GroupParticipationEvidence {
+			if !slices.ContainsFunc(history, func(message domain.Message) bool { return message.MessageID == evidence.MessageID }) {
+				history = append(history, evidence)
+			}
+		}
 	}
 	refs := make(map[int64]bool)
 
@@ -999,7 +1034,8 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 			material, _ = participationWaitEvidence(in)
 		}
 		for _, m := range material {
-			if m.RowID > 0 && m.SenderID == in.Task.Message.SenderID {
+			if m.RowID > 0 && m.SenderID == in.Task.Message.SenderID &&
+				(!scopedGroup || req.WaitReason != domain.WaitObserveHumanAnswer || slices.Contains(req.MergedMessageIDs, m.RowID)) {
 				waitMaterial[m.RowID] = true
 			}
 		}
@@ -1127,7 +1163,11 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 				}
 			case domain.GroupRelationOpen:
 				scores["participation_wait_recipient"] = 2
+				scores["participation_wait_observe"] = 1
 			}
+		}
+		if decision.ReasonCode == domain.ReasonWaitHumanAnswer {
+			scores["participation_wait_observe"] = 1
 		}
 		created, exists, err := d.requests.CreateRequest(ctx, domain.RequestRecord{
 			BotID: task.BotID, ConversationID: task.ConversationID, OriginJobID: task.JobID,
@@ -1135,7 +1175,7 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 			Kind: task.Kind, ScopeID: task.TargetID, SceneID: decision.SceneID, ReasonCode: string(domain.WaitReasonFor(cls)),
 			TotalScore: int(decision.Scores["total"]), Scores: scores,
 			MergedMessageIDs: []int64{task.Message.RowID}, LastMessageID: task.Message.RowID,
-		}, waitUntil)
+		}, waitUntil, task.ClaimToken)
 		if err != nil {
 			return fmt.Errorf("intent: create wait request: %w", err)
 		}
@@ -1143,8 +1183,10 @@ func (d *Decider) handOffToWait(ctx context.Context, task domain.Task, in domain
 			// Another origin won the race: fold this message into the winning
 			// request and end without a second wait job.
 			// 另一个来源赢得了竞态：把本条消息并入获胜请求并结束，不再停第二个任务。
-			if err := d.requests.MergeMessage(ctx, created.ID, task.Message.RowID, waitUntil); err != nil {
-				return fmt.Errorf("intent: merge message: %w", err)
+			if created.ReasonCode != string(domain.WaitObserveHumanAnswer) || !in.GroupParticipation {
+				if err := d.requests.MergeMessage(ctx, created.ID, task.Message.RowID, waitUntil); err != nil {
+					return fmt.Errorf("intent: merge message: %w", err)
+				}
 			}
 			decision.Decision = domain.DecisionSilent
 			decision.ReasonCode = domain.RequestReasonMerged
@@ -1356,6 +1398,8 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 			participation := decision.Snapshot.Classification.GroupParticipation
 			if participation != nil && participation.Status == "complete" {
 				task.ReplyPath = participation.ReplyPath
+				task.ObservedGroupQuestion = decision.ReasonCode == domain.ReasonWaitUnanswered
+				task.SupplementGroupAnswer = task.ObservedGroupQuestion && participation.Resolution == "partial"
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)

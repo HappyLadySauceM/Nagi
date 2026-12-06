@@ -77,7 +77,9 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 	if len(choices[participationMentionRole]) > 0 {
 		instructions += "\n" + participationMentionInstructions
 	}
-	if len(in.FollowupIDs) > 0 {
+	if in.ObservingHumanAnswer {
+		instructions += "\n原触发是已进入观察的开放群问题。根据触发之后的消息，检查群友是否解答了同一个问题。无有效回答仍为 unresolved；已有部分有效回答选 partial，只在还有缺口时选 useful；完全解决选 resolved。明确收尾或改向他人后不继续参与。partial 或 resolved 必须引用实际解答的群友消息。control 始终选 none，后续消息只用于判断问题是否仍值得回答。"
+	} else if len(in.FollowupIDs) > 0 {
 		instructions += "\n这是分条重评：按顺序连读原始触发和 followup_ids 中同一发言者的补充，依据合并后的请求判断完整性，补充中的明确转向优先。"
 	}
 	if review {
@@ -171,6 +173,15 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		return out
 	}
 	trigger := in.Messages[triggerIndex]
+	if in.ObservingHumanAnswer && wire.Control != string(domain.ControlNone) {
+		return ambiguous()
+	}
+	if wire.Relation == domain.GroupRelationOpen && (wire.Resolution == "partial" || in.ObservingHumanAnswer && wire.Resolution == "resolved") &&
+		!slices.ContainsFunc(in.Messages, func(m RelationShadowMessage) bool {
+			return m.Sender != trigger.Sender && m.Sender != in.SelfSender && m.PlatformMessageID != 0 && slices.Contains(wire.Refs, m.ID)
+		}) {
+		return ambiguous()
+	}
 	hasForeignMention := len(choices[participationMentionRole]) > 0
 	if hasForeignMention && wire.ForeignMentionRole == "unknown" {
 		return ambiguous()

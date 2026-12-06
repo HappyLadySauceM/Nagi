@@ -56,6 +56,8 @@ const (
 	WaitExhausted  WaitOutcome = "exhausted"
 )
 
+const ParticipationObservationMaxMS = 20000
+
 type WaitReason string
 
 const (
@@ -69,7 +71,8 @@ func WaitReasonFor(cls Classification) WaitReason {
 	if cls.Incomplete() {
 		return WaitCollectFragments
 	}
-	if cls.Available && cls.Class() == SceneClassC && cls.Target == TargetGroup {
+	if cls.Available && (cls.Class() == SceneClassC && cls.Target == TargetGroup ||
+		cls.GroupParticipation != nil && cls.GroupParticipation.Relation == GroupRelationOpen) {
 		return WaitObserveHumanAnswer
 	}
 	if !cls.Available || cls.Target != TargetSelfAgent {
@@ -100,7 +103,11 @@ func WaitDelayFor(in Input, cls Classification, state WaitState, now time.Time) 
 	if started.IsZero() {
 		started = now
 	}
-	remaining := time.Duration(in.Engine.Wait.MaxWaitMS)*time.Millisecond - now.Sub(started)
+	maximum := in.Engine.Wait.MaxWaitMS
+	if in.GroupParticipation && WaitReasonFor(cls) == WaitObserveHumanAnswer {
+		maximum = min(maximum, ParticipationObservationMaxMS)
+	}
+	remaining := time.Duration(maximum)*time.Millisecond - now.Sub(started)
 	if remaining <= 0 {
 		return 0, WaitExhausted
 	}
@@ -127,7 +134,11 @@ func waitDelayForClass(in Input, cls Classification) time.Duration {
 		return time.Duration(in.Engine.Wait.MergeIdleMS) * time.Millisecond
 	}
 	delay := time.Duration(in.Engine.Wait.OpenQuestionMS) * time.Millisecond
-	if in.Task.Kind == "group" && in.Policy.AllowHistoryRead && cls.Class() == SceneClassC {
+	participation := in.GroupParticipation && WaitReasonFor(cls) == WaitObserveHumanAnswer
+	if participation {
+		delay = 8 * time.Second
+	}
+	if in.Task.Kind == "group" && in.Policy.AllowHistoryRead && (cls.Class() == SceneClassC || participation) {
 		history, _ := in.HistoryBeforeCurrent()
 		var speaker int64
 		for _, m := range history {
@@ -135,6 +146,9 @@ func waitDelayForClass(in Input, cls Classification) time.Duration {
 				continue
 			}
 			if speaker != 0 && m.SenderID != speaker {
+				if participation {
+					return 15 * time.Second
+				}
 				return delay + delay/2
 			}
 			speaker = m.SenderID

@@ -17,6 +17,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
 
@@ -132,7 +133,9 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
  CROSS JOIN LATERAL (SELECT $9 AND m.direction='incoming' AND m.sender_id=$8 AND EXISTS (
    SELECT 1 FROM intent_requests pending WHERE pending.id=$6 AND pending.conversation_id=m.conversation_id
      AND pending.bot_id=m.bot_id AND pending.origin_sender_id=m.sender_id AND pending.state='open'
-     AND pending.reason_code='collect_fragments' AND pending.merged_message_ids @> jsonb_build_array(m.id)
+     AND (pending.reason_code='collect_fragments' OR
+       pending.reason_code='observe_human_answer' AND pending.scores->>'participation_wait_recipient'='2')
+     AND pending.merged_message_ids @> jsonb_build_array(m.id)
  ) AS retained) material
  WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.id>$3 AND m.created_at<=$7 AND m.control_kind=''
  AND (m.direction='incoming' OR m.sent_status='sent')
@@ -149,7 +152,8 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
       AND (origin.incoming_message_id=m.id OR other.merged_message_ids @> jsonb_build_array(m.id)))
  ORDER BY material.retained DESC, ($9 AND m.sender_id=$8) DESC, m.id DESC LIMIT $5`,
 		record.ConversationID, record.BotID, afterRow, record.ThreadKey, min(limit, domain.GroupRecentLimit+1), record.ID, asOf,
-		record.OriginSenderID, record.Kind == "group" && record.ReasonCode == string(domain.WaitCollectFragments))
+		record.OriginSenderID, record.Kind == "group" && (record.ReasonCode == string(domain.WaitCollectFragments) ||
+			record.ReasonCode == string(domain.WaitObserveHumanAnswer) && record.Scores["participation_wait_recipient"] == 2))
 	if err != nil {
 		return nil, err
 	}
@@ -174,26 +178,32 @@ func (r *RequestsRepo) WaitMessages(ctx context.Context, record domain.RequestRe
 // QuietObservation reads the last classification only for a still-current, untouched observation.
 // QuietObservation 只在原观察请求仍有效且期间无人发言时读取上次分类。
 func (r *RequestsRepo) QuietObservation(ctx context.Context, record domain.RequestRecord, asOf time.Time) (domain.Classification, error) {
-	var raw []byte
-	err := r.pool.QueryRow(ctx, `SELECT s.semantic FROM intent_requests r CROSS JOIN (SELECT $5::timestamptz AS at) quiet_clock
+	var raw, evidence []byte
+	err := r.pool.QueryRow(ctx, `SELECT s.semantic, COALESCE(s.input->'GroupParticipationEvidence','null'::jsonb) FROM intent_requests r CROSS JOIN (SELECT $5::timestamptz AS at) quiet_clock
  JOIN message_jobs j ON j.id=r.origin_job_id
  JOIN group_topic_inputs i ON i.route_id=j.incoming_message_id AND i.conversation_id=r.conversation_id
  JOIN group_topics t ON t.id=i.topic_id AND t.conversation_id=i.conversation_id
- CROSS JOIN (SELECT '[]'::jsonb AS delta) observed
  JOIN LATERAL (SELECT id,decision,reason_code FROM intent_decisions WHERE job_id=j.id ORDER BY id DESC LIMIT 1) d ON true
  JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ CROSS JOIN LATERAL (SELECT
+  COALESCE(NULLIF(s.input#>'{Request,Delta}','null'::jsonb),'[]'::jsonb) ||
+  COALESCE(NULLIF(s.input#>'{Request,Accumulated}','null'::jsonb),'[]'::jsonb) AS delta) observed
  WHERE r.id=$1 AND r.bot_id=$2 AND r.conversation_id=$3 AND r.state='open' AND r.state_version=$4
- AND r.reason_code='observe_human_answer' AND r.reevaluations=0 AND r.wait_expires_at<=$5
+ AND r.reason_code='observe_human_answer' AND r.wait_expires_at<=$5
+ AND (r.reevaluations=0 OR (r.scores->>'participation_wait_observe'='1' AND d.reason_code='observe_human_answer'))
  AND r.thread_key='topic:' || t.id AND NOT t.closed AND t.expires_at>$5
  AND d.decision='defer' AND d.reason_code IN ('wait_score','observe_human_answer')
 `+conversation.QuietEvidenceSQL,
-		record.ID, record.BotID, record.ConversationID, record.StateVersion, asOf).Scan(&raw)
+		record.ID, record.BotID, record.ConversationID, record.StateVersion, asOf).Scan(&raw, &evidence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Classification{}, nil
 	}
 	var cls domain.Classification
 	if err == nil {
 		err = json.Unmarshal(raw, &cls)
+	}
+	if err == nil {
+		err = json.Unmarshal(evidence, &cls.GroupParticipationHistory)
 	}
 	return cls, err
 }
@@ -202,13 +212,86 @@ func (r *RequestsRepo) QuietObservation(ctx context.Context, record domain.Reque
 // covers the thread for this sender, the existing row wins and is returned instead.
 // CreateRequest 插入一个未决请求。若该发起人在此话题已有未决请求，
 // 以已有行为准并原样返回。
-func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time) (domain.RequestRecord, bool, error) {
+func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestRecord, waitExpiresAt time.Time, claim ...string) (domain.RequestRecord, bool, error) {
 	scores, _ := json.Marshal(record.Scores)
 	if record.MergedMessageIDs == nil {
 		record.MergedMessageIDs = []int64{}
 	}
 	merged, _ := json.Marshal(record.MergedMessageIDs)
-	rows, err := r.pool.Client.QueryContext(ctx, `INSERT INTO intent_requests
+	if record.Kind == "group" && record.Scores["participation_wait_observe"] == 1 {
+		if len(claim) != 1 || claim[0] == "" {
+			return domain.RequestRecord{}, false, fmt.Errorf("intent: observation requires current job claim")
+		}
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return domain.RequestRecord{}, false, err
+		}
+		defer tx.Rollback(ctx)
+		if err := assignParticipationTopic(ctx, tx, &record, waitExpiresAt, claim[0]); err != nil {
+			return domain.RequestRecord{}, false, err
+		}
+		created, found, err := readRequest(insertRequestRow(ctx, tx.QueryRow, record, waitExpiresAt, scores, merged))
+		if err != nil {
+			return domain.RequestRecord{}, false, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return domain.RequestRecord{}, false, err
+		}
+		return created, found, nil
+	}
+	return readRequest(insertRequestRow(ctx, r.pool.QueryRow, record, waitExpiresAt, scores, merged))
+}
+
+func assignParticipationTopic(ctx context.Context, tx *db.Tx, record *domain.RequestRecord, waitExpiresAt time.Time, claim string) error {
+	if err := scope.LockPolicies(ctx, tx, false, scope.PolicyLockKey{BotID: record.BotID, Kind: "group"}); err != nil {
+		return err
+	}
+	var conversationID string
+	if err := tx.QueryRow(ctx, `SELECT c.id FROM conversations c
+ JOIN LATERAL (SELECT enabled,reply_mode,store_messages,allow_history_read,tool_permissions FROM scope_policies
+  WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN (0,c.target_id) ORDER BY scope_id DESC LIMIT 1) p
+ ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
+ AND COALESCE(p.tool_permissions->'qq.reply.current','true'::jsonb)='true'::jsonb
+ WHERE c.id=$1 AND c.bot_id=$2 AND c.kind='group' AND c.target_id=$3 FOR UPDATE OF c`,
+		record.ConversationID, record.BotID, record.ScopeID).Scan(&conversationID); err != nil {
+		return fmt.Errorf("intent: lock group for observation: %w", err)
+	}
+	var input, topic int64
+	if err := tx.QueryRow(ctx, `SELECT m.id FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
+ WHERE j.id=$1 AND j.status='processing' AND j.claim_token=$2::uuid AND j.lease_expires_at>clock_timestamp()
+ AND m.conversation_id=$3 AND m.bot_id=$4 AND m.sender_id=$5 AND m.control_kind='' FOR UPDATE OF j`,
+		record.OriginJobID, claim, conversationID, record.BotID, record.OriginSenderID).Scan(&input); err != nil {
+		return fmt.Errorf("intent: verify observation claim: %w", err)
+	}
+	err := tx.QueryRow(ctx, `SELECT topic_id FROM group_topic_inputs WHERE route_id=$1 AND conversation_id=$2`, input, conversationID).Scan(&topic)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The open-question classification supplies the topic when routing found no owner.
+		// 路由没有确定归属时，由开放问题的分类结果确立话题。
+		action := "opened"
+		if record.ReasonCode == string(domain.WaitCollectFragments) {
+			action = "waiting"
+		}
+		err = tx.QueryRow(ctx, `WITH route AS (
+ UPDATE group_topic_routes r SET status='resolved',claim_token=NULL,lease_expires_at=NULL
+ WHERE r.id=$3 AND r.conversation_id=$2 AND r.status<>'resolved'
+ RETURNING r.id
+ ), topic AS (
+ INSERT INTO group_topics(id,conversation_id,version,expires_at)
+ SELECT $1,$2,1,$4 FROM route RETURNING id
+ )
+ INSERT INTO group_topic_inputs(id,conversation_id,topic_id,version,route_id,action)
+ SELECT gen_random_uuid(),$2,t.id,1,r.id,$5 FROM topic t CROSS JOIN route r RETURNING topic_id`,
+			record.OriginJobID, conversationID, input, waitExpiresAt.Add(time.Minute), action).Scan(&topic)
+	}
+	if err != nil {
+		return fmt.Errorf("intent: bind observed topic: %w", err)
+	}
+	record.ThreadKey = "topic:" + strconv.FormatInt(topic, 10)
+	return nil
+}
+
+func insertRequestRow(ctx context.Context, query func(context.Context, string, ...any) *sql.Row, record domain.RequestRecord, waitExpiresAt time.Time, scores, merged []byte) *sql.Row {
+	return query(ctx, `INSERT INTO intent_requests
 	 (id, bot_id, conversation_id, origin_job_id, origin_sender_id, scope_type, scope_id, state, scene_id, total_score, scores,
 	  merged_message_ids, last_message_id, wait_started_at, wait_expires_at, thread_key, evidence_cursor, reason_code)
 	 VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11,now(),$12,$13,$14,$15)
@@ -217,21 +300,6 @@ func (r *RequestsRepo) CreateRequest(ctx context.Context, record domain.RequestR
 	 RETURNING `+requestReturningColumns,
 		record.BotID, record.ConversationID, record.OriginJobID, record.OriginSenderID, record.Kind, record.ScopeID,
 		record.SceneID, record.TotalScore, scores, merged, record.LastMessageID, waitExpiresAt, record.ThreadKey, record.EvidenceCursor, record.ReasonCode)
-	if err != nil {
-		return domain.RequestRecord{}, false, fmt.Errorf("intent: create request: %w", err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return domain.RequestRecord{}, false, err
-		}
-		return domain.RequestRecord{}, false, fmt.Errorf("intent: create request returned no row")
-	}
-	record, err = scanRequest(rows)
-	if err != nil {
-		return domain.RequestRecord{}, false, err
-	}
-	return record, true, nil
 }
 
 // MergeMessage appends one message to the open request and pushes the next

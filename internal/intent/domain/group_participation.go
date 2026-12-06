@@ -18,6 +18,8 @@ const (
 	GroupRelationNoResponse   = "no_response"
 
 	ReasonOpenGroupReply            = "open_group_reply"
+	ReasonWaitHumanAnswer           = "observe_human_answer"
+	ReasonWaitUnanswered            = "wait_unanswered"
 	ReasonParticipationUncertain    = "participation_ambiguous"
 	ReasonParticipationTriggerStale = "participation_trigger_stale"
 )
@@ -121,8 +123,14 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 			return silent(ReasonRateLimited)
 		case p.MessageState == MessageStateIncomplete:
 			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		case p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
-			rule, reason = "R13", ReasonOpenGroupReply
+		case p.MessageState == MessageStateComplete && p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
+			if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current") {
+				return silent(ReasonNoResponseNeeded)
+			}
+			if in.Request != nil && in.Request.OriginJobID == in.Task.JobID && in.Request.WaitReason == WaitObserveHumanAnswer {
+				return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonWaitUnanswered}
+			}
+			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitHumanAnswer}
 		}
 	}
 	switch {

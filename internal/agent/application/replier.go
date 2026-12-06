@@ -389,7 +389,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
-	if plainReply && task.Message.MessageID != 0 {
+	if plainReply && !task.ObservedGroupQuestion && task.Message.MessageID != 0 {
 		limits := r.limitsFor(ctx, task)
 		if canSplitReply(limits) {
 			onText = func(chunk string) error {
@@ -979,6 +979,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		}
 	}
 	var runtimeText strings.Builder
+	if task.SupplementGroupAnswer {
+		runtimeText.WriteString("以下群聊中，群友已经回答了原问题的一部分。只补充尚未解决的部分，避免重述群友已经给出的答案。\n")
+	}
 	if marker != "" {
 		fmt.Fprintf(&runtimeText, "普通最终回复先写可见正文。仅当你在正文明确向当前发言人索取补充、确认、材料或邀请继续提问时，可另起末行，以 %s 加空格开头，紧跟 JSON 对象。kind 取 clarification/confirmation/material/invitation；anchor 是正文连续原文，expected_slots 是其中一至四个待答短语。仅明确邀请换话题时加 topic_switch_allowed=true。此末行仅用于最终回复，工具发送使用工具参数。\n", marker)
 	}
