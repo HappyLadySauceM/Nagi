@@ -37,6 +37,7 @@ import { MemoryManagementSheet } from './components/memory-management-sheet'
 import { MemorySupersedeDialog } from './components/memory-supersede-dialog'
 import { KnowledgeSummaryCards } from '../knowledge/components/knowledge-summary'
 import { MemoryTabs } from '../knowledge/components/memory-tabs'
+import { MemoryProfiles } from '../knowledge/components/memory-profiles'
 import { ExtractionPanel } from '../knowledge/components/extraction-panel'
 import { PromptManagementPage } from '../prompts/prompt-management-page'
 import { useApproveMemory, useDeleteMemory, useMemories } from './queries'
@@ -61,6 +62,8 @@ export function MemoriesPage() {
       <MemoryTabs tab={search.tab} onTabChange={changeTab} />
       {search.tab === 'prompts' ? (
         <PromptManagementPage />
+      ) : search.tab === 'profiles' ? (
+        <MemoryProfiles />
       ) : search.tab === 'extraction' ? (
         <ExtractionPanel />
       ) : (

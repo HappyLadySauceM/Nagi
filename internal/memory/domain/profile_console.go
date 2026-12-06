@@ -1,0 +1,69 @@
+package domain
+
+import (
+	"errors"
+	"time"
+)
+
+var (
+	ErrProfileConsoleUnavailable = errors.New("profile console unavailable")
+	ErrProfileEntryMissing       = errors.New("profile entry not found")
+)
+
+type ProfileConsoleQuery struct {
+	BotID int64
+	Kind  string
+	ID    int64
+	Query string
+	Page  int
+	Limit int
+}
+
+type ProfileConsoleChange struct {
+	BotID             int64
+	ProfileID         int64
+	Kind              string
+	EntryID           string
+	SourceKind        string
+	SourceID          int64
+	ExpectedUpdatedAt time.Time
+	Action            MemoryAction
+}
+
+type ProfileConsoleCounts struct {
+	Active   int64 `json:"active"`
+	Archived int64 `json:"archived"`
+}
+
+type ProfileConsoleRecord struct {
+	ID string `json:"id"`
+	ProfileConsoleCounts
+}
+
+type ProfileConsoleEntry struct {
+	ID                    string     `json:"id"`
+	Content               string     `json:"content"`
+	Category              string     `json:"category"`
+	SourceKind            string     `json:"source_kind"`
+	SourceID              string     `json:"source_id"`
+	Portable              bool       `json:"portable"`
+	Protected             bool       `json:"protected"`
+	Pinned                bool       `json:"pinned"`
+	Archived              bool       `json:"archived"`
+	ArchivePreviousStatus string     `json:"archive_previous_status"`
+	Restorable            bool       `json:"restorable"`
+	ArchiveReason         string     `json:"archive_reason"`
+	PurgeAfter            *time.Time `json:"purge_after"`
+	UpdatedAt             time.Time  `json:"updated_at"`
+}
+
+type ProfileConsolePage[T any] struct {
+	Items []T   `json:"items"`
+	Total int64 `json:"total"`
+}
+
+type ProfileConsoleDetail struct {
+	ProfileConsolePage[ProfileConsoleEntry]
+	ProfileConsoleCounts
+	Capacity int `json:"capacity"`
+}

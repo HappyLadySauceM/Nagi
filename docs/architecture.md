@@ -178,9 +178,11 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   写回消息文本。B 站/QQ 视频工具获取受限媒体并用 FFmpeg 抽帧，结构化结果经 Eino 增强工具接口
   进入下一次模型请求。工具图片被放在完整工具回执批次之后的用户消息，维持调用配对。
   语音发送绑定当前会话并复用投递台账；二进制不写入追踪。模型密钥及 B 站 Cookie 始终留在服务端。
-- `internal/memory`：长期记忆。候选 → 去重 → 管理员审批 → 激活；检索先按
-  `bot_id + visibility + owner_key + status` 过滤（bot_shared / group / private_user /
-  conversation），embedding 向量列留待选定模型后添加。
+- `internal/memory`：长期记忆候选按来源、主体与范围去重；会话召回按账号、可见范围、
+  状态、当前授权和留存限制过滤。个人档案以机器人账号和 QQ 号为身份，来源保留原范围。
+  已核实的本人称呼、兴趣和回复偏好在本人明确要求记录，或有按上海时区跨两自然日的至少三次已送达回复后入档。
+  稳定的本人自述在符合授权的群里可用于回复本人；局部偏好、群内经历和私聊素材沿用来源范围。
+  群档案复用当前群的长期记忆。维护可在容量阈值下归档低价值条目，固定条目受保护，未过期且仍有授权的归档可恢复。
 - `internal/observability`：OTel 全局 tracer + 可选 Langfuse OTLP/HTTP 导出（Basic Auth、
   v4 ingestion header、默认关闭、凭据缺失保持 no-op）；`GET /api/v1/metrics` 提供聚合计数。
   `RecordObservation` 为每个业务 span 写入 `langfuse.observation.input/output`，内容受
@@ -197,6 +199,11 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
 - `GET /api/v1/contacts`、`GET /api/v1/groups`、`GET /api/v1/groups/{id}/members?refresh=`
 - `GET/PUT /api/v1/scopes(/{type}/{id})`
 - `GET/POST/PATCH/DELETE /api/v1/memories(/{id})`
+- `GET /api/v1/memory-profiles?bot_id=&kind=personal|group`、
+  `GET /api/v1/memory-profiles/{kind}/{profile}?bot_id=`、
+  `PATCH /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}?bot_id=`。
+  档案搜索、计数与正文均按条目来源的当前授权裁剪；管理操作绑定来源和条目版本。
+  访问身份沿用受信控制台管理员或本机管理模式。QQ群管理员角色只在 OneBot 群管理动作中生效。
 - `GET /api/v1/metrics`
 - `GET /api/v1/tools?scope_kind=private|group`（返回 `Category`、`ScopeKinds`、
   `RiskLevel`、`Applicable`/`UnavailableReason`，权限项的 `Requires` 声明必需的前置能力；

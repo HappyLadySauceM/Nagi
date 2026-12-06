@@ -101,9 +101,32 @@ func (r *Repo) storeProfileObservation(ctx context.Context, tx *db.Tx, scope dom
 	return err
 }
 
+const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
+
+const profileNotSuperseded = `
+ AND NOT EXISTS(
+    SELECT 1 FROM personal_profile_observations newer JOIN messages n ON n.id=newer.source_message_id
+    WHERE newer.bot_id=f.bot_id AND newer.user_id=f.user_id AND newer.predicate=f.predicate
+    AND (newer.created_at,newer.source_message_id)>(f.created_at,f.source_message_id)
+    AND ((newer.portable AND f.portable) OR (NOT newer.portable AND NOT f.portable AND n.conversation_id=c.id))
+    AND ((newer.forget AND lower(newer.value)=lower(f.value)) OR (NOT newer.forget AND f.predicate<>'interest')))`
+
+// profileAdmission tests whether enough authorized replies were actually delivered to build a profile.
+// profileAdmission 检查是否已实际送达足够的获准回复，可据此建立档案。
+func profileAdmission(botID, userID, scopeKind, conversationID string) string {
+	return `EXISTS (
+    SELECT 1 FROM messages s` + profileScopeJoins + `
+    WHERE s.bot_id=` + botID + ` AND s.sender_id=` + userID + ` AND s.direction='incoming' AND s.control_kind=''
+    AND s.memory_authorization_event_id IS NOT NULL AND (c.kind='group' OR c.target_id=` + userID + `)
+    AND ((` + scopeKind + `='group' AND c.kind='group') OR c.id=` + conversationID + `)
+    ` + profileScopeAuthorized + profileRecallCheck + profileInteraction + `
+    HAVING count(*)>=3
+    AND min((s.created_at AT TIME ZONE 'Asia/Shanghai')::date)<>max((s.created_at AT TIME ZONE 'Asia/Shanghai')::date))`
+}
+
 // currentProfile groups evidence by the current speaker and keeps scope-specific preferences first.
 // currentProfile 按当前发言人汇集证据，优先采用当前会话偏好。
-const currentProfile = `WITH target AS (
+var currentProfile = `WITH target AS (
  SELECT c.id,c.kind
  FROM conversations c
  JOIN LATERAL (
@@ -114,33 +137,13 @@ const currentProfile = `WITH target AS (
  AND (c.kind='group' OR c.target_id=$2)
 ), eligible AS MATERIALIZED (
  SELECT f.id, f.predicate, f.value, f.portable, f.explicit, f.created_at, GREATEST(f.created_at,f.lifecycle_at) AS updated_at, f.source_message_id, c.id=target.id AS local
- FROM target, personal_profile_observations f
- JOIN messages s ON s.id=f.source_message_id AND s.memory_authorization_event_id=f.authorization_event_id` + profileScopeJoins + `
+ FROM target, personal_profile_observations f` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND f.archived_at IS NULL AND f.superseded_at IS NULL AND NOT f.forget
  AND (c.id=target.id OR (f.portable AND c.kind='group' AND target.kind='group'))
- ` + factSourceConditions + `
- AND NOT EXISTS(
-    SELECT 1 FROM personal_profile_observations newer JOIN messages n ON n.id=newer.source_message_id
-    WHERE newer.bot_id=f.bot_id AND newer.user_id=f.user_id AND newer.predicate=f.predicate
-    AND (newer.created_at,newer.source_message_id)>(f.created_at,f.source_message_id)
-    AND ((newer.portable AND f.portable) OR (NOT newer.portable AND NOT f.portable AND n.conversation_id=c.id))
-    AND ((newer.forget AND lower(newer.value)=lower(f.value)) OR (NOT newer.forget AND f.predicate<>'interest')))
-), interactions AS (
- SELECT c.kind, c.id AS conversation_id, s.created_at AT TIME ZONE 'Asia/Shanghai' AS local_time
- FROM messages s` + profileScopeJoins + `
- WHERE EXISTS(SELECT 1 FROM eligible WHERE NOT explicit)
- AND s.bot_id=$1 AND s.sender_id=$2 AND s.direction='incoming' AND s.control_kind=''
- AND s.memory_authorization_event_id IS NOT NULL AND (c.kind='group' OR c.target_id=$2)
- AND (c.kind='group' OR c.id=$5::uuid)
- ` + profileScopeAuthorized + profileRecallCheck + `
- ` + profileInteraction + `
+ ` + factSourceConditions + profileNotSuperseded + `
 ), admitted AS (
- SELECT eligible.*
- FROM eligible
- WHERE explicit OR EXISTS (
-     SELECT 1 FROM interactions WHERE ($3='group' AND kind='group') OR conversation_id=$5::uuid
-     HAVING count(*)>=3 AND min(local_time::date)<>max(local_time::date))
+ SELECT * FROM eligible WHERE explicit OR ` + profileAdmission("$1", "$2", "$3", "$5::uuid") + `
 ), dedup AS (
  SELECT DISTINCT ON (predicate,CASE WHEN predicate='interest' THEN lower(value) ELSE '' END) *
  FROM admitted ORDER BY predicate, CASE WHEN predicate='interest' THEN lower(value) ELSE '' END,
