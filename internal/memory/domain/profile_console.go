@@ -30,6 +30,21 @@ type ProfileConsoleChange struct {
 	Action            MemoryAction
 }
 
+// ProfileEntryWrite describes a source-bound addition or revision of an entry.
+// ProfileEntryWrite 描述绑定来源的条目新增或纠正。
+type ProfileEntryWrite struct {
+	BotID                int64
+	Kind                 string
+	ProfileID            int64
+	EntryID              string
+	ExpectedUpdatedAt    time.Time
+	SourceConversationID string
+	SourceMessageID      int64
+	Content              string
+	Category             string
+	Actor                string
+}
+
 type ProfileConsoleCounts struct {
 	Active   int64 `json:"active"`
 	Archived int64 `json:"archived"`
@@ -40,21 +55,30 @@ type ProfileConsoleRecord struct {
 	ProfileConsoleCounts
 }
 
+type ProfileEntryEvidence struct {
+	MessageID string  `json:"message_id"`
+	Snippet   *string `json:"snippet,omitempty"`
+}
+
 type ProfileConsoleEntry struct {
-	ID                    string     `json:"id"`
-	Content               string     `json:"content"`
-	Category              string     `json:"category"`
-	SourceKind            string     `json:"source_kind"`
-	SourceID              string     `json:"source_id"`
-	Portable              bool       `json:"portable"`
-	Protected             bool       `json:"protected"`
-	Pinned                bool       `json:"pinned"`
-	Archived              bool       `json:"archived"`
-	ArchivePreviousStatus string     `json:"archive_previous_status"`
-	Restorable            bool       `json:"restorable"`
-	ArchiveReason         string     `json:"archive_reason"`
-	PurgeAfter            *time.Time `json:"purge_after"`
-	UpdatedAt             time.Time  `json:"updated_at"`
+	ID                    string                 `json:"id"`
+	Content               string                 `json:"content"`
+	Category              string                 `json:"category"`
+	SourceKind            string                 `json:"source_kind"`
+	SourceID              string                 `json:"source_id"`
+	SourceConversationID  string                 `json:"source_conversation_id"`
+	EvidenceKind          string                 `json:"evidence_kind"`
+	Evidence              []ProfileEntryEvidence `json:"evidence"`
+	Editable              bool                   `json:"editable"`
+	Portable              bool                   `json:"portable"`
+	Protected             bool                   `json:"protected"`
+	Pinned                bool                   `json:"pinned"`
+	Archived              bool                   `json:"archived"`
+	ArchivePreviousStatus string                 `json:"archive_previous_status"`
+	Restorable            bool                   `json:"restorable"`
+	ArchiveReason         string                 `json:"archive_reason"`
+	PurgeAfter            *time.Time             `json:"purge_after"`
+	UpdatedAt             time.Time              `json:"updated_at"`
 }
 
 type ProfileConsolePage[T any] struct {

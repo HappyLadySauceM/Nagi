@@ -66,16 +66,10 @@ export function parseGroupDetailSearch(input: Record<string, unknown>): GroupDet
   return parseWith(groupDetailSearchSchema, DEFAULT_GROUP_DETAIL_SEARCH, input)
 }
 
-const MEMORY_VISIBILITY_VALUES = ['bot_shared', 'group', 'private_user', 'conversation'] as const
-const MEMORY_STATUS_VALUES = ['candidate', 'active', 'superseded', 'deleted'] as const
-const MEMORY_TAB_VALUES = ['entries', 'profiles', 'extraction'] as const
+const MEMORY_TAB_VALUES = ['overview', 'profiles', 'maintenance', 'settings'] as const
 
 export const memorySearchSchema = z.object({
-  ...pageFields,
-  status: z.union([z.enum(MEMORY_STATUS_VALUES), z.literal('')]).catch(''),
-  visibility: z.union([z.enum(MEMORY_VISIBILITY_VALUES), z.literal('')]).catch(''),
-  ownerKey: z.string().trim().max(100).catch(''),
-  tab: z.enum(MEMORY_TAB_VALUES).catch('entries'),
+  tab: z.enum(MEMORY_TAB_VALUES).catch('overview'),
 })
 
 export type MemorySearch = z.infer<typeof memorySearchSchema>
@@ -95,13 +89,7 @@ export function parsePageSearch(input: Record<string, unknown>): PageSearch {
   return parseWith(pageSearchSchema, DEFAULT_PAGE_SEARCH, input)
 }
 
-export const DEFAULT_MEMORY_SEARCH: MemorySearch = {
-  ...DEFAULT_PAGE_SEARCH,
-  status: '',
-  visibility: '',
-  ownerKey: '',
-  tab: 'entries',
-}
+export const DEFAULT_MEMORY_SEARCH: MemorySearch = { tab: 'overview' }
 
 export function parseMemorySearch(input: Record<string, unknown>): MemorySearch {
   return parseWith(memorySearchSchema, DEFAULT_MEMORY_SEARCH, input)

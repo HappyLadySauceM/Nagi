@@ -3,11 +3,11 @@ package domain
 // MemorySummary is the aggregate read model of one bot's memories.
 // MemorySummary 是单个机器人记忆的聚合读模型。
 type MemorySummary struct {
-	Total        int64
-	Active       int64
-	Candidate    int64
-	Superseded   int64
-	ByVisibility map[Visibility]int64
+	Total      int64
+	Active     int64
+	Candidate  int64
+	Superseded int64
+	Archived   int64
 }
 
 // ExtractionSummary is the aggregate read model of one bot's extraction jobs.

@@ -12,10 +12,12 @@ import (
 var consolePersonalEntries = `
  SELECT DISTINCT ON (f.user_id,c.id,f.predicate,lower(btrim(f.value)),f.portable,(f.archived_at IS NOT NULL))
  f.user_id::text AS profile_id, f.id::text AS id, f.value AS content, f.predicate AS category,
- c.kind AS source_kind, c.target_id::text AS source_id, f.portable AND c.kind='group' AS portable,
+ c.kind AS source_kind, c.target_id::text AS source_id, c.id::text AS source_conversation_id,
+ f.portable AND c.kind='group' AS portable, COALESCE(m.evidence_kind,'') AS evidence_kind, m.status='active' AS editable, jsonb_build_array(jsonb_build_object('message_id',s.id::text,
+   'snippet',CASE WHEN COALESCE(direct.allow_history_read,template.allow_history_read,false) THEN left(s.text_content,240) END)) AS evidence,
  f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
- FROM ` + profileRows + ` f` + profileEvidenceJoins + `
+ FROM ` + profileRows + ` f JOIN memories m ON m.memory_id=f.id` + profileEvidenceJoins + `
  CROSS JOIN LATERAL (SELECT c.kind,c.id) source
  WHERE f.bot_id=$1 AND ($2::bigint=0 OR f.user_id=$2)
  AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
@@ -30,7 +32,14 @@ var consoleProfileAdmission = profileAdmission("f.bot_id", "f.user_id", "source.
 
 var consoleGroupEntries = `
  SELECT m.owner_key AS profile_id, m.memory_id::text AS id, m.content, COALESCE(m.category,'') AS category,
- 'group' AS source_kind, m.owner_key AS source_id, false AS portable,
+ 'group' AS source_kind, m.owner_key AS source_id, COALESCE(m.source_conversation_id::text,'') AS source_conversation_id,
+ false AS portable, COALESCE(m.evidence_kind,'') AS evidence_kind,
+ COALESCE(m.status='active' AND m.subject_type='group' AND m.subject_id=m.owner_key AND m.source_conversation_id IS NOT NULL,false) AS editable,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('message_id',s.id::text,
+   'snippet',CASE WHEN COALESCE(direct.allow_history_read,template.allow_history_read,false) THEN left(s.text_content,240) END) ORDER BY s.id)
+    FROM memory_fact_sources f` + factSourceJoins + `
+    WHERE f.memory_id=m.memory_id AND c.bot_id=m.bot_id AND c.kind='group' AND c.target_id=g.group_id
+    AND (m.source_conversation_id IS NULL OR c.id=m.source_conversation_id)` + factSourceConditions + `),'[]'::jsonb) AS evidence,
  m.pinned, false AS protected, m.status='archived' AS archived,
  COALESCE(m.archive_previous_status,'') AS archive_previous_status,
  COALESCE(m.archive_previous_status IN ('active','candidate','superseded') AND

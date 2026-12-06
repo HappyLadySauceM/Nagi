@@ -385,103 +385,12 @@ export type MemoryVisibility = 'bot_shared' | 'group' | 'private_user' | 'conver
 
 export type MemoryStatus = 'candidate' | 'active' | 'superseded' | 'deleted'
 
-export type MemorySubjectType = 'user' | 'group' | 'unknown'
-export type MemoryOrigin = 'manual' | 'extraction'
-
-export interface MemoryEntry {
-  id: string
-  botId: number
-  visibility: MemoryVisibility
-  ownerKey: string
-  content: string
-  sourceMessageId?: number
-  sourceSenderId?: number
-  source?: string
-  origin?: MemoryOrigin
-  subjectType?: MemorySubjectType
-  subjectId?: string
-  confidence: number
-  status: MemoryStatus
-  approvedBy?: string
-  expiresAt?: string
-  createdAt?: string
-  updatedAt?: string
-}
-
-export interface MemoryCreateResult {
-  id: string
-  duplicate: boolean
-}
-
-export interface MemoryReplacementCounterpart {
-  memoryId: string
-  status: MemoryStatus | ''
-  missing: boolean
-}
-
-/** One immutable replacement relation shown on the management detail. */
-export interface MemoryReplacement {
-  replacementId: string
-  direction: string
-  newMemoryId: string
-  oldMemoryId: string
-  actor: string
-  reason: string
-  newStatus: MemoryStatus | ''
-  oldStatus: MemoryStatus | ''
-  createdAt?: string
-  counterpart: MemoryReplacementCounterpart
-}
-
-export interface MemoryFactSource {
-  messageId: number
-  senderId: number
-}
-
-export interface MemoryManagementView {
-  memory: MemoryEntry
-  factSources: MemoryFactSource[]
-  replacements: MemoryReplacement[]
-}
-
-export interface MemorySupersedeResult {
-  newMemoryId: string
-  oldMemoryId: string
-  newStatus: MemoryStatus
-  oldStatus: MemoryStatus
-  replacedAt?: string
-  replacedBy: string
-  idempotent: boolean
-}
-
-export const MEMORY_SUBJECT_LABELS: Record<MemorySubjectType, string> = {
-  user: '用户',
-  group: '群聊',
-  unknown: '未知',
-}
-
-export const MEMORY_VISIBILITY_LABELS: Record<MemoryVisibility, string> = {
-  bot_shared: '历史共享',
-  group: '群级',
-  private_user: '个人',
-  conversation: '会话级',
-}
-
-export const MEMORY_VISIBILITY_HINTS: Record<MemoryVisibility, string> = {
-  bot_shared: '来源可核验且当前获准时，仅原会话可读。',
-  group: '仅同一群内的会话可见，需要归属群号。',
-  private_user: '仅该好友的私聊可见，需要归属 QQ 号。',
-  conversation: '仅单个会话可见，需要会话归属标识。',
-}
-
-export type KnowledgePromptId = 'chat.reply' | 'intent.participation' | 'memory.extraction'
-
 export interface KnowledgeMemorySummary {
   total: number
   active: number
   candidate: number
   superseded: number
-  byVisibility: Record<MemoryVisibility, number>
+  archived: number
 }
 
 export interface KnowledgeExtractionSummary {
@@ -492,15 +401,9 @@ export interface KnowledgeExtractionSummary {
   lastErrorCode: string
 }
 
-export interface KnowledgePromptSummary {
-  activeVersion: number
-  source: string
-}
-
 export interface KnowledgeSummary {
   memories: KnowledgeMemorySummary
   extraction: KnowledgeExtractionSummary
-  prompts: Record<KnowledgePromptId, KnowledgePromptSummary>
 }
 
 export type ExtractionJobStatus = 'pending' | 'processing' | 'done' | 'failed' | 'cancelled'

@@ -44,6 +44,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/knowledge/summary", h.Summary)
 	mux.HandleFunc("GET /api/v1/memory-profiles", h.listProfiles)
 	mux.HandleFunc("GET /api/v1/memory-profiles/{kind}/{profile}", h.profileDetail)
+	mux.HandleFunc("POST /api/v1/memory-profiles/{kind}/{profile}/entries", h.writeProfileEntry)
+	mux.HandleFunc("PUT /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}", h.writeProfileEntry)
 	mux.HandleFunc("PATCH /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}", h.changeProfileEntry)
 	mux.HandleFunc("POST /api/v1/knowledge/preview", h.Preview)
 }
@@ -66,23 +68,6 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 		common.WriteFailure(w, http.StatusInternalServerError, "read knowledge summary failed")
 		return
 	}
-	views := make(map[string]any, 3)
-	for _, item := range []struct {
-		PromptID string
-		Kind     string
-		Provider string
-	}{
-		{intentdomain.PromptIDChatReply, intentdomain.PromptKindChatReply, intentdomain.PromptProviderOpenAI},
-		{intentdomain.PromptIDIntentParticipation, intentdomain.PromptKindIntentParticipation, intentProvider(h.svcCtx)},
-		{intentdomain.PromptIDMemoryExtraction, intentdomain.PromptKindMemoryExtraction, intentdomain.PromptProviderOpenAI},
-	} {
-		prompt := intentdomain.BuiltinPromptFor(item.Kind, item.Provider)
-		prompt.BotID = botID
-		if h.svcCtx.Prompts != nil {
-			prompt = h.svcCtx.Prompts.ResolveFor(r.Context(), item.PromptID, item.Kind, item.Provider, botID, "", 0, nil)
-		}
-		views[item.PromptID] = map[string]any{"ActiveVersion": prompt.Version, "Source": prompt.Source}
-	}
 	var extractionEnabled bool
 	if h.svcCtx.Config != nil {
 		var settings settingsdomain.Settings
@@ -93,11 +78,11 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 	}
 	common.WriteSuccess(w, map[string]any{
 		"Memories": map[string]any{
-			"Total":        summary.Memories.Total,
-			"Active":       summary.Memories.Active,
-			"Candidate":    summary.Memories.Candidate,
-			"Superseded":   summary.Memories.Superseded,
-			"ByVisibility": visibilityCounts(summary.Memories.ByVisibility),
+			"Total":      summary.Memories.Total,
+			"Active":     summary.Memories.Active,
+			"Candidate":  summary.Memories.Candidate,
+			"Superseded": summary.Memories.Superseded,
+			"Archived":   summary.Memories.Archived,
 		},
 		"Extraction": map[string]any{
 			"Enabled":        extractionEnabled,
@@ -106,7 +91,6 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			"FailedJobs":     summary.Extraction.FailedJobs,
 			"LastErrorCode":  summary.Extraction.LastErrorCode,
 		},
-		"Prompts": views,
 	})
 }
 
@@ -444,19 +428,6 @@ func defaultSystem(kind, provider string, variables map[string]string) string {
 		return ""
 	}
 	return prompt.OpenAI.SystemPrompt
-}
-
-func visibilityCounts(counts map[memorydomain.Visibility]int64) map[string]int64 {
-	out := map[string]int64{
-		string(memorydomain.VisibilityBotShared):    0,
-		string(memorydomain.VisibilityGroup):        0,
-		string(memorydomain.VisibilityPrivateUser):  0,
-		string(memorydomain.VisibilityConversation): 0,
-	}
-	for visibility, count := range counts {
-		out[string(visibility)] = count
-	}
-	return out
 }
 
 func policyView(policy scopedomain.Policy) map[string]any {

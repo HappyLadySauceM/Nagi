@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -11,6 +11,11 @@ import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Card } from '../../../components/ui/card'
 import { Select } from '../../../components/ui/select'
+import { Input } from '../../../components/ui/input'
+import { Textarea } from '../../../components/ui/textarea'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '../../../components/ui/dialog'
 import { ApiError, apiRequest } from '../../../lib/api/client'
 import { contractError } from '../../../lib/api/adapters/guard'
 import { toQueryString } from '../../../lib/api/query-string'
@@ -33,6 +38,10 @@ const entry = z.object({
   category: z.string(),
   source_kind: z.enum(['group', 'private']),
   source_id: z.string(),
+  source_conversation_id: z.string(),
+  evidence_kind: z.string(),
+  evidence: z.array(z.object({ message_id: z.string(), snippet: z.string().nullish() })),
+  editable: z.boolean(),
   portable: z.boolean(),
   pinned: z.boolean(),
   protected: z.boolean(),
@@ -43,6 +52,7 @@ const entry = z.object({
   purge_after: z.string().nullable(),
   updated_at: z.string(),
 })
+type ProfileEntry = z.infer<typeof entry>
 const detailPage = z.object({
   active: z.number(),
   archived: z.number(),
@@ -53,6 +63,9 @@ const detailPage = z.object({
 const profileLabels = { personal: '个人档案', group: '群档案' }
 const categoryLabels: Record<string, string> = {
   address: '称呼', interest: '兴趣', reply_style: '回复偏好',
+}
+const evidenceKinds: Record<string, string> = {
+  fact: '明确事实', self_report: '用户自述', observation: '观察', inference: '推断',
 }
 const archiveReasons: Record<string, string> = {
   low_value: '价值较低', duplicate: '内容重复', expired: '已过期', low_use: '近期使用较少', manual: '手动归档',
@@ -90,6 +103,7 @@ function ProfileBrowser({ botId }: { botId: number }) {
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
+  const [adding, setAdding] = useState(false)
   const profiles = useQuery({
     queryKey: ['memory-profiles', botId, kind, query, page, limit],
     enabled: !id,
@@ -102,7 +116,10 @@ function ProfileBrowser({ botId }: { botId: number }) {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="个人与群档案" />
+      <PageHeader
+        title="记忆档案"
+        actions={!id && <Button size="sm" onClick={() => setAdding(true)}>新增记忆</Button>}
+      />
       {id ? (
         <ProfileDetails key={id} botId={botId} kind={kind} id={id} onBack={() => setId('')} />
       ) : (
@@ -153,6 +170,10 @@ function ProfileBrowser({ botId }: { botId: number }) {
           )}
         </Card>
       )}
+      {adding && (
+        <ProfileWriteDialog botId={botId} kind={kind} onClose={() => setAdding(false)}
+          onSaved={(profileId) => { setAdding(false); setId(profileId) }} />
+      )}
     </div>
   )
 }
@@ -165,7 +186,9 @@ function ProfileDetails({ botId, kind, id, onBack }: {
 }) {
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
-  const [pending, setPending] = useState<{ action: Action; entry: z.infer<typeof entry> }>()
+  const [pending, setPending] = useState<{ action: Action; entry: ProfileEntry }>()
+  const [editor, setEditor] = useState<ProfileEntry | 'new'>()
+  const [history, setHistory] = useState<ProfileEntry>()
   const client = useQueryClient()
   const path = `${endpoint}/${kind}/${id}`
   const profile = useQuery({
@@ -192,7 +215,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
     onSuccess: async () => {
       setPending(undefined)
       await client.invalidateQueries({ queryKey: ['memory-profiles', botId] })
-      await client.invalidateQueries({ queryKey: ['memories'] })
+      await client.invalidateQueries({ queryKey: ['knowledge', 'summary', botId] })
       toast.success('记忆状态已更新')
     },
     onError: (error) => {
@@ -209,6 +232,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
           <Button variant="outline" size="sm" onClick={onBack}>返回档案列表</Button>
+          <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>
         </div>
       </div>
       {profile.isLoading ? <FeedbackState variant="loading" /> : null}
@@ -234,18 +258,38 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                     <Badge variant={item.archived ? 'secondary' : 'success'}>{item.archived ? '已归档' : '活跃'}</Badge>
                     {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
                     {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
-                    {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待审批</Badge> : null}
+                    {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
                     {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
-                    {categoryLabels[item.category] ? <Badge variant="secondary">{categoryLabels[item.category]}</Badge> : null}
+                    {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
                   </div>
                   <p className="break-words text-body">{item.content}</p>
                   <p className="text-meta text-muted-foreground">
                     {kind === 'group' ? '适用群' : item.source_kind === 'group' ? '来源群' : '来源私聊'} {item.source_id}
-                    {' · '}{item.portable ? '合规群聊可用于对本人回复' : '仅来源范围可用'}
                     {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
                     {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
                   </p>
                   <div className="flex flex-wrap gap-2">
+                    {item.evidence_kind && <span className="text-meta">证据类型：{evidenceKinds[item.evidence_kind] ?? item.evidence_kind}</span>}
+                    {item.source_conversation_id && <span className="break-all text-meta">来源会话：{item.source_conversation_id}</span>}
+                  </div>
+                  {item.evidence.length > 0 && (
+                    <details className="rounded-md border border-border/60 px-3 py-2 text-meta">
+                      <summary className="cursor-pointer">证据消息（{item.evidence.length}）</summary>
+                      <ul className="mt-2 space-y-2">
+                        {item.evidence.map((source) => (
+                          <li key={source.message_id}>
+                            <span>消息 {source.message_id}</span>
+                            {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>
+                    {item.editable && (
+                      <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
@@ -276,6 +320,12 @@ function ProfileDetails({ botId, kind, id, onBack }: {
           ) : null}
         </>
       )}
+      {editor && (
+        <ProfileWriteDialog botId={botId} kind={kind} profileId={id}
+          item={editor === 'new' ? undefined : editor}
+          onClose={() => setEditor(undefined)} onSaved={() => setEditor(undefined)} />
+      )}
+      {history && <ProfileHistory botId={botId} item={history} onClose={() => setHistory(undefined)} />}
       <ConfirmDialog
         open={!!pending}
         onOpenChange={(open) => { if (!open) setPending(undefined) }}
@@ -287,5 +337,139 @@ function ProfileDetails({ botId, kind, id, onBack }: {
         onConfirm={() => { if (pending) change.mutate(pending) }}
       />
     </Card>
+  )
+}
+
+
+function ProfileWriteDialog({ botId, kind, profileId, item, onClose, onSaved }: {
+  botId: number
+  kind: ProfileKind
+  profileId?: string
+  item?: ProfileEntry
+  onClose: () => void
+  onSaved: (id: string) => void
+}) {
+  const client = useQueryClient()
+  const write = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Record<string, string> }) => apiRequest(
+      `${endpoint}/${kind}/${id}/entries${item ? `/${item.id}` : ''}` + toQueryString({ bot_id: botId }),
+      { method: item ? 'PUT' : 'POST', body },
+    ),
+    onSuccess: async (_, { id }) => {
+      await client.invalidateQueries({ queryKey: ['memory-profiles', botId] })
+      await client.invalidateQueries({ queryKey: ['knowledge', 'summary', botId] })
+      toast.success(item ? '记忆已纠正' : '记忆已新增')
+      onSaved(id)
+    },
+  })
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const response = {
+      category: String(form.get('category')).trim(),
+      content: String(form.get('content')).trim(),
+      source_conversation_id: String(form.get('conversation')).trim(),
+      source_message_id: String(form.get('message')).trim(),
+      ...(item ? { expected_updated_at: item.updated_at } : {}),
+    }
+    write.mutate({ id: profileId ?? String(form.get('profile')), body: response })
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !write.isPending) onClose() }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{item ? '纠正记忆' : '新增记忆'}</DialogTitle>
+          <DialogDescription>使用同一会话中仍获准用于记忆的原话作为证据。</DialogDescription>
+        </DialogHeader>
+        <form className="mt-4 space-y-3" onSubmit={submit}>
+          {!profileId && (
+            <label className="block space-y-1 text-body">
+              {kind === 'personal' ? 'QQ 号' : '群号'}
+              <Input name="profile" inputMode="numeric" pattern="[1-9][0-9]*" required />
+            </label>
+          )}
+          <label className="block space-y-1 text-body">
+            分类
+            <Input name="category" defaultValue={item?.category} maxLength={80} required />
+          </label>
+          <label className="block space-y-1 text-body">
+            记忆内容
+            <Textarea name="content" defaultValue={item?.content} maxLength={500} required />
+          </label>
+          <label className="block space-y-1 text-body">
+            来源会话 ID
+            <Input name="conversation" defaultValue={item?.source_conversation_id}
+              readOnly={Boolean(item)} maxLength={36} required />
+          </label>
+          <label className="block space-y-1 text-body">
+            来源消息 ID
+            <Input name="message" defaultValue={item?.evidence[0]?.message_id}
+              inputMode="numeric" pattern="[1-9][0-9]*" required />
+          </label>
+          {write.error && <p role="alert" className="text-sm text-destructive">{describeError(write.error).description}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={write.isPending} onClick={onClose}>取消</Button>
+            <Button type="submit" disabled={write.isPending}>{write.isPending ? '保存中…' : '保存'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const profileEventPage = z.object({
+  items: z.array(z.object({
+    id: z.string(),
+    operation: z.string(),
+    created_at: z.string(),
+    related_memory_id: z.string().nullish(),
+  })),
+  total: z.number(),
+})
+const profileEvents: Record<string, string> = {
+  KEEP: '保留', UPDATE: '更新', MERGE: '整合', COMPRESS: '压缩', ARCHIVE: '归档',
+  FORGET: '遗忘', CORRECT: '纠正', RESTORE: '恢复', CREATE: '新增', PIN: '固定', UNPIN: '取消固定', DELETE: '永久删除',
+}
+
+function ProfileHistory({ botId, item, onClose }: {
+  botId: number
+  item: ProfileEntry
+  onClose: () => void
+}) {
+  const [page, setPage] = useState(1)
+  const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
+  const events = useQuery({
+    queryKey: ['memory-profile-events', botId, item.id, page, limit],
+    gcTime: 0,
+    queryFn: ({ signal }) => apiRequest(`/api/v1/memories/${item.id}/events` +
+      toQueryString({ bot_id: botId, page, limit }), { signal }).then((raw) => decode(profileEventPage, raw)),
+  })
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>演进历史</DialogTitle>
+          <DialogDescription>查看此条记忆的维护与纠正记录。</DialogDescription>
+        </DialogHeader>
+        {events.isLoading && <FeedbackState variant="loading" />}
+        {events.isError && <FeedbackState variant="error" error={events.error} onRetry={() => void events.refetch()} />}
+        {events.isSuccess && (
+          events.data.items.length === 0 ? <FeedbackState variant="empty" title="暂无演进记录" /> : (
+            <>
+              <ul className="divide-y divide-border/60">
+                {events.data.items.map((event) => (
+                  <li key={event.id} className="space-y-1 py-2">
+                    <p className="text-body">{profileEvents[event.operation] ?? event.operation} · {formatDateTime(event.created_at)}</p>
+                    {event.related_memory_id && <p className="break-all text-meta">关联条目：{event.related_memory_id}</p>}
+                  </li>
+                ))}
+              </ul>
+              <Pagination total={events.data.total} page={page} limit={limit} itemLabel="条记录"
+                onPageChange={setPage} onLimitChange={(next) => { setLimit(next); setPage(1) }} />
+            </>
+          )
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

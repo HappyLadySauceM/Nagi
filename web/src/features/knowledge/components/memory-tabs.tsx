@@ -1,13 +1,15 @@
-import { ListChecks, ScrollText, UsersRound } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
+import { LayoutDashboard, ScrollText, Settings2, UsersRound } from 'lucide-react'
 import type { MemorySearch } from '../../../lib/search-params'
 import { cn } from '../../../lib/utils'
 
 type MemoryTab = MemorySearch['tab']
 
-const TABS: { value: MemoryTab; label: string; icon: typeof ListChecks }[] = [
-  { value: 'entries', label: '记忆条目', icon: ListChecks },
-  { value: 'profiles', label: '个人与群档案', icon: UsersRound },
-  { value: 'extraction', label: '抽取设置与任务', icon: ScrollText },
+const TABS: { value: MemoryTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { value: 'overview', label: '总览', icon: LayoutDashboard },
+  { value: 'profiles', label: '记忆档案', icon: UsersRound },
+  { value: 'maintenance', label: '记忆维护', icon: ScrollText },
+  { value: 'settings', label: '设置', icon: Settings2 },
 ]
 
 interface MemoryTabsProps {
@@ -21,10 +23,26 @@ interface MemoryTabsProps {
  * 知识与记忆的视图共用一个 URL 参数，刷新或分享后可恢复同一入口。
  */
 export function MemoryTabs({ tab, onTabChange }: MemoryTabsProps) {
+  const keyNavigate = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = TABS.findIndex(({ value }) => value === tab)
+    const destination = {
+      ArrowLeft: (current + TABS.length - 1) % TABS.length,
+      ArrowRight: (current + 1) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    }[event.key]
+    if (destination === undefined) return
+    event.preventDefault()
+    const target = TABS[destination].value
+    onTabChange(target)
+    event.currentTarget.querySelector<HTMLButtonElement>(`#memory-tab-${target}`)?.focus()
+  }
+
   return (
     <div
       role="tablist"
       aria-label="知识与记忆入口"
+      onKeyDown={keyNavigate}
       className="flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-secondary/40 p-1"
     >
       {TABS.map(({ value, label, icon: Icon }) => {
@@ -34,7 +52,10 @@ export function MemoryTabs({ tab, onTabChange }: MemoryTabsProps) {
             key={value}
             type="button"
             role="tab"
+            id={`memory-tab-${value}`}
             aria-selected={active}
+            aria-controls="memory-tab-panel"
+            tabIndex={active ? 0 : -1}
             onClick={() => onTabChange(value)}
             className={cn(
               'flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-body transition-colors duration-150',

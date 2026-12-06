@@ -7,13 +7,10 @@ import type {
   KnowledgePreviewMessage,
   KnowledgePreviewPrompt,
   KnowledgePreviewTools,
-  KnowledgePromptId,
-  KnowledgePromptSummary,
   KnowledgeSummary,
   ManagedPromptEffectiveLayer,
   ManagedPromptKind,
   ManagedPromptProvider,
-  MemoryVisibility,
   PageResult,
 } from '../contracts'
 import { isMemoryStatus, isMemoryVisibility } from './memory'
@@ -34,12 +31,6 @@ import {
 const KNOWLEDGE_ENDPOINT = '/api/v1/knowledge'
 const EXTRACTION_ENDPOINT = '/api/v1/memory-extraction'
 
-const VISIBILITIES: readonly MemoryVisibility[] = [
-  'bot_shared',
-  'group',
-  'private_user',
-  'conversation',
-]
 const JOB_STATUSES: readonly ExtractionJobStatus[] = [
   'pending',
   'processing',
@@ -53,12 +44,6 @@ const PROMPT_KINDS: readonly ManagedPromptKind[] = [
   'memory_extraction',
 ]
 const PROMPT_PROVIDERS: readonly ManagedPromptProvider[] = ['openai', 'jev']
-const KNOWLEDGE_PROMPT_IDS: readonly KnowledgePromptId[] = [
-  'chat.reply',
-  'intent.participation',
-  'memory.extraction',
-]
-
 function readEnum<T extends string>(
   record: Record<string, unknown>,
   key: string,
@@ -110,33 +95,7 @@ function readBooleanMap(
 export function toKnowledgeSummary(raw: unknown): KnowledgeSummary {
   const root = asRecord(raw, KNOWLEDGE_ENDPOINT, 'summary')
   const memories = asRecord(root.Memories, KNOWLEDGE_ENDPOINT, 'Memories')
-  const byVisibilityRaw = asRecord(memories.ByVisibility, KNOWLEDGE_ENDPOINT, 'ByVisibility')
-  const byVisibility = {
-    bot_shared: 0,
-    group: 0,
-    private_user: 0,
-    conversation: 0,
-  } satisfies Record<MemoryVisibility, number>
-  for (const [key, value] of Object.entries(byVisibilityRaw)) {
-    if (!VISIBILITIES.includes(key as MemoryVisibility)) {
-      throw contractError(KNOWLEDGE_ENDPOINT, `ByVisibility 取值未知：${key}`)
-    }
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw contractError(KNOWLEDGE_ENDPOINT, `ByVisibility.${key} 不是有效数字`)
-    }
-    byVisibility[key as MemoryVisibility] = value
-  }
-
   const extraction = asRecord(root.Extraction, KNOWLEDGE_ENDPOINT, 'Extraction')
-  const promptsRaw = asRecord(root.Prompts, KNOWLEDGE_ENDPOINT, 'Prompts')
-  const prompts = {} as Record<KnowledgePromptId, KnowledgePromptSummary>
-  for (const promptId of KNOWLEDGE_PROMPT_IDS) {
-    const item = asRecord(promptsRaw[promptId], KNOWLEDGE_ENDPOINT, `Prompts.${promptId}`)
-    prompts[promptId] = {
-      activeVersion: readNumber(item, 'ActiveVersion', KNOWLEDGE_ENDPOINT, 0),
-      source: readString(item, 'Source', KNOWLEDGE_ENDPOINT, ''),
-    }
-  }
 
   return {
     memories: {
@@ -144,7 +103,7 @@ export function toKnowledgeSummary(raw: unknown): KnowledgeSummary {
       active: readNumber(memories, 'Active', KNOWLEDGE_ENDPOINT),
       candidate: readNumber(memories, 'Candidate', KNOWLEDGE_ENDPOINT),
       superseded: readNumber(memories, 'Superseded', KNOWLEDGE_ENDPOINT),
-      byVisibility,
+      archived: readNumber(memories, 'Archived', KNOWLEDGE_ENDPOINT),
     },
     extraction: {
       enabled: readBoolean(extraction, 'Enabled', KNOWLEDGE_ENDPOINT),
@@ -153,7 +112,6 @@ export function toKnowledgeSummary(raw: unknown): KnowledgeSummary {
       failedJobs: readNumber(extraction, 'FailedJobs', KNOWLEDGE_ENDPOINT, 0),
       lastErrorCode: readString(extraction, 'LastErrorCode', KNOWLEDGE_ENDPOINT, ''),
     },
-    prompts,
   }
 }
 

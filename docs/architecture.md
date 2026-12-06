@@ -205,12 +205,14 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
 - `POST /api/v1/directory/sync`、`GET /api/v1/accounts`
 - `GET /api/v1/contacts`、`GET /api/v1/groups`、`GET /api/v1/groups/{id}/members?refresh=`
 - `GET/PUT /api/v1/scopes(/{type}/{id})`
-- `GET/POST/PATCH/DELETE /api/v1/memories(/{id})`
 - `GET /api/v1/memory-profiles?bot_id=&kind=personal|group`、
   `GET /api/v1/memory-profiles/{kind}/{profile}?bot_id=`、
-  `PATCH /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}?bot_id=`。
-  档案搜索、计数与正文均按条目来源的当前授权裁剪；管理操作绑定来源和条目版本。
+  `POST /api/v1/memory-profiles/{kind}/{profile}/entries?bot_id=`、
+  `PUT/PATCH /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}?bot_id=`。
+  档案搜索、计数与正文按条目来源的当前授权裁剪。证据正文还需历史读取授权。
+  新增及纠正绑定会话 ID、内部来源消息 ID 和当前许可。纠正需提交条目版本并记录替代关系。
   访问身份沿用受信控制台管理员或本机管理模式。QQ群管理员角色只在 OneBot 群管理动作中生效。
+- `GET /api/v1/memories/{id}` 读取当前会话可用的记忆详情。
 - `GET /api/v1/metrics`
 - `GET /api/v1/tools?scope_kind=private|group`（返回 `Category`、`ScopeKinds`、
   `RiskLevel`、`Applicable`/`UnavailableReason`，权限项的 `Requires` 声明必需的前置能力；

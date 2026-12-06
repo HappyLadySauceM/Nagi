@@ -63,7 +63,13 @@ func groupMemorySourceAllowed(alias string) string {
 }
 
 func groupMemorySourceWhere(alias, sourceConditions string) string {
-	return `(CASE WHEN ` + alias + `.origin='manual' THEN (
+	return `(CASE WHEN ` + alias + `.source='` + profileConsoleSource + `' THEN EXISTS(
+  SELECT 1 FROM memory_fact_sources f` + factSourceJoins + `
+  WHERE f.memory_id=` + alias + `.memory_id AND s.id=` + alias + `.source_message_id
+  AND c.id=` + alias + `.source_conversation_id AND c.kind='group'
+  AND c.bot_id=` + alias + `.bot_id AND c.target_id::text=` + alias + `.owner_key
+  AND s.sender_id=` + alias + `.source_sender_id` + sourceConditions + `)
+ WHEN ` + alias + `.origin='manual' THEN (
     (` + alias + `.source_message_id IS NULL AND ` + alias + `.source_sender_id IS NULL AND ` + alias + `.source NOT LIKE 'message:%')
     OR EXISTS(SELECT 1 FROM messages s JOIN conversations c ON c.id=s.conversation_id AND c.bot_id=s.bot_id
         WHERE s.id=` + alias + `.source_message_id AND c.bot_id=` + alias + `.bot_id
@@ -651,6 +657,9 @@ func (r *Repo) GroupMemoryLifecycle(ctx context.Context, botID, groupID int64, i
 		if status != "active" && status != "candidate" {
 			return memoryapp.ErrMemoryStatusConflict
 		}
+		if pinned == (action == domain.MemoryPin) {
+			return tx.Commit(ctx)
+		}
 		_, err = tx.Exec(ctx, `UPDATE memories SET pinned=$2,updated_at=clock_timestamp() WHERE memory_id=$1 AND pinned<>$2`, id, action == domain.MemoryPin)
 	case domain.MemoryArchive:
 		if pinned || status != "active" && status != "candidate" && status != "superseded" {
@@ -699,6 +708,9 @@ func (r *Repo) GroupMemoryLifecycle(ctx context.Context, botID, groupID int64, i
 		if err = invalidateStaleConsent(ctx, tx, id); err != nil {
 			return err
 		}
+	}
+	if err := recordConsoleMemoryEvent(ctx, tx, botID, id, strings.ToUpper(string(action))); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

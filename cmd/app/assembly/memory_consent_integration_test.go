@@ -15,7 +15,6 @@ import (
 	"net/http/httptest"
 	"net/http/httptrace"
 	"os"
-	execpkg "os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -763,21 +762,6 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id WHERE m.bot_id=$1 AND m.control_kind<>''`, bot).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("commands reached normal jobs=%d err=%v", count, err)
 	}
-	browser := func(mode, current, oldID, before, after string) bool {
-		t.Helper()
-		path := os.Getenv("HAP52B_BROWSER")
-		if path == "" {
-			return false
-		}
-		bctx, cancel := context.WithTimeout(ctx, 35*time.Second)
-		defer cancel()
-		output, err := execpkg.CommandContext(bctx, "node", path, web.URL, mode, current, oldID, before, after).CombinedOutput()
-		t.Logf("%s", output)
-		if err != nil {
-			t.Fatalf("browser %s: %v", mode, err)
-		}
-		return true
-	}
 	const originalContent = "霁蓝称呼是这位成员本人明确提供的原称呼"
 	const corrected = "霁蓝称呼已经通过本人更正为雾青"
 	const successor = "霁蓝称呼已经通过本人更正为银灰"
@@ -831,8 +815,8 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	p1 := grant("lifecycle-original", 1, -302)
 	readJob(jobFor(groupB, person, -303), true)
 	readJob(jobFor(groupA, person, -304), true)
-	if !browser("revise", id, "", originalContent, corrected) {
-		api(http.MethodPatch, "/api/v1/memories/"+id, fmt.Sprintf("{\"content\":%q}", corrected), true, 200)
+	if err := mem.Revise(ctx, id, corrected, "", nil); err != nil {
+		t.Fatal(err)
 	}
 	assertVersion(id, 2, memorydomain.StatusActive)
 	assertInactive(p1, "invalidated")
@@ -840,7 +824,9 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	expectedContent = corrected
 	readJob(jobFor(groupB, person, -306), false)
 	readJob(jobFor(groupA, person, -307), true)
-	api(http.MethodPatch, "/api/v1/memories/"+id, fmt.Sprintf("{\"content\":%q}", originalContent), true, 200)
+	if err := mem.Revise(ctx, id, originalContent, "", nil); err != nil {
+		t.Fatal(err)
+	}
 	assertVersion(id, 3, memorydomain.StatusActive)
 	confirm(firstIngress, p1, -302)
 	confirm(firstIngress, p1, -308)
@@ -867,8 +853,11 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	readJob(jobFor(groupB, person, -316), true)
 	oldID := id
 	newID := seedFact(successor, -317, memorydomain.StatusCandidate)
-	if !browser("supersede", newID, oldID, originalContent, successor) {
-		api(http.MethodPost, "/api/v1/memories/"+newID+"/supersede", fmt.Sprintf("{\"old_memory_id\":%q,\"reason\":\"synthetic correction\",\"idempotency_key\":\"lifecycle-replace\"}", oldID), true, 200)
+	if _, err := mem.Supersede(ctx, memorydomain.SupersedeInput{
+		NewMemoryID: newID, OldMemoryID: oldID, Actor: "fixture",
+		Reason: "synthetic correction", IdempotencyKey: "lifecycle-replace",
+	}); err != nil {
+		t.Fatal(err)
 	}
 	assertVersion(oldID, 4, memorydomain.StatusSuperseded)
 	assertVersion(newID, 2, memorydomain.StatusActive)
