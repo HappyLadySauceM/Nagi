@@ -4,6 +4,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -11,6 +12,57 @@ import (
 
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
+
+const GroupParticipationFreezeVersion = 1
+
+// GroupParticipationFreeze stores the bounded evidence window and model calls
+// needed to replay one group participation decision.
+// GroupParticipationFreeze 保存回放一条群聊参与决策所需的证据窗口与模型调用。
+type GroupParticipationFreeze struct {
+	Version          int                    `json:"version"`
+	Window           json.RawMessage        `json:"window"`
+	Messages         []ParticipationMessage `json:"messages"`
+	Turns            []ParticipationTurn    `json:"turns,omitempty"`
+	WaitingReplyID   int64                  `json:"waiting_reply_id,omitempty"`
+	WaitingReferents bool                   `json:"waiting_referents,omitempty"`
+	MergeCandidate   bool                   `json:"merge_candidate,omitempty"`
+	Images           []ParticipationImage   `json:"images,omitempty"`
+	First            ParticipationCall      `json:"first"`
+	Review           *ParticipationCall     `json:"review,omitempty"`
+	ReviewReason     string                 `json:"review_reason,omitempty"`
+	ReviewOutcome    string                 `json:"review_outcome,omitempty"`
+	Metadata         *MetadataSignals       `json:"metadata,omitempty"`
+	FinalRelation    string                 `json:"final_relation,omitempty"`
+}
+
+type ParticipationMessage struct {
+	Alias             string
+	RowID             int64
+	PlatformMessageID int64
+	SenderID          int64
+}
+
+type ParticipationTurn struct {
+	CandidateAlias, SourceAlias, ReplyAlias string
+	InteractionID                           string
+	Version, SourceRowID, ReplyRowID        int64
+}
+
+type ParticipationCall struct {
+	Request          string `json:"request,omitempty"`
+	Response         string `json:"response,omitempty"`
+	ResponseHash     string `json:"response_hash,omitempty"`
+	PromptHash       string `json:"prompt_hash,omitempty"`
+	RenderedPrompt   string `json:"rendered_prompt,omitempty"`
+	ModelFingerprint string `json:"model_fingerprint,omitempty"`
+	Protocol, Model  string
+}
+
+type ParticipationImage struct {
+	Segment int
+	MIME    string
+	SHA256  string
+}
 
 // ErrSnapshotNotFound reports a decision recorded before snapshots existed.
 // ErrSnapshotNotFound 表示决策记录早于快照功能，没有可回放快照。
@@ -54,10 +106,11 @@ type SnapshotInput struct {
 	Engine               EngineConfig
 	Now                  time.Time
 
-	ReviewAddresseeBeforeSend  bool      `json:",omitempty"`
-	IndependentQuestion        bool      `json:",omitempty"`
-	GroupParticipation         bool      `json:",omitempty"`
-	GroupParticipationEvidence []Message `json:",omitempty"`
+	ReviewAddresseeBeforeSend  bool                      `json:",omitempty"`
+	IndependentQuestion        bool                      `json:",omitempty"`
+	GroupParticipation         bool                      `json:",omitempty"`
+	GroupParticipationEvidence []Message                 `json:",omitempty"`
+	GroupParticipationFreeze   *GroupParticipationFreeze `json:"group_participation_freeze,omitempty"`
 }
 
 // DecisionSnapshot stores the original input, classification and prompt

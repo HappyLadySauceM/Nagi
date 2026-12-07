@@ -717,7 +717,7 @@ func participationReviewReason(in RelationShadowInput, answer domain.Classificat
 	p := answer.GroupParticipation
 	if p == nil || p.Closure != nil || p.Correction == "quoted_speech" || answer.FailureCode == "participation_invalid_answer" ||
 		(answer.Available && p.Relation != domain.GroupRelationNoResponse) ||
-		in.WaitingRelation != "" || in.ObservingHumanAnswer || len(in.FollowupIDs) != 0 {
+		in.mergeCandidate || in.WaitingRelation != "" || in.ObservingHumanAnswer || len(in.FollowupIDs) != 0 {
 		return ""
 	}
 	var wire GroupParticipationWire
@@ -772,7 +772,17 @@ func participationReviewReason(in RelationShadowInput, answer domain.Classificat
 			}
 		}
 	}
+	if wire.ResponseNeed == "needed" && (wire.Relation == "unknown" || wire.Relation == domain.GroupRelationNoResponse) &&
+		participationHasCurrentInteractionTurn(in) {
+		return "continuation_uncertain"
+	}
 	return ""
+}
+
+func participationHasCurrentInteractionTurn(in RelationShadowInput) bool {
+	return slices.ContainsFunc(in.Interactions, func(item RelationShadowInteraction) bool {
+		return slices.ContainsFunc(item.Turns, func(turn RelationShadowTurn) bool { return turn.Current })
+	})
 }
 
 func participationSpeech(text string) (string, bool) {

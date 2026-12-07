@@ -159,6 +159,7 @@ type Classification struct {
 
 	GroupParticipation        *GroupParticipationResult `json:"group_participation,omitempty"`
 	GroupParticipationHistory []Message                 `json:"-"`
+	ParticipationFreeze       *GroupParticipationFreeze `json:"-"`
 }
 
 // DisclosureRevision exposes the disclosure revision bound to this answer.

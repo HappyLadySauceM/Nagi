@@ -154,7 +154,8 @@ type Input struct {
 	// Prompt 是语义调用前选定的不可变 Prompt 快照。
 	Prompt Prompt
 
-	GroupParticipation bool `json:",omitempty"`
+	GroupParticipation  bool                      `json:",omitempty"`
+	FrozenParticipation *GroupParticipationFreeze `json:"-"`
 }
 
 // HistoryBeforeCurrent returns authorized history preceding the current message and its timestamp.

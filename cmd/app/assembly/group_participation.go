@@ -2,6 +2,9 @@ package assembly
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -13,7 +16,10 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
+	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 )
+
+var errParticipationReplayChanged = errors.New("intent: participation replay input changed")
 
 type groupParticipationModel interface {
 	GroupParticipation(context.Context, intentcontracts.GroupParticipationRequest) ([]byte, intentdomain.SemanticUsage, error)
@@ -21,12 +27,43 @@ type groupParticipationModel interface {
 
 func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination) (intentdomain.Classification, error) {
 	model, ok := decider.(groupParticipationModel)
-	if !ok || in.FixedBackground || !in.Policy.StoreMessages || in.Policy.ReplyMode != "intent_based" {
-		return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	windowInput := in
+	if in.FrozenParticipation != nil {
+		if !ok {
+			return intentdomain.Classification{BackgroundFailure: "participation_model_changed"}, nil
+		}
+		if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
+			return intentdomain.Classification{BackgroundFailure: reason}, nil
+		}
+		window, _ := intentapp.RestoreParticipationWindow(in.FrozenParticipation)
+		if len(in.FrozenParticipation.Images) > 0 {
+			err := r.participationReplaySource(ctx, in, func(segments []ob.Segment) error {
+				windowInput.Task.Segments = segments
+				return nil
+			})
+			if err != nil {
+				return intentdomain.Classification{BackgroundFailure: "participation_media_unavailable"}, nil
+			}
+		}
+		ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(run context.Context, write func() error) error {
+			return r.participationReplaySource(run, in, func([]ob.Segment) error { return write() })
+		})
+		answer, err := r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
+			return window, nil
+		})
+		if answer.Available {
+			if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
+				answer.Available = false
+				answer.BackgroundFailure = reason
+			}
+		}
+		return answer, err
+	}
+	if !ok || in.FixedBackground || !in.Policy.StoreMessages || in.Policy.ReplyMode != "intent_based" {
+		return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
+	}
 	if in.Policy.AllowHistoryRead {
 		if r.relationSource == nil {
 			return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
@@ -51,28 +88,35 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 	})
 }
 
-func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intentdomain.Input, window intentapp.RelationShadowInput, primary settingscontracts.IntentDestination) ([]byte, intentdomain.Classification, error) {
-	unavailable := intentapp.ErrGroupParticipationReviewUnavailable
-	if r.adjudication == nil {
-		return nil, intentdomain.Classification{}, unavailable
-	}
+func (r *semanticRouter) participationReviewRoute(ctx context.Context, in intentdomain.Input, primary settingscontracts.IntentDestination) (*settingsdomain.ContinuationAdjudication, settingscontracts.IntentDestination, bool) {
 	frozen := executionSettings(ctx, r.settings)
 	cfg := frozen.ContinuationAdjudication
-	if cfg == nil || !cfg.ParticipationReview || !cfg.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) {
-		return nil, intentdomain.Classification{}, unavailable
+	if r.adjudication == nil || cfg == nil || !cfg.ParticipationReview || !cfg.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) {
+		return cfg, settingscontracts.IntentDestination{}, false
 	}
 	first, dest, ok := settingsapp.ContinuationDestinations(frozen, *cfg)
-	if !ok || first != primary || first == dest {
-		return nil, intentdomain.Classification{}, unavailable
+	return cfg, dest, ok && first == primary && first != dest
+}
+
+func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intentdomain.Input, window intentapp.RelationShadowInput, primary settingscontracts.IntentDestination) ([]byte, intentdomain.Classification, *intentdomain.ParticipationCall, error) {
+	unavailable := intentapp.ErrGroupParticipationReviewUnavailable
+	cfg, dest, ok := r.participationReviewRoute(ctx, in, primary)
+	if !ok {
+		return nil, intentdomain.Classification{}, nil, unavailable
 	}
+	frozen := executionSettings(ctx, r.settings)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	resolved, err := r.adjudication.ResolveModel(settingsapp.WithModelCatalog(ctx, frozen.Models), "generation", cfg.BotID, "group", cfg.GroupID)
 	if err != nil {
-		return nil, intentdomain.Classification{}, err
+		return nil, intentdomain.Classification{}, nil, err
 	}
 	resolved.Profile.Model = cfg.Model
 	req := intentapp.GroupParticipationRequest(window, true)
+	capture := captureParticipationCall(req, dest.Fingerprint, resolved.Profile.Protocol, resolved.Profile.Model)
+	if in.FrozenParticipation != nil && !sameParticipationCall(in.FrozenParticipation.Review, capture) {
+		return nil, intentdomain.Classification{}, nil, errParticipationReplayChanged
+	}
 	background := intentapp.IntentBackground{Scopes: r.background.Scopes, Grants: r.adjudication.ContinuationDisclosure(*cfg, primary, dest)}
 
 	in.ContinuationRepair = true
@@ -87,7 +131,8 @@ func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intent
 	if !result.Available && err == nil {
 		err = unavailable
 	}
-	return []byte(raw), result, err
+	captureParticipationResponse(&capture, req, []byte(raw))
+	return []byte(raw), result, &capture, err
 }
 
 func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, build func() (intentapp.RelationShadowInput, error)) (intentdomain.Classification, error) {
@@ -104,15 +149,29 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				return intentdomain.Classification{BackgroundFailure: reason}, nil
 			}
 		}
-		images, err := intentinfra.CurrentIntentImages(runCtx, in, r.currentImageReader)
+		imageInput := in
+		if in.FrozenParticipation != nil {
+			imageInput.FixedBackground = false
+		}
+		images, err := intentinfra.CurrentIntentImages(runCtx, imageInput, r.currentImageReader)
 		if err != nil {
 			return intentdomain.Unavailable("participation_media_unavailable", 0, 0), err
 		}
 		var total intentdomain.SemanticUsage
+		freeze := intentapp.FreezeParticipationWindow(window)
+		freeze.Images = intentapp.ParticipationImageRefs(images)
+		frozen := in.FrozenParticipation
+		if frozen != nil && !slices.Equal(frozen.Images, freeze.Images) {
+			return intentdomain.Classification{BackgroundFailure: "participation_media_changed"}, nil
+		}
+		profile, _ := executionSettings(runCtx, r.settings).Models.Selected("intent", 0, "", 0)
 		answer, err := intentapp.RunGroupParticipation(window, func(review bool) ([]byte, error) {
 			callCtx := runCtx
 			attempt := 0
 			if review {
+				if frozen != nil && frozen.Review == nil {
+					return nil, errParticipationReplayChanged
+				}
 				if len(images) > 0 {
 					return nil, intentapp.ErrGroupParticipationReviewUnavailable
 				}
@@ -121,10 +180,21 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 					(!config.Enabled || !config.ParticipationReview) {
 					return nil, intentapp.ErrGroupParticipationReviewUnavailable
 				}
-				raw, result, err := r.reviewGroupParticipation(runCtx, in, window, dest)
-				reviewResult = result
-				if !errors.Is(err, intentapp.ErrGroupParticipationReviewUnavailable) {
-					return raw, err
+				if frozen == nil || frozen.Review.ModelFingerprint != dest.Fingerprint {
+					raw, result, captured, err := r.reviewGroupParticipation(runCtx, in, window, dest)
+					reviewResult = result
+					freeze.Review = captured
+					// A request attempted at the independent destination must not be
+					// retried at the first model when its answer becomes unusable.
+					if captured != nil || !errors.Is(err, intentapp.ErrGroupParticipationReviewUnavailable) {
+						return raw, err
+					}
+					if frozen != nil {
+						return nil, errParticipationReplayChanged
+					}
+					if config != nil && config.Matches(in.Task.BotID, in.Task.Kind, in.Task.TargetID) {
+						return nil, intentapp.ErrGroupParticipationReviewUnavailable
+					}
 				}
 				var cancel context.CancelFunc
 				callCtx, cancel = context.WithTimeout(runCtx, 3*time.Second)
@@ -132,9 +202,25 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				attempt = 1
 			}
 			req := intentapp.GroupParticipationRequest(window, review)
+			captured := captureParticipationCall(req, dest.Fingerprint, profile.Protocol, profile.Model)
+			if frozen != nil {
+				expected := &frozen.First
+				if review {
+					expected = frozen.Review
+				}
+				if !sameParticipationCall(expected, captured) {
+					return nil, errParticipationReplayChanged
+				}
+			}
 			req.CurrentImages = images
 			guard := makeGuard(callCtx)
 			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(callCtx, guard), req)
+			captureParticipationResponse(&captured, req, raw)
+			if review {
+				freeze.Review = &captured
+			} else {
+				freeze.First = captured
+			}
 			total.InputTokens += usage.InputTokens
 			total.OutputTokens += usage.OutputTokens
 			total.Responses += usage.Responses
@@ -143,6 +229,17 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			return raw, account(attempt, guard, usage, err)
 		})
 		answer.Usage = total
+		if answer.GroupParticipation != nil {
+			freeze.ReviewReason = answer.GroupParticipation.ReviewReason
+			freeze.ReviewOutcome = answer.GroupParticipation.ReviewOutcome
+			freeze.FinalRelation = answer.GroupParticipation.Relation
+		}
+		answer.ParticipationFreeze = freeze
+		if errors.Is(err, errParticipationReplayChanged) || frozen != nil && err == nil && (frozen.Review == nil) != (freeze.Review == nil) {
+			answer.Available = false
+			answer.BackgroundFailure = "participation_replay_call_changed"
+			return answer, nil
+		}
 		return answer, err
 	})
 	if answer.GroupParticipation != nil && in.Policy.AllowHistoryRead {
@@ -160,5 +257,111 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	answer.Usage.Responses += reviewResult.Usage.Responses
 	answer.Usage.InputResponses += reviewResult.Usage.InputResponses
 	answer.Usage.OutputResponses += reviewResult.Usage.OutputResponses
+	if in.FrozenParticipation != nil && reviewResult.BackgroundFailure != "" {
+		answer.Available = false
+		answer.BackgroundFailure = reviewResult.BackgroundFailure
+	}
+	if in.FrozenParticipation != nil && (errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) || !answer.Available && answer.BackgroundFailure == "") {
+		answer.BackgroundFailure = "participation_replay_unusable"
+		if errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) {
+			answer.BackgroundFailure = "participation_replay_source_unavailable"
+		}
+	}
 	return answer, err
+}
+
+func captureParticipationCall(req intentcontracts.GroupParticipationRequest, destination, protocol, model string) intentdomain.ParticipationCall {
+	raw, _ := json.Marshal(req)
+	prompt := intentinfra.GroupParticipationPrompt(req, protocol)
+	hash := sha256.Sum256([]byte(prompt))
+	return intentdomain.ParticipationCall{Request: string(raw), RenderedPrompt: prompt, PromptHash: hex.EncodeToString(hash[:]), ModelFingerprint: destination, Protocol: protocol, Model: model}
+}
+
+// captureParticipationResponse keeps exact bounded classification fields along
+// with the digest of responses that cannot safely be recorded as model evidence.
+// captureParticipationResponse 保存有界的原始分类字段，无法安全记录的响应只保留摘要。
+func captureParticipationResponse(call *intentdomain.ParticipationCall, req intentcontracts.GroupParticipationRequest, raw []byte) {
+	if len(raw) == 0 {
+		return
+	}
+	sum := sha256.Sum256(raw)
+	call.ResponseHash = hex.EncodeToString(sum[:])
+	var fields map[string]json.RawMessage
+	if len(raw) > 4096 || json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
+		return
+	}
+	for key, field := range fields {
+		if key == "refs" {
+			var refs []string
+			if json.Unmarshal(field, &refs) != nil || len(refs) > 4 ||
+				slices.ContainsFunc(refs, func(ref string) bool { return !slices.Contains(req.Refs, ref) }) {
+				return
+			}
+			continue
+		}
+		var value string
+		if json.Unmarshal(field, &value) != nil {
+			return
+		}
+		if key == "reply_path" && !req.WaitingForMaterial && value == "" {
+			continue
+		}
+		if !slices.Contains(req.Choices[key], value) {
+			return
+		}
+	}
+	call.Response = string(raw)
+}
+
+func sameParticipationCall(expected *intentdomain.ParticipationCall, current intentdomain.ParticipationCall) bool {
+	return expected != nil && expected.Request == current.Request && expected.RenderedPrompt == current.RenderedPrompt && expected.PromptHash == current.PromptHash &&
+		expected.ModelFingerprint == current.ModelFingerprint && expected.Protocol == current.Protocol && expected.Model == current.Model
+}
+
+func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in intentdomain.Input) string {
+	window, ok := intentapp.RestoreParticipationWindow(in.FrozenParticipation)
+	if !ok || r.participationReplaySource == nil {
+		return "participation_replay_source_unavailable"
+	}
+	frozen := in.FrozenParticipation
+	for _, m := range frozen.Messages {
+		if m.Alias == window.TriggerID && (m.RowID != in.Task.Message.RowID || m.PlatformMessageID != in.Task.Message.MessageID || m.SenderID != in.Task.Message.SenderID) {
+			return "participation_replay_source_unavailable"
+		}
+	}
+	_, primary, err := r.resolveCurrent(ctx)
+	if err != nil || primary.Fingerprint != frozen.First.ModelFingerprint {
+		return "participation_model_changed"
+	}
+	if reason := r.background.CheckDispatch(ctx, in, primary, primary.Endpoint, nil); reason != "" {
+		return reason
+	}
+	profile, _ := executionSettings(ctx, r.settings).Models.Selected("intent", 0, "", 0)
+	first := captureParticipationCall(intentapp.GroupParticipationRequest(window, false), primary.Fingerprint, profile.Protocol, profile.Model)
+	if !sameParticipationCall(&frozen.First, first) {
+		return "participation_prompt_changed"
+	}
+	if frozen.Review != nil {
+		dest, protocol, model := primary, profile.Protocol, profile.Model
+		if frozen.Review.ModelFingerprint != primary.Fingerprint {
+			cfg, review, ok := r.participationReviewRoute(ctx, in, primary)
+			if !ok || review.Fingerprint != frozen.Review.ModelFingerprint {
+				return "participation_review_model_changed"
+			}
+			background := intentapp.IntentBackground{Scopes: r.background.Scopes, Grants: r.adjudication.ContinuationDisclosure(*cfg, primary, review)}
+			in.ContinuationRepair = true
+			if reason := background.CheckDispatch(ctx, in, review, review.Endpoint, nil); reason != "" {
+				return reason
+			}
+			dest, protocol, model = review, "openai", cfg.Model
+		}
+		captured := captureParticipationCall(intentapp.GroupParticipationRequest(window, true), dest.Fingerprint, protocol, model)
+		if !sameParticipationCall(frozen.Review, captured) {
+			return "participation_review_prompt_changed"
+		}
+	}
+	if err := r.participationReplaySource(ctx, in, func([]ob.Segment) error { return nil }); err != nil {
+		return "participation_replay_source_unavailable"
+	}
+	return ""
 }

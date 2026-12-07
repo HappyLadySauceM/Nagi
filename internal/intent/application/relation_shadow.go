@@ -34,6 +34,7 @@ type RelationShadowInput struct {
 	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
 	ObservingHumanAnswer               bool                        `json:"observing_human_answer,omitempty"`
 	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
+	mergeCandidate                     bool
 	waitingReplyID                     int64
 	waitingForeignMentionsAreReferents bool
 	HistoryGap                         bool `json:"history_gap"`
@@ -46,6 +47,7 @@ type RelationShadowMessage struct {
 	AtMS              int64                 `json:"at_ms"`
 	QQ                RelationShadowQQFacts `json:"qq"`
 	PlatformMessageID int64                 `json:"-"`
+	rowID, senderID   int64
 }
 
 type RelationShadowQQFacts struct {
@@ -89,6 +91,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	for k, name := range out.SelfNames {
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
+	out.mergeCandidate = in.Request != nil && in.Request.OriginJobID != task.JobID && in.Request.OriginSenderID == trigger.SenderID
 	var waitEvidence []domain.Message
 	if in.GroupParticipation && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
 		var truncated bool
@@ -159,7 +162,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	byPlatform := map[int64]int{}
 	byRow := map[int64]int{}
 	for i, msg := range messages {
-		out.Messages[i] = RelationShadowMessage{ID: "m" + strconv.Itoa(i+1), Sender: sender(msg.SenderID), AtMS: msg.CreatedAt.Sub(trigger.CreatedAt).Milliseconds()}
+		out.Messages[i] = RelationShadowMessage{ID: "m" + strconv.Itoa(i+1), Sender: sender(msg.SenderID), rowID: msg.RowID, senderID: msg.SenderID, AtMS: msg.CreatedAt.Sub(trigger.CreatedAt).Milliseconds()}
 		if i > len(history) && msg.SenderID == trigger.SenderID {
 			out.FollowupIDs = append(out.FollowupIDs, out.Messages[i].ID)
 		}

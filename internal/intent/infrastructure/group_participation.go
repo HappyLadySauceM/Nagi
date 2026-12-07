@@ -30,7 +30,12 @@ func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.Grou
 	return []byte(out), usage.value(), err
 }
 
-func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+type participationMessage struct {
+	ID, Text, Sender string
+	QQ               struct{ Replies []string }
+}
+
+func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (map[string]jevQuestion, string, map[string]participationMessage) {
 	labels := map[string]string{
 		"amends":                       "确实修改或补充同一个未发出回复的原请求",
 		"separate":                     "独立的新请求或与当前任务无关的发言",
@@ -69,10 +74,6 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		"history_or_memory":            "依赖获准的聊天历史、个人偏好或过往事件",
 		"tool_or_media":                "需要工具、实时查询、附件媒体、核实或全文检查",
 		"same_speaker_confirmed_reply": "轻度歧义，以同一发言者的已确认回复作证据",
-	}
-	type participationMessage struct {
-		ID, Text, Sender string
-		QQ               struct{ Replies []string }
 	}
 	var window struct {
 		SelfSender           string `json:"self_sender"`
@@ -226,6 +227,23 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		questions["other_ref"] = jevQuestion{Type: "choice", Instructions: instruction, Criteria: other}
 	}
+	return questions, window.SelfSender, messages
+}
+
+// GroupParticipationPrompt renders the instructions actually sent by each protocol.
+// GroupParticipationPrompt 生成各协议实际发送的提示内容。
+func GroupParticipationPrompt(req contracts.GroupParticipationRequest, protocol string) string {
+	if protocol != "jev" {
+		return req.SystemPrompt()
+	}
+	questions, _, _ := jevGroupParticipationQuestions(req)
+	raw, _ := json.Marshal(questions)
+	return string(raw)
+}
+
+func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+	questions, selfSender, messages := jevGroupParticipationQuestions(req)
+	quotes := messages[req.TriggerID].QQ.Replies
 	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
 		return nil, domain.SemanticUsage{}, errors.New("intent: current image unsupported")
@@ -267,7 +285,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 	}
 	refs := []string{req.TriggerID}
-	if len(quotes) == 1 && window.SelfSender != "" && messages[quotes[0]].Sender == window.SelfSender {
+	if len(quotes) == 1 && selfSender != "" && messages[quotes[0]].Sender == selfSender {
 		refs = append(refs, quotes[0])
 	}
 	if req.ReplyHeadID != "" && read("reply_input") == "amends" {
@@ -289,7 +307,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		extra := messages[read("other_ref")].Sender
 		continuation := read("turn_ref")
 		if (req.Turns[continuation] == "" || continuation == reply) &&
-			(extra == "" || extra == window.SelfSender || extra == messages[req.TriggerID].Sender) {
+			(extra == "" || extra == selfSender || extra == messages[req.TriggerID].Sender) {
 			fields["candidate_id"] = req.ClosureCandidates[reply]
 			refs = []string{req.TriggerID, req.Turns[reply], reply}
 		}
