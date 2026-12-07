@@ -95,15 +95,16 @@ type ExtractionClaimOptions struct {
 }
 
 type LearningProposal struct {
-	Category  string       `json:"category"`
-	Value     string       `json:"value,omitempty"`
-	Verified  bool         `json:"-"`
-	Evidence  string       `json:"evidence"`
-	Kind      EvidenceKind `json:"kind"`
-	Action    string       `json:"action"`
-	Previous  string       `json:"previous,omitempty"`
-	Explicit  bool         `json:"explicit,omitempty"`
-	Protected bool         `json:"protected,omitempty"`
+	Category       string       `json:"category"`
+	Value          string       `json:"value,omitempty"`
+	Verified       bool         `json:"-"`
+	Evidence       string       `json:"evidence"`
+	Kind           EvidenceKind `json:"kind"`
+	Action         string       `json:"action"`
+	Previous       string       `json:"previous,omitempty"`
+	PreviousQuoted bool         `json:"-"`
+	Explicit       bool         `json:"explicit,omitempty"`
+	Protected      bool         `json:"protected,omitempty"`
 }
 
 // ExtractionCandidate is one candidate returned by the extractor. Subject is
@@ -166,6 +167,7 @@ type LearningFact struct {
 	Content   string `json:"content"`
 	Value     string `json:"value"`
 	Evidence  string `json:"evidence"`
+	Previous  string `json:"previous,omitempty"`
 }
 
 type LearningRelation string
@@ -192,13 +194,13 @@ type LearningMatch struct {
 }
 
 func (m Memory) LearningFact() LearningFact {
-	return LearningFact{Content: m.Content, Value: m.Learning.Value, Evidence: m.Learning.Evidence}
+	return LearningFact{Content: m.Content, Value: m.Learning.Value, Evidence: m.Learning.Evidence, Previous: m.Learning.Previous}
 }
 
 func (m Memory) ComparableBatchLearning(other Memory) bool {
 	return m.LearningReview != nil && other.LearningReview != nil &&
 		m.SubjectType == other.SubjectType && m.SubjectID == other.SubjectID &&
-		m.Learning.Kind == other.Learning.Kind
+		m.Learning.Kind == other.Learning.Kind && m.Learning.Action == "remember" && other.Learning.Action == "remember"
 }
 
 type LearningReview struct {

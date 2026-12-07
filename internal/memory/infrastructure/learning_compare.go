@@ -44,6 +44,9 @@ func learningSupportFrom(alias, conditions, generation string) string {
 const learnedStrongKind = `(m.subject_type='group' AND m.evidence_kind='fact'
  OR m.subject_type IN ('user','relationship') AND m.evidence_kind='self_report')`
 
+var primaryLearningEvidence = `COALESCE((SELECT left(m.structured_content->>'evidence',500)
+ ` + learningSupportFrom("m", factSourceConditions, " AND f.message_id=m.source_message_id AND COALESCE(direct.allow_history_read,template.allow_history_read,false)") + `),'')`
+
 func learnedStrong(alias string) string {
 	return `(` + alias + `.origin='extraction' AND ` + alias + `.structured_content ? 'admissible' AND ` +
 		strings.ReplaceAll(learnedStrongKind, "m.", alias+".") + `)`
@@ -64,10 +67,13 @@ func (r *Repo) LearningComparisons(ctx context.Context, scope domain.ExtractionS
 
 func readLearningComparisons(ctx context.Context, q factSourceQueryer, scope domain.ExtractionScope, item domain.Memory) (*domain.LearningReview, error) {
 	p := item.Learning
-	if p == nil || p.Action != "remember" || item.Confidence < 0.8 || item.ReviewReason != "" {
+	if p == nil || p.Action != "remember" && p.Action != "correct" || item.Confidence < 0.8 || item.ReviewReason != "" {
 		return nil, nil
 	}
 	value := item.Content
+	if p.Action == "correct" && (p.Kind != domain.EvidenceSelfReport || strings.TrimSpace(p.Previous) == "") {
+		return nil, nil
+	}
 	switch {
 	case p.Kind == domain.EvidenceSelfReport && p.Verified && (item.SubjectType == domain.SubjectUser || item.SubjectType == domain.SubjectRelationship):
 		if strings.TrimSpace(p.Value) != "" {
@@ -77,13 +83,16 @@ func readLearningComparisons(ctx context.Context, q factSourceQueryer, scope dom
 	default:
 		return nil, nil
 	}
+	comparisonValue := value
+	if p.Action == "correct" {
+		comparisonValue = p.Previous
+	}
 	rows, err := q.Query(ctx, `
  SELECT m.memory_id::text,`+groupMemoryRevision+`,m.content,`+learningValue+`,
- COALESCE((SELECT CASE WHEN f.message_id=m.source_message_id THEN left(m.structured_content->>'evidence',500)
-      END `+learningSupportFrom("m", factSourceConditions, " AND f.message_id=m.source_message_id AND COALESCE(direct.allow_history_read,template.allow_history_read,false)")+`),''),`+learningExact+` AS exact
+ `+primaryLearningEvidence+`,$11 AND (`+learningExact+`) AS exact
  FROM memories m WHERE `+comparisonBoundary+`
- ORDER BY exact DESC, (lower(btrim(`+learningValue+`))=lower(btrim($9))) DESC,m.created_at DESC,m.memory_id LIMIT 12`,
-		learningComparisonArgs(scope, item, p.Kind, value)...)
+ ORDER BY exact DESC, (lower(btrim(`+learningValue+`))=lower(btrim($12))) DESC,m.created_at DESC,m.memory_id LIMIT 12`,
+		append(learningComparisonArgs(scope, item, p.Kind, value), p.Action == "remember", comparisonValue)...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +136,8 @@ func verifyLearningReviews(ctx context.Context, q factSourceQueryer, scope domai
 			fact.BatchItem = 0
 			valid = candidate.ComparableBatchLearning(peer) && peer.LearningFact() == fact
 		}
-		if review.Match.Relation != domain.LearningSame || !valid {
+		if !valid || !(candidate.Learning.Action == "remember" && review.Match.Relation == domain.LearningSame ||
+			candidate.Learning.Action == "correct" && review.Match.Relation == domain.LearningChange) {
 			return errLearningComparisonChanged
 		}
 	}
@@ -140,7 +150,7 @@ func findLearningDuplicate(ctx context.Context, q interface {
 	var id string
 	var status domain.Status
 	var target string
-	if review != nil && review.Match != nil {
+	if review != nil && review.Match != nil && review.Match.Relation == domain.LearningSame {
 		target = review.Match.Fact.ID
 	}
 	err := q.QueryRow(ctx, `

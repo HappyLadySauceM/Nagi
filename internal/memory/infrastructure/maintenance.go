@@ -112,11 +112,15 @@ func (r *Repo) ClaimMemoryMaintenance(ctx context.Context) (domain.MaintenanceBa
  WHERE r.id=j.run_id AND (r.claim IS DISTINCT FROM j.id OR r.lease_until<=clock_timestamp()))`); err != nil {
 		return domain.MaintenanceBatch{}, err
 	}
+	return r.claimDueMemoryMaintenance(ctx, "")
+}
+
+func (r *Repo) claimDueMemoryMaintenance(ctx context.Context, runID string) (domain.MaintenanceBatch, error) {
 	var out domain.MaintenanceBatch
 	err := r.pool.QueryRow(ctx, `
  WITH next AS (
    SELECT id, COALESCE(NULLIF(requested_trigger,''),'periodic') trigger_kind
-   FROM memory_maintenance_runs r WHERE next_review_at<=clock_timestamp()
+   FROM memory_maintenance_runs r WHERE (($1='' AND next_review_at<=clock_timestamp()) OR id::text=$1)
      AND (lease_until IS NULL OR lease_until<clock_timestamp())
    ORDER BY next_review_at,id FOR UPDATE SKIP LOCKED LIMIT 1
  ), claimed AS (
@@ -126,7 +130,7 @@ func (r *Repo) ClaimMemoryMaintenance(ctx context.Context) (domain.MaintenanceBa
    INSERT INTO memory_maintenance_jobs(id,run_id,bot_id,scope_kind,scope_id,trigger_kind,status)
    SELECT claim,id,bot_id,kind,group_id,trigger_kind,'running' FROM claimed RETURNING id
  )
- SELECT kind,bot_id,group_id,user_id,claim::text,trigger_kind FROM claimed JOIN job ON job.id=claimed.claim`).
+ SELECT kind,bot_id,group_id,user_id,claim::text,trigger_kind FROM claimed JOIN job ON job.id=claimed.claim`, runID).
 		Scan(&out.Scope.Kind, &out.Scope.BotID, &out.Scope.GroupID, &out.Scope.UserID, &out.Claim, &out.Trigger)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
@@ -239,12 +243,13 @@ func (r *Repo) ValidateMaintenanceBatch(ctx context.Context, batch domain.Mainte
 	if err != nil {
 		return err
 	}
-	revisions := make(map[string]string, len(current.Items))
+	reviewable := make(map[string]domain.MaintenanceItem, len(current.Items))
 	for _, item := range current.Items {
-		revisions[item.ID] = item.Revision
+		reviewable[item.ID] = item
 	}
 	for _, item := range batch.Items {
-		if revisions[item.ID] != item.Revision {
+		newest := reviewable[item.ID]
+		if newest.Revision != item.Revision || newest.EvidenceText != item.EvidenceText {
 			return fmt.Errorf("memory maintenance: evidence changed")
 		}
 	}
@@ -259,9 +264,9 @@ func (r *Repo) loadConversationMaintenance(ctx context.Context, out *domain.Main
 		return err
 	}
 	rows, err := r.pool.Query(ctx, `
- SELECT m.memory_id::text,`+groupMemoryRevision+`,m.content,COALESCE(m.category,''),m.status,
+ SELECT m.memory_id::text,`+groupMemoryRevision+`,m.content,`+learningValue+`,`+primaryLearningEvidence+`,COALESCE(m.category,''),m.status,
    COALESCE(m.subject_type,'unknown'),COALESCE(m.subject_id,''),COALESCE(m.evidence_kind,''),m.fact_key IS NULL,
-   CASE WHEN m.fact_key IS NULL THEN 1 ELSE (SELECT count(*) FROM memory_fact_sources f WHERE f.memory_id=m.memory_id) END,
+   GREATEST(1,(SELECT count(*) FROM memory_fact_sources f WHERE f.memory_id=m.memory_id)),
    m.updated_at,m.expires_at,m.recall_count,m.effective_use_count,m.last_effective_use_at
  FROM memories m JOIN conversations g ON g.bot_id=m.bot_id `+dreamScopePolicies+`
  WHERE g.bot_id=$1 AND g.target_id=$2 AND g.kind=$3 AND `+dreamMemoryScope+` AND m.status IN ('candidate','active','superseded')
@@ -275,7 +280,7 @@ func (r *Repo) loadConversationMaintenance(ctx context.Context, out *domain.Main
 	for rows.Next() {
 		var item domain.MaintenanceItem
 		var expires, lastUsed sql.NullTime
-		if err := rows.Scan(&item.ID, &item.Revision, &item.Content, &item.Category, &item.State, &item.SubjectType, &item.SubjectID, &item.EvidenceKind, &item.Compressible, &item.Evidence, &item.UpdatedAt, &expires, &item.ReadCount, &item.UseCount, &lastUsed); err != nil {
+		if err := rows.Scan(&item.ID, &item.Revision, &item.Content, &item.Value, &item.EvidenceText, &item.Category, &item.State, &item.SubjectType, &item.SubjectID, &item.EvidenceKind, &item.Compressible, &item.Evidence, &item.UpdatedAt, &expires, &item.ReadCount, &item.UseCount, &lastUsed); err != nil {
 			return err
 		}
 		item.ExpiresAt = expires.Time
@@ -443,34 +448,24 @@ func supersedeDreamMemory(ctx context.Context, tx *db.Tx, batch domain.Maintenan
 	if err := tx.QueryRow(ctx, `SELECT old.source_conversation_id IS NOT NULL AND old.source_conversation_id=next.source_conversation_id
    AND old.bot_id=next.bot_id AND old.visibility=next.visibility AND old.owner_key=next.owner_key
    AND old.subject_type=next.subject_type AND old.subject_id=next.subject_id
-   AND old.category IS NOT DISTINCT FROM next.category AND old.evidence_kind IS NOT DISTINCT FROM next.evidence_kind
- FROM memories old JOIN memories next ON next.memory_id=$2 WHERE old.memory_id=$1 AND next.status='active'`, id, decision.TargetID).Scan(&sameScope); err != nil {
+   AND old.evidence_kind IS NOT DISTINCT FROM next.evidence_kind
+   AND old.fact_key IS NOT DISTINCT FROM next.fact_key
+   AND COALESCE(old.structured_content @> '{"profile":true}',false)=COALESCE(next.structured_content @> '{"profile":true}',false)
+   AND COALESCE(old.structured_content @> '{"portable":true}',false)=COALESCE(next.structured_content @> '{"portable":true}',false)
+   AND (old.category IS NOT DISTINCT FROM next.category OR ($3='MERGE' AND
+     `+learnedStrong("old")+` AND `+learnedStrong("next")+`))
+ FROM memories old JOIN memories next ON next.memory_id=$2 WHERE old.memory_id=$1 AND next.status='active'`, id, decision.TargetID, decision.Operation).Scan(&sameScope); err != nil {
 		return err
 	}
 	if !sameScope {
 		return fmt.Errorf("memory maintenance: conflicting replacement scope")
 	}
 	if decision.Operation == domain.DreamMerge {
-		if _, err := tx.Exec(ctx, `INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id,expires_at)
- SELECT gen_random_uuid(),next.memory_id,f.message_id,f.authorization_event_id,f.expires_at
- FROM memories old JOIN memories next ON next.memory_id=$2
- JOIN LATERAL (
-   SELECT link.message_id,link.authorization_event_id,link.expires_at FROM memory_fact_sources link WHERE link.memory_id=old.memory_id
-   UNION ALL
-   SELECT source.id,source.memory_authorization_event_id,old.expires_at
-   FROM messages source WHERE old.fact_key IS NULL AND source.id=old.source_message_id AND source.conversation_id=old.source_conversation_id
-   AND NOT EXISTS(SELECT 1 FROM memory_fact_sources link WHERE link.memory_id=old.memory_id AND link.message_id=source.id)
- ) f ON true`+factSourceJoins+`
- WHERE old.memory_id=$1 AND old.fact_key IS NOT DISTINCT FROM next.fact_key
- AND next.source_conversation_id=c.id AND old.bot_id=s.bot_id`+factSourceConditions+`
- ON CONFLICT(memory_id,message_id) DO NOTHING`, id, decision.TargetID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE memories SET updated_at=clock_timestamp(),authorization_version=authorization_version+1
- WHERE memory_id=$1`, decision.TargetID); err != nil {
+		if err := mergeDreamEvidence(ctx, tx, id, decision.TargetID); err != nil {
 			return err
 		}
 	}
+
 	if _, err := tx.Exec(ctx, `INSERT INTO memory_replacements(replacement_id,bot_id,new_memory_id,old_memory_id,actor,reason,idempotency_key)
  VALUES(gen_random_uuid(),$1,$2,$3,'memory_maintenance',$4,$5)`, batch.Scope.BotID, decision.TargetID, id, string(decision.Operation), batch.Claim+":"+id); err != nil {
 		return err
@@ -482,7 +477,55 @@ func supersedeDreamMemory(ctx context.Context, tx *db.Tx, batch domain.Maintenan
  WHERE memory_id=$1`, id); err != nil {
 		return err
 	}
+	if err := invalidateStaleConsent(ctx, tx, id); err != nil {
+		return err
+	}
 	return invalidateStaleConsent(ctx, tx, decision.TargetID)
+}
+
+func mergeDreamEvidence(ctx context.Context, tx *db.Tx, id, target string) error {
+	var contributed int
+	err := tx.QueryRow(ctx, `
+ WITH next_sources AS MATERIALIZED (
+   SELECT f.message_id,f.authorization_event_id,f.expires_at,
+     COALESCE((old.structured_content->>'explicit')::boolean,false) AND f.message_id=old.source_message_id
+        OR COALESCE(old.structured_content->'explicit_sources' @> jsonb_build_array(f.message_id),false) AS explicit
+   FROM memories old JOIN memories next ON next.memory_id=$2
+   JOIN LATERAL (
+     SELECT link.message_id,link.authorization_event_id,link.expires_at FROM memory_fact_sources link WHERE link.memory_id=old.memory_id
+     UNION ALL
+     SELECT source.id,source.memory_authorization_event_id,old.expires_at
+     FROM messages source WHERE old.fact_key IS NULL AND NOT COALESCE(old.structured_content @> '{"profile":true}',false)
+     AND source.id=old.source_message_id AND source.conversation_id=old.source_conversation_id
+     AND NOT EXISTS(SELECT 1 FROM memory_fact_sources link WHERE link.memory_id=old.memory_id AND link.message_id=source.id)
+   ) f ON true`+factSourceJoins+`
+   WHERE old.memory_id=$1 AND next.source_conversation_id=c.id AND old.bot_id=s.bot_id
+   AND (old.subject_type='group' AND c.kind='group' AND c.target_id::text=old.subject_id
+     OR old.subject_type='user' AND s.sender_id::text=old.subject_id
+     OR old.subject_type='relationship' AND concat(s.bot_id,':',s.sender_id)=old.subject_id)`+factSourceConditions+`
+ ), linked AS (
+   INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id,expires_at)
+   SELECT gen_random_uuid(),$2,message_id,authorization_event_id,expires_at FROM next_sources
+   ON CONFLICT(memory_id,message_id) DO NOTHING
+ ), updated AS (
+   UPDATE memories m SET updated_at=clock_timestamp(),authorization_version=authorization_version+1,
+     expires_at=CASE WHEN m.expires_at IS NULL OR EXISTS(SELECT 1 FROM next_sources WHERE expires_at IS NULL)
+                    THEN NULL ELSE GREATEST(m.expires_at,(SELECT MAX(expires_at) FROM next_sources)) END,
+     structured_content=COALESCE(m.structured_content,'{}'::jsonb) || jsonb_build_object('explicit_sources',
+       (SELECT COALESCE(jsonb_agg(DISTINCT message_id),'[]'::jsonb) FROM (
+          SELECT jsonb_array_elements(COALESCE(m.structured_content->'explicit_sources','[]'::jsonb)) AS message_id
+          UNION ALL SELECT to_jsonb(message_id) FROM next_sources WHERE explicit
+        ) sources))
+   WHERE m.memory_id=$2 AND EXISTS(SELECT 1 FROM next_sources)
+ )
+ SELECT count(*) FROM next_sources`, id, target).Scan(&contributed)
+	if err != nil {
+		return err
+	}
+	if contributed == 0 {
+		return fmt.Errorf("memory maintenance: merge has no current source evidence")
+	}
+	return nil
 }
 
 func compressDreamMemory(ctx context.Context, tx *db.Tx, batch domain.MaintenanceBatch, id string, content string) error {
