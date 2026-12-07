@@ -152,7 +152,7 @@ it.each([false, true])('shows verified group participation and the stored final 
   render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
 
   const card = within(await screen.findByLabelText('群聊参与归属'))
-  expect(card.getByText('同一发言者接续与 Nagi 的对话')).toBeVisible()
+  expect(card.getByText('同一发言者接续与智能体的对话')).toBeVisible()
   expect(card.getByText('可以继续帮你确认。')).toBeVisible()
   expect(card.getByText(shadow ? '旁路所选对话' : '所选对话').nextElementSibling).toHaveTextContent('i2')
   expect(card.getByText(shadow ? '旁路歧义偏好' : '歧义偏好')).toBeVisible()

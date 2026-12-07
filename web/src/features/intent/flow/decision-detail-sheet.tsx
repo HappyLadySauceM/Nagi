@@ -24,7 +24,7 @@ import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT, 
 
 const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
 const GROUP_RELATIONS: Record<string, string> = {
-  same_speaker_continuation: '同一发言者接续与 Nagi 的对话',
+  same_speaker_continuation: '同一发言者接续与智能体的对话',
   directed_to_nagi: '本轮发言指向 Nagi',
   directed_to_other: '本轮发言指向其他群友',
   open_group: '对全群开放',
