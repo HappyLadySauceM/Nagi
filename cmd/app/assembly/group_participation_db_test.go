@@ -147,6 +147,29 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			answer.RecipientEvidence = "protocol"
 			answer.Refs = append(answer.Refs, trigger.QQ.Replies...)
 		}
+		if n == 18 || n == 19 {
+			if len(window.Interactions) != 0 || len(window.RecentExpired) != 1 || len(window.RecentExpired[0].Turns) != 1 {
+				t.Errorf("expected only the expired receipt for review: %+v", window)
+				http.Error(w, "wrong review evidence", http.StatusBadRequest)
+				return
+			}
+			previous := window.RecentExpired[0]
+			receipt := previous.Turns[0]
+			answer.Relation, answer.RecipientEvidence, answer.CandidateID = id.GroupRelationOpen, "none", previous.ID
+			answer.Refs = append(answer.Refs, receipt.SourceID, receipt.ReplyID)
+		}
+
+		if n == 20 {
+			trigger := window.Messages[len(window.Messages)-1]
+			if len(trigger.QQ.Replies) != 1 {
+				t.Errorf("expired quote missing protocol evidence: %+v", trigger.QQ)
+				http.Error(w, "missing expired quote", http.StatusBadRequest)
+				return
+			}
+			answer.RecipientEvidence = "protocol"
+			answer.Refs = append(answer.Refs, trigger.QQ.Replies[0])
+		}
+
 		if n == 13 {
 			// Simulate a newer version arriving after the worker read the model window.
 			// 模拟工作器读取模型窗口后收到更新版本。
@@ -404,6 +427,52 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	if quotedAction != "reply" || quotedReason != id.ReasonExplicitMention || quotedDelivery != "sent" || len(wire.actions) != 7 || requests.Load() != 16 {
 		t.Fatalf("new participant quote: action=%s reason=%s delivery=%s OneBot sends=%d requests=%d",
 			quotedAction, quotedReason, quotedDelivery, len(wire.actions), requests.Load())
+	}
+
+	historyOwner := owner + 3
+	oldJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7521,
+		[]ob.Segment{ob.Text("Nagi，问个陶艺问题？")}, 0, hasTurn)
+	oldDelivery := time.Now().Add(-111 * time.Second)
+	_, err = pool.Exec(ctx, `WITH aged AS (
+	  UPDATE intent_interaction_turns t SET opened_at=$2,replied_at=$2,expires_at=$2::timestamptz+interval '90 seconds'
+	  FROM message_jobs j WHERE j.id=$1 AND j.incoming_message_id=t.source_message_id
+	  RETURNING t.source_message_id,t.reply_message_id,t.interaction_id
+	), messages_at AS (
+	  UPDATE messages m SET created_at=CASE WHEN m.id=a.source_message_id THEN $2::timestamptz-interval '1 second' ELSE $2 END
+	  FROM aged a WHERE m.id IN (a.source_message_id,a.reply_message_id)
+	)
+	UPDATE intent_interactions i SET last_activity_at=$2,hard_deadline=$2::timestamptz+interval '10 minutes'
+	FROM aged a WHERE i.id=a.interaction_id`, oldJob, oldDelivery)
+	must(err)
+	freshJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7522,
+		[]ob.Segment{ob.Text("我用的是两种泥浆，你知道该先用哪种吗？")}, 0, hasTurn)
+	var oldState, newState, newReason, reviewOutcome string
+	var separate bool
+	must(pool.QueryRow(ctx, `SELECT old.state,fresh.state,d.reason_code,s.semantic#>>'{group_participation,review_outcome}',
+	  old.interaction_id<>fresh.interaction_id
+	  FROM message_jobs j JOIN intent_interaction_turns old ON old.source_message_id=j.incoming_message_id
+	  JOIN message_jobs k ON k.id=$2 JOIN intent_interaction_turns fresh ON fresh.source_message_id=k.incoming_message_id
+	  JOIN intent_decisions d ON d.job_id=k.id AND d.decision='reply' JOIN intent_decision_snapshots s ON s.decision_id=d.id
+	  WHERE j.id=$1`, oldJob, freshJob).Scan(&oldState, &newState, &newReason, &reviewOutcome, &separate))
+	if oldState != "expired" || newState != "open" || newReason != id.ReasonSceneDirected || reviewOutcome != "accepted" ||
+		!separate || requests.Load() != 19 || len(wire.actions) != 9 {
+		t.Fatalf("expired=%s fresh=%s reason=%s review=%s separate=%t requests=%d deliveries=%d",
+			oldState, newState, newReason, reviewOutcome, separate, requests.Load(), len(wire.actions))
+	}
+
+	quotedHistory, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7523,
+		[]ob.Segment{ob.Reply(-108), ob.Text("你刚才说的步骤还能怎么简化？")}, 0, hasTurn)
+	must(pool.QueryRow(ctx, `SELECT old.state, fresh.state, d.reason_code,
+	  old.interaction_id NOT IN (fresh.interaction_id, newer.interaction_id) AND fresh.interaction_id<>newer.interaction_id
+	  FROM message_jobs j JOIN intent_interaction_turns old ON old.source_message_id=j.incoming_message_id
+	  JOIN message_jobs k ON k.id=$2 JOIN intent_interaction_turns fresh ON fresh.source_message_id=k.incoming_message_id
+	  JOIN message_jobs l ON l.id=$3 JOIN intent_interaction_turns newer ON newer.source_message_id=l.incoming_message_id
+	  JOIN intent_decisions d ON d.job_id=k.id AND d.decision='reply'
+	  WHERE j.id=$1`, oldJob, quotedHistory, freshJob).Scan(&oldState, &newState, &newReason, &separate))
+	if oldState != "expired" || newState != "open" || newReason != id.ReasonExplicitMention || !separate ||
+		requests.Load() != 20 || len(wire.actions) != 10 {
+		t.Fatalf("quoted expired=%s fresh=%s reason=%s separate=%t requests=%d deliveries=%d",
+			oldState, newState, newReason, separate, requests.Load(), len(wire.actions))
 	}
 
 	// All three tasks have valid decisions referring to the same outbound receipt.

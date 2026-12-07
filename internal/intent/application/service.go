@@ -1018,6 +1018,12 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 					refs[participation.BoundSourceMessageID] = true
 				}
 			}
+		case domain.GroupRelationDirected:
+			if participation.HistoricalReplyID != 0 {
+				for _, id := range participation.EvidenceMessageIDs {
+					refs[id] = true
+				}
+			}
 		case domain.GroupRelationOpen:
 			for _, id := range participation.EvidenceMessageIDs {
 				refs[id] = true
@@ -1516,7 +1522,7 @@ func reviewAddresseeBeforeSend(in domain.Input, cls domain.Classification, meta 
 		decision.ReasonCode != domain.ReasonSceneDirected || meta.Explicit || meta.NameCalled ||
 		in.Request != nil || in.Focus != nil || p == nil || p.Status != "complete" ||
 		p.Relation != domain.GroupRelationDirected || p.CandidateBound || p.CandidateID != "" ||
-		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.ForeignMentionsAreReferents {
+		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.HistoricalReplyID != 0 || p.ForeignMentionsAreReferents {
 		return false
 	}
 	text := strings.ToLower(in.Task.Message.Text)

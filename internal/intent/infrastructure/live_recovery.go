@@ -196,7 +196,7 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	}
 	// Bind a continuation to its delivered turn in the same transaction as reply startup.
 	// 接续回复的启动标记和已送达焦点的认领必须同时提交。
-	var focus, participation sql.NullString
+	var focus, participation, historyAnchor sql.NullString
 	var quiet bool
 	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered',
  CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) AND NOT COALESCE(s.input @> '{"GroupParticipation":true}',false) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END,
@@ -205,9 +205,13 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
    CASE WHEN s.semantic @> '{"Available":true,"group_participation":{"status":"complete","relation":"same_speaker_continuation","candidate_bound":true,"message_state":"complete"}}'
      AND jsonb_typeof(s.semantic#>'{group_participation,bound_reply_message_id}')='number'
      THEN s.semantic#>>'{group_participation,bound_reply_message_id}' ELSE '' END
- END
+ END,
+ CASE WHEN s.input @> '{"GroupParticipation":true,"IntentAsked":true}' AND
+   s.semantic @> '{"Available":true,"Control":"none","group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete","correction":"expired_turn_new"}}'
+   AND jsonb_typeof(s.semantic#>'{group_participation,historical_reply_id}')='number'
+ THEN s.semantic#>>'{group_participation,historical_reply_id}' END
  FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &focus, &participation)
+ WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &focus, &participation, &historyAnchor)
 	if err != nil {
 		return false, err
 	}
@@ -225,6 +229,14 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 			return false, err
 		}
 		ok, err := changeInteractionTurn(ctx, tx, job, participation.String, "claimed", domain.ReasonFocusFollowup, false)
+		if err != nil || !ok {
+			return false, err
+		}
+	} else if historyAnchor.Valid {
+		if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
+			return false, err
+		}
+		ok, err := changeInteractionTurn(ctx, tx, job, historyAnchor.String, "historical", "expired_turn_new", false)
 		if err != nil || !ok {
 			return false, err
 		}

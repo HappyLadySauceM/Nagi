@@ -24,6 +24,7 @@ type InteractionSnapshot struct {
 	OpenedAt, LastActivityAt, ExpiresAt time.Time
 	CompletedTurns                      []InteractionTurn
 	PendingObligations                  []string
+	Expired                             bool
 }
 
 type InteractionTurn struct {

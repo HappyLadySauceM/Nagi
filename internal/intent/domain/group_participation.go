@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.2"
+	GroupParticipationVersion   = "participation-group.3"
 	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
@@ -43,6 +43,12 @@ type GroupParticipationResult struct {
 	ReplyPath            ReplyPath         `json:"reply_path,omitempty"`
 	Status               string            `json:"status"`
 	Relation             string            `json:"relation,omitempty"`
+	InitialRelation      string            `json:"initial_relation,omitempty"`
+	Correction           string            `json:"correction,omitempty"`
+	ExpiredCandidateID   string            `json:"expired_candidate_id,omitempty"`
+	ReviewReason         string            `json:"review_reason,omitempty"`
+	ReviewOutcome        string            `json:"review_outcome,omitempty"`
+	HistoricalReplyID    int64             `json:"historical_reply_id,omitempty"`
 	CandidateBound       bool              `json:"candidate_bound,omitempty"`
 	CandidateID          string            `json:"candidate_id,omitempty"`
 	Refs                 []string          `json:"refs,omitempty"`

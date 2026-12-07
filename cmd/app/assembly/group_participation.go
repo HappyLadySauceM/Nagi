@@ -108,27 +108,39 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		if err != nil {
 			return intentdomain.Unavailable("participation_media_unavailable", 0, 0), err
 		}
-		req := intentapp.GroupParticipationRequest(window, false)
-		req.CurrentImages = images
 		var total intentdomain.SemanticUsage
 		answer, err := intentapp.RunGroupParticipation(window, func(review bool) ([]byte, error) {
+			callCtx := runCtx
+			attempt := 0
 			if review {
 				if len(images) > 0 {
 					return nil, intentapp.ErrGroupParticipationReviewUnavailable
 				}
-				var raw []byte
-				var err error
-				raw, reviewResult, err = r.reviewGroupParticipation(runCtx, in, window, dest)
-				return raw, err
+				config := executionSettings(runCtx, r.settings).ContinuationAdjudication
+				if config != nil && config.BotID == in.Task.BotID && config.GroupID == in.Task.TargetID &&
+					(!config.Enabled || !config.ParticipationReview) {
+					return nil, intentapp.ErrGroupParticipationReviewUnavailable
+				}
+				raw, result, err := r.reviewGroupParticipation(runCtx, in, window, dest)
+				reviewResult = result
+				if !errors.Is(err, intentapp.ErrGroupParticipationReviewUnavailable) {
+					return raw, err
+				}
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(runCtx, 3*time.Second)
+				defer cancel()
+				attempt = 1
 			}
-			guard := makeGuard(runCtx)
-			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(runCtx, guard), req)
+			req := intentapp.GroupParticipationRequest(window, review)
+			req.CurrentImages = images
+			guard := makeGuard(callCtx)
+			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(callCtx, guard), req)
 			total.InputTokens += usage.InputTokens
 			total.OutputTokens += usage.OutputTokens
 			total.Responses += usage.Responses
 			total.InputResponses += usage.InputResponses
 			total.OutputResponses += usage.OutputResponses
-			return raw, account(0, guard, usage, err)
+			return raw, account(attempt, guard, usage, err)
 		})
 		answer.Usage = total
 		return answer, err

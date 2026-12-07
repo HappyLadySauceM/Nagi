@@ -262,6 +262,27 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		}
 	})
 
+	t.Run("participation reads expired receipts as owner history only", func(t *testing.T) {
+		const member, stranger = int64(601), int64(602)
+		expiredReply := proof(conv, group, member, 9000, now.Add(-111*time.Second))
+		hardReply := proof(conv, group, member, 9010, now.Add(-25*time.Second))
+		exec(`UPDATE intent_interaction_turns SET opened_at=$2,expires_at=$3 WHERE reply_message_id=$1`,
+			hardReply, now.Add(-10*time.Minute-5*time.Second), now.Add(-5*time.Second))
+		proof(conv, group, stranger, 9020, now.Add(-121*time.Second))
+		ask := row(conv, member, 9030, "incoming", "延续同一收话人", `[]`, "", "", now)
+		query := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: member, CurrentMessageRowID: ask}
+		input, turns, err := repo.ReadGroupParticipationSource(ctx, query, 10*time.Minute, 25)
+		if err != nil || len(turns) != 2 || !turns[0].Expired || !turns[1].Expired ||
+			turns[0].CompletedTurns[0].ReplyMessageRowID != hardReply || turns[1].CompletedTurns[0].ReplyMessageRowID != expiredReply {
+			t.Fatalf("expected recent expired owner receipts only: %+v / %v", turns, err)
+		}
+		input.GroupParticipation = true
+		window, err := app.BuildRelationShadowInput(input, turns)
+		if err != nil || len(window.Interactions) != 0 || len(window.RecentExpired) != 2 {
+			t.Fatalf("expired proof became an active candidate: %+v / %v", window, err)
+		}
+	})
+
 	// Commit a revoke after the repeatable-read capture, before the final read.
 	_, _, fence, err := repo.readRelationShadowSource(ctx, source, 10*time.Minute, 25, relationShadowScopeSQL)
 	if err != nil {

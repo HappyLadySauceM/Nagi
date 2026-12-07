@@ -29,6 +29,24 @@ const GROUP_RELATIONS: Record<string, string> = {
   directed_to_other: '本轮发言指向其他群友',
   open_group: '对全群开放',
   no_response: '无需参与',
+  unknown: '归属待确认',
+}
+const PARTICIPATION_CORRECTIONS: Record<string, string> = {
+  quoted_speech: '问句属于转述内容，当前发言未提出新的问题',
+  paired_reply: '按复核引用的同人请求和已送达回复确认接续',
+  direct_vocative: '根据正文中明确向 Nagi 提出的问句调整归属',
+  recipient_evidence: '按已核验的收话和回应依据调整归属',
+  expired_turn_new: '近期同人回合可确认收话人，本次开启新回合',
+}
+const PARTICIPATION_REVIEW_REASONS: Record<string, string> = {
+  direct_address_conflict: '初判沉默，但有可能直接点名或引用 Nagi',
+  recent_turn_conflict: '初判沉默，但有近期同人已送达回复可核对',
+}
+const PARTICIPATION_REVIEW_OUTCOMES: Record<string, string> = {
+  accepted: '采纳复核判定',
+  kept: '维持初判结果',
+  unavailable: '独立复核不可用',
+  failed: '复核请求失败',
 }
 const GROUP_STATUSES: Record<string, string> = {
   complete: '判定完成',
@@ -90,6 +108,25 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         {shadow && <Badge variant="outline">历史旁路记录</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        {participation.initialRelation && <>
+          <dt className="text-muted-foreground">模型初判</dt>
+          <dd>{GROUP_RELATIONS[participation.initialRelation] ?? '归属待确认'}</dd>
+        </>}
+        {participation.correction && <>
+          <dt className="text-muted-foreground">程序修正</dt>
+          <dd>{PARTICIPATION_CORRECTIONS[participation.correction] ?? '归属已调整'}</dd>
+        </>}
+        {participation.expiredCandidateId && <>
+          <dt className="text-muted-foreground">过期候选</dt>
+          <dd>{participation.expiredCandidateId} · 已到期</dd>
+        </>}
+        {participation.reviewReason && <>
+          <dt className="text-muted-foreground">独立复核</dt>
+          <dd>
+            {PARTICIPATION_REVIEW_REASONS[participation.reviewReason] ?? '核对收话依据'}
+            {participation.reviewOutcome && <span className="text-muted-foreground"> · {PARTICIPATION_REVIEW_OUTCOMES[participation.reviewOutcome]}</span>}
+          </dd>
+        </>}
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
         <dd>{GROUP_RELATIONS[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
         {participation.candidateId && <>

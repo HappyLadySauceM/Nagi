@@ -30,6 +30,7 @@ type RelationShadowInput struct {
 	TriggerID                          string                      `json:"trigger_id"`
 	Messages                           []RelationShadowMessage     `json:"messages"`
 	Interactions                       []RelationShadowInteraction `json:"interactions"`
+	RecentExpired                      []RelationShadowInteraction `json:"recent_expired,omitempty"`
 	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
 	ObservingHumanAnswer               bool                        `json:"observing_human_answer,omitempty"`
 	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
@@ -224,16 +225,21 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			continue
 		}
 		if interaction.ID == "" || seen[interaction.ID] || interaction.OpenedAt.IsZero() || interaction.LastActivityAt.Before(interaction.OpenedAt) ||
-			interaction.LastActivityAt.After(trigger.CreatedAt) || !trigger.CreatedAt.Before(interaction.ExpiresAt) {
+			interaction.LastActivityAt.After(trigger.CreatedAt) ||
+			(!trigger.CreatedAt.Before(interaction.ExpiresAt) && (!in.GroupParticipation || !interaction.Expired ||
+				interaction.LastActivityAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)))) {
 			out.HistoryGap = true
 			continue
 		}
 		seen[interaction.ID] = true
-		if len(out.Interactions) == 3 {
+		if !interaction.Expired && len(out.Interactions) == 3 || interaction.Expired && len(out.RecentExpired) == 3 {
 			out.HistoryGap = true
-			break
+			continue
 		}
 		candidate := RelationShadowInteraction{ID: "i" + strconv.Itoa(len(out.Interactions)+1)}
+		if interaction.Expired {
+			candidate.ID = "h" + strconv.Itoa(len(out.RecentExpired)+1)
+		}
 		if in.GroupParticipation {
 			candidate.ExpectedSlots = interaction.PendingObligations
 			candidate.interactionID, candidate.version = interaction.ID, interaction.Version
@@ -256,7 +262,11 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			candidate.Turns = append(candidate.Turns, projection)
 		}
 		if len(candidate.Turns) > 0 {
-			out.Interactions = append(out.Interactions, candidate)
+			if interaction.Expired {
+				out.RecentExpired = append(out.RecentExpired, candidate)
+			} else {
+				out.Interactions = append(out.Interactions, candidate)
+			}
 		} else {
 			out.HistoryGap = true
 		}
@@ -348,7 +358,8 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 	}
 	valid := func(interaction contracts.InteractionSnapshot) bool {
 		return interaction.BotID == in.Task.BotID && interaction.GroupID == in.Task.TargetID && interaction.ConversationID == in.Task.ConversationID &&
-			interaction.OwnerSenderID == trigger.SenderID && trigger.CreatedAt.Before(interaction.ExpiresAt)
+			interaction.OwnerSenderID == trigger.SenderID && (trigger.CreatedAt.Before(interaction.ExpiresAt) ||
+			interaction.Expired && !interaction.LastActivityAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)))
 	}
 	for _, interaction := range active {
 		if valid(interaction) {

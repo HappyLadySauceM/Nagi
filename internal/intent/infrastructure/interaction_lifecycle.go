@@ -78,7 +78,9 @@ func writeProjectedTurn(ctx context.Context, tx liveWriter, conversationID, outb
 func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor, state, reason string, allowUnbound bool) (bool, error) {
 	var allowed bool
 	err := scanLive(ctx, tx, `WITH candidate AS MATERIALIZED (
- SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id,i.hard_deadline,(i.id IS NULL OR i.state='open') AND NOT EXISTS(
+ SELECT DISTINCT ON (t.interaction_id) COALESCE(i.current_source_message_id,t.source_message_id) AS source,prior.id AS outbound_id,i.hard_deadline,
+   i.state='expired' AND a.created_at>cur.created_at-interval '10 minutes' AS is_recent_expired,
+   (i.id IS NULL OR i.state='open') AND NOT EXISTS(
    SELECT 1 FROM messages current_source JOIN group_source_recalls recall ON recall.bot_id=c.bot_id AND recall.group_id=c.target_id
     AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
    WHERE current_source.id=COALESCE(i.current_source_message_id,t.source_message_id)) AS is_open
@@ -108,7 +110,7 @@ UPDATE intent_interaction_turns t SET
   'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),'At',clock_timestamp()))
 FROM candidate, message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
 WHERE t.source_message_id=candidate.source AND candidate.is_open AND j.id=$1 AND t.source_message_id<cur.id
- AND t.state IN ('open','collecting')
+ AND $3<>'historical' AND t.state IN ('open','collecting')
  AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>cur.created_at
  AND COALESCE(candidate.hard_deadline,t.opened_at+interval '10 minutes')>cur.created_at
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(t.transitions) e WHERE e->>'State'=$3::text AND e->>'JobID'=$1::text)
@@ -118,7 +120,9 @@ WHERE t.source_message_id=candidate.source AND candidate.is_open AND j.id=$1 AND
  last_activity_at=CASE WHEN c.state='collecting' THEN GREATEST(i.last_activity_at,c.created_at) ELSE i.last_activity_at END
  FROM changed c WHERE i.id=c.interaction_id AND i.current_source_message_id=c.source_message_id
 )
-SELECT EXISTS(SELECT 1 FROM changed) OR ($5 AND NOT EXISTS(SELECT 1 FROM candidate) AND NOT EXISTS(
+SELECT EXISTS(SELECT 1 FROM changed)
+ OR ($3='historical' AND EXISTS(SELECT 1 FROM candidate WHERE is_recent_expired))
+ OR ($3<>'historical' AND $5 AND NOT EXISTS(SELECT 1 FROM candidate) AND NOT EXISTS(
  SELECT 1 FROM message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id
  JOIN messages anchor ON anchor.conversation_id=cur.conversation_id AND anchor.bot_id=cur.bot_id
   AND anchor.direction='outgoing' AND anchor.sent_status='sent' AND anchor.platform_message_id::text=$2

@@ -63,6 +63,12 @@ func TestGroupParticipationChecksNeedAndRecipientSeparately(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := participationTestWindow()
+			if tc.name == "another member's bot reply" {
+				in.Messages[0].Sender = "member_2"
+			}
+			if tc.need == "none" {
+				in.Messages[3].Text = "谢谢"
+			}
 			if tc.quote != "" {
 				in.Messages[3].QQ.Replies = []string{tc.quote}
 			}
@@ -237,8 +243,10 @@ func TestGroupParticipationSelectsReplyPathIndependently(t *testing.T) {
 
 func TestGroupParticipationReviewIsBounded(t *testing.T) {
 	in := participationTestWindow()
+	in.Messages[3].Text = "这事挺有意思，Nagi 你知道吗？"
 	main := participationTestResponse(t, "unknown", "none", "none", []string{"m4"})
 	open := participationTestResponse(t, "open_group", "none", "none", []string{"m4"})
+	direct := participationTestResponse(t, "directed_to_nagi", "none", "none", []string{"m4"})
 	for _, tc := range []struct {
 		name   string
 		main   []byte
@@ -260,7 +268,7 @@ func TestGroupParticipationReviewIsBounded(t *testing.T) {
 				if !tc.review {
 					return nil, ErrGroupParticipationReviewUnavailable
 				}
-				return open, nil
+				return direct, nil
 			})
 			if err != nil || !slices.Equal(calls, tc.want) || got.Available != (tc.review || tc.name == "valid open stays single") {
 				t.Fatalf("calls=%v available=%t err=%v", calls, got.Available, err)
@@ -271,6 +279,7 @@ func TestGroupParticipationReviewIsBounded(t *testing.T) {
 
 func TestGroupParticipationReviewTimeoutPreservesAmbiguity(t *testing.T) {
 	in := participationTestWindow()
+	in.Messages[3].Text = "这事挺有意思，Nagi 你知道吗？"
 	main := participationTestResponse(t, "unknown", "none", "none", []string{"m4"})
 	got, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
 		if review {
@@ -331,4 +340,162 @@ func participationTestResponse(t *testing.T, relation, candidate, preference str
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestGroupParticipationCompoundRequestAndExpiredHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, primary, reviewer, candidate, reviewReason string
+		expired, otherOwner, foreign, wantReply                bool
+	}{
+		{name: "110 asks identity", text: "Nagi 你知道我是谁嘛？", primary: domain.GroupRelationDirected, wantReply: true},
+		{name: "111 follows up with naming request", text: "以后叫我海盐", primary: domain.GroupRelationContinuation, candidate: "i1", wantReply: true},
+		{name: "112 compound after expiry", text: "我最喜欢喝米浆，你知道那是什么嘛？", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationDirected, candidate: "h1", reviewReason: "recent_turn_conflict", expired: true, wantReply: true},
+		{name: "113 compound with medial name", text: "我最喜欢喝米浆，Nagi 你知道那是什么嘛？", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationDirected, reviewReason: "direct_address_conflict", expired: true, wantReply: true},
+		{name: "114 summons", text: "Nagi?", primary: domain.GroupRelationDirected, wantReply: true},
+		{name: "115 repeats the preference question", text: "我最喜欢喝米浆，你知道那是什么嘛？", primary: domain.GroupRelationContinuation, candidate: "i1", wantReply: true},
+		{name: "another member owns the expired receipt", text: "那个你知道吗？", primary: domain.GroupRelationNoResponse, expired: true, otherOwner: true},
+		{name: "forwarded name is not addressee", text: "Nagi 刚才说别点链接。", primary: domain.GroupRelationNoResponse, expired: true},
+		{name: "questions to a named member stay silent", text: "群友，你听到 Nagi 刚才的回答了吗？", primary: domain.GroupRelationOther, foreign: true, expired: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			in.Messages[3].Text = tc.text
+			in.Interactions[0].Turns[0].Current = true
+			in.Messages[0].AtMS, in.Messages[1].AtMS, in.Messages[2].AtMS = -121_000, -111_000, -120_000
+			if tc.expired {
+				in.Interactions[0].ID = "h1"
+				in.RecentExpired, in.Interactions = in.Interactions, nil
+			}
+			if tc.otherOwner {
+				in.Messages[0].Sender = "member_2"
+			}
+			if tc.foreign {
+				in.Messages[3].QQ.Mentions = []string{"member_2"}
+			}
+			makeResult := func(relation string) []byte {
+				wire := GroupParticipationWire{Relation: relation, ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
+					Refs: []string{"m4"}, MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none"}
+				if relation == domain.GroupRelationNoResponse {
+					wire.ResponseNeed, wire.RecipientEvidence = "none", "none"
+				}
+				if tc.foreign {
+					wire.ForeignMentionRole, wire.RecipientEvidence = "addressee", "none"
+				}
+				if tc.candidate != "" && relation != domain.GroupRelationNoResponse {
+					wire.CandidateID, wire.RecipientEvidence = tc.candidate, "turn"
+					wire.Refs = append(wire.Refs, "m1", "m2")
+				}
+				raw, err := json.Marshal(wire)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			var calls int
+			answer, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					if tc.reviewer == "" {
+						t.Fatal("unexpected review")
+					}
+					return makeResult(tc.reviewer), nil
+				}
+				return makeResult(tc.primary), nil
+			})
+			p := answer.GroupParticipation
+			if err != nil || p.InitialRelation != tc.primary || p.ReviewReason != tc.reviewReason {
+				t.Fatalf("answer=%+v err=%v", p, err)
+			}
+			if tc.reviewReason != "" && (calls != 2 || p.ReviewOutcome != "accepted") {
+				t.Fatalf("calls=%d answer=%+v", calls, p)
+			}
+			if tc.candidate == "h1" && (p.HistoricalReplyID != 102 || p.CandidateBound || p.Correction != "expired_turn_new" || p.ExpiredCandidateID != "h1") {
+				t.Fatalf("historical evidence became an active binding: %+v", p)
+			}
+			reply := p.Relation == domain.GroupRelationDirected || p.Relation == domain.GroupRelationContinuation && p.CandidateBound
+			if reply != tc.wantReply {
+				t.Fatalf("reply=%t result=%+v", reply, p)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationCorrectsConflictingReviewFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, candidate, recipient, need, correction string
+		expired, humanAnchor, wantReply                    bool
+	}{
+		{name: "explicit request misread as public help", text: "已经试过一次，Nagi，按你提的顺序做了，接下来该量哪里？", recipient: "group_request", need: "open_help", correction: "direct_vocative", wantReply: true},
+		{name: "unlisted candidate can be checked through both receipts", text: "那该怎么做？", recipient: "none", need: "needed", correction: "paired_reply", wantReply: true},
+		{name: "explicitly selected expired candidate permits unrelated interruption", text: "那该怎么做？", candidate: "h1", recipient: "none", need: "needed", correction: "expired_turn_new", expired: true, wantReply: true},
+		{name: "reference to other speaker prevents paired correction", text: "那该怎么做？", recipient: "none", need: "needed", humanAnchor: true},
+		{name: "quoted speech stays silent", text: "群友转述：“Nagi，你明白吗？”", recipient: "none", need: "needed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			in.Messages[3].Text = tc.text
+			if !tc.expired {
+				in.Messages[2], in.Messages[1] = in.Messages[1], in.Messages[2]
+			} else {
+				in.Interactions[0].ID = "h1"
+				in.RecentExpired, in.Interactions = in.Interactions, nil
+			}
+			wire := GroupParticipationWire{
+				Relation: domain.GroupRelationOpen, ResponseNeed: tc.need, RecipientEvidence: tc.recipient,
+				CandidateID: "none", MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful",
+				Control: "none", AmbiguityPreference: "none", Refs: []string{"m4"},
+			}
+			if tc.correction != "direct_vocative" && tc.name != "quoted speech stays silent" {
+				wire.Refs = append(wire.Refs, "m1", "m2")
+			}
+			if tc.humanAnchor {
+				wire.Refs = append(wire.Refs, "m3")
+			}
+			if tc.candidate != "" {
+				wire.CandidateID = tc.candidate
+			}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := RunGroupParticipation(in, func(bool) ([]byte, error) { return raw, nil })
+			p := got.GroupParticipation
+			replies := got.Available && (p.Relation == domain.GroupRelationDirected || p.Relation == domain.GroupRelationContinuation)
+			if err != nil || replies != tc.wantReply || p.Correction != tc.correction && tc.wantReply {
+				t.Fatalf("answer=%+v reply=%t error=%v", p, replies, err)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationSeparatesReportedQuestionFromNewQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		wantReply  bool
+	}{
+		{"third party's reported question", "美术老师转述她之前的提问：『Nagi，这一层该用哪种颜料？』", false},
+		{"speaker asks a separate question after the report", "美术老师转述她之前的提问：『Nagi，这一层该用哪种颜料？』。那我该预留多少空白？", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			in.Messages[3].Text = tc.text
+			raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, CandidateID: "i1",
+				ResponseNeed: "needed", RecipientEvidence: "none", MessageState: "complete", Resolution: "unresolved",
+				IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{"m4", "m1", "m2"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
+				if review {
+					t.Fatal("quotation envelope already resolves whose question this is")
+				}
+				return raw, nil
+			})
+			p := result.GroupParticipation
+			reply := result.Available && p.Relation == domain.GroupRelationContinuation && p.CandidateBound
+			if err != nil || reply != tc.wantReply || !tc.wantReply && (p.Relation != domain.GroupRelationNoResponse || p.Correction != "quoted_speech") {
+				t.Fatalf("reply=%t result=%+v err=%v", reply, p, err)
+			}
+		})
+	}
 }
