@@ -179,3 +179,44 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 	}
 	t.Fatal("missing extraction generation")
 }
+
+func TestExtractionRecoversOnlySourceBackedCorrectionPreviousValue(t *testing.T) {
+	const proposals = `{"candidates":[
+ {"content":"现在偏爱徒步","confidence":0.98,"source_message_id":21,"subject":"sender","learning":{"category":"运动偏好","kind":"self_report","action":"correct","evidence":"现在最喜欢徒步","explicit":true}},
+ {"content":"现在偏爱游泳","confidence":0.98,"source_message_id":22,"subject":"sender","learning":{"category":"运动偏好","kind":"self_report","action":"correct","evidence":"现在最喜欢游泳","explicit":true}}]}`
+	const attributions = `{"approved":[{"index":0,"value":"徒步","previous":"长跑"},{"index":1,"value":"游泳","previous":"马拉松"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) != 2 {
+			t.Errorf("invalid verifier request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		reply := proposals
+		if request.Messages[0].Content == personalAttributionInstructions {
+			if !strings.Contains(request.Messages[1].Content, `"action":"correct"`) {
+				t.Error("the attribution model did not receive the correction action")
+			}
+			reply = attributions
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
+			"message": map[string]string{"role": "assistant", "content": reply}, "finish_reason": "stop",
+		}}})
+	}))
+	defer server.Close()
+	extractor := NewModelExtractor(staticModelResolver{profile: models.Profile{BaseURL: server.URL, Model: "fixture"}})
+	got, err := extractor.Extract(t.Context(), domain.ExtractionRequest{
+		Scope: domain.ExtractionScope{BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700},
+		Messages: []domain.ExtractionSourceMessage{
+			{ID: 21, SenderID: 22, Text: "请更正，我不再喜欢长跑，现在最喜欢徒步。", ProfileLearning: true},
+			{ID: 22, SenderID: 23, Text: "请更正，我现在最喜欢游泳。", ProfileLearning: true},
+		},
+		MaxRunes: 600,
+	})
+	if err != nil || len(got) != 1 || got[0].Learning.Previous != "长跑" || !got[0].Learning.PreviousQuoted || !got[0].Learning.Verified {
+		t.Fatalf("correction source binding failed: %+v %v", got, err)
+	}
+}

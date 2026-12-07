@@ -17,6 +17,7 @@ import (
 
 func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, source domain.ExtractionSourceMessage, item domain.Memory) (created bool, duplicate bool, id string, err error) {
 	proposal := *item.Learning
+	proposal.Previous = strings.TrimSpace(proposal.Previous)
 	category := strings.TrimSpace(proposal.Category)
 	evidence := strings.TrimSpace(proposal.Evidence)
 	if category == "" || utf8.RuneCountInString(category) > 60 || evidence == "" || !proposal.Kind.Valid() {
@@ -52,7 +53,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	selfReport := canLearnPersonal && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
 	if (personal || relationship) && !canLearnPersonal ||
 		proposal.Kind == domain.EvidenceSelfReport && !selfReport ||
-		proposal.Action == "correct" && (!selfReport || strings.TrimSpace(proposal.Previous) == "") {
+		proposal.Action == "correct" && (!selfReport || proposal.Previous == "" || proposal.PreviousQuoted && !strings.Contains(text, proposal.Previous)) {
 		return false, false, "", nil
 	}
 	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
@@ -167,7 +168,11 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if proposal.Action == "correct" {
 		correction := domain.ProfileObservation{Predicate: category, Value: proposal.Previous}
 		if !strings.EqualFold(strings.TrimSpace(correction.Value), strings.TrimSpace(lookupValue)) {
-			if err := correctProfilePreference(ctx, tx, scope, sender, correction, item.SubjectType, id); err != nil {
+			var changedID string
+			if review := item.LearningReview; review != nil && review.Match != nil && review.Match.Relation == domain.LearningChange {
+				changedID = review.Match.Fact.ID
+			}
+			if err := correctProfilePreference(ctx, tx, scope, sender, correction, item.SubjectType, id, changedID); err != nil {
 				return false, false, "", err
 			}
 		}

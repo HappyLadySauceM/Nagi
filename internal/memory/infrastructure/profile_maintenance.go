@@ -19,25 +19,20 @@ import (
 
 const portableProfileScope = "00000000-0000-0000-0000-000000000000"
 
-const profileMaintenanceCandidates = `
- SELECT DISTINCT ON (f.predicate,lower(btrim(f.value)),f.portable,f.evidence_kind)
-   f.id::text, f.predicate, f.value,f.portable,f.status,f.evidence_kind,
+var profileMaintenanceCandidates = `
+ SELECT f.id::text, f.predicate, f.value, m.content, ` + primaryLearningEvidence + ` AS evidence_text,
+   f.portable,f.status,f.evidence_kind,
    GREATEST(f.created_at,f.lifecycle_at) AS changed_at,
    f.expires_at, f.maintenance_reviewed_at,
-   count(*) OVER item AS evidence,
-   sum(f.recall_count) OVER item AS read_count,
-   sum(f.effective_use_count) OVER item AS use_count,
-   max(f.last_effective_use_at) OVER item AS last_use,
-   string_agg(f.id::text||':'||f.xmin::text,',' ) OVER item_revision AS revision
- FROM ` + profileRows + ` f` + profileEvidenceJoins + `
+   (SELECT count(*) FROM memory_fact_sources f` + factSourceJoins + ` WHERE f.memory_id=m.memory_id
+     AND c.id=m.source_conversation_id AND s.bot_id=m.bot_id AND s.sender_id=m.source_sender_id` + factSourceConditions + `) AS evidence,
+   f.recall_count AS read_count, f.effective_use_count AS use_count, f.last_effective_use_at AS last_use,
+   ` + groupMemoryRevision + ` AS revision
+ FROM ` + profileRows + ` f JOIN memories m ON m.memory_id=f.id` + profileEvidenceJoins + `
  WHERE f.bot_id=$1 AND f.user_id=$2 AND c.kind=$3 AND c.target_id=$4
  AND f.bot_id=s.bot_id AND f.user_id=s.sender_id
  AND NOT f.protected AND NOT f.pinned AND NOT f.forget
- AND f.archived_at IS NULL AND f.superseded_at IS NULL` + factSourceConditions + `
- WINDOW item AS (PARTITION BY f.predicate,lower(btrim(f.value)),f.portable,f.evidence_kind),
- item_revision AS (PARTITION BY f.predicate,lower(btrim(f.value)),f.portable,f.evidence_kind ORDER BY f.id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
- ORDER BY f.predicate,lower(btrim(f.value)),f.portable,f.evidence_kind,changed_at DESC,f.id
-`
+ AND f.archived_at IS NULL AND f.superseded_at IS NULL` + factSourceConditions
 
 func (r *Repo) registerProfileMaintenance(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `
@@ -65,7 +60,7 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 	}
 	rows, err := r.pool.Query(ctx, `
  WITH candidates AS (`+profileMaintenanceCandidates+`)
- SELECT id,predicate,value,status,changed_at,expires_at,evidence,revision,read_count,use_count,last_use,evidence_kind
+ SELECT id,predicate,content,value,evidence_text,status,changed_at,expires_at,evidence,revision,read_count,use_count,last_use,evidence_kind
  FROM candidates WHERE maintenance_reviewed_at IS NULL OR maintenance_reviewed_at < statement_timestamp()-make_interval(secs=>$5)
  ORDER BY maintenance_reviewed_at NULLS FIRST,changed_at,id LIMIT $6`,
 		batch.Scope.BotID, batch.Scope.UserID, batch.Scope.SourceKind, batch.Scope.GroupID, r.maintenance.ReviewInterval.D().Seconds(), maintenanceBatchLimit)
@@ -77,7 +72,7 @@ func (r *Repo) loadProfileMaintenance(ctx context.Context, batch *domain.Mainten
 		var item domain.MaintenanceItem
 		var expires, lastUsed sql.NullTime
 		item.Profile, item.SubjectType, item.SubjectID = true, domain.SubjectUser, strconv.FormatInt(batch.Scope.UserID, 10)
-		if err = rows.Scan(&item.ID, &item.Category, &item.Content, &item.State, &item.UpdatedAt, &expires, &item.Evidence, &item.Revision, &item.ReadCount, &item.UseCount, &lastUsed, &item.EvidenceKind); err != nil {
+		if err = rows.Scan(&item.ID, &item.Category, &item.Content, &item.Value, &item.EvidenceText, &item.State, &item.UpdatedAt, &expires, &item.Evidence, &item.Revision, &item.ReadCount, &item.UseCount, &lastUsed, &item.EvidenceKind); err != nil {
 			return err
 		}
 		item.ExpiresAt = expires.Time
@@ -130,12 +125,15 @@ func (r *Repo) finishProfileMaintenance(ctx context.Context, tx *db.Tx, batch do
 				return err
 			}
 		case domain.DreamUpdate, domain.DreamMerge:
-			if err := supersedeDreamMemory(ctx, tx, batch, item.ID, decision); err != nil {
-				return err
-			}
 			target := keys[decision.TargetID]
 			if target.portable != key.portable || target.conversation != key.conversation || target.kind != key.kind {
 				return fmt.Errorf("memory maintenance: profile replacement scope changed")
+			}
+			if err := supersedeDreamMemory(ctx, tx, batch, item.ID, decision); err != nil {
+				return err
+			}
+			if decision.Operation == domain.DreamMerge {
+				break
 			}
 			if _, err := tx.Exec(ctx, `UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
  WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+profileLifecycleKey+` AND NOT f.pinned AND NOT f.protected AND f.superseded_at IS NULL)`,
@@ -523,19 +521,20 @@ func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.Ex
 	return err
 }
 
-func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, subject domain.SubjectType, replacementID string) error {
+func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, subject domain.SubjectType, replacementID, changedID string) error {
 	if _, err := tx.Exec(ctx, `
  WITH retired AS (UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
  WHERE bot_id=$1 AND subject_type=$7 AND subject_id=CASE WHEN $7='relationship'
      THEN concat($1::bigint,':',$2::bigint) ELSE $2::bigint::text END
  AND source_conversation_id=$3::uuid
- AND category=$4 AND lower(btrim(COALESCE(NULLIF(structured_content->>'value',''),content)))=lower(btrim($5)) AND status IN ('active','candidate')
+ AND (memory_id::text=$8 OR ($8='' AND category=$4 AND lower(btrim(COALESCE(NULLIF(structured_content->>'value',''),content)))=lower(btrim($5))))
+ AND status IN ('active','candidate')
  AND evidence_kind='self_report' AND ($7='relationship' OR structured_content @> '{"profile":true}') AND memory_id::text<>$6
  RETURNING memory_id
  )
  INSERT INTO memory_replacements(replacement_id,bot_id,new_memory_id,old_memory_id,actor,reason,idempotency_key)
  SELECT gen_random_uuid(),$1,NULLIF($6,'')::uuid,memory_id,'memory_learning','subject_correction',$6||':'||memory_id::text
- FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID, subject); err != nil {
+ FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID, subject, changedID); err != nil {
 		return err
 	}
 	if subject == domain.SubjectRelationship {
