@@ -79,6 +79,8 @@ type GroupParticipationDetail struct {
 	ResponseNeed        string `json:",omitempty"`
 	RecipientEvidence   string `json:",omitempty"`
 	TaskScope           string `json:",omitempty"`
+	QuoteRole           string `json:",omitempty"`
+	RedirectRef         string `json:",omitempty"`
 	ProposedCandidateID string `json:",omitempty"`
 
 	Status              string

@@ -775,3 +775,62 @@ func TestGroupParticipationReviewPreservesOpenGroupPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupParticipationVerifiesWhomQuotedRequestAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, need, firstRole, reviewRole, redirect string
+		citeRedirect, incomplete                          bool
+		calls                                             int
+		want                                              domain.Decision
+		reason                                            string
+	}{
+		{name: "quoted acknowledgement does not need a reply", text: "收到，谢啦。", need: "none", firstRole: "direct_address", calls: 1, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "review establishes the question is directed at the quoted bot", text: "我刚确认已经打开了，还能撤回吗？", need: "needed", firstRole: "uncertain", reviewRole: "direct_address", calls: 2, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
+		{name: "confirmed request still waits for missing materials", text: "请帮我看看还能不能撤回，我马上发弹窗截图。", need: "needed", firstRole: "uncertain", reviewRole: "direct_address", incomplete: true, calls: 2, want: domain.DecisionDefer, reason: domain.ReasonWaitMerge},
+		{name: "same quoted background serves a different listener", text: "客服小周，我引用这句给你看。发出去之后在哪里能查有没有被打开？", need: "needed", firstRole: "uncertain", reviewRole: "topic_reference", redirect: "m3", citeRedirect: true, calls: 2, want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "bare claims of redirect stay uncertain", text: "我这边已经打开了，之前发的还能收回来吗？", need: "needed", firstRole: "uncertain", reviewRole: "topic_reference", redirect: "m3", calls: 2, want: domain.DecisionSilent, reason: domain.ReasonParticipationUncertain},
+		{name: "unclear quotation is not resolved by agreement on a bare label", text: "这事应该问问，可能还能收回来？", need: "needed", firstRole: "uncertain", reviewRole: "uncertain", calls: 2, want: domain.DecisionSilent, reason: domain.ReasonParticipationUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[0].Text = "帮我确认发送的电子贺卡能否撤回。"
+			window.Messages[1].Text = "需要先知道它是不是已经被打开。"
+			window.Messages[2].Text = "我是这家电子贺卡平台的客服。"
+			window.Messages[3].Text = tc.text
+			window.Messages[3].QQ.Replies = []string{"m2"}
+			wire := GroupParticipationWire{Addressee: "other", QuoteRole: tc.firstRole, RedirectRef: "none",
+				TaskScope: "same_request", ResponseNeed: tc.need, RecipientEvidence: "none", CandidateID: "none",
+				Refs: []string{"m4", "m2"}, MessageState: "complete", Resolution: "unresolved",
+				IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
+			if tc.incomplete {
+				wire.MessageState = domain.MessageStateIncomplete
+			}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					wire.QuoteRole = tc.reviewRole
+					if tc.redirect != "" {
+						wire.RedirectRef = tc.redirect
+					}
+					if tc.citeRedirect {
+						wire.Refs = append(wire.Refs, tc.redirect)
+					}
+				}
+				return json.Marshal(wire)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := domain.Input{GroupParticipation: true,
+				Task:   domain.Task{Kind: "group", BotID: 9, Segments: []ob.Segment{ob.Reply(102)}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased},
+				Recent: []domain.Message{{MessageID: 102, SenderID: 9}},
+			}
+			got := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			if calls != tc.calls || got.Action != tc.want || got.ReasonCode != tc.reason {
+				t.Fatalf("got %+v, calls %d, classification %+v", got, calls, answer.GroupParticipation)
+			}
+		})
+	}
+}

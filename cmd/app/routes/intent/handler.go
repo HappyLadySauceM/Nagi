@@ -325,6 +325,8 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		ResponseNeed:        result.ResponseNeed,
 		RecipientEvidence:   result.RecipientEvidence,
 		TaskScope:           result.TaskScope,
+		QuoteRole:           result.QuoteRole,
+		RedirectRef:         result.RedirectRef,
 		ProposedCandidateID: result.ProposedCandidateID,
 
 		Status: result.Status, Relation: result.Relation, AmbiguityPreference: result.AmbiguityPreference,

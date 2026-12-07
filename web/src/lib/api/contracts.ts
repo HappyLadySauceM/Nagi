@@ -622,6 +622,8 @@ export interface DecisionDetailEntry extends DecisionEntry {
     responseNeed?: string
     recipientEvidence?: string
     taskScope?: string
+    quoteRole?: string
+    redirectRef?: string
     proposedCandidateId?: string
 
     status: string

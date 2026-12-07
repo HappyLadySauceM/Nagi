@@ -127,6 +127,15 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 			if req.ProtocolRecipient != "" {
 				instructions = "服务器核实本条消息的 QQ @ 或引用指向 " + req.ProtocolRecipient + "（nagi 表示机器人本人）。有明确转向才把当前收话人判成另一个对象。\n" + instructions
 			}
+		case "quote_role":
+			instructions = "已验证当前 QQ 引用的消息由机器人发送。仅核对引用在当前发言中的用途。回答机器人发出的澄清、向它补材料、继续追问它的答复，选 direct_address，即使原句省略了名字。借用引文解释背景后把当前问题说给另外的人或全群，选 topic_reference。无法辨别选 uncertain。即使是致谢，也判断致谢所对的人。"
+			criteria = map[string]string{
+				"direct_address":  "发言者实际对被引用的机器人作答、补充、提问或致谢。",
+				"topic_reference": "机器人消息仅被引用作背景，当前话语实际对其他人或群体说。",
+				"uncertain":       "可见证据无法区分引用作背景还是对机器人说话。",
+			}
+		case "redirect_ref":
+			instructions = "只有 quote_role 是 topic_reference 且当前明确转向某位群友时，选择能定位当前收话人的该群友发言。更靠近触发的普通发言、无关交流和讨论对象不能充当转向依据。无法定位或面向全群时选 none。"
 		case "task_scope":
 			instructions = "只判断触发现在需要回应的是同一项任务，还是另一项需求。根据合并后的触发内容与引用证据判断。若前文问题已解决，触发另向机器人发问或请做不同的事，选 new_request。若触发仍追问、补充或结束原来待处理的同一项任务，选 same_request。"
 		case "response_need":
@@ -329,8 +338,15 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		if key == "turn_closure" && value == "" {
 			value = "none"
 		}
-		if key == "current_address" && value == "" {
-			value = "unconfirmed"
+		if value == "" {
+			switch key {
+			case "current_address":
+				value = "unconfirmed"
+			case "quote_role":
+				value = "uncertain"
+			case "redirect_ref":
+				value = "none"
+			}
 		}
 		fields[key] = value
 		if key == "reply_path" && (req.DirectReplyPath || req.ReplyHeadID != "") {
@@ -365,14 +381,20 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			fields["candidate_id"] = candidate
 		}
 	}
-	if req.Turns[turnReply] != "" {
+	redirect := read("redirect_ref")
+	redirected := fields["quote_role"] == "topic_reference" && fields["addressee"] == "other" && redirect != "" && redirect != "none"
+	if req.Turns[turnReply] != "" && !redirected {
 		for _, ref := range []string{req.Turns[turnReply], turnReply} {
 			if !slices.Contains(refs, ref) {
 				refs = append(refs, ref)
 			}
 		}
 	}
-	for _, key := range []string{"material_ref", "other_ref"} {
+	refQuestions := []string{"material_ref", "other_ref"}
+	if redirected {
+		refQuestions = []string{"redirect_ref"}
+	}
+	for _, key := range refQuestions {
 		if ref := read(key); ref != "" && ref != "none" && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}

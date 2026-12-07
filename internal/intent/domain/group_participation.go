@@ -68,6 +68,8 @@ type GroupParticipationResult struct {
 	ResponseNeed                string `json:"response_need,omitempty"`
 	RecipientEvidence           string `json:"recipient_evidence,omitempty"`
 	CurrentAddress              string `json:"current_address,omitempty"`
+	QuoteRole                   string `json:"quote_role,omitempty"`
+	RedirectRef                 string `json:"redirect_ref,omitempty"`
 	TaskScope                   string `json:"task_scope,omitempty"`
 	ProposedCandidateID         string `json:"proposed_candidate_id,omitempty"`
 	SameRequestEvidence         bool   `json:"same_request_evidence,omitempty"`
@@ -124,6 +126,8 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonTurnClosed)
 	case p.Relation == GroupRelationOther:
 		return silent(ReasonFocusOther)
+	case cls.FailureCode == ReasonParticipationUncertain:
+		return silent(ReasonParticipationUncertain)
 	case resolutionApplies && p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:
 		return silent(RequestReasonResolved)
 	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"), p.Relation == GroupRelationNoResponse,

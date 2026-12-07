@@ -34,6 +34,8 @@ type GroupParticipationWire struct {
 	Addressee           string   `json:"addressee,omitempty"`
 	TaskScope           string   `json:"task_scope,omitempty"`
 	CurrentAddress      string   `json:"current_address,omitempty"`
+	QuoteRole           string   `json:"quote_role,omitempty"`
+	RedirectRef         string   `json:"redirect_ref,omitempty"`
 	ResponseNeed        string   `json:"response_need,omitempty"`
 	RecipientEvidence   string   `json:"recipient_evidence,omitempty"`
 	CandidateID         string   `json:"candidate_id"`
@@ -69,6 +71,16 @@ func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
 	if trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID }); trigger >= 0 &&
 		slices.ContainsFunc(in.Messages[trigger].QQ.Mentions, func(alias string) bool { return alias != in.SelfSender && alias != "all" }) {
 		choices[participationMentionRole] = []string{"referent", "addressee", "other_listener", "unknown"}
+	}
+	if addressed := observeProtocolAddressee(in); addressed != nil && addressed.Recipient == in.SelfSender && addressed.Source == "reply" {
+		choices["quote_role"] = []string{"direct_address", "topic_reference", "uncertain"}
+		choices["redirect_ref"] = []string{"none"}
+		trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+		for _, m := range in.Messages[:trigger] {
+			if m.Sender != in.SelfSender && m.Sender != in.Messages[trigger].Sender && m.PlatformMessageID != 0 {
+				choices["redirect_ref"] = append(choices["redirect_ref"], m.ID)
+			}
+		}
 	}
 	for _, candidate := range slices.Concat(in.Interactions, in.RecentExpired) {
 		choices["candidate_id"] = append(choices["candidate_id"], candidate.ID)
@@ -167,6 +179,9 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 		instructions += "\n服务端已核验 QQ 结构中的引用或 @ 指向 " + protocolRecipient + "。实际收话意图仍需核对上下文，尤其是引用背景后转向其他人。"
 	}
 	instructions += "\ncurrent_address 只判断当前正文自身是否已经明确向机器人提出一项问题、请求或需回应的发言。将机器人作为被谈论者、转述里的听者、或无所指的‘你’选 unconfirmed。需要前文才识别听者时也选 unconfirmed。"
+	if len(choices["quote_role"]) != 0 {
+		instructions += "\nquote_role 核对已确认引用的机器人消息在这句话的作用。向机器人答复、补充材料或提出问题选 direct_address。引用只介绍所讨论的话题，同一句转向群友或全群时选 topic_reference。可见证据无法区分时选 uncertain。若实际向另一位群友说话，redirect_ref 选择能定位那位群友及转向依据的消息并列入 refs；普通背景和仅仅最近发言不作转向证据，否则选 none。确认、致谢、收尾等是否需要再答仍独立看 response_need。"
+	}
 	evidence := "始终引用触发消息。recipient_evidence 为 protocol 且用 QQ 引用寻址时，也要引用被引用的机器人消息。延续必须选 candidate_id，并且同时引用候选中一条已确认回合的送达回复及其来源。按需要引用证明转向、解决或增量价值的消息。最多引用四条。"
 	if len(in.RecentExpired) > 0 {
 		instructions += "\nrecent_expired 是同一发言者最近已送达但已过期的回合，只可提供历史寻址证据。若当前发言确实承接该发言者与机器人的交流，选择对应 candidate_id 并引用成对的来源和回复。独立向机器人提出的新请求仍有自己的寻址，不依赖候选是否存在、有效或与旧话题相同。"
@@ -227,6 +242,8 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, first *domain.G
 		delete(choices, "addressee")
 		delete(choices, "task_scope")
 		delete(choices, "current_address")
+		delete(choices, "quote_role")
+		delete(choices, "redirect_ref")
 		choices["relation"] = []string{domain.GroupRelationContinuation, domain.GroupRelationDirected, domain.GroupRelationOther, domain.GroupRelationOpen, domain.GroupRelationNoResponse, "unknown"}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -269,7 +286,7 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, first *domain.G
 		}
 		var val string
 		if decoder.Decode(&val) != nil || (!slices.Contains(choices[key], val) &&
-			!(key == "candidate_id" && wire.Addressee != "" && val != "")) {
+			!((key == "candidate_id" || key == "redirect_ref") && len(choices[key]) != 0 && wire.Addressee != "" && val != "")) {
 			return out
 		}
 	}
@@ -277,8 +294,10 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, first *domain.G
 	if in.WaitingRelation == "" && !seen["reply_path"] {
 		expected--
 	}
-	if len(choices["current_address"]) != 0 && !seen["current_address"] {
-		expected--
+	for _, key := range []string{"current_address", "quote_role", "redirect_ref"} {
+		if len(choices[key]) != 0 && !seen[key] {
+			expected--
+		}
 	}
 	if len(choices[participationClosure]) != 0 {
 		expected--
@@ -590,6 +609,7 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 	p := out.GroupParticipation
 	p.Addressee, p.TaskScope = wire.Addressee, wire.TaskScope
 	p.ResponseNeed, p.RecipientEvidence, p.CurrentAddress = wire.ResponseNeed, wire.RecipientEvidence, wire.CurrentAddress
+	p.QuoteRole = wire.QuoteRole
 	p.ProposedCandidateID = wire.CandidateID
 	p.MessageState, p.Resolution, p.IncrementalValue = wire.MessageState, wire.Resolution, wire.IncrementalValue
 	selection := RelationShadowSelection{Relation: "continue", Refs: wire.Refs}
@@ -666,10 +686,33 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 	if in.ObservingHumanAnswer {
 		out.Control = domain.ControlNone
 	}
+	ownQuote := isSelf && address.Source == "reply"
+	quoteDirect := ownQuote && protocolEvidence && wire.QuoteRole == "direct_address"
+	if ownQuote && wire.QuoteRole == "topic_reference" && wire.Addressee == "other" &&
+		slices.Contains(wire.Refs, wire.RedirectRef) && slices.ContainsFunc(in.Messages[:index], func(m RelationShadowMessage) bool {
+		return m.ID == wire.RedirectRef && m.Sender != in.SelfSender && m.Sender != trigger.Sender && m.PlatformMessageID != 0
+	}) {
+		p.RedirectRef = wire.RedirectRef
+	}
+	quoteIndependent := directEvidence && wire.Addressee == "nagi" && wire.RecipientEvidence == "self_address"
 	switch {
-	case foreign || wire.Addressee == "other":
+	case foreign || !ownQuote && wire.Addressee == "other" || p.RedirectRef != "":
 		p.Relation = domain.GroupRelationOther
-	case !in.ObservingHumanAnswer && wire.Addressee == "nagi" && need && (directEvidence || turnEvidence):
+	case ownQuote && !need:
+		if quoteDirect {
+			p.Addressee = "nagi"
+		} else if wire.Addressee == "other" {
+			p.Addressee = "unknown"
+		}
+	case ownQuote && !quoteIndependent && !quoteDirect && (wire.Addressee != "nagi" || wire.QuoteRole != ""):
+		out.FailureCode = domain.ReasonParticipationUncertain
+	case ownQuote && quoteDirect && need && wire.Addressee != "nagi" && first == nil:
+		out.FailureCode = domain.ReasonParticipationUncertain
+	case !in.ObservingHumanAnswer && need && (wire.Addressee == "nagi" && (directEvidence || turnEvidence) || quoteDirect):
+		p.Addressee = "nagi"
+		if quoteDirect {
+			p.RecipientEvidence = "protocol"
+		}
 		p.Relation = domain.GroupRelationDirected
 		if binding != nil && p.ExpiredCandidateID == "" && wire.TaskScope == "same_request" {
 			p.Relation = domain.GroupRelationContinuation
@@ -869,7 +912,7 @@ func RunGroupParticipation(in RelationShadowInput, call func(review bool) ([]byt
 	q := reviewed.GroupParticipation
 	if reviewed.Available && q.Closure == nil && reviewed.Control == domain.ControlNone &&
 		(q.Relation == domain.GroupRelationDirected || q.Relation == domain.GroupRelationContinuation ||
-			q.Addressee == "other" || q.Addressee != "" && q.ResponseNeed == "none" && q.Addressee != "unknown" ||
+			q.Relation == domain.GroupRelationOther || q.Addressee != "" && q.ResponseNeed == "none" && q.Addressee != "unknown" ||
 			reason == "unsupported_group_address" && q.Relation == domain.GroupRelationOpen) {
 		q.InitialRelation, q.ReviewReason, q.ReviewOutcome = p.InitialRelation, reason, "accepted"
 		if q.ExpiredCandidateID == "" {
@@ -970,6 +1013,9 @@ func participationAxesReviewReason(in RelationShadowInput, answer domain.Classif
 	sameRequestNoValue := directed && p.SameRequestEvidence && (p.Resolution == "resolved" || p.IncrementalValue == "redundant")
 	if address := observeProtocolAddressee(in); address != nil {
 		if address.Recipient != in.SelfSender {
+			return ""
+		}
+		if p.RedirectRef != "" || address.Source == "reply" && p.Relation == domain.GroupRelationNoResponse && p.ResponseNeed == "none" {
 			return ""
 		}
 		if !directed && (p.Addressee != "nagi" || p.ResponseNeed != "none") || sameRequestNoValue {

@@ -798,3 +798,45 @@ func TestStandaloneV3RequestRequiresTrigger(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var wire struct{ Questions map[string]jevQuestion }
+		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil ||
+			wire.Questions["quote_role"].Criteria["topic_reference"] == "" ||
+			wire.Questions["redirect_ref"].Criteria["m3"] == "" {
+			t.Errorf("missing dedicated quote role or redirect evidence question: %v", err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"answers":{"addressee":{"choice":"directed_to_other"},"quote_role":{"choice":"topic_reference"},"redirect_ref":{"choice":"m3"},"turn_ref":{"choice":"m2"},"other_ref":{"choice":"m1"}}}`))
+	}))
+	defer upstream.Close()
+	client, err := NewJevClient(JevConfig{Endpoint: upstream.URL, Model: "decision-model"}, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := contracts.GroupParticipationRequest{
+		State:     json.RawMessage(`{"self_sender":"agent","messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","qq":{"replies":["m2"]}}]}`),
+		TriggerID: "m4", IndependentReview: true, ProtocolRecipient: "nagi",
+		Turns: map[string]string{"m2": "m1"}, TurnCandidates: map[string]string{"m2": "i1"}, Refs: []string{"m1", "m2", "m3", "m4"},
+		Choices: map[string][]string{
+			"addressee": {"nagi", "other"}, "recipient_evidence": {"none"}, "candidate_id": {"none", "i1"},
+			"quote_role": {"direct_address", "topic_reference", "uncertain"}, "redirect_ref": {"none", "m3"},
+		},
+	}
+	raw, _, err := client.GroupParticipation(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer struct {
+		Addressee   string
+		QuoteRole   string `json:"quote_role"`
+		RedirectRef string `json:"redirect_ref"`
+		Refs        []string
+	}
+	if json.Unmarshal(raw, &answer) != nil || answer.Addressee != "other" || answer.QuoteRole != "topic_reference" ||
+		answer.RedirectRef != "m3" || !slices.Equal(answer.Refs, []string{"m4", "m2", "m3"}) {
+		t.Fatalf("unexpected quote evidence: %s", raw)
+	}
+}

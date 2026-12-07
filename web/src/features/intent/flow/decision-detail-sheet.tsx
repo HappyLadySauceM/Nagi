@@ -62,6 +62,9 @@ const PARTICIPATION_RECIPIENT_EVIDENCE: Record<string, string> = {
 const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
   needed: '需要回应', open_help: '公开求助', social_invitation: '活动邀约', none: '无需回应',
 }
+const PARTICIPATION_QUOTE_ROLES: Record<string, string> = {
+  direct_address: '向被引用的 Nagi 发言', topic_reference: '引用仅用于说明话题', uncertain: '用途待确认',
+}
 const PARTICIPATION_TASK_SCOPES: Record<string, string> = {
   new_request: '新的请求', same_request: '同一请求', unknown: '关联待确认',
 }
@@ -156,6 +159,12 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">当前回复需求</dt>
           <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed]}
             {participation.taskScope && <span className="text-muted-foreground"> · {PARTICIPATION_TASK_SCOPES[participation.taskScope]}</span>}
+          </dd>
+        </>}
+        {participation.quoteRole && <>
+          <dt className="text-muted-foreground">QQ 引用用途</dt>
+          <dd>{PARTICIPATION_QUOTE_ROLES[participation.quoteRole]}
+            {participation.redirectRef && <span className="text-muted-foreground"> · 转向依据 {participation.redirectRef}</span>}
           </dd>
         </>}
         {participation.proposedCandidateId && participation.proposedCandidateId !== 'none' &&
