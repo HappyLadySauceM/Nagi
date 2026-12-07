@@ -75,9 +75,26 @@ func (r *DecisionsRepo) ProjectConfirmedInteraction(ctx context.Context, outboun
 	return true, tx.Commit(ctx)
 }
 
+const independentParticipationSQL = `COALESCE(s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
+ AND s.semantic @> '{"Available":true,"Control":"none","group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}'::jsonb
+ AND (s.semantic @> '{"group_participation":{"task_scope":"new_request"}}'::jsonb
+   OR s.input @> '{"Request":{"ParticipationNewRequest":true}}'::jsonb),false)`
+
+const independentQuoteProofSQL = ` FROM messages anchor
+ JOIN agent_outbound_messages prior ON prior.id=anchor.outbound_id AND prior.status='sent'
+  AND prior.bot_id=p.bot_id AND prior.conversation_id=p.conversation_id
+  AND prior.target_kind='group' AND prior.target_id=p.target_id AND prior.platform_message_id=anchor.platform_message_id
+ JOIN message_jobs origin ON origin.id=prior.job_id AND NOT origin.source_recalled
+ WHERE anchor.conversation_id=p.conversation_id AND anchor.bot_id=p.bot_id AND anchor.sender_id=p.bot_id
+  AND anchor.direction='outgoing' AND anchor.sent_status='sent' AND anchor.control_kind='' AND anchor.platform_message_id<>0
+  AND anchor.id<p.source_id AND anchor.created_at<=p.source_at
+  AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=p.conversation_id
+    AND duplicate.bot_id=p.bot_id AND duplicate.platform_message_id=anchor.platform_message_id AND duplicate.id<>anchor.id)`
+
 const projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
         h.id AS reply_id, h.created_at AS replied_at, o.id AS outbound_id, j.id AS job_id, d.id AS decision_id, d.reason_code,
+        c.target_id, ` + independentParticipationSQL + ` AS independent_request,
         s.input->'Focus'->>'OutboundID' AS focus,
         (s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
           AND s.input->'Task' @> jsonb_build_object('BotID',c.bot_id,'Kind','group','TargetID',c.target_id,'ConversationID',c.id,
@@ -202,7 +219,7 @@ const projectInteractionSQL = `WITH proof AS (
   JOIN messages owner ON owner.id=prev.source_message_id AND owner.sender_id=p.sender_id
   LEFT JOIN intent_interactions i ON i.id=prev.interaction_id
   JOIN intent_interaction_turns current_turn ON current_turn.source_message_id=COALESCE(i.current_source_message_id,prev.source_message_id)
-  WHERE existing.id IS NULL AND p.history_anchor IS NULL
+  WHERE existing.id IS NULL AND p.history_anchor IS NULL AND NOT p.independent_request
     AND (i.id IS NULL OR (i.state='open' AND i.conversation_id=p.conversation_id AND i.owner_sender_id=p.sender_id))
     AND NOT EXISTS(SELECT 1 FROM messages current_source JOIN conversations c ON c.id=p.conversation_id
       JOIN group_source_recalls recall ON recall.bot_id=p.bot_id AND recall.group_id=c.target_id
@@ -230,6 +247,8 @@ const projectInteractionSQL = `WITH proof AS (
  ) prev ON true
  WHERE existing.id IS NOT NULL OR prev.interaction_id IS NOT NULL OR
        (p.quote_count=0 AND p.participation_anchor IS NULL AND p.focus IS NULL AND ((p.self_at AND p.reason_code=$3) OR p.text_direct OR (p.history_anchor IS NOT NULL AND p.reason_code=$5)))
+       OR (p.quote_count=1 AND p.independent_request AND p.reason_code=$3 AND EXISTS(
+           SELECT 1` + independentQuoteProofSQL + ` AND anchor.platform_message_id::text=p.quote_id))
        OR (p.quote_count=1 AND p.history_anchor=p.quote_id AND p.reason_code=$3 AND EXISTS(
            SELECT 1 FROM messages h
            JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.reply_message_id=h.id

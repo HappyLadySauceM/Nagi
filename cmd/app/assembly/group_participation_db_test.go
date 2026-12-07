@@ -37,7 +37,7 @@ import (
 
 func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	pool := isolatedE4WorkerPool(t, t.Context())
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	must := func(err error) {
 		t.Helper()
@@ -65,7 +65,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			return
 		}
 
-		if n == 5 {
+		if n == 5 || n == 25 {
 			if len(window.FollowupIDs) != 1 || window.WaitingRelation != id.GroupRelationDirected {
 				t.Errorf("waiting window missing same-speaker material or prior relation: %+v", window)
 				http.Error(w, "invalid waiting window", http.StatusBadRequest)
@@ -77,7 +77,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		}
 		answer := intent.GroupParticipationWire{Addressee: "nagi", TaskScope: "new_request", ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
 			MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{window.TriggerID}}
-		if n == 4 {
+		if n == 4 || n == 24 {
 			answer.Addressee, answer.ResponseNeed = "unknown", "none"
 		}
 		if n == 2 || n == 3 {
@@ -170,6 +170,46 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 			answer.RecipientEvidence, answer.TaskScope = "protocol", "same_request"
 			answer.Refs = append(answer.Refs, trigger.QQ.Replies[0])
+		}
+
+		if n >= 21 && n != 24 {
+			trigger := window.Messages[len(window.Messages)-1]
+			if len(trigger.QQ.Replies) != 1 {
+				t.Errorf("turn %d missing explicit receipt evidence: %+v", n, trigger.QQ)
+				http.Error(w, "missing explicit quote", http.StatusBadRequest)
+				return
+			}
+			answer.RecipientEvidence, answer.QuoteRole = "protocol", "direct_address"
+			answer.Refs = append(answer.Refs, trigger.QQ.Replies[0])
+			switch n {
+			case 22:
+				for _, candidate := range window.Interactions {
+					for _, turn := range candidate.Turns {
+						if turn.ReplyID == trigger.QQ.Replies[0] {
+							answer.TaskScope, answer.CandidateID = "same_request", candidate.ID
+							answer.Refs = append(answer.Refs, turn.SourceID)
+						}
+					}
+				}
+				if answer.CandidateID == "none" {
+					t.Error("missing current interaction for the same-request quote")
+				}
+			case 23:
+				answer.MessageState = "incomplete"
+			case 26:
+				_, err := pool.Exec(r.Context(), `UPDATE message_jobs j SET source_recalled=true
+				  FROM agent_outbound_messages o WHERE o.job_id=j.id AND o.bot_id=$1 AND o.platform_message_id=-112`, bot)
+				if err != nil {
+					t.Error(err)
+				}
+			case 27:
+				_, err := pool.Exec(r.Context(), `INSERT INTO messages(direction,platform_message_id,sender_id,bot_id,conversation_id)
+				  SELECT 'incoming',platform_message_id,$2,bot_id,conversation_id FROM messages
+				  WHERE bot_id=$1 AND direction='outgoing' AND platform_message_id=-113`, bot, owner)
+				if err != nil {
+					t.Error(err)
+				}
+			}
 		}
 
 		if n == 13 {
@@ -475,6 +515,70 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		requests.Load() != 20 || len(wire.actions) != 10 {
 		t.Fatalf("quoted expired=%s fresh=%s reason=%s separate=%t requests=%d deliveries=%d",
 			oldState, newState, newReason, separate, requests.Load(), len(wire.actions))
+	}
+
+	assertQuoteInteraction := func(quotedJob, currentJob int64, wantIndependent bool, wantState string) {
+		t.Helper()
+		var independent, newRoot bool
+		var state string
+		must(pool.QueryRow(ctx, `SELECT old.interaction_id<>fresh.interaction_id,old.state,fresh.root_message_id=fresh.source_message_id
+		  FROM intent_interaction_turns old JOIN message_jobs j ON j.incoming_message_id=old.source_message_id
+		  JOIN message_jobs k ON k.id=$2 JOIN intent_interaction_turns fresh ON fresh.source_message_id=k.incoming_message_id
+		  WHERE j.id=$1`, quotedJob, currentJob).Scan(&independent, &state, &newRoot))
+		if independent != wantIndependent || newRoot != wantIndependent || state != wantState {
+			t.Fatalf("quoted job %d → %d independent=%t root=%t state=%s", quotedJob, currentJob, independent, newRoot, state)
+		}
+	}
+	independentQuote, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7524,
+		[]ob.Segment{ob.Reply(-109), ob.Text("另外帮我查一下纸质贺卡怎么防潮。")}, 0, hasTurn)
+	assertQuoteInteraction(freshJob, independentQuote, true, "open")
+	continuingQuote, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7525,
+		[]ob.Segment{ob.Reply(-109), ob.Text("刚才这项还想再补一个条件。")}, 0, hasTurn)
+	assertQuoteInteraction(freshJob, continuingQuote, false, "consumed")
+
+	must(ingress.Handle(ctx, ob.BotID(bot), ob.Event{Post: ob.PostMessage, Type: ob.TypeGroup, GroupID: ob.GroupID(group),
+		UserID: ob.UserID(historyOwner), Sender: ob.Sender{ID: ob.UserID(historyOwner)}, MessageID: 7526,
+		Segments: []ob.Segment{ob.Reply(-111), ob.Text("另一个问题请帮我看网页报错，我下一条把错误原文发来。")}}))
+	independentClaim, err := repo.ClaimTopicRoute(ctx, time.Second)
+	must(err)
+	if independentClaim == nil {
+		t.Fatal("missing independent quote topic route")
+	}
+	independentTopic, err := repo.ResolveTopicRoute(ctx, *independentClaim, cd.TopicRouteResolution{Action: cd.TopicRouteOpen, ExpiresAt: time.Now().Add(time.Minute)})
+	must(err)
+	var independentWaitJob int64
+	must(pool.QueryRow(ctx, `SELECT id FROM message_jobs WHERE incoming_message_id=$1`, independentClaim.MessageID).Scan(&independentWaitJob))
+	func() {
+		workerCtx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- worker.Run(workerCtx) }()
+		defer func() { stop(); <-done }()
+		for {
+			var parked bool
+			must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_requests WHERE origin_job_id=$1
+			  AND state='open' AND scores @> '{"participation_wait_new_request":1}')`, independentWaitJob).Scan(&parked))
+			if parked {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+	runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, 7527, []ob.Segment{ob.Text("页面显示报告资源不存在。")},
+		independentTopic.TopicID, func(int64) bool { return hasTurn(independentWaitJob) })
+	assertQuoteInteraction(independentQuote, independentWaitJob, true, "open")
+
+	for _, blocked := range []struct{ message, quote int64 }{{7528, -112}, {7529, -113}} {
+		job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, historyOwner, blocked.message,
+			[]ob.Segment{ob.Reply(ob.MessageID(blocked.quote)), ob.Text("另一个问题，你可以帮我缩短一段说明吗？")}, 0)
+		var started bool
+		must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_decision_runs WHERE job_id=$1 AND reply_started)`, job).Scan(&started))
+		if started || hasTurn(job) || len(wire.actions) != 13 {
+			t.Fatalf("unsafe quoted receipt %d started a reply or produced a sent turn", blocked.quote)
+		}
 	}
 
 	// All three tasks have valid decisions referring to the same outbound receipt.
