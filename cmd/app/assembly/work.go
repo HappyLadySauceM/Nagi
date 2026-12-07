@@ -165,6 +165,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		client := obapp.NewClientService(transport, cfg.Onebot.CallTimeout.D(), connLogger)
 		transport.Attach(client, client)
 		connection := svc.NewAccountConnection(endpoint.URL, endpoint.ExpectQQ, client)
+		connection.BindDial(transport.SetDialing, transport.Dialing)
 		if err := registry.Add(connection); err != nil {
 			return nil, err
 		}

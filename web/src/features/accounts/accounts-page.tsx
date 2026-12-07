@@ -27,12 +27,15 @@ import {
 } from '../../lib/format'
 import { cn } from '../../lib/utils'
 import { useSyncDirectory } from '../directory/queries'
-import { useStatus } from '../system/queries'
+import { useSetAccountConnection, useStatus } from '../system/queries'
 import { accountLabel, useAccountContext } from './account-context'
 
 function statusOf(account: AccountSummary): { label: string; variant: 'success' | 'warning' | 'destructive' } {
   if (account.rejected) {
     return { label: '已拒绝连接', variant: 'destructive' }
+  }
+  if (!account.enabled) {
+    return { label: '已禁用', variant: 'warning' }
   }
   if (account.connected && account.selfIdKnown) {
     return { label: '在线', variant: 'success' }
@@ -106,6 +109,24 @@ export function AccountsPage() {
   } = useAccountContext()
   const status = useStatus()
   const sync = useSyncDirectory(selectedBotId)
+  const setConnection = useSetAccountConnection()
+
+  const runConnection = () => {
+    if (selectedAccount?.botId === undefined) {
+      return
+    }
+    const enabled = !selectedAccount.enabled
+    setConnection.mutate(
+      { botId: selectedAccount.botId, enabled },
+      {
+        onSuccess: () => toast.success(enabled ? '已启用连接' : '已禁用连接'),
+        onError: (connectionError) =>
+          toast.error(enabled ? '启用失败' : '禁用失败', {
+            description: describeError(connectionError).description,
+          }),
+      },
+    )
+  }
 
   const runSync = () => {
     sync.mutate(undefined, {
@@ -207,6 +228,7 @@ export function AccountsPage() {
                   mono
                 />
                 <InfoRow label="连接状态" value={selectedAccount.connected ? '已连接' : '未连接'} />
+                <InfoRow label="拨号" value={selectedAccount.enabled ? '启用' : '已禁用'} />
                 <InfoRow
                   label="最近心跳"
                   value={
@@ -225,6 +247,14 @@ export function AccountsPage() {
                   </p>
                 ) : null}
                 <div className="mt-4 flex flex-wrap gap-2">
+                  <Button
+                    variant={selectedAccount.enabled ? 'outline' : 'default'}
+                    size="sm"
+                    onClick={runConnection}
+                    disabled={selectedAccount.botId === undefined || setConnection.isPending}
+                  >
+                    {setConnection.isPending ? '保存中…' : selectedAccount.enabled ? '禁用' : '启用'}
+                  </Button>
                   <Button asChild variant="outline" size="sm">
                     <Link to="/directory" search={{ tab: 'friends', search: '', page: 1, limit: 20 }}>
                       <Users aria-hidden />

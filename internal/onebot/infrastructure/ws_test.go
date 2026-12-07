@@ -171,6 +171,55 @@ func TestTransportReconnectsAfterDrop(t *testing.T) {
 	cancel()
 }
 
+func TestTransportHoldSkipsDialUntilReleased(t *testing.T) {
+	// 禁用后观察窗口内不得拨号；重新启用后应连上。
+	var upgrades atomic.Int64
+	server := startFakeSnowLuma(t, "", func(conn *websocket.Conn) {
+		upgrades.Add(1)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	})
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	tr := NewTransport(Options{
+		URL:              wsURL,
+		ReconnectInitial: 10 * time.Millisecond,
+		ReconnectMax:     20 * time.Millisecond,
+	}, nil)
+	tr.Attach(&recordedSinks{}, &recordedSinks{})
+	tr.SetDialing(false)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go tr.Run(ctx)
+
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if upgrades.Load() != 0 {
+			t.Fatalf("dialed while held, upgrades = %d", upgrades.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tr.SetDialing(true)
+	waitFor(t, tr.Connected)
+	if !tr.Connected() || upgrades.Load() < 1 {
+		t.Fatalf("connected = %v, upgrades = %d", tr.Connected(), upgrades.Load())
+	}
+	tr.SetDialing(false)
+	waitFor(t, func() bool { return !tr.Connected() })
+	if tr.Connected() || tr.Dialing() {
+		t.Fatal("expected the hold to drop the socket")
+	}
+	held := upgrades.Load()
+	time.Sleep(80 * time.Millisecond)
+	if upgrades.Load() != held {
+		t.Fatalf("reconnected while held, upgrades %d -> %d", held, upgrades.Load())
+	}
+	cancel()
+}
+
 func TestMessageAndFileFramesDeferContentDecoding(t *testing.T) {
 	sinks := &recordedSinks{}
 	tr := NewTransport(Options{}, nil)

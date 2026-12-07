@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '../../lib/api/client'
 import { toQueryString } from '../../lib/api/query-string'
 import { queryKeys } from '../../lib/query-keys'
@@ -39,6 +39,23 @@ export function useAccounts() {
     queryKey: queryKeys.accounts,
     queryFn: ({ signal }) => apiRequest('/api/v1/accounts', { signal }).then(toAccountsSnapshot),
     refetchInterval: STATUS_INTERVAL_MS,
+  })
+}
+
+/** Holds or releases one account's OneBot dialing. */
+export function useSetAccountConnection() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { botId: number; enabled: boolean }) =>
+      apiRequest(`/api/v1/accounts/${input.botId}/connection`, {
+        method: 'PUT',
+        body: { enabled: input.enabled },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.readyz })
+    },
   })
 }
 

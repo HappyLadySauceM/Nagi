@@ -29,6 +29,8 @@ export interface AccountSummary {
   endpoint: string
   expectedQq?: number
   connected: boolean
+  /** False when an operator has held this endpoint disconnected. */
+  enabled: boolean
   selfIdKnown: boolean
   /** Non-empty when the endpoint was refused, e.g. an unexpected QQ number. */
   rejected?: string

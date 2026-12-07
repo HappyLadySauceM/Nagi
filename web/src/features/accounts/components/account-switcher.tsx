@@ -19,6 +19,9 @@ function accountTone(account: AccountSummary): { dot: string; label: string } {
   if (account.rejected) {
     return { dot: 'bg-destructive', label: '已拒绝' }
   }
+  if (!account.enabled) {
+    return { dot: 'bg-warning', label: '已禁用' }
+  }
   if (account.connected) {
     return { dot: 'bg-success', label: '在线' }
   }

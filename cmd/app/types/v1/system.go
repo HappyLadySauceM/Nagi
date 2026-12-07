@@ -8,6 +8,7 @@ type AccountView struct {
 	Endpoint        string `json:"endpoint"`
 	ExpectedQQ      int64  `json:"expected_qq,omitempty"`
 	Connected       bool   `json:"connected"`
+	Enabled         bool   `json:"enabled"`
 	SelfIDKnown     bool   `json:"self_id_known"`
 	Rejected        string `json:"rejected,omitempty"`
 	HeartbeatSeen   bool   `json:"heartbeat_seen"`
