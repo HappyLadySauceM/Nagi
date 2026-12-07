@@ -35,21 +35,29 @@ const profileInteraction = ` AND EXISTS(SELECT 1 FROM message_jobs j JOIN agent_
      WHERE j.incoming_message_id=s.id AND NOT j.source_recalled AND o.status='sent'
      AND o.bot_id=s.bot_id AND o.conversation_id=c.id AND o.target_kind=c.kind AND o.target_id=c.target_id)`
 
+const profileExplicitEvidence = `(COALESCE((m.structured_content->>'explicit')::boolean,false) AND f.message_id=m.source_message_id
+ OR COALESCE(m.structured_content->'explicit_sources' @> jsonb_build_array(f.message_id),false))`
+
 // profileRows projects profile membership and evidence from the unified store.
 // profileRows 从统一记忆库投影档案成员及其证据。
 const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS user_id,
- m.source_message_id,m.source_conversation_id,f.authorization_event_id,m.category AS predicate,COALESCE(NULLIF(m.structured_content->>'value',''),m.content) AS value,
+ f.message_id AS source_message_id,m.source_conversation_id,f.authorization_event_id,m.category AS predicate,COALESCE(NULLIF(m.structured_content->>'value',''),m.content) AS value,
  COALESCE((m.structured_content->>'portable')::boolean,false) AS portable,
- COALESCE((m.structured_content->>'explicit')::boolean,false) AS explicit,
+ f.explicit,
  COALESCE((m.structured_content->>'protected')::boolean,false) OR m.category IN ('address','reply_style') AS protected,
  (m.origin='extraction' AND COALESCE(m.evidence_kind,'')<>'self_report'
    OR m.status='candidate' AND NOT COALESCE((m.structured_content->>'admissible')::boolean,false)) AS observation_only,
  m.status AS status,m.status='deleted' AS forget,m.created_at,m.archived_at,
  CASE WHEN m.status='superseded' THEN m.updated_at END AS superseded_at,
- m.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
+ f.expires_at,m.pinned,m.updated_at AS lifecycle_at,m.purge_after,m.archive_reason,
  m.maintenance_reviewed_at,m.recall_count,m.last_recalled_at,m.effective_use_count,m.last_effective_use_at,m.xmin,
  COALESCE(m.evidence_kind,'') AS evidence_kind
- FROM memories m JOIN memory_fact_sources f ON f.memory_id=m.memory_id AND f.message_id=m.source_message_id
+ FROM memories m JOIN LATERAL (
+ SELECT f.message_id,f.authorization_event_id,f.expires_at,` + profileExplicitEvidence + ` AS explicit FROM memory_fact_sources f` + factSourceJoins + `
+ WHERE f.memory_id=m.memory_id AND s.bot_id=m.bot_id AND s.sender_id=m.source_sender_id
+ AND c.id=m.source_conversation_id
+ ORDER BY COALESCE((true` + factSourceConditions + `),false) DESC, explicit DESC, (f.message_id=m.source_message_id) DESC, f.message_id LIMIT 1
+ ) f ON true
  WHERE m.structured_content @> '{"profile":true}')`
 
 const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.conversation_id=f.source_conversation_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins

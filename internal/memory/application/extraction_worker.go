@@ -41,6 +41,14 @@ type Extractor interface {
 	Extract(ctx context.Context, request domain.ExtractionRequest) ([]domain.ExtractionCandidate, error)
 }
 
+type learningComparisonRepository interface {
+	LearningComparisons(ctx context.Context, scope domain.ExtractionScope, candidate domain.Memory) (*domain.LearningReview, error)
+}
+
+type learningComparer interface {
+	CompareLearning(ctx context.Context, scope domain.ExtractionScope, candidate domain.LearningFact, existing []domain.LearningFact) (*domain.LearningMatch, error)
+}
+
 // ExtractionPromptResolver resolves the immutable extraction prompt and its
 // snapshot before a model call.
 // ExtractionPromptResolver 在模型调用前解析不可变抽取 Prompt 及其快照。
@@ -326,6 +334,10 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		w.failBatch(ctx, batch, "invalid_candidate", err)
 		return
 	}
+	if err := w.compareLearning(extractContext, batch.Scope, memories); err != nil {
+		w.failBatch(ctx, batch, "learning_comparison_failed", err)
+		return
+	}
 	result, err := w.repo.FinalizeExtractionBatch(ctx, batch, memories)
 	if err != nil {
 		switch {
@@ -347,6 +359,51 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		"created", result.Created,
 		"duplicates", result.Duplicates,
 		"suppressed", result.Suppressed)
+}
+
+func (w *ExtractionWorker) compareLearning(ctx context.Context, scope domain.ExtractionScope, memories []domain.Memory) error {
+	repo, hasRepository := w.repo.(learningComparisonRepository)
+	comparer, hasComparer := w.extractor.(learningComparer)
+	if !hasRepository || !hasComparer {
+		return nil
+	}
+	for index := range memories {
+		item := &memories[index]
+		review, err := repo.LearningComparisons(ctx, scope, *item)
+		if err != nil {
+			return err
+		}
+		item.LearningReview = review
+		if review == nil || review.Exact {
+			continue
+		}
+		facts := append([]domain.LearningFact(nil), review.Facts...)
+		for previous, candidate := range memories[:index] {
+			if item.ComparableBatchLearning(candidate) {
+				fact := candidate.LearningFact()
+				fact.BatchItem = previous + 1
+				facts = append(facts, fact)
+			}
+		}
+		if len(facts) == 0 {
+			continue
+		}
+		authorization, err := w.authorizer.ResolveMemoryAuthorization(ctx, scope.BotID, scopedomain.ScopeType(scope.ScopeType), scope.ScopeID)
+		if err != nil {
+			return err
+		}
+		if !authorization.Authorized || authorization.EventID != scope.AuthorizationEventID {
+			return ErrExtractionAuthorizationChanged
+		}
+		match, err := comparer.CompareLearning(ctx, scope, item.LearningFact(), facts)
+		if err != nil {
+			return err
+		}
+		if match != nil && match.Relation == domain.LearningSame {
+			review.Match = match
+		}
+	}
+	return nil
 }
 
 func (w *ExtractionWorker) failBatch(ctx context.Context, batch domain.ExtractionBatch, code string, cause error) {

@@ -13,8 +13,12 @@ var consolePersonalEntries = `
  SELECT DISTINCT ON (f.user_id,c.id,f.predicate,lower(btrim(f.value)),f.portable,(f.archived_at IS NOT NULL))
  f.user_id::text AS profile_id, f.id::text AS id, f.value AS content, f.predicate AS category,
  c.kind AS source_kind, c.target_id::text AS source_id, c.id::text AS source_conversation_id,
- f.portable AND c.kind='group' AS portable, COALESCE(m.evidence_kind,'') AS evidence_kind, m.status='active' AS editable, jsonb_build_array(jsonb_build_object('message_id',s.id::text,
-   'snippet',CASE WHEN COALESCE(direct.allow_history_read,template.allow_history_read,false) THEN left(s.text_content,240) END)) AS evidence,
+ f.portable AND c.kind='group' AS portable, COALESCE(m.evidence_kind,'') AS evidence_kind, m.status='active' AS editable,
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('message_id',s.id::text,
+   'snippet',CASE WHEN COALESCE(direct.allow_history_read,template.allow_history_read,false) THEN left(s.text_content,240) END) ORDER BY s.id)
+    FROM memory_fact_sources f` + factSourceJoins + `
+    WHERE f.memory_id=m.memory_id AND c.bot_id=m.bot_id AND c.id=m.source_conversation_id
+    AND s.sender_id=m.source_sender_id` + factSourceConditions + `),'[]'::jsonb) AS evidence,
  f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
  FROM ` + profileRows + ` f JOIN memories m ON m.memory_id=f.id` + profileEvidenceJoins + `
