@@ -125,7 +125,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	if scopeSQL == groupParticipationScopeSQL {
 		asOf = nil
 	}
-	active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery(source), asOf)
+	active, err := readActiveInteractions(ctx, tx, contracts.InteractionQuery(source), asOf, scopeSQL == groupParticipationScopeSQL)
 	if err != nil {
 		return domain.Input{}, nil, fence, err
 	}

@@ -135,7 +135,13 @@ it.each([false, true])('shows verified group participation and the stored final 
           CandidateID: 'i2',
           AmbiguityPreference: 'same_speaker_confirmed_reply',
           Evidence: [{ Ref: 'm2', Text: '可以继续帮你确认。' }],
-          ...(shadow ? { ShadowDecision: 'reply', ShadowReason: 'focus_followup' } : {}),
+          ...(shadow ? { ShadowDecision: 'reply', ShadowReason: 'focus_followup' } : {
+            InitialRelation: 'no_response',
+            Correction: 'expired_turn_new',
+            ExpiredCandidateID: 'h1',
+            ReviewReason: 'recent_turn_conflict',
+            ReviewOutcome: 'accepted',
+          }),
         },
       }))
     }
@@ -156,6 +162,12 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(screen.queryByText('focus_other_recipient')).toBeNull()
   expect(screen.getByText('语义判定耗时').nextElementSibling).toHaveTextContent('460 ms')
   expect(screen.getByText('入站至首条 QQ 回执').nextElementSibling).toHaveTextContent('7250 ms')
+  if (!shadow) {
+    expect(card.getByText('模型初判').nextElementSibling).toHaveTextContent('无需参与')
+    expect(card.getByText('程序修正').nextElementSibling).toHaveTextContent('本次开启新回合')
+    expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
+    expect(card.getByText('独立复核').nextElementSibling).toHaveTextContent('采纳复核判定')
+  }
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()
     expect(card.getByText(/同一位群友继续向 Nagi 提问/)).toBeVisible()

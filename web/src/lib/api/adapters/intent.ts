@@ -95,6 +95,12 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       }
     }),
     groupParticipation: participation && {
+      initialRelation: readOptionalString(participation, 'InitialRelation', DECISIONS_ENDPOINT),
+      correction: readOptionalString(participation, 'Correction', DECISIONS_ENDPOINT),
+      expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
+      reviewReason: readOptionalString(participation, 'ReviewReason', DECISIONS_ENDPOINT),
+      reviewOutcome: readOptionalString(participation, 'ReviewOutcome', DECISIONS_ENDPOINT),
+
       status: readString(participation, 'Status', DECISIONS_ENDPOINT),
       relation: readString(participation, 'Relation', DECISIONS_ENDPOINT, ''),
       candidateId: readOptionalString(participation, 'CandidateID', DECISIONS_ENDPOINT),

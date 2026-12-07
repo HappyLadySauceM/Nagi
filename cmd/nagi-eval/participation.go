@@ -31,14 +31,19 @@ func decideParticipation(ctx context.Context, model participationModel, in domai
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var usage domain.SemanticUsage
-	req := app.GroupParticipationRequest(window, false)
 	answer, err := app.RunGroupParticipation(window, func(review bool) ([]byte, error) {
+		callCtx := ctx
 		if review {
-			return nil, app.ErrGroupParticipationReviewUnavailable
+			var cancel context.CancelFunc
+			callCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
 		}
-		var raw []byte
-		var err error
-		raw, usage, err = model.GroupParticipation(ctx, req)
+		raw, observed, err := model.GroupParticipation(callCtx, app.GroupParticipationRequest(window, review))
+		usage.InputTokens += observed.InputTokens
+		usage.OutputTokens += observed.OutputTokens
+		usage.Responses += observed.Responses
+		usage.InputResponses += observed.InputResponses
+		usage.OutputResponses += observed.OutputResponses
 		return raw, err
 	})
 	answer.Usage = usage
@@ -58,16 +63,23 @@ func participationTurns(in domain.Input, semantic domain.SemanticV3Input) []cont
 	var turns []contracts.InteractionSnapshot
 	for _, c := range semantic.Candidates {
 		source, reply := byID[c.SourceID], byID[c.ReplyID]
+		expires := reply.CreatedAt.Add(domain.GroupParticipationFreshness)
+		if deadline := source.CreatedAt.Add(10 * time.Minute); deadline.Before(expires) {
+			expires = deadline
+		}
 		// Synthetic candidates assert that their previous turns were delivered.
 		// 合成候选显式提供已送达的前序回合。
 		turns = append(turns, contracts.InteractionSnapshot{
 			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, GroupID: in.Task.TargetID,
 			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1,
 			OpenedAt: source.CreatedAt, LastActivityAt: reply.CreatedAt,
-			ExpiresAt: reply.CreatedAt.Add(10 * time.Minute), PendingObligations: c.ExpectedSlots,
+			ExpiresAt: expires, PendingObligations: c.ExpectedSlots,
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
 				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID}},
 		})
+	}
+	for i := range turns {
+		turns[i].Expired = !in.Task.Message.CreatedAt.Before(turns[i].ExpiresAt)
 	}
 	slices.SortStableFunc(turns, func(a, b contracts.InteractionSnapshot) int {
 		return b.LastActivityAt.Compare(a.LastActivityAt)
@@ -103,7 +115,12 @@ func writeParticipationObservation(row map[string]any, sample experimentCase, wi
 		row["quotedMessageIds"] = quoted
 	}
 	p := answer.GroupParticipation
-	if p == nil || p.Status != "complete" {
+	if p == nil {
+		return
+	}
+	row["initialRelation"], row["correction"], row["expiredCandidateId"] = p.InitialRelation, p.Correction, p.ExpiredCandidateID
+	row["reviewReason"], row["reviewOutcome"] = p.ReviewReason, p.ReviewOutcome
+	if p.Status != "complete" {
 		return
 	}
 	evidence := make([]string, 0, len(p.EvidenceMessageIDs))

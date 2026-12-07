@@ -208,8 +208,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 			live.Role.CallNames = map[int64]string{bot: "Nagi"}
 			live.Intent.Enabled, live.Intent.Provider, live.Intent.Model = true, "jev", primaryModel
 			live.AI.Enabled = true
-			if !tc.disabled {
-				live.ContinuationAdjudication = &cfg.ContinuationAdjudication{Enabled: true, ParticipationReview: true, BotID: bot, GroupID: group, PrimaryModel: primaryModel, Model: altModel}
+			live.ContinuationAdjudication = &cfg.ContinuationAdjudication{
+				Enabled: true, ParticipationReview: !tc.disabled, BotID: bot, GroupID: group, PrimaryModel: primaryModel, Model: altModel,
 			}
 			now := time.Now()
 			live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{

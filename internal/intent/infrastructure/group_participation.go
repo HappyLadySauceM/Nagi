@@ -100,7 +100,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		switch key {
 		case "response_need":
 			quote, _ := json.Marshal(messages[req.TriggerID].Text)
-			instructions = "判定触发句当前提出的需求。向群里求一个可回答的问题选 open_help，收件人可确定的问题或请求选 needed。仅询问谁有空到场、来玩、要不要线下参加，选 social_invitation。原话仅供分类：" + string(quote)
+			instructions = "判定触发句当前提出的需求。向群里求一个可回答的问题选 open_help，收件人可确定的问题或请求选 needed。逐个分句检查，前半句陈述、分享或致谢，后半句仍有问题或请求时，按后半句判断。仅询问谁有空到场、来玩、要不要线下参加，选 social_invitation。原话仅供分类：" + string(quote)
 			criteria = map[string]string{
 				"needed":            "问候有明确收件人、向特定听者提出问题或请求，或继续已有的对话",
 				"open_help":         "向全群公开求解，例如询问一个事实、求推荐、请教办法、求助排错",
@@ -112,8 +112,8 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			instructions = "独立判断指定消息的收话依据。self_names 是机器人自己的名字，self_sender 是机器人在本窗口的发言者别名。正文仅供分类：" + string(quote)
 			criteria = map[string]string{
 				"protocol":      "当前 QQ @ 或引用明确指向机器人",
-				"turn":          "当前人确实接续 interactions 中自己收到的机器人回复。其他人收到的回复不算。",
-				"self_address":  "当前发言明确把机器人叫作听者，如正文点名加问题，或虽未点名却向听者问它作为机器人的身份、功能、能否处理语音等。普通你字没有专指依据。",
+				"turn":          "当前人确实接续 interactions 中自己收到的机器人回复。recent_expired 中的同人已送达回复仅可为新回合提供寻址证据。其他人收到的回复不算。",
+				"self_address":  "当前发言明确把机器人叫作听者，如任意分句把机器人当作听者点名并发问，名字可在句首、句中或句尾，转述机器人或向他人说话不算，或虽未点名却向听者问它作为机器人的身份、功能、能否处理语音等。普通你字没有专指依据。",
 				"group_request": "明确在群里求取事实、办法、故障帮助或材料，即使没点名。例如有人知道 Ubuntu 怎么查端口吗。问谁一起来聚会、谁来打牌等活动邀约选 none。",
 				"none":          "没有收话证据，例如单独感叹、群友聊天、线下邀约、自己的旧话或机器人的相邻发言给别人。出现问句或其他人正在与机器人说话也不够。",
 			}
@@ -207,7 +207,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		questions["material_ref"] = jevQuestion{Type: "choice", Instructions: "选一条实际交付原请求所需内容的同人补充，否则选 none。", Criteria: material}
 	} else if req.ReplyHeadID == "" {
-		instruction := "如果触发确实承接同一说话者的交互，选择语义实际关联的机器人回复，比如接着追问所获答复的内容或从回复给出的多个选项选了一个。独立可答的新问题或没有可核验承接时选择 none。"
+		instruction := "如果触发确实承接同一说话者的交互，选择语义实际关联的机器人回复，比如接着追问所获答复的内容或从回复给出的多个选项选了一个。即使换了主题，只要确实继续向同一听者发问，可选择最近已送达的回复；它属于 recent_expired 时，选择后只能开启新回合。独立向机器人发问或无可核验承接时选择 none。"
 		if len(req.Choices["turn_closure"]) > 0 {
 			instruction += " 本题只用于仍需机器人回应的承接。发言者已明确结束时，本题选 none，使用 turn_closure 选结束的回合。"
 		}

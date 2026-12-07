@@ -88,6 +88,10 @@ const projectInteractionSQL = `WITH proof AS (
           AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","relation":"same_speaker_continuation","candidate_bound":true,"message_state":"complete"}}'::jsonb
           AND jsonb_typeof(s.semantic#>'{group_participation,bound_reply_message_id}')='number'
           THEN s.semantic#>>'{group_participation,bound_reply_message_id}' END AS participation_anchor,
+        CASE WHEN s.input @> '{"GroupParticipation":true,"IntentAsked":true}'::jsonb
+          AND s.semantic @> '{"Available":true,"Control":"none","group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete","correction":"expired_turn_new"}}'::jsonb
+          AND jsonb_typeof(s.semantic#>'{group_participation,historical_reply_id}')='number'
+          THEN s.semantic#>>'{group_participation,historical_reply_id}' END AS history_anchor,
         (s.input#>'{CallIdentity,BotID}'=to_jsonb(c.bot_id) AND
          EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(s.input->'CallIdentity')='object'
                         THEN s.input->'CallIdentity' ELSE '{}'::jsonb END) AS name(key,value)
@@ -198,7 +202,7 @@ const projectInteractionSQL = `WITH proof AS (
   JOIN messages owner ON owner.id=prev.source_message_id AND owner.sender_id=p.sender_id
   LEFT JOIN intent_interactions i ON i.id=prev.interaction_id
   JOIN intent_interaction_turns current_turn ON current_turn.source_message_id=COALESCE(i.current_source_message_id,prev.source_message_id)
-  WHERE existing.id IS NULL
+  WHERE existing.id IS NULL AND p.history_anchor IS NULL
     AND (i.id IS NULL OR (i.state='open' AND i.conversation_id=p.conversation_id AND i.owner_sender_id=p.sender_id))
     AND NOT EXISTS(SELECT 1 FROM messages current_source JOIN conversations c ON c.id=p.conversation_id
       JOIN group_source_recalls recall ON recall.bot_id=p.bot_id AND recall.group_id=c.target_id
@@ -225,7 +229,21 @@ const projectInteractionSQL = `WITH proof AS (
   ORDER BY prev.replied_at DESC LIMIT 1
  ) prev ON true
  WHERE existing.id IS NOT NULL OR prev.interaction_id IS NOT NULL OR
-       (p.quote_count=0 AND p.participation_anchor IS NULL AND p.focus IS NULL AND ((p.self_at AND p.reason_code=$3) OR p.text_direct))
+       (p.quote_count=0 AND p.participation_anchor IS NULL AND p.focus IS NULL AND ((p.self_at AND p.reason_code=$3) OR p.text_direct OR (p.history_anchor IS NOT NULL AND p.reason_code=$5)))
+       OR (p.quote_count=1 AND p.history_anchor=p.quote_id AND p.reason_code=$3 AND EXISTS(
+           SELECT 1 FROM messages h
+           JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.reply_message_id=h.id
+           JOIN intent_interaction_turns t ON t.source_message_id=receipt.source_message_id
+           JOIN messages owner ON owner.id=t.source_message_id AND owner.sender_id=p.sender_id
+           JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
+           JOIN message_jobs j ON j.id=o.job_id AND NOT j.source_recalled
+           JOIN intent_interactions i ON i.id=t.interaction_id AND i.state='expired'
+           WHERE h.platform_message_id::text=p.quote_id AND h.conversation_id=p.conversation_id AND h.bot_id=p.bot_id
+             AND h.sender_id=p.bot_id AND h.direction='outgoing' AND h.sent_status='sent' AND h.id<p.source_id
+             AND h.created_at BETWEEN p.source_at-interval '10 minutes' AND p.source_at
+             AND t.policy_instance=p.policy_instance AND t.policy_version=p.policy_version
+             AND NOT EXISTS(SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=p.conversation_id
+                AND duplicate.bot_id=p.bot_id AND duplicate.platform_message_id=h.platform_message_id AND duplicate.id<>h.id)))
 )
 SELECT source_id,COALESCE(root_message_id,source_id),reply_id,COALESCE(interaction_id,gen_random_uuid()),policy_instance,policy_version,
        COALESCE(opened_at,replied_at),replied_at,job_id,decision_id,previous_source,extra,COALESCE($7::jsonb->>'kind','general'),
@@ -238,13 +256,13 @@ func (r *DecisionsRepo) ActiveInteractions(ctx context.Context, turn contracts.I
 	if _, err := uuid.Parse(turn.ConversationID); err != nil || turn.BotID <= 0 || turn.GroupID <= 0 || turn.OwnerSenderID <= 0 || turn.CurrentMessageRowID <= 0 {
 		return nil, nil
 	}
-	return readActiveInteractions(ctx, r.pool.DB, turn, nil)
+	return readActiveInteractions(ctx, r.pool.DB, turn, nil, false)
 }
 
 func readActiveInteractions(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, turn contracts.InteractionQuery, asOf any) ([]contracts.InteractionSnapshot, error) {
-	rows, err := db.QueryContext(ctx, activeInteractionsSQL, turn.ConversationID, turn.BotID, turn.GroupID, turn.OwnerSenderID, turn.CurrentMessageRowID, asOf)
+}, turn contracts.InteractionQuery, asOf any, includeExpired bool) ([]contracts.InteractionSnapshot, error) {
+	rows, err := db.QueryContext(ctx, activeInteractionsSQL, turn.ConversationID, turn.BotID, turn.GroupID, turn.OwnerSenderID, turn.CurrentMessageRowID, asOf, includeExpired)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +272,7 @@ func readActiveInteractions(ctx context.Context, db interface {
 		s := contracts.InteractionSnapshot{ConversationID: turn.ConversationID, BotID: turn.BotID, GroupID: turn.GroupID, OwnerSenderID: turn.OwnerSenderID, PendingObligations: []string{}}
 		var completed contracts.InteractionTurn
 		var slots []byte
-		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &slots, &s.State, &s.CurrentSourceMessageRowID, &s.Version); err != nil {
+		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &slots, &s.State, &s.CurrentSourceMessageRowID, &s.Version, &s.Expired); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != s.ID {
@@ -284,7 +302,7 @@ const activeInteractionsSQL = `WITH eligible AS (
  ` + interactionPolicySQL + `
  JOIN messages src ON src.conversation_id=c.id AND src.bot_id=c.bot_id AND src.sender_id=cur.sender_id
    AND src.direction='incoming' AND src.control_kind='' AND src.id<cur.id
-   AND src.created_at>=cur.created_at-interval '10 minutes'
+   AND ($7 OR src.created_at>=cur.created_at-interval '10 minutes')
  JOIN intent_interaction_turns t ON t.source_message_id=src.id
    AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
  LEFT JOIN intent_interactions i ON i.id=t.interaction_id
@@ -297,16 +315,17 @@ const activeInteractionsSQL = `WITH eligible AS (
    AND h.created_at=receipt.replied_at
  JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
    AND o.conversation_id=c.id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id
- JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.source_kind='incoming' AND source_job.incoming_message_id=src.id
+ JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.source_kind='incoming' AND source_job.incoming_message_id=src.id AND (NOT $7 OR NOT source_job.source_recalled)
  LEFT JOIN group_topic_inputs x ON x.route_id=src.id AND x.conversation_id=c.id
  WHERE cur.id=$5 AND cur.conversation_id=$1 AND c.bot_id=$2 AND c.target_id=$3 AND c.kind='group'
    AND cur.sender_id=$4 AND cur.sender_id<>c.bot_id AND cur.direction='incoming' AND cur.control_kind=''
    AND cur.created_at<=COALESCE($6::timestamptz,statement_timestamp())
-   AND t.opened_at>COALESCE($6::timestamptz,cur.created_at)-interval '10 minutes'
+   AND (t.opened_at>COALESCE($6::timestamptz,cur.created_at)-interval '10 minutes'
+     OR ($7 AND h.created_at>cur.created_at-interval '10 minutes'))
    AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
      AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id
      AND ($6::timestamptz IS NULL OR recall.received_at<=$6))
-   AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open')
+   AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open' OR ($7 AND i.state='expired'))
      AND NOT EXISTS(SELECT 1 FROM messages current_source JOIN group_source_recalls recall ON recall.bot_id=c.bot_id
        AND recall.group_id=c.target_id AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
        WHERE current_source.id=COALESCE(i.current_source_message_id,t.source_message_id))))
@@ -324,12 +343,15 @@ const activeInteractionsSQL = `WITH eligible AS (
      ELSE expires_at END,COALESCE(hard_deadline,opened_at+interval '10 minutes')) AS expires_at,
    expected_slots, visible_state AS state
  FROM recent WHERE receipt_rank=1
- AND visible_state IN ('open','collecting')
+ AND (visible_state IN ('open','collecting') OR ($7 AND visible_state='expired'))
 ), visible AS (
- SELECT * FROM active WHERE expires_at>COALESCE($6::timestamptz,arrived_at)
- ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3
+ SELECT *,false AS expired FROM (SELECT * FROM active WHERE expires_at>COALESCE($6::timestamptz,arrived_at)
+ AND state IN ('open','collecting') ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3) live
+ UNION ALL
+ SELECT *,true AS expired FROM (SELECT * FROM active WHERE $7 AND expires_at<=arrived_at AND last_at>arrived_at-interval '10 minutes'
+ ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3) historical
 )
 SELECT r.interaction_id,r.opened_at,a.last_at,a.expires_at,r.source_message_id,r.segment_id,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
-       a.expected_slots,a.state,COALESCE(r.current_source_message_id,0),COALESCE(r.version,0)
+       a.expected_slots,a.state,COALESCE(r.current_source_message_id,0),COALESCE(r.version,0),a.expired
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted
-ORDER BY a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`
+ORDER BY a.expired,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

@@ -613,6 +613,12 @@ export interface DecisionDetailEntry extends DecisionEntry {
   waitTimeMs?: number
   requestId?: string
   groupParticipation?: {
+    initialRelation?: string
+    correction?: string
+    expiredCandidateId?: string
+    reviewReason?: string
+    reviewOutcome?: string
+
     status: string
     relation: string
     candidateId?: string
