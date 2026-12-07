@@ -24,6 +24,8 @@ type MaintenanceItem struct {
 	ID           string
 	Revision     string
 	Content      string
+	Value        string
+	EvidenceText string
 	Category     string
 	SubjectType  SubjectType
 	SubjectID    string

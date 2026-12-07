@@ -570,4 +570,20 @@ func TestLearningConsolidatesSourcesWithinAnAuthorization(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].ID != target || items[0].Predicate != "饮食偏好" {
 		t.Fatalf("surviving independently supported profile=%+v: %v", items, err)
 	}
+	correction := item("新口味", "桂花糕", "现在喜欢桂花糕", "我不再喜欢吃芋头糕了，现在喜欢桂花糕，请记住。")
+	correction.Learning.Action, correction.Learning.Previous = "correct", "芋头糕"
+	review, err = repo.LearningComparisons(f.ctx, scope, correction)
+	if err != nil || review == nil || len(review.Facts) != 1 || review.Facts[0].ID != target {
+		t.Fatalf("correction candidates=%+v: %v", review, err)
+	}
+	review.Match = &domain.LearningMatch{Relation: domain.LearningChange, Fact: review.Facts[0]}
+	correction.LearningReview = review
+	if created, _, err := store(correction); err != nil || !created {
+		t.Fatalf("changed taste created=%v: %v", created, err)
+	}
+	previous, found, err := repo.Get(f.ctx, target)
+	if err != nil || !found || previous.Status != domain.StatusSuperseded {
+		t.Fatalf("old taste status=%v: %v", previous.Status, err)
+	}
+
 }

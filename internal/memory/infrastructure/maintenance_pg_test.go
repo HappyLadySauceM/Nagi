@@ -613,3 +613,85 @@ func TestDreamingPersistsActionsUsageAndRevocableEvents(t *testing.T) {
 		t.Fatalf("maintenance history after authorization changed: %+v %d %v", jobs, total, err)
 	}
 }
+
+func TestDreamingConsolidatesProfilesAcrossDisplayCategories(t *testing.T) {
+	f := newMaintenanceFixture(t, 998801)
+	f.policy.AllowHistoryRead = true
+	if err := f.scopeRepo.Upsert(f.ctx, f.bot, f.policy); err != nil {
+		t.Fatal(err)
+	}
+	var authorized bool
+	var err error
+	f.event, authorized, err = f.scopeRepo.ResolveMemoryAuthorization(f.ctx, f.bot, scopedomain.ScopeGroup, f.group)
+	if err != nil || !authorized {
+		t.Fatalf("history-readable fixture authorization: %v", err)
+	}
+
+	repo, _ := NewRepo(f.pool)
+	scope := domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(),
+		ScopeType: "group", ScopeID: f.group, AuthorizationEventID: f.event}
+	save := func(category, value, content, evidence string) (string, int64) {
+		t.Helper()
+		message := f.message(t, evidence)
+		item := domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
+			Content: content, SourceMessageID: message, SourceSenderID: f.user, SubjectType: domain.SubjectUser,
+			SubjectID: strconv.FormatInt(f.user, 10), Confidence: 0.95,
+			Learning: &domain.LearningProposal{Action: "remember", Category: category, Value: value, Evidence: evidence,
+				Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}}
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		if err = LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
+			t.Fatal(err)
+		}
+		created, _, id, err := repo.storeLearnedMemory(f.ctx, tx, scope,
+			domain.ExtractionSourceMessage{ID: message, SenderID: f.user, ProfileLearning: true}, item)
+		if err != nil || !created {
+			t.Fatalf("created=%v: %v", created, err)
+		}
+		if err = tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		return id, message
+	}
+	target, first := save("饮食偏好", "芋头糕", "喜欢芋头糕", "我喜欢吃芋头糕，请记下。")
+	donor, second := save("口味", "芋头糕", "爱吃芋头糕", "请记得芋头糕是我爱吃的。")
+	address, _ := save("称呼", "芋头糕", "自称芋头糕", "请以后叫我芋头糕。")
+	model := maintenanceHTTPEvaluator(t, repo, func(payload string) string {
+		if !strings.Contains(payload, "请记得芋头糕是我爱吃的。") || !strings.Contains(payload, address) {
+			t.Error("Dreaming did not receive authorized source evidence and the independent item")
+		}
+		return fmt.Sprintf(`{"actions":[{"id":%q,"operation":"MERGE","target_id":%q}]}`, donor, target)
+	})
+	model.Configure(config.DefaultMemoryMaintenance(), repo.ReserveDreamTokens, repo.RecordDreamUsage)
+	worker := memoryapp.NewMaintenanceWorker(repo, model, slog.New(slog.DiscardHandler), 1)
+	if err := worker.RunOnce(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]domain.Status{target: domain.StatusActive, donor: domain.StatusSuperseded, address: domain.StatusActive} {
+		item, found, err := repo.Get(f.ctx, id)
+		if err != nil || !found || item.Status != want {
+			t.Fatalf("status=%s want=%s: %v", item.Status, want, err)
+		}
+	}
+	var linked int
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM memory_fact_sources WHERE memory_id=$1 AND message_id IN ($2,$3)",
+		target, first, second).Scan(&linked); err != nil || linked != 2 {
+		t.Fatalf("linked evidence=%d: %v", linked, err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO group_source_recalls(bot_id,group_id,platform_message_id,sender_id,operator_id)
+ SELECT bot_id,$2,platform_message_id,sender_id,sender_id FROM messages WHERE id=$1`, first, f.group); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := repo.ProfileDetail(f.ctx, domain.ProfileConsoleQuery{Kind: "personal", BotID: f.bot, ID: f.user, Page: 1, Limit: 20})
+	if err != nil || len(profile.Items) != 2 {
+		t.Fatalf("profile after recall has %d items: %v", len(profile.Items), err)
+	}
+	for _, entry := range profile.Items {
+		if entry.ID == target && (len(entry.Evidence) != 1 || entry.Evidence[0].MessageID != strconv.FormatInt(second, 10)) {
+			t.Fatalf("recall exposed unexpected evidence: %+v", entry.Evidence)
+		}
+	}
+}

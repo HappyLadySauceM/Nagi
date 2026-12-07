@@ -399,7 +399,8 @@ func (w *ExtractionWorker) compareLearning(ctx context.Context, scope domain.Ext
 		if err != nil {
 			return err
 		}
-		if match != nil && match.Relation == domain.LearningSame {
+		if match != nil && (item.Learning.Action == "remember" && match.Relation == domain.LearningSame ||
+			item.Learning.Action == "correct" && match.Relation == domain.LearningChange) {
 			review.Match = match
 		}
 	}

@@ -132,9 +132,10 @@ func validateMaintenanceDecisions(batch domain.MaintenanceBatch, decisions []dom
 			targetOperation := operations[decision.TargetID]
 			if exists && decision.TargetID != decision.ID && (targetOperation == "" || targetOperation == domain.DreamKeep) &&
 				item.SubjectType == target.SubjectType && item.SubjectID != "" && item.SubjectID == target.SubjectID &&
-				item.Category == target.Category && item.EvidenceKind == target.EvidenceKind && item.Profile == target.Profile &&
+				item.EvidenceKind == target.EvidenceKind && item.Profile == target.Profile &&
 				target.State == string(domain.StatusActive) && decision.Content == "" && decision.Reason == "" &&
-				(decision.Operation != domain.DreamUpdate || target.UpdatedAt.After(item.UpdatedAt)) {
+				(decision.Operation == domain.DreamMerge && (item.State == string(domain.StatusActive) || item.State == string(domain.StatusCandidate)) ||
+					decision.Operation == domain.DreamUpdate && item.Category == target.Category && target.UpdatedAt.After(item.UpdatedAt)) {
 				continue
 			}
 		}
