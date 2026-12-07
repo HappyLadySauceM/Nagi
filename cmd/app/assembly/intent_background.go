@@ -2,10 +2,12 @@ package assembly
 
 import (
 	"context"
+	"errors"
 
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 )
 
@@ -37,5 +39,20 @@ func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.Semanti
 
 func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
 	_, dest, _ := r.resolve(ctx)
+	if in.FrozenParticipation != nil {
+		if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
+			return reason, nil
+		}
+		var reason string
+		err := r.participationReplaySource(ctx, in, func([]ob.Segment) error {
+			var err error
+			reason, err = r.background.WithSemanticResult(ctx, in, answer, dest, use)
+			return err
+		})
+		if errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) {
+			return "participation_replay_source_unavailable", nil
+		}
+		return reason, err
+	}
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

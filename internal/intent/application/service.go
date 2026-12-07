@@ -746,7 +746,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	// fold into the request without parking a second job.
 	// 未决等待期间的同发送者消息：控制意图已处理。回复取代等待；
 	// 未完整片段与上下文闲聊并入请求，不停第二个任务。
-	if meta.MergeCandidate && found && decision.ReasonCode != domain.ReasonTurnClosed && !(in.GroupParticipation && in.Request.WaitReason == domain.WaitObserveHumanAnswer) && d.requests != nil && cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" && hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther {
+	if found && d.requests != nil && canMergeWaitCandidate(in, cls, meta, hard, decision) {
 		switch {
 		case decision.Decision == domain.DecisionReply:
 			decision.WaitFinish = open.Finish(domain.RequestStateCancelled, domain.RequestReasonSupersede)
@@ -976,6 +976,13 @@ func scoreMap(b domain.ScoreBreakdown) map[string]float64 {
 		"context": float64(b.Context), "value": float64(b.Value),
 		"penalty": float64(b.Penalty), "total": float64(b.Total),
 	}
+}
+
+func canMergeWaitCandidate(in domain.Input, cls domain.Classification, meta domain.MetadataSignals, hard domain.HardRule, decision domain.FinalDecision) bool {
+	return meta.MergeCandidate && in.Request != nil && decision.ReasonCode != domain.ReasonTurnClosed &&
+		!(in.GroupParticipation && in.Request.WaitReason == domain.WaitObserveHumanAnswer) &&
+		cls.FailureCode != domain.ReasonParticipationTriggerStale && hard.TaskAction == "" &&
+		hard.RuleID != "R03" && hard.RuleID != "R04" && hard.ReasonCode != domain.ReasonFocusOther && hard.ReasonCode != domain.ReasonTargetOther
 }
 
 // finalizeDecision gives silent fall-throughs without a reason an ignore code.
@@ -1558,15 +1565,19 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		if err := step(6, domain.StepScore, contracts.LiveDecisionFacts{ReasonCode: decision.ReasonCode, Decision: string(decision.Decision)}); err != nil {
 			return errOrStartFailure(err)
 		}
+		if cls.ParticipationFreeze != nil {
+			cls.ParticipationFreeze.Metadata = &meta
+		}
 		decision.Snapshot = &domain.DecisionSnapshot{
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: runID,
 			Input: domain.SnapshotInput{
 				Pictures: pictures, WorkerAuditRunID: auditcontracts.RunID(ctx),
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
-				Task:               in.Task, BotName: in.BotName, CallIdentity: in.CallIdentity,
+				Task:               snapshotTask(in), BotName: in.BotName, CallIdentity: in.CallIdentity,
 				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
 				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
+				GroupParticipationFreeze:   cls.ParticipationFreeze,
 				ReviewAddresseeBeforeSend:  reviewAddresseeBeforeSend(in, cls, meta, *decision),
 				IndependentQuestion:        independentQuestion(in, cls),
 				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
@@ -1731,6 +1742,25 @@ func mentionProjection(m domain.Message) []obdomain.Segment {
 
 // snapshotRecent retains only the text and mention projection of authorized history.
 // snapshotRecent 只保留获准历史的正文和提及投影。
+func snapshotTask(in domain.Input) domain.Task {
+	task := in.Task
+	if !in.GroupParticipation {
+		return task
+	}
+	stripImagePayload := func(segments []obdomain.Segment) []obdomain.Segment {
+		segments = slices.Clone(segments)
+		for i := range segments {
+			if segments[i].Type == obdomain.SegImage {
+				segments[i].Data = nil
+			}
+		}
+		return segments
+	}
+	task.Segments = stripImagePayload(task.Segments)
+	task.Message.Segments = stripImagePayload(task.Message.Segments)
+	return task
+}
+
 func snapshotRecent(in domain.Input) []domain.Message {
 	recent := make([]domain.Message, 0, len(in.Recent))
 	for _, m := range in.Recent {

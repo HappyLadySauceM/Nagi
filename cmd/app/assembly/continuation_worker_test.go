@@ -26,8 +26,10 @@ import (
 	ac "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
 	convo "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
+	cd "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	ci "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	id "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
@@ -113,7 +115,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					}
 					choices := map[string]string{"relation": "directed_to_nagi", "response_need": "needed", "recipient_evidence": "self_address", "candidate_id": "none", "ambiguity_preference": "none",
 						"message_state": "complete", "resolution": "unresolved", "incremental_value": "useful", "control": "none", "turn_ref": "none", "other_ref": "none"}
-					if turn == 2 {
+					if turn >= 2 {
 						state := req.State
 						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstQuestion || state.Messages[1].Text != invitationText ||
 							state.Messages[0].Sender == state.SelfSender || state.Messages[1].Sender != state.SelfSender || state.Messages[2].Sender == state.SelfSender ||
@@ -228,7 +230,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 			recorder, err := audit.NewAIRecorder(pool)
 			must(err)
-			worker, _, _, _, _, err := buildWorker(workerConfig, logger, pool, provider, catalog, nil, prompts, nil, scopes, conversation, accounts, replier, nil, recorder, nil, nil)
+			worker, decisions, _, _, replay, err := buildWorker(workerConfig, logger, pool, provider, catalog, nil, prompts, nil, scopes, conversation, accounts, replier, nil, recorder, nil, nil)
 			must(err)
 
 			firstJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, []ob.Segment{ob.Text(firstQuestion)}, 0, func(job int64) bool {
@@ -276,10 +278,55 @@ func TestContinuationIngressWorker(t *testing.T) {
 			}
 			var decision, reason string
 			var bound bool
-			must(pool.QueryRow(ctx, `SELECT d.decision,d.reason_code,COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}'='-101',false)
-				FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decision, &reason, &bound))
+			var decisionID int64
+			must(pool.QueryRow(ctx, `SELECT d.id,d.decision,d.reason_code,COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}'='-101',false)
+				FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decisionID, &decision, &reason, &bound))
 			if tc.reply && (decision != "reply" || reason != id.ReasonFocusFollowup || !bound) || !tc.reply && (decision != "silent" || bound) {
 				t.Errorf("second decision=%s reason=%s receipt bound=%t; want reply=%t", decision, reason, bound, tc.reply)
+			}
+			if !tc.reply {
+				return
+			}
+			snapshot, err := decisions.Snapshot(ctx, decisionID)
+			must(err)
+			freeze := snapshot.Input.GroupParticipationFreeze
+			if freeze == nil || freeze.Review == nil {
+				t.Fatal("missing first or review snapshot")
+			}
+			if freeze.Review.Model != altModel || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
+				!strings.Contains(freeze.First.Response, `"unknown"`) || !strings.Contains(freeze.Review.Response, `"same_speaker_continuation"`) {
+				t.Fatalf("frozen models %q/%q turns=%d responses=%q/%q", freeze.First.Model, freeze.Review.Model, len(freeze.Turns), freeze.First.Response, freeze.Review.Response)
+			}
+			replay.WithReplayBudgetPlanner(func(_ context.Context, params intentcontracts.ReplayParameters) intentcontracts.ReplayBudgetPlan {
+				plan := params.Budget
+				plan.RequestLimit = 1
+				return plan
+			})
+			estimate, err := replay.EstimateModelReplay(ctx, decisionID)
+			must(err)
+			if estimate.ConfirmationToken != "" || estimate.ReasonCode != "semantic_replay_budget_exhausted" {
+				t.Fatalf("insufficient review budget: %+v", estimate)
+			}
+			replay.WithReplayBudgetPlanner(nil)
+			estimate, err = replay.EstimateModelReplay(ctx, decisionID)
+			must(err)
+			if estimate.EstimatedExternalRequests != 2 || estimate.ConfirmationToken == "" {
+				t.Fatalf("review budget estimate: %+v", estimate)
+			}
+			evaluation, err := replay.ReplayModelConfirmed(ctx, decisionID, estimate.ConfirmationToken, "", "")
+			must(err)
+			run := evaluation.After
+			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != 2 ||
+				run.Summary.Decision != "reply" || run.Summary.ReasonCode != id.ReasonFocusFollowup || primaryCalls.Load() != 3 || altCalls.Load() != 2 ||
+				len(wire.actions) != 2 || len(gen.requests) != 2 {
+				t.Fatalf("replay=%+v requests=%d/%d sends=%d", run.Replay, primaryCalls.Load(), altCalls.Load(), len(wire.actions))
+			}
+			must(repo.RecallGroupSource(ctx, cd.GroupRecall{BotID: bot, GroupID: group, PlatformMessageID: message, SenderID: owner, OperatorID: owner, ReceivedAt: time.Now()}))
+			run, err = replay.ReplayModel(ctx, decisionID)
+			must(err)
+			if run.Replay == nil || run.Replay.Status != "not_comparable" || run.Replay.ReasonCode != "participation_replay_source_unavailable" ||
+				primaryCalls.Load() != 3 || altCalls.Load() != 2 {
+				t.Fatalf("recall replay=%+v requests=%d/%d", run.Replay, primaryCalls.Load(), altCalls.Load())
 			}
 		})
 	}

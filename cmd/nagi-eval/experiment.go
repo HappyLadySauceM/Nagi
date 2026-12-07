@@ -233,19 +233,12 @@ type pilotClassifier struct {
 		app.SemanticDecider
 		DecideV3(context.Context, domain.SemanticV3Input) (domain.SemanticV3Result, error)
 	}
-	answer        domain.Classification
-	participation *experimentCase
-	window        app.RelationShadowInput
-	input         *domain.SemanticV3Input
-	v3            domain.SemanticV3Result
+	answer domain.Classification
+	input  *domain.SemanticV3Input
+	v3     domain.SemanticV3Result
 }
 
 func (p *pilotClassifier) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
-	if p.participation != nil {
-		var err error
-		p.answer, p.window, err = decideParticipation(ctx, p.client, in, *p.participation)
-		return p.answer, err
-	}
 	if p.input != nil {
 		v, err := p.client.DecideV3(ctx, *p.input)
 		p.v3 = v
@@ -509,7 +502,6 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			}
 		}
 		if *variant == "E3" {
-			classifier.participation = &s
 			s.Input.GroupParticipation = true
 			s.Input.Policy.StoreMessages = true
 			row["policy"] = domain.GroupParticipationVersion
@@ -541,8 +533,27 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			transport.diagnostics = nil
 			transport.status = 0
 			start := time.Now()
-			result, callErr := replay.ReplayModel(ctx, 1)
-			answer := classifier.answer
+			var answer domain.Classification
+			var decision, reason string
+			var complete bool
+			var callErr error
+			var window app.RelationShadowInput
+			if *variant == "E3" {
+				answer, window, callErr = classifySyntheticParticipation(ctx, classifier.client, s)
+				if callErr == nil && answer.Available {
+					snapshot := s.DecisionSnapshot
+					snapshot.Classification = answer
+					snapshot.Input.Engine = engine
+					var action domain.Decision
+					action, reason, callErr = app.ShadowGroupDecision(s.Input.Task.BotID, s.Input.Task.TargetID, snapshot, domain.MetadataSignals{})
+					decision, complete = string(action), callErr == nil
+				}
+			} else {
+				result, err := replay.ReplayModel(ctx, 1)
+				answer, callErr = classifier.answer, err
+				decision, reason = result.Summary.Decision, result.Summary.ReasonCode
+				complete = result.Replay != nil && result.Replay.Status == "completed"
+			}
 			row["latencyMs"], row["requests"], row["payloadSHA256"], row["httpStatus"] = time.Since(start).Milliseconds(), transport.calls-before, transport.payloadHash, transport.status
 			row["inputTokens"], row["outputTokens"] = answer.Usage.InputValue(), answer.Usage.OutputValue()
 			if answer.ModelEvidence.FocusRelation != "" {
@@ -557,16 +568,9 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				row["issues"] = classifier.v3.Issues
 			}
 			if *variant == "E3" {
-				writeParticipationObservation(row, s, classifier.window, answer)
+				writeParticipationObservation(row, s, window, answer)
 				if answer.FailureCode != "" {
 					row["classificationFailure"] = answer.FailureCode
-				}
-				if result.Replay != nil && result.Replay.Status == "completed" {
-					action := result.Summary.Decision
-					if action == string(domain.DecisionDefer) {
-						action = "wait"
-					}
-					row["action"], row["reason"] = action, result.Summary.ReasonCode
 				}
 			}
 			if *imageDir != "" {
@@ -580,12 +584,12 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			switch {
 			case *variant == "E2" && classifier.v3.Status == "skipped":
 				row["status"] = "input_skipped"
-			case callErr == nil && answer.Available && result.Replay != nil && result.Replay.Status == "completed":
-				action := result.Summary.Decision
+			case callErr == nil && answer.Available && complete:
+				action := decision
 				if action == string(domain.DecisionDefer) {
 					action = "wait"
 				}
-				row["action"], row["status"], row["scene"], row["reason"] = action, "complete", answer.PrimaryScene, result.Summary.ReasonCode
+				row["action"], row["status"], row["scene"], row["reason"] = action, "complete", answer.PrimaryScene, reason
 			case ctx.Err() != nil:
 				row["status"] = "cancelled"
 			case *variant == "E2" && classifier.v3.Status == "complete" && !answer.Available:

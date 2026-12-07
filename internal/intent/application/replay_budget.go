@@ -11,11 +11,12 @@ import (
 type replayBudgetKey struct{}
 
 type replayBudget struct {
-	mu           sync.Mutex
-	plan         contracts.ReplayBudgetPlan
-	destination  string
-	requestsUsed int
-	amountUsed   int64
+	mu                sync.Mutex
+	plan              contracts.ReplayBudgetPlan
+	destination       string
+	reviewDestination string
+	requestsUsed      int
+	amountUsed        int64
 }
 
 func (b *replayBudget) summary() contracts.ReplayBudgetBalance {
@@ -54,7 +55,7 @@ func ReserveReplayRequest(ctx context.Context, destination string) (settle func(
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.destination != destination {
+	if b.destination != destination && (b.plan.AmountLimitMicros != nil || b.reviewDestination == "" || b.reviewDestination != destination) {
 		return nil, "background_destination_changed"
 	}
 	if b.requestsUsed >= b.plan.RequestLimit {

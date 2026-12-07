@@ -13,6 +13,7 @@ import (
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
+	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -241,17 +242,18 @@ func modelFingerprint(settings settingsdomain.Settings) string {
 // semanticRouter 依据实时配置选择 jev 或 openai 客户端，
 // 端点、模型或超时变化时重建。
 type semanticRouter struct {
-	relationSource     func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error)
-	adjudication       *settingsapp.Service
-	currentImageReader media.MessageReader
-	transport          intentinfra.RequestTransport
-	mu                 sync.Mutex
-	settings           *settingsapp.Provider
-	models             models.Resolver
-	logger             *slog.Logger
-	current            intentapp.SemanticDecider
-	fingerprint        string
-	background         intentapp.IntentBackground
+	participationReplaySource func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
+	relationSource            func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error)
+	adjudication              *settingsapp.Service
+	currentImageReader        media.MessageReader
+	transport                 intentinfra.RequestTransport
+	mu                        sync.Mutex
+	settings                  *settingsapp.Provider
+	models                    models.Resolver
+	logger                    *slog.Logger
+	current                   intentapp.SemanticDecider
+	fingerprint               string
+	background                intentapp.IntentBackground
 }
 
 func newSemanticRouter(settings *settingsapp.Provider, resolver models.Resolver, logger *slog.Logger) *semanticRouter {

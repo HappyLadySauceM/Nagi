@@ -21,9 +21,13 @@ type participationModel interface {
 	GroupParticipation(context.Context, contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error)
 }
 
-func decideParticipation(ctx context.Context, model participationModel, in domain.Input, sample experimentCase) (domain.Classification, app.RelationShadowInput, error) {
+func classifySyntheticParticipation(ctx context.Context, model participationModel, sample experimentCase) (domain.Classification, app.RelationShadowInput, error) {
+	in := domain.Input{
+		Task: sample.Input.Task, BotName: sample.Input.BotName, CallIdentity: sample.Input.CallIdentity,
+		Recent: sample.Input.Recent, Request: sample.Input.Request, Policy: sample.Input.Policy, Now: sample.Input.Now,
+		GroupParticipation: true, HistoryWindowSkipped: sample.historyGap,
+	}
 	active := participationTurns(in, sample.semantic)
-	in.HistoryWindowSkipped = sample.historyGap
 	window, err := app.BuildRelationShadowInput(in, active)
 	if err != nil {
 		return domain.Unavailable("participation_input_unavailable", 0, 0), window, nil

@@ -279,7 +279,7 @@ func (b IntentBackground) CheckDispatch(ctx context.Context, in intentdomain.Inp
 		return reason
 	}
 	var reason string
-	if in.FixedBackground {
+	if in.FixedBackground && in.FrozenParticipation == nil {
 		_, _, reason = b.Restore(ctx, in, dest, evidence)
 	} else if evidence != nil && len(in.Background.Memories) > 0 {
 		_, reason = b.VerifyFacts(ctx, in.Task, dest, endpoint, evidence.Memories)
