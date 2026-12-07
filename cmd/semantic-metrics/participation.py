@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -139,11 +140,104 @@ def summarize(rows):
                 insufficientFocusSample=metrics['bound_turn']['denominator'] < 30)
 
 
+ROUTING_GATES = {'continuation': .98, 'summon': .99, 'human_directed': .01}
+
+
+def natural_routing(inputs, gold, predictions, deliveries):
+    if (gold.keys() | predictions.keys() | deliveries.keys()) - inputs.keys():
+        raise ValueError('unmatched routing input/gold/prediction/delivery IDs')
+    runs = {(p['runId'], p['revision'], p.get('observationKind', 'model_rerun' if p.get('mode') == 'model' else None)) for p in predictions.values()}
+    if len(runs) > 1 or any(not run or not rev or kind not in ('model_rerun', 'historical_fixed')
+                          for run, rev, kind in runs):
+        raise ValueError('expected a single versioned routing run')
+    segments = {}
+    messages = set()
+    strata = defaultdict(list)
+    receipts = set()
+    for key, row in inputs.items():
+        source, split = row['source'], row['split']
+        if source not in ('real', 'reconstructed', 'synthetic') or split not in ('holdout', 'tuning', 'regression', 'incident'):
+            raise ValueError(f'{key}: invalid routing source or split')
+        group, segment, speaker, message = (row[f] for f in ('group', 'segment', 'speaker', 'message'))
+        if any(not isinstance(v, str) or not v for v in (group, segment, speaker, message)):
+            raise ValueError(f'{key}: missing group, segment, speaker or source message')
+        if segments.setdefault((group, segment), (source, split)) != (source, split):
+            raise ValueError(f'{key}: conversation segment appears in multiple cohorts')
+        if (group, message) in messages:
+            raise ValueError(f'{key}: duplicate source message')
+        messages.add((group, message))
+        label = gold.get(key, {}).get('expectedOutput')
+        if label is not None:
+            if not isinstance(label, dict):
+                raise ValueError(f'{key}: invalid routing label')
+            cases = behavior.strings(label, 'cases')
+            if cases is None or set(cases) - ROUTING_GATES.keys():
+                raise ValueError(f'{key}: invalid routing cases')
+            required = {'must_be_silent' if case == 'human_directed' else 'must_reply' for case in cases}
+            if required and required != {label.get('participation')}:
+                raise ValueError(f'{key}: routing cases conflict with participation')
+        prediction = predictions.get(key, {})
+        receipt = None
+        if key in deliveries:
+            delivery = deliveries[key]
+            if not prediction or prediction['runId'] != delivery['runId']:
+                raise ValueError(f'{key}: delivery belongs to a different run')
+            receipt = confirmed_turn(key, delivery, receipts)
+        strata[source, split].append((row, label, prediction, receipt, deliveries.get(key, {})))
+    strata.setdefault(('real', 'holdout'), [])
+    version = next(iter(runs), (None, None, None))
+    return dict(runId=version[0], revision=version[1], observationKind=version[2], strata=[
+        dict(source=source, split=split, **summarize_routing(rows, (source, split) == ('real', 'holdout')))
+        for (source, split), rows in sorted(strata.items())
+    ])
+
+
+def summarize_routing(rows, formal):
+    metrics = {}
+    for name, target in ROUTING_GATES.items():
+        actions = [p.get('action') for _, label, p, _, _ in rows if label is not None and name in label['cases']]
+        known = [action for action in actions if action in ('reply', 'silent')]
+        result = rate(known.count('reply'), len(actions))
+        result.update(missingDecision=len(actions)-len(known), target=target, required=100)
+        result['status'] = 'diagnostic'
+        if formal:
+            result['status'] = 'insufficient'
+            if len(actions) >= 100 and len(known) == len(actions):
+                value = result['value']
+                passed = value <= target if name == 'human_directed' else value >= target
+                result['status'] = 'pass' if passed else 'fail'
+        metrics[name] = result
+    latencies = {
+        'firstDecisionMs': [behavior.number(p, 'firstDecisionLatencyMs') for _, _, p, _, _ in rows],
+        'finalDecisionMs': [behavior.number(p, 'decisionLatencyMs') for _, _, p, _, _ in rows],
+        'firstQQReceiptMs': [behavior.number(d, 'firstReceiptLatencyMs') if receipt is True else None
+                             for _, _, _, receipt, d in rows],
+    }
+    for name, values in latencies.items():
+        observed = sorted(v for v in values if v is not None)
+        latencies[name] = dict(observed=len(observed), missing=len(values)-len(observed),
+                               p50=observed[math.ceil(.5*len(observed))-1] if observed else None,
+                               p95=observed[math.ceil(.95*len(observed))-1] if observed else None)
+    return dict(count=len(rows), people=len({r['speaker'] for r, *_ in rows}),
+                groups=len({r['group'] for r, *_ in rows}), segments=len({(r['group'], r['segment']) for r, *_ in rows}),
+                missingLabel=sum(label is None for _, label, _, _, _ in rows),
+                missingRunObservation=sum(not p for _, _, p, _, _ in rows),
+                receipts=Counter('unknown' if receipt is None else 'sent' if receipt else 'not_sent'
+                                 for _, _, _, receipt, _ in rows),
+                classificationFailures=Counter(p['classificationFailure'] for _, _, p, _, _ in rows if p.get('classificationFailure')),
+                programDecisions=Counter(p['reason'] for _, _, p, _, _ in rows if p.get('reason')),
+                reviewReasons=Counter(p['reviewReason'] for _, _, p, _, _ in rows if p.get('reviewReason')),
+                reviewOutcomes=Counter(p['reviewOutcome'] for _, _, p, _, _ in rows if p.get('reviewOutcome')),
+                metrics=metrics, latencies=latencies)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inputs', required=True, type=Path)
     parser.add_argument('--gold', required=True, type=Path)
     parser.add_argument('--approved-gold-sha256', required=True)
+    parser.add_argument('--natural-routing', action='store_true')
+    parser.add_argument('--approved-inputs-sha256')
     parser.add_argument('--predictions', required=True, type=Path)
     parser.add_argument('--deliveries', type=Path, help='independent, same-run delivery audit JSONL')
     args = parser.parse_args()
@@ -154,7 +248,9 @@ def main():
         deliveries, delivery_hash = load(args.deliveries) if args.deliveries else ({}, None)
         if gold_hash != args.approved_gold_sha256 or any(p.get('datasetSHA256') != input_hash for p in predictions.values()):
             raise ValueError('gold or prediction input differs from the frozen SHA-256')
-        report = evaluate(inputs, gold, predictions, deliveries)
+        if args.natural_routing and input_hash != args.approved_inputs_sha256:
+            raise ValueError('natural routing requires the independently frozen input SHA-256')
+        report = (natural_routing if args.natural_routing else evaluate)(inputs, gold, predictions, deliveries)
         report.update(inputsSHA256=input_hash, goldSHA256=gold_hash, predictionsSHA256=prediction_hash, deliveriesSHA256=delivery_hash)
         print(json.dumps(report, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as err:
