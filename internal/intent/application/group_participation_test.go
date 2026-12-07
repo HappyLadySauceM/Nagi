@@ -259,8 +259,13 @@ func TestGroupParticipationReviewIsBounded(t *testing.T) {
 		{"malformed stays single", []byte("{}"), false, []bool{false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			window := in
+			window.Messages = slices.Clone(in.Messages)
+			if strings.HasPrefix(tc.name, "unknown") {
+				window.Messages[3].QQ.Mentions = []string{window.SelfSender}
+			}
 			var calls []bool
-			got, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
+			got, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
 				calls = append(calls, review)
 				if !review {
 					return tc.main, nil
@@ -280,6 +285,7 @@ func TestGroupParticipationReviewIsBounded(t *testing.T) {
 func TestGroupParticipationReviewTimeoutPreservesAmbiguity(t *testing.T) {
 	in := participationTestWindow()
 	in.Messages[3].Text = "这事挺有意思，Nagi 你知道吗？"
+	in.Messages[3].QQ.Mentions = []string{in.SelfSender}
 	main := participationTestResponse(t, "unknown", "none", "none", []string{"m4"})
 	got, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
 		if review {
@@ -350,11 +356,11 @@ func TestGroupParticipationCompoundRequestAndExpiredHistory(t *testing.T) {
 		{name: "110 asks identity", text: "Nagi 你知道我是谁嘛？", primary: domain.GroupRelationDirected, wantReply: true},
 		{name: "111 follows up with naming request", text: "以后叫我海盐", primary: domain.GroupRelationContinuation, candidate: "i1", wantReply: true},
 		{name: "112 compound after expiry", text: "我最喜欢喝米浆，你知道那是什么嘛？", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationDirected, candidate: "h1", reviewReason: "recent_turn_conflict", expired: true, wantReply: true},
-		{name: "113 compound with medial name", text: "我最喜欢喝米浆，Nagi 你知道那是什么嘛？", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationDirected, reviewReason: "direct_address_conflict", expired: true, wantReply: true},
+		{name: "113 compound with medial name", text: "我最喜欢喝米浆，Nagi 你知道那是什么嘛？", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationDirected, reviewReason: "recent_turn_conflict", expired: true, wantReply: true},
 		{name: "114 summons", text: "Nagi?", primary: domain.GroupRelationDirected, wantReply: true},
 		{name: "115 repeats the preference question", text: "我最喜欢喝米浆，你知道那是什么嘛？", primary: domain.GroupRelationContinuation, candidate: "i1", wantReply: true},
 		{name: "another member owns the expired receipt", text: "那个你知道吗？", primary: domain.GroupRelationNoResponse, expired: true, otherOwner: true},
-		{name: "forwarded name is not addressee", text: "Nagi 刚才说别点链接。", primary: domain.GroupRelationNoResponse, expired: true},
+		{name: "forwarded name is not addressee", text: "Nagi 刚才说别点链接。", primary: domain.GroupRelationNoResponse, reviewer: domain.GroupRelationNoResponse, reviewReason: "recent_turn_conflict", expired: true},
 		{name: "questions to a named member stay silent", text: "群友，你听到 Nagi 刚才的回答了吗？", primary: domain.GroupRelationOther, foreign: true, expired: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -406,8 +412,14 @@ func TestGroupParticipationCompoundRequestAndExpiredHistory(t *testing.T) {
 			if err != nil || p.InitialRelation != tc.primary || p.ReviewReason != tc.reviewReason {
 				t.Fatalf("answer=%+v err=%v", p, err)
 			}
-			if tc.reviewReason != "" && (calls != 2 || p.ReviewOutcome != "accepted") {
-				t.Fatalf("calls=%d answer=%+v", calls, p)
+			if tc.reviewReason != "" {
+				outcome := "accepted"
+				if tc.reviewer == domain.GroupRelationNoResponse {
+					outcome = "kept"
+				}
+				if calls != 2 || p.ReviewOutcome != outcome {
+					t.Fatalf("calls=%d answer=%+v", calls, p)
+				}
 			}
 			if tc.candidate == "h1" && (p.HistoricalReplyID != 102 || p.CandidateBound || p.Correction != "expired_turn_new" || p.ExpiredCandidateID != "h1") {
 				t.Fatalf("historical evidence became an active binding: %+v", p)
@@ -423,9 +435,9 @@ func TestGroupParticipationCompoundRequestAndExpiredHistory(t *testing.T) {
 func TestGroupParticipationCorrectsConflictingReviewFields(t *testing.T) {
 	for _, tc := range []struct {
 		name, text, candidate, recipient, need, correction string
-		expired, humanAnchor, wantReply                    bool
+		expired, humanAnchor, explicit, wantReply          bool
 	}{
-		{name: "explicit request misread as public help", text: "已经试过一次，Nagi，按你提的顺序做了，接下来该量哪里？", recipient: "group_request", need: "open_help", correction: "direct_vocative", wantReply: true},
+		{name: "explicit request misread as public help", text: "已经试过一次，Nagi，按你提的顺序做了，接下来该量哪里？", recipient: "group_request", need: "open_help", correction: "recipient_evidence", explicit: true, wantReply: true},
 		{name: "unlisted candidate can be checked through both receipts", text: "那该怎么做？", recipient: "none", need: "needed", correction: "paired_reply", wantReply: true},
 		{name: "explicitly selected expired candidate permits unrelated interruption", text: "那该怎么做？", candidate: "h1", recipient: "none", need: "needed", correction: "expired_turn_new", expired: true, wantReply: true},
 		{name: "reference to other speaker prevents paired correction", text: "那该怎么做？", recipient: "none", need: "needed", humanAnchor: true},
@@ -445,7 +457,10 @@ func TestGroupParticipationCorrectsConflictingReviewFields(t *testing.T) {
 				CandidateID: "none", MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful",
 				Control: "none", AmbiguityPreference: "none", Refs: []string{"m4"},
 			}
-			if tc.correction != "direct_vocative" && tc.name != "quoted speech stays silent" {
+			if tc.explicit {
+				in.Messages[3].QQ.Mentions = []string{in.SelfSender}
+			}
+			if !tc.explicit && tc.name != "quoted speech stays silent" {
 				wire.Refs = append(wire.Refs, "m1", "m2")
 			}
 			if tc.humanAnchor {
@@ -468,33 +483,45 @@ func TestGroupParticipationCorrectsConflictingReviewFields(t *testing.T) {
 	}
 }
 
-func TestGroupParticipationSeparatesReportedQuestionFromNewQuestion(t *testing.T) {
+func TestGroupParticipationReportedSpeechChecksConfirmedQuote(t *testing.T) {
+	const reported = "美术老师转述她之前的提问：『Nagi，这一层该用哪种颜料？』"
+	const separateQuestion = reported + "。那我该预留多少空白？"
 	for _, tc := range []struct {
 		name, text string
-		wantReply  bool
+		quote      string
 	}{
-		{"third party's reported question", "美术老师转述她之前的提问：『Nagi，这一层该用哪种颜料？』", false},
-		{"speaker asks a separate question after the report", "美术老师转述她之前的提问：『Nagi，这一层该用哪种颜料？』。那我该预留多少空白？", true},
+		{name: "third party's reported question", text: reported},
+		{name: "separate question with identical model evidence remains ambiguous", text: separateQuestion},
+		{name: "separate question quotes the delivered reply", text: separateQuestion, quote: "m2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := participationTestWindow()
 			in.Messages[3].Text = tc.text
+			if tc.quote != "" {
+				in.Messages[3].QQ.Replies = []string{tc.quote}
+			}
 			raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, CandidateID: "i1",
 				ResponseNeed: "needed", RecipientEvidence: "none", MessageState: "complete", Resolution: "unresolved",
 				IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{"m4", "m1", "m2"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := RunGroupParticipation(in, func(review bool) ([]byte, error) {
-				if review {
-					t.Fatal("quotation envelope already resolves whose question this is")
-				}
+			var calls int
+			result, err := RunGroupParticipation(in, func(bool) ([]byte, error) {
+				calls++
 				return raw, nil
 			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			p := result.GroupParticipation
-			reply := result.Available && p.Relation == domain.GroupRelationContinuation && p.CandidateBound
-			if err != nil || reply != tc.wantReply || !tc.wantReply && (p.Relation != domain.GroupRelationNoResponse || p.Correction != "quoted_speech") {
-				t.Fatalf("reply=%t result=%+v err=%v", reply, p, err)
+			if tc.quote != "" {
+				if calls != 1 || !result.Available || p.Relation != domain.GroupRelationContinuation || p.BoundReplyMessageID != 102 {
+					t.Fatalf("confirmed quote calls=%d result=%+v", calls, p)
+				}
+			} else if calls != 2 || result.Available || result.FailureCode != domain.ReasonParticipationUncertain ||
+				p.InitialRelation != domain.GroupRelationDirected || p.ReviewReason != "recipient_evidence_conflict" || p.ReviewOutcome != "kept" {
+				t.Fatalf("same evidence calls=%d result=%+v failure=%q", calls, p, result.FailureCode)
 			}
 		})
 	}

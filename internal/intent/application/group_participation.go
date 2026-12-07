@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -297,7 +296,6 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 		return out
 	}
 	trigger := in.Messages[triggerIndex]
-	speech, quoted := participationSpeech(trigger.Text)
 	if in.ObservingHumanAnswer && wire.Control != string(domain.ControlNone) {
 		return ambiguous()
 	}
@@ -334,13 +332,6 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 	humanAnchor := slices.ContainsFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool {
 		return m.Sender != trigger.Sender && m.Sender != in.SelfSender && slices.Contains(selection.Refs, m.ID)
 	})
-	if observed == nil && quoted && participationQuestion(trigger.Text) && !participationQuestion(speech) &&
-		!containsParticipationName(speech, in.SelfNames) && wire.Control == string(domain.ControlNone) &&
-		wire.Relation != domain.GroupRelationOther {
-		wire.Relation, wire.ResponseNeed = domain.GroupRelationNoResponse, "none"
-		selection.InteractionID, selection.Refs = "", []string{in.TriggerID}
-		correction = "quoted_speech"
-	}
 
 	if wire.Relation == "directed_to_other" && !hasForeignMention && !foreign && !humanAnchor {
 		wire.Relation = "unknown"
@@ -351,14 +342,9 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 	verifiedRequest := wire.Relation != domain.GroupRelationOther && wire.Control == string(domain.ControlNone) && wire.MessageState == domain.MessageStateComplete && wire.IncrementalValue == "useful" &&
 		(wire.Resolution == "unresolved" || wire.Resolution == "partial") && (wire.TurnClosure == "" || wire.TurnClosure == "none") &&
 		!hasForeignMention && !foreign && !humanAnchor && !trigger.QQ.Incomplete && !slices.Contains(trigger.QQ.Mentions, "all")
-	if verifiedRequest && (review || wire.Relation == domain.GroupRelationOpen) && len(trigger.QQ.Replies) == 0 &&
-		participationVocative(speech, in.SelfNames) {
-		wire.Relation, wire.ResponseNeed, wire.RecipientEvidence = domain.GroupRelationDirected, "needed", "self_address"
-		selection.InteractionID = ""
-		selection.Refs = []string{in.TriggerID}
-		correction = "direct_vocative"
-	}
-	if review && verifiedRequest && correction == "" && wire.ResponseNeed == "needed" &&
+
+	if review && verifiedRequest && wire.ResponseNeed == "needed" &&
+		(wire.Relation == domain.GroupRelationOpen || wire.Relation == "unknown") &&
 		wire.RecipientEvidence != "self_address" && wire.RecipientEvidence != "group_request" {
 		for _, candidate := range allCandidates.Interactions {
 			if selection.InteractionID != "" && selection.InteractionID != candidate.ID {
@@ -395,14 +381,16 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 		uninterrupted := replyIndex >= 0 && !slices.ContainsFunc(in.Messages[replyIndex+1:triggerIndex], func(m RelationShadowMessage) bool {
 			return m.Sender != in.SelfSender && m.Sender != trigger.Sender
 		})
-		if wire.Relation == domain.GroupRelationDirected ||
+		quotedReply := observed != nil && observed.Recipient == in.SelfSender && observed.Source == "reply" &&
+			slices.Contains(trigger.QQ.Replies, verified.ReplyID)
+		if wire.Relation == domain.GroupRelationDirected && (wire.RecipientEvidence != "none" || quotedReply) ||
 			(wire.Relation == "unknown" || wire.Relation == domain.GroupRelationOpen) && uninterrupted &&
 				wire.AmbiguityPreference == "none" && wire.ResponseNeed != "open_help" ||
 			referents && wire.Relation == domain.GroupRelationOther && !humanAnchor {
 			wire.Relation = domain.GroupRelationContinuation
 		}
 	}
-	called, reference := domain.NameCall(speech, in.SelfNames)
+	called, reference := domain.NameCall(trigger.Text, in.SelfNames)
 	historyWindow := in
 	historyWindow.Interactions = in.RecentExpired
 	historySelection := exact
@@ -440,9 +428,11 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 			}
 		}
 	}
-	explicit := observed != nil && observed.Recipient == in.SelfSender || called && observed == nil
+	protocolDirect := observed != nil && observed.Recipient == in.SelfSender
+	explicit := protocolDirect || called && observed == nil
 	if selection.InteractionID == "" && wire.ResponseNeed != "none" &&
-		(wire.Relation == domain.GroupRelationOpen || wire.Relation == "unknown") && (explicit || wire.RecipientEvidence == "self_address") {
+		(wire.Relation == domain.GroupRelationOpen && protocolDirect || wire.RecipientEvidence == "self_address" &&
+			(wire.Relation == domain.GroupRelationOpen || wire.Relation == "unknown")) {
 		wire.Relation = domain.GroupRelationDirected
 	}
 	if referents && wire.Relation != domain.GroupRelationDirected && wire.Relation != domain.GroupRelationContinuation {
@@ -484,7 +474,8 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 	case "same_speaker_continuation":
 		selection.Relation = "continue"
 		_, turn := resolveRelationShadow(in, selection)
-		if turn == nil {
+		if turn == nil || wire.RecipientEvidence == "none" &&
+			(observed == nil || observed.Recipient != in.SelfSender || observed.Source != "reply" || !slices.Contains(trigger.QQ.Replies, turn.ReplyID)) {
 			if referents {
 				return out
 			}
@@ -503,7 +494,7 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, review bool) (o
 			if observed != nil && slices.ContainsFunc(observed.Refs, func(id string) bool { return !slices.Contains(wire.Refs, id) }) {
 				return ambiguous()
 			}
-			if observed == nil && historicalReplyID == 0 && correction != "direct_vocative" && (trigger.QQ.Incomplete || reference ||
+			if observed == nil && historicalReplyID == 0 && (trigger.QQ.Incomplete || reference ||
 				!called && (wire.RecipientEvidence != "self_address" || len(trigger.QQ.Replies) != 0 || humanAnchor)) {
 				if referents {
 					return ambiguous()
@@ -715,7 +706,7 @@ func RunGroupParticipation(in RelationShadowInput, call func(review bool) ([]byt
 
 func participationReviewReason(in RelationShadowInput, answer domain.Classification, raw []byte) string {
 	p := answer.GroupParticipation
-	if p == nil || p.Closure != nil || p.Correction == "quoted_speech" || answer.FailureCode == "participation_invalid_answer" ||
+	if p == nil || p.Closure != nil || answer.FailureCode == "participation_invalid_answer" ||
 		(answer.Available && p.Relation != domain.GroupRelationNoResponse) ||
 		in.mergeCandidate || in.WaitingRelation != "" || in.ObservingHumanAnswer || len(in.FollowupIDs) != 0 {
 		return ""
@@ -738,145 +729,43 @@ func participationReviewReason(in RelationShadowInput, answer domain.Classificat
 	if address != nil && address.Recipient != in.SelfSender {
 		return ""
 	}
-	speech, _ := participationSpeech(trigger.Text)
-	called, reference := domain.NameCall(speech, in.SelfNames)
-	if reference {
-		return ""
-	}
-	text := strings.TrimSpace(speech)
-	question := participationQuestion(text)
-	request := question || strings.HasPrefix(text, "请") || strings.HasPrefix(text, "帮我") || strings.HasPrefix(text, "给我")
-	if (wire.ResponseNeed == "needed" || question) && (address != nil || called || containsParticipationName(text, in.SelfNames)) {
+	if address != nil && wire.ResponseNeed == "needed" {
 		return "direct_address_conflict"
 	}
-	if wire.ResponseNeed != "needed" && !question {
-		return ""
-	}
-	for _, candidate := range slices.Concat(in.Interactions, in.RecentExpired) {
+	candidates := slices.Concat(in.Interactions, in.RecentExpired)
+	window := in
+	window.Interactions = candidates
+	for _, candidate := range candidates {
 		for _, turn := range candidate.Turns {
-			replyIndex := slices.IndexFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool { return m.ID == turn.ReplyID && m.Sender == in.SelfSender })
-			sourceIndex := slices.IndexFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool { return m.ID == turn.SourceID && m.Sender == trigger.Sender })
-			if sourceIndex < 0 || replyIndex <= sourceIndex {
+			refs := []string{in.TriggerID, turn.SourceID, turn.ReplyID}
+			_, binding := resolveRelationShadow(window,
+				RelationShadowSelection{Relation: "continue", InteractionID: candidate.ID, Refs: refs})
+			if binding == nil {
 				continue
 			}
-			if slices.Contains(wire.Refs, turn.ReplyID) ||
-				request && turn.Current && len(in.Interactions)+len(in.RecentExpired) == 1 &&
-					!slices.ContainsFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool {
-						return m.Sender != trigger.Sender && m.Sender != in.SelfSender &&
-							(slices.Contains(wire.Refs, m.ID) || m.AtMS > in.Messages[replyIndex].AtMS)
-					}) {
-				if slices.ContainsFunc(in.RecentExpired, func(item RelationShadowInteraction) bool { return item.ID == candidate.ID }) {
-					p.ExpiredCandidateID = candidate.ID
-				}
-				return "recent_turn_conflict"
+			replyIndex := slices.IndexFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool { return m.ID == turn.ReplyID })
+			if replyIndex < 0 {
+				continue
 			}
+			cited := slices.Contains(wire.Refs, turn.SourceID) && slices.Contains(wire.Refs, turn.ReplyID)
+			competingSpeaker := slices.ContainsFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool {
+				return m.Sender != trigger.Sender && m.Sender != in.SelfSender &&
+					(slices.Contains(wire.Refs, m.ID) || m.AtMS > in.Messages[replyIndex].AtMS)
+			})
+			if !cited && (len(candidates) != 1 || !turn.Current || competingSpeaker) {
+				continue
+			}
+			if cited && wire.ResponseNeed == "needed" && wire.RecipientEvidence == "none" &&
+				(wire.Relation == domain.GroupRelationDirected || wire.Relation == domain.GroupRelationContinuation) {
+				return "recipient_evidence_conflict"
+			}
+			if slices.ContainsFunc(in.RecentExpired, func(item RelationShadowInteraction) bool { return item.ID == candidate.ID }) {
+				p.ExpiredCandidateID = candidate.ID
+			}
+			return "recent_turn_conflict"
 		}
-	}
-	if wire.ResponseNeed == "needed" && (wire.Relation == "unknown" || wire.Relation == domain.GroupRelationNoResponse) &&
-		participationHasCurrentInteractionTurn(in) {
-		return "continuation_uncertain"
 	}
 	return ""
-}
-
-func participationHasCurrentInteractionTurn(in RelationShadowInput) bool {
-	return slices.ContainsFunc(in.Interactions, func(item RelationShadowInteraction) bool {
-		return slices.ContainsFunc(item.Turns, func(turn RelationShadowTurn) bool { return turn.Current })
-	})
-}
-
-func participationSpeech(text string) (string, bool) {
-	var speech strings.Builder
-	var ends []rune
-	var quoted bool
-	for _, r := range text {
-		if n := len(ends); n > 0 && r == ends[n-1] {
-			ends = ends[:n-1]
-			continue
-		}
-		var end rune
-		switch r {
-		case '“':
-			end = '”'
-		case '‘':
-			end = '’'
-		case '「':
-			end = '」'
-		case '『':
-			end = '』'
-		case '"':
-			end = r
-		}
-		if end != 0 {
-			if len(ends) == 0 {
-				speech.WriteRune(' ')
-			}
-			ends = append(ends, end)
-			quoted = true
-		} else if len(ends) == 0 {
-			speech.WriteRune(r)
-		}
-	}
-	return speech.String(), quoted
-}
-
-func participationQuestion(text string) bool {
-	text = strings.TrimSpace(text)
-	return strings.ContainsAny(text, "？?") || strings.HasSuffix(text, "吗") ||
-		strings.HasSuffix(text, "嘛") || strings.HasSuffix(text, "么") || strings.HasSuffix(text, "呢")
-}
-
-func participationVocative(text string, names map[string]string) bool {
-	text = strings.TrimSpace(strings.ToLower(text))
-	remaining := text
-	for _, clause := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("，,。；;！!？?：:\n", r) }) {
-		_, tail, _ := strings.Cut(remaining, clause)
-		remaining = tail
-		query := tail
-		if boundary := strings.IndexAny(query, "。.!！；;\n"); boundary >= 0 {
-			query = query[:boundary]
-		}
-		head := strings.TrimSpace(clause)
-		for _, name := range names {
-			name := strings.ToLower(strings.TrimSpace(name))
-			suffix, matched := strings.CutPrefix(head, name)
-			if name == "" || !matched {
-				continue
-			}
-			if suffix == "" && participationQuestion(query) {
-				return true
-			}
-			if strings.HasPrefix(strings.TrimSpace(suffix), "你") && participationQuestion(suffix+query) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func containsParticipationName(text string, names map[string]string) bool {
-	text = strings.ToLower(text)
-	for _, name := range names {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if name == "" {
-			continue
-		}
-		for i := strings.Index(text, name); i >= 0; {
-			before, _ := utf8.DecodeLastRuneInString(text[:i])
-			after, _ := utf8.DecodeRuneInString(text[i+len(name):])
-			latinWord := func(r rune) bool { return unicode.In(r, unicode.Latin) || unicode.IsDigit(r) || r == '_' }
-			if !latinWord(before) && !latinWord(after) {
-				return true
-			}
-			next := i + len(name)
-			if offset := strings.Index(text[next:], name); offset >= 0 {
-				i = next + offset
-			} else {
-				break
-			}
-		}
-	}
-	return false
 }
 
 var ErrGroupParticipationReviewUnavailable = errors.New("intent: group participation independent review unavailable")
