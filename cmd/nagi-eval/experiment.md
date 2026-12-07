@@ -82,3 +82,22 @@ nagi-eval publish --api cloud-v4 --dataset nagi-semantic-pilot-b395600d \
 ```
 
 `experiment` 即使遇到模型答案不可用也保留决策行，报告已完成调度的动作与回退原因，任何样本模型判定未完成则返回非零。结果记录源代码版本、模型、配置修订号（如已提供）、请求和窗口摘要、实际绑定的来源与回复 ID、校验后的引用及动作。计分只使用冻结输入和独立标签，缺证行留在分母。旧八类行为指标和成本沿用 `behavior.py`。同一次真实运行的已审计 QQ 回执可通过 `--deliveries` 附加，此文件独立于预测并按运行、请求及去重后的回执关联。运行器不会执行回复，不调度实际等待或二次复核。
+
+## 真人自然对话路由验收
+
+对照两个历史版本及候选时，分别运行以下评分。三次评分沿用同一份独立冻结的输入、标注及其摘要。历史固定观测填 `observationKind: historical_fixed`，实际模型重跑填 `observationKind: model_rerun`。模型重跑须走各版本的生产提示和决策。固定观测的代码版本取事件产生时的版本。
+
+```sh
+python3 -B cmd/semantic-metrics/participation.py --natural-routing \
+  --inputs "$DATASET" --approved-inputs-sha256 "$INPUT_SHA256" \
+  --gold "$GOLD" --approved-gold-sha256 "$GOLD_SHA256" \
+  --predictions "$PREDICTIONS"
+```
+
+在输入行提供 `id`、`source`、`split`、`group`、`segment`、`speaker`、`message`。群、完整对话段、说话人和原消息使用稳定假名。说话人假名在同一评估批次跨群一致，以便统计实际人数。完整对话段统一划分，已知故障个案用 `incident`，合成或重构场景分别用 `synthetic` 和 `reconstructed`。正式留出使用 `real/holdout`。每个原始入站只归入一次。确认来源授权、样本代表性和对话段完整性后再冻结。
+
+标注在 `expectedOutput` 填 `cases` 与 `participation`。应接续用 `continuation`、有效召唤用 `summon`，两者对应 `must_reply`。明确面向人用 `human_directed`，对应 `must_be_silent`。已审阅无适用分类时用空的 `cases`。尚未标注的输入不附标签，在覆盖率单列。预测使用 `runId`、`revision`、`datasetSHA256`、`action`，可附 `classificationFailure`、`reason`、`reviewReason`、`reviewOutcome`、`firstDecisionLatencyMs` 与 `decisionLatencyMs`。最终动作仍处于等待时按决策缺测计。
+
+报告按来源及划分打印样本、群、说话人、对话段和缺证数量，给出接续召回、有效召唤召回和面向人的误回比例及 95% Wilson 区间。正式点估计门槛分别为 ≥98%、≥99%、≤1%，各需至少 100 条已标注且有终态判定的真人留出入站。Wilson 区间未按群聚类。拆分或重复同一来源不能增加分母。
+
+首判、含复核终判及首 QQ 回执时间使用最近秩计算 P50、P95，缺测列出。QQ 回执另以 `--deliveries` 导入同一运行的审计 JSONL，经独立核验后提供 `firstReceiptLatencyMs`。模型回放不发送 QQ 消息，因此该运行的回执时间缺测。
