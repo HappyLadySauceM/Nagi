@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strconv"
 
+	entsql "entgo.io/ent/dialect/sql"
+
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
@@ -84,34 +86,38 @@ func (r *Repo) CoreMemories(ctx context.Context, in contracts.ProfileRequest) ([
 	if in.UserID <= 0 || in.UserID == in.BotID || in.Kind == "private" && in.UserID != in.TargetID {
 		return nil, nil
 	}
-	q := r.visibleMemories(domain.SearchRequest{
+	relationship := memory.And(memory.SubjectType(string(domain.SubjectRelationship)), memory.SubjectID(fmt.Sprintf("%d:%d", in.BotID, in.UserID)),
+		memory.Or(memory.EvidenceKind(string(domain.EvidenceSelfReport)),
+			memory.And(memory.Origin(string(domain.OriginManual)), memory.ApprovedByNEQ(""))))
+	agent := memory.And(memory.SubjectType(string(domain.SubjectAgent)), memory.SubjectID(strconv.FormatInt(in.BotID, 10)))
+	subjects := []predicate.Memory{relationship, agent}
+	if in.Kind == "group" {
+		subjects = append(subjects, memory.And(memory.SubjectType(string(domain.SubjectGroup)), memory.SubjectID(strconv.FormatInt(in.TargetID, 10))))
+	}
+	nodes, err := r.visibleMemories(domain.SearchRequest{
 		BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID,
 		ReplyJob: contracts.ReplyJobFrom(ctx),
-	}).Where(memory.SourceConversationID(conversation), memory.VisibilityNEQ(string(domain.VisibilityBotShared))).
-		Order(ent.Desc(memory.FieldPinned, memory.FieldConfidence, memory.FieldUpdatedAt), ent.Asc(memory.FieldID))
-	groups := []struct {
-		filter predicate.Memory
-		limit  int
-	}{
-		{memory.And(memory.SubjectType(string(domain.SubjectRelationship)), memory.SubjectID(fmt.Sprintf("%d:%d", in.BotID, in.UserID)),
-			memory.Or(memory.EvidenceKind(string(domain.EvidenceSelfReport)),
-				memory.And(memory.Origin(string(domain.OriginManual)), memory.ApprovedByNEQ("")))), 1},
-		{memory.And(memory.SubjectType(string(domain.SubjectAgent)), memory.SubjectID(strconv.FormatInt(in.BotID, 10))), 1},
+	}).Where(memory.SourceConversationID(conversation), memory.VisibilityNEQ(string(domain.VisibilityBotShared)), memory.Or(subjects...),
+		func(sel *entsql.Selector) {
+			columns := sel.SelectedColumns()
+			sel.SelectExpr(entsql.Expr("DISTINCT ON (" + sel.C(memory.FieldSubjectType) + ") " + columns[0])).
+				AppendSelect(columns[1:]...)
+		}).Order(ent.Asc(memory.FieldSubjectType), ent.Desc(memory.FieldPinned, memory.FieldConfidence, memory.FieldUpdatedAt),
+		ent.Asc(memory.FieldID)).All(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if in.Kind == "group" {
-		groups = append(groups, struct {
-			filter predicate.Memory
-			limit  int
-		}{memory.And(memory.SubjectType(string(domain.SubjectGroup)), memory.SubjectID(strconv.FormatInt(in.TargetID, 10))), 1})
+	bySubject := make(map[domain.SubjectType]*ent.Memory, len(nodes))
+	for _, row := range nodes {
+		bySubject[domain.SubjectType(*row.SubjectType)] = row
 	}
-	var rows []*ent.Memory
-	for _, group := range groups {
-		items, err := q.Clone().Where(group.filter).Limit(group.limit).All(ctx)
-		if err != nil {
-			return nil, err
+	rows := make([]*ent.Memory, 0, len(nodes))
+	for _, subject := range []domain.SubjectType{domain.SubjectRelationship, domain.SubjectAgent, domain.SubjectGroup} {
+		if row := bySubject[subject]; row != nil {
+			rows = append(rows, row)
 		}
-		rows = append(rows, items...)
 	}
+
 	return r.projectVisibleFacts(ctx, rows)
 }
 

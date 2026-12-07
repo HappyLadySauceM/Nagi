@@ -80,7 +80,7 @@ func readLearningComparisons(ctx context.Context, q factSourceQueryer, scope dom
 	rows, err := q.Query(ctx, `
  SELECT m.memory_id::text,`+groupMemoryRevision+`,m.content,`+learningValue+`,
  COALESCE((SELECT CASE WHEN f.message_id=m.source_message_id THEN left(m.structured_content->>'evidence',500)
-      END `+learningSupportFrom("m", factSourceConditions, " AND f.message_id=m.source_message_id")+`),''),`+learningExact+` AS exact
+      END `+learningSupportFrom("m", factSourceConditions, " AND f.message_id=m.source_message_id AND COALESCE(direct.allow_history_read,template.allow_history_read,false)")+`),''),`+learningExact+` AS exact
  FROM memories m WHERE `+comparisonBoundary+`
  ORDER BY exact DESC, (lower(btrim(`+learningValue+`))=lower(btrim($9))) DESC,m.created_at DESC,m.memory_id LIMIT 12`,
 		learningComparisonArgs(scope, item, p.Kind, value)...)

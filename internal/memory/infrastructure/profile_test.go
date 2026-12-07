@@ -520,6 +520,9 @@ func TestLearningConsolidatesSourcesWithinAnAuthorization(t *testing.T) {
 	if err != nil || review == nil || review.Exact || len(review.Facts) != 1 {
 		t.Fatalf("expected one in-scope semantic candidate: %+v %v", review, err)
 	}
+	if review.Facts[0].Evidence != "" || review.Facts[0].Content == "" {
+		t.Fatal("fact comparison must not disclose historical message text without permission")
+	}
 	target := review.Facts[0].ID
 	review.Match = &domain.LearningMatch{Relation: domain.LearningSame, Fact: review.Facts[0]}
 	duplicate.LearningReview = review
