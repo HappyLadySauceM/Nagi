@@ -451,12 +451,16 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 	if err := r.lockClaimedJobs(ctx, tx, batch); err != nil {
 		return domain.FinalizeResult{}, err
 	}
+	if err := verifyLearningReviews(ctx, tx, batch.Scope, candidates); err != nil {
+		return domain.FinalizeResult{}, err
+	}
 	sources := make(map[int64]domain.ExtractionSourceMessage, len(batch.Messages))
 	for _, message := range batch.Messages {
 		sources[message.ID] = message
 	}
 	result := domain.FinalizeResult{}
-	for _, candidate := range candidates {
+	ids := make([]string, len(candidates))
+	for index, candidate := range candidates {
 		source, ok := sources[candidate.SourceMessageID]
 		if !ok {
 			return domain.FinalizeResult{}, fmt.Errorf("memory: extraction candidate source %d is outside the batch", candidate.SourceMessageID)
@@ -495,7 +499,17 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			continue
 		}
 		candidate.SourceConversationID = batch.Scope.ConversationID
-		created, duplicate, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
+		if review := candidate.LearningReview; review != nil && review.Match != nil && review.Match.Fact.BatchItem > 0 {
+			peer := ids[review.Match.Fact.BatchItem-1]
+			candidate.LearningReview = nil
+			if peer != "" {
+				candidate.LearningReview = &domain.LearningReview{Match: &domain.LearningMatch{
+					Relation: domain.LearningSame, Fact: domain.LearningFact{ID: peer},
+				}}
+			}
+		}
+		created, duplicate, id, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
+		ids[index] = id
 		if err != nil {
 			return domain.FinalizeResult{}, err
 		}

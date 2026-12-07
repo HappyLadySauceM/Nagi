@@ -349,7 +349,7 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		if err = LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
+		if _, _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
 			domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {
 			t.Fatal(err)
 		}
@@ -435,7 +435,7 @@ func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 		Content: body, Origin: domain.OriginExtraction, Confidence: .95,
 		Learning: &domain.LearningProposal{Category: "interest", Value: newValue, Previous: value, Evidence: body,
 			Action: "correct", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}}
-	if _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
+	if _, _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
 		domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {
 		t.Fatal(err)
 	}

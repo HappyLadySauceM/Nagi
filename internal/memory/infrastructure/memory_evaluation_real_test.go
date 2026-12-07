@@ -143,3 +143,32 @@ func TestMemoryRealModelEvaluation(t *testing.T) {
 		}
 	})
 }
+
+func TestMemoryRealModelLearningComparison(t *testing.T) {
+	if os.Getenv("NAGI_REAL_MODEL") != "1" {
+		t.Skip("set NAGI_REAL_MODEL=1 to exercise the learning comparison model")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	extractor := NewModelExtractor(memoryEvaluationResolver(t, ctx))
+	scope := domain.ExtractionScope{BotID: 995801, ScopeID: 995802, ScopeType: "group"}
+	existing := []domain.LearningFact{
+		{ID: "general", Content: "长期喜欢吃芋头糕", Value: "芋头糕", Evidence: "我一直很喜欢吃芋头糕。"},
+		{ID: "address", Content: "希望被叫作芋头糕", Value: "芋头糕", Evidence: "以后，请叫我芋头糕。"},
+	}
+	for _, test := range []struct {
+		name string
+		fact domain.LearningFact
+		want domain.LearningRelation
+	}{
+		{"paraphrase", domain.LearningFact{Content: "爱吃芋头糕", Value: "芋头糕", Evidence: "芋头糕是我长期爱吃的点心。"}, domain.LearningSame},
+		{"refinement", domain.LearningFact{Content: "芋头糕只爱吃蒸的，不吃油炸的", Value: "蒸芋头糕", Evidence: "芋头糕我只喜欢蒸的，炸的从来不吃。"}, domain.LearningRefinement},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			match, err := extractor.CompareLearning(ctx, scope, test.fact, existing)
+			if err != nil || match == nil || match.Relation != test.want || match.Fact.ID != "general" {
+				t.Fatalf("unexpected comparison %+v: %v", match, err)
+			}
+		})
+	}
+}

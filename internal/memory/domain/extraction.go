@@ -158,3 +158,51 @@ type FinalizeResult struct {
 	Duplicates int
 	Suppressed int
 }
+
+type LearningFact struct {
+	BatchItem int    `json:"-"`
+	ID        string `json:"-"`
+	Revision  string `json:"-"`
+	Content   string `json:"content"`
+	Value     string `json:"value"`
+	Evidence  string `json:"evidence"`
+}
+
+type LearningRelation string
+
+const (
+	LearningSame        LearningRelation = "same"
+	LearningRefinement  LearningRelation = "refinement"
+	LearningChange      LearningRelation = "change"
+	LearningIndependent LearningRelation = "independent"
+	LearningConflict    LearningRelation = "conflict"
+)
+
+func (r LearningRelation) Valid() bool {
+	switch r {
+	case LearningSame, LearningRefinement, LearningChange, LearningIndependent, LearningConflict:
+		return true
+	}
+	return false
+}
+
+type LearningMatch struct {
+	Fact     LearningFact
+	Relation LearningRelation
+}
+
+func (m Memory) LearningFact() LearningFact {
+	return LearningFact{Content: m.Content, Value: m.Learning.Value, Evidence: m.Learning.Evidence}
+}
+
+func (m Memory) ComparableBatchLearning(other Memory) bool {
+	return m.LearningReview != nil && other.LearningReview != nil &&
+		m.SubjectType == other.SubjectType && m.SubjectID == other.SubjectID &&
+		m.Learning.Kind == other.Learning.Kind
+}
+
+type LearningReview struct {
+	Facts []LearningFact
+	Exact bool
+	Match *LearningMatch
+}

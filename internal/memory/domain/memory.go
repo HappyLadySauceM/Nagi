@@ -114,6 +114,7 @@ type Memory struct {
 	ConsentIdentity      string            `json:"-"`
 	FactKey              string            `json:"-"`
 	Learning             *LearningProposal `json:"-"`
+	LearningReview       *LearningReview   `json:"-"`
 	FactSources          []FactSource      `json:"-"`
 	ID                   string
 	BotID                int64

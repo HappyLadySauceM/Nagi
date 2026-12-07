@@ -129,7 +129,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 			return err
 		}
 		source := domain.ExtractionSourceMessage{ID: memory.SourceMessageID, SenderID: speaker, ProfileLearning: true}
-		if _, _, err := repo.storeLearnedMemory(ctx, tx, scope, source, memory); err != nil {
+		if _, _, _, err := repo.storeLearnedMemory(ctx, tx, scope, source, memory); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
@@ -387,7 +387,7 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 		if err := LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
 			t.Fatal(err)
 		}
-		created, duplicate, err := repo.storeLearnedMemory(f.ctx, tx, scope, source, item)
+		created, duplicate, _, err := repo.storeLearnedMemory(f.ctx, tx, scope, source, item)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -473,5 +473,101 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	groupProfile, err := repo.ProfileDetail(f.ctx, domain.ProfileConsoleQuery{Kind: "group", BotID: f.bot, ID: f.group, Page: 1, Limit: 20})
 	if err != nil || len(groupProfile.Items) != 1 || groupProfile.Items[0].Category != group.Category {
 		t.Fatalf("learned group fact is missing from the console: %v", err)
+	}
+}
+
+func TestLearningConsolidatesSourcesWithinAnAuthorization(t *testing.T) {
+	f := newMaintenanceFixture(t, 998791)
+	repo, err := NewRepo(f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(),
+		ScopeType: "group", ScopeID: f.group, AuthorizationEventID: f.event}
+	item := func(category, value, content, evidence string) domain.Memory {
+		return domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10),
+			Content: content, SourceMessageID: f.message(t, evidence), SourceSenderID: f.user, SubjectType: domain.SubjectUser,
+			SubjectID: strconv.FormatInt(f.user, 10), Confidence: 0.95,
+			Learning: &domain.LearningProposal{Action: "remember", Category: category, Value: value, Evidence: evidence,
+				Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}}
+	}
+	store := func(candidate domain.Memory) (bool, bool, error) {
+		t.Helper()
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		if err := LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
+			t.Fatal(err)
+		}
+		if err := verifyLearningReviews(f.ctx, tx, scope, []domain.Memory{candidate}); err != nil {
+			return false, false, err
+		}
+		created, repeated, _, err := repo.storeLearnedMemory(f.ctx, tx, scope,
+			domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate)
+		if err != nil {
+			return false, false, err
+		}
+		return created, repeated, tx.Commit(f.ctx)
+	}
+	primary := item("饮食偏好", "芋头糕", "喜欢芋头糕", "请记下，我很喜欢吃芋头糕。")
+	if created, _, err := store(primary); err != nil || !created {
+		t.Fatalf("primary created=%v: %v", created, err)
+	}
+	duplicate := item("食物口味", "芋头糕", "爱吃芋头糕", "也记一下，芋头糕是我爱吃的点心。")
+	review, err := repo.LearningComparisons(f.ctx, scope, duplicate)
+	if err != nil || review == nil || review.Exact || len(review.Facts) != 1 {
+		t.Fatalf("expected one in-scope semantic candidate: %+v %v", review, err)
+	}
+	if review.Facts[0].Evidence != "" || review.Facts[0].Content == "" {
+		t.Fatal("fact comparison must not disclose historical message text without permission")
+	}
+	target := review.Facts[0].ID
+	review.Match = &domain.LearningMatch{Relation: domain.LearningSame, Fact: review.Facts[0]}
+	duplicate.LearningReview = review
+	if _, err := f.pool.Exec(f.ctx, "UPDATE memories SET updated_at=clock_timestamp() WHERE memory_id=$1", target); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store(duplicate); !errors.Is(err, errLearningComparisonChanged) {
+		t.Fatalf("expected stale review rejection: %v", err)
+	}
+	review, err = repo.LearningComparisons(f.ctx, scope, duplicate)
+	if err != nil || review == nil || len(review.Facts) != 1 {
+		t.Fatalf("expected fresh semantic candidate: %+v %v", review, err)
+	}
+	review.Match = &domain.LearningMatch{Relation: domain.LearningSame, Fact: review.Facts[0]}
+	duplicate.LearningReview = review
+	if created, repeated, err := store(duplicate); err != nil || created || !repeated {
+		t.Fatalf("paraphrase created=%v repeated=%v: %v", created, repeated, err)
+	}
+	exact := duplicate
+	exact.LearningReview = nil
+	exact.Content = primary.Content
+	exact.Learning.Category = "其他开放分类"
+	if created, repeated, err := store(exact); err != nil || created || !repeated {
+		t.Fatalf("exact replay created=%v repeated=%v: %v", created, repeated, err)
+	}
+	finer := item("食物口味", "芋头糕", "只喜欢蒸的芋头糕", "请记下，我只喜欢蒸的芋头糕。")
+	if created, repeated, err := store(finer); err != nil || !created || repeated {
+		t.Fatalf("refinement created=%v repeated=%v: %v", created, repeated, err)
+	}
+	var evidence int
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM memory_fact_sources WHERE memory_id=$1", target).Scan(&evidence); err != nil || evidence != 2 {
+		t.Fatalf("independent sources=%d: %v", evidence, err)
+	}
+	recall := func(id int64) {
+		t.Helper()
+		if _, err := f.pool.Exec(f.ctx, `INSERT INTO group_source_recalls(bot_id,group_id,platform_message_id,sender_id,operator_id)
+ SELECT bot_id,$2,platform_message_id,sender_id,sender_id FROM messages WHERE id=$1`, id, f.group); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recall(primary.SourceMessageID)
+	recall(finer.SourceMessageID)
+	items, err := repo.PersonalProfile(f.ctx, contracts.ProfileRequest{BotID: f.bot, UserID: f.user,
+		Kind: "group", TargetID: f.group, ConversationID: f.conversation.String()})
+	if err != nil || len(items) != 1 || items[0].ID != target || items[0].Predicate != "饮食偏好" {
+		t.Fatalf("surviving independently supported profile=%+v: %v", items, err)
 	}
 }

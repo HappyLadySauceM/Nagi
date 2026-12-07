@@ -140,31 +140,7 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	if err != nil {
 		return nil, fmt.Errorf("memory extraction: marshal input: %w", err)
 	}
-	timeout := time.Duration(resolved.Profile.TimeoutSeconds) * time.Second
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	maxTokens := 1600
-	if resolved.Profile.Thinking {
-		maxTokens = 4096
-	}
-	if configured := resolved.Profile.MaxOutputTokens; configured > 0 {
-		maxTokens = min(maxTokens, configured)
-	}
-	temperature := float32(0.1)
-	cfg := &openai.ChatModelConfig{
-		BaseURL:     resolved.Profile.BaseURL,
-		APIKey:      resolved.APIKey,
-		Model:       resolved.Profile.Model,
-		Timeout:     timeout,
-		HTTPClient:  modelhttp.Client(&http.Client{Timeout: timeout}, resolved.Profile.HTTPHeaders),
-		MaxTokens:   &maxTokens,
-		Temperature: &temperature,
-	}
-	if resolved.Profile.Thinking && strings.TrimSpace(resolved.Profile.ReasoningEffort) != "" {
-		cfg.ReasoningEffort = openai.ReasoningEffortLevel(resolved.Profile.ReasoningEffort)
-	}
-	chatModel, err := openai.NewChatModel(ctx, cfg)
+	chatModel, err := newExtractionChatModel(ctx, resolved)
 	if err != nil {
 		return nil, fmt.Errorf("memory extraction: build model: %w", err)
 	}
@@ -190,7 +166,7 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	layers, _ := json.Marshal(prompt.Snapshot.Layers)
 	modelContext, modelSpan := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/memory").Start(ctx, "nagi.memory.extract.model", trace.WithAttributes(
 		attribute.String("langfuse.observation.type", "generation"),
-		attribute.String("langfuse.observation.model.name", cfg.Model),
+		attribute.String("langfuse.observation.model.name", resolved.Profile.Model),
 		attribute.String("langfuse.observation.metadata.prompt_template_hash", prompt.Snapshot.FinalHash),
 		attribute.String("langfuse.observation.metadata.prompt_rendered_hash", prompt.Snapshot.RenderedHash),
 		attribute.String("langfuse.observation.metadata.prompt_layers", string(layers)),
@@ -212,7 +188,35 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		return nil, err
 	}
 	modelSpan.End()
-	return verifyPersonalAttributions(ctx, chatModel, cfg.Model, payload, request.Messages, candidates)
+	return verifyPersonalAttributions(ctx, chatModel, resolved.Profile.Model, payload, request.Messages, candidates)
+}
+
+func newExtractionChatModel(ctx context.Context, resolved models.Resolved) (*openai.ChatModel, error) {
+	timeout := time.Duration(resolved.Profile.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	maxTokens := 1600
+	if resolved.Profile.Thinking {
+		maxTokens = 4096
+	}
+	if configured := resolved.Profile.MaxOutputTokens; configured > 0 {
+		maxTokens = min(maxTokens, configured)
+	}
+	temperature := float32(0.1)
+	cfg := &openai.ChatModelConfig{
+		BaseURL:     resolved.Profile.BaseURL,
+		APIKey:      resolved.APIKey,
+		Model:       resolved.Profile.Model,
+		Timeout:     timeout,
+		HTTPClient:  modelhttp.Client(&http.Client{Timeout: timeout}, resolved.Profile.HTTPHeaders),
+		MaxTokens:   &maxTokens,
+		Temperature: &temperature,
+	}
+	if resolved.Profile.Thinking && strings.TrimSpace(resolved.Profile.ReasoningEffort) != "" {
+		cfg.ReasoningEffort = openai.ReasoningEffortLevel(resolved.Profile.ReasoningEffort)
+	}
+	return openai.NewChatModel(ctx, cfg)
 }
 
 func extractionResponse(response *einoschema.Message, span trace.Span) ([]domain.ExtractionCandidate, error) {

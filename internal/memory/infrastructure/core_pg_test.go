@@ -52,7 +52,7 @@ func TestCoreSnapshotValidatesSpeakerAndInvalidatesWarmReads(t *testing.T) {
 		proposal := &domain.LearningProposal{Action: "remember", Category: "共同经历", Evidence: text, Kind: kind, Verified: true, Explicit: true}
 		item := domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10), Origin: domain.OriginExtraction,
 			SourceMessageID: source, SourceSenderID: f.user, SubjectType: subject, SubjectID: subjectID, Content: text, Confidence: 0.95, Learning: proposal}
-		created, _, err := repo.storeLearnedMemory(f.ctx, tx, scope, domain.ExtractionSourceMessage{ID: source, SenderID: f.user, ProfileLearning: true}, item)
+		created, _, _, err := repo.storeLearnedMemory(f.ctx, tx, scope, domain.ExtractionSourceMessage{ID: source, SenderID: f.user, ProfileLearning: true}, item)
 		if err != nil || !created {
 			t.Fatalf("record created=%v: %v", created, err)
 		}
