@@ -389,7 +389,7 @@ func TestGroupParticipationCompoundRequestAndExpiredHistory(t *testing.T) {
 				}
 				if tc.candidate != "" && relation != domain.GroupRelationNoResponse {
 					wire.CandidateID, wire.RecipientEvidence = tc.candidate, "turn"
-					wire.Refs = append(wire.Refs, "m1", "m2")
+					wire.Refs = []string{"m4", "m1", "m2"}
 				}
 				raw, err := json.Marshal(wire)
 				if err != nil {
@@ -461,7 +461,7 @@ func TestGroupParticipationCorrectsConflictingReviewFields(t *testing.T) {
 				in.Messages[3].QQ.Mentions = []string{in.SelfSender}
 			}
 			if !tc.explicit && tc.name != "quoted speech stays silent" {
-				wire.Refs = append(wire.Refs, "m1", "m2")
+				wire.Refs = []string{"m4", "m1", "m2"}
 			}
 			if tc.humanAnchor {
 				wire.Refs = append(wire.Refs, "m3")
@@ -522,6 +522,314 @@ func TestGroupParticipationReportedSpeechChecksConfirmedQuote(t *testing.T) {
 			} else if calls != 2 || result.Available || result.FailureCode != domain.ReasonParticipationUncertain ||
 				p.InitialRelation != domain.GroupRelationDirected || p.ReviewReason != "recipient_evidence_conflict" || p.ReviewOutcome != "kept" {
 				t.Fatalf("same evidence calls=%d result=%+v failure=%q", calls, p, result.FailureCode)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationCurrentRequestAndHistoricalBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, evidence, addressee, need string
+		role, quote, candidate, resolution     string
+		expired, anotherOwner, incomplete      bool
+		wantRelation                           string
+		wantAction                             domain.Decision
+	}{
+		{name: "old resolution and invalid candidate cannot silence a new request", scope: "new_request", evidence: "self_address", candidate: "stale", resolution: "resolved", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "expired candidate used for new request opens a new round", scope: "new_request", evidence: "turn", expired: true, candidate: "i1", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "different speaker's receipt cannot establish a turn", scope: "same_request", evidence: "turn", candidate: "i1", anotherOwner: true, wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent},
+		{name: "independent direct addressing opens a new interaction despite a live candidate", scope: "new_request", evidence: "self_address", candidate: "i1", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "receipt proves who is addressed without binding a new task to the previous task", scope: "new_request", evidence: "turn", candidate: "i1", resolution: "resolved", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "confirmed same request can continue", scope: "same_request", evidence: "turn", candidate: "i1", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionReply},
+		{name: "confirmed same request already resolved", scope: "same_request", evidence: "turn", candidate: "i1", resolution: "resolved", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionSilent},
+		{name: "other person's conversation cited as context", scope: "new_request", evidence: "self_address", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "human recipient wins over an incorrectly selected bot turn", scope: "same_request", evidence: "turn", candidate: "i1", quote: "m3", wantRelation: domain.GroupRelationOther, wantAction: domain.DecisionSilent},
+		{name: "an incorrectly classified foreign mention cannot create self addressing", scope: "new_request", evidence: "self_address", role: "referent", wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent},
+		{name: "a human mention as referent preserves a verified robot turn", scope: "same_request", evidence: "turn", role: "referent", candidate: "i1", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionReply},
+		{name: "a human mention as addressee denies robot continuation", scope: "same_request", evidence: "turn", role: "addressee", candidate: "i1", wantRelation: domain.GroupRelationOther, wantAction: domain.DecisionSilent},
+		{name: "address and an old resolution do not make a report a request", scope: "new_request", evidence: "self_address", need: "none", resolution: "resolved", wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent},
+		{name: "same request missing material enters wait", scope: "same_request", evidence: "turn", candidate: "i1", incomplete: true, wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionDefer},
+		{name: "resolved open group topic stays silent", scope: "same_request", evidence: "group_request", addressee: "group", need: "open_help", resolution: "resolved", wantRelation: domain.GroupRelationOpen, wantAction: domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}}
+			if tc.expired {
+				window.RecentExpired, window.Interactions = window.Interactions, nil
+			}
+			if tc.anotherOwner {
+				window.Messages[0].Sender = "member_2"
+			}
+			wire := GroupParticipationWire{Addressee: "nagi", TaskScope: tc.scope, ResponseNeed: "needed", RecipientEvidence: tc.evidence,
+				CandidateID: "none", Refs: []string{"m4", "m3"}, MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful",
+				AmbiguityPreference: "none", Control: "none"}
+			if tc.candidate != "" {
+				wire.CandidateID = tc.candidate
+				wire.Refs = []string{"m4", "m1", "m2"}
+			}
+			if tc.addressee != "" {
+				wire.Addressee = tc.addressee
+			}
+			if tc.need != "" {
+				wire.ResponseNeed = tc.need
+			}
+			if tc.resolution != "" {
+				wire.Resolution, wire.IncrementalValue = tc.resolution, "redundant"
+			}
+			if tc.incomplete {
+				wire.MessageState = domain.MessageStateIncomplete
+			}
+			if tc.role != "" {
+				wire.ForeignMentionRole = tc.role
+				window.Messages[3].QQ.Mentions = []string{"member_2"}
+				input.Task.Segments = []ob.Segment{ob.At(2)}
+			}
+			if tc.quote != "" {
+				window.Messages[3].QQ.Replies = []string{tc.quote}
+				input.Task.Segments = []ob.Segment{ob.Reply(103)}
+			}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer := ParseGroupParticipation(window, raw)
+			p := answer.GroupParticipation
+			rule := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			if !answer.Available || p.Relation != tc.wantRelation || rule.Action != tc.wantAction {
+				t.Fatalf("got %+v, rule %+v; want relation %s and action %s", p, rule, tc.wantRelation, tc.wantAction)
+			}
+			if p.CandidateBound != (tc.wantRelation == domain.GroupRelationContinuation) {
+				t.Fatalf("unexpected candidate binding: %+v", p)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationReviewsDirectEvidenceIndependently(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[3].QQ.Mentions = []string{window.SelfSender}
+	wire := GroupParticipationWire{Addressee: "group", TaskScope: "same_request", CandidateID: "none",
+		ResponseNeed: "none", RecipientEvidence: "none", Refs: []string{"m4"}, MessageState: "complete",
+		Resolution: "resolved", IncrementalValue: "redundant", AmbiguityPreference: "none", Control: "none"}
+	calls := 0
+	answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+		calls++
+		if review {
+			wire.Addressee, wire.TaskScope, wire.RecipientEvidence, wire.ResponseNeed = "nagi", "new_request", "protocol", "needed"
+		}
+		return json.Marshal(wire)
+	})
+	if p := answer.GroupParticipation; err != nil || calls != 2 || p.Relation != domain.GroupRelationDirected ||
+		p.ReviewReason != "direct_address_conflict" || p.ReviewOutcome != "accepted" || p.InitialRelation != domain.GroupRelationNoResponse {
+		t.Fatalf("got %+v, calls %d, err %v", p, calls, err)
+	}
+}
+
+func TestGroupParticipationReviewChecksAmbiguousAddressAgainstSameSenderDelivery(t *testing.T) {
+	for _, test := range []struct {
+		name, addressee, choice                          string
+		cited, expired, otherSpeaker, differentRecipient bool
+		wantCalls                                        int
+		want                                             string
+	}{
+		{name: "active delivery conflicts with unsupported directed answer", addressee: "nagi", choice: "i1", cited: true, wantCalls: 2, want: domain.GroupRelationContinuation},
+		{name: "expired delivery can support a new round", addressee: "nagi", choice: "i1", cited: true, expired: true, wantCalls: 2, want: domain.GroupRelationDirected},
+		{name: "open label conflicts with sole uninterrupted same-sender delivery", addressee: "group", choice: "none", wantCalls: 2, want: domain.GroupRelationContinuation},
+		{name: "the trigger quotes another member", addressee: "group", choice: "none", otherSpeaker: true, wantCalls: 1, want: domain.GroupRelationOther},
+		{name: "foreign source cannot support the selected receipt", addressee: "nagi", choice: "i1", cited: true, differentRecipient: true, wantCalls: 1, want: domain.GroupRelationNoResponse},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Interactions[0].Turns[0].Current = true
+			window.Messages[2].Sender = "member_1"
+			if test.otherSpeaker {
+				window.Messages[2].Sender = "member_2"
+				window.Messages[3].QQ.Replies = []string{"m3"}
+			}
+			if test.differentRecipient {
+				window.Messages[0].Sender = "member_2"
+			}
+			if test.expired {
+				window.RecentExpired, window.Interactions = window.Interactions, nil
+			}
+			wire := GroupParticipationWire{Addressee: test.addressee, TaskScope: "same_request", ResponseNeed: "needed",
+				RecipientEvidence: "none", CandidateID: test.choice, Refs: []string{"m4"}, MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "none", AmbiguityPreference: "none", Control: "none"}
+			if test.cited {
+				wire.Refs = append(wire.Refs, "m1", "m2")
+			}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					wire.Addressee, wire.CandidateID = "nagi", "i1"
+					if test.addressee != "nagi" {
+						wire.RecipientEvidence = "turn"
+					}
+					wire.Refs = []string{"m4", "m1", "m2"}
+				}
+				return json.Marshal(wire)
+			})
+			if p := answer.GroupParticipation; err != nil || calls != test.wantCalls || p.Relation != test.want {
+				t.Fatalf("got %+v, calls %d, err %v; want %s after %d calls", p, calls, err, test.want, test.wantCalls)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationReviewsUnsupportedGroupAddressWithoutAssumingBotIsRecipient(t *testing.T) {
+	for _, test := range []struct {
+		name, addressee, need, evidence, want string
+	}{
+		{"new request to the bot", "nagi", "needed", "self_address", domain.GroupRelationDirected},
+		{"valid public help", "group", "open_help", "group_request", domain.GroupRelationOpen},
+		{"question to another participant", "other", "needed", "none", domain.GroupRelationOther},
+		{"question mentioned in conversation", "unknown", "none", "none", domain.GroupRelationNoResponse},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Interactions = nil
+			wire := GroupParticipationWire{Addressee: "group", TaskScope: "new_request", ResponseNeed: "needed",
+				RecipientEvidence: "none", CandidateID: "none", Refs: []string{"m4"}, MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					wire.Addressee, wire.ResponseNeed, wire.RecipientEvidence = test.addressee, test.need, test.evidence
+				}
+				return json.Marshal(wire)
+			})
+			if p := answer.GroupParticipation; err != nil || calls != 2 || p.Relation != test.want ||
+				p.ReviewReason != "unsupported_group_address" {
+				t.Fatalf("got %+v, calls %d, err %v; want %s", p, calls, err, test.want)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationConflictingHumanRecipientIsNotReplacedByEarlierBotTurn(t *testing.T) {
+	window := participationTestWindow()
+	window.Interactions[0].Turns[0].Current = true
+	wire := GroupParticipationWire{Addressee: "other", TaskScope: "new_request", ResponseNeed: "needed",
+		RecipientEvidence: "none", CandidateID: "i1", Refs: []string{"m4", "m1", "m2"}, MessageState: "complete",
+		Resolution: "unresolved", IncrementalValue: "none", AmbiguityPreference: "none", Control: "none"}
+	calls := 0
+	answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+		calls++
+		if review {
+			wire.Addressee = "nagi"
+		}
+		return json.Marshal(wire)
+	})
+	if p := answer.GroupParticipation; err != nil || calls != 2 || p.Relation != domain.GroupRelationOther ||
+		p.CandidateBound || p.HistoricalReplyID != 0 {
+		t.Fatalf("got %+v, calls %d, err %v; prior turn is not current addressing", p, calls, err)
+	}
+}
+
+func TestGroupParticipationReviewPreservesOpenGroupPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name, need, resolution   string
+		allow, silenced, limited bool
+		want                     string
+	}{
+		{name: "needs a genuine open request", need: "needed", allow: true, want: domain.ReasonNoResponseNeeded},
+		{name: "disabled proactive", need: "open_help", want: domain.ReasonProactiveDisabled},
+		{name: "silenced speaker", need: "open_help", allow: true, silenced: true, want: domain.ReasonSilenced},
+		{name: "proactive rate exceeded", need: "open_help", allow: true, limited: true, want: domain.ReasonRateLimited},
+		{name: "wait for humans", need: "open_help", allow: true, want: domain.ReasonWaitHumanAnswer},
+		{name: "answer already present", need: "open_help", resolution: "resolved", allow: true, want: domain.ReasonNoResponseNeeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Interactions = nil
+			wire := GroupParticipationWire{Addressee: "group", TaskScope: "new_request", ResponseNeed: "needed",
+				RecipientEvidence: "none", CandidateID: "none", Refs: []string{"m4"}, MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				if review {
+					wire.RecipientEvidence, wire.ResponseNeed = "group_request", tc.need
+					if tc.resolution == "resolved" {
+						wire.Resolution, wire.Refs = tc.resolution, []string{"m4", "m3"}
+					}
+				}
+				return json.Marshal(wire)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased},
+				Engine: domain.EngineConfig{AllowProactive: tc.allow}}
+			in.Policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
+			if tc.limited {
+				in.Policy.MaxRepliesPerHour = 1
+				in.Activity = domain.BotActivity{Known: true, RepliesLastHour: 1}
+			}
+			got := domain.EvaluateHardRules(in, answer, domain.MetadataSignals{Silenced: tc.silenced})
+			if got.ReasonCode != tc.want || got.Action == domain.DecisionReply {
+				t.Fatalf("got %+v for %+v; want %s", got, answer.GroupParticipation, tc.want)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationVerifiesWhomQuotedRequestAddresses(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, need, firstRole, reviewRole, redirect string
+		citeRedirect, incomplete                          bool
+		calls                                             int
+		want                                              domain.Decision
+		reason                                            string
+	}{
+		{name: "quoted acknowledgement does not need a reply", text: "收到，谢啦。", need: "none", firstRole: "direct_address", calls: 1, want: domain.DecisionSilent, reason: domain.ReasonNoResponseNeeded},
+		{name: "review establishes the question is directed at the quoted bot", text: "我刚确认已经打开了，还能撤回吗？", need: "needed", firstRole: "uncertain", reviewRole: "direct_address", calls: 2, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
+		{name: "confirmed request still waits for missing materials", text: "请帮我看看还能不能撤回，我马上发弹窗截图。", need: "needed", firstRole: "uncertain", reviewRole: "direct_address", incomplete: true, calls: 2, want: domain.DecisionDefer, reason: domain.ReasonWaitMerge},
+		{name: "same quoted background serves a different listener", text: "客服小周，我引用这句给你看。发出去之后在哪里能查有没有被打开？", need: "needed", firstRole: "uncertain", reviewRole: "topic_reference", redirect: "m3", citeRedirect: true, calls: 2, want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "bare claims of redirect stay uncertain", text: "我这边已经打开了，之前发的还能收回来吗？", need: "needed", firstRole: "uncertain", reviewRole: "topic_reference", redirect: "m3", calls: 2, want: domain.DecisionSilent, reason: domain.ReasonParticipationUncertain},
+		{name: "unclear quotation is not resolved by agreement on a bare label", text: "这事应该问问，可能还能收回来？", need: "needed", firstRole: "uncertain", reviewRole: "uncertain", calls: 2, want: domain.DecisionSilent, reason: domain.ReasonParticipationUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[0].Text = "帮我确认发送的电子贺卡能否撤回。"
+			window.Messages[1].Text = "需要先知道它是不是已经被打开。"
+			window.Messages[2].Text = "我是这家电子贺卡平台的客服。"
+			window.Messages[3].Text = tc.text
+			window.Messages[3].QQ.Replies = []string{"m2"}
+			wire := GroupParticipationWire{Addressee: "other", QuoteRole: tc.firstRole, RedirectRef: "none",
+				TaskScope: "same_request", ResponseNeed: tc.need, RecipientEvidence: "none", CandidateID: "none",
+				Refs: []string{"m4", "m2"}, MessageState: "complete", Resolution: "unresolved",
+				IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
+			if tc.incomplete {
+				wire.MessageState = domain.MessageStateIncomplete
+			}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					wire.QuoteRole = tc.reviewRole
+					if tc.redirect != "" {
+						wire.RedirectRef = tc.redirect
+					}
+					if tc.citeRedirect {
+						wire.Refs = append(wire.Refs, tc.redirect)
+					}
+				}
+				return json.Marshal(wire)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := domain.Input{GroupParticipation: true,
+				Task:   domain.Task{Kind: "group", BotID: 9, Segments: []ob.Segment{ob.Reply(102)}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased},
+				Recent: []domain.Message{{MessageID: 102, SenderID: 9}},
+			}
+			got := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			if calls != tc.calls || got.Action != tc.want || got.ReasonCode != tc.reason {
+				t.Fatalf("got %+v, calls %d, classification %+v", got, calls, answer.GroupParticipation)
 			}
 		})
 	}

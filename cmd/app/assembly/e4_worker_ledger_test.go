@@ -432,7 +432,17 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 		if stream {
 			path = "ordinary"
 		}
-		answer := fmt.Sprintf(`{"relation":"directed_to_nagi","response_need":"needed","recipient_evidence":"self_address","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":[%q]}`, path, state.TriggerID)
+		taskScope, recipient := "new_request", "self_address"
+		refs := []string{state.TriggerID}
+		for _, trigger := range state.Messages {
+			if trigger.ID == state.TriggerID && len(trigger.QQ.Replies) == 1 {
+				taskScope, recipient = "same_request", "protocol"
+				refs = append(refs, trigger.QQ.Replies[0])
+				break
+			}
+		}
+		evidence, _ := json.Marshal(refs)
+		answer := fmt.Sprintf(`{"addressee":"nagi","task_scope":%q,"response_need":"needed","recipient_evidence":%q,"candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":%s}`, taskScope, recipient, path, evidence)
 		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 	}))
 	defer upstream.Close()

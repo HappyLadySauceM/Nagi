@@ -226,3 +226,28 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyParticipationReplayUsesFrozenPromptOnlyForSameWindow(t *testing.T) {
+	window := intentapp.RelationShadowInput{TriggerID: "m1", SelfSender: "agent",
+		Messages: []intentapp.RelationShadowMessage{{ID: "m1", Sender: "member_1", Text: "saved trigger"}}}
+	legacy := intentapp.GroupParticipationRequest(window, false)
+	delete(legacy.Choices, "addressee")
+	delete(legacy.Choices, "task_scope")
+	legacy.Choices["relation"] = []string{"directed_to_nagi", "no_response"}
+	legacy.TurnCandidates = nil
+	legacy.FrozenPrompt = `{"relation":{"type":"choice","criteria":{"directed_to_nagi":"legacy choice"}}}`
+	saved := captureParticipationCall(legacy, "model-fingerprint", "jev", "decision-model")
+	replay := participationCallRequest(window, false, &saved)
+	if actual := captureParticipationCall(replay, "model-fingerprint", "jev", "decision-model"); !sameParticipationCall(&saved, actual) {
+		t.Fatal("replay changed the frozen request or rendered questions")
+	}
+	altered := saved
+	altered.PromptHash = "corrupt"
+	if actual := captureParticipationCall(participationCallRequest(window, false, &altered), "model-fingerprint", "jev", "decision-model"); sameParticipationCall(&altered, actual) {
+		t.Fatal("accepted a mismatching prompt digest")
+	}
+	window.Messages[0].Text = "different authorized state"
+	if actual := participationCallRequest(window, false, &saved); actual.FrozenPrompt != "" {
+		t.Fatal("loaded an old prompt for changed evidence")
+	}
+}

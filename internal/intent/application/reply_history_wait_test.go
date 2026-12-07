@@ -82,3 +82,21 @@ func TestGroupReplyHistoryUsesBoundEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupReplyHistoryDoesNotInheritAddressOnlyTurn(t *testing.T) {
+	recent := []domain.Message{{MessageID: 101, RowID: 1}, {MessageID: 102, RowID: 2}}
+	in := domain.Input{Recent: recent, Task: domain.Task{Kind: "group", Message: domain.Message{MessageID: 103, RowID: 3}}}
+	in.Policy.AllowHistoryRead = true
+	p := &domain.GroupParticipationResult{Status: "complete", Relation: domain.GroupRelationDirected, TaskScope: "new_request",
+		ReplyPath: domain.ReplyPathOrdinary, HistoricalReplyID: 102, EvidenceMessageIDs: []int64{103, 101, 102}}
+	decision := domain.FinalDecision{Decision: domain.DecisionReply, Snapshot: &domain.DecisionSnapshot{
+		Classification: domain.Classification{Available: true, GroupParticipation: p},
+	}}
+	if history := replyHistory(in, decision); len(history) != 0 {
+		t.Fatalf("new task inherited old work history: %+v", history)
+	}
+	p.ReplyPath = domain.ReplyPathHistory
+	if history := replyHistory(in, decision); !slices.EqualFunc(history, recent, func(a, b domain.Message) bool { return a.RowID == b.RowID }) {
+		t.Fatalf("history-dependent task lost its evidence: %+v", history)
+	}
+}

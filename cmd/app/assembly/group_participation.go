@@ -1,6 +1,7 @@
 package assembly
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -112,9 +113,13 @@ func (r *semanticRouter) reviewGroupParticipation(ctx context.Context, in intent
 		return nil, intentdomain.Classification{}, nil, err
 	}
 	resolved.Profile.Model = cfg.Model
-	req := intentapp.GroupParticipationRequest(window, true)
+	var expected *intentdomain.ParticipationCall
+	if in.FrozenParticipation != nil {
+		expected = in.FrozenParticipation.Review
+	}
+	req := participationCallRequest(window, true, expected)
 	capture := captureParticipationCall(req, dest.Fingerprint, resolved.Profile.Protocol, resolved.Profile.Model)
-	if in.FrozenParticipation != nil && !sameParticipationCall(in.FrozenParticipation.Review, capture) {
+	if in.FrozenParticipation != nil && !sameParticipationCall(expected, capture) {
 		return nil, intentdomain.Classification{}, nil, errParticipationReplayChanged
 	}
 	background := intentapp.IntentBackground{Scopes: r.background.Scopes, Grants: r.adjudication.ContinuationDisclosure(*cfg, primary, dest)}
@@ -201,16 +206,17 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				defer cancel()
 				attempt = 1
 			}
-			req := intentapp.GroupParticipationRequest(window, review)
-			captured := captureParticipationCall(req, dest.Fingerprint, profile.Protocol, profile.Model)
+			var expected *intentdomain.ParticipationCall
 			if frozen != nil {
-				expected := &frozen.First
+				expected = &frozen.First
 				if review {
 					expected = frozen.Review
 				}
-				if !sameParticipationCall(expected, captured) {
-					return nil, errParticipationReplayChanged
-				}
+			}
+			req := participationCallRequest(window, review, expected)
+			captured := captureParticipationCall(req, dest.Fingerprint, profile.Protocol, profile.Model)
+			if frozen != nil && !sameParticipationCall(expected, captured) {
+				return nil, errParticipationReplayChanged
 			}
 			req.CurrentImages = images
 			guard := makeGuard(callCtx)
@@ -268,6 +274,23 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 	}
 	return answer, err
+}
+
+func participationCallRequest(window intentapp.RelationShadowInput, review bool, expected *intentdomain.ParticipationCall) intentcontracts.GroupParticipationRequest {
+	current := intentapp.GroupParticipationRequest(window, review)
+	if expected == nil || expected.RenderedPrompt == "" || len(current.Choices["addressee"]) == 0 {
+		return current
+	}
+	var saved intentcontracts.GroupParticipationRequest
+	if json.Unmarshal([]byte(expected.Request), &saved) != nil || len(saved.Choices["relation"]) == 0 ||
+		len(saved.Choices["addressee"]) != 0 || !bytes.Equal(saved.State, current.State) ||
+		saved.TriggerID != current.TriggerID || !slices.Equal(saved.Refs, current.Refs) || len(saved.CurrentImages) != 0 {
+		return current
+	}
+	// Reuse the original rendered contract only for a legacy replay with the same authorized state.
+	// 只有已授权窗口一致的旧契约回放才复用原始渲染提示。
+	saved.FrozenPrompt = expected.RenderedPrompt
+	return saved
 }
 
 func captureParticipationCall(req intentcontracts.GroupParticipationRequest, destination, protocol, model string) intentdomain.ParticipationCall {
@@ -337,7 +360,7 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return reason
 	}
 	profile, _ := executionSettings(ctx, r.settings).Models.Selected("intent", 0, "", 0)
-	first := captureParticipationCall(intentapp.GroupParticipationRequest(window, false), primary.Fingerprint, profile.Protocol, profile.Model)
+	first := captureParticipationCall(participationCallRequest(window, false, &frozen.First), primary.Fingerprint, profile.Protocol, profile.Model)
 	if !sameParticipationCall(&frozen.First, first) {
 		return "participation_prompt_changed"
 	}
@@ -355,7 +378,7 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 			}
 			dest, protocol, model = review, "openai", cfg.Model
 		}
-		captured := captureParticipationCall(intentapp.GroupParticipationRequest(window, true), dest.Fingerprint, protocol, model)
+		captured := captureParticipationCall(participationCallRequest(window, true, frozen.Review), dest.Fingerprint, protocol, model)
 		if !sameParticipationCall(frozen.Review, captured) {
 			return "participation_review_prompt_changed"
 		}

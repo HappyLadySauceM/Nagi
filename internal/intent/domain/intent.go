@@ -103,11 +103,12 @@ type RequestContext struct {
 	MergedMessageIDs []int64
 	// Delta holds authorized messages received during the wait, oldest first.
 	// Delta 按时间正序保存等待期间收到的已授权消息。
-	Delta                 []Message `json:",omitempty"`
-	Accumulated           []Message `json:",omitempty"`
-	EvidenceTruncated     bool      `json:",omitempty"`
-	ParticipationRelation string    `json:",omitempty"`
-	ParticipationReplyID  int64     `json:",omitempty"`
+	Delta                   []Message `json:",omitempty"`
+	Accumulated             []Message `json:",omitempty"`
+	EvidenceTruncated       bool      `json:",omitempty"`
+	ParticipationRelation   string    `json:",omitempty"`
+	ParticipationNewRequest bool      `json:",omitempty"`
+	ParticipationReplyID    int64     `json:",omitempty"`
 
 	ParticipationForeignMentionsAreReferents bool `json:",omitempty"`
 }

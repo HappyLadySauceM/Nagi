@@ -197,8 +197,9 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	// Bind a continuation to its delivered turn in the same transaction as reply startup.
 	// 接续回复的启动标记和已送达焦点的认领必须同时提交。
 	var focus, participation, historyAnchor sql.NullString
-	var quiet bool
-	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered',
+	var quiet, independent bool
+	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered', `+independentParticipationSQL+`,
+
  CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) AND NOT COALESCE(s.input @> '{"GroupParticipation":true}',false) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END,
  CASE WHEN COALESCE(s.input @> '{"GroupParticipation":true}',false) AND (d.reason_code=$6 OR
    s.semantic @> '{"group_participation":{"relation":"same_speaker_continuation"}}') THEN
@@ -211,7 +212,7 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
    AND jsonb_typeof(s.semantic#>'{group_participation,historical_reply_id}')='number'
  THEN s.semantic#>>'{group_participation,historical_reply_id}' END
  FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &focus, &participation, &historyAnchor)
+ WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &independent, &focus, &participation, &historyAnchor)
 	if err != nil {
 		return false, err
 	}
@@ -252,9 +253,25 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 				if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
 					return false, err
 				}
-				ok, err := changeInteractionTurn(ctx, tx, job, quoted.String, "claimed", "explicit_reply", true)
-				if err != nil || !ok {
-					return false, err
+				if independent {
+					var allowed bool
+					err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1`+independentQuoteProofSQL+`
+ AND anchor.platform_message_id::text=$2)
+ FROM (
+  SELECT src.id AS source_id,src.created_at AS source_at,c.id AS conversation_id,c.bot_id,c.target_id
+  FROM message_jobs j JOIN messages src ON src.id=j.incoming_message_id
+  JOIN conversations c ON c.id=src.conversation_id AND c.bot_id=src.bot_id AND c.kind='group'
+  `+interactionPolicySQL+`
+  WHERE j.id=$1 AND p.reply_mode='intent_based'
+ ) p`, job, quoted.String).Scan(&allowed)
+					if err != nil || !allowed {
+						return false, err
+					}
+				} else {
+					ok, err := changeInteractionTurn(ctx, tx, job, quoted.String, "claimed", "explicit_reply", true)
+					if err != nil || !ok {
+						return false, err
+					}
 				}
 			}
 		}

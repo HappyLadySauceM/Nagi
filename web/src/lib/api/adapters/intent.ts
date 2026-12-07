@@ -100,6 +100,13 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
       reviewReason: readOptionalString(participation, 'ReviewReason', DECISIONS_ENDPOINT),
       reviewOutcome: readOptionalString(participation, 'ReviewOutcome', DECISIONS_ENDPOINT),
+      addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
+      responseNeed: readOptionalString(participation, 'ResponseNeed', DECISIONS_ENDPOINT),
+      recipientEvidence: readOptionalString(participation, 'RecipientEvidence', DECISIONS_ENDPOINT),
+      taskScope: readOptionalString(participation, 'TaskScope', DECISIONS_ENDPOINT),
+      quoteRole: readOptionalString(participation, 'QuoteRole', DECISIONS_ENDPOINT),
+      redirectRef: readOptionalString(participation, 'RedirectRef', DECISIONS_ENDPOINT),
+      proposedCandidateId: readOptionalString(participation, 'ProposedCandidateID', DECISIONS_ENDPOINT),
 
       status: readString(participation, 'Status', DECISIONS_ENDPOINT),
       relation: readString(participation, 'Relation', DECISIONS_ENDPOINT, ''),

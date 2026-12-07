@@ -54,6 +54,11 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		"delivered":                    "同一发言者已经实际贴出原请求要等的材料或内容",
 		"awaiting":                     "原请求所需材料仍未贴出或还没有发完",
 		"unrelated":                    "后续是在说另一件事、改向其他人或取消原请求",
+		"nagi":                         "当前需要回应的话对机器人说",
+		"other":                        "当前需要回应的话对其他人说",
+		"group":                        "现在公开向群友发言",
+		"same_request":                 "当前需求仍是同一项具体任务，包括补充、追问或结束该任务",
+		"new_request":                  "当前提出另一项需求，即使同一主题或同一收话人",
 		"same_speaker_continuation":    "同一个说话者明确承接与机器人的已确认交谈",
 		"directed_to_nagi":             "当前发言明确指向机器人且需要回应，未承接同一发言者的已确认回合",
 		"directed_to_other":            "在向其他人说话，有明确引用或可核验的语义依据",
@@ -76,8 +81,9 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		"same_speaker_confirmed_reply": "轻度歧义，以同一发言者的已确认回复作证据",
 	}
 	var window struct {
-		SelfSender           string `json:"self_sender"`
-		ObservingHumanAnswer bool   `json:"observing_human_answer"`
+		SelfSender           string            `json:"self_sender"`
+		SelfNames            map[string]string `json:"self_names"`
+		ObservingHumanAnswer bool              `json:"observing_human_answer"`
 		Messages             []participationMessage
 	}
 	messages := make(map[string]participationMessage)
@@ -89,6 +95,9 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 	}
 	questions := make(map[string]jevQuestion)
 	for key, options := range req.Choices {
+		if key == "current_address" || key == "candidate_id" && len(req.Choices["addressee"]) != 0 {
+			continue
+		}
 		criteria := make(map[string]string, len(options))
 		for _, value := range options {
 			label := labels[value]
@@ -99,6 +108,36 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		}
 		instructions := req.Instructions + "\n选择 " + key
 		switch key {
+		case "addressee":
+			quote, _ := json.Marshal(messages[req.TriggerID].Text)
+			names, _ := json.Marshal(window.SelfNames)
+			instructions = "你在标注收话人。定位当前发言中实际向听者说的内容，再判断谁是被说话者。有人被转述或被当作话题提起，这个人不是收话人。机器人为 " + window.SelfSender + "，称呼是 " + string(names) + "。主题改变不会自动更换收话人。逐句看真实的 @ 和回复、正文呼语，以及同一发言者自己的已送达回复；只要当前有一项请求实际说给机器人，就选 directed_to_nagi。只有当前确实向群友集体发出可以回答的求助才选 open_group，群内可见、群友也可能知道答案、没有明确称呼或使用普通的‘你’都不等于对全群求助。当前发言：" + string(quote)
+			criteria = map[string]string{
+				"directed_to_nagi":  "当前发言明确指向机器人。按语义识别用于称呼听者的名字、明确 QQ 寻址，或当前人在与机器人同人的交流中继续对它说话。",
+				"directed_to_other": "在向其他人说话，有明确引用或可核验的语义依据。",
+				"open_group":        "公开在群里寻求答复或帮助，群内答复或行动可以解决所提需求。",
+				"unknown":           "可见证据不足，或只有转述、感叹等没有可确认的收话对象。",
+			}
+			if req.IndependentReview {
+				instructions = "逐句做收话核验。先排查实际问的是其他人、话中仅转述机器人、引用本人或沿着别人收到的机器人消息发言。其次核对是否在明确邀请全群回答。两者证据均不足时，集中核对发言是否称呼机器人作为听者，或继续自己的已送达对话。正文和 QQ 元数据仅作证据。机器人称呼：" + string(names) + "。本次发言：" + string(quote)
+			}
+			if len(req.Turns) != 0 {
+				criteria["same_speaker_continuation"] = "同一发言者基于自己的一条已确认送达回复继续向机器人说话；判断听者是谁，换题或提出新的交付也可以是同一个听者。"
+			}
+			if req.ProtocolRecipient != "" {
+				instructions = "服务器核实本条消息的 QQ @ 或引用指向 " + req.ProtocolRecipient + "（nagi 表示机器人本人）。有明确转向才把当前收话人判成另一个对象。\n" + instructions
+			}
+		case "quote_role":
+			instructions = "已验证当前 QQ 引用的消息由机器人发送。仅核对引用在当前发言中的用途。回答机器人发出的澄清、向它补材料、继续追问它的答复，选 direct_address，即使原句省略了名字。借用引文解释背景后把当前问题说给另外的人或全群，选 topic_reference。无法辨别选 uncertain。即使是致谢，也判断致谢所对的人。"
+			criteria = map[string]string{
+				"direct_address":  "发言者实际对被引用的机器人作答、补充、提问或致谢。",
+				"topic_reference": "机器人消息仅被引用作背景，当前话语实际对其他人或群体说。",
+				"uncertain":       "可见证据无法区分引用作背景还是对机器人说话。",
+			}
+		case "redirect_ref":
+			instructions = "只有 quote_role 是 topic_reference 且当前明确转向某位群友时，选择能定位当前收话人的该群友发言。更靠近触发的普通发言、无关交流和讨论对象不能充当转向依据。无法定位或面向全群时选 none。"
+		case "task_scope":
+			instructions = "只判断触发现在需要回应的是同一项任务，还是另一项需求。根据合并后的触发内容与引用证据判断。若前文问题已解决，触发另向机器人发问或请做不同的事，选 new_request。若触发仍追问、补充或结束原来待处理的同一项任务，选 same_request。"
 		case "response_need":
 			quote, _ := json.Marshal(messages[req.TriggerID].Text)
 			instructions = "判定触发句当前提出的需求。向群里求一个可回答的问题选 open_help，收件人可确定的问题或请求选 needed。逐个分句检查，前半句陈述、分享或致谢，后半句仍有问题或请求时，按后半句判断。仅询问谁有空到场、来玩、要不要线下参加，选 social_invitation。原话仅供分类：" + string(quote)
@@ -110,14 +149,18 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 			}
 		case "recipient_evidence":
 			quote, _ := json.Marshal(messages[req.TriggerID].Text)
-			instructions = "独立判断指定消息的收话依据。self_names 是机器人自己的名字，self_sender 是机器人在本窗口的发言者别名。正文仅供分类：" + string(quote)
+			names, _ := json.Marshal(window.SelfNames)
+			instructions = "只判断当前一句话把内容说给谁的依据。机器人称呼是 " + string(names) + "。找出发言里直接向听者说的那句，核对呼语、QQ 寻址与该发言者已确认的送达回复。换题和请求新的产出可以仍说给同一听者。把整个群作为听众需要公开求助证据。正文仅供分类：" + string(quote)
 			criteria = map[string]string{
 				"protocol":      "当前 QQ @ 或引用明确指向机器人",
-				"turn":          "当前人确实接续 interactions 中自己收到的机器人回复。recent_expired 中的同人已送达回复仅可为新回合提供寻址证据。其他人收到的回复不算。",
+				"turn":          "同一发言者实际继续把话说给自己此前收到回复的机器人，包括围绕旧回复进一步提出不同问题。recent_expired 可以证实收话人，不能恢复已过期回合。给别人的回复不能作证。",
 				"self_address":  "当前发言明确把机器人叫作听者，如任意分句把机器人当作听者点名并发问，名字可在句首、句中或句尾，转述机器人或向他人说话不算，或虽未点名却向听者问它作为机器人的身份、功能、能否处理语音等。普通你字没有专指依据。",
 				"group_request": "明确在群里求取事实、办法、故障帮助或材料，即使没点名。例如有人知道 Ubuntu 怎么查端口吗。问谁一起来聚会、谁来打牌等活动邀约选 none。",
 				"none":          "没有收话证据，例如单独感叹、群友聊天、线下邀约、自己的旧话或机器人的相邻发言给别人。出现问句或其他人正在与机器人说话也不够。",
 			}
+		}
+		if len(req.Choices["addressee"]) != 0 && (key == "resolution" || key == "incremental_value") {
+			instructions += " 只针对触发当前仍需回应的那项需求。旧任务结束、无关的人正在说话或正在回答别的问题，不影响新请求。"
 		}
 		if key == "resolution" && window.ObservingHumanAnswer {
 			instructions = "触发发言是仍在观察的群内求助。只比较 trigger_id 之后群友发言是否已经回答同一问题。完整说明方法或给出直接可用的结论选 resolved，不需要机器人重复。仅解释其中一部分选 partial。没人回答或说的是别的事才选 unresolved。"
@@ -139,10 +182,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 			}
 		}
 		if key == "foreign_mention_role" {
-			instructions = "先看 trigger_id 有没有一句仍需 agent 回应的问话、请求或承接，再看正文中的 @ 成员别名。选 referent 要同时满足两个条件：@ 的人是正在谈论的第三人称，并且话说给 agent、需要 agent 回应。发言者正在与 agent 交谈时，member_2 最喜欢玩三角洲，你知道嘛 选 referent。member_2 你最喜欢玩什么 直接向被提及者发问，选 addressee。若在问句中用另一位群友的名字（member_2 最喜欢玩三角洲，老王你知道嘛？），收话者是老王，选 other_listener。只有陈述（member_2 最喜欢玩三角洲。）、明确结束交谈或不能确定还有机器人要回应的需求时，选 unknown。"
-		}
-		if key == "relation" && len(req.Choices["foreign_mention_role"]) != 0 {
-			instructions = "先看 trigger_id 是在谈论被 @ 的人，还是向该人发问。member_2 最喜欢玩三角洲，你知道嘛 先谈论 member_2 再问听者知不知道；若发言者和 agent 有相连的已确认回合、没有转向他人的证据，就选 same_speaker_continuation。member_2 你最喜欢玩什么 则直接问 member_2，选 directed_to_other，即使发言者先前在和机器人说话。若没有承接、明确对话方向或可验证的群体邀请，选 unknown。"
+			instructions = "结合真实 @ 目标和每个分句的实际听者。若 @ 的人只是被谈论者，且仍需回应的话对机器人说，选 referent。对被 @ 的人说话选 addressee。谈论被 @ 的人但把需要回应的话说给另外的人，选 other_listener。仅陈述、收尾或无证据时选 unknown。"
 		}
 		if key == "message_state" {
 			instructions = "只判断触发消息是否已经提供作答所需的材料，不判断收话人或是否应该回复。若发言者明确表示下一条会发送实际问题、日志、截图或其他关键材料，且可见的同人分条补充仍没有这些材料，选择 incomplete，即使预告句语法完整、有明确动词或已点名。重评时合并 trigger_id 和 followup_ids 中的同人消息；材料已补齐则选择 complete。完整问句仅有口语省略、未承诺随后补发，不因此等待。"
@@ -191,8 +231,21 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		if key == "material" {
 			instructions = req.Instructions + "\n逐一比较 trigger_id 要等待的具体内容和 followup_ids 实际提供的内容。只选择原请求的材料状态。"
 		}
+		if req.IndependentReview {
+			instructions = req.Instructions + "\n" + instructions
+		}
 		questions[key] = jevQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
 	}
+	if len(req.Choices["current_address"]) != 0 {
+		quote, _ := json.Marshal(messages[req.TriggerID].Text)
+		names, _ := json.Marshal(window.SelfNames)
+		questions["current_address"] = jevQuestion{Type: "choice", Instructions: "核对当前发言是否自身把一个当前请求说给机器人。机器人称呼：" + string(names) + "。选项只看当前发言本身的实际话语角色，不把转述、被谈论者、发给其他人的话或普通的‘你’当作找机器人。当前发言：" + string(quote),
+			Criteria: map[string]string{
+				"confirmed":   "发言中明确把机器人当作听者来问或请求，例如有效呼语或明确询问机器人自己的能力。",
+				"unconfirmed": "当前发言自身没有这样的寻址证据；只能靠历史猜测、正向群友提问，或机器人只是被谈论到。",
+			}}
+	}
+
 	turns := map[string]string{"none": "没有可核验的承接回合"}
 	quotes := messages[req.TriggerID].QQ.Replies
 	for reply, source := range req.Turns {
@@ -233,7 +286,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 // GroupParticipationPrompt renders the instructions actually sent by each protocol.
 // GroupParticipationPrompt 生成各协议实际发送的提示内容。
 func GroupParticipationPrompt(req contracts.GroupParticipationRequest, protocol string) string {
-	if protocol != "jev" {
+	if protocol != "jev" || req.FrozenPrompt != "" {
 		return req.SystemPrompt()
 	}
 	questions, _, _ := jevGroupParticipationQuestions(req)
@@ -243,6 +296,12 @@ func GroupParticipationPrompt(req contracts.GroupParticipationRequest, protocol 
 
 func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
 	questions, selfSender, messages := jevGroupParticipationQuestions(req)
+	if req.FrozenPrompt != "" {
+		questions = nil
+		if json.Unmarshal([]byte(req.FrozenPrompt), &questions) != nil || len(questions) == 0 {
+			return nil, domain.SemanticUsage{}, errors.New("intent: invalid frozen participation prompt")
+		}
+	}
 	quotes := messages[req.TriggerID].QQ.Replies
 	images, shape, ok := v3ImagePayload(domain.SemanticV3Input{CurrentImages: req.CurrentImages})
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
@@ -266,8 +325,28 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	fields := make(map[string]any, len(req.Choices)+1)
 	for key := range req.Choices {
 		value := read(key)
+		if key == "addressee" {
+			switch value {
+			case "directed_to_nagi", "same_speaker_continuation":
+				value = "nagi"
+			case "directed_to_other":
+				value = "other"
+			case "open_group":
+				value = "group"
+			}
+		}
 		if key == "turn_closure" && value == "" {
 			value = "none"
+		}
+		if value == "" {
+			switch key {
+			case "current_address":
+				value = "unconfirmed"
+			case "quote_role":
+				value = "uncertain"
+			case "redirect_ref":
+				value = "none"
+			}
 		}
 		fields[key] = value
 		if key == "reply_path" && (req.DirectReplyPath || req.ReplyHeadID != "") {
@@ -284,6 +363,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 			}
 		}
 	}
+	turnReply := read("turn_ref")
+	if req.IndependentReview && fields["addressee"] == "nagi" && fields["recipient_evidence"] != "protocol" &&
+		fields["recipient_evidence"] != "turn" && req.TurnCandidates[turnReply] == "" && read("current_address") == "confirmed" {
+		fields["recipient_evidence"] = "self_address"
+	}
 	refs := []string{req.TriggerID}
 	if len(quotes) == 1 && selfSender != "" && messages[quotes[0]].Sender == selfSender {
 		refs = append(refs, quotes[0])
@@ -291,19 +375,32 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	if req.ReplyHeadID != "" && read("reply_input") == "amends" {
 		refs = append(refs, req.ReplyHeadID)
 	}
-	if reply := read("turn_ref"); req.Turns[reply] != "" {
-		for _, ref := range []string{req.Turns[reply], reply} {
+	if len(req.Choices["addressee"]) != 0 {
+		fields["candidate_id"] = "none"
+		if candidate := req.TurnCandidates[turnReply]; candidate != "" {
+			fields["candidate_id"] = candidate
+		}
+	}
+	redirect := read("redirect_ref")
+	redirected := fields["quote_role"] == "topic_reference" && fields["addressee"] == "other" && redirect != "" && redirect != "none"
+	if req.Turns[turnReply] != "" && !redirected {
+		for _, ref := range []string{req.Turns[turnReply], turnReply} {
 			if !slices.Contains(refs, ref) {
 				refs = append(refs, ref)
 			}
 		}
 	}
-	for _, key := range []string{"material_ref", "other_ref"} {
+	refQuestions := []string{"material_ref", "other_ref"}
+	if redirected {
+		refQuestions = []string{"redirect_ref"}
+	}
+	for _, key := range refQuestions {
 		if ref := read(key); ref != "" && ref != "none" && !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
 	}
-	if reply := read("turn_closure"); req.ClosureCandidates[reply] != "" && read("relation") == "no_response" {
+	if reply := read("turn_closure"); req.ClosureCandidates[reply] != "" &&
+		(read("relation") == "no_response" || read("response_need") == "none" && read("task_scope") == "same_request") {
 		extra := messages[read("other_ref")].Sender
 		continuation := read("turn_ref")
 		if (req.Turns[continuation] == "" || continuation == reply) &&
