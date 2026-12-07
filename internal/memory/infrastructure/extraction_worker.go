@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -504,7 +505,7 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 			candidate.LearningReview = nil
 			if peer != "" {
 				candidate.LearningReview = &domain.LearningReview{Match: &domain.LearningMatch{
-					Relation: domain.LearningSame, Fact: domain.LearningFact{ID: peer},
+					Relation: review.Match.Relation, MoreSpecific: review.Match.MoreSpecific, Fact: domain.LearningFact{ID: peer},
 				}}
 			}
 		}
@@ -526,7 +527,8 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		affected, err := tx.Exec(ctx, `
 			UPDATE memory_extraction_jobs
 			SET status='done', attempts=attempts+1, round_attempts=0,
-				claim_token=NULL, lease_expires_at=NULL, last_error_code=NULL, updated_at=clock_timestamp()
+				claim_token=NULL, lease_expires_at=NULL, last_error_code=NULL, updated_at=clock_timestamp(),
+                extraction_payload=extraction_payload-'LearningCompareResume'
 			WHERE id=$1::uuid AND status='processing' AND claim_token=$2::uuid AND lease_expires_at>clock_timestamp()`,
 			job.ID, batch.ClaimToken)
 		if err != nil {
@@ -562,11 +564,24 @@ func (r *Repo) FailExtractionBatch(ctx context.Context, batch domain.ExtractionB
 	if err != nil {
 		return err
 	}
+	var resume any
+	var progress map[string]domain.LearningComparisonProgress
+	if code == "learning_comparison_incomplete" && batch.PromptSnapshot != nil {
+		progress = batch.PromptSnapshot.LearningCompareResume
+		raw, err := json.Marshal(progress)
+		if err != nil {
+			return err
+		}
+		resume = raw
+	}
 	for _, job := range batch.Jobs {
 		var attempts, roundAttempts int
 		var claimToken sql.NullString
 		var leaseExpiresAt sql.NullTime
-		err := tx.QueryRow(ctx, `SELECT attempts, round_attempts, claim_token::text, lease_expires_at FROM memory_extraction_jobs WHERE id=$1::uuid FOR UPDATE`, job.ID).Scan(&attempts, &roundAttempts, &claimToken, &leaseExpiresAt)
+		var payload []byte
+		err := tx.QueryRow(ctx, `SELECT attempts, round_attempts, claim_token::text, lease_expires_at, extraction_payload
+			FROM memory_extraction_jobs WHERE id=$1::uuid FOR UPDATE`, job.ID).
+			Scan(&attempts, &roundAttempts, &claimToken, &leaseExpiresAt, &payload)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -582,21 +597,47 @@ func (r *Repo) FailExtractionBatch(ctx context.Context, batch domain.ExtractionB
 			}
 			continue
 		}
-		nextAttempts := attempts + 1
+		nextAttempts, nextRound := attempts+1, roundAttempts+1
+		advanced := false
+		if len(progress) > 0 && len(payload) > 0 {
+			previous, err := decodePromptSnapshot(payload)
+			if err != nil {
+				return err
+			}
+			advanced = learningComparisonAdvanced(previous.LearningCompareResume, progress)
+			if advanced {
+				nextAttempts, nextRound = attempts, roundAttempts
+			}
+		}
 		status := "pending"
-		if nextAttempts >= maxAttempts {
+		if nextAttempts >= maxAttempts && !advanced {
 			status = "failed"
 		}
-		nextRun := time.Now().Add(retryDelayForAttempt(retryDelays, nextAttempts))
+		nextRun := time.Now().Add(retryDelayForAttempt(retryDelays, max(1, nextAttempts)))
 		if _, err := tx.Exec(ctx, `
 			UPDATE memory_extraction_jobs
 			SET status=$1, attempts=$2, round_attempts=$3, next_run_at=$4,
-				claim_token=NULL, lease_expires_at=NULL, last_error_code=$5, updated_at=clock_timestamp()
-			WHERE id=$6::uuid`, status, nextAttempts, roundAttempts+1, nextRun, code, job.ID); err != nil {
+				claim_token=NULL, lease_expires_at=NULL, last_error_code=$5, updated_at=clock_timestamp(),
+				extraction_payload=CASE WHEN $7::jsonb IS NULL THEN extraction_payload
+				  ELSE jsonb_set(extraction_payload,'{LearningCompareResume}',$7::jsonb,true) END
+			WHERE id=$6::uuid`, status, nextAttempts, nextRound, nextRun, code, job.ID, resume); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func learningComparisonAdvanced(previous, current map[string]domain.LearningComparisonProgress) bool {
+	for key, next := range current {
+		last, found := previous[key]
+		if next.Cursor == nil || next.Done || found && last.HistoryRevision != next.HistoryRevision {
+			continue
+		}
+		if len(previous) == 0 || found && (last.Cursor == nil || *last.Cursor != *next.Cursor) {
+			return true
+		}
+	}
+	return false
 }
 
 // CancelExtractionBatch releases a claimed batch without candidates.

@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,11 +44,12 @@ type Extractor interface {
 }
 
 type learningComparisonRepository interface {
-	LearningComparisons(ctx context.Context, scope domain.ExtractionScope, candidate domain.Memory) (*domain.LearningReview, error)
+	BatchLearningComparisons(ctx context.Context, scope domain.ExtractionScope, candidates []domain.Memory) ([]*domain.LearningReview, error)
+	LearningComparisonFacts(ctx context.Context, scope domain.ExtractionScope, candidate domain.Memory, resume *domain.LearningComparisonCursor, limit int) ([]domain.LearningFact, *domain.LearningComparisonCursor, bool, error)
 }
 
 type learningComparer interface {
-	CompareLearning(ctx context.Context, scope domain.ExtractionScope, candidate domain.LearningFact, existing []domain.LearningFact) (*domain.LearningMatch, error)
+	CompareLearningBatch(ctx context.Context, scope domain.ExtractionScope, inputs []domain.LearningComparisonInput) ([]*domain.LearningMatch, error)
 }
 
 // ExtractionPromptResolver resolves the immutable extraction prompt and its
@@ -334,8 +337,18 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		w.failBatch(ctx, batch, "invalid_candidate", err)
 		return
 	}
-	if err := w.compareLearning(extractContext, batch.Scope, memories); err != nil {
-		w.failBatch(ctx, batch, "learning_comparison_failed", err)
+	snapshot := resolved.Snapshot
+	if err := w.compareLearningBatched(extractContext, batch, memories, &snapshot); err != nil {
+		code := "learning_comparison_failed"
+		if errors.Is(err, ErrExtractionAuthorizationChanged) {
+			_ = w.repo.CancelExtractionBatch(ctx, batch, "authorization_changed")
+			return
+		}
+		if errors.Is(err, domain.ErrLearningComparisonIncomplete) {
+			code = "learning_comparison_incomplete"
+			batch.PromptSnapshot = &snapshot
+		}
+		w.failBatch(ctx, batch, code, err)
 		return
 	}
 	result, err := w.repo.FinalizeExtractionBatch(ctx, batch, memories)
@@ -361,50 +374,216 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		"suppressed", result.Suppressed)
 }
 
-func (w *ExtractionWorker) compareLearning(ctx context.Context, scope domain.ExtractionScope, memories []domain.Memory) error {
+func (w *ExtractionWorker) compareLearningBatched(ctx context.Context, batch domain.ExtractionBatch, memories []domain.Memory, snapshot *domain.PromptSnapshot) error {
 	repo, hasRepository := w.repo.(learningComparisonRepository)
 	comparer, hasComparer := w.extractor.(learningComparer)
 	if !hasRepository || !hasComparer {
 		return nil
 	}
-	for index := range memories {
-		item := &memories[index]
-		review, err := repo.LearningComparisons(ctx, scope, *item)
-		if err != nil {
-			return err
-		}
-		item.LearningReview = review
-		if review == nil || review.Exact {
-			continue
-		}
-		facts := append([]domain.LearningFact(nil), review.Facts...)
-		for previous, candidate := range memories[:index] {
-			if item.ComparableBatchLearning(candidate) {
-				fact := candidate.LearningFact()
-				fact.BatchItem = previous + 1
-				facts = append(facts, fact)
-			}
-		}
-		if len(facts) == 0 {
-			continue
-		}
-		authorization, err := w.authorizer.ResolveMemoryAuthorization(ctx, scope.BotID, scopedomain.ScopeType(scope.ScopeType), scope.ScopeID)
-		if err != nil {
-			return err
-		}
-		if !authorization.Authorized || authorization.EventID != scope.AuthorizationEventID {
-			return ErrExtractionAuthorizationChanged
-		}
-		match, err := comparer.CompareLearning(ctx, scope, item.LearningFact(), facts)
-		if err != nil {
-			return err
-		}
-		if match != nil && (item.Learning.Action == "remember" && match.Relation == domain.LearningSame ||
-			item.Learning.Action == "correct" && match.Relation == domain.LearningChange) {
-			review.Match = match
+	if err := w.checkLearningAuthorization(ctx, batch.Scope); err != nil {
+		return err
+	}
+	reviews, err := repo.BatchLearningComparisons(ctx, batch.Scope, memories)
+	if err != nil {
+		return err
+	}
+	var saved map[string]domain.LearningComparisonProgress
+	if batch.PromptSnapshot != nil {
+		saved = batch.PromptSnapshot.LearningCompareResume
+	}
+	type candidateInput struct {
+		domain.Memory
+		Proposal       *domain.LearningProposal
+		Verified       bool
+		PreviousQuoted bool
+	}
+	input := make([]candidateInput, len(memories))
+	for index, candidate := range memories {
+		input[index] = candidateInput{Memory: candidate, Proposal: candidate.Learning}
+		if proposal := candidate.Learning; proposal != nil {
+			input[index].Verified = proposal.Verified
+			input[index].PreviousQuoted = proposal.PreviousQuoted
 		}
 	}
+	comparisonInput, err := json.Marshal(struct {
+		Auth       int64
+		Prompt     string
+		Messages   []domain.ExtractionSourceMessage
+		Candidates []candidateInput
+	}{Auth: batch.Scope.AuthorizationEventID, Prompt: snapshot.RenderedHash, Messages: batch.Messages, Candidates: input})
+	if err != nil {
+		return err
+	}
+	inputHash := sha256.Sum256(comparisonInput)
+	for index := range memories {
+		memories[index].LearningReview = reviews[index]
+	}
+	type subject struct {
+		kind     domain.SubjectType
+		id       string
+		evidence domain.EvidenceKind
+	}
+	groups := make(map[subject][]*learningComparisonScan)
+	for index := range memories {
+		item := &memories[index]
+		if item.LearningReview == nil {
+			continue
+		}
+		key := fmt.Sprintf("%x:%d", inputHash, index)
+		scan := newLearningComparisonScan(item, memories[:index], key, saved[key])
+		group := subject{kind: item.SubjectType, id: item.SubjectID, evidence: item.Learning.Kind}
+		groups[group] = append(groups[group], scan)
+	}
+	snapshot.LearningCompareResume = make(map[string]domain.LearningComparisonProgress)
+	incomplete := false
+	for _, group := range groups {
+		if err := w.scanLearningGroup(ctx, repo, comparer, batch.Scope, group); err != nil {
+			return err
+		}
+		for _, scan := range group {
+			progress := scan.progress()
+			snapshot.LearningCompareResume[scan.key] = progress
+			incomplete = incomplete || !progress.Done
+		}
+	}
+	if incomplete {
+		return domain.ErrLearningComparisonIncomplete
+	}
 	return nil
+}
+
+func (w *ExtractionWorker) checkLearningAuthorization(ctx context.Context, scope domain.ExtractionScope) error {
+	current, err := w.authorizer.ResolveMemoryAuthorization(ctx, scope.BotID, scopedomain.ScopeType(scope.ScopeType), scope.ScopeID)
+	if err != nil {
+		return err
+	}
+	if !current.Authorized || current.EventID != scope.AuthorizationEventID {
+		return ErrExtractionAuthorizationChanged
+	}
+	return nil
+}
+
+type learningComparisonScan struct {
+	item    *domain.Memory
+	key     string
+	pending []domain.LearningFact
+	scanned int
+	done    bool
+}
+
+func newLearningComparisonScan(item *domain.Memory, preceding []domain.Memory, key string, saved domain.LearningComparisonProgress) *learningComparisonScan {
+	scan := &learningComparisonScan{item: item, key: key}
+	review := item.LearningReview
+	if saved.HistoryRevision == review.HistoryRevision {
+		review.ResumeAt = saved.Cursor
+		if saved.Done {
+			scan.done, review.Incomplete = true, false
+			if match := saved.Match; match != nil {
+				review.Match = &domain.LearningMatch{Relation: match.Relation, MoreSpecific: match.MoreSpecific,
+					Fact: domain.LearningFact{ID: match.MemoryID, Revision: match.Revision, BatchItem: match.BatchItem}}
+			}
+			return scan
+		}
+	}
+	if review.ResumeAt == nil {
+		for index, other := range preceding {
+			if item.ComparableBatchLearning(other) {
+				fact := other.LearningFact()
+				fact.BatchItem = index + 1
+				scan.pending = append(scan.pending, fact)
+			}
+		}
+	}
+	return scan
+}
+
+func (scan *learningComparisonScan) next(ctx context.Context, repo learningComparisonRepository, scope domain.ExtractionScope) ([]domain.LearningFact, error) {
+	if scan.done {
+		return nil, nil
+	}
+	const fetchPage = 32
+	const scanBudget = 128
+	const modelPage = 12
+	review := scan.item.LearningReview
+	if len(scan.pending) == 0 && !review.Exact && review.Incomplete && scan.scanned < scanBudget {
+		facts, next, more, err := repo.LearningComparisonFacts(ctx, scope, *scan.item, review.ResumeAt, min(fetchPage, scanBudget-scan.scanned))
+		if err != nil {
+			return nil, err
+		}
+		scan.pending = facts
+		scan.scanned += len(facts)
+		review.ResumeAt, review.Incomplete = next, more
+	}
+	if len(scan.pending) == 0 {
+		scan.done = true
+		return nil, nil
+	}
+	end := min(modelPage, len(scan.pending))
+	facts := scan.pending[:end]
+	scan.pending = scan.pending[end:]
+	return facts, nil
+}
+
+func (scan *learningComparisonScan) progress() domain.LearningComparisonProgress {
+	review := scan.item.LearningReview
+	out := domain.LearningComparisonProgress{HistoryRevision: review.HistoryRevision, Cursor: review.ResumeAt, Done: !review.Incomplete}
+	if match := review.Match; match != nil {
+		out.Match = &domain.LearningComparisonDecision{Relation: match.Relation,
+			MoreSpecific: match.MoreSpecific, MemoryID: match.Fact.ID, Revision: match.Fact.Revision, BatchItem: match.Fact.BatchItem}
+	}
+	return out
+}
+
+func (w *ExtractionWorker) scanLearningGroup(ctx context.Context, repo learningComparisonRepository, comparer learningComparer, scope domain.ExtractionScope, scans []*learningComparisonScan) error {
+	const candidatesPerCall = 4
+	for {
+		var selected []*learningComparisonScan
+		var inputs []domain.LearningComparisonInput
+		for _, scan := range scans {
+			facts, err := scan.next(ctx, repo, scope)
+			if err != nil {
+				return err
+			}
+			if len(facts) > 0 {
+				inputs = append(inputs, domain.LearningComparisonInput{New: scan.item.LearningFact(), Existing: facts})
+				selected = append(selected, scan)
+			}
+			if len(inputs) == candidatesPerCall {
+				break
+			}
+		}
+		if len(inputs) == 0 {
+			return nil
+		}
+		if err := w.checkLearningAuthorization(ctx, scope); err != nil {
+			return err
+		}
+		matches, err := comparer.CompareLearningBatch(ctx, scope, inputs)
+		if err != nil {
+			return err
+		}
+		if len(matches) != len(inputs) {
+			return fmt.Errorf("memory learning: %d results for %d comparisons", len(matches), len(inputs))
+		}
+		for index, match := range matches {
+			scan := selected[index]
+			if match != nil && extractionLearningMatch(scan.item.Learning.Action, match.Relation) {
+				scan.item.LearningReview.Match = match
+				scan.item.LearningReview.Incomplete, scan.done = false, true
+			}
+		}
+	}
+}
+
+func extractionLearningMatch(action string, relation domain.LearningRelation) bool {
+	switch relation {
+	case domain.LearningSame, domain.LearningRefinement, domain.LearningConflict:
+		return action == "remember"
+	case domain.LearningChange:
+		return action == "correct"
+	default:
+		return false
+	}
 }
 
 func (w *ExtractionWorker) failBatch(ctx context.Context, batch domain.ExtractionBatch, code string, cause error) {

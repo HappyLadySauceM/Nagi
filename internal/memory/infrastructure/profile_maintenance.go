@@ -539,20 +539,50 @@ func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.Ex
 	return err
 }
 
-func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, subject domain.SubjectType, replacementID, changedID string) error {
-	if _, err := tx.Exec(ctx, `
- WITH retired AS (UPDATE memories SET status='superseded',updated_at=clock_timestamp(),authorization_version=authorization_version+1
- WHERE bot_id=$1 AND subject_type=$7 AND subject_id=CASE WHEN $7='relationship'
+func correctProfilePreference(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, correction domain.ProfileObservation, subject domain.SubjectType, replacementID, changedID string, sourceID int64) error {
+	rows, err := tx.Query(ctx, `
+ WITH targets AS MATERIALIZED (
+ SELECT m.memory_id,m.status,m.structured_content FROM memories m
+ WHERE m.bot_id=$1 AND m.subject_type=$7 AND m.subject_id=CASE WHEN $7='relationship'
      THEN concat($1::bigint,':',$2::bigint) ELSE $2::bigint::text END
- AND source_conversation_id=$3::uuid
- AND (memory_id::text=$8 OR ($8='' AND category=$4 AND lower(btrim(COALESCE(NULLIF(structured_content->>'value',''),content)))=lower(btrim($5))))
- AND status IN ('active','candidate')
- AND evidence_kind='self_report' AND ($7='relationship' OR structured_content @> '{"profile":true}') AND memory_id::text<>$6
- RETURNING memory_id
- )
+ AND m.source_conversation_id=$3::uuid
+ AND (m.memory_id::text=$8 OR ($8='' AND m.category=$4 AND lower(btrim(`+learningValue+`))=lower(btrim($5))))
+ AND m.evidence_kind='self_report' AND ($7='relationship' OR m.structured_content @> '{"profile":true}') AND m.memory_id::text<>$6
+ ), retired AS (
+ UPDATE memories m SET status='superseded',updated_at=clock_timestamp(),authorization_version=m.authorization_version+1,
+  structured_content=m.structured_content || jsonb_build_object('learning_before_correction',targets.status)
+ FROM targets WHERE m.memory_id=targets.memory_id AND targets.status IN ('active','candidate') RETURNING m.memory_id
+ ), edges AS (
  INSERT INTO memory_replacements(replacement_id,bot_id,new_memory_id,old_memory_id,actor,reason,idempotency_key)
- SELECT gen_random_uuid(),$1,NULLIF($6,'')::uuid,memory_id,'memory_learning','subject_correction',$6||':'||memory_id::text
- FROM retired WHERE $6<>'' ON CONFLICT DO NOTHING`, scope.BotID, userID, scope.ConversationID, correction.Predicate, correction.Value, replacementID, subject, changedID); err != nil {
+ SELECT gen_random_uuid(),$1,$6::uuid,memory_id,'memory_learning','subject_correction',$6||':'||memory_id::text
+ FROM retired ON CONFLICT DO NOTHING RETURNING old_memory_id
+ ), corrected AS (
+ SELECT old_memory_id FROM edges
+ UNION
+ SELECT r.old_memory_id FROM memory_replacements r JOIN targets t ON t.memory_id=r.old_memory_id
+ WHERE r.bot_id=$1 AND r.new_memory_id=$6::uuid AND r.actor='memory_learning' AND r.reason='subject_correction'
+ ), sources AS (
+ SELECT COALESCE(jsonb_object_agg(c.old_memory_id::text,COALESCE(
+    m.structured_content->'learning_corrections'->c.old_memory_id::text,'{}'::jsonb)
+    || jsonb_build_object($9::bigint::text,true)),'{}'::jsonb) sources, array_agg(c.old_memory_id::text) ids
+ FROM corrected c CROSS JOIN memories m WHERE m.memory_id=$6::uuid
+ ), affirmed AS (
+ UPDATE memories m SET status=CASE WHEN keep.conflicts='{}'::jsonb THEN 'active' ELSE m.status END,
+   authorization_version=m.authorization_version+1,updated_at=clock_timestamp(),
+   structured_content=(CASE WHEN keep.conflicts='{}'::jsonb THEN m.structured_content-'confirmation'-'learning_before_conflict'
+     ELSE m.structured_content END) || jsonb_build_object('learning_conflicts',keep.conflicts,
+     'learning_corrections',COALESCE(m.structured_content->'learning_corrections','{}'::jsonb) || sources.sources)
+ FROM sources CROSS JOIN LATERAL (
+   SELECT COALESCE((SELECT structured_content->'learning_conflicts' FROM memories WHERE memory_id=$6::uuid),'{}'::jsonb)
+     - sources.ids AS conflicts
+ ) keep WHERE m.memory_id=$6::uuid AND sources.ids IS NOT NULL RETURNING m.memory_id
+ )
+ SELECT memory_id::text FROM retired UNION SELECT memory_id::text FROM affirmed`, scope.BotID, userID, scope.ConversationID,
+		correction.Predicate, correction.Value, replacementID, subject, changedID, sourceID)
+	if err != nil {
+		return err
+	}
+	if err := invalidateChangedLearningConsent(ctx, tx, rows); err != nil {
 		return err
 	}
 	if subject == domain.SubjectRelationship {
