@@ -84,7 +84,12 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 	}
-	if qualified || groupFact {
+	review := item.LearningReview
+	if review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict {
+		status = domain.StatusCandidate
+		qualified = false
+	}
+	if (qualified || groupFact) && (review == nil || review.Match == nil || review.Match.Relation != domain.LearningConflict) {
 		status = domain.StatusActive
 	}
 	if personal || relationship {
@@ -148,10 +153,14 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 		id = uuid.NewString()
+		structured := `jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text)`
+		if item.LearningReview != nil && item.LearningReview.Match != nil && item.LearningReview.Match.Relation == domain.LearningConflict {
+			structured = `jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text,'confirmation','pending')`
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,
  source,source_message_id,source_sender_id,origin,subject_type,subject_id,confidence,status,source_conversation_id,structured_content,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'extraction',$11,$12,$13,$14,$15::uuid,
- jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text),$22)`,
+ `+structured+`,$22)`,
 			id, item.BotID, item.Visibility, item.OwnerKey, item.Content, category, proposal.Kind,
 			item.Source, source.ID, sender, item.SubjectType, item.SubjectID, item.Confidence, status, scope.ConversationID,
 			personal, qualified, selfReport && proposal.Protected, selfReport, evidence, proposal.Value, memoryNullableTime(expires))
@@ -159,7 +168,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 	} else if status == domain.StatusActive {
-		if _, err = tx.Exec(ctx, `UPDATE memories SET status='active',updated_at=clock_timestamp(),
+		if _, err = tx.Exec(ctx, `UPDATE memories SET status=CASE WHEN structured_content->>'confirmation'='pending' THEN status ELSE 'active' END,updated_at=clock_timestamp(),
  authorization_version=authorization_version+1,structured_content=structured_content || jsonb_build_object(
  'explicit_sources',CASE WHEN $2::boolean AND NOT (source_message_id=$5::bigint AND COALESCE((structured_content->>'explicit')::boolean,false)) AND
  NOT COALESCE(structured_content->'explicit_sources' @> jsonb_build_array($5::bigint),false)
@@ -167,7 +176,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
  ELSE COALESCE(structured_content->'explicit_sources','[]'::jsonb) END,
  'protected',COALESCE((structured_content->>'protected')::boolean,false) OR $3::boolean,
  'admissible',COALESCE((structured_content->>'admissible')::boolean,false) OR $4::boolean)
- WHERE memory_id=$1 AND (status='candidate' OR ($3 AND NOT COALESCE((structured_content->>'protected')::boolean,false))
+ WHERE memory_id=$1 AND ((status='candidate' AND COALESCE(structured_content->>'confirmation','')<>'pending') OR ($3 AND NOT COALESCE((structured_content->>'protected')::boolean,false))
  OR ($2 AND NOT (source_message_id=$5 AND COALESCE((structured_content->>'explicit')::boolean,false)) AND NOT COALESCE(structured_content->'explicit_sources' @> jsonb_build_array($5::bigint),false)))`,
 			id, qualified, selfReport && proposal.Protected, selfReport, source.ID); err != nil {
 			return false, false, "", err
@@ -175,6 +184,30 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	}
 	if err = insertFactSource(ctx, tx, id, source.ID, scope.AuthorizationEventID, expires); err != nil {
 		return false, false, "", err
+	}
+	if duplicate && (selfReport || groupFact) {
+		var specificityChange int
+		if review != nil && review.Match != nil && review.Match.Relation == domain.LearningRefinement {
+			switch review.Match.MoreSpecific {
+			case domain.LearningIncomingMoreSpecific:
+				specificityChange = 1
+			case domain.LearningExistingMoreSpecific:
+				specificityChange = -1
+			default:
+				return false, false, "", errLearningComparisonChanged
+			}
+		}
+		if err := recordLearningDetail(ctx, tx, id, item.Content, lookupValue, evidence, source.ID, specificityChange); err != nil {
+			return false, false, "", err
+		}
+		if err := refreshLearningRefinements(ctx, tx, item.BotID, source.ID); err != nil {
+			return false, false, "", err
+		}
+	}
+	if review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict {
+		if err := markLearningConflict(ctx, tx, id, review.Match.Fact.ID); err != nil {
+			return false, false, "", err
+		}
 	}
 	if duplicate && (selfReport || groupFact) {
 		if _, err = tx.Exec(ctx, `UPDATE memories SET expires_at=CASE WHEN expires_at IS NULL OR $2::timestamptz IS NULL
@@ -189,7 +222,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			if review := item.LearningReview; review != nil && review.Match != nil && review.Match.Relation == domain.LearningChange {
 				changedID = review.Match.Fact.ID
 			}
-			if err := correctProfilePreference(ctx, tx, scope, sender, correction, item.SubjectType, id, changedID); err != nil {
+			if err := correctProfilePreference(ctx, tx, scope, sender, correction, item.SubjectType, id, changedID, source.ID); err != nil {
 				return false, false, "", err
 			}
 		}

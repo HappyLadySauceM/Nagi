@@ -5,16 +5,17 @@ package domain
 // PromptSnapshot 是随单个记忆抽取任务持久化的不可变 Prompt 元数据；
 // 有意不保存消息正文或 Prompt 正文。
 type PromptSnapshot struct {
-	PromptID       string                `json:"PromptID"`
-	Kind           string                `json:"Kind"`
-	Provider       string                `json:"Provider"`
-	BotID          int64                 `json:"BotID"`
-	TargetType     string                `json:"TargetType"`
-	TargetID       int64                 `json:"TargetID"`
-	ConversationID string                `json:"ConversationID"`
-	FinalHash      string                `json:"FinalHash"`
-	RenderedHash   string                `json:"RenderedHash"`
-	Layers         []PromptSnapshotLayer `json:"Layers"`
+	PromptID              string                                `json:"PromptID"`
+	Kind                  string                                `json:"Kind"`
+	Provider              string                                `json:"Provider"`
+	BotID                 int64                                 `json:"BotID"`
+	TargetType            string                                `json:"TargetType"`
+	TargetID              int64                                 `json:"TargetID"`
+	ConversationID        string                                `json:"ConversationID"`
+	FinalHash             string                                `json:"FinalHash"`
+	RenderedHash          string                                `json:"RenderedHash"`
+	Layers                []PromptSnapshotLayer                 `json:"Layers"`
+	LearningCompareResume map[string]LearningComparisonProgress `json:"LearningCompareResume,omitempty"`
 }
 
 // PromptSnapshotLayer identifies one immutable prompt layer used by a task.

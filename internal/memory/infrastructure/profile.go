@@ -56,9 +56,11 @@ const profileRows = `(SELECT m.memory_id AS id, m.bot_id, m.source_sender_id AS 
  SELECT f.message_id,f.authorization_event_id,f.expires_at,` + profileExplicitEvidence + ` AS explicit FROM memory_fact_sources f` + factSourceJoins + `
  WHERE f.memory_id=m.memory_id AND s.bot_id=m.bot_id AND s.sender_id=m.source_sender_id
  AND c.id=m.source_conversation_id
+ ` + learningDisplayPredicate + `
  ORDER BY COALESCE((true` + factSourceConditions + `),false) DESC, explicit DESC, (f.message_id=m.source_message_id) DESC, f.message_id LIMIT 1
  ) f ON true
- WHERE m.structured_content @> '{"profile":true}')`
+ WHERE m.structured_content @> '{"profile":true}'
+ AND COALESCE(m.structured_content->>'confirmation','')<>'pending')`
 
 const profileEvidenceJoins = ` JOIN messages s ON s.id=f.source_message_id AND s.conversation_id=f.source_conversation_id AND s.memory_authorization_event_id=f.authorization_event_id` + memoryEvidenceScopeJoins
 

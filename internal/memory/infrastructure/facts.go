@@ -76,7 +76,7 @@ func factSupportPredicateWhere(memoryAlias, messageExpression, conversationExpre
 }
 
 func localExtractionSourceAllowed(alias string) string {
-	return `((` + alias + `.origin<>'extraction' AND ` + alias + `.source<>'` + profileConsoleSource + `') OR ` + alias + `.visibility='group' OR ` + alias + `.fact_key IS NOT NULL OR (CASE WHEN ` + learnedStrong(alias) + ` THEN ` + learningSupport(alias, factSourceConditions, "") + ` ELSE EXISTS (
+	return `((` + alias + `.origin<>'extraction' AND ` + alias + `.source<>'` + profileConsoleSource + `') OR ` + alias + `.visibility='group' OR ` + alias + `.fact_key IS NOT NULL OR (CASE WHEN ` + learnedStrong(alias) + ` THEN ` + learningSupport(alias, factSourceConditions+learningDisplaySourceAllowed(alias), "") + ` ELSE EXISTS (
  SELECT 1 FROM (SELECT id message_id,memory_authorization_event_id authorization_event_id,NULL::timestamptz expires_at FROM messages) f` + factSourceJoins + `
  WHERE s.id=` + alias + `.source_message_id AND s.bot_id=` + alias + `.bot_id AND s.sender_id=` + alias + `.source_sender_id
  AND c.id=` + alias + `.source_conversation_id

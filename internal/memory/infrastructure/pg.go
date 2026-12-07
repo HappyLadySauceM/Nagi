@@ -312,6 +312,7 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 	}
 	return q.Where(func(sel *sql.Selector) {
 		sel.Where(sql.ExprP("NOT COALESCE(" + sel.TableName() + ".structured_content @> '{\"profile\":true}',false)"))
+		sel.Where(sql.ExprP("COALESCE(" + sel.TableName() + ".structured_content->>'confirmation','')<>'pending'"))
 		sel.Where(sql.ExprP(localExtractionSourceAllowed(sel.TableName())))
 	}, m.Or(visible...), m.Or(m.VisibilityNEQ("group"), func(sel *sql.Selector) {
 		sel.Where(sql.ExprP(groupMemorySourceAllowed(sel.TableName())))

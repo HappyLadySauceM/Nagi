@@ -36,9 +36,16 @@ import (
 type Repo struct {
 	pool                *db.Pool
 	memoryAuthorization MemoryAuthorizationStamper
+	sourceRecallMemory  SourceRecallMemory
 	attachmentRetention time.Duration
 	consentIngress      ConsentIngress
 	consentEnabled      bool
+}
+
+// SourceRecallMemory reapplies memory state after a group message recall.
+// SourceRecallMemory 在群消息撤回时重新核对关联记忆的状态。
+type SourceRecallMemory interface {
+	AfterGroupSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMessageID int64) error
 }
 
 // MemoryAuthorizationStamper stamps the effective memory authorization event
@@ -74,6 +81,12 @@ type ConsentIngress interface {
 // WithConsentIngress 在既有入站事务中处理控制消息。
 func WithConsentIngress(repo ConsentIngress, enabled bool) RepoOption {
 	return func(r *Repo) error { r.consentIngress = repo; r.consentEnabled = enabled; return nil }
+}
+
+// WithSourceRecallMemory hooks group source recall into memory reevaluation.
+// WithSourceRecallMemory 在群消息撤回事务中接入记忆重评。
+func WithSourceRecallMemory(hook SourceRecallMemory) RepoOption {
+	return func(r *Repo) error { r.sourceRecallMemory = hook; return nil }
 }
 
 // WithInboundAttachments records archive work in the ingress transaction.

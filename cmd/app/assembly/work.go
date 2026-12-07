@@ -639,7 +639,11 @@ func buildConversation(pool *db.Pool, logger *slog.Logger, archiveEnabled, conse
 	if err != nil {
 		return nil, err
 	}
-	opts := []conversationinfra.RepoOption{conversationinfra.WithMemoryAuthorizationStamper(scopeRepo), conversationinfra.WithConsentIngress(memoryRepo, consentEnabled)}
+	opts := []conversationinfra.RepoOption{
+		conversationinfra.WithMemoryAuthorizationStamper(scopeRepo),
+		conversationinfra.WithConsentIngress(memoryRepo, consentEnabled),
+		conversationinfra.WithSourceRecallMemory(memoryRepo),
+	}
 	if archiveEnabled {
 		opts = append(opts, conversationinfra.WithInboundAttachments(30*24*time.Hour))
 	}

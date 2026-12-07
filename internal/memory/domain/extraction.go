@@ -1,9 +1,13 @@
 package domain
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
+
+// ErrLearningComparisonIncomplete reports unscanned history during comparison.
+var ErrLearningComparisonIncomplete = errors.New("memory: learning comparison incomplete")
 
 // ExtractionJob is one managed memory-extraction work item. MessageID is zero
 // when the source message has already been removed by retention.
@@ -170,6 +174,11 @@ type LearningFact struct {
 	Previous  string `json:"previous,omitempty"`
 }
 
+type LearningComparisonInput struct {
+	New      LearningFact   `json:"new"`
+	Existing []LearningFact `json:"existing"`
+}
+
 type LearningRelation string
 
 const (
@@ -189,8 +198,18 @@ func (r LearningRelation) Valid() bool {
 }
 
 type LearningMatch struct {
-	Fact     LearningFact
-	Relation LearningRelation
+	Fact         LearningFact
+	Relation     LearningRelation
+	MoreSpecific string
+}
+
+const (
+	LearningIncomingMoreSpecific = "new"
+	LearningExistingMoreSpecific = "existing"
+)
+
+func (m LearningMatch) HasRefinementDirection() bool {
+	return m.MoreSpecific == LearningIncomingMoreSpecific || m.MoreSpecific == LearningExistingMoreSpecific
 }
 
 func (m Memory) LearningFact() LearningFact {
@@ -200,11 +219,36 @@ func (m Memory) LearningFact() LearningFact {
 func (m Memory) ComparableBatchLearning(other Memory) bool {
 	return m.LearningReview != nil && other.LearningReview != nil &&
 		m.SubjectType == other.SubjectType && m.SubjectID == other.SubjectID &&
-		m.Learning.Kind == other.Learning.Kind && m.Learning.Action == "remember" && other.Learning.Action == "remember"
+		m.Learning.Kind == other.Learning.Kind && other.Learning.Action == "remember" &&
+		(m.Learning.Action == "remember" || m.Learning.Action == "correct")
+}
+
+type LearningComparisonCursor struct {
+	ValueRank int    `json:"value_rank"`
+	CreatedAt string `json:"created_at"`
+	MemoryID  string `json:"memory_id"`
+}
+
+type LearningComparisonProgress struct {
+	HistoryRevision string                      `json:"history_revision"`
+	Cursor          *LearningComparisonCursor   `json:"cursor,omitempty"`
+	Done            bool                        `json:"done,omitempty"`
+	Match           *LearningComparisonDecision `json:"match,omitempty"`
+}
+
+type LearningComparisonDecision struct {
+	Relation     LearningRelation `json:"relation"`
+	MoreSpecific string           `json:"more_specific,omitempty"`
+	MemoryID     string           `json:"memory_id,omitempty"`
+	Revision     string           `json:"revision,omitempty"`
+	BatchItem    int              `json:"batch_item,omitempty"`
 }
 
 type LearningReview struct {
-	Facts []LearningFact
-	Exact bool
-	Match *LearningMatch
+	HistoryRevision string
+	Facts           []LearningFact
+	Exact           bool
+	Match           *LearningMatch
+	Incomplete      bool
+	ResumeAt        *LearningComparisonCursor
 }
