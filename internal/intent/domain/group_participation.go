@@ -63,7 +63,14 @@ type GroupParticipationResult struct {
 	Resolution           string            `json:"resolution,omitempty"`
 	IncrementalValue     string            `json:"incremental_value,omitempty"`
 
-	ForeignMentionsAreReferents bool `json:"foreign_mentions_are_referents,omitempty"`
+	ForeignMentionsAreReferents bool   `json:"foreign_mentions_are_referents,omitempty"`
+	Addressee                   string `json:"addressee,omitempty"`
+	ResponseNeed                string `json:"response_need,omitempty"`
+	RecipientEvidence           string `json:"recipient_evidence,omitempty"`
+	CurrentAddress              string `json:"current_address,omitempty"`
+	TaskScope                   string `json:"task_scope,omitempty"`
+	ProposedCandidateID         string `json:"proposed_candidate_id,omitempty"`
+	SameRequestEvidence         bool   `json:"same_request_evidence,omitempty"`
 }
 
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
@@ -111,14 +118,15 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		}
 		return silent(ReasonClassifierDown)
 	}
+	resolutionApplies := p.Addressee == "" || p.Relation == GroupRelationOpen || p.SameRequestEvidence
 	switch {
 	case p.Closure != nil && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		return silent(ReasonTurnClosed)
 	case p.Relation == GroupRelationOther:
 		return silent(ReasonFocusOther)
-	case p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:
+	case resolutionApplies && p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:
 		return silent(RequestReasonResolved)
-	case p.Resolution == "resolved", p.IncrementalValue == "redundant", p.Relation == GroupRelationNoResponse,
+	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"), p.Relation == GroupRelationNoResponse,
 		cls.Control != "" && cls.Control != ControlNone:
 		return silent(ReasonNoResponseNeeded)
 	}

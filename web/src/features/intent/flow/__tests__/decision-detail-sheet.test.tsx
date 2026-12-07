@@ -141,6 +141,11 @@ it.each([false, true])('shows verified group participation and the stored final 
             ExpiredCandidateID: 'h1',
             ReviewReason: 'recent_turn_conflict',
             ReviewOutcome: 'accepted',
+            Addressee: 'nagi',
+            RecipientEvidence: 'turn',
+            ResponseNeed: 'needed',
+            TaskScope: 'same_request',
+            ProposedCandidateID: 'i2',
           }),
         },
       }))
@@ -167,6 +172,8 @@ it.each([false, true])('shows verified group participation and the stored final 
     expect(card.getByText('程序修正').nextElementSibling).toHaveTextContent('本次开启新回合')
     expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
     expect(card.getByText('独立复核').nextElementSibling).toHaveTextContent('采纳复核判定')
+    expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('Nagi · 同一发言者的已送达回复')
+    expect(card.getByText('当前回复需求').nextElementSibling).toHaveTextContent('需要回应 · 同一请求')
   }
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()

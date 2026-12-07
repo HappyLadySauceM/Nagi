@@ -618,6 +618,11 @@ export interface DecisionDetailEntry extends DecisionEntry {
     expiredCandidateId?: string
     reviewReason?: string
     reviewOutcome?: string
+    addressee?: string
+    responseNeed?: string
+    recipientEvidence?: string
+    taskScope?: string
+    proposedCandidateId?: string
 
     status: string
     relation: string

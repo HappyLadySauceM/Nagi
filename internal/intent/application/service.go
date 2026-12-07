@@ -1026,7 +1026,7 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 				}
 			}
 		case domain.GroupRelationDirected:
-			if participation.HistoricalReplyID != 0 {
+			if participation.HistoricalReplyID != 0 && (participation.TaskScope != "new_request" || participation.ReplyPath == domain.ReplyPathHistory) {
 				for _, id := range participation.EvidenceMessageIDs {
 					refs[id] = true
 				}

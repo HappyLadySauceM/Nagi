@@ -316,11 +316,16 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		return &v1.GroupParticipationDetail{Status: "unavailable"}
 	}
 	out := &v1.GroupParticipationDetail{
-		InitialRelation:    result.InitialRelation,
-		Correction:         result.Correction,
-		ExpiredCandidateID: result.ExpiredCandidateID,
-		ReviewReason:       result.ReviewReason,
-		ReviewOutcome:      result.ReviewOutcome,
+		InitialRelation:     result.InitialRelation,
+		Correction:          result.Correction,
+		ExpiredCandidateID:  result.ExpiredCandidateID,
+		ReviewReason:        result.ReviewReason,
+		ReviewOutcome:       result.ReviewOutcome,
+		Addressee:           result.Addressee,
+		ResponseNeed:        result.ResponseNeed,
+		RecipientEvidence:   result.RecipientEvidence,
+		TaskScope:           result.TaskScope,
+		ProposedCandidateID: result.ProposedCandidateID,
 
 		Status: result.Status, Relation: result.Relation, AmbiguityPreference: result.AmbiguityPreference,
 		ShadowDecision: result.ShadowDecision, ShadowReason: result.ShadowReason,

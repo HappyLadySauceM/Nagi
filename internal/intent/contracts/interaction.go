@@ -59,16 +59,23 @@ type GroupParticipationRequest struct {
 	Choices              map[string][]string
 	TriggerID            string
 	Turns                map[string]string
+	TurnCandidates       map[string]string `json:",omitempty"`
 	ClosureCandidates    map[string]string
 	Refs                 []string
 	FollowupIDs          []string
 	WaitingForMaterial   bool
 	ReplyHeadID          string
 	DirectReplyPath      bool
+	ProtocolRecipient    string `json:",omitempty"`
+	IndependentReview    bool   `json:",omitempty"`
 	CurrentImages        []domain.SemanticV3Image
+	FrozenPrompt         string `json:"-"`
 }
 
 func (r GroupParticipationRequest) SystemPrompt() string {
+	if r.FrozenPrompt != "" {
+		return r.FrozenPrompt
+	}
 	choices, _ := json.Marshal(r.Choices)
 	return r.Instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。refs 字段是证据消息的别名数组。"
 }

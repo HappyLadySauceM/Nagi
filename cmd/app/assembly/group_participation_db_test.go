@@ -75,10 +75,10 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(content)}}}})
 			return
 		}
-		answer := intent.GroupParticipationWire{Relation: id.GroupRelationDirected, ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
+		answer := intent.GroupParticipationWire{Addressee: "nagi", TaskScope: "new_request", ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
 			MessageState: "complete", Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{window.TriggerID}}
 		if n == 4 {
-			answer.Relation = id.GroupRelationNoResponse
+			answer.Addressee, answer.ResponseNeed = "unknown", "none"
 		}
 		if n == 2 || n == 3 {
 			if len(window.Interactions) != 1 || len(window.Interactions[0].Turns) != n-1 {
@@ -88,11 +88,10 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 			candidate := window.Interactions[0]
 			last := candidate.Turns[len(candidate.Turns)-1]
-			answer.Relation, answer.CandidateID = id.GroupRelationContinuation, candidate.ID
+			answer.TaskScope, answer.RecipientEvidence, answer.CandidateID = "same_request", "turn", candidate.ID
 			answer.Refs = append(answer.Refs, last.SourceID, last.ReplyID)
 			if n == 2 {
 				answer.ForeignMentionRole = "referent"
-				answer.Relation = id.GroupRelationOther
 			}
 			if n == 3 {
 				answer.ForeignMentionRole = "referent"
@@ -108,11 +107,11 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 						if len(trigger.QQ.Replies) != 1 || trigger.QQ.Replies[0] != turn.ReplyID {
 							continue
 						}
-						answer.Relation, answer.CandidateID = id.GroupRelationContinuation, candidate.ID
+						answer.TaskScope, answer.RecipientEvidence, answer.CandidateID = "same_request", "turn", candidate.ID
 						answer.Refs = append(answer.Refs, turn.SourceID, turn.ReplyID)
 						switch n {
 						case 8, 11, 13:
-							answer.Relation, answer.Resolution, answer.IncrementalValue = id.GroupRelationNoResponse, "resolved", "none"
+							answer.ResponseNeed, answer.Resolution, answer.IncrementalValue = "none", "resolved", "none"
 							answer.TurnClosure = turn.ReplyID
 						case 10:
 							answer.MessageState = "incomplete"
@@ -126,7 +125,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				if len(window.Interactions) != 0 {
 					t.Errorf("other sender saw candidate: %+v", window.Interactions)
 				}
-				answer.Relation, answer.Resolution, answer.IncrementalValue = id.GroupRelationNoResponse, "resolved", "none"
+				answer.ResponseNeed, answer.Resolution, answer.IncrementalValue = "none", "resolved", "none"
 			}
 		}
 		switch n {
@@ -155,7 +154,10 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 			previous := window.RecentExpired[0]
 			receipt := previous.Turns[0]
-			answer.Relation, answer.RecipientEvidence, answer.CandidateID = id.GroupRelationOpen, "none", previous.ID
+			answer.Addressee, answer.TaskScope, answer.RecipientEvidence, answer.CandidateID = "nagi", "same_request", "none", previous.ID
+			if n == 19 {
+				answer.RecipientEvidence = "turn"
+			}
 			answer.Refs = append(answer.Refs, receipt.SourceID, receipt.ReplyID)
 		}
 
@@ -166,7 +168,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				http.Error(w, "missing expired quote", http.StatusBadRequest)
 				return
 			}
-			answer.RecipientEvidence = "protocol"
+			answer.RecipientEvidence, answer.TaskScope = "protocol", "same_request"
 			answer.Refs = append(answer.Refs, trigger.QQ.Replies[0])
 		}
 

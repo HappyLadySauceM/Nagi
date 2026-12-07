@@ -39,14 +39,31 @@ const PARTICIPATION_CORRECTIONS: Record<string, string> = {
   expired_turn_new: '近期同人回合可确认收话人，本次开启新回合',
 }
 const PARTICIPATION_REVIEW_REASONS: Record<string, string> = {
-  direct_address_conflict: '初判沉默，但有可能直接点名或引用 Nagi',
-  recent_turn_conflict: '初判沉默，但有近期同人已送达回复可核对',
+  direct_address_conflict: 'QQ 寻址和模型对当前请求的判定有分歧',
+  recent_turn_conflict: '核对当前需求与近期同人已送达回复',
+  unverified_turn_conflict: '核对初判未能绑定的已送达回合',
+  unsupported_group_address: '初判有当前需求，但缺少对全群求助的依据',
+  recipient_evidence_conflict: '收话对象和所给的寻址依据有分歧',
+  current_address_conflict: '当前正文的独立寻址判断有分歧',
 }
 const PARTICIPATION_REVIEW_OUTCOMES: Record<string, string> = {
   accepted: '采纳复核判定',
   kept: '维持初判结果',
   unavailable: '独立复核不可用',
   failed: '复核请求失败',
+}
+const PARTICIPATION_ADDRESSEES: Record<string, string> = {
+  nagi: 'Nagi', other: '其他群友', group: '全群', unknown: '待确认',
+}
+const PARTICIPATION_RECIPIENT_EVIDENCE: Record<string, string> = {
+  protocol: 'QQ 艾特或引用', turn: '同一发言者的已送达回复',
+  self_address: '当前正文寻址', group_request: '公开求助', none: '依据不足',
+}
+const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
+  needed: '需要回应', open_help: '公开求助', social_invitation: '活动邀约', none: '无需回应',
+}
+const PARTICIPATION_TASK_SCOPES: Record<string, string> = {
+  new_request: '新的请求', same_request: '同一请求', unknown: '关联待确认',
 }
 const GROUP_STATUSES: Record<string, string> = {
   complete: '判定完成',
@@ -129,6 +146,23 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         </>}
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
         <dd>{GROUP_RELATIONS[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
+        {participation.addressee && <>
+          <dt className="text-muted-foreground">当前收话人</dt>
+          <dd>{PARTICIPATION_ADDRESSEES[participation.addressee]}
+            {participation.recipientEvidence && <span className="text-muted-foreground"> · {PARTICIPATION_RECIPIENT_EVIDENCE[participation.recipientEvidence]}</span>}
+          </dd>
+        </>}
+        {participation.responseNeed && <>
+          <dt className="text-muted-foreground">当前回复需求</dt>
+          <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed]}
+            {participation.taskScope && <span className="text-muted-foreground"> · {PARTICIPATION_TASK_SCOPES[participation.taskScope]}</span>}
+          </dd>
+        </>}
+        {participation.proposedCandidateId && participation.proposedCandidateId !== 'none' &&
+          participation.proposedCandidateId !== participation.candidateId && participation.proposedCandidateId !== participation.expiredCandidateId && <>
+          <dt className="text-muted-foreground">未绑定的历史候选</dt>
+          <dd className="font-mono">{participation.proposedCandidateId}</dd>
+        </>}
         {participation.candidateId && <>
           <dt className="text-muted-foreground">{shadow ? '旁路所选对话' : '所选对话'}</dt>
           <dd className="font-mono">{participation.candidateId}</dd>

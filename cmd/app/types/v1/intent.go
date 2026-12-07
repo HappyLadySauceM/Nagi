@@ -70,11 +70,16 @@ type DecisionDetail struct {
 }
 
 type GroupParticipationDetail struct {
-	InitialRelation    string `json:",omitempty"`
-	Correction         string `json:",omitempty"`
-	ExpiredCandidateID string `json:",omitempty"`
-	ReviewReason       string `json:",omitempty"`
-	ReviewOutcome      string `json:",omitempty"`
+	InitialRelation     string `json:",omitempty"`
+	Correction          string `json:",omitempty"`
+	ExpiredCandidateID  string `json:",omitempty"`
+	ReviewReason        string `json:",omitempty"`
+	ReviewOutcome       string `json:",omitempty"`
+	Addressee           string `json:",omitempty"`
+	ResponseNeed        string `json:",omitempty"`
+	RecipientEvidence   string `json:",omitempty"`
+	TaskScope           string `json:",omitempty"`
+	ProposedCandidateID string `json:",omitempty"`
 
 	Status              string
 	Relation            string
