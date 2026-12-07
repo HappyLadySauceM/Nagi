@@ -62,6 +62,9 @@ type Transport struct {
 	conn      *websocket.Conn
 	connected atomic.Bool
 	closed    atomic.Bool
+	// dialing is false while an operator holds this endpoint disconnected.
+	// dialing 为 false 时操作者要求保持断开，Run 不再拨号。
+	dialing atomic.Bool
 }
 
 // NewTransport creates a disconnected transport; call Attach once before Run.
@@ -82,7 +85,9 @@ func NewTransport(opts Options, logger *slog.Logger) *Transport {
 	if opts.WriteTimeout <= 0 {
 		opts.WriteTimeout = defaultWriteTimeout
 	}
-	return &Transport{opts: opts, logger: logger}
+	transport := &Transport{opts: opts, logger: logger}
+	transport.dialing.Store(true)
+	return transport
 }
 
 // Attach binds the frame receivers before Run starts any goroutine.
@@ -101,6 +106,13 @@ func (t *Transport) Run(ctx context.Context) {
 			t.disconnect()
 			return
 		}
+		if !t.dialing.Load() {
+			t.disconnect()
+			if !sleep(ctx, 200*time.Millisecond) {
+				return
+			}
+			continue
+		}
 		conn, resp, err := t.dial(ctx)
 		if err != nil {
 			if resp != nil {
@@ -116,7 +128,10 @@ func (t *Transport) Run(ctx context.Context) {
 			continue
 		}
 		backoff = t.opts.ReconnectInitial
-		t.setConn(conn)
+		if !t.setConn(conn) {
+			_ = conn.Close()
+			continue
+		}
 		t.logger.Info("onebot: connected", "endpoint", endpointOf(t.opts.URL))
 		err = t.readPump(ctx, conn)
 		t.disconnect()
@@ -155,6 +170,21 @@ func (t *Transport) Send(ctx context.Context, action obdomain.Action, echo strin
 // Connected implements application.Transport.
 // Connected 实现 application.Transport。
 func (t *Transport) Connected() bool { return t.connected.Load() }
+
+// SetDialing holds or releases the reconnect loop without closing the transport.
+// SetDialing 暂停或恢复重连，不把传输标记为永久关闭。
+func (t *Transport) SetDialing(enabled bool) {
+	t.mu.Lock()
+	t.dialing.Store(enabled)
+	t.mu.Unlock()
+	if !enabled {
+		t.disconnect()
+	}
+}
+
+// Dialing reports whether the operator still wants this endpoint to connect.
+// Dialing 报告操作者是否仍要求该端点保持连接。
+func (t *Transport) Dialing() bool { return t.dialing.Load() }
 
 // Close marks the transport closed and drops the current connection.
 // Close 标记传输关闭并断开当前连接；Run 将随后退出。
@@ -253,11 +283,17 @@ func (t *Transport) routeFrame(data []byte) {
 	}
 }
 
-func (t *Transport) setConn(conn *websocket.Conn) {
+// setConn stores the live socket unless dialing was turned off while the handshake ran.
+// setConn 保存连接；握手期间若已禁用则拒绝接管，由调用方关闭该套接字。
+func (t *Transport) setConn(conn *websocket.Conn) bool {
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.dialing.Load() || t.closed.Load() {
+		return false
+	}
 	t.conn = conn
-	t.mu.Unlock()
 	t.connected.Store(conn != nil)
+	return true
 }
 
 func (t *Transport) disconnect() {

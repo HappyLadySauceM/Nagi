@@ -4,6 +4,8 @@
 package system
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -33,6 +35,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/status", h.Status)
 	mux.HandleFunc("GET /api/v1/accounts", h.Accounts)
 	mux.HandleFunc("GET /api/v1/accounts/{bot_id}", h.Account)
+	mux.HandleFunc("PUT /api/v1/accounts/{bot_id}/connection", h.SetConnection)
 }
 
 // Livez reports process liveness without touching external dependencies.
@@ -73,6 +76,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 			Endpoint:      item.Endpoint,
 			ExpectedQQ:    item.ExpectedQQ,
 			Connected:     item.Connected,
+			Enabled:       item.Enabled,
 			SelfIDKnown:   item.SelfIDKnown,
 			Rejected:      item.Rejected,
 			HeartbeatSeen: item.HeartbeatSeen,
@@ -111,6 +115,60 @@ func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
 			Endpoint:      item.Endpoint,
 			ExpectedQQ:    item.ExpectedQQ,
 			Connected:     item.Connected,
+			Enabled:       item.Enabled,
+			SelfIDKnown:   item.SelfIDKnown,
+			Rejected:      item.Rejected,
+			HeartbeatSeen: item.HeartbeatSeen,
+		}
+		if at, ok := syncedAt[item.BotID]; ok {
+			view.SyncedAt = at.Format(time.RFC3339)
+		}
+		if item.HeartbeatSeen {
+			view.LastHeartbeatAt = item.LastHeartbeatAt.Format(time.RFC3339)
+		}
+		common.WriteSuccess(w, view)
+		return
+	}
+	common.WriteFailure(w, http.StatusNotFound, "bot account not configured")
+}
+
+// SetConnection enables or disables dialing for one account.
+// SetConnection 启用或禁用一个账号的拨号。
+func (h *Handler) SetConnection(w http.ResponseWriter, r *http.Request) {
+	botID, err := strconv.ParseInt(r.PathValue("bot_id"), 10, 64)
+	if err != nil || botID <= 0 {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid bot id")
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid connection payload")
+		return
+	}
+	if err := h.svcCtx.Accounts.SetConnectionEnabled(botID, body.Enabled); err != nil {
+		if errors.Is(err, svc.ErrAccountNotFound) {
+			common.WriteFailure(w, http.StatusNotFound, "bot account not configured")
+			return
+		}
+		h.svcCtx.Logger.Warn("save connection hold failed", "bot_id", botID, "error", err)
+		common.WriteFailure(w, http.StatusInternalServerError, "save connection hold failed")
+		return
+	}
+	nicknames, syncedAt := h.storedAccounts(r)
+	for _, item := range h.svcCtx.Accounts.Snapshot() {
+		if item.BotID != botID {
+			continue
+		}
+		view := v1.AccountView{
+			BotID:         item.BotID,
+			Nickname:      nicknames[item.BotID],
+			Endpoint:      item.Endpoint,
+			ExpectedQQ:    item.ExpectedQQ,
+			Connected:     item.Connected,
+			Enabled:       item.Enabled,
 			SelfIDKnown:   item.SelfIDKnown,
 			Rejected:      item.Rejected,
 			HeartbeatSeen: item.HeartbeatSeen,

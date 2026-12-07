@@ -34,6 +34,7 @@ function toAccountSummary(raw: unknown): AccountSummary {
     nickname: readString(record, 'nickname', ACCOUNTS_ENDPOINT, ''),
     endpoint: readString(record, 'endpoint', ACCOUNTS_ENDPOINT, ''),
     connected: readBoolean(record, 'connected', ACCOUNTS_ENDPOINT),
+    enabled: readBoolean(record, 'enabled', ACCOUNTS_ENDPOINT, true),
     selfIdKnown: readBoolean(record, 'self_id_known', ACCOUNTS_ENDPOINT, false),
     heartbeatSeen: readBoolean(record, 'heartbeat_seen', ACCOUNTS_ENDPOINT, false),
   }

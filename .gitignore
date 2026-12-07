@@ -14,6 +14,7 @@ configs/config.yaml
 
 # 本地代码审查记录
 /.review/
+/.remote/
 
 # 测试与覆盖率
 coverage*

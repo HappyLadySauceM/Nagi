@@ -45,6 +45,7 @@ describe('toAccountsSnapshot', () => {
           endpoint: 'ws://127.0.0.1:3001',
           expected_qq: 10001,
           connected: true,
+          enabled: true,
           self_id_known: true,
           heartbeat_seen: true,
           last_heartbeat: '2026-10-25T10:00:00Z',
@@ -52,6 +53,7 @@ describe('toAccountsSnapshot', () => {
         {
           endpoint: 'ws://127.0.0.1:3002',
           connected: false,
+          enabled: false,
           self_id_known: false,
           rejected: 'endpoint reports QQ 20002, expected 10002',
         },
@@ -62,9 +64,11 @@ describe('toAccountsSnapshot', () => {
     expect(snapshot.dbConfigured).toBe(true)
     expect(snapshot.accounts).toHaveLength(2)
     expect(snapshot.accounts[0].botId).toBe(10001)
+    expect(snapshot.accounts[0].enabled).toBe(true)
     expect(snapshot.accounts[0].nickname).toBe('小雪')
     expect(snapshot.accounts[0].heartbeatSeen).toBe(true)
     expect(snapshot.accounts[1].botId).toBeUndefined()
+    expect(snapshot.accounts[1].enabled).toBe(false)
     expect(snapshot.accounts[1].rejected).toContain('expected 10002')
   })
 

@@ -161,6 +161,13 @@ func Run(ctx context.Context, opts options.Options) error {
 		go runRetentionSweep(runCtx, logger, rt.Conversation, rt.SettingsProvider)
 	}
 
+	holds, holdErr := svc.LoadConnectionHolds("")
+	if holdErr != nil {
+		logger.Warn("connection holds unreadable", "error", holdErr)
+	} else {
+		svcCtx.Accounts.ApplyHolds(holds)
+	}
+
 	apiDone := make(chan struct{})
 	apiErrs := make(chan error, 1)
 	if cfg.Server.Enabled {

@@ -25,12 +25,71 @@ type AccountConnection struct {
 	rejected      string
 	nickname      string
 	verifiedBotID int64
+	rememberedBot int64
+	setDialing    func(bool)
+	dialing       func() bool
+	heldOpen      bool
 }
 
 // NewAccountConnection binds an endpoint to its client.
 // NewAccountConnection 将端点与客户端绑定。
 func NewAccountConnection(endpoint string, expectedQQ int64, client *obapp.ClientService) *AccountConnection {
-	return &AccountConnection{Endpoint: endpoint, ExpectedQQ: expectedQQ, Client: client}
+	return &AccountConnection{Endpoint: endpoint, ExpectedQQ: expectedQQ, Client: client, heldOpen: true}
+}
+
+// BindDial attaches the transport dial switch. Unbound connections stay enabled.
+// BindDial 绑定传输层拨号开关。未绑定时连接保持启用。
+func (c *AccountConnection) BindDial(set func(bool), current func() bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.setDialing = set
+	c.dialing = current
+}
+
+// SetDialing asks the transport to connect or stay disconnected.
+// SetDialing 要求传输层连接或保持断开。
+func (c *AccountConnection) SetDialing(enabled bool) {
+	c.mu.Lock()
+	set := c.setDialing
+	if c.dialing == nil {
+		c.heldOpen = enabled
+	}
+	c.mu.Unlock()
+	if set != nil {
+		set(enabled)
+	}
+}
+
+// Dialing reports whether this endpoint is allowed to connect.
+// Dialing 报告该端点是否允许连接。
+func (c *AccountConnection) Dialing() bool {
+	c.mu.RLock()
+	current := c.dialing
+	heldOpen := c.heldOpen
+	c.mu.RUnlock()
+	if current != nil {
+		return current()
+	}
+	return heldOpen
+}
+
+// RememberBot keeps the last known account id so a held endpoint can be enabled again.
+// RememberBot 记住最近的账号号，禁用后仍能按该号码重新启用。
+func (c *AccountConnection) RememberBot(id int64) {
+	if id <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.rememberedBot = id
+	c.mu.Unlock()
+}
+
+// RememberedBot returns the id stored for a held endpoint.
+// RememberedBot 返回为禁用端点记住的账号号。
+func (c *AccountConnection) RememberedBot() (int64, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.rememberedBot, c.rememberedBot > 0
 }
 
 // Reject marks the connection unusable and records why, for example when the
@@ -142,6 +201,7 @@ type AccountStatus struct {
 	Endpoint        string
 	ExpectedQQ      int64
 	Connected       bool
+	Enabled         bool
 	SelfIDKnown     bool
 	Rejected        string
 	HeartbeatSeen   bool
@@ -152,8 +212,9 @@ type AccountStatus struct {
 // defines the single-account default rule.
 // Accounts 是账号注册表：按 bot id 路由发送与查询，并定义单账号默认规则。
 type Accounts struct {
-	mu   sync.RWMutex
-	list []*AccountConnection
+	mu    sync.RWMutex
+	list  []*AccountConnection
+	holds *ConnectionHolds
 }
 
 // NewAccounts builds an empty registry.
@@ -263,11 +324,18 @@ func (a *Accounts) Snapshot() []AccountStatus {
 	out := make([]AccountStatus, 0, len(list))
 	for _, conn := range list {
 		status := conn.Status()
+		botID := int64(status.SelfID)
+		if botID == 0 {
+			if id, ok := conn.RememberedBot(); ok {
+				botID = id
+			}
+		}
 		item := AccountStatus{
-			BotID:           int64(status.SelfID),
+			BotID:           botID,
 			Endpoint:        conn.Endpoint,
 			ExpectedQQ:      conn.ExpectedQQ,
 			Connected:       status.Connected,
+			Enabled:         conn.Dialing(),
 			SelfIDKnown:     status.SelfIDKnown,
 			Rejected:        conn.Rejected(),
 			HeartbeatSeen:   status.HeartbeatSeen,
