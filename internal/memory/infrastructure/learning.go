@@ -64,8 +64,12 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if selfReport && strings.TrimSpace(proposal.Value) != "" {
 		lookupValue = proposal.Value
 	}
-	if personal {
-		blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, domain.ProfileObservation{Predicate: category, Value: lookupValue, EvidenceKind: proposal.Kind})
+	explicitRelearning := personal && selfReport && proposal.Explicit && strings.TrimSpace(proposal.Value) != "" &&
+		strings.Contains(strings.ToLower(evidence), strings.ToLower(strings.TrimSpace(proposal.Value)))
+	if personal || relationship {
+		blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, domain.ProfileObservation{
+			Predicate: category, Value: lookupValue, EvidenceKind: proposal.Kind,
+		}, explicitRelearning)
 		if err != nil || blocked {
 			return false, false, "", err
 		}
@@ -115,6 +119,19 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	}
 	if existingStatus == domain.StatusSuperseded {
 		return false, false, "", nil
+	}
+	if duplicate && personal {
+		var canonical domain.ProfileObservation
+		if err = tx.QueryRow(ctx, `SELECT COALESCE(m.category,''),`+learningValue+`,m.evidence_kind FROM memories m WHERE m.memory_id=$1`, id).
+			Scan(&canonical.Predicate, &canonical.Value, &canonical.EvidenceKind); err != nil {
+			return false, false, "", err
+		}
+		if canonical.Predicate != category || !strings.EqualFold(strings.TrimSpace(canonical.Value), strings.TrimSpace(lookupValue)) {
+			blocked, err := profileCopyBlocked(ctx, tx, scope, source.ID, sender, canonical, explicitRelearning)
+			if err != nil || blocked {
+				return false, false, "", err
+			}
+		}
 	}
 	if !duplicate {
 		if allowed, err := r.memoryStorageAllows(ctx, tx, item.BotID, scope.ConversationID, item.Content); err != nil || !allowed {

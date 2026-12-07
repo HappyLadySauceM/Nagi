@@ -768,6 +768,16 @@ func (s *Service) ListExtractionJobs(ctx context.Context, f domain.ExtractionJob
 // authorization generation are still valid.
 // RetryExtractionJob 仅在来源与授权代际仍然有效时重启一个失败任务。
 func (s *Service) RetryExtractionJob(ctx context.Context, jobID string) error {
+	return s.retryExtractionJob(ctx, jobID, "failed")
+}
+
+// RecheckExtractionJob requeues a completed source for evaluation under current learning rules.
+// RecheckExtractionJob 将已完成的来源重新排队，按当前学习规则评估。
+func (s *Service) RecheckExtractionJob(ctx context.Context, jobID string) error {
+	return s.retryExtractionJob(ctx, jobID, "done")
+}
+
+func (s *Service) retryExtractionJob(ctx context.Context, jobID, expectedStatus string) error {
 	if _, err := uuid.Parse(jobID); err != nil {
 		return fmt.Errorf("%w: %q", ErrInvalidID, jobID)
 	}
@@ -782,7 +792,7 @@ func (s *Service) RetryExtractionJob(ctx context.Context, jobID string) error {
 	if !found {
 		return ErrExtractionJobNotFound
 	}
-	if job.Status != "failed" || job.ManualRetries >= DefaultManualRetryLimit {
+	if job.Status != expectedStatus || job.ManualRetries >= DefaultManualRetryLimit {
 		return ErrExtractionJobState
 	}
 	if job.MessageID == 0 || !job.SourceAvailable {
@@ -796,7 +806,17 @@ func (s *Service) RetryExtractionJob(ctx context.Context, jobID string) error {
 	// as the update. Do not resolve authorization outside that transaction here.
 	// 仓储层在同一事务内、持有同一记忆授权锁时复核来源、状态与授权；服务层不再
 	// 在事务外解析授权，避免检查与更新之间出现撤权窗口。
-	retried, err := repo.RetryExtractionJob(ctx, jobID, DefaultManualRetryLimit)
+	retry := repo.RetryExtractionJob
+	if expectedStatus == "done" {
+		rechecker, ok := repo.(interface {
+			RecheckExtractionJob(context.Context, string, int) (bool, error)
+		})
+		if !ok {
+			return fmt.Errorf("memory: extraction recheck repository unavailable")
+		}
+		retry = rechecker.RecheckExtractionJob
+	}
+	retried, err := retry(ctx, jobID, DefaultManualRetryLimit)
 	if err != nil {
 		return err
 	}

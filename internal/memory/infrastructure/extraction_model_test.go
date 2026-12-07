@@ -184,7 +184,7 @@ func TestExtractionRecoversOnlySourceBackedCorrectionPreviousValue(t *testing.T)
 	const proposals = `{"candidates":[
  {"content":"现在偏爱徒步","confidence":0.98,"source_message_id":21,"subject":"sender","learning":{"category":"运动偏好","kind":"self_report","action":"correct","evidence":"现在最喜欢徒步","explicit":true}},
  {"content":"现在偏爱游泳","confidence":0.98,"source_message_id":22,"subject":"sender","learning":{"category":"运动偏好","kind":"self_report","action":"correct","evidence":"现在最喜欢游泳","explicit":true}}]}`
-	const attributions = `{"approved":[{"index":0,"value":"徒步","previous":"长跑"},{"index":1,"value":"游泳","previous":"马拉松"}]}`
+	const attributions = `{"approved":[{"index":0,"value":"徒步","explicit":true,"previous":"长跑"},{"index":1,"value":"游泳","explicit":true,"previous":"马拉松"}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Messages []struct{ Role, Content string }
@@ -216,7 +216,7 @@ func TestExtractionRecoversOnlySourceBackedCorrectionPreviousValue(t *testing.T)
 		},
 		MaxRunes: 600,
 	})
-	if err != nil || len(got) != 1 || got[0].Learning.Previous != "长跑" || !got[0].Learning.PreviousQuoted || !got[0].Learning.Verified {
+	if err != nil || len(got) != 1 || got[0].Learning.Previous != "长跑" || !got[0].Learning.PreviousQuoted || !got[0].Learning.Verified || !got[0].Learning.Explicit {
 		t.Fatalf("correction source binding failed: %+v %v", got, err)
 	}
 }

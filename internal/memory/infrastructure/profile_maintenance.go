@@ -376,14 +376,24 @@ func forgetProfile(ctx context.Context, tx *db.Tx, key profileLifecycleKeyValue,
 		group = strings.Replace(group, " AND f.portable=$5", " AND ($5::boolean OR NOT $5::boolean)", 1)
 	}
 	_, err := tx.Exec(ctx, `
- WITH gone AS (
-   DELETE FROM memories WHERE memory_id IN (SELECT f.id FROM `+profileRows+` f WHERE `+group+`
-   AND NOT f.forget AND ($8 OR (f.archived_at IS NOT NULL AND NOT f.pinned AND f.purge_after<=statement_timestamp())))
+ WITH candidates AS (
+   SELECT f.id,m.source_message_id FROM `+profileRows+` f JOIN memories m ON m.memory_id=f.id WHERE `+group+`
+   AND NOT f.forget AND ($8 OR (f.archived_at IS NOT NULL AND NOT f.pinned AND f.purge_after<=statement_timestamp()))
+ ), sealed AS (
+   INSERT INTO forgotten_memory_origins(id,memory_id,message_id,category,subject_type,subject_id)
+   SELECT gen_random_uuid(),f.id,s.message_id,'','user',$2::bigint::text
+   FROM candidates f JOIN LATERAL (
+     SELECT f.source_message_id AS message_id WHERE f.source_message_id IS NOT NULL
+     UNION SELECT x.message_id FROM memory_fact_sources x WHERE x.memory_id=f.id
+   ) s ON true WHERE $8
+   ON CONFLICT(memory_id,message_id) DO UPDATE SET category=''
+ ), gone AS (
+   DELETE FROM memories WHERE memory_id IN (SELECT id FROM candidates)
    RETURNING archive_reason
  )
- INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent)
+ INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent,forgotten_at)
  SELECT gen_random_uuid(),'profile',`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$6::uuid")+`,
-   CASE WHEN $8 THEN 'manual' ELSE COALESCE(gone.archive_reason,'manual') END,$8 FROM gone LIMIT 1
+   CASE WHEN $8 THEN 'manual' ELSE COALESCE(gone.archive_reason,'manual') END,$8,clock_timestamp() FROM gone LIMIT 1
  ON CONFLICT(kind,fingerprint) DO UPDATE SET permanent=forgotten_memories.permanent OR EXCLUDED.permanent,
    forgotten_at=clock_timestamp(),reason=EXCLUDED.reason`, append(key.args(), permanent)...)
 	return err
@@ -447,20 +457,28 @@ func profileHasCapacity(ctx context.Context, tx *db.Tx, botID, userID int64, cap
 	return allowed, err
 }
 
-func profileCopyBlocked(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, messageID, userID int64, observation domain.ProfileObservation) (bool, error) {
+func profileCopyBlocked(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, messageID, userID int64, observation domain.ProfileObservation, explicitRelearning bool) (bool, error) {
 	var blocked bool
 	err := tx.QueryRow(ctx, `
  SELECT EXISTS (
    SELECT 1 FROM forgotten_memories x JOIN messages s ON s.id=$6
-   WHERE x.kind='profile' AND (
-   x.fingerprint=`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$5::uuid")+`
-   OR x.fingerprint=`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "'"+portableProfileScope+"'::uuid")+`)
-     AND (x.permanent OR s.created_at<=x.forgotten_at)
+   WHERE (x.kind='profile_legacy_cutoff' AND
+     x.fingerprint=encode(sha256(convert_to(jsonb_build_array($1::bigint::text,$2::bigint::text)::text,'UTF8')),'hex')
+       AND s.created_at<=x.forgotten_at)
+   OR (x.kind='profile' AND (
+     (x.fingerprint=`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$5::uuid")+`
+       AND (s.created_at<=x.forgotten_at OR (x.permanent AND NOT $8)))
+     OR (x.fingerprint=`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "'"+portableProfileScope+"'::uuid")+`
+       AND (x.permanent OR s.created_at<=x.forgotten_at))
+   ))
+ ) OR EXISTS (
+   SELECT 1 FROM forgotten_memory_origins x
+   WHERE x.message_id=$6 AND x.category='' AND x.subject_type='user' AND x.subject_id=$2::bigint::text
  ) OR EXISTS (
    SELECT 1 FROM `+profileRows+` f JOIN messages s ON s.id=f.source_message_id
    WHERE f.bot_id=$1 AND f.user_id=$2 AND f.predicate=$3 AND lower(btrim(f.value))=$4 AND s.conversation_id=$5::uuid
      AND f.archived_at IS NOT NULL AND f.evidence_kind=$7
- )`, scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)), scope.ConversationID, messageID, observation.EvidenceKind).Scan(&blocked)
+ )`, scope.BotID, userID, observation.Predicate, strings.ToLower(strings.TrimSpace(observation.Value)), scope.ConversationID, messageID, observation.EvidenceKind, explicitRelearning).Scan(&blocked)
 	return blocked, err
 }
 
@@ -514,8 +532,8 @@ func forgetLegacyProfileCopies(ctx context.Context, tx *db.Tx, scope domain.Extr
 
 func recordExplicitProfileForget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, userID int64, observation domain.ProfileObservation) error {
 	_, err := tx.Exec(ctx, `
- INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent)
- VALUES(gen_random_uuid(),'profile',`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$5::uuid")+`,'manual',true)
+ INSERT INTO forgotten_memories(id,kind,fingerprint,reason,permanent,forgotten_at)
+ VALUES(gen_random_uuid(),'profile',`+profileFingerprint("$1", "$2", "$3::text", "$4::text", "$5::uuid")+`,'manual',true,clock_timestamp())
  ON CONFLICT(kind,fingerprint) DO UPDATE SET permanent=true,reason='manual',forgotten_at=clock_timestamp()`,
 		scope.BotID, userID, observation.Predicate, observation.Value, scope.ConversationID)
 	return err

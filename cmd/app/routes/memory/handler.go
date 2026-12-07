@@ -364,7 +364,11 @@ func (h *Handler) RetryExtractionJob(w http.ResponseWriter, r *http.Request) {
 		common.WriteFailure(w, http.StatusBadRequest, "invalid extraction job id")
 		return
 	}
-	err := h.svcCtx.Memory.RetryExtractionJob(r.Context(), id)
+	retry := h.svcCtx.Memory.RetryExtractionJob
+	if r.URL.Query().Get("recheck") == "true" {
+		retry = h.svcCtx.Memory.RecheckExtractionJob
+	}
+	err := retry(r.Context(), id)
 	switch {
 	case err == nil:
 		common.WriteSuccess(w, map[string]any{"retried": true})

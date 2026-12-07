@@ -83,6 +83,16 @@ func (r *Repo) GetExtractionJob(ctx context.Context, id string) (domain.Extracti
 // RetryExtractionJob 在同一记忆授权锁与同一事务内复核来源消息、当前授权代际和
 // 重试状态后，才将一个失败任务重置为 pending，不重置累计尝试次数或超过手动重试上限。
 func (r *Repo) RetryExtractionJob(ctx context.Context, id string, maxManualRetries int) (bool, error) {
+	return r.retryExtractionJob(ctx, id, maxManualRetries, "failed")
+}
+
+// RecheckExtractionJob requeues a completed job under the original source and authorization.
+// RecheckExtractionJob 在原来源及授权仍有效时，将已完成的提取任务重新排队。
+func (r *Repo) RecheckExtractionJob(ctx context.Context, id string, maxManualRetries int) (bool, error) {
+	return r.retryExtractionJob(ctx, id, maxManualRetries, "done")
+}
+
+func (r *Repo) retryExtractionJob(ctx context.Context, id string, maxManualRetries int, expectedStatus string) (bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -104,7 +114,7 @@ func (r *Repo) RetryExtractionJob(ctx context.Context, id string, maxManualRetri
 	if err != nil {
 		return false, err
 	}
-	if status != "failed" || manualRetries >= maxManualRetries || !messageID.Valid {
+	if status != expectedStatus || manualRetries >= maxManualRetries || !messageID.Valid {
 		return false, nil
 	}
 	if err := scopeinfra.LockMemoryAuthorization(ctx, tx, botID, scopeType, scopeID); err != nil {
@@ -124,7 +134,7 @@ func (r *Repo) RetryExtractionJob(ctx context.Context, id string, maxManualRetri
 			j.authorization_event_id, j.status, j.manual_retries,
 			m.memory_authorization_event_id
 		FROM memory_extraction_jobs j
-		JOIN messages m ON m.id=j.message_id
+		JOIN messages m ON m.id=j.message_id AND m.bot_id=j.bot_id AND m.conversation_id=j.conversation_id
 		WHERE j.id=$1
 		FOR UPDATE OF j, m`, id).Scan(&lockedBotID, &lockedScopeType, &lockedScopeID, &lockedMessageID, &lockedAuthorizationEventID, &lockedStatus, &lockedManualRetries, &lockedMessageEventID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -134,7 +144,7 @@ func (r *Repo) RetryExtractionJob(ctx context.Context, id string, maxManualRetri
 		return false, err
 	}
 	if lockedBotID != botID || lockedScopeType != scopeType || lockedScopeID != scopeID ||
-		lockedStatus != "failed" || lockedManualRetries >= maxManualRetries ||
+		lockedStatus != expectedStatus || lockedManualRetries >= maxManualRetries ||
 		!lockedMessageID.Valid || !lockedMessageEventID.Valid ||
 		lockedAuthorizationEventID != authorizationEventID ||
 		lockedMessageEventID.Int64 != authorizationEventID ||
@@ -147,7 +157,7 @@ func (r *Repo) RetryExtractionJob(ctx context.Context, id string, maxManualRetri
 		SET status='pending', round_attempts=0, next_run_at=clock_timestamp(),
 			claim_token=NULL, lease_expires_at=NULL, last_error_code=NULL,
 			manual_retries=manual_retries+1, updated_at=clock_timestamp()
-		WHERE id=$1 AND status='failed' AND manual_retries < $2`, id, maxManualRetries)
+		WHERE id=$1 AND status=$3 AND manual_retries < $2`, id, maxManualRetries, expectedStatus)
 	if err != nil {
 		return false, err
 	}
