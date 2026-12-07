@@ -103,4 +103,20 @@ func TestExtractionManagementHTTPSurface(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status FROM memory_extraction_jobs WHERE id=$1`, jobID).Scan(&status); err != nil || status != "pending" {
 		t.Fatalf("retried job status=%s err=%v", status, err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE memory_extraction_jobs SET status='done',manual_retries=0 WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	recheckReq := httptest.NewRequest(http.MethodPost, "/api/v1/memory-extraction/jobs/"+jobID.String()+"/retry?recheck=true", nil)
+	recheckReq.SetPathValue("id", jobID.String())
+	recheckRec := httptest.NewRecorder()
+	handler.RetryExtractionJob(recheckRec, recheckReq)
+	if recheckRec.Code != http.StatusOK {
+		t.Fatalf("recheck status=%d body=%s", recheckRec.Code, recheckRec.Body.String())
+	}
+	var attempts, roundAttempts, manualRetries int
+	if err := pool.QueryRow(ctx, `SELECT status,attempts,round_attempts,manual_retries FROM memory_extraction_jobs WHERE id=$1`, jobID).
+		Scan(&status, &attempts, &roundAttempts, &manualRetries); err != nil || status != "pending" || attempts != 4 || roundAttempts != 0 || manualRetries != 1 {
+		t.Fatalf("rechecked job status=%s attempts=%d round_attempts=%d manual_retries=%d err=%v", status, attempts, roundAttempts, manualRetries, err)
+	}
+
 }

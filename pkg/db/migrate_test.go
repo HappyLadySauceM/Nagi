@@ -250,3 +250,50 @@ func TestUnifiedMemoryBackfillPreservesProfilesAndRollsBackNewWrites(t *testing.
 	assert(`SELECT EXISTS(SELECT 1 FROM memory_consent_proposals WHERE id=$1 AND status='invalidated')`, pending)
 
 }
+
+func TestLegacyProfileForgetCutoffBackfill(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply := func(direction string) {
+		t.Helper()
+		sql, err := fs.ReadFile(migrations.FS, "20261207003000_legacy_profile_forget_cutoff."+direction+".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(sql))
+	}
+	apply("down")
+	exec(`INSERT INTO memory_events(id,bot_id,memory_id,operation,created_at)
+ VALUES (gen_random_uuid(),99101,'faf1f85b-04c0-4b15-a306-d61a11e946ce','DELETE','2026-12-07 02:11Z'),
+ (gen_random_uuid(),99101,'7e2133fe-b2de-4840-997a-bcf7f67b5dbd','DELETE','2026-12-07 02:12Z')`)
+	exec(`INSERT INTO admin_audit_logs(actor,action,resource,created_at)
+ VALUES ('admin','PATCH','/api/v1/memory-profiles/personal/99202/entries/faf1f85b-04c0-4b15-a306-d61a11e946ce','2026-12-07 02:11:01Z'),
+ ('admin','PATCH','/api/v1/memory-profiles/group/99404/entries/7e2133fe-b2de-4840-997a-bcf7f67b5dbd','2026-12-07 02:12:01Z'),
+ ('admin','PATCH','/api/v1/memory-profiles/personal/99303/entries/3caa2bba-9b6f-40fb-82e8-788d1319c96a','2026-12-07 02:13Z')`)
+	apply("up")
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM forgotten_memories WHERE kind='profile_legacy_cutoff'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("legacy deletions converted=%d err=%v", count, err)
+	}
+	var exact bool
+	if err := tx.QueryRow(ctx, `SELECT fingerprint=encode(sha256(convert_to(jsonb_build_array('99101','99202')::text,'UTF8')),'hex')
+ AND forgotten_at='2026-12-07 02:11:00Z'::timestamptz AND permanent
+ FROM forgotten_memories WHERE kind='profile_legacy_cutoff'`).Scan(&exact); err != nil || !exact {
+		t.Fatalf("legacy cutoff did not preserve deletion provenance: %v %v", exact, err)
+	}
+	apply("down")
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM forgotten_memories WHERE kind='profile_legacy_cutoff'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("legacy cutoffs remaining after rollback=%d err=%v", count, err)
+	}
+}

@@ -63,7 +63,7 @@ func (r *Repo) WriteProfileEntry(ctx context.Context, write domain.ProfileEntryW
 	if write.Kind == "personal" {
 		subject, visibility, owner = domain.SubjectUser, domain.VisibilityConversation, scope.ConversationID
 		observation := domain.ProfileObservation{Predicate: write.Category, Value: write.Content, EvidenceKind: domain.EvidenceObservation}
-		blocked, err := profileCopyBlocked(ctx, tx, scope, write.SourceMessageID, sender, observation)
+		blocked, err := profileCopyBlocked(ctx, tx, scope, write.SourceMessageID, sender, observation, false)
 		if err != nil {
 			return "", err
 		}

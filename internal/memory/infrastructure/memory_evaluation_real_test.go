@@ -101,7 +101,7 @@ func TestMemoryRealModelEvaluation(t *testing.T) {
 			for _, candidate := range candidates {
 				if candidate.Learning != nil && candidate.Subject == "sender" && candidate.Learning.Kind == domain.EvidenceSelfReport && candidate.Learning.Action == "remember" {
 					total++
-					if candidate.SourceMessageID == fixture.wantID && candidate.Learning.Value == fixture.want {
+					if candidate.SourceMessageID == fixture.wantID && candidate.Learning.Value == fixture.want && candidate.Learning.Verified && candidate.Learning.Explicit {
 						matched++
 					}
 				}

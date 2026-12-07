@@ -316,7 +316,7 @@ func TestProfileMaintenanceArchivesOnlyEquivalentEvidenceAndRespectsRevocation(t
 	}
 }
 
-func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
+func TestProfileForgetRequiresFreshExplicitEvidence(t *testing.T) {
 	f := newMaintenanceFixture(t, 998761)
 	repo, _ := NewRepo(f.pool)
 	value := "纸雕" + uuid.NewString()[:8]
@@ -334,13 +334,13 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	learn := func(id int64) {
+	learn := func(id int64, category string, explicit bool) string {
 		t.Helper()
 		candidate := memory
 		candidate.SourceMessageID = id
 		candidate.Confidence = 0.95
-		candidate.Learning = &domain.LearningProposal{Category: "interest", Value: value, Evidence: text,
-			Action: "remember", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}
+		candidate.Learning = &domain.LearningProposal{Category: category, Value: value, Evidence: text,
+			Action: "remember", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: explicit}
 		tx, err := f.pool.Begin(f.ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -349,18 +349,24 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		if err = LockMemoryMutation(f.ctx, tx, f.bot); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
-			domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {
+		_, _, memoryID, err := repo.storeLearnedMemory(f.ctx, tx, scope,
+			domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if err = tx.Commit(f.ctx); err != nil {
 			t.Fatal(err)
 		}
+		return memoryID
 	}
-	learn(source)
+	firstID := learn(source, "interest", true)
+	additional := f.message(t, text)
+	if id := learn(additional, "interest", true); firstID == "" || id != firstID {
+		t.Fatalf("expected both original sources to support one profile: %q %q", firstID, id)
+	}
 	var id string
 	var revision time.Time
-	if err = f.pool.QueryRow(f.ctx, `SELECT id::text,created_at FROM `+profileRows+` p WHERE source_message_id=$1`, source).Scan(&id, &revision); err != nil {
+	if err = f.pool.QueryRow(f.ctx, `SELECT id::text,GREATEST(created_at,lifecycle_at) FROM `+profileRows+` p WHERE source_message_id=$1`, source).Scan(&id, &revision); err != nil {
 		t.Fatal(err)
 	}
 	if err = repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, id, revision, domain.MemoryForget); err != nil {
@@ -370,20 +376,33 @@ func TestProfileForgetRemovesLegacyCopyAndBlocksNewDerivedItems(t *testing.T) {
 		t.Fatalf("legacy memory survived explicit profile forget: %v %v", found, err)
 	}
 	freshSource := f.message(t, text)
-	learn(freshSource)
-	var remaining int
-	if err = f.pool.QueryRow(f.ctx, `SELECT count(*) FROM `+profileRows+` p WHERE bot_id=$1 AND user_id=$2`, f.bot, f.user).Scan(&remaining); err != nil || remaining != 0 {
-		t.Fatalf("forgotten profile returned after replay: %d %v", remaining, err)
+	if id := learn(freshSource, "interest", false); id != "" {
+		t.Fatalf("non-explicit evidence relearned the deleted fact: %s", id)
 	}
-	tx, err := f.pool.Begin(f.ctx)
-	if err != nil {
+	for _, old := range []int64{source, additional} {
+		if id := learn(old, "different model category", true); id != "" {
+			t.Fatalf("old source %d restored the fact under a different category: %s", old, id)
+		}
+	}
+	newID := learn(freshSource, "interest", true)
+	if newID == "" || newID == firstID {
+		t.Fatalf("explicit new evidence did not create a new fact: %q to %q", firstID, newID)
+	}
+	if id := learn(source, "interest", true); id != "" {
+		t.Fatalf("old evidence was applied after relearning: %s", id)
+	}
+	var freshOnly bool
+	if err = f.pool.QueryRow(f.ctx, `SELECT count(*)=1 AND min(message_id)=$2 FROM memory_fact_sources WHERE memory_id=$1`, newID, freshSource).Scan(&freshOnly); err != nil || !freshOnly {
+		t.Fatalf("new fact has evidence other than the new message: %v %v", freshOnly, err)
+	}
+	if err = f.pool.QueryRow(f.ctx, `SELECT updated_at FROM memories WHERE memory_id=$1`, newID).Scan(&revision); err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(f.ctx)
-	observation := domain.ProfileObservation{Predicate: "interest", Value: value}
-	blocked, err := profileCopyBlocked(f.ctx, tx, scope, freshSource, f.user, observation)
-	if err != nil || !blocked {
-		t.Fatalf("forgotten group copy returned after replay: blocked=%v err=%v", blocked, err)
+	if err = repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, newID, revision, domain.MemoryForget); err != nil {
+		t.Fatal(err)
+	}
+	if id := learn(freshSource, "interest", true); id != "" {
+		t.Fatalf("second delete reused the relearned source: %s", id)
 	}
 }
 
