@@ -8,7 +8,7 @@ import { RefreshCw } from 'lucide-react'
 import { apiRequest } from '../../lib/api/client'
 import { asRecord, readNumber } from '../../lib/api/adapters/guard'
 import { Select } from '../../components/ui/select'
-import { LiveDecisionLog } from './live-decision-log'
+import { LiveDecisionLog, decisionHistoryClosed } from './live-decision-log'
 import { useLiveDecisions } from './use-live-decisions'
 import { DecisionDetailSheet } from './flow/decision-detail-sheet'
 import { Button } from '../../components/ui/button'
@@ -98,7 +98,9 @@ function DecisionSummary({ botId, live }: { botId: number; live: ReturnType<type
           <Button variant="outline" size="icon" aria-label="刷新统计" disabled={!authorized || query.isFetching} onClick={() => void query.refetch()}><RefreshCw className={cn('size-4', query.isFetching && 'animate-spin')} /></Button>
         </div>
       </div>
-      {!authorized ? live.error ? <FeedbackState variant="error" title="暂无法读取决策摘要" error={live.error} onRetry={live.reset} /> : <p role="status" className="text-sm text-muted-foreground">正在核验决策摘要授权…</p> : query.isError ? <FeedbackState variant="error" error={query.error} onRetry={() => void query.refetch()} /> : query.isLoading ? (
+      {!authorized ? live.error ? (decisionHistoryClosed(live.error)
+        ? <FeedbackState variant="empty" title="还没有决策摘要" description="开启决策审计后，完成的判断会汇总在这里。" />
+        : <FeedbackState variant="error" title="暂无法读取决策摘要" error={live.error} onRetry={live.reset} />) : <p role="status" className="text-sm text-muted-foreground">正在核验决策摘要授权…</p> : query.isError ? <FeedbackState variant="error" error={query.error} onRetry={() => void query.refetch()} /> : query.isLoading ? (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28" />)}</div>
       ) : value ? (
         <>

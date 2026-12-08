@@ -24,7 +24,7 @@ import { useResetSystemSettings, useSaveSystemSettings, useSystemSettings } from
 
 const SECTIONS: SectionNavItem[] = [
   { id: 'model', label: '模型配置', hint: '模型、凭证与默认选择', icon: BrainCircuit },
-  { id: 'tools', label: '工具与能力', hint: '提供方、运行限制与调用预算', icon: Wrench },
+  { id: 'tools', label: '工具与能力', hint: '联网搜索与运行限制', icon: Wrench },
   { id: 'langfuse', label: 'Langfuse 追踪', hint: '追踪站点、密钥与已保存状态', icon: Activity },
   { id: 'retention', label: '消息与留存', hint: '全局消息保留期限', icon: Archive },
 ]
@@ -139,11 +139,6 @@ export function SettingsPage() {
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
-    const langfuseChanged = langfuseSecretOperation !== 'keep'
-      || draft.langfuse?.enabled !== baseline?.settings.langfuse?.enabled
-      || draft.langfuse?.baseURL !== baseline?.settings.langfuse?.baseURL
-      || draft.langfuse?.publicKey !== baseline?.settings.langfuse?.publicKey
-      || draft.langfuse?.exportRawContent !== baseline?.settings.langfuse?.exportRawContent
     saveMutation.mutate(
       { settings: draft, version: baseline?.version ?? data.version, credentialOperation, langfuseSecretOperation },
       {
@@ -151,7 +146,7 @@ export function SettingsPage() {
           reset(view.settings)
           setBaseline(view)
           forgetCredentials()
-          flash({ tone: 'success', text: langfuseChanged ? '配置已保存，追踪配置需重启 Nagi 后生效' : '配置已保存，立即生效' })
+          flash({ tone: 'success', text: '配置已保存，立即生效' })
           toast.success('系统配置已保存')
         },
         onError: (error) => {
@@ -205,7 +200,6 @@ export function SettingsPage() {
     draft,
     errors,
     credentials: data.credentials,
-    providers: data.providers,
     updateAI: (patch: Partial<SystemSettings['ai']>) => update((next) => Object.assign(next.ai, patch)),
     updateIntent: (patch: Partial<SystemSettings['intent']>) => update((next) => Object.assign(next.intent, patch)),
     updateAgent: (patch: Partial<SystemSettings['agent']>) => update((next) => Object.assign(next.agent, patch)),

@@ -85,6 +85,9 @@ type Service struct {
 	knownPermissions map[string]bool
 	credentials      Credentials
 	logger           *slog.Logger
+	// onChange is signaled after a snapshot replace. It must not call back into Service.
+	// onChange 在快照替换后触发，不得再调用 Service。
+	onChange func()
 }
 
 // NewService validates dependencies and builds the service.
@@ -277,6 +280,7 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 			UpdatedBy: actor,
 			Persisted: false,
 		})
+		s.changed()
 		return s.View(), nil
 	}
 	revision, applied, err := s.repo.Update(ctx, incoming.Clone(), expected, actor)
@@ -287,6 +291,7 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 		return View{}, ErrConflict
 	}
 	s.provider.Store(snapshotOf(revision))
+	s.changed()
 	s.logger.Info("system settings updated",
 		"version", revision.Version, "actor", actor,
 		"ai_enabled", revision.Settings.AI.Enabled,
@@ -348,6 +353,22 @@ func (s *Service) Reset(ctx context.Context, actor string) (View, error) {
 	return s.Update(ctx, s.defaults.Clone(), current.Version, actor)
 }
 
+// OnChange registers the hook invoked after this process stores a new snapshot.
+// The hook must return immediately and must not call back into Service.
+// OnChange 注册本进程写入新快照后的钩子。钩子必须立刻返回，且不得再调用 Service。
+func (s *Service) OnChange(fn func()) {
+	if s == nil {
+		return
+	}
+	s.onChange = fn
+}
+
+func (s *Service) changed() {
+	if s.onChange != nil {
+		s.onChange()
+	}
+}
+
 // Watch polls the stored revision so another replica's save becomes visible
 // here without waiting for a restart.
 // Watch 轮询已存储的修订，使其它副本的保存无需重启即可在此生效。
@@ -387,6 +408,7 @@ func (s *Service) reloadIfChanged(ctx context.Context) error {
 		return nil
 	}
 	s.provider.Store(snapshotOf(revision))
+	s.changed()
 	s.logger.Info("system settings reloaded from database", "version", revision.Version)
 	return nil
 }

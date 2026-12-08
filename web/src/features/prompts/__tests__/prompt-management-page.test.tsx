@@ -184,20 +184,6 @@ const intentDetail = {
   Versions: [],
 }
 
-const effective = {
-  PromptID: 'chat.reply',
-  Kind: 'chat_reply',
-  Provider: 'openai',
-  BotID: 998001,
-  Target: { Type: 'group', ID: 700 },
-  Layers: [
-    { Layer: 'account_default', VersionID: 12, Version: 2, Source: 'local', Hash: 'sha256:a' },
-    { Layer: 'server_constraints', Editable: false, Hash: 'sha256:server', Summary: '工具权限、发送权限、JSON 结构由服务端固定' },
-  ],
-  Final: { Content: { Provider: 'openai', OpenAI: { SystemPrompt: '最终 System' } }, Variables: { bot_name: 'Nagi', scope_type: 'group' } },
-  Hash: 'sha256:effective',
-}
-
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -249,7 +235,6 @@ beforeEach(() => {
         ArchivedVersionID: 12,
       })
     }
-    if (path.includes('/effective')) return Promise.resolve(effective)
     if (path.match(/\/api\/v1\/prompts\/chat\.reply\?/)) {
       if (path.includes('scope_type=group')) {
         return Promise.resolve({ ...groupDetail, Versions: groupDraft ? [groupDraft] : [] })
@@ -344,19 +329,13 @@ describe('PromptManagementPage', () => {
     )
   })
 
-  it('opens the layered result drawer and queries the effective prompt', async () => {
+  it('previews the current prompt with sample variables and does not call knowledge preview', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: /分层结果/ }))
-    expect(await screen.findByRole('dialog')).toBeVisible()
-    fireEvent.change(screen.getByLabelText('生效目标 ID'), { target: { value: '700' } })
-    fireEvent.click(screen.getByRole('button', { name: '查看分层结果' }))
-    expect(await screen.findByText('最终内容')).toBeVisible()
-    expect(screen.getByText(/server_constraints/)).toBeVisible()
-    expect(
-      mockedRequest.mock.calls.some(
-        ([path]) => String(path).includes('/effective') && String(path).includes('target_id=700'),
-      ),
-    ).toBe(true)
+    fireEvent.click(await screen.findByRole('button', { name: '知识上下文预览' }))
+    const drawer = await screen.findByRole('dialog', { name: '知识上下文预览' })
+    expect(within(drawer).getByText('你好 小雪')).toBeVisible()
+    expect(within(drawer).queryByRole('button', { name: '真实上下文预览' })).toBeNull()
+    expect(mockedRequest.mock.calls.some(([path]) => String(path).includes('/knowledge/preview'))).toBe(false)
   })
 
   it('shows the group reply builtin and uses it to seed the first draft', async () => {
@@ -385,19 +364,12 @@ describe('PromptManagementPage', () => {
     ))
   })
 
-  it('can create a group reply draft from the builtin through history', async () => {
+  it('does not offer creating a draft from history', async () => {
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: /群聊类型补充/ }))
     fireEvent.click(await screen.findByRole('button', { name: '历史版本' }))
     const history = await screen.findByRole('dialog', { name: '历史版本' })
-    expect(within(history).getByText('v1')).toBeVisible()
-    fireEvent.click(within(history).getByRole('button', { name: '新建草稿' }))
-    const dialog = await screen.findByRole('dialog', { name: '新建 Prompt 草稿' })
-    const base = within(dialog).getByLabelText('创建方式')
-    expect(base).toHaveValue('auto')
-    fireEvent.change(base, { target: { value: 'builtin' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: '创建草稿' }))
-    expect(await screen.findByLabelText('System Prompt')).toHaveValue(groupSystemPrompt)
+    expect(within(history).queryByRole('button', { name: '新建草稿' })).toBeNull()
   })
 
   it('creates an empty supplement draft from the private layer', async () => {

@@ -17,12 +17,9 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 
 	"github.com/cloudwego/eino/components/tool"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	svc "github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
-	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	replytool "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/replytool"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditinfra "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
@@ -184,11 +181,14 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		return nil, err
 	}
 
-	var traceConfig observability.Config
+	var relay *tracingRelay
 	startTracing := func(settings *settingsapp.Service) error {
-		var setupErr error
-		traceConfig, rt.Telemetry, setupErr = setupTracing(ctx, cfg.Observability, settings, logger)
-		return setupErr
+		if relay == nil {
+			relay = newTracingRelay(cfg.Observability, settings, logger)
+			rt.ShutdownLangfuse = relay.shutdownCallbacks
+			rt.Telemetry = &observability.Telemetry{Shutdown: relay.shutdownTelemetry}
+		}
+		return relay.Sync(ctx)
 	}
 	defer func() {
 		if err != nil && rt.Telemetry != nil {
@@ -424,27 +424,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if err := startTracing(settingsService); err != nil {
 			return nil, err
 		}
-		var callbacks, sensitiveCallbacks *einoinfra.LangfuseHandler
-		if rt.Telemetry != nil && rt.Telemetry.Provider != nil {
-			callbacks = buildLangfuseCallback(traceConfig, logger, rt.Telemetry.Provider)
-			if traceConfig.ExportRawContent {
-				sensitiveConfig := traceConfig
-				sensitiveConfig.ExportRawContent = false
-				sensitiveCallbacks = buildLangfuseCallback(sensitiveConfig, logger, rt.Telemetry.Provider)
-			} else {
-				sensitiveCallbacks = callbacks
-			}
-			rt.ShutdownLangfuse = func(ctx context.Context) error {
-				var errs []error
-				if sensitiveCallbacks != nil && sensitiveCallbacks != callbacks {
-					errs = append(errs, sensitiveCallbacks.Shutdown(ctx))
-				}
-				if callbacks != nil {
-					errs = append(errs, callbacks.Shutdown(ctx))
-				}
-				return errors.Join(errs...)
-			}
-		}
+		callbacks, sensitiveCallbacks := relay.callbacks()
 		promptService, promptErr := buildPromptService(cfg, logger, pool, settingsProvider)
 		if promptErr != nil {
 			return nil, promptErr
@@ -621,10 +601,32 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		}
 	}
 	rt.Handlers = handlers
-	if traceConfig.Dashboard && rt.Telemetry != nil && rt.Telemetry.Provider != nil {
-		_, span := rt.Telemetry.Provider.Tracer("nagi").Start(ctx, "nagi.startup",
-			trace.WithNewRoot(), trace.WithAttributes(attribute.String("langfuse.observation.type", "span")))
-		span.End()
+	if relay != nil {
+		if rt.Settings != nil {
+			signals := make(chan struct{}, 1)
+			rt.Settings.OnChange(func() {
+				select {
+				case signals <- struct{}{}:
+				default:
+				}
+			})
+			go func() {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-signals:
+						if ctx.Err() != nil {
+							return
+						}
+						if err := relay.Sync(ctx); err != nil {
+							logger.Warn("langfuse reload failed", "error", err)
+						}
+					}
+				}
+			}()
+		}
+		relay.markStartup(ctx)
 	}
 	return rt, nil
 }

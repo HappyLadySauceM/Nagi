@@ -223,7 +223,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
   })
 
-  it('lists registered tool providers separately from search services', async () => {
+  it('does not list registered tool providers on the settings page', async () => {
     mockedRequest.mockImplementation((path: string) => {
       if (path==='/api/v1/models') return Promise.resolve({Catalog:{Profiles:[],Defaults:{},Selections:{},HasBilibiliCredential:false},Version:1})
  if (path.startsWith('/api/v1/tools')) {
@@ -233,9 +233,9 @@ describe('SettingsPage', () => {
     })
     renderPage()
 
-    expect(await screen.findByText('builtin.reply')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'builtin.reply' })).toBeNull()
-    expect(screen.getByRole('switch', { name: 'Exa' })).toBeChecked()
+    expect(await screen.findByRole('switch', { name: 'Exa' })).toBeChecked()
+    expect(screen.queryByText('已注册的提供方')).toBeNull()
+    expect(screen.queryByText('builtin.reply')).toBeNull()
   })
 
   it('blames an old binary, not the database, when the route is missing', async () => {
@@ -464,7 +464,9 @@ it('uses a saved key, forgets unsaved replacements, and removes the key only whe
 it('preserves inherited tracing during unrelated saves', async () => {
   const puts = mockSearchSettings()
   renderPage()
-  expect(await screen.findByText('未在此页配置，继承服务端配置。')).toBeVisible()
+  expect(await screen.findByRole('switch', { name: '启用 Langfuse 追踪' })).toBeVisible()
+  expect(screen.queryByText('沿用服务端配置')).toBeNull()
+  expect(screen.queryByRole('button', { name: '停用继承的追踪' })).toBeNull()
   fireEvent.change(screen.getByLabelText('最大推理步数'), { target: { value: '7' } })
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
   await screen.findByText('已是最新配置')
@@ -493,7 +495,7 @@ it('keeps raw tracing off for older settings and reloads an explicitly saved opt
   expect(save).toBeDisabled()
   fireEvent.click(optIn)
   fireEvent.click(save)
-  expect(await screen.findByText('配置已保存，追踪配置需重启 Nagi 后生效')).toBeVisible()
+  expect(await screen.findByText('配置已保存，立即生效')).toBeVisible()
   rendered.unmount()
   renderPage()
   expect(await screen.findByRole('switch', { name: '上传消息和工具调用正文' })).toBeChecked()
@@ -535,8 +537,8 @@ it('writes the tracing secret once and keeps it out of the caches and displayed 
   expect(save).toBeDisabled()
   fireEvent.change(secret, { target: { value: ' example-write-only-value ' } })
   fireEvent.click(save)
-  expect(await section.findByText('已保存配置 · 启用 · 已配置密钥')).toBeVisible()
-  expect(screen.getByText('配置已保存，追踪配置需重启 Nagi 后生效')).toBeVisible()
+  expect(await section.findByText('已启用 · 已配置密钥')).toBeVisible()
+  expect(screen.getByText('配置已保存，立即生效')).toBeVisible()
   expect(secret).toHaveValue('')
   expect(puts[0]).toMatchObject({
     Version: 1,
@@ -549,14 +551,11 @@ it('writes the tracing secret once and keeps it out of the caches and displayed 
 
   fireEvent.click(enabled)
   fireEvent.click(save)
-  await section.findByText('已保存配置 · 停用 · 已配置密钥')
+  await section.findByText('已停用 · 已配置密钥')
   expect(puts[1]).toMatchObject({ Version: 2, Settings: { Langfuse: { Enabled: false } } })
   expect(puts[1]).not.toHaveProperty('LangfuseSecretKey')
   expect(puts[1]).not.toHaveProperty('ClearLangfuseSecretKey')
-
-  fireEvent.click(section.getByRole('button', { name: '移除 Langfuse 密钥' }))
-  fireEvent.click(save)
-  await section.findByText('已保存配置 · 停用 · 未配置密钥')
-  expect(puts[2]).toMatchObject({ Version: 3, ClearLangfuseSecretKey: true })
-  expect(puts[2]).not.toHaveProperty('LangfuseSecretKey')
+  expect(secret).toHaveAttribute('placeholder', '留空可保留已配置的密钥')
+  expect(section.queryByText('留空可保留已配置的密钥。')).toBeNull()
+  expect(section.queryByRole('button', { name: '移除 Langfuse 密钥' })).toBeNull()
 })

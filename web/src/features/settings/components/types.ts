@@ -19,6 +19,4 @@ export interface SectionProps {
   updateAgent: (patch: Partial<SettingsAgent>) => void
   updateMessages: (patch: Partial<SettingsMessages>) => void
   updateTools: (patch: Partial<SettingsTools>) => void
-  /** Registered provider ids from the backend. */
-  providers: string[]
 }

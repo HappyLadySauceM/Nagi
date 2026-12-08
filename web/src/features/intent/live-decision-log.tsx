@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { FeedbackState } from '../../components/feedback-state'
+import { ApiError } from '../../lib/api/client'
 import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { formatDateTime } from '../../lib/format'
@@ -16,6 +17,10 @@ const states: Record<string, string> = { running: '判断中', completed: '已�
 const decisions: Record<string, string> = { reply: '回复', silent: '沉默', defer: '等待' }
 const pageSize = 24
 const recentSize = 8
+
+export function decisionHistoryClosed(error: unknown) {
+  return error instanceof ApiError && error.message === 'decision history unavailable'
+}
 
 type SelectRow = (key: string, trigger: HTMLButtonElement | null) => void
 type LeaveRow = (key: string) => void
@@ -106,7 +111,9 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
         <h2 ref={heading} tabIndex={-1} className={recent ? 'text-sm font-medium' : 'sr-only'}>{title}</h2>
         {recent && <Button asChild variant="outline" size="sm"><Link to="/decisions/history">查看全部<ArrowRight aria-hidden /></Link></Button>}
       </header>
-      {!live.view ? (live.error ? <FeedbackState compact={recent} variant="error" title={`暂无法读取${recent ? title : '决策记录'}`} error={live.error} onRetry={live.reset} />
+      {!live.view ? (live.error ? (decisionHistoryClosed(live.error)
+        ? <FeedbackState compact={recent} variant="empty" title={recent ? '还没有决策记录' : '还不能查看决策记录'} description="开启决策审计后，新的判断会按时间出现在这里。" />
+        : <FeedbackState compact={recent} variant="error" title={`暂无法读取${recent ? title : '决策记录'}`} error={live.error} onRetry={live.reset} />)
         : <p role="status" className="py-3 text-sm text-muted-foreground">{recent ? '正在读取最近决策…' : '正在核验实时连接…'}</p>) : <>
         {!recent && <div className="flex flex-wrap items-center gap-2">
           <Input className="w-full sm:w-56" aria-label="会话 ID" placeholder="按会话 ID 筛选" value={conversation}

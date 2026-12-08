@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   History,
-  Layers,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -16,8 +15,6 @@ import { FeedbackState } from '../../components/feedback-state'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
-import { Input } from '../../components/ui/input'
-import { Select } from '../../components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../../components/ui/sheet'
 import { Skeleton } from '../../components/ui/skeleton'
 import type {
@@ -31,7 +28,6 @@ import { describeError } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { cn } from '../../lib/utils'
 import { useAccountContext } from '../accounts/account-context'
-import { KnowledgePreviewCard } from '../knowledge/components/context-preview'
 import { useSystemSettings } from '../settings/queries'
 import {
   PROMPT_KIND_IDS,
@@ -49,10 +45,8 @@ import { CreateDraftDialog, PromptPreviewDialog } from './prompt-dialogs'
 import {
   useCreatePromptDraft,
   useDeletePromptVersion,
-  useImportLangfusePrompt,
   usePromptCatalog,
   usePromptDetail,
-  usePromptEffective,
   usePublishPromptDraft,
   useRestorePromptBuiltin,
   useRollbackPromptVersion,
@@ -74,10 +68,8 @@ function scopeSummary(
 
 /**
  * Prompt management: left column picks the account/group/private layer, the
- * right column edits that layer's draft directly and opens history/effective/
- * knowledge preview in drawers.
- * Prompt 管理：左栏选择账号/群聊/私聊层，右栏直接编辑该层草稿，并以抽屉展示历史、
- * 分层结果与知识上下文预览。
+ * right column edits that layer's draft and opens history or a sample preview.
+ * Prompt 管理：左栏选择账号/群聊/私聊层，右栏编辑该层草稿，并打开历史或示例预览。
  */
 export function PromptManagementPage({
   kinds = KINDS,
@@ -115,55 +107,17 @@ export function PromptManagementPage({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [preview, setPreview] = useState<{ versionId: number; label: string } | null>(null)
-  const [effectiveOpen, setEffectiveOpen] = useState(false)
   const [knowledgeOpen, setKnowledgeOpen] = useState(false)
-  const [effectiveTargetType, setEffectiveTargetType] = useState<'group' | 'private'>('group')
-  const [effectiveTargetId, setEffectiveTargetId] = useState('')
-  const [effectiveConversationId, setEffectiveConversationId] = useState('')
-  const [effectiveSenderId, setEffectiveSenderId] = useState('')
-  const [importOpen, setImportOpen] = useState(false)
-  const [remoteName, setRemoteName] = useState('')
-  const [remoteVersion, setRemoteVersion] = useState('')
-  const [effectiveRequested, setEffectiveRequested] = useState(false)
   const [confirm, setConfirm] = useState<
     { action: 'publish' | 'rollback' | 'restore' | 'delete'; version?: ManagedPromptVersion } | null
   >(null)
 
   const create = useCreatePromptDraft()
-  const importPrompt = useImportLangfusePrompt()
   const update = useUpdatePromptDraft()
   const publish = usePublishPromptDraft()
   const rollback = useRollbackPromptVersion()
   const restore = useRestorePromptBuiltin()
   const remove = useDeletePromptVersion()
-  const effective = usePromptEffective({
-    botId: selectedBotId,
-    promptId,
-    provider,
-    targetType: effectiveTargetType,
-    targetId: Number(effectiveTargetId) || undefined,
-    senderId: effectiveTargetType === 'group' ? Number(effectiveSenderId) || undefined : undefined,
-    conversationId: effectiveConversationId || undefined,
-    enabled: effectiveRequested,
-  })
-
-  const importVersion = () => {
-    if (selectedBotId === undefined) return
-    importPrompt.mutate({
-      botId: selectedBotId, promptId, provider, scope,
-      name: remoteName.trim(), version: Number(remoteVersion),
-    }, {
-      onSuccess: (record) => {
-        setSelectedDraftId(record.id)
-        toast.success(`已取得本地版本 v${record.version}`)
-        setImportOpen(false)
-      },
-    })
-  }
-
-  useEffect(() => {
-    setEffectiveRequested(false)
-  }, [promptId, provider, scope])
 
   useEffect(() => {
     if (!draft) {
@@ -190,6 +144,7 @@ export function PromptManagementPage({
   const pending =
     create.isPending || update.isPending || publish.isPending || rollback.isPending || restore.isPending || remove.isPending
   const intentOnly = kinds.length > 0 && kinds.every((value) => value === 'intent_participation')
+  const previewContent = activeVersion?.content ?? (hasBuiltin ? builtin?.content : undefined)
 
   if (selectedBotId === undefined) {
     return (
@@ -318,7 +273,6 @@ export function PromptManagementPage({
                   onClick={() => {
                     setKind(value)
                     setScope('account')
-                    setEffectiveRequested(false)
                   }}
                 >
                   <BookOpen className="size-3.5" aria-hidden />
@@ -350,10 +304,7 @@ export function PromptManagementPage({
               <button
                 key={layerScope}
                 type="button"
-                onClick={() => {
-                  setScope(layerScope)
-                  setEffectiveRequested(false)
-                }}
+                onClick={() => setScope(layerScope)}
                 className={cn(
                   'rounded-lg border p-3 text-left transition-colors',
                   scope === layerScope ? 'border-primary/40 bg-primary/5' : 'border-border hover:bg-secondary/40',
@@ -380,45 +331,12 @@ export function PromptManagementPage({
                 <History className="size-3.5" aria-hidden />
                 历史版本
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEffectiveOpen(true)}>
-                <Layers className="size-3.5" aria-hidden />
-                分层结果
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => {
-                importPrompt.reset()
-                setRemoteName(promptId)
-                setRemoteVersion('')
-                setImportOpen((open) => !open)
-              }}>
-                从 Langfuse 同步
-              </Button>
               {intentOnly ? null : (
                 <Button type="button" variant="outline" size="sm" onClick={() => setKnowledgeOpen(true)}>
                   知识上下文预览
                 </Button>
               )}
             </div>
-
-            {importOpen ? (
-              <form className="space-y-2 rounded-lg border border-border p-3" onSubmit={(event) => {
-                event.preventDefault()
-                importVersion()
-              }}>
-                <p className="text-xs text-muted-foreground">同步到当前层级的草稿。发布后对话才会生效。</p>
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="space-y-1 text-xs">
-                    <span>Langfuse 提示词名称</span>
-                    <Input aria-label="Langfuse 提示词名称" value={remoteName} onChange={(event) => setRemoteName(event.target.value)} required />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span>版本</span>
-                    <Input aria-label="Langfuse 版本" type="number" min={1} step={1} value={remoteVersion} onChange={(event) => setRemoteVersion(event.target.value)} required />
-                  </label>
-                  <Button type="submit" size="sm" disabled={importPrompt.isPending || selectedBotId === undefined}>同步为草稿</Button>
-                </div>
-                {importPrompt.isError ? <p role="alert" className="text-xs text-destructive">{describeError(importPrompt.error).description}</p> : null}
-              </form>
-            ) : null}
 
             <PromptVariablesPanel
               kind={kind}
@@ -531,96 +449,24 @@ export function PromptManagementPage({
           onDelete={(version) => setConfirm({ action: 'delete', version })}
           onRollback={(version) => setConfirm({ action: 'rollback', version })}
           onPreview={(version) => setPreview({ versionId: version.id, label: `v${version.version}` })}
-          onCreateDraft={() => {
-            setHistoryOpen(false)
-            setCreateOpen(true)
-          }}
         />
       ) : null}
-
-      <Sheet open={effectiveOpen} onOpenChange={setEffectiveOpen}>
-        <SheetContent side="right" className="w-full space-y-4 overflow-y-auto bg-background p-6 sm:max-w-3xl">
-          <div className="border-b border-border pb-4 pr-8">
-            <SheetTitle className="text-lg font-semibold">运行目标分层结果</SheetTitle>
-            <SheetDescription className="mt-2 leading-relaxed">
-              选择真实群聊或私聊目标，查看账号默认、类型补充与服务端约束的最终 Prompt；不写入 Prompt 版本键，也不形成单会话覆盖。
-            </SheetDescription>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">目标类型</span>
-              <Select value={effectiveTargetType} onChange={(event) => setEffectiveTargetType(event.target.value as 'group' | 'private')} aria-label="生效目标类型">
-                <option value="group">群聊</option>
-                <option value="private">私聊</option>
-              </Select>
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">目标 ID（群号/QQ）</span>
-              <Input value={effectiveTargetId} onChange={(event) => setEffectiveTargetId(event.target.value)} inputMode="numeric" aria-label="生效目标 ID" />
-            </label>
-            {effectiveTargetType === 'group' ? (
-              <label className="space-y-1 text-xs">
-                <span className="text-muted-foreground">发言人 QQ 号（可选）</span>
-                <Input aria-label="生效发言人 QQ 号" inputMode="numeric" value={effectiveSenderId} onChange={(event) => setEffectiveSenderId(event.target.value)} />
-              </label>
-            ) : null}
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">会话 ID（可选）</span>
-              <Input value={effectiveConversationId} onChange={(event) => setEffectiveConversationId(event.target.value)} aria-label="生效会话 ID" />
-            </label>
-            <div className="flex items-end">
-              <Button size="sm" onClick={() => setEffectiveRequested(true)} disabled={!Number.isInteger(Number(effectiveTargetId)) || Number(effectiveTargetId) <= 0}>
-                查看分层结果
-              </Button>
-            </div>
-          </div>
-          {effective.isLoading ? <Skeleton className="h-24 w-full" /> : null}
-          {effective.isError ? (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {describeError(effective.error).description}
-            </p>
-          ) : null}
-          {effective.data ? (
-            <div className="space-y-3 rounded-lg border border-border p-3">
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary">{effective.data.target.type === 'group' ? '群聊' : '私聊'} {effective.data.target.id}</Badge>
-                <span className="font-mono">模板哈希 {effective.data.hash || '—'}</span>
-                {effective.data.renderedHash ? <span className="font-mono">渲染哈希 {effective.data.renderedHash}</span> : null}
-              </div>
-              {!effective.data.final.variables.sender_id && effective.data.final.content.openai?.systemPrompt?.includes('{{sender_id}}') ? (
-                <p className="text-xs text-warning">填写发言人 QQ 号后可对照实际渲染哈希。</p>
-              ) : null}
-              <ul className="space-y-1 text-xs text-muted-foreground">
-                {effective.data.layers.map((layer) => (
-                  <li key={`${layer.layer}-${layer.versionId ?? 0}`}>
-                    {layer.layer}
-                    {layer.version !== undefined ? ` · v${layer.version}` : ''}
-                    {layer.sourceRef ? ` · ${layer.sourceRef.replace('langfuse-verified:', 'Langfuse ')}` : layer.source ? ` · ${layer.source}` : ''}
-                    {layer.editable === false ? ' · 服务端固定' : ''}
-                    {layer.summary ? ` · ${layer.summary}` : ''}
-                  </li>
-                ))}
-              </ul>
-              <div>
-                <div className="text-xs text-muted-foreground">最终内容</div>
-                <div className="mt-2">
-                  <PromptContentView kind={effective.data.kind} provider={effective.data.provider} content={effective.data.final.content} />
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </SheetContent>
-      </Sheet>
 
       <Sheet open={knowledgeOpen} onOpenChange={setKnowledgeOpen}>
         <SheetContent side="right" className="w-full space-y-4 overflow-y-auto bg-background p-6 sm:max-w-3xl">
           <div className="border-b border-border pb-4 pr-8">
             <SheetTitle className="text-lg font-semibold">知识上下文预览</SheetTitle>
             <SheetDescription className="mt-2 leading-relaxed">
-              示例预览使用合成数据；真实上下文预览按当前账号、目标作用域与授权读取，并明确展示被跳过的层。
+              用固定示例替换当前生效提示词里的变量，方便对照填好之后的正文。不读取真实会话或记忆，也不调用模型。
             </SheetDescription>
           </div>
-          <KnowledgePreviewCard botId={selectedBotId} />
+          <PromptSamplePreview
+            kind={kind}
+            provider={provider}
+            scope={scope}
+            content={previewContent}
+            extraVariables={extraVariables}
+          />
         </SheetContent>
       </Sheet>
 
@@ -675,6 +521,90 @@ export function PromptManagementPage({
         confirmLabel={confirm?.action === 'publish' ? '确认发布' : confirm?.action === 'rollback' ? '确认回滚' : confirm?.action === 'delete' ? '确认删除' : '确认恢复'}
         pending={pending}
         onConfirm={runConfirm}
+      />
+    </div>
+  )
+}
+
+const SAMPLE_VARIABLES: Record<string, string> = {
+  bot_name: '小雪',
+  scope_type: '群聊',
+  target_id: '123456',
+  sender_id: '10001',
+  bot_id: '10001',
+  bot_group_nickname: '小雪',
+}
+
+function fillSample(text: string, extra: string[]): string {
+  const values: Record<string, string> = { ...SAMPLE_VARIABLES }
+  for (const name of extra) {
+    if (values[name] === undefined) values[name] = '示例'
+  }
+  return text.replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}|\{([A-Za-z0-9_]+)\}/g, (match, doubled?: string, single?: string) => {
+    const key = doubled || single || ''
+    return values[key] ?? match
+  })
+}
+
+function withSampleVariables(content: ManagedPromptContent, extra: string[]): ManagedPromptContent {
+  const fill = (value?: string) => (value ? fillSample(value, extra) : value)
+  const questions = content.systemOne?.questions
+  return {
+    ...content,
+    openai: content.openai
+      ? {
+          ...content.openai,
+          systemPrompt: fill(content.openai.systemPrompt),
+          replyStyle: fill(content.openai.replyStyle),
+          userTemplate: fill(content.openai.userTemplate),
+          responseShape: fill(content.openai.responseShape),
+        }
+      : content.openai,
+    systemOne: questions
+      ? {
+          questions: Object.fromEntries(
+            Object.entries(questions).map(([id, question]) => [
+              id,
+              {
+                ...question,
+                instructions: fillSample(question.instructions, extra),
+                criteria: question.criteria
+                  ? Object.fromEntries(Object.entries(question.criteria).map(([key, value]) => [key, fillSample(value, extra)]))
+                  : question.criteria,
+              },
+            ]),
+          ),
+        }
+      : content.systemOne,
+  }
+}
+
+function PromptSamplePreview({
+  kind,
+  provider,
+  scope,
+  content,
+  extraVariables,
+}: {
+  kind: ManagedPromptKind
+  provider: ManagedPromptProvider
+  scope: ManagedPromptScope
+  content?: ManagedPromptContent
+  extraVariables: string[]
+}) {
+  if (!content) {
+    return <p role="status" className="text-sm text-muted-foreground">该层暂无提示词，运行时不会追加内容。</p>
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        示例：机器人「小雪」，群聊，群号 123456，发言人 10001。
+      </p>
+      <PromptContentView
+        kind={kind}
+        provider={provider}
+        scope={scope}
+        content={withSampleVariables(content, extraVariables)}
       />
     </div>
   )

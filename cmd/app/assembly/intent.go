@@ -381,7 +381,7 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	attachments *conversationinfra.Repo,
 	mentionNames func(context.Context, int64, int64, []int64) (map[int64]string, error),
 	scope *scopeapp.Service, conv *conversationapp.Service, memory memorycontracts.Reader, senders agentapp.SenderResolver,
-	handler *einoinfra.LangfuseHandler, sensitiveHandler *einoinfra.LangfuseHandler, ledger *outboundapp.Coordinator,
+	handler callbacks.Handler, sensitiveHandler callbacks.Handler, ledger *outboundapp.Coordinator,
 	limits func(ctx context.Context, botID int64, kind string, targetID int64) outbounddomain.Limits,
 	tools func(ctx context.Context, req agentcontracts.Request) []tool.BaseTool,
 ) (intentcontracts.ReplyExecutor, error) {
@@ -440,18 +440,15 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	})
 }
 
-// buildPromptService builds the shared three-kind prompt service. Langfuse is
-// optional and explicit; the decision path never awaits it.
-func buildPromptService(cfg *config.Config, logger *slog.Logger, pool *db.Pool, settings *settingsapp.Provider) (*intentapp.PromptService, error) {
+// buildPromptService builds the shared prompt service. Runtime resolution never
+// waits on Langfuse; tracing stays on the observability exporter.
+// buildPromptService 构建共享 Prompt 服务。运行时解析不等待 Langfuse；追踪仍走观测导出。
+func buildPromptService(_ *config.Config, logger *slog.Logger, pool *db.Pool, settings *settingsapp.Provider) (*intentapp.PromptService, error) {
 	repo, err := intentinfra.NewPromptsRepo(pool)
 	if err != nil {
 		return nil, err
 	}
-	remote := intentinfra.NewLangfusePromptClient(intentinfra.LangfusePromptConfig{
-		BaseURL: cfg.Observability.BaseURL, PublicKey: cfg.Observability.PublicKey,
-		SecretKey: cfg.Observability.SecretKey, Timeout: 5 * time.Second,
-	}, logger)
-	promptService := intentapp.NewPromptService(repo, logger, intentinfra.PromptCodec{}, remote)
+	promptService := intentapp.NewPromptService(repo, logger, intentinfra.PromptCodec{})
 	if settings != nil {
 		// Read custom variables per resolve so console edits apply live.
 		// 每次解析都读取自定义变量，控制台的改动因此实时生效。
