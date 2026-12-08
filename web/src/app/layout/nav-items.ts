@@ -45,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: '智能',
     items: [
+      { to: '/agent-settings', label: 'Agent 配置', hint: '角色与提示词', icon: SlidersHorizontal },
       { to: '/memories', label: '知识与记忆', hint: '档案、维护与设置', icon: BrainCircuit },
       { to: '/decisions', label: '意图识别', hint: '决策过程与识别配置', icon: ScrollText },
     ],
@@ -53,7 +54,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: '配置',
     items: [
       { to: '/accounts', label: '账号连接', hint: '端点、身份与运行时', icon: Bot },
-      { to: '/agent-settings', label: 'Agent 配置', hint: '角色与提示词', icon: SlidersHorizontal },
       { to: '/settings', label: '系统配置', hint: '模型、限额与工具开关', icon: Settings2 },
     ],
   },

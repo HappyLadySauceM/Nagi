@@ -82,10 +82,6 @@ func TestUnifiedPromptHTTPCreatePublishEffectiveRestore(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("publish status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = unifiedRequest(t, mux, http.MethodGet, "/api/v1/prompts/chat.reply/effective?bot_id=990101&target_type=group&target_id=700&provider=openai", nil)
-	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"Final"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"Layers"`)) {
-		t.Fatalf("effective status = %d body=%s", rec.Code, rec.Body.String())
-	}
 	rec = unifiedRequest(t, mux, http.MethodPost, "/api/v1/prompts/chat.reply/restore-builtin", map[string]any{
 		"bot_id": 990101, "scope_type": "account", "scope_id": 0, "provider": "openai",
 	})
@@ -188,13 +184,6 @@ func TestUnifiedPromptMemorySupplementAndVariableValidation(t *testing.T) {
 	rec = unifiedRequest(t, mux, http.MethodPost, "/api/v1/prompts/versions/"+strconv.FormatInt(created.Data.ID, 10)+"/publish", nil)
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"Version"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"ArchivedVersionID"`)) {
 		t.Fatalf("memory supplement publish = %d body=%s", rec.Code, rec.Body.String())
-	}
-	rec = unifiedRequest(t, mux, http.MethodGet, "/api/v1/prompts/memory.extraction/effective?bot_id=990102&target_type=group&target_id=700&provider=openai", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("memory effective status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if !bytes.Contains(rec.Body.Bytes(), []byte("补充：优先提取偏好。")) {
-		t.Fatalf("memory supplement not merged: %s", rec.Body.String())
 	}
 	invalid := map[string]any{
 		"bot_id": 990102, "scope_type": "group", "scope_id": 0, "provider": "openai",

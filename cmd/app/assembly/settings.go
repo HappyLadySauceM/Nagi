@@ -108,33 +108,51 @@ func buildSettings(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	return service, provider, nil
 }
 
-// setupTracing resolves one startup configuration. A saved dashboard setting
-// owns the destination even when disabled or unusable.
-// setupTracing 解析启动时的追踪配置。控制台配置一旦保存即接管追踪，
-// 即使已关闭或无法使用也是如此。
+// setupTracing resolves one configuration and installs it. A saved dashboard
+// setting owns the destination even when disabled or unusable. The tracing
+// relay calls the same resolution again after a later save.
+// setupTracing 解析并安装一份追踪配置。控制台配置一旦保存即接管追踪，
+// 即使已关闭或无法使用也是如此。追踪中继在之后的保存时再次使用同一解析。
 func setupTracing(ctx context.Context, legacy config.Observability, settings *settingsapp.Service, logger *slog.Logger) (observability.Config, *observability.Telemetry, error) {
+	cfg, enabled, err := resolveTracing(legacy, settings, logger)
+	if err != nil || !enabled {
+		return cfg, nil, err
+	}
+	telemetry, err := installTracing(ctx, cfg, legacy, logger)
+	return cfg, telemetry, err
+}
+
+// resolveTracing chooses the dashboard snapshot when one is saved, otherwise
+// the config file. enabled is false when tracing must not export.
+// resolveTracing 在已保存控制台配置时使用该快照，否则使用配置文件。
+// 不需要导出时 enabled 为 false。
+func resolveTracing(legacy config.Observability, settings *settingsapp.Service, logger *slog.Logger) (observability.Config, bool, error) {
 	cfg := observability.Config{BaseURL: legacy.BaseURL, PublicKey: legacy.PublicKey, SecretKey: legacy.SecretKey,
 		IngestionVersion: legacy.IngestionVersion, ExportRawContent: legacy.ExportRawContent, Environment: legacy.Environment}
 	saved, secretKey, err := settings.LangfuseConfig()
 	if err != nil {
 		logger.Warn("dashboard langfuse credentials unavailable; tracing disabled")
-		return observability.Config{}, nil, nil
+		return observability.Config{}, false, nil
 	}
 	if saved != nil {
 		if !saved.Enabled {
-			return observability.Config{}, nil, nil
+			return observability.Config{}, false, nil
 		}
-		cfg = observability.Config{BaseURL: saved.BaseURL, PublicKey: saved.PublicKey, SecretKey: secretKey,
+		return observability.Config{BaseURL: saved.BaseURL, PublicKey: saved.PublicKey, SecretKey: secretKey,
 			IngestionVersion: legacy.IngestionVersion, Dashboard: true,
-			ExportRawContent: saved.ExportRawContent, MetadataOnly: !saved.ExportRawContent}
-	} else if !legacy.Enabled {
-		return observability.Config{}, nil, nil
+			ExportRawContent: saved.ExportRawContent, MetadataOnly: !saved.ExportRawContent}, true, nil
 	}
+	if !legacy.Enabled {
+		return observability.Config{}, false, nil
+	}
+	return cfg, true, nil
+}
 
+func installTracing(ctx context.Context, cfg observability.Config, legacy config.Observability, logger *slog.Logger) (*observability.Telemetry, error) {
 	telemetry, err := observability.Setup(ctx, cfg, logger)
 	if err != nil && cfg.Dashboard {
 		logger.Warn("dashboard langfuse setup failed; tracing disabled")
-		return cfg, nil, nil
+		return nil, nil
 	}
 	if cfg.ExportRawContent && err == nil {
 		logger.Warn("observability exports raw message content; restrict trace project access accordingly")
@@ -150,7 +168,7 @@ func setupTracing(ctx context.Context, legacy config.Observability, settings *se
 			}
 		}
 	}
-	return cfg, telemetry, err
+	return telemetry, err
 }
 
 // modelRuntime rebuilds the Eino runtime when the model-related settings

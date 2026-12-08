@@ -20,7 +20,6 @@ func TestUnifiedPromptRoutesAreRegistered(t *testing.T) {
 		{http.MethodGet, "/api/v1/prompts/chat.reply"},
 		{http.MethodGet, "/api/v1/prompts/versions/12"},
 		{http.MethodGet, "/api/v1/prompts/chat.reply/diff"},
-		{http.MethodGet, "/api/v1/prompts/chat.reply/effective"},
 		{http.MethodPost, "/api/v1/prompts/chat.reply/versions"},
 		{http.MethodPost, "/api/v1/prompts/chat.reply/preview"},
 		{http.MethodPost, "/api/v1/prompts/chat.reply/rollback"},

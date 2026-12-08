@@ -3,7 +3,6 @@ import { apiRequest } from '../../lib/api/client'
 import {
   toManagedPromptDetail,
   toManagedPromptDiff,
-  toManagedPromptEffective,
   toManagedPromptList,
   toManagedPromptPreview,
   toManagedPromptPublishResult,
@@ -12,7 +11,6 @@ import {
 } from '../../lib/api/adapters/prompts'
 import type {
   ManagedPromptDetail,
-  ManagedPromptEffective,
   ManagedPromptKind,
   ManagedPromptPreview,
   ManagedPromptProvider,
@@ -171,31 +169,6 @@ export function usePromptDiff(params: PromptDiffParams | null) {
   })
 }
 
-export function useImportLangfusePrompt() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (input: {
-      botId: number
-      promptId: string
-      scope: ManagedPromptScope
-      provider: ManagedPromptProvider
-      name: string
-      version: number
-    }): Promise<ManagedPromptVersion> =>
-      apiRequest(`${PROMPTS_ENDPOINT}/${encodeURIComponent(input.promptId)}/sync`, {
-        method: 'POST',
-        body: {
-          bot_id: input.botId,
-          scope_type: input.scope,
-          provider: input.provider,
-          name: input.name,
-          version: input.version,
-        },
-      }).then(toManagedPromptVersion),
-    onSuccess: (record, input) => cacheDraftVersion(client, input, record),
-  })
-}
-
 export interface PreviewInput {
   botId: number
   promptId: string
@@ -231,47 +204,6 @@ export function usePromptPreview() {
             : {}),
         },
       }).then(toManagedPromptPreview),
-  })
-}
-
-export function usePromptEffective(params: {
-  botId: number | undefined
-  promptId: string
-  provider: ManagedPromptProvider
-  targetType: 'group' | 'private'
-  targetId: number | undefined
-  senderId?: number
-  conversationId?: string
-  enabled: boolean
-}) {
-  return useQuery({
-    queryKey: [
-      'prompts',
-      'effective',
-      params.botId ?? null,
-      params.promptId,
-      params.provider,
-      params.targetType,
-      params.targetId ?? 0,
-      params.senderId ?? 0,
-      params.conversationId ?? '',
-    ],
-    enabled:
-      params.enabled && params.botId !== undefined && (params.targetId ?? 0) > 0,
-    queryFn: ({ signal }): Promise<ManagedPromptEffective> => {
-      const query = new URLSearchParams({
-        bot_id: String(params.botId),
-        provider: params.provider,
-        target_type: params.targetType,
-        target_id: String(params.targetId),
-      })
-      if (params.senderId) query.set('sender_id', String(params.senderId))
-      if (params.conversationId) query.set('conversation_id', params.conversationId)
-      return apiRequest(
-        `${PROMPTS_ENDPOINT}/${encodeURIComponent(params.promptId)}/effective?${query.toString()}`,
-        { signal },
-      ).then(toManagedPromptEffective)
-    },
   })
 }
 

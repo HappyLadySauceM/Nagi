@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DecisionHistoryPage, IntentPage } from '../intent-page'
+import { ApiError } from '../../../lib/api/client'
 
 const fixture = vi.hoisted(() => ({ live: vi.fn(), account: vi.fn() }))
 
@@ -111,6 +112,14 @@ it('shows recent formal decisions newest first and keeps distinct loading, empty
   expect(within(recent).getByRole('alert')).toHaveTextContent('暂无法读取最近决策')
   fireEvent.click(within(recent).getByRole('button', { name: '重试' }))
   expect(reset).toHaveBeenCalledOnce()
+  arrange(null, new ApiError({ kind: 'not-found', endpoint: '/api/v1/intent/live', status: 404, message: 'decision history unavailable' }))
+  rerender(page())
+  const summary = screen.getByRole('region', { name: '决策摘要' })
+  expect(within(summary).getByRole('status')).toHaveTextContent('还没有决策摘要')
+  expect(within(summary).getByText('开启决策审计后，完成的判断会汇总在这里。')).toBeVisible()
+  expect(within(summary).queryByRole('alert')).toBeNull()
+  expect(within(recent).getByRole('status')).toHaveTextContent('还没有决策记录')
+  expect(within(recent).queryByRole('alert')).toBeNull()
   arrange({ rows: [], history: null, next: '' })
   rerender(page())
   expect(within(recent).getByText('还没有决策记录')).toBeVisible()

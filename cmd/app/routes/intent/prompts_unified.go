@@ -44,8 +44,6 @@ func (h *Handler) DispatchUnifiedGet(w http.ResponseWriter, r *http.Request) {
 		h.GetUnifiedPrompt(w, r)
 	case len(parts) == 2 && parts[1] == "diff":
 		h.DiffUnifiedPrompt(w, r)
-	case len(parts) == 2 && parts[1] == "effective":
-		h.EffectiveUnifiedPrompt(w, r)
 	default:
 		common.WriteFailure(w, http.StatusNotFound, "Prompt 路由不存在")
 	}
@@ -60,8 +58,6 @@ func (h *Handler) DispatchUnifiedPost(w http.ResponseWriter, r *http.Request) {
 		h.PublishUnifiedPrompt(w, r)
 	case len(parts) == 2 && parts[1] == "preview":
 		h.PreviewUnifiedPrompt(w, r)
-	case len(parts) == 2 && parts[1] == "sync":
-		h.SyncUnifiedPrompt(w, r)
 	case len(parts) == 2 && parts[1] == "rollback":
 		h.RollbackUnifiedPrompt(w, r)
 	case len(parts) == 2 && parts[1] == "restore-builtin":
@@ -498,14 +494,6 @@ func (h *Handler) DiffUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) EffectiveUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
-	prompt, conversationID, err := h.resolveUnifiedRuntimePrompt(w, r)
-	if err != nil {
-		return
-	}
-	common.WriteSuccess(w, effectivePromptResponse(prompt, conversationID))
-}
-
 func (h *Handler) PreviewUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
 	if h.svcCtx.Prompts == nil {
 		common.WriteFailure(w, http.StatusServiceUnavailable, "Prompt 存储不可用")
@@ -596,46 +584,6 @@ func (h *Handler) PreviewUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
 	prompt = renderPreviewSample(prompt, body.Sample)
 	prompt.RenderedHash = intentdomain.PromptHash(prompt)
 	common.WriteSuccess(w, previewPromptResponse(prompt, body.PreviewMode, body.VersionID, previewConversationID(body.Context), body.Sample, body.Context))
-}
-
-func (h *Handler) SyncUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
-	if h.svcCtx.Prompts == nil {
-		common.WriteFailure(w, http.StatusServiceUnavailable, "Prompt 存储不可用")
-		return
-	}
-	id := pathPromptID(r)
-	kind, ok := intentdomain.PromptKindForID(id)
-	if !ok {
-		common.WriteFailure(w, http.StatusNotFound, "Prompt 不存在")
-		return
-	}
-	var body struct {
-		BotID     int64  `json:"bot_id"`
-		ScopeType string `json:"scope_type"`
-		Provider  string `json:"provider"`
-		Name      string `json:"name"`
-		Version   int    `json:"version"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.BotID <= 0 || body.Version <= 0 ||
-		(body.ScopeType != "account" && body.ScopeType != "group" && body.ScopeType != "private") {
-		common.WriteFailure(w, http.StatusBadRequest, "需要账号、层级和指定的 Langfuse 版本")
-		return
-	}
-	if body.Provider == "" {
-		body.Provider = defaultPromptProvider(id)
-	}
-	if err := validatePromptProvider(id, body.Provider); err != nil {
-		common.WriteFailure(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	key := intentdomain.PromptKey{PromptID: id, Kind: kind, Provider: body.Provider, BotID: body.BotID, ScopeType: body.ScopeType}
-	version, err := h.svcCtx.Prompts.ImportRemoteVersion(r.Context(), key, body.Name, body.Version)
-	if err != nil {
-		_, message := intentapp.PromptSyncError(err)
-		common.WriteFailure(w, http.StatusUnprocessableEntity, message)
-		return
-	}
-	common.WriteSuccess(w, toUnifiedPromptVersion(version))
 }
 
 func (h *Handler) PublishUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
@@ -766,64 +714,6 @@ func (h *Handler) RestoreUnifiedBuiltin(w http.ResponseWriter, r *http.Request) 
 	}
 	builtin := builtinForScope(kind, body.Provider, body.ScopeType)
 	common.WriteSuccess(w, map[string]any{"PromptID": promptID, "ScopeType": body.ScopeType, "ScopeID": 0, "Provider": body.Provider, "Active": nil, "Resolved": map[string]any{"Source": intentdomain.PromptSourceBuiltin, "Version": builtin.Version, "Hash": builtin.Hash}, "ArchivedVersionID": archivedID})
-}
-
-func (h *Handler) resolveUnifiedRuntimePrompt(w http.ResponseWriter, r *http.Request) (intentdomain.Prompt, string, error) {
-	if h.svcCtx.Prompts == nil {
-		common.WriteFailure(w, http.StatusServiceUnavailable, "Prompt 存储不可用")
-		return intentdomain.Prompt{}, "", errors.New("prompt store unavailable")
-	}
-	promptID := pathPromptID(r)
-	kind, ok := intentdomain.PromptKindForID(promptID)
-	if !ok {
-		common.WriteFailure(w, http.StatusNotFound, "Prompt 不存在")
-		return intentdomain.Prompt{}, "", errors.New("prompt not found")
-	}
-	botID, err := requiredBotID(r)
-	if err != nil {
-		common.WriteFailure(w, http.StatusBadRequest, err.Error())
-		return intentdomain.Prompt{}, "", err
-	}
-	targetType := r.URL.Query().Get("target_type")
-	targetID, _ := strconv.ParseInt(r.URL.Query().Get("target_id"), 10, 64)
-	if targetType == "" || targetID <= 0 || (targetType != "group" && targetType != "private") {
-		common.WriteFailure(w, http.StatusBadRequest, "target_type/target_id 必填且必须为 group|private")
-		return intentdomain.Prompt{}, "", errors.New("invalid target")
-	}
-	provider := queryPromptProvider(r, promptID)
-	if err := validatePromptProvider(promptID, provider); err != nil {
-		common.WriteFailure(w, http.StatusBadRequest, err.Error())
-		return intentdomain.Prompt{}, "", err
-	}
-	vars := map[string]string{"bot_name": settingsBotName(h.svcCtx), "scope_type": targetType}
-	if senderID, err := strconv.ParseInt(r.URL.Query().Get("sender_id"), 10, 64); err == nil && senderID > 0 {
-		vars["sender_id"] = strconv.FormatInt(senderID, 10)
-	} else if targetType == "private" {
-		vars["sender_id"] = strconv.FormatInt(targetID, 10)
-	}
-	prompt := h.svcCtx.Prompts.ResolveFor(r.Context(), promptID, kind, provider, botID, targetType, targetID, vars)
-	return prompt, r.URL.Query().Get("conversation_id"), nil
-}
-
-func effectivePromptResponse(p intentdomain.Prompt, conversationID string) map[string]any {
-	if p.Kind == intentdomain.PromptKindChatReply {
-		p = intentdomain.ReplySystem(p, "")
-	}
-	target := map[string]any{"Type": p.TargetType, "ID": p.TargetID}
-	if conversationID != "" {
-		target["ConversationID"] = conversationID
-	}
-	finalHash := p.FinalHash
-	if finalHash == "" {
-		finalHash = p.Hash
-	}
-	return map[string]any{
-		"PromptID": p.ID, "Kind": p.Kind, "Provider": p.Provider, "BotID": p.BotID,
-		"Target": target,
-		"Layers": promptLayersResponse(p.Layers),
-		"Final":  map[string]any{"Content": intentdomain.PromptContentJSON(p), "Variables": promptVariablesResponse(p.Variables)},
-		"Hash":   finalHash, "RenderedHash": p.RenderedHash,
-	}
 }
 
 func previewPromptResponse(p intentdomain.Prompt, mode string, versionID int64, conversationID string, sample, context map[string]any) map[string]any {

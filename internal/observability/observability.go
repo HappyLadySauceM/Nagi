@@ -68,6 +68,10 @@ const MaxObservationBytes = 8192
 // ContentEnabled 报告是否允许导出原始正文，供调用方跳过注定被丢弃的构造。
 func ContentEnabled() bool { return exportRawContent.Load() }
 
+// SetContentExport updates the process-wide content gate when tracing is reloaded.
+// SetContentExport 在追踪配置重新装载时更新进程级正文开关。
+func SetContentExport(enabled bool) { exportRawContent.Store(enabled) }
+
 // RecordContent attaches a raw body to a span when content export is enabled.
 // RecordContent 在开启正文导出时把原始内容写入 span。
 func RecordContent(span trace.Span, key, value string) {

@@ -579,11 +579,6 @@ func (s *PromptService) RestoreBuiltin(ctx context.Context, promptID, kind, prov
 	return repo.RestoreBuiltin(ctx, domain.PromptKey{PromptID: promptID, Kind: kind, Provider: provider, BotID: botID, ScopeType: scopeType})
 }
 
-// Effective is a thin API-facing alias for ResolveFor.
-func (s *PromptService) Effective(ctx context.Context, promptID, kind, provider string, botID int64, targetType string, targetID int64) (domain.Prompt, error) {
-	return s.ResolveFor(ctx, promptID, kind, provider, botID, targetType, targetID, nil), nil
-}
-
 // VersionPrompt returns parsed content for one version, preserving the exact
 // stored template used by a run. Soft-deleted versions remain readable so
 // historical runs can rebuild their prompt snapshot by version ID.
@@ -624,53 +619,4 @@ func (s *PromptService) VersionPrompt(ctx context.Context, id int64, kind, provi
 	p.Layers = []domain.PromptLayer{{Layer: layer, VersionID: rec.ID, Version: rec.Version, Source: rec.Source, SourceRef: rec.SourceRef, Hash: rec.Hash, Editable: true, Content: rec.Content}}
 	p.FinalHash = domain.PromptFinalHash(p)
 	return p, nil
-}
-
-// ImportRemoteVersion fetches an exact Langfuse version and stores it as a local draft.
-// ImportRemoteVersion 获取指定 Langfuse 版本，并将其保存为本地草稿。
-func (s *PromptService) ImportRemoteVersion(ctx context.Context, key domain.PromptKey, name string, version int) (domain.PromptRecord, error) {
-	if s.remote == nil || !s.remote.Configured() {
-		return domain.PromptRecord{}, domain.ErrPromptRemoteNotConfigured
-	}
-	if strings.TrimSpace(name) != name || name == "" || len(name) > 160 || strings.ContainsAny(name, "@\r\n\t") || version <= 0 {
-		return domain.PromptRecord{}, domain.ErrPromptRemoteInvalid
-	}
-	remote, err := s.remote.Fetch(ctx, name, version, "")
-	if err != nil {
-		return domain.PromptRecord{}, err
-	}
-	if remote.Name != name || remote.Version != version {
-		return domain.PromptRecord{}, domain.ErrPromptRemoteInvalid
-	}
-	extra := s.customVariableNames()
-	raw := remote.Prompt
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		raw = json.RawMessage(text)
-		if key.Kind == domain.PromptKindChatReply {
-			var wrapped struct {
-				OpenAI *struct {
-					SystemPrompt *json.RawMessage
-					ReplyStyle   *json.RawMessage
-				}
-			}
-			if json.Unmarshal(raw, &wrapped) != nil || wrapped.OpenAI == nil ||
-				(wrapped.OpenAI.SystemPrompt == nil && wrapped.OpenAI.ReplyStyle == nil) {
-				p := domain.Prompt{Kind: key.Kind, Provider: key.Provider, OpenAI: &domain.OpenAIPrompt{SystemPrompt: text}}
-				raw = domain.PromptContentJSON(p)
-			}
-		}
-	}
-	var prompt domain.Prompt
-	if key.ScopeType == domain.PromptScopeAccount {
-		prompt, err = s.decoder.Decode(key.Kind, key.Provider, raw, extra)
-	} else {
-		prompt, err = s.decodeStoredSupplement(key.Kind, key.Provider, raw, extra)
-	}
-	if err != nil {
-		return domain.PromptRecord{}, fmt.Errorf("%w: invalid managed prompt content", domain.ErrPromptRemoteInvalid)
-	}
-	sourceRef := fmt.Sprintf("%s%s@%d", domain.PromptVerifiedSourcePrefix, remote.Name, remote.Version)
-	return s.CreateDraftFor(ctx, key.PromptID, key.Kind, key.Provider, key.BotID, key.ScopeType, &prompt, "", 0,
-		remote.Name, "", domain.PromptSourceLangfuse, sourceRef)
 }

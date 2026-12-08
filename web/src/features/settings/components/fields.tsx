@@ -70,7 +70,7 @@ export function SwitchField({
             </span>
           ) : null}
         </span>
-        <p className="mt-0.5 text-meta leading-relaxed text-muted-foreground">{description}</p>
+        <p id={`${id}-hint`} className="mt-0.5 text-meta leading-relaxed text-muted-foreground">{description}</p>
         {error ? (
           <p role="alert" className="mt-1 text-meta text-destructive">
             {error}
@@ -140,6 +140,7 @@ interface NumberFieldProps {
   error?: string
   disabled?: boolean
   step?: number
+  layout?: 'stack' | 'inline'
 }
 
 /** Numeric input; an empty value becomes NaN so validation reports it. */
@@ -153,28 +154,47 @@ export function NumberField({
   error,
   disabled = false,
   step = 1,
+  layout = 'stack',
 }: NumberFieldProps) {
+  const control = (
+    <div className={cn('relative', layout === 'inline' ? 'w-40 shrink-0' : undefined)}>
+      <Input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        step={step}
+        value={Number.isFinite(value) ? value : ''}
+        disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn('font-mono tabular-nums', unit ? 'pr-12' : undefined)}
+        onChange={(event) => onChange(event.target.valueAsNumber)}
+      />
+      {unit ? (
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-meta text-muted-foreground">
+          {unit}
+        </span>
+      ) : null}
+    </div>
+  )
+  if (layout === 'inline') {
+    return (
+      <div className={cn('flex items-start justify-between gap-6 border-b border-border/60 py-3 last:border-b-0', disabled ? 'opacity-55' : undefined)}>
+        <div className="min-w-0">
+          <Label htmlFor={id} className="text-sm">{label}</Label>
+          {error ? (
+            <p id={`${id}-error`} role="alert" className="mt-1 text-meta text-destructive">{error}</p>
+          ) : hint ? (
+            <p id={`${id}-hint`} className="mt-1 text-meta leading-relaxed text-muted-foreground">{hint}</p>
+          ) : null}
+        </div>
+        {control}
+      </div>
+    )
+  }
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} disabled={disabled}>
-      <div className="relative">
-        <Input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          step={step}
-          value={Number.isFinite(value) ? value : ''}
-          disabled={disabled}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-          className={cn('font-mono tabular-nums', unit ? 'pr-12' : undefined)}
-          onChange={(event) => onChange(event.target.valueAsNumber)}
-        />
-        {unit ? (
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-meta text-muted-foreground">
-            {unit}
-          </span>
-        ) : null}
-      </div>
+      {control}
     </FieldShell>
   )
 }
