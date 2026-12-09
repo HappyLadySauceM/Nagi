@@ -2,8 +2,10 @@ package domain
 
 import (
 	"slices"
+	"strings"
 	"time"
 
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
@@ -75,6 +77,56 @@ type GroupParticipationResult struct {
 	SameRequestEvidence         bool   `json:"same_request_evidence,omitempty"`
 }
 
+// selfAddressed reports whether the stored addressee is this bot.
+// The category "nagi" means the bot; a configured call name means the same bot.
+// selfAddressed 判断已存储的收话人是不是这台机器人。
+// 类别 nagi 表示机器人本人，配置的呼叫名也同样表示。
+func selfAddressed(addressee string, in Input) bool {
+	if addressee == "nagi" {
+		return true
+	}
+	addressee = strings.TrimSpace(addressee)
+	if addressee == "" {
+		return false
+	}
+	if in.BotName != "" && strings.EqualFold(strings.TrimSpace(in.BotName), addressee) {
+		return true
+	}
+	for _, name := range in.CallNames() {
+		if strings.EqualFold(strings.TrimSpace(name), addressee) {
+			return true
+		}
+	}
+	return false
+}
+
+// nativeMentionObligation keeps a reply for a QQ @ of this bot when the model
+// already named this bot as the addressee. Task value and a stored no_response
+// label do not remove it. Quotes, redirects, and other addressees do not qualify.
+// nativeMentionObligation 在模型已把收话人标成这台机器人时，保留对本机器人的 QQ @ 的回应。
+// 任务价值和已经记下的无需参与不能取消它。引用、转向和其他收话人不算。
+func nativeMentionObligation(in Input, p *GroupParticipationResult) bool {
+	if p == nil || !selfAddressed(p.Addressee, in) || p.Closure != nil || p.RedirectRef != "" || p.Relation != GroupRelationNoResponse {
+		return false
+	}
+	if _, foreign := protocolAddress(in, p.ForeignMentionsAreReferents); foreign {
+		return false
+	}
+	mentioned := false
+	for _, segment := range in.Task.Segments {
+		switch segment.Type {
+		case ob.SegAt:
+			if segment.Data["qq"] == "all" {
+				return false
+			}
+			if in.Task.BotID > 0 && segment.Data["qq"] == itoa(in.Task.BotID) {
+				mentioned = true
+			}
+		}
+	}
+	return mentioned
+}
+
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
 	silent := func(reason string) HardRule {
 		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: reason}
@@ -120,7 +172,12 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		}
 		return silent(ReasonClassifierDown)
 	}
-	resolutionApplies := p.Addressee == "" || p.Relation == GroupRelationOpen || p.SameRequestEvidence
+	// Incremental value and a model "resolved" label only withhold an unsolicited
+	// group reply. A waiting request that already received its answer still closes.
+	// 增量价值和模型给出的「已解决」只拦住主动插话。
+	// 正在等待、且新消息已经给出答案的请求仍然结束。
+	resolutionApplies := p.Relation == GroupRelationOpen
+	programAnswered := p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0
 	switch {
 	case p.Closure != nil && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		return silent(ReasonTurnClosed)
@@ -128,9 +185,10 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonFocusOther)
 	case cls.FailureCode == ReasonParticipationUncertain:
 		return silent(ReasonParticipationUncertain)
-	case resolutionApplies && p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0:
+	case programAnswered:
 		return silent(RequestReasonResolved)
-	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"), p.Relation == GroupRelationNoResponse,
+	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"),
+		p.Relation == GroupRelationNoResponse && !nativeMentionObligation(in, p),
 		cls.Control != "" && cls.Control != ControlNone:
 		return silent(ReasonNoResponseNeeded)
 	}

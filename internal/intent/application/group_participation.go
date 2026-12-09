@@ -68,6 +68,9 @@ func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
 		"control":              {"none", "mute_request", "unmute_request", "stop_task", "overreach_request"},
 		"reply_path":           {string(domain.ReplyPathOrdinary), string(domain.ReplyPathHistory), string(domain.ReplyPathToolMedia), "unknown"},
 	}
+	if name := robotName(in.SelfNames); name != "机器人" && !slices.Contains(choices["addressee"], name) {
+		choices["addressee"] = append([]string{name}, choices["addressee"]...)
+	}
 	if trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID }); trigger >= 0 &&
 		slices.ContainsFunc(in.Messages[trigger].QQ.Mentions, func(alias string) bool { return alias != in.SelfSender && alias != "all" }) {
 		choices[participationMentionRole] = []string{"referent", "addressee", "other_listener", "unknown"}
@@ -174,7 +177,7 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 	if address := observeProtocolAddressee(in); address != nil {
 		protocolRecipient = "other"
 		if address.Recipient == in.SelfSender {
-			protocolRecipient = "nagi"
+			protocolRecipient = robotName(in.SelfNames)
 		}
 		instructions += "\n服务端已核验 QQ 结构中的引用或 @ 指向 " + protocolRecipient + "。实际收话意图仍需核对上下文，尤其是引用背景后转向其他人。"
 	}
@@ -223,6 +226,44 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 	return contracts.GroupParticipationRequest{State: state, Instructions: instructions, TriggerID: in.TriggerID, Turns: turns, TurnCandidates: turnCandidates, ClosureCandidates: closureCandidates, DirectReplyPath: directReplyPath, ProtocolRecipient: protocolRecipient, IndependentReview: review,
 		EvidenceInstructions: evidence + "\nresponse_need: " + participationResponseInstructions + "\nrecipient_evidence: " + participationRecipientInstructions,
 		Choices:              choices, Refs: refs}
+}
+
+// robotName is the name this account is called by. Group card, configured call
+// name, then QQ nickname. An unnamed account stays "机器人".
+// robotName 是这个账号被称呼的名字。依次取群名片、配置的呼叫名、QQ 昵称。
+// 没有名字时用「机器人」。
+func robotName(names map[string]string) string {
+	for _, key := range []string{"group_nickname", "call_name", "qq_nickname", "call"} {
+		if name := strings.TrimSpace(names[key]); name != "" {
+			return name
+		}
+	}
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+	return "机器人"
+}
+
+// selfAddressed reports whether the model named this bot. The stored category
+// "nagi" means the bot; a configured name means the same bot.
+// selfAddressed 判断模型是否把收话人标成这台机器人。
+// 已存储的类别 nagi 表示机器人本人，配置的名称也同样表示。
+func selfAddressed(addressee string, names map[string]string) bool {
+	if addressee == "nagi" {
+		return true
+	}
+	addressee = strings.TrimSpace(addressee)
+	if addressee == "" {
+		return false
+	}
+	for _, name := range names {
+		if strings.EqualFold(strings.TrimSpace(name), addressee) {
+			return true
+		}
+	}
+	return false
 }
 
 func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classification {
@@ -607,6 +648,9 @@ func parseGroupParticipation(in RelationShadowInput, raw []byte, first *domain.G
 
 func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire, path domain.ReplyPath, out domain.Classification, first *domain.GroupParticipationResult) domain.Classification {
 	p := out.GroupParticipation
+	if selfAddressed(wire.Addressee, in.SelfNames) {
+		wire.Addressee = "nagi"
+	}
 	p.Addressee, p.TaskScope = wire.Addressee, wire.TaskScope
 	p.ResponseNeed, p.RecipientEvidence, p.CurrentAddress = wire.ResponseNeed, wire.RecipientEvidence, wire.CurrentAddress
 	p.QuoteRole = wire.QuoteRole
@@ -752,6 +796,26 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 		p.Closure = participationClosureTarget(in, *binding)
 		if p.Closure != nil {
 			p.CandidateBound, p.CandidateID = true, binding.InteractionID
+		}
+	}
+	// A native @ already addressed to this bot keeps a reply obligation when the
+	// model only withholds task value. A verified close, a redirect, or a control
+	// still wins. An incomplete @ waits instead of answering.
+	// 已经指向本机器人的原生 @，不因模型只否定任务价值而失去回应义务。
+	// 已核实的结束、转向和控制仍然优先。不完整的 @ 改为等待。
+	nativeAt := address != nil && address.Source == "at" && isSelf && !broadcast && !foreign && p.RedirectRef == ""
+	if p.Closure == nil && out.Control == domain.ControlNone && selfAddressed(wire.Addressee, in.SelfNames) && p.Relation != domain.GroupRelationOther {
+		switch {
+		case trigger.QQ.Incomplete && slices.Contains(trigger.QQ.Mentions, in.SelfSender) && !slices.Contains(trigger.QQ.Mentions, "all") && !foreign:
+			p.Addressee = "nagi"
+			if p.Relation == domain.GroupRelationNoResponse {
+				p.Relation = domain.GroupRelationDirected
+			}
+			p.MessageState, out.MessageState = domain.MessageStateIncomplete, domain.MessageStateIncomplete
+		case nativeAt && p.Relation == domain.GroupRelationNoResponse:
+			p.Addressee = "nagi"
+			p.RecipientEvidence = "protocol"
+			p.Relation = domain.GroupRelationDirected
 		}
 	}
 	for _, ref := range p.Refs {
@@ -1018,7 +1082,10 @@ func participationAxesReviewReason(in RelationShadowInput, answer domain.Classif
 		if p.RedirectRef != "" || address.Source == "reply" && p.Relation == domain.GroupRelationNoResponse && p.ResponseNeed == "none" {
 			return ""
 		}
-		if !directed && (p.Addressee != "nagi" || p.ResponseNeed != "none") || sameRequestNoValue {
+		if address.Source == "at" && directed {
+			return ""
+		}
+		if !directed && (!selfAddressed(p.Addressee, in.SelfNames) || p.ResponseNeed != "none") || sameRequestNoValue {
 			return "direct_address_conflict"
 		}
 		return ""
@@ -1030,7 +1097,7 @@ func participationAxesReviewReason(in RelationShadowInput, answer domain.Classif
 	if len(trigger.QQ.Replies) != 0 || slices.ContainsFunc(trigger.QQ.Mentions, func(alias string) bool { return alias != in.SelfSender }) {
 		return ""
 	}
-	if directed && !sameRequestNoValue {
+	if directed {
 		return ""
 	}
 	applicable := p.ResponseNeed == "needed" || p.ResponseNeed == "open_help" || p.ProposedCandidateID != "" && p.ProposedCandidateID != "none"

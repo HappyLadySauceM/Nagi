@@ -485,14 +485,10 @@ func intentProvider(svcCtx *svc.ServiceContext) string {
 }
 
 func settingsBotName(svcCtx *svc.ServiceContext) string {
-	if svcCtx.SettingsProvider == nil {
-		return "Nagi"
+	if svcCtx == nil || svcCtx.SettingsProvider == nil {
+		return ""
 	}
-	name := svcCtx.SettingsProvider.Settings().Role.BotName
-	if strings.TrimSpace(name) == "" {
-		return "Nagi"
-	}
-	return name
+	return strings.TrimSpace(svcCtx.SettingsProvider.Settings().Role.BotName)
 }
 
 var errBotIDRequired = errors.New("bot_id is required")

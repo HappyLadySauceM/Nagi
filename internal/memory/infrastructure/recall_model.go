@@ -142,14 +142,14 @@ func recordMemoryModelUsage(span trace.Span, response *schema.Message) {
 // may differ from the memory subject.
 // resolvePrompt 使用本地已发布层和实际发言人，记忆主体可能是另外的人。
 func (r *ModelRecallRewriter) resolvePrompt(ctx context.Context, request contracts.RecallRequest) intentdomain.Prompt {
-	variables := map[string]string{"scope_type": request.Kind, "bot_name": "Nagi"}
+	variables := map[string]string{"scope_type": request.Kind}
 	if speaker, err := strconv.ParseInt(request.SpeakerID, 10, 64); err == nil && request.SpeakerType == "user" && speaker > 0 {
 		variables["sender_id"] = strconv.FormatInt(speaker, 10)
 	} else if request.Kind == "private" {
 		variables["sender_id"] = strconv.FormatInt(request.TargetID, 10)
 	}
 	if r.botName != nil {
-		if name := r.botName(); strings.TrimSpace(name) != "" {
+		if name := strings.TrimSpace(r.botName()); name != "" {
 			variables["bot_name"] = name
 		}
 	}

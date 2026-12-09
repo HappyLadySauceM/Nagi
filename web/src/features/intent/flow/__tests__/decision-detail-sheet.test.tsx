@@ -130,6 +130,7 @@ it.each([false, true])('shows verified group participation and the stored final 
         FirstQQReceiptMS: 7250,
         Run: { ...run, Summary: { Decision: 'silent', ReasonCode: 'focus_other_recipient', ReasonText: 'focus_other_recipient' } },
         GroupParticipation: {
+          BotName: '小雪',
           Status: 'complete',
           Relation: 'same_speaker_continuation',
           CandidateID: 'i2',
@@ -172,12 +173,12 @@ it.each([false, true])('shows verified group participation and the stored final 
     expect(card.getByText('程序修正').nextElementSibling).toHaveTextContent('本次开启新回合')
     expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
     expect(card.getByText('独立复核').nextElementSibling).toHaveTextContent('采纳复核判定')
-    expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('Nagi · 同一发言者的已送达回复')
+    expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('小雪 · 同一发言者的已送达回复')
     expect(card.getByText('当前回复需求').nextElementSibling).toHaveTextContent('需要回应 · 同一请求')
   }
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()
-    expect(card.getByText(/同一位群友继续向 Nagi 提问/)).toBeVisible()
+    expect(card.getByText(/同一位群友继续向 小雪 提问/)).toBeVisible()
     expect(card.getByText('旁路候选动作').nextElementSibling).toHaveTextContent('回复')
     expect(card.getByText('实际最终动作')).toBeVisible()
     expect(screen.queryByRole('button', { name: '按当前策略重算' })).toBeNull()

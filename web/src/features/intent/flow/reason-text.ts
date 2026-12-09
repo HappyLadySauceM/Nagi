@@ -74,7 +74,7 @@ const REASON_TEXT: Record<string, string> = {
   focus_choice_answer: '回答了机器人上一轮提供的选项',
   focus_requested_material: '补充了机器人索取的材料',
   focus_invited_question: '应机器人邀请提出问题',
-  focus_followup: '同一位群友继续向 Nagi 提问',
+  focus_followup: '同一位群友继续向机器人提问',
   focus_other_recipient: '判断这句话在问其他群友',
   target_other_recipient: '判断这句话在问其他群友',
   group_turn_closed: '发言者明确结束所选回合',
@@ -255,9 +255,13 @@ export const SCORE_V2_TEXT: Record<string, string> = {
   total: '总分 S',
 }
 
-export function reasonText(code: string, fromBackend?: string): string {
+export function reasonText(code: string, fromBackend?: string, botName?: string): string {
   const text = fromBackend?.trim() ?? ''
-  if (code === 'focus_followup' || code === 'focus_other_recipient' || code === 'target_other_recipient') return REASON_TEXT[code]
+  if (code === 'focus_followup') {
+    const name = botName?.trim() || '机器人'
+    return `同一位群友继续向 ${name} 提问`
+  }
+  if (code === 'focus_other_recipient' || code === 'target_other_recipient') return REASON_TEXT[code]
   if (text && text !== code && !/^(?:回放不可比较：)?[a-z0-9_.:-]+$/i.test(text)) return text
   if (Object.hasOwn(REASON_TEXT, code)) return REASON_TEXT[code]
   if (Object.hasOwn(REASON_TEXT, text)) return REASON_TEXT[text]

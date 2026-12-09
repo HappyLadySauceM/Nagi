@@ -621,6 +621,7 @@ export interface DecisionDetailEntry extends DecisionEntry {
     reviewReason?: string
     reviewOutcome?: string
     addressee?: string
+    botName?: string
     responseNeed?: string
     recipientEvidence?: string
     taskScope?: string

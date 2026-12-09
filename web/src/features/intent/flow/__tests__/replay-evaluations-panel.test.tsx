@@ -118,7 +118,7 @@ it('lists saved evaluations and compares two selected records', async () => {
   expect(screen.getByText('Decision')).toBeVisible()
   expect(screen.getByText('reply')).toBeVisible()
   expect(screen.getByText('silent')).toBeVisible()
-  expect(screen.getByText('同一位群友继续向 Nagi 提问')).toBeVisible()
+  expect(screen.getByText('同一位群友继续向 机器人 提问')).toBeVisible()
   expect(screen.getByText('暂未提供原因说明')).toBeVisible()
   expect(screen.queryByText('future_reason')).toBeNull()
   expect(screen.getByText(/非完全复现原因：回放使用当前提示词/)).toBeVisible()

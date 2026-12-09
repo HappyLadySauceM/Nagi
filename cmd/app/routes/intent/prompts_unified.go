@@ -581,7 +581,7 @@ func (h *Handler) PreviewUnifiedPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	prompt = renderPreviewSample(prompt, body.Sample)
+	prompt = renderPreviewSample(prompt, body.Sample, settingsBotName(h.svcCtx))
 	prompt.RenderedHash = intentdomain.PromptHash(prompt)
 	common.WriteSuccess(w, previewPromptResponse(prompt, body.PreviewMode, body.VersionID, previewConversationID(body.Context), body.Sample, body.Context))
 }
@@ -747,7 +747,7 @@ func previewHash(p intentdomain.Prompt, mode string, sample, context map[string]
 	return hex.EncodeToString(sum[:])
 }
 
-func renderPreviewSample(p intentdomain.Prompt, sample map[string]any) intentdomain.Prompt {
+func renderPreviewSample(p intentdomain.Prompt, sample map[string]any, botName string) intentdomain.Prompt {
 	if sample == nil || p.OpenAI == nil {
 		return p
 	}
@@ -769,7 +769,11 @@ func renderPreviewSample(p intentdomain.Prompt, sample map[string]any) intentdom
 		values["state"] = string(raw)
 	}
 	if _, ok := values["question"]; !ok && hasCurrentMessage {
-		values["question"] = "当前消息实际说给 Nagi 自己吗？A=是，B=否。区分群内各个具体用户，群体、无对象和对象不明各自独立。"
+		name := strings.TrimSpace(botName)
+		if name == "" {
+			name = "机器人"
+		}
+		values["question"] = "当前消息实际说给 " + name + " 自己吗？A=是，B=否。区分群内各个具体用户，群体、无对象和对象不明各自独立。"
 	}
 	if _, ok := values["messages_json"]; !ok && hasCurrentMessage {
 		raw, _ := json.Marshal(sample)
@@ -1031,14 +1035,10 @@ func previewConversationID(context map[string]any) string {
 }
 
 func settingsBotName(svcCtx *svc.ServiceContext) string {
-	if svcCtx.SettingsProvider == nil {
-		return "Nagi"
+	if svcCtx == nil || svcCtx.SettingsProvider == nil {
+		return ""
 	}
-	name := svcCtx.SettingsProvider.Settings().Role.BotName
-	if strings.TrimSpace(name) == "" {
-		return "Nagi"
-	}
-	return name
+	return strings.TrimSpace(svcCtx.SettingsProvider.Settings().Role.BotName)
 }
 
 func intFromAny(value any) int64 {

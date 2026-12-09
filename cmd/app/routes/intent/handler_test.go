@@ -145,7 +145,9 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 	snapshot := intentdomain.DecisionSnapshot{
 		Input: intentdomain.SnapshotInput{
 			GroupParticipation: true,
-			Task:               intentdomain.Task{Message: intentdomain.Message{MessageID: 30, RowID: 3, Text: "Current question"}},
+			Task:               intentdomain.Task{Kind: "group", Message: intentdomain.Message{MessageID: 30, RowID: 3, Text: "Current question"}},
+			BotName:            "角色名",
+			CallIdentity:       &intentdomain.CallIdentity{CallName: "小雪", GroupNickname: "群名片"},
 			Recent: []intentdomain.Message{
 				{MessageID: 10, RowID: 1, Text: "Unreferenced history"},
 				{MessageID: 20, RowID: 2, Text: "Expired history"},
@@ -172,7 +174,7 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 	if out == nil || out.Relation != intentdomain.GroupRelationContinuation || out.CandidateID != "i2" || out.AmbiguityPreference != "same_speaker_confirmed_reply" {
 		t.Fatalf("participation detail lost verified metadata: %+v", out)
 	}
-	if out.Addressee != "nagi" || out.ResponseNeed != "needed" || out.TaskScope != "same_request" ||
+	if out.BotName != "群名片" || out.Addressee != "nagi" || out.ResponseNeed != "needed" || out.TaskScope != "same_request" ||
 		out.RecipientEvidence != "turn" || out.ProposedCandidateID != "i2" {
 		t.Fatalf("participation detail lost structured model evidence: %+v", out)
 	}

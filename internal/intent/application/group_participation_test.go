@@ -91,6 +91,96 @@ func TestGroupParticipationChecksNeedAndRecipientSeparately(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationNativeMentionAndContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name, addressee, need, evidence, control string
+		mention, incomplete, quoteOther          bool
+		candidate                                string
+		wantRelation                             string
+		wantAction                               domain.Decision
+		wantClosure                              bool
+		wantReview                               bool
+	}{
+		{name: "native mention with no task value still replies", addressee: "nagi", need: "none", mention: true, wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "native mention addressed by the configured name still replies", addressee: "Nagi", need: "none", mention: true, wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "native mention asked to stop stays silent", addressee: "nagi", need: "none", mention: true, control: string(domain.ControlMuteRequest), wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent},
+		{name: "incomplete native mention waits", addressee: "nagi", need: "none", mention: true, incomplete: true, wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionDefer},
+		{name: "mention of someone else stays silent", addressee: "other", need: "none", mention: true, wantRelation: domain.GroupRelationOther, wantAction: domain.DecisionSilent, wantReview: true},
+		{name: "quote redirected to another member stays silent", addressee: "other", need: "none", quoteOther: true, wantRelation: domain.GroupRelationOther, wantAction: domain.DecisionSilent},
+		{name: "semantic summon without a native mention still replies", addressee: "nagi", need: "needed", evidence: "self_address", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
+		{name: "verified follow-up replies even when the model calls it resolved", addressee: "nagi", need: "needed", evidence: "turn", candidate: "i1", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionReply},
+		{name: "backchannel keeps the interaction without a reply", addressee: "nagi", need: "none", evidence: "turn", candidate: "i1", wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent, wantReview: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Interactions[0].Turns[0].Current = true
+			if tc.mention {
+				window.Messages[3].QQ.Mentions = []string{window.SelfSender}
+			}
+			if tc.incomplete {
+				window.Messages[3].QQ.Incomplete = true
+			}
+			if tc.quoteOther {
+				window.Messages[3].QQ.Replies = []string{"m3"}
+			}
+			if tc.evidence == "" {
+				tc.evidence = "none"
+			}
+			wire := GroupParticipationWire{Addressee: tc.addressee, TaskScope: "same_request", ResponseNeed: tc.need, RecipientEvidence: tc.evidence,
+				CandidateID: "none", Refs: []string{"m4"}, MessageState: "complete", Resolution: "resolved", IncrementalValue: "redundant",
+				AmbiguityPreference: "none", Control: "none"}
+			if tc.control != "" {
+				wire.Control = tc.control
+			}
+			if tc.candidate != "" {
+				wire.CandidateID = tc.candidate
+				wire.Refs = []string{"m4", "m1", "m2"}
+			}
+			raw, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(bool) ([]byte, error) {
+				calls++
+				return raw, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9, Message: domain.Message{SenderID: 1}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}}
+			rule := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			p := answer.GroupParticipation
+			if p.Relation != tc.wantRelation || rule.Action != tc.wantAction || (p.Closure != nil) != tc.wantClosure || (calls != 1) != tc.wantReview {
+				t.Fatalf("relation %s action %s closure %v calls %d; want %s %s closure %t review %t (%+v)",
+					p.Relation, rule.Action, p.Closure != nil, calls, tc.wantRelation, tc.wantAction, tc.wantClosure, tc.wantReview, p)
+			}
+		})
+	}
+}
+
+func TestStoredNativeMentionObligationReplies(t *testing.T) {
+	cls := domain.Classification{Available: true, Control: domain.ControlNone, MessageState: domain.MessageStateComplete,
+		GroupParticipation: &domain.GroupParticipationResult{Status: "complete", Relation: domain.GroupRelationNoResponse,
+			Addressee: "nagi", ResponseNeed: "none", MessageState: domain.MessageStateComplete, Resolution: "resolved", IncrementalValue: "none"}}
+	in := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 1341939164, Segments: []ob.Segment{ob.At(1341939164), ob.Text(" hi")}},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}}
+	rule := domain.EvaluateHardRules(in, cls, domain.MetadataSignals{})
+	if rule.Action != domain.DecisionReply || rule.ReasonCode != domain.ReasonExplicitMention {
+		t.Fatalf("stored @ hi stayed silent: %+v", rule)
+	}
+	cls.GroupParticipation.Addressee = "小雪"
+	in.BotName = "小雪"
+	if named := domain.EvaluateHardRules(in, cls, domain.MetadataSignals{}); named.Action != domain.DecisionReply || named.ReasonCode != domain.ReasonExplicitMention {
+		t.Fatalf("stored @ addressed by the robot name stayed silent: %+v", named)
+	}
+	cls.GroupParticipation.Addressee = "other"
+	if again := domain.EvaluateHardRules(in, cls, domain.MetadataSignals{}); again.Action != domain.DecisionSilent {
+		t.Fatalf("an @ whose addressee is someone else replied: %+v", again)
+	}
+}
+
 func TestGroupParticipationNaturalClosureEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -541,7 +631,7 @@ func TestGroupParticipationCurrentRequestAndHistoricalBinding(t *testing.T) {
 		{name: "independent direct addressing opens a new interaction despite a live candidate", scope: "new_request", evidence: "self_address", candidate: "i1", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
 		{name: "receipt proves who is addressed without binding a new task to the previous task", scope: "new_request", evidence: "turn", candidate: "i1", resolution: "resolved", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
 		{name: "confirmed same request can continue", scope: "same_request", evidence: "turn", candidate: "i1", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionReply},
-		{name: "confirmed same request already resolved", scope: "same_request", evidence: "turn", candidate: "i1", resolution: "resolved", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionSilent},
+		{name: "confirmed same request already resolved", scope: "same_request", evidence: "turn", candidate: "i1", resolution: "resolved", wantRelation: domain.GroupRelationContinuation, wantAction: domain.DecisionReply},
 		{name: "other person's conversation cited as context", scope: "new_request", evidence: "self_address", wantRelation: domain.GroupRelationDirected, wantAction: domain.DecisionReply},
 		{name: "human recipient wins over an incorrectly selected bot turn", scope: "same_request", evidence: "turn", candidate: "i1", quote: "m3", wantRelation: domain.GroupRelationOther, wantAction: domain.DecisionSilent},
 		{name: "an incorrectly classified foreign mention cannot create self addressing", scope: "new_request", evidence: "self_address", role: "referent", wantRelation: domain.GroupRelationNoResponse, wantAction: domain.DecisionSilent},
