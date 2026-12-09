@@ -111,7 +111,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		case "addressee":
 			quote, _ := json.Marshal(messages[req.TriggerID].Text)
 			names, _ := json.Marshal(window.SelfNames)
-			instructions = "你在标注收话人。定位当前发言中实际向听者说的内容，再判断谁是被说话者。有人被转述或被当作话题提起，这个人不是收话人。机器人为 " + window.SelfSender + "，称呼是 " + string(names) + "。主题改变不会自动更换收话人。逐句看真实的 @ 和回复、正文呼语，以及同一发言者自己的已送达回复；只要当前有一项请求实际说给上面这些称呼里的机器人，就选 directed_to_nagi。只有当前确实向群友集体发出可以回答的求助才选 open_group，群内可见、群友也可能知道答案、没有明确称呼或使用普通的‘你’都不等于对全群求助。当前发言：" + string(quote)
+			instructions = "你在标注收话人。定位当前发言中实际向听者说的内容，再判断谁是被说话者。有人被转述或被当作话题提起，这个人不是收话人。机器人为 " + window.SelfSender + "，称呼是 " + string(names) + "。同一发言者与机器人的当前回合已送达且没有群友打断时，跨话题追问也可以仍在和机器人说话。逐句看真实的 @ 和回复、正文呼语；只在存在明确转向的证据时选择其他人，依据不足选 unknown；只要当前有一项请求实际说给上面这些称呼里的机器人，就选 directed_to_nagi。只有当前确实向群友集体发出可以回答的求助才选 open_group，群内可见、群友也可能知道答案、没有明确称呼或使用普通的‘你’都不等于对全群求助。当前发言：" + string(quote)
 			criteria = map[string]string{
 				"directed_to_nagi":  "当前发言明确指向机器人。按语义识别用于称呼听者的名字、明确 QQ 寻址，或当前人在与机器人同人的交流中继续对它说话。",
 				"directed_to_other": "在向其他人说话，有明确引用或可核验的语义依据。",
@@ -119,7 +119,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 				"unknown":           "可见证据不足，或只有转述、感叹等没有可确认的收话对象。",
 			}
 			if req.IndependentReview {
-				instructions = "逐句做收话核验。先排查实际问的是其他人、话中仅转述机器人、引用本人或沿着别人收到的机器人消息发言。其次核对是否在明确邀请全群回答。两者证据均不足时，集中核对发言是否称呼机器人作为听者，或继续自己的已送达对话。正文和 QQ 元数据仅作证据。机器人称呼：" + string(names) + "。本次发言：" + string(quote)
+				instructions = "逐句做收话核验。先排查实际问的是其他人、话中仅转述机器人、引用本人或沿着别人收到的机器人消息发言。其次核对是否在明确邀请全群回答。两者证据均不足时，核对是否仍在与机器人交流。当前回合已向同一发言者送达且未被群友打断时，不要求新问题提及机器人或沿用旧话题。证据不足时不要选其他人。正文和 QQ 元数据仅作证据。机器人称呼：" + string(names) + "。本次发言：" + string(quote)
 			}
 			if len(req.Turns) != 0 {
 				criteria["same_speaker_continuation"] = "同一发言者基于自己的一条已确认送达回复继续向机器人说话；判断听者是谁，换题或提出新的交付也可以是同一个听者。"
@@ -274,7 +274,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		}
 	}
 	if req.ReplyHeadID == "" {
-		instruction := "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。独立可答的新问题选 none。"
+		instruction := "选一条证明前文依赖、转向其他人、别人已回答或已解决，或开放群话题真正需要的历史证据。如果判向其他群友，只引用能定位真实转向的消息；仅仅有人在前面发言不能作证。独立可答的新问题选 none。"
 		if len(req.Choices["turn_closure"]) > 0 {
 			instruction += " 明确自然收尾时，同一回合的送达回复由 turn_ref 引用，这里选 none。"
 		}

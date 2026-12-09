@@ -199,6 +199,9 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	case p.Relation == GroupRelationContinuation && p.CandidateBound && p.CandidateID != "" && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		rule, reason = "R09", ReasonFocusFollowup
 	case p.Relation == GroupRelationDirected:
+		if p.Correction == "active_turn_address" && (!in.Policy.StoreMessages || !in.Policy.AllowHistoryRead) {
+			return silent(ReasonNoResponseNeeded)
+		}
 		reason = ReasonSceneDirected
 	case p.Relation == GroupRelationOpen:
 		switch {

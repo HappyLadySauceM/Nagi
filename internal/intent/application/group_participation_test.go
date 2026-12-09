@@ -774,7 +774,7 @@ func TestGroupParticipationReviewsUnsupportedGroupAddressWithoutAssumingBotIsRec
 	}{
 		{"new request to the bot", "nagi", "needed", "self_address", domain.GroupRelationDirected},
 		{"valid public help", "group", "open_help", "group_request", domain.GroupRelationOpen},
-		{"question to another participant", "other", "needed", "none", domain.GroupRelationOther},
+		{"unverified other does not become an established recipient", "other", "needed", "none", domain.GroupRelationNoResponse},
 		{"question mentioned in conversation", "unknown", "none", "none", domain.GroupRelationNoResponse},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -813,7 +813,7 @@ func TestGroupParticipationConflictingHumanRecipientIsNotReplacedByEarlierBotTur
 		}
 		return json.Marshal(wire)
 	})
-	if p := answer.GroupParticipation; err != nil || calls != 2 || p.Relation != domain.GroupRelationOther ||
+	if p := answer.GroupParticipation; err != nil || calls != 2 || p.Relation != domain.GroupRelationNoResponse || p.Addressee != "unknown" ||
 		p.CandidateBound || p.HistoricalReplyID != 0 {
 		t.Fatalf("got %+v, calls %d, err %v; prior turn is not current addressing", p, calls, err)
 	}
@@ -920,6 +920,63 @@ func TestGroupParticipationVerifiesWhomQuotedRequestAddresses(t *testing.T) {
 			got := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
 			if calls != tc.calls || got.Action != tc.want || got.ReasonCode != tc.reason {
 				t.Fatalf("got %+v, calls %d, classification %+v", got, calls, answer.GroupParticipation)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, reviewNeed string
+		mutate                  func(*RelationShadowInput)
+		noHistory               bool
+		want                    domain.Decision
+		bound                   bool
+	}{
+		{name: "new topic without repeated address", scope: "new_request", reviewNeed: "needed", want: domain.DecisionReply},
+		{name: "same question binds the verified turn", scope: "same_request", reviewNeed: "needed", want: domain.DecisionReply, bound: true},
+		{name: "acknowledgment does not reply or close", scope: "same_request", reviewNeed: "none", want: domain.DecisionSilent},
+		{name: "intervening member blocks inference", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) { w.Messages[2].Sender = "member_2" }},
+		{name: "other member quote wins", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) {
+			w.Messages[2].Sender = "member_2"
+			w.Messages[3].QQ.Replies = []string{"m3"}
+		}},
+		{name: "expired turn cannot prove recipient", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) { w.RecentExpired, w.Interactions = w.Interactions, nil }},
+		{name: "different sender cannot reuse receipt", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) { w.Messages[0].Sender = "member_2" }},
+		{name: "multiple candidates do not pick a recipient", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) {
+			w.Interactions = append(w.Interactions, RelationShadowInteraction{ID: "i2"})
+		}},
+		{name: "history permission still applies", scope: "new_request", reviewNeed: "needed", noHistory: true, want: domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[2].Sender = "member_1"
+			window.Messages[3].Text = "那你记得我平时爱喝什么吗？"
+			window.Interactions[0].Turns[0].Current = true
+			if tc.mutate != nil {
+				tc.mutate(&window)
+			}
+			wire := GroupParticipationWire{Addressee: "other", TaskScope: tc.scope, ResponseNeed: "none",
+				RecipientEvidence: "none", CandidateID: "i1", Refs: []string{"m4"}, MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "none", AmbiguityPreference: "none", Control: "none"}
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				if review {
+					wire.ResponseNeed = tc.reviewNeed
+				}
+				return json.Marshal(wire)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: !tc.noHistory, ReplyMode: scope.ModeIntentBased}}
+			rule := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			p := answer.GroupParticipation
+			if rule.Action != tc.want || p.CandidateBound != tc.bound || p.Closure != nil {
+				t.Fatalf("got rule %+v, participation %+v; want action %s, bound %t, no closure", rule, p, tc.want, tc.bound)
+			}
+			if tc.want == domain.DecisionReply && (p.Addressee != "nagi" || p.ReviewOutcome != "accepted" || p.Correction != "active_turn_address") {
+				t.Fatalf("expected reviewed server-backed addressing, got %+v", p)
 			}
 		})
 	}
