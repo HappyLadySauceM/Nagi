@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
@@ -322,6 +323,7 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		ReviewReason:        result.ReviewReason,
 		ReviewOutcome:       result.ReviewOutcome,
 		Addressee:           result.Addressee,
+		BotName:             participationBotName(snapshot.Input),
 		ResponseNeed:        result.ResponseNeed,
 		RecipientEvidence:   result.RecipientEvidence,
 		TaskScope:           result.TaskScope,
@@ -370,6 +372,27 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		out.Evidence = append(out.Evidence, v1.GroupParticipationEvidence{Ref: item["Ref"].(string), Text: boundContextText(item["Text"].(string))})
 	}
 	return out
+}
+
+// participationBotName is the name frozen with this decision: the group card,
+// the configured call name, the QQ nickname, then the role name.
+// participationBotName 是随这条决策冻结的机器人名称：群名片、配置的呼叫名、
+// QQ 昵称，然后是角色名。
+func participationBotName(in intentdomain.SnapshotInput) string {
+	var group, call, nick string
+	if id := in.CallIdentity; id != nil && id.BotID == in.Task.BotID {
+		if in.Task.Kind == "group" {
+			group = strings.TrimSpace(id.GroupNickname)
+		}
+		call = strings.TrimSpace(id.CallName)
+		nick = strings.TrimSpace(id.QQNickname)
+	}
+	for _, name := range []string{group, call, nick, strings.TrimSpace(in.BotName)} {
+		if name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // snapshotContextMessages returns the authorized history and marks the message

@@ -76,6 +76,7 @@ type GroupParticipationDetail struct {
 	ReviewReason        string `json:",omitempty"`
 	ReviewOutcome       string `json:",omitempty"`
 	Addressee           string `json:",omitempty"`
+	BotName             string `json:",omitempty"`
 	ResponseNeed        string `json:",omitempty"`
 	RecipientEvidence   string `json:",omitempty"`
 	TaskScope           string `json:",omitempty"`

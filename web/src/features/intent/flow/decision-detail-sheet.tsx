@@ -25,16 +25,19 @@ import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT, 
 const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
 const GROUP_RELATIONS: Record<string, string> = {
   same_speaker_continuation: '同一发言者接续与智能体的对话',
-  directed_to_nagi: '本轮发言指向 Nagi',
   directed_to_other: '本轮发言指向其他群友',
   open_group: '对全群开放',
   no_response: '无需参与',
   unknown: '归属待确认',
 }
+
+function botLabel(name?: string) {
+  return name?.trim() || '机器人'
+}
 const PARTICIPATION_CORRECTIONS: Record<string, string> = {
   quoted_speech: '问句属于转述内容，当前发言未提出新的问题',
   paired_reply: '按复核引用的同人请求和已送达回复确认接续',
-  direct_vocative: '根据正文中明确向 Nagi 提出的问句调整归属',
+  direct_vocative: '根据正文中明确向机器人提出的问句调整归属',
   recipient_evidence: '按已核验的收话和回应依据调整归属',
   expired_turn_new: '近期同人回合可确认收话人，本次开启新回合',
 }
@@ -53,7 +56,7 @@ const PARTICIPATION_REVIEW_OUTCOMES: Record<string, string> = {
   failed: '复核请求失败',
 }
 const PARTICIPATION_ADDRESSEES: Record<string, string> = {
-  nagi: 'Nagi', other: '其他群友', group: '全群', unknown: '待确认',
+  other: '其他群友', group: '全群', unknown: '待确认',
 }
 const PARTICIPATION_RECIPIENT_EVIDENCE: Record<string, string> = {
   protocol: 'QQ 艾特或引用', turn: '同一发言者的已送达回复',
@@ -63,7 +66,7 @@ const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
   needed: '需要回应', open_help: '公开求助', social_invitation: '活动邀约', none: '无需回应',
 }
 const PARTICIPATION_QUOTE_ROLES: Record<string, string> = {
-  direct_address: '向被引用的 Nagi 发言', topic_reference: '引用仅用于说明话题', uncertain: '用途待确认',
+  topic_reference: '引用仅用于说明话题', uncertain: '用途待确认',
 }
 const PARTICIPATION_TASK_SCOPES: Record<string, string> = {
   new_request: '新的请求', same_request: '同一请求', unknown: '关联待确认',
@@ -120,6 +123,11 @@ function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
 function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) {
   const participation = detail.groupParticipation
   if (!participation) return null
+  const bot = botLabel(participation.botName)
+  const relations: Record<string, string> = { ...GROUP_RELATIONS, directed_to_nagi: `本轮发言指向 ${bot}` }
+  const corrections: Record<string, string> = { ...PARTICIPATION_CORRECTIONS, direct_vocative: `根据正文中明确向 ${bot} 提出的问句调整归属` }
+  const addressees: Record<string, string> = { ...PARTICIPATION_ADDRESSEES, nagi: bot }
+  const quoteRoles: Record<string, string> = { ...PARTICIPATION_QUOTE_ROLES, direct_address: `向被引用的 ${bot} 发言` }
   const shadow = participation.shadowDecision
   return (
     <Card className="space-y-3 p-5 text-sm" aria-label="群聊参与归属">
@@ -130,11 +138,11 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         {participation.initialRelation && <>
           <dt className="text-muted-foreground">模型初判</dt>
-          <dd>{GROUP_RELATIONS[participation.initialRelation] ?? '归属待确认'}</dd>
+          <dd>{relations[participation.initialRelation] ?? '归属待确认'}</dd>
         </>}
         {participation.correction && <>
           <dt className="text-muted-foreground">程序修正</dt>
-          <dd>{PARTICIPATION_CORRECTIONS[participation.correction] ?? '归属已调整'}</dd>
+          <dd>{corrections[participation.correction] ?? '归属已调整'}</dd>
         </>}
         {participation.expiredCandidateId && <>
           <dt className="text-muted-foreground">过期候选</dt>
@@ -148,10 +156,10 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           </dd>
         </>}
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
-        <dd>{GROUP_RELATIONS[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
+        <dd>{relations[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
         {participation.addressee && <>
           <dt className="text-muted-foreground">当前收话人</dt>
-          <dd>{PARTICIPATION_ADDRESSEES[participation.addressee]}
+          <dd>{addressees[participation.addressee] ?? (participation.addressee === bot ? bot : participation.addressee)}
             {participation.recipientEvidence && <span className="text-muted-foreground"> · {PARTICIPATION_RECIPIENT_EVIDENCE[participation.recipientEvidence]}</span>}
           </dd>
         </>}
@@ -163,7 +171,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         </>}
         {participation.quoteRole && <>
           <dt className="text-muted-foreground">QQ 引用用途</dt>
-          <dd>{PARTICIPATION_QUOTE_ROLES[participation.quoteRole]}
+          <dd>{quoteRoles[participation.quoteRole] ?? participation.quoteRole}
             {participation.redirectRef && <span className="text-muted-foreground"> · 转向依据 {participation.redirectRef}</span>}
           </dd>
         </>}
@@ -184,7 +192,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">旁路候选动作</dt>
           <dd>
             {DECISION_KIND_LABELS[shadow]}
-            {participation.shadowReason && <span className="text-muted-foreground"> · {reasonText(participation.shadowReason)}</span>}
+            {participation.shadowReason && <span className="text-muted-foreground"> · {reasonText(participation.shadowReason, undefined, participation.botName)}</span>}
           </dd>
         </>}
         <dt className="text-muted-foreground">{shadow ? '实际最终动作' : '最终动作'}</dt>

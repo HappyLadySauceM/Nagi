@@ -101,6 +101,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       reviewReason: readOptionalString(participation, 'ReviewReason', DECISIONS_ENDPOINT),
       reviewOutcome: readOptionalString(participation, 'ReviewOutcome', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
+      botName: readOptionalString(participation, 'BotName', DECISIONS_ENDPOINT),
       responseNeed: readOptionalString(participation, 'ResponseNeed', DECISIONS_ENDPOINT),
       recipientEvidence: readOptionalString(participation, 'RecipientEvidence', DECISIONS_ENDPOINT),
       taskScope: readOptionalString(participation, 'TaskScope', DECISIONS_ENDPOINT),

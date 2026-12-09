@@ -111,7 +111,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		case "addressee":
 			quote, _ := json.Marshal(messages[req.TriggerID].Text)
 			names, _ := json.Marshal(window.SelfNames)
-			instructions = "你在标注收话人。定位当前发言中实际向听者说的内容，再判断谁是被说话者。有人被转述或被当作话题提起，这个人不是收话人。机器人为 " + window.SelfSender + "，称呼是 " + string(names) + "。主题改变不会自动更换收话人。逐句看真实的 @ 和回复、正文呼语，以及同一发言者自己的已送达回复；只要当前有一项请求实际说给机器人，就选 directed_to_nagi。只有当前确实向群友集体发出可以回答的求助才选 open_group，群内可见、群友也可能知道答案、没有明确称呼或使用普通的‘你’都不等于对全群求助。当前发言：" + string(quote)
+			instructions = "你在标注收话人。定位当前发言中实际向听者说的内容，再判断谁是被说话者。有人被转述或被当作话题提起，这个人不是收话人。机器人为 " + window.SelfSender + "，称呼是 " + string(names) + "。主题改变不会自动更换收话人。逐句看真实的 @ 和回复、正文呼语，以及同一发言者自己的已送达回复；只要当前有一项请求实际说给上面这些称呼里的机器人，就选 directed_to_nagi。只有当前确实向群友集体发出可以回答的求助才选 open_group，群内可见、群友也可能知道答案、没有明确称呼或使用普通的‘你’都不等于对全群求助。当前发言：" + string(quote)
 			criteria = map[string]string{
 				"directed_to_nagi":  "当前发言明确指向机器人。按语义识别用于称呼听者的名字、明确 QQ 寻址，或当前人在与机器人同人的交流中继续对它说话。",
 				"directed_to_other": "在向其他人说话，有明确引用或可核验的语义依据。",
@@ -125,7 +125,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 				criteria["same_speaker_continuation"] = "同一发言者基于自己的一条已确认送达回复继续向机器人说话；判断听者是谁，换题或提出新的交付也可以是同一个听者。"
 			}
 			if req.ProtocolRecipient != "" {
-				instructions = "服务器核实本条消息的 QQ @ 或引用指向 " + req.ProtocolRecipient + "（nagi 表示机器人本人）。有明确转向才把当前收话人判成另一个对象。\n" + instructions
+				instructions = "服务器核实本条消息的 QQ @ 或引用指向 " + req.ProtocolRecipient + "。有明确转向才把当前收话人判成另一个对象。\n" + instructions
 			}
 		case "quote_role":
 			instructions = "已验证当前 QQ 引用的消息由机器人发送。仅核对引用在当前发言中的用途。回答机器人发出的澄清、向它补材料、继续追问它的答复，选 direct_address，即使原句省略了名字。借用引文解释背景后把当前问题说给另外的人或全群，选 topic_reference。无法辨别选 uncertain。即使是致谢，也判断致谢所对的人。"
