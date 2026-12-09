@@ -133,6 +133,7 @@ func TestGroupParticipationNativeMentionAndContinuation(t *testing.T) {
 				wire.Control = tc.control
 			}
 			if tc.candidate != "" {
+				window.Messages[2].Sender = window.Messages[3].Sender
 				wire.CandidateID = tc.candidate
 				wire.Refs = []string{"m4", "m1", "m2"}
 			}
@@ -928,6 +929,7 @@ func TestGroupParticipationVerifiesWhomQuotedRequestAddresses(t *testing.T) {
 func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name, scope, reviewNeed string
+		reviewOther             bool
 		mutate                  func(*RelationShadowInput)
 		noHistory               bool
 		want                    domain.Decision
@@ -937,6 +939,9 @@ func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 		{name: "same question binds the verified turn", scope: "same_request", reviewNeed: "needed", want: domain.DecisionReply, bound: true},
 		{name: "acknowledgment does not reply or close", scope: "same_request", reviewNeed: "none", want: domain.DecisionSilent},
 		{name: "intervening member blocks inference", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) { w.Messages[2].Sender = "member_2" }},
+		{name: "natural address to another person without QQ metadata stays silent", scope: "new_request", reviewNeed: "needed", reviewOther: true, want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) {
+			w.Messages[3].Text = "老周，你周末有空吗？"
+		}},
 		{name: "other member quote wins", scope: "new_request", reviewNeed: "needed", want: domain.DecisionSilent, mutate: func(w *RelationShadowInput) {
 			w.Messages[2].Sender = "member_2"
 			w.Messages[3].QQ.Replies = []string{"m3"}
@@ -962,6 +967,9 @@ func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
 				if review {
 					wire.ResponseNeed = tc.reviewNeed
+					if !tc.reviewOther {
+						wire.Addressee = "unknown"
+					}
 				}
 				return json.Marshal(wire)
 			})
@@ -977,6 +985,64 @@ func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 			}
 			if tc.want == domain.DecisionReply && (p.Addressee != "nagi" || p.ReviewOutcome != "accepted" || p.Correction != "active_turn_address") {
 				t.Fatalf("expected reviewed server-backed addressing, got %+v", p)
+			}
+		})
+	}
+}
+
+func TestGroupParticipationReviewsInterleavedTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, addressee, need, scope string
+		competing, firstOther, noHistory   bool
+		want                               domain.Decision
+		wantBound                          bool
+	}{
+		{name: "unrelated interjection does not break a confirmed follow-up", text: "那里面有哪些资源？", addressee: "nagi", need: "needed", scope: "same_request", want: domain.DecisionReply, wantBound: true},
+		{name: "independent review permits a new topic without old task binding", text: "对了，你还知道什么策略游戏？", addressee: "nagi", need: "needed", scope: "new_request", want: domain.DecisionReply},
+		{name: "interleaved new topic still needs history permission", text: "对了，你还知道什么策略游戏？", addressee: "nagi", need: "needed", scope: "new_request", noHistory: true, want: domain.DecisionSilent},
+		{name: "competing cited listener prevents turn inference", text: "你说的那个是什么？", addressee: "nagi", need: "needed", scope: "same_request", competing: true, want: domain.DecisionSilent},
+		{name: "natural human redirect needs no native mention or ref to block fallback", text: "老周，你说的是什么？", addressee: "other", need: "needed", scope: "same_request", want: domain.DecisionSilent},
+		{name: "conflicting first-pass human address cannot be overridden by turn alone", text: "老周，你知道这事吗？", addressee: "nagi", need: "needed", scope: "same_request", firstOther: true, want: domain.DecisionSilent},
+		{name: "ambiguous listener does not gain a reply from proximity", text: "是这样吗？", addressee: "unknown", need: "needed", scope: "same_request", want: domain.DecisionSilent},
+		{name: "both passes can choose silence without ending the turn", text: "嗯嗯。", addressee: "nagi", need: "none", scope: "same_request", want: domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[2].Text = "哈哈"
+			window.Messages[3].Text = tc.text
+			window.Interactions[0].Turns[0].Current = true
+			wire := GroupParticipationWire{Addressee: "nagi", TaskScope: tc.scope, ResponseNeed: "needed",
+				RecipientEvidence: "turn", CandidateID: "i1", Refs: []string{"m4", "m1", "m2"}, MessageState: "complete",
+				Resolution: "unresolved", IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
+			if tc.firstOther {
+				wire.Addressee = "other"
+			}
+			if tc.need == "none" {
+				wire.ResponseNeed = "none"
+			}
+			calls := 0
+			answer, err := RunGroupParticipation(window, func(review bool) ([]byte, error) {
+				calls++
+				if review {
+					wire.Addressee, wire.ResponseNeed = tc.addressee, tc.need
+					if tc.competing {
+						wire.Refs = append(wire.Refs, "m3")
+					}
+				}
+				return json.Marshal(wire)
+			})
+			if err != nil || calls != 2 {
+				t.Fatalf("expected independent review, calls %d, err %v", calls, err)
+			}
+			input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: !tc.noHistory, ReplyMode: scope.ModeIntentBased}}
+			rule := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+			p := answer.GroupParticipation
+			if rule.Action != tc.want || p.CandidateBound != tc.wantBound || p.Closure != nil {
+				t.Fatalf("got rule %+v, participation %+v; want %s, bound %t, no closure", rule, p, tc.want, tc.wantBound)
+			}
+			if tc.want == domain.DecisionReply && p.ReviewOutcome != "accepted" {
+				t.Fatalf("reply bypassed independent review: %+v", p)
 			}
 		})
 	}
