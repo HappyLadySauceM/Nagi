@@ -969,6 +969,8 @@ func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 					wire.ResponseNeed = tc.reviewNeed
 					if !tc.reviewOther {
 						wire.Addressee = "unknown"
+					} else {
+						wire.RecipientEvidence = "turn"
 					}
 				}
 				return json.Marshal(wire)
@@ -992,17 +994,19 @@ func TestGroupParticipationUnaddressedActiveTurn(t *testing.T) {
 
 func TestGroupParticipationReviewsInterleavedTurn(t *testing.T) {
 	for _, tc := range []struct {
-		name, text, addressee, need, scope string
-		competing, firstOther, noHistory   bool
-		want                               domain.Decision
-		wantBound                          bool
+		name, text, addressee, need, evidence, scope string
+		firstAddressee, firstNeed, firstEvidence     string
+		competing, noHistory                         bool
+		want                                         domain.Decision
+		wantBound                                    bool
 	}{
 		{name: "unrelated interjection does not break a confirmed follow-up", text: "那里面有哪些资源？", addressee: "nagi", need: "needed", scope: "same_request", want: domain.DecisionReply, wantBound: true},
 		{name: "independent review permits a new topic without old task binding", text: "对了，你还知道什么策略游戏？", addressee: "nagi", need: "needed", scope: "new_request", want: domain.DecisionReply},
 		{name: "interleaved new topic still needs history permission", text: "对了，你还知道什么策略游戏？", addressee: "nagi", need: "needed", scope: "new_request", noHistory: true, want: domain.DecisionSilent},
 		{name: "competing cited listener prevents turn inference", text: "你说的那个是什么？", addressee: "nagi", need: "needed", scope: "same_request", competing: true, want: domain.DecisionSilent},
 		{name: "natural human redirect needs no native mention or ref to block fallback", text: "老周，你说的是什么？", addressee: "other", need: "needed", scope: "same_request", want: domain.DecisionSilent},
-		{name: "conflicting first-pass human address cannot be overridden by turn alone", text: "老周，你知道这事吗？", addressee: "nagi", need: "needed", scope: "same_request", firstOther: true, want: domain.DecisionSilent},
+		{name: "unsupported first-pass other does not block a reviewed bot addressee", text: "老周，你知道这事吗？", addressee: "nagi", need: "needed", scope: "same_request", firstAddressee: "other", want: domain.DecisionReply, wantBound: true},
+		{name: "unsupported review other follows the unique delivered turn", text: "那里面有哪些资源？", addressee: "other", need: "needed", evidence: "none", scope: "same_request", firstAddressee: "other", firstNeed: "none", firstEvidence: "none", want: domain.DecisionReply, wantBound: true},
 		{name: "ambiguous listener does not gain a reply from proximity", text: "是这样吗？", addressee: "unknown", need: "needed", scope: "same_request", want: domain.DecisionSilent},
 		{name: "both passes can choose silence without ending the turn", text: "嗯嗯。", addressee: "nagi", need: "none", scope: "same_request", want: domain.DecisionSilent},
 	} {
@@ -1011,11 +1015,18 @@ func TestGroupParticipationReviewsInterleavedTurn(t *testing.T) {
 			window.Messages[2].Text = "哈哈"
 			window.Messages[3].Text = tc.text
 			window.Interactions[0].Turns[0].Current = true
-			wire := GroupParticipationWire{Addressee: "nagi", TaskScope: tc.scope, ResponseNeed: "needed",
-				RecipientEvidence: "turn", CandidateID: "i1", Refs: []string{"m4", "m1", "m2"}, MessageState: "complete",
+			firstNeed, firstEvidence := "needed", "turn"
+			if tc.firstNeed != "" {
+				firstNeed = tc.firstNeed
+			}
+			if tc.firstEvidence != "" {
+				firstEvidence = tc.firstEvidence
+			}
+			wire := GroupParticipationWire{Addressee: "nagi", TaskScope: tc.scope, ResponseNeed: firstNeed,
+				RecipientEvidence: firstEvidence, CandidateID: "i1", Refs: []string{"m4", "m1", "m2"}, MessageState: "complete",
 				Resolution: "unresolved", IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"}
-			if tc.firstOther {
-				wire.Addressee = "other"
+			if tc.firstAddressee != "" {
+				wire.Addressee = tc.firstAddressee
 			}
 			if tc.need == "none" {
 				wire.ResponseNeed = "none"
@@ -1025,6 +1036,9 @@ func TestGroupParticipationReviewsInterleavedTurn(t *testing.T) {
 				calls++
 				if review {
 					wire.Addressee, wire.ResponseNeed = tc.addressee, tc.need
+					if tc.evidence != "" {
+						wire.RecipientEvidence = tc.evidence
+					}
 					if tc.competing {
 						wire.Refs = append(wire.Refs, "m3")
 					}
@@ -1045,5 +1059,27 @@ func TestGroupParticipationReviewsInterleavedTurn(t *testing.T) {
 				t.Fatalf("reply bypassed independent review: %+v", p)
 			}
 		})
+	}
+}
+
+func TestGroupParticipationVerifiedOtherBlocksTurnCorrection(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[2].Text = "哈哈"
+	window.Messages[3].Text = "你知道这事吗？"
+	window.Interactions[0].Turns[0].Current = true
+	first := &domain.GroupParticipationResult{Status: "complete", Relation: domain.GroupRelationOther,
+		Addressee: "other", ResponseNeed: "needed", RecipientEvidence: "turn", MessageState: "complete"}
+	raw, err := json.Marshal(GroupParticipationWire{Addressee: "nagi", TaskScope: "same_request", ResponseNeed: "needed",
+		RecipientEvidence: "turn", CandidateID: "i1", Refs: []string{"m4", "m1", "m2"}, MessageState: "complete",
+		Resolution: "unresolved", IncrementalValue: "useful", AmbiguityPreference: "none", Control: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := parseGroupParticipation(window, raw, first)
+	input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}}
+	rule := domain.EvaluateHardRules(input, answer, domain.MetadataSignals{})
+	if rule.Action != domain.DecisionSilent || answer.GroupParticipation.CandidateBound {
+		t.Fatalf("verified other recipient should stay silent, got rule %+v, participation %+v", rule, answer.GroupParticipation)
 	}
 }

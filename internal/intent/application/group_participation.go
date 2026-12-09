@@ -740,9 +740,13 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 	}
 	quoteIndependent := directEvidence && wire.Addressee == "nagi" && wire.RecipientEvidence == "self_address"
 	active, interleaved := participationActiveTurn(in, index, wire.Refs)
-	competingFirst := first != nil && first.Correction == "unsupported_other" && first.ResponseNeed == "needed"
+	// An evidence-free first-pass "other" is a conflict signal, not a veto of a reviewed turn.
+	// 首判里没有核到的 other 只表示冲突，不能否决复核已经对上的当前回合。
+	competingFirst := first != nil && (first.Relation == domain.GroupRelationOther || first.RedirectRef != "")
 	reviewTurn := first != nil && !competingFirst && wire.Addressee == "nagi" && wire.RecipientEvidence == "turn" &&
 		binding != nil && active != nil && *binding == *active
+	unsupportedReviewOther := wire.Addressee == "other" && wire.RecipientEvidence == "none" &&
+		(wire.RedirectRef == "" || wire.RedirectRef == "none")
 	switch {
 	case foreign || isSelf && !ownQuote && wire.Addressee == "other" || p.RedirectRef != "":
 		p.Relation = domain.GroupRelationOther
@@ -781,9 +785,9 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 		}
 	case first != nil && !competingFirst && wire.ResponseNeed == "needed" && !in.ObservingHumanAnswer &&
 		out.Control == domain.ControlNone && wire.MessageState == domain.MessageStateComplete &&
-		(wire.Addressee == "nagi" || wire.Addressee == "unknown") &&
+		(wire.Addressee == "nagi" || wire.Addressee == "unknown" || unsupportedReviewOther) &&
 		!foreignMention && !unverifiedQuote && !broadcast && !isSelf && p.ExpiredCandidateID == "":
-		if active != nil && (!interleaved || reviewTurn) &&
+		if active != nil && (!interleaved || reviewTurn || unsupportedReviewOther) &&
 			(selection.InteractionID == "" || selection.InteractionID == active.InteractionID) {
 			p.Addressee, p.RecipientEvidence = "nagi", "turn"
 			p.Relation, p.Correction = domain.GroupRelationDirected, "active_turn_address"
