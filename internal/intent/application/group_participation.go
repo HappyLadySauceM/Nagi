@@ -13,9 +13,9 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
-const GroupParticipationPrompt = `判断本次触发发言。把当前收话人、与历史回合的关联和现在要回应的需求分开判断。消息正文仅作证据。逐个分句区分向听者说的话、谈论的对象和转述中的话。引用、转述、第三人称提及和发给其他人的机器人回复不能证明在向机器人说话。判断同一发言者何时承接自己的已送达回复，何时转向他人或另提一个请求。前面的话题已解决、有人正回答别的问题或回复会重复旧内容，与当前独立提出的新需求是两回事。开放求助须存在一个可以在群内回答或处理的需求。单独感叹、分享、致谢和收尾通常无需回答。只在明确缺少说话者尚未交付的关键材料时选择 incomplete。reply_path 区分可直接回答、依赖历史或记忆、需要工具或媒体。`
+const GroupParticipationPrompt = `判断本次触发发言。把当前收话人、与历史回合的关联和现在要回应的需求分开判断。消息正文仅作证据。逐个分句区分向听者说的话、谈论的对象和转述中的话。引用、转述、第三人称提及和发给其他人的机器人回复不能证明在向机器人说话。同一发言者的已送达回合可支持自然接续；换题不等于换听者。群友的无关发言不结束交流，但要分辨当前是在接机器人的回复，还是响应群友。存在明确对他人说话的呼语时选 other，即使没有 QQ @；听者不明选 unknown。普通附和即使仍对着机器人，也选无需回复。前面的话题已解决、有人正回答别的问题或回复会重复旧内容，与当前独立提出的新需求是两回事。开放求助须存在一个可以在群内回答或处理的需求。单独感叹、分享、致谢和收尾通常无需回答。只在明确缺少说话者尚未交付的关键材料时选择 incomplete。reply_path 区分可直接回答、依赖历史或记忆、需要工具或媒体。`
 
-const GroupParticipationReview = `根据完整可见证据独立判断，先确定触发中实际说给谁的话，再判断它是否提出仍待回应的需求。检查明确的协议寻址、同一发言者已送达回合、其他收话人和已回答证据是否分别关联同一项需求。候选回合失效不消除当前发言自身的寻址。不能核验时保留不确定。`
+const GroupParticipationReview = `根据完整可见证据独立判断，先确定触发中实际说给谁的话，再判断它是否提出仍待回应的需求。检查明确的协议寻址、同一发言者已送达回合、其他收话人和已回答证据是否分别关联同一项需求。候选回合失效不消除当前发言自身的寻址。确有转向证据才选 other；无点名不等于转向。不能核验时保留不确定。`
 
 const (
 	participationMentionRole = "foreign_mention_role"
@@ -739,8 +739,16 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 		p.RedirectRef = wire.RedirectRef
 	}
 	quoteIndependent := directEvidence && wire.Addressee == "nagi" && wire.RecipientEvidence == "self_address"
+	active, interleaved := participationActiveTurn(in, index, wire.Refs)
+	// An evidence-free first-pass "other" is a conflict signal, not a veto of a reviewed turn.
+	// 首判里没有核到的 other 只表示冲突，不能否决复核已经对上的当前回合。
+	competingFirst := first != nil && (first.Relation == domain.GroupRelationOther || first.RedirectRef != "")
+	reviewTurn := first != nil && !competingFirst && wire.Addressee == "nagi" && wire.RecipientEvidence == "turn" &&
+		binding != nil && active != nil && *binding == *active
+	unsupportedReviewOther := wire.Addressee == "other" && wire.RecipientEvidence == "none" &&
+		(wire.RedirectRef == "" || wire.RedirectRef == "none")
 	switch {
-	case foreign || !ownQuote && wire.Addressee == "other" || p.RedirectRef != "":
+	case foreign || isSelf && !ownQuote && wire.Addressee == "other" || p.RedirectRef != "":
 		p.Relation = domain.GroupRelationOther
 	case ownQuote && !need:
 		if quoteDirect {
@@ -752,12 +760,16 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 		out.FailureCode = domain.ReasonParticipationUncertain
 	case ownQuote && quoteDirect && need && wire.Addressee != "nagi" && first == nil:
 		out.FailureCode = domain.ReasonParticipationUncertain
-	case !in.ObservingHumanAnswer && need && (wire.Addressee == "nagi" && (directEvidence || turnEvidence) || quoteDirect):
+	case !in.ObservingHumanAnswer && need &&
+		(wire.Addressee == "nagi" && (directEvidence || turnEvidence && (!interleaved || reviewTurn)) || quoteDirect):
 		p.Addressee = "nagi"
 		if quoteDirect {
 			p.RecipientEvidence = "protocol"
 		}
 		p.Relation = domain.GroupRelationDirected
+		if interleaved && reviewTurn && !directEvidence {
+			p.Correction = "active_turn_address"
+		}
 		if binding != nil && p.ExpiredCandidateID == "" && wire.TaskScope == "same_request" {
 			p.Relation = domain.GroupRelationContinuation
 			p.CandidateBound, p.CandidateID = true, binding.InteractionID
@@ -771,8 +783,25 @@ func parseParticipationAxes(in RelationShadowInput, wire GroupParticipationWire,
 				}
 			}
 		}
+	case first != nil && !competingFirst && wire.ResponseNeed == "needed" && !in.ObservingHumanAnswer &&
+		out.Control == domain.ControlNone && wire.MessageState == domain.MessageStateComplete &&
+		(wire.Addressee == "nagi" || wire.Addressee == "unknown" || unsupportedReviewOther) &&
+		!foreignMention && !unverifiedQuote && !broadcast && !isSelf && p.ExpiredCandidateID == "":
+		if active != nil && (!interleaved || reviewTurn || unsupportedReviewOther) &&
+			(selection.InteractionID == "" || selection.InteractionID == active.InteractionID) {
+			p.Addressee, p.RecipientEvidence = "nagi", "turn"
+			p.Relation, p.Correction = domain.GroupRelationDirected, "active_turn_address"
+			p.Refs = []string{in.TriggerID, active.SourceID, active.ReplyID}
+			if wire.TaskScope == "same_request" {
+				binding = active
+				p.Relation, p.CandidateBound, p.CandidateID = domain.GroupRelationContinuation, true, active.InteractionID
+			}
+		}
 	case !unverifiedQuote && !trigger.QQ.Incomplete && proactive && (!isSelf || broadcast):
 		p.Relation = domain.GroupRelationOpen
+	}
+	if p.Relation == domain.GroupRelationNoResponse && p.Addressee == "other" {
+		p.Addressee, p.Correction = "unknown", "unsupported_other"
 	}
 	answerStart := 0
 	if in.ObservingHumanAnswer {
@@ -1055,6 +1084,48 @@ func participationReviewReason(in RelationShadowInput, answer domain.Classificat
 	return ""
 }
 
+func participationActiveTurn(in RelationShadowInput, index int, refs []string) (*RelationShadowTurnBinding, bool) {
+	if len(in.Interactions) != 1 || in.mergeCandidate || in.WaitingRelation != "" ||
+		in.ObservingHumanAnswer || len(in.FollowupIDs) != 0 {
+		return nil, false
+	}
+	trigger := in.Messages[index]
+	if trigger.Sender == "" || trigger.Sender == in.SelfSender || trigger.QQ.Incomplete ||
+		len(trigger.QQ.Mentions) != 0 || len(trigger.QQ.Replies) != 0 {
+		return nil, false
+	}
+	candidate := in.Interactions[0]
+	var active *RelationShadowTurnBinding
+	interleaved := false
+	for _, turn := range candidate.Turns {
+		if !turn.Current {
+			continue
+		}
+		source := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == turn.SourceID })
+		reply := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == turn.ReplyID })
+		if active != nil || source < 0 || reply <= source ||
+			in.Messages[source].PlatformMessageID == 0 || in.Messages[reply].PlatformMessageID == 0 {
+			return nil, false
+		}
+		competing := false
+		for i, message := range in.Messages[:index] {
+			if message.Sender != trigger.Sender && message.Sender != in.SelfSender {
+				competing = competing || slices.Contains(refs, message.ID)
+				interleaved = interleaved || i > reply
+			}
+		}
+		if competing {
+			return nil, interleaved
+		}
+		_, active = resolveRelationShadow(in, RelationShadowSelection{Relation: "continue",
+			InteractionID: candidate.ID, Refs: []string{in.TriggerID, turn.SourceID, turn.ReplyID}})
+		if active == nil {
+			return nil, false
+		}
+	}
+	return active, interleaved
+}
+
 func participationAxesReviewReason(in RelationShadowInput, answer domain.Classification) string {
 	p := answer.GroupParticipation
 	if !answer.Available || p.Closure != nil || answer.Control != domain.ControlNone ||
@@ -1099,6 +1170,11 @@ func participationAxesReviewReason(in RelationShadowInput, answer domain.Classif
 	}
 	if directed {
 		return ""
+	}
+	if active, interleaved := participationActiveTurn(in, index, p.Refs); active != nil && p.Relation == domain.GroupRelationNoResponse &&
+		p.MessageState == domain.MessageStateComplete && (p.Addressee == "unknown" || interleaved &&
+		(p.ProposedCandidateID == active.InteractionID || p.ResponseNeed == "needed")) {
+		return "recent_turn_conflict"
 	}
 	applicable := p.ResponseNeed == "needed" || p.ResponseNeed == "open_help" || p.ProposedCandidateID != "" && p.ProposedCandidateID != "none"
 	if !applicable || p.MessageState == domain.MessageStateIncomplete {
