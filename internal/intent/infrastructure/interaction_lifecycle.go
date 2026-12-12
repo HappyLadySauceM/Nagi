@@ -102,8 +102,6 @@ func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor
 UPDATE intent_interaction_turns t SET
  state=$3::text, claim_job_id=CASE WHEN $3::text='claimed' THEN $1 ELSE NULL END,
  claim_anchor=CASE WHEN $3::text='claimed' THEN candidate.outbound_id ELSE NULL END,
- expires_at=CASE WHEN $3::text='collecting' THEN LEAST(t.opened_at+interval '10 minutes',
-   GREATEST(t.expires_at,cur.created_at+CASE WHEN t.kind='general' THEN interval '90 seconds' ELSE interval '5 minutes' END)) ELSE t.expires_at END,
  transitions=t.transitions || jsonb_build_array(jsonb_build_object('Previous',t.state,'State',$3::text,'Reason',$4::text,
   'JobID',$1::bigint,'MessageRowID',cur.id,'OutboundID',candidate.outbound_id,
   'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),'At',clock_timestamp()))
@@ -113,10 +111,9 @@ WHERE t.source_message_id=candidate.source AND candidate.is_open AND j.id=$1 AND
  AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>cur.created_at
  AND COALESCE(candidate.hard_deadline,t.opened_at+interval '10 minutes')>cur.created_at
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(t.transitions) e WHERE e->>'State'=$3::text AND e->>'JobID'=$1::text)
- RETURNING t.interaction_id,t.source_message_id,cur.created_at,t.state
+ RETURNING t.interaction_id,t.source_message_id
 ), activity AS (
- UPDATE intent_interactions i SET version=version+1,
- last_activity_at=CASE WHEN c.state='collecting' THEN GREATEST(i.last_activity_at,c.created_at) ELSE i.last_activity_at END
+ UPDATE intent_interactions i SET version=version+1
  FROM changed c WHERE i.id=c.interaction_id AND i.current_source_message_id=c.source_message_id
 )
 SELECT EXISTS(SELECT 1 FROM changed)

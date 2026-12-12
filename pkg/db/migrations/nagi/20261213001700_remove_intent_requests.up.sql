@@ -184,16 +184,22 @@ UPDATE intent_replay_evaluations e SET before_run=f.before_run,after_run=f.after
       ELSE '["retired_intent_policy"]'::jsonb END) ELSE reproduction END
 FROM final f WHERE e.id=f.id AND (f.retired OR e.before_run IS DISTINCT FROM f.before_run OR e.after_run IS DISTINCT FROM f.after_run);
 
-UPDATE system_settings SET payload=payload - 'ContinuationAdjudication'
-WHERE payload ? 'ContinuationAdjudication';
-UPDATE admin_audit_logs SET
-  "before"="before" - 'ContinuationAdjudication' #- '{Settings,ContinuationAdjudication}' #- '{Sections,ContinuationAdjudication}',
-  "after"="after" - 'ContinuationAdjudication' #- '{Settings,ContinuationAdjudication}' #- '{Sections,ContinuationAdjudication}'
-WHERE resource IN ('settings','system_settings','/api/v1/settings') AND (
-  "before" ? 'ContinuationAdjudication' OR "after" ? 'ContinuationAdjudication'
-  OR "before"#>'{Settings,ContinuationAdjudication}' IS NOT NULL OR "after"#>'{Settings,ContinuationAdjudication}' IS NOT NULL
-  OR "before"#>'{Sections,ContinuationAdjudication}' IS NOT NULL OR "after"#>'{Sections,ContinuationAdjudication}' IS NOT NULL);
+CREATE FUNCTION pg_temp.intent_clean_settings(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
+  SELECT CASE WHEN jsonb_typeof(doc)='object' THEN doc - 'ContinuationAdjudication'
+    #- '{Intent,ContinuationThreshold}' #- '{Intent,InterjectionThreshold}' #- '{Intent,AddressedOtherMax}'
+    #- '{Settings,ContinuationAdjudication}' #- '{Settings,Intent,ContinuationThreshold}'
+    #- '{Settings,Intent,InterjectionThreshold}' #- '{Settings,Intent,AddressedOtherMax}'
+    #- '{Sections,ContinuationAdjudication}' #- '{Sections,Intent,ContinuationThreshold}'
+    #- '{Sections,Intent,InterjectionThreshold}' #- '{Sections,Intent,AddressedOtherMax}' ELSE doc END
+$$;
 
+UPDATE system_settings SET payload=pg_temp.intent_clean_settings(payload)
+WHERE payload IS DISTINCT FROM pg_temp.intent_clean_settings(payload);
+UPDATE admin_audit_logs SET "before"=pg_temp.intent_clean_settings("before"),"after"=pg_temp.intent_clean_settings("after")
+WHERE resource IN ('settings','system_settings','/api/v1/settings') AND (
+  "before" IS DISTINCT FROM pg_temp.intent_clean_settings("before") OR "after" IS DISTINCT FROM pg_temp.intent_clean_settings("after"));
+
+DROP FUNCTION pg_temp.intent_clean_settings(jsonb);
 DROP FUNCTION pg_temp.intent_clean_nodes(jsonb);
 DROP FUNCTION pg_temp.intent_clean_detail(jsonb);
 DROP FUNCTION pg_temp.intent_clean_snapshot_semantic(jsonb);

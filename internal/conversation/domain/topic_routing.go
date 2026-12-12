@@ -29,7 +29,6 @@ const (
 	TopicRouteUnrelated    TopicRouteAction = "unrelated"
 	TopicRouteUnavailable  TopicRouteAction = "unavailable"
 	TopicRouteOpen         TopicRouteAction = "opened"
-	TopicRouteWaiting      TopicRouteAction = "waiting"
 	TopicRouteFollowUp     TopicRouteAction = "follow_up"
 	TopicRouteContribution TopicRouteAction = "contribution"
 	TopicRouteCorrection   TopicRouteAction = "corrected"

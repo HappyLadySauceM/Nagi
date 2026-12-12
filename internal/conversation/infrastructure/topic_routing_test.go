@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
+	onebot "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -146,6 +147,33 @@ func TestTopicRoutingPersistsAndFencesClaims(t *testing.T) {
 		t.Fatalf("expired route claimed: %+v, %v", next, err)
 	}
 	count(`SELECT count(*) FROM group_topic_routes WHERE id=$1 AND status='expired' AND claim_token IS NULL`, fifth.MessageID, 1)
+
+	input.PlatformMessageID = 101
+	input.Text = "稍后发日志"
+	input.Segments = []onebot.Segment{onebot.Text(input.Text)}
+	legacy := ingest(input)
+	legacyClaim := claim(workerB, legacy.MessageID)
+	if _, err := workerB.ResolveTopicRoute(ctx, legacyClaim, domain.TopicRouteResolution{
+		Action: "waiting", ExpiresAt: time.Now().Add(time.Minute),
+	}); err == nil {
+		t.Fatal("the router wrote a retired wait action")
+	}
+	legacyTopic := resolve(legacyClaim, domain.TopicRouteOpen, 0, "resolved", 1).TopicID
+	if _, err := pool.Exec(ctx, `UPDATE group_topic_inputs SET action='waiting' WHERE topic_id=$1`, legacyTopic); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read)
+ VALUES($1,'group',$2,true,true,true) ON CONFLICT(bot_id,scope_type,scope_id) DO UPDATE SET enabled=true,store_messages=true,allow_history_read=true`, base, input.TargetID); err != nil {
+		t.Fatal(err)
+	}
+	input.PlatformMessageID++
+	input.Text = "日志：合成内容"
+	input.Segments = []onebot.Segment{onebot.Text(input.Text)}
+	material := ingest(input)
+	if err := workerB.routeClaim(ctx, claim(workerB, material.MessageID)); err != nil {
+		t.Fatal(err)
+	}
+	count(`SELECT count(*) FROM group_topic_inputs WHERE topic_id=$1`, legacyTopic, 1)
 }
 
 func TestIngestAccountDoesNotBlockOtherGroup(t *testing.T) {

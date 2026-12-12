@@ -127,7 +127,7 @@ func (r *Repo) ResolveTopicRoute(ctx context.Context, claim domain.TopicRouteCla
 		if topicID != 0 {
 			return result, fmt.Errorf("conversation: terminal topic route cannot name a topic")
 		}
-	case domain.TopicRouteOpen, domain.TopicRouteWaiting:
+	case domain.TopicRouteOpen:
 		if topicID != 0 || resolution.ExpiresAt.IsZero() {
 			return result, fmt.Errorf("conversation: invalid topic opening")
 		}
@@ -347,41 +347,6 @@ func (r *Repo) routeClaim(ctx context.Context, claim domain.TopicRouteClaim) err
 			return concludeTopicRoute(ctx, tx, claim, "unrelated", 0, "")
 		}
 	}
-	if topicID == 0 && !validReference && (image || body != "") && !addressedElsewhere {
-		rows, err := tx.Query(ctx, `SELECT t.id,previous.text_content
-  FROM group_topics t JOIN group_topic_inputs i ON (i.topic_id,i.conversation_id,i.version)=(t.id,t.conversation_id,t.version)
-  JOIN messages previous ON previous.id=i.route_id AND previous.conversation_id=i.conversation_id
-  JOIN messages current ON current.id=$2 AND current.conversation_id=t.conversation_id
-  WHERE t.conversation_id=$1 AND NOT t.closed AND t.expires_at>current.created_at
-  AND i.action='waiting' AND previous.control_kind='' AND previous.sender_id=$3 AND previous.id<current.id
-  AND current.created_at>=previous.created_at AND current.created_at<previous.created_at+interval '30 seconds'`, source, claim.MessageID, sender)
-		if err != nil {
-			return err
-		}
-		matches := 0
-		for rows.Next() {
-			var id int64
-			var request string
-			if err := rows.Scan(&id, &request); err != nil {
-				rows.Close()
-				return err
-			}
-			if matchesRequestedMaterial(request, body, image) {
-				topicID = id
-				matches++
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if matches == 1 {
-			action = "contribution"
-		} else {
-			topicID = 0
-		}
-	}
 	if topicID != 0 {
 		return concludeTopicRoute(ctx, tx, claim, "resolved", topicID, action)
 	}
@@ -456,31 +421,6 @@ func routeSignals(segments []ob.Segment, botID int64) (reference int64, quoted, 
 		}
 	}
 	return reference, count == 1 && reference != 0, image, strings.TrimSpace(text.String()), addressedElsewhere, addressedBot
-}
-
-func matchesRequestedMaterial(request, body string, image bool) bool {
-	for _, label := range []string{"图片", "截图", "发图", "张图"} {
-		if strings.Contains(request, label) {
-			return image
-		}
-	}
-	for _, label := range []string{"文字", "文本", "日志", "代码"} {
-		if !strings.Contains(request, label) {
-			continue
-		}
-		if strings.HasPrefix(body, "```") && strings.Contains(body[3:], "\n") {
-			return true
-		}
-		for _, prefix := range []string{label, "这是" + label} {
-			if rest, ok := strings.CutPrefix(body, prefix); ok {
-				rest = strings.TrimSpace(rest)
-				if strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, "：") {
-					return strings.TrimSpace(strings.TrimLeft(rest, ":：")) != ""
-				}
-			}
-		}
-	}
-	return false
 }
 
 func announcesTopicMaterial(body string) bool {

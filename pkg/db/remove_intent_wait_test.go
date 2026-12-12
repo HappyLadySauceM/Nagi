@@ -238,14 +238,18 @@ func seedRetiredIntentHistory(t *testing.T, pool *db.Pool, bot, retiredJob, curr
 		_, _ = pool.Exec(context.Background(), "DELETE FROM admin_audit_logs WHERE actor=$1", audit)
 	})
 	write(`INSERT INTO admin_audit_logs(actor,action,resource,"before","after")
- VALUES($1,'PATCH','system_settings','{"ContinuationAdjudication":{"Model":"obsolete"},"Role":{"BotName":"keep"}}',
- '{"Settings":{"ContinuationAdjudication":{"Model":"obsolete"},"Intent":{"Enabled":true}}}')`, audit)
+ VALUES($1,'PATCH','system_settings','{"ContinuationAdjudication":{"Model":"obsolete"},"Role":{"BotName":"keep"},
+ "Intent":{"ContinuationThreshold":0.6,"AddressedOtherMax":0.4,"TopicContinuationEnabled":true}}',
+ '{"Settings":{"ContinuationAdjudication":{"Model":"obsolete"},"Intent":{"Enabled":true,"InterjectionThreshold":0.8}},
+ "Sections":{"Intent":{"ContinuationThreshold":0.8,"TopicIdleSeconds":300}}}')`, audit)
 	var previousSettings []byte
 	err := pool.QueryRow(ctx, "SELECT payload FROM system_settings WHERE id=1").Scan(&previousSettings)
 	if err != nil && err != sql.ErrNoRows {
 		t.Fatal(err)
 	}
-	write(`INSERT INTO system_settings(id,payload) VALUES(1,'{"ContinuationAdjudication":{"Model":"obsolete"},"Models":{"Defaults":{"intent":"keep"}}}')
+	write(`INSERT INTO system_settings(id,payload) VALUES(1,'{"ContinuationAdjudication":{"Model":"obsolete"},
+ "Models":{"Defaults":{"intent":"keep"}},"Intent":{"InterjectionThreshold":0.6,"Enabled":true},
+ "Extraction":{"MaxWaitMS":1000}}')
  ON CONFLICT(id) DO UPDATE SET payload=system_settings.payload || excluded.payload`)
 	t.Cleanup(func() {
 		if previousSettings == nil {
@@ -296,9 +300,11 @@ func seedRetiredIntentHistory(t *testing.T, pool *db.Pool, bot, retiredJob, curr
   FROM ai_audit_events WHERE run_id=$1 AND stage='intent.decision'`, audit},
 			{"reply input audit", `SELECT input->>'member_job_id'='92' AND output='{"status":"keep"}'
   FROM ai_audit_events WHERE run_id=$1 AND stage='intent.reply_input'`, audit},
-			{"settings audit", `SELECT "before"='{"Role":{"BotName":"keep"}}' AND "after"='{"Settings":{"Intent":{"Enabled":true}}}'
+			{"settings audit", `SELECT "before"='{"Role":{"BotName":"keep"},"Intent":{"TopicContinuationEnabled":true}}'
+  AND "after"='{"Settings":{"Intent":{"Enabled":true}},"Sections":{"Intent":{"TopicIdleSeconds":300}}}'
   FROM admin_audit_logs WHERE actor=$1`, audit},
 			{"model configuration", `SELECT NOT(payload ? 'ContinuationAdjudication') AND payload#>>'{Models,Defaults,intent}'='keep'
+  AND payload->'Intent'='{"Enabled":true}' AND payload#>>'{Extraction,MaxWaitMS}'='1000'
   FROM system_settings WHERE id=$1`, 1},
 		} {
 			var correct bool
