@@ -125,3 +125,55 @@ it('lists saved evaluations and compares two selected records', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: '对比所选' })).toBeEnabled())
   client.clear()
 })
+
+it('shows the retired marker in the saved list, detail and comparison while keeping the historical result', async () => {
+  const retired = {
+    ...run,
+    Summary: { Decision: 'defer', ReasonCode: 'wait_merge', ReasonText: '消息未完整，等待合并' },
+    Replay: { Status: 'not_comparable', ReasonCode: 'retired_intent_policy', Persisted: true },
+  }
+  const reproduction = { FullyReproduced: false, Reasons: ['retired_intent_policy'] }
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/intent/replay-evaluations') {
+      return Promise.resolve(response({
+        Items: [{
+          ...summary, Name: '历史等待评估', Changed: false, Reproduction: reproduction,
+          Summary: { Decision: 'not_comparable', ReasonCode: 'retired_intent_policy' },
+        }, { ...summary, ID: 2 }],
+        Limit: 20,
+      }))
+    }
+    if (path === '/api/v1/intent/replay-evaluations/1') {
+      return Promise.resolve(response({
+        ...summary, Changed: true, Reproduction: reproduction, Before: run, After: retired,
+      }))
+    }
+    if (path === '/api/v1/intent/replay-evaluations/1/comparison') {
+      return Promise.resolve(response({
+        EvaluationID: 1, DecisionID: 7, Against: 'evaluation:2', Changed: false,
+        Original: run, Replay: retired, Differences: [], Reproduction: reproduction,
+      }))
+    }
+    throw new Error(`Unexpected request ${path}`)
+  }))
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ReplayEvaluationsPanel decisionId={7} />
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByText('历史等待评估')).toBeVisible()
+  expect(screen.getAllByText('不可比较', { exact: true })).toHaveLength(1)
+  fireEvent.click(screen.getAllByRole('button', { name: '查看' })[0])
+  expect(await screen.findByText('defer · 消息未完整，等待合并')).toBeVisible()
+  expect(screen.getAllByText('不可比较', { exact: true })).toHaveLength(2)
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择评估 1' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择评估 2' }))
+  fireEvent.click(screen.getByRole('button', { name: '对比所选' }))
+  expect(await screen.findByText('对比 #1 ↔ #2')).toBeVisible()
+  expect(screen.getAllByText('不可比较', { exact: true })).toHaveLength(3)
+  expect(screen.queryByText('两条记录的决策、原因和版本字段一致。')).toBeNull()
+})

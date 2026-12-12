@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/button'
 import { Card } from '../../../components/ui/card'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table'
-import type { ReplayEvaluation, ReplayEvaluationSummary, ReplayReproduction } from '../../../lib/api/contracts'
+import type { IntentRun, ReplayEvaluation, ReplayEvaluationSummary, ReplayReproduction } from '../../../lib/api/contracts'
 import { formatRelativeTime } from '../../../lib/format'
 import { useReplayComparison, useReplayEvaluation, useReplayEvaluations } from './queries'
 import { ReplayUsagePanel } from './replay-source-panel'
@@ -31,18 +31,29 @@ function ReproductionBadge({ reproduction }: { reproduction: ReplayReproduction 
   )
 }
 
+function isIncomparable(run: IntentRun) {
+  return run.replay?.status === 'not_comparable' || run.summary.decision === 'not_comparable'
+}
+
+function incomparableReason(run: IntentRun) {
+  return run.replay?.reasonCode
+    ? reasonText(run.replay.reasonCode)
+    : reasonText(run.summary.reasonCode, run.summary.reasonText)
+}
+
 function EvaluationSummary({ evaluation }: { evaluation: ReplayEvaluation }) {
-  const incomparable = evaluation.after.summary.decision === 'not_comparable' || evaluation.before.summary.decision === 'not_comparable'
+  const incomparableRun = [evaluation.after, evaluation.before].find(isIncomparable)
   return (
     <div className="space-y-3 rounded-lg border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">评估 #{evaluation.id}</span>
         <Badge variant="outline">{MODE_LABELS[evaluation.mode]}</Badge>
-        <Badge variant={incomparable || evaluation.changed ? 'warning' : 'success'}>
-          {incomparable ? '不可比较' : evaluation.changed ? '结论有变化' : '结论一致'}
+        <Badge variant={incomparableRun || evaluation.changed ? 'warning' : 'success'}>
+          {incomparableRun ? '不可比较' : evaluation.changed ? '结论有变化' : '结论一致'}
         </Badge>
         <ReproductionBadge reproduction={evaluation.reproduction} />
       </div>
+      {incomparableRun ? <p className="text-xs text-muted-foreground">{incomparableReason(incomparableRun)}</p> : null}
       {evaluation.name ? <p className="font-medium">{evaluation.name}</p> : null}
       {evaluation.parameters ? (
         <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
@@ -99,7 +110,7 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
   const comparison = useReplayComparison(compareIds?.[0] ?? null, compareIds?.[1] ?? null)
 
   const incomparableRuns = comparison.data
-    ? [comparison.data.original, comparison.data.replay].filter((run) => run.summary.decision === 'not_comparable')
+    ? [comparison.data.original, comparison.data.replay].filter(isIncomparable)
     : []
 
   const toggleSelected = (id: number) => {
@@ -228,7 +239,7 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
             </div>
             {incomparableRuns.length > 0 ? (
               <p className="text-sm text-muted-foreground">
-                {incomparableRuns.map((run) => reasonText(run.summary.reasonCode, run.summary.reasonText)).join('；')}
+                {incomparableRuns.map(incomparableReason).join('；')}
               </p>
             ) : comparison.data.differences.length === 0 ? (
               <p className="text-sm text-muted-foreground">两条记录的决策、原因和版本字段一致。</p>

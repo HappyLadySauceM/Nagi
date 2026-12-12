@@ -560,7 +560,7 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 	if err != nil {
 		return contracts.ReplayComparison{}, err
 	}
-	out := contracts.ReplayComparison{EvaluationID: evaluationID, DecisionID: evaluation.DecisionID, Changed: evaluation.Changed}
+	out := contracts.ReplayComparison{EvaluationID: evaluationID, DecisionID: evaluation.DecisionID}
 	if againstEvaluationID > 0 {
 		against, err := s.evaluations.Get(ctx, againstEvaluationID)
 		if err != nil {
@@ -571,8 +571,6 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 		if !notComparable(against.After) && !notComparable(evaluation.After) {
 			out.Differences = runDifferences(against.After, evaluation.After)
 			out.Changed = changed(against.After, evaluation.After)
-		} else {
-			out.Changed = false
 		}
 		return out, nil
 	}
@@ -585,6 +583,7 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 	out.Original, out.Replay = original, evaluation.After
 	if !notComparable(evaluation.After) {
 		out.Differences = runDifferences(original, evaluation.After)
+		out.Changed = changed(original, evaluation.After)
 	}
 	return out, nil
 }
@@ -723,7 +722,7 @@ func notComparableRun(reason string, snapshot domain.DecisionSnapshot) contracts
 	run := contracts.Run{
 		RunID: snapshot.RunID, FlowVersion: snapshot.FlowVersion,
 		SnapshotStatus: domain.SnapshotStatusPartial, MissingFields: snapshot.MissingFields,
-		Summary: contracts.RunSummary{ReasonCode: reason, ReasonText: "回放不可比较：" + reason},
+		Summary: contracts.RunSummary{Decision: "not_comparable", ReasonCode: reason, ReasonText: domain.ReasonText(reason)},
 	}
 	run.Replay = &contracts.ReplayInfo{Status: "not_comparable", ReasonCode: reason}
 	return run

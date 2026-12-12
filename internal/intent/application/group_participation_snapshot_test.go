@@ -112,3 +112,31 @@ func TestRetiredIntentReplayPreservesHistoricalDecision(t *testing.T) {
 		t.Fatalf("estimate=%+v err=%v", estimate, err)
 	}
 }
+
+type replayEvaluationStub struct {
+	ReplayEvaluationRepository
+	evaluations map[int64]contracts.ReplayEvaluation
+}
+
+func (r replayEvaluationStub) Get(_ context.Context, id int64) (contracts.ReplayEvaluation, error) {
+	return r.evaluations[id], nil
+}
+
+func TestRetiredReplayComparisonKeepsTheSavedAction(t *testing.T) {
+	repo := retiredSnapshotSource{}
+	evaluations := replayEvaluationStub{evaluations: map[int64]contracts.ReplayEvaluation{
+		1: {DecisionID: 1, Changed: true, After: contracts.Run{
+			Summary: contracts.RunSummary{Decision: "reply", ReasonCode: "scene_directed"},
+			Replay:  &contracts.ReplayInfo{Status: "not_comparable", ReasonCode: domain.RetiredIntentPolicy},
+		}},
+		2: {DecisionID: 1, After: contracts.Run{Summary: contracts.RunSummary{Decision: "silent"}}},
+	}}
+	replay := NewReplayService(nil, repo, nil, evaluations)
+	for _, against := range []int64{0, 2} {
+		comparison, err := replay.CompareEvaluation(t.Context(), 1, against)
+		if err != nil || comparison.Changed || len(comparison.Differences) != 0 ||
+			comparison.Replay.Summary.Decision != "reply" || !notComparable(comparison.Replay) {
+			t.Fatalf("comparison against %d = %+v err=%v", against, comparison, err)
+		}
+	}
+}

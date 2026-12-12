@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
 
@@ -129,6 +130,10 @@ ORDER BY id DESC LIMIT $4`, query.BotID, query.DecisionID, query.BeforeID, limit
 			return nil, err
 		}
 		item.Summary = run.Summary
+		if run.Replay != nil && run.Replay.Status == "not_comparable" {
+			item.Summary = contracts.RunSummary{Decision: run.Replay.Status, ReasonCode: run.Replay.ReasonCode, ReasonText: domain.ReasonText(run.Replay.ReasonCode)}
+			item.Changed = false
+		}
 		if err := json.Unmarshal(reproduction, &item.Reproduction); err != nil {
 			return nil, err
 		}
