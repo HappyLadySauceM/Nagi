@@ -290,6 +290,14 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 			questions[key] = question
 		}
 	}
+	if strings.Contains(req.Instructions, domain.IntentImageInstruction) {
+		for key, question := range questions {
+			if !strings.Contains(question.Instructions, domain.IntentImageInstruction) {
+				question.Instructions += " " + domain.IntentImageInstruction
+				questions[key] = question
+			}
+		}
+	}
 	return questions, window.SelfSender, messages
 }
 

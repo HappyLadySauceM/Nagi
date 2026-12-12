@@ -530,12 +530,14 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		return nil, nil, nil, nil, nil, err
 	}
 	semantic.background = intentapp.IntentBackground{Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts, MemberNames: directory.GroupMemberNames}
+	semantic.imageBackground = imageBackground(catalog, semantic.background)
 	decisionsRepo, err := intentinfra.NewDecisionsRepo(pool)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
 	semantic.relationSource = decisionsRepo.ReadGroupParticipationSource
 	semantic.participationReplaySource = decisionsRepo.WithParticipationReplaySource
+	semantic.imageSource = decisionsRepo.WithIntentImageSource
 	if executor != nil {
 		executor = intentapp.ReplyInputMerger{Next: executor, Store: decisionsRepo, Classify: semantic.classifyReplyInput, WithSearchReuse: pluginsapp.WithReplySearchReuse}
 	}

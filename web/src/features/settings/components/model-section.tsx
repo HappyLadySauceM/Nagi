@@ -153,6 +153,17 @@ export function ModelSection(_props: SectionProps) {
     )
   if (!query.data) return null
   const view = query.data
+  const imageModel = view.Catalog.Defaults.intent_image ?? ''
+  const imageModels = view.Catalog.Profiles.filter((profile) =>
+    profile.Usage === 'generation' && profile.Protocol === 'openai' && profile.Images &&
+    profile.VerifiedVersion === profile.Version && Boolean(profile.VerifiedAt),
+  )
+  const updateDefault = (key: Usage | 'intent_image', id: string) =>
+    change.mutate({
+      path: '/api/v1/models',
+      method: 'PATCH',
+      body: { Defaults: { [key]: id }, Version: view.Version },
+    })
   const patch = (p: Partial<ModelProfile>) =>
     setEditing((current) => (current ? { ...current, ...p } : current))
   return (
@@ -178,16 +189,7 @@ export function ModelSection(_props: SectionProps) {
               aria-label={`默认${LABELS[usage]}`}
               value={view.Catalog.Defaults[usage] ?? ''}
               disabled={change.isPending}
-              onChange={(e) =>
-                change.mutate({
-                  path: '/api/v1/models',
-                  method: 'PATCH',
-                  body: {
-                    Defaults: { [usage]: e.target.value },
-                    Version: view.Version,
-                  },
-                })
-              }
+              onChange={(e) => updateDefault(usage, e.target.value)}
             >
               <option value="">未配置</option>
               {view.Catalog.Profiles.filter((p) => p.Usage === usage).map(
@@ -200,6 +202,27 @@ export function ModelSection(_props: SectionProps) {
             </Select>
           </label>
         ))}
+        <label className="space-y-2 text-sm">
+          <span>意图图片说明模型</span>
+          <Select
+            aria-label="意图图片说明模型"
+            aria-describedby="intent-image-model-hint"
+            value={imageModel}
+            disabled={change.isPending}
+            onChange={(e) => updateDefault('intent_image', e.target.value)}
+          >
+            <option value="">未配置</option>
+            {imageModel && !imageModels.some((profile) => profile.ID === imageModel) ? (
+              <option value={imageModel} disabled>当前配置不可用</option>
+            ) : null}
+            {imageModels.map((profile) => (
+              <option key={profile.ID} value={profile.ID}>{profile.Name}</option>
+            ))}
+          </Select>
+          <p id="intent-image-model-hint" className="text-xs leading-relaxed text-muted-foreground">
+            选择已验证且支持图片的 OpenAI 兼容生成模型，先生成图片说明，再交给默认意图模型判断。
+          </p>
+        </label>
       </div>
       {view.Catalog.Profiles.length === 0 ? (
         <p className="text-sm text-muted-foreground">

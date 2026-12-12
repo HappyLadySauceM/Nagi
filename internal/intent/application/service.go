@@ -1575,7 +1575,8 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		decision.Snapshot = &domain.DecisionSnapshot{
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: runID,
 			Input: domain.SnapshotInput{
-				Pictures: pictures, WorkerAuditRunID: auditcontracts.RunID(ctx),
+				IntentImage: cls.IntentImage,
+				Pictures:    pictures, WorkerAuditRunID: auditcontracts.RunID(ctx),
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               snapshotTask(in), BotName: in.BotName, CallIdentity: in.CallIdentity,
@@ -1692,6 +1693,9 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	if cls.ContinuationRepair != nil {
 		auditDecision["ContinuationRepair"] = cls.ContinuationRepair
 	}
+	if image := cls.IntentImage; image != nil {
+		auditDecision["IntentImage"] = map[string]any{"Status": image.Status, "Requests": image.Requests, "UnknownRequests": image.UnknownRequests, "Usage": image.Usage}
+	}
 	if evidence := cls.BackgroundEvidence; evidence != nil {
 		count := len(evidence.Memories)
 		if evidence.Participant != nil {
@@ -1755,9 +1759,6 @@ func mentionProjection(m domain.Message) []obdomain.Segment {
 // snapshotRecent 只保留获准历史的正文和提及投影。
 func snapshotTask(in domain.Input) domain.Task {
 	task := in.Task
-	if !in.GroupParticipation {
-		return task
-	}
 	stripImagePayload := func(segments []obdomain.Segment) []obdomain.Segment {
 		segments = slices.Clone(segments)
 		for i := range segments {

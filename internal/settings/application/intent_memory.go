@@ -129,6 +129,9 @@ func (s *Service) IntentDisclosureRevision(ctx context.Context, botID, groupID i
 	if err != nil || !found {
 		return 0, "background_destination_changed"
 	}
+	if reason := checkIntentImageDestination(ctx, current.Settings); reason != "" {
+		return 0, reason
+	}
 	return intentDisclosureState(current.Settings, botID, groupID, dest, memory)
 }
 
@@ -140,6 +143,9 @@ func (s *Service) WithIntentDisclosure(ctx context.Context, botID, groupID int64
 		return "background_destination_changed", nil
 	}
 	err = locker.WithIntentSettings(ctx, func(current settingsdomain.Revision) error {
+		if reason = checkIntentImageDestination(ctx, current.Settings); reason != "" {
+			return nil
+		}
 		generation, currentReason := intentDisclosureState(current.Settings, botID, groupID, dest, memory)
 		reason = currentReason
 		if reason == "" && memory && generation != revision {

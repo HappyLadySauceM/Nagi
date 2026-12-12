@@ -67,6 +67,9 @@ func (b IntentBackground) checkScope(ctx context.Context, in intentdomain.Input,
 	if withMemory && !policy.AllowMemoryRead {
 		return "background_disclosure_denied"
 	}
+	if in.CurrentImageDisclosure && (!policy.StoreMessages || policy.ReplyMode != "intent_based") {
+		return "background_scope_denied"
+	}
 	if in.GroupParticipation && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead &&
 		(!policy.AllowHistoryRead || policy.Version != in.Policy.Version || policy.TemplateVersion != in.Policy.TemplateVersion)) {
 		return "background_history_denied"

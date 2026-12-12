@@ -153,6 +153,9 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 			refs = append(refs, m.ID)
 		}
 		instructions := "原消息已进入分条等待。waiting_relation 是服务端记录的原请求归属，不需要重判。只核对 followup_ids 中同一发言者是否交付 trigger_id 要等待的具体材料，区分已交付、仍待补充和另起话题。即使没有机器人回执也能交付。若已转向他人或说的是另一件事，选 unrelated。独立判断后续其他群友是否已经解决原请求。"
+		if len(in.CurrentImage) > 0 {
+			instructions += "\n" + domain.IntentImageInstruction
+		}
 		if review {
 			instructions = GroupParticipationReview + "\n" + instructions
 		}
@@ -164,6 +167,9 @@ func GroupParticipationRequest(in RelationShadowInput, review bool) contracts.Gr
 		delete(choices, participationClosure)
 	}
 	instructions := GroupParticipationPrompt
+	if len(in.CurrentImage) > 0 {
+		instructions += "\n" + domain.IntentImageInstruction
+	}
 	directReplyPath := false
 	for _, message := range in.Messages {
 		if message.ID != in.TriggerID || len(message.QQ.Replies) != 0 || message.QQ.Incomplete || len(in.FollowupIDs) != 0 || in.ObservingHumanAnswer {

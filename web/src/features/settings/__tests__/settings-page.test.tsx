@@ -100,6 +100,55 @@ beforeEach(() => {
 })
 
 describe('SettingsPage', () => {
+  it('sets and clears the optional intent image model without changing other defaults', async () => {
+    const candidate = {
+      ID: 'image', Name: '图片模型', Usage: 'generation', Protocol: 'openai', Images: true,
+      Version: 3, VerifiedVersion: 3, VerifiedAt: '2026-12-01T00:00:00Z',
+    }
+    const profiles = [
+      candidate,
+      { ...candidate, ID: 'text', Name: '文本模型', Images: false },
+      { ...candidate, ID: 'stale', Name: '待验证模型', VerifiedVersion: 2 },
+      { ...candidate, ID: 'invalid-protocol', Name: '非兼容模型', Protocol: 'jev' },
+      { ...candidate, ID: 'intent', Name: '判断模型', Usage: 'intent' },
+    ]
+    const original = { generation: 'text', intent: 'intent' }
+    let defaults: Record<string, string> = original
+    let version = 5
+    const writes: unknown[] = []
+    mockedRequest.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
+      if (path === '/api/v1/models') {
+        if (options?.method === 'PATCH') {
+          writes.push(options.body)
+          const { Defaults } = options.body as { Defaults: Record<string, string> }
+          defaults = { ...defaults, ...Defaults }
+          version++
+        }
+        return Promise.resolve({
+          Catalog: { Profiles: profiles, Defaults: defaults, Selections: {}, HasBilibiliCredential: false },
+          Version: version,
+        })
+      }
+      if (path.startsWith('/api/v1/tools')) return Promise.resolve(toolsCatalog)
+      return Promise.resolve(settingsView())
+    })
+    renderPage()
+
+    const control = await screen.findByRole('combobox', { name: '意图图片说明模型' })
+    expect(control).toHaveValue('')
+    expect(within(control).getAllByRole('option').map((option) => option.textContent)).toEqual(['未配置', '图片模型'])
+    fireEvent.change(control, { target: { value: 'image' } })
+    await waitFor(() => expect(control).toHaveValue('image'))
+    fireEvent.change(control, { target: { value: '' } })
+    await waitFor(() => expect(control).toHaveValue(''))
+    expect(writes).toEqual([
+      { Defaults: { intent_image: 'image' }, Version: 5 },
+      { Defaults: { intent_image: '' }, Version: 6 },
+    ])
+    expect(screen.getByRole('combobox', { name: '默认意图模型' })).toHaveValue('intent')
+    expect(screen.getByRole('combobox', { name: '默认生成模型' })).toHaveValue('text')
+  })
+
   it('renders every section and counts unsaved changes', async () => {
     // 渲染三个分区，并统计未保存的改动。
     mockedRequest.mockImplementation((path: string) => {

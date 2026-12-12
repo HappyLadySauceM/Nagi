@@ -67,6 +67,9 @@ func (c *LocalClient) classify(ctx context.Context, in domain.Input) (domain.Cla
 	if in.Prompt.OpenAI != nil && strings.TrimSpace(in.Prompt.OpenAI.SystemPrompt) != "" {
 		systemPrompt = in.Prompt.OpenAI.SystemPrompt
 	}
+	if in.IntentImage != nil {
+		systemPrompt += "\n" + domain.IntentImageInstruction
+	}
 	state, shape := classificationState(in, c.Config.BotName)
 	usage := &semanticUsageCounter{}
 	ctx = audit.WithModelMedia(ctx, "intent.media_request", shape)
@@ -106,6 +109,9 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 		recent = append(recent, entry)
 	}
 	text, shape := renderIntentMessage(in.Task, false)
+	if in.IntentImage != nil {
+		text = semanticText(text)
+	}
 	payload := map[string]any{
 		"channel":                    in.Task.Kind,
 		"current_message":            map[string]any{"sender": fmt.Sprintf("user_%d", in.Task.Message.SenderID), "text": text},
@@ -113,6 +119,9 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 		"bot_last_spoke_seconds_ago": in.BotLastSpoke(),
 		"mentions_bot":               in.MentionsBot(),
 		"replies_to_bot":             in.RepliesToBot(),
+	}
+	if in.IntentImage != nil {
+		payload[domain.IntentImageStateKey] = in.IntentImage.ModelEvidence()
 	}
 	if in.Task.Message.IsSelf(in.Task.BotID) {
 		payload["current_message"].(map[string]any)["sender"] = "bot"
@@ -205,7 +214,7 @@ func (c *LocalClient) chat(ctx context.Context, systemPrompt string, userContent
 	if base == nil {
 		base = http.DefaultClient
 	}
-	client := modelhttp.Client(&http.Client{Transport: audit.ModelMediaTransport{Base: base.Transport}, Timeout: c.Config.Timeout}, c.Config.HTTPHeaders)
+	client := modelhttp.Client(&http.Client{Transport: audit.ModelMediaTransport{Base: base.Transport}, Timeout: c.Config.Timeout, CheckRedirect: base.CheckRedirect}, c.Config.HTTPHeaders)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Config.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("local: build request: %w", err)

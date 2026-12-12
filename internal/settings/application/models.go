@@ -177,6 +177,9 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	for i, old := range c.Profiles {
 		if old.ID == id {
 			index = i
+			if c.Defaults[models.IntentImageDefault] == id && !p.MatchesDefault(models.IntentImageDefault) {
+				return ModelsView{}, fmt.Errorf("意图图片描述模型必须支持图片，请先更换或清空该默认配置")
+			}
 			if old.Usage != p.Usage {
 				for _, ref := range c.Defaults {
 					if ref == id {
@@ -320,13 +323,13 @@ func (s *Service) ConfigureModels(ctx context.Context, defaults map[string]strin
 	}
 	c := current.Settings.Models.Clone()
 	for usage, id := range defaults {
-		if usage != "generation" && usage != "intent" && usage != "asr" && usage != "tts" {
+		if usage != "generation" && usage != "intent" && usage != "asr" && usage != "tts" && usage != models.IntentImageDefault {
 			return ModelsView{}, fmt.Errorf("invalid usage")
 		}
 		if id != "" {
 			found := false
 			for _, p := range c.Profiles {
-				if p.ID == id && p.Usage == usage {
+				if p.ID == id && p.MatchesDefault(usage) {
 					if !p.Verified() {
 						return ModelsView{}, fmt.Errorf("%s 模型需要重新测试", usage)
 					}
@@ -465,14 +468,16 @@ func (s *Service) ResolveModelByID(ctx context.Context, usage, id string) (model
 
 func (s *Service) resolveModelByID(c models.Catalog, usage, id string) (models.Resolved, error) {
 	for _, p := range c.Profiles {
-		if p.ID == id && p.Usage == usage {
+		if p.ID == id && p.MatchesDefault(usage) {
 			if !p.Verified() {
 				return models.Resolved{}, fmt.Errorf("%s 模型需要重新测试", usage)
 			}
 			if s.cipher == nil {
 				return models.Resolved{}, fmt.Errorf("credentials unavailable")
 			}
-			p.TimeoutSeconds = 60
+			if usage != models.IntentImageDefault {
+				p.TimeoutSeconds = 60
+			}
 			key, err := s.cipher.Open(p.Secret)
 			p.Secret = ""
 			if err != nil {

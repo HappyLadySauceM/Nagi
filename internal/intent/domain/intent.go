@@ -116,11 +116,13 @@ type RequestContext struct {
 // Input is the full decision input assembled by the pipeline.
 // Input 是流水线组装的完整决策输入。
 type Input struct {
-	SemanticV3         bool `json:"-"`
-	ContinuationRepair bool `json:"-"`
-	Task               Task
-	BotName            string
-	CallIdentity       *CallIdentity
+	IntentImage            *IntentImageEvidence `json:"-"`
+	CurrentImageDisclosure bool                 `json:"-"`
+	SemanticV3             bool                 `json:"-"`
+	ContinuationRepair     bool                 `json:"-"`
+	Task                   Task
+	BotName                string
+	CallIdentity           *CallIdentity
 	// Recent is chronological authorized history including bot replies.
 	// Recent 是按时间正序的授权历史，包含机器人回复。
 	Recent []Message
