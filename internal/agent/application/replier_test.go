@@ -14,12 +14,14 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -36,7 +38,13 @@ import (
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
+	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
+	pluginscontracts "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
+	einotools "github.com/HappyLadySauceM/Nagi/internal/plugins/infrastructure/eino"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+	"github.com/cloudwego/eino/callbacks"
+	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/schema"
 )
 
 func replierLogger() *slog.Logger {
@@ -326,8 +334,8 @@ func TestGroupFinalDeliversWhenNoToolSend(t *testing.T) {
 	if err := r.ExecuteReply(context.Background(), groupTaskForAgent(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if runtime.calls != 1 || !strings.Contains(runtime.req.Messages[0].Content, "每条可见文字都必须单独调用 qq_send_msg") {
-		t.Fatalf("runtime calls=%d prompt=%+v", runtime.calls, runtime.req.Messages)
+	if runtime.calls != 1 {
+		t.Fatalf("runtime calls=%d, want 1", runtime.calls)
 	}
 	if len(ledger.reserved) != 1 || len(sender.texts) != 1 || sender.texts[0] != "只作终态" {
 		t.Fatalf("group final delivery = %v %v", ledger.reserved, sender.texts)
@@ -1749,6 +1757,167 @@ type streamTestLedger struct {
 	firstReceipt chan struct{}
 }
 
+func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
+	const acknowledgment = "哈哈，我也是这么想的"
+	const question = "那你想不想吃呀？"
+	const first = "我可没法吃汉堡，不过看你这么惦记着，你喜欢就多吃点呗～"
+	const second = "刚才群里说牛肉堡已经售罄，鸡腿堡还有。"
+	send := func(id, message string, target int) schema.ToolCall {
+		return schema.ToolCall{ID: id, Type: "function", Function: schema.FunctionCall{
+			Name: "qq_send_msg", Arguments: fmt.Sprintf(`{"group_id":%d,"message":%q}`, target, message),
+		}}
+	}
+	repeats := []schema.ToolCall{
+		send("reword-1", "想吃也吃不到呀，我顶多隔着屏幕馋一下，你替我多吃一口就行～", 700),
+		send("reword-2", "我倒是挺好奇汉堡啥味儿的，可惜只能云吃啦～", 700),
+		send("reword-3", "想是想，但真吃不了呀，馋也白馋，你替我吃就是了～", 700),
+	}
+	for _, tc := range []struct {
+		name       string
+		batches    [][]schema.ToolCall
+		want       []string
+		modelCalls int32
+		maxSteps   int
+	}{
+		{
+			name:       "one simple answer",
+			batches:    [][]schema.ToolCall{{send("answer", first, 700)}, {repeats[0]}, {repeats[1]}, {repeats[2]}},
+			want:       []string{first},
+			modelCalls: 1,
+		},
+		{
+			name: "read and other target precede two distinct replies",
+			batches: [][]schema.ToolCall{
+				{{ID: "read", Type: "function", Function: schema.FunctionCall{Name: "history_read", Arguments: "{}"}}},
+				{send("other", "另一群的独立通知。", 701)},
+				{send("answer", first, 700), send("extra", second, 700)},
+				{repeats[0]},
+			},
+			want:       []string{"另一群的独立通知。", first, second},
+			modelCalls: 3,
+			maxSteps:   3,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				var body struct {
+					Stream   bool
+					Tools    []json.RawMessage
+					Messages []schema.Message
+				}
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body.Stream || len(body.Tools) == 0 ||
+					len(body.Messages) == 0 || !strings.Contains(body.Messages[0].Content, "只选一种措辞表达同一个意思") ||
+					!strings.Contains(body.Messages[0].Content, "无需补答先前未回应的附和或闲聊") {
+					t.Error("expected the group tool reply prompt and available tools")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if calls.Load() == 0 && (len(body.Messages) != 3 || !strings.HasSuffix(body.Messages[1].Content, acknowledgment) ||
+					!strings.HasSuffix(body.Messages[2].Content, question)) {
+					t.Error("expected the acknowledgment as history and the question as the current message")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				i := int(calls.Add(1)) - 1
+				w.Header().Set("Content-Type", "application/json")
+				if i >= len(tc.batches) {
+					fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}`)
+					return
+				}
+				message, _ := json.Marshal(schema.Message{Role: schema.Assistant, ToolCalls: tc.batches[i]})
+				fmt.Fprintf(w, `{"choices":[{"message":%s,"finish_reason":"tool_calls"}]}`, message)
+			}))
+			defer server.Close()
+			ctx := context.Background()
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			defer provider.Shutdown(ctx)
+			handler, err := einoinfra.NewLangfuseHandler(ctx, provider, einoinfra.LangfuseConfig{
+				BaseURL: server.URL, PublicKey: "fixture", SecretKey: "fixture",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer handler.Shutdown(ctx)
+			ledger := &fakeLedger{deliveredTargets: make(map[string]bool)}
+			sender := &fakeSender{msgID: 7}
+			runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{
+				BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Timeout: 5 * time.Second,
+				MaxSteps: tc.maxSteps, Handlers: []callbacks.Handler{handler},
+				Tools: func(_ context.Context, req agentcontracts.Request) []tool.BaseTool {
+					scope := pluginsapp.Scope{Permissions: map[string]bool{"qq.reply.current": true, "history.read": true},
+						Record: func(run pluginscontracts.ToolRun) {
+							req.OnToolRun(agentcontracts.ToolRun{ToolID: run.ToolID, Status: run.Status})
+						},
+					}
+					send := pluginscontracts.ToolDescriptor{ID: "qq.send_msg", Permission: "qq.reply.current"}
+					read := pluginscontracts.ToolDescriptor{ID: "history.read", Permission: "history.read"}
+					return einotools.ToBaseTools([]pluginscontracts.RegisteredTool{
+						{Descriptor: read, Invoke: pluginsapp.Guard(scope, read, func(context.Context, string) (string, error) {
+							return "牛肉堡售罄，鸡腿堡还有", nil
+						})},
+						{Descriptor: send, Invoke: pluginsapp.Guard(scope, send, func(ctx context.Context, raw string) (string, error) {
+							var args struct {
+								GroupID obdomain.GroupID `json:"group_id"`
+								Message string
+							}
+							if err := json.Unmarshal([]byte(raw), &args); err != nil {
+								return "", err
+							}
+							if _, err := sender.SendGroupMessageReceipt(ctx, args.GroupID, obdomain.Text(args.Message)); err != nil {
+								return "", err
+							}
+							ledger.deliveredTargets[fmt.Sprintf("group:%d", args.GroupID)] = true
+							return `{"status":"sent"}`, nil
+						})},
+					})
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := NewReplier(Options{
+				Runtime: runtime, Scopes: &replierScopes{policies: enabledGroupPolicy()},
+				Senders: sender, Recorder: &fakeRecorder{}, Outbound: ledger, Logger: replierLogger(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := groupTaskForAgent()
+			task.Message.Text = question
+			task.ReplyPath = intentdomain.ReplyPathHistory
+			history := []intentdomain.Message{{MessageID: task.Message.MessageID - 1, SenderID: task.Message.SenderID, Text: acknowledgment}}
+			if err := r.ExecuteReply(ctx, task, history); err != nil {
+				t.Fatal(err)
+			}
+			if got := calls.Load(); got != tc.modelCalls {
+				t.Fatalf("generated %d times, want %d", got, tc.modelCalls)
+			}
+			if !slices.Equal(sender.texts, tc.want) {
+				t.Fatalf("sent %q, want %q", sender.texts, tc.want)
+			}
+			generations := 0
+			for _, span := range recorder.Ended() {
+				if span.Status().Code == codes.Error {
+					t.Errorf("successful delivery marked span %q as failed", span.Name())
+				}
+				for _, attr := range span.Attributes() {
+					if attr.Key == "langfuse.observation.type" && attr.Value.AsString() == "generation" {
+						generations++
+					}
+					if attr.Key == "langfuse.observation.level" && attr.Value.AsString() == "ERROR" {
+						t.Errorf("successful delivery set span %q to ERROR", span.Name())
+					}
+				}
+			}
+			if generations != int(tc.modelCalls) {
+				t.Errorf("recorded %d generations, want %d", generations, tc.modelCalls)
+			}
+		})
+	}
+}
+
 func (l *streamTestLedger) Settle(ctx context.Context, id string, result outboundapp.Outcome, claim ...string) error {
 	if err := l.fakeLedger.Settle(ctx, id, result, claim...); err != nil {
 		return err
@@ -1807,7 +1976,7 @@ func TestOrdinaryGroupReplyDeliversWhileModelIsStillStreaming(t *testing.T) {
 	r, err := NewReplier(Options{
 		Runtime: runtime, Scopes: &replierScopes{policies: policies}, Memory: memory,
 		Senders: sender, Recorder: &fakeRecorder{}, Outbound: ledger,
-		Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
+		Sending: outbounddomain.Limits{MaxCharsPerMessage: 500},
 		Logger:  replierLogger(),
 	})
 	if err != nil {

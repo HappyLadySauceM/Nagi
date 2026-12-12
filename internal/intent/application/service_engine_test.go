@@ -834,6 +834,48 @@ func TestEngineStaleGroupTriggerDoesNotReply(t *testing.T) {
 	}
 }
 
+func TestGroupParticipationDispatchesQuestionAfterSilentAcknowledgment(t *testing.T) {
+	h := newEngineHarness(t)
+	cfg := h.decider.runtimeFor(t.Context())
+	cfg.Enabled, cfg.AIEnabled, cfg.GroupParticipation = true, true, true
+	ctx := WithRuntimeConfig(t.Context(), cfg)
+	capture := &focusReplyCapture{}
+	h.decider.executor = capture
+	ack, question := groupTask(57), groupTask(58)
+	ack.Message.Text, ack.Message.CreatedAt = "哈哈，我也是这么想的", time.Now().Add(-time.Second)
+	question.Message.Text, question.Message.CreatedAt = "那你想不想吃呀？", time.Now()
+	h.classifier.answer = []domain.Classification{
+		{Available: true, GroupParticipation: &domain.GroupParticipationResult{
+			Status: "complete", Relation: domain.GroupRelationNoResponse, ResponseNeed: "none",
+			MessageState: domain.MessageStateComplete,
+		}},
+		{Available: true, GroupParticipationHistory: []domain.Message{ack.Message},
+			GroupParticipation: &domain.GroupParticipationResult{
+				Status: "complete", Relation: domain.GroupRelationDirected, TaskScope: "new_request", ResponseNeed: "needed",
+				MessageState: domain.MessageStateComplete, ReplyPath: domain.ReplyPathHistory,
+				HistoricalReplyID: 1056, EvidenceMessageIDs: []int64{ack.Message.MessageID},
+			}},
+	}
+	if err := h.decider.ProcessTask(ctx, ack); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.recorder.decisions) != 1 || h.recorder.decisions[0].Decision != domain.DecisionSilent ||
+		h.recorder.decisions[0].ReasonCode != domain.ReasonNoResponseNeeded || len(capture.tasks) != 0 || len(h.requests.created) != 0 {
+		t.Fatal("the acknowledgment should stay silent without scheduling a reply or a fragment wait")
+	}
+	if err := h.decider.ProcessTask(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.recorder.decisions) != 2 || h.recorder.decisions[1].Decision != domain.DecisionReply ||
+		h.recorder.decisions[1].HardRule != "R08" || len(capture.tasks) != 1 ||
+		capture.tasks[0].Message.Text != question.Message.Text || capture.tasks[0].ReplyPath != domain.ReplyPathHistory {
+		t.Fatalf("expected one reply addressed to the question, got %+v", capture.tasks)
+	}
+	if history := capture.turns[0]; len(history) != 1 || history[0].MessageID != ack.Message.MessageID {
+		t.Fatalf("the earlier message should be history only, got %+v", history)
+	}
+}
+
 func TestEngineReevaluationRetainsOriginalGroupRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, wireMaterial, resolution string

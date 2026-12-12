@@ -59,6 +59,9 @@ type Request struct {
 	// OnToolRun receives one completed tool run; nil disables reporting.
 	// OnToolRun 接收一次已完成的工具运行；nil 表示不上报。
 	OnToolRun func(ToolRun)
+	// FinishAfterTools reports whether the run has delivered its reply after a tool batch.
+	// FinishAfterTools 在一批工具执行后判断本轮是否已投递回复。
+	FinishAfterTools func(context.Context) (bool, error)
 }
 
 // ToolRun summarizes one tool execution for tracing and logs.
@@ -83,6 +86,9 @@ type Result struct {
 	// ToolsExposed is how many tools the model could choose from in this run.
 	// ToolsExposed 是本次运行中模型可选择的工具数量。
 	ToolsExposed int
+	// FinishedByTools means a tool batch ended the run after delivering or possibly delivering its reply.
+	// FinishedByTools 表示一批工具已投递或可能已投递回复，因而结束运行。
+	FinishedByTools bool
 }
 
 // Runtime generates one reply; implementations must honor ctx cancellation and
