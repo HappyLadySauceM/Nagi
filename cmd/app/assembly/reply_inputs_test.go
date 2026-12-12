@@ -19,14 +19,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/application"
+	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	directorydomain "github.com/HappyLadySauceM/Nagi/internal/directory/domain"
+	directoryinfra "github.com/HappyLadySauceM/Nagi/internal/directory/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
 	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
@@ -395,7 +401,7 @@ func (l *replyInputRaceLedger) MarkSending(ctx context.Context, id string, claim
 }
 
 func TestGroupReplyReplansBeforeFirstPlatformWrite(t *testing.T) {
-	for _, mode := range []string{"all before", "third after", "generation fails", "unknown receipt", "cross-target receipt", "tool write", "revoked", "recovery releases", "existing plan"} {
+	for _, mode := range []string{"all before", "third after", "speaker card", "generation fails", "unknown receipt", "cross-target receipt", "tool write", "revoked", "recovery releases", "existing plan"} {
 		t.Run(mode, func(t *testing.T) { testReplyInputs(t, mode) })
 	}
 }
@@ -444,9 +450,23 @@ func testReplyInputs(t *testing.T, mode string) {
 	root := ingest(owner, original)
 	task := intent.Task{JobID: root.JobID, ClaimToken: dbtest.Claim(t, pool, root.JobID), BotID: bot, TargetID: group, Kind: "group", ConversationID: root.ConversationID,
 		Message: intent.Message{RowID: root.MessageID, MessageID: msg, SenderID: owner, Text: original}, ReplyPath: intent.ReplyPathToolMedia, MergeBeforeSend: true}
+	const oldCard, renamedCard, peerNickname = "合成灰雀", "合成青雀", "合成雨燕"
 	other := ingest(owner+1, "我的屏幕刚才黑了")
+	otherPlatform := msg
+	var directory *directoryinfra.Repo
+	if mode == "speaker card" {
+		directory, err = directoryinfra.NewRepo(pool)
+		must(err)
+		must(directory.UpsertGroupMembers(ctx, bot, group, []directorydomain.GroupMember{
+			{UserID: owner, Card: oldCard},
+			{UserID: owner + 1, Nickname: peerNickname},
+		}))
+	}
 	var first, second, later conversation.IngestResult
 	race := &replyInputRaceLedger{Coordinator: ledger, arrive: func() {
+		if directory != nil {
+			must(directory.UpsertGroupMembers(ctx, bot, group, []directorydomain.GroupMember{{UserID: owner, Card: renamedCard}}))
+		}
 		first = ingest(owner, "能不能找个卫戍协议的教程",
 			ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": "5720"}},
 			ob.Text("能不能找个卫戍协议的教程"))
@@ -577,6 +597,66 @@ func testReplyInputs(t *testing.T, mode string) {
 			}
 			return err
 		}),
+	}
+	if directory != nil {
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		conv, err := buildConversation(pool, logger, false, false)
+		must(err)
+		wire := &consentWire{}
+		wire.client = obapp.NewClientService(wire, time.Second, logger)
+		must(wire.client.BindIdentity(ob.BotID(bot)))
+		accounts := svc.NewAccounts()
+		must(accounts.Add(svc.NewAccountConnection("fixture", bot, wire.client)))
+		scopeService, err := scopeapp.NewService(scopes)
+		must(err)
+		var dispatched []agentcontracts.Request
+		replier, err := agent.NewReplier(agent.Options{
+			Runtime: interactionFixtureRuntime(func(_ context.Context, req agentcontracts.Request) (agentcontracts.Result, error) {
+				dispatched = append(dispatched, req)
+				return agentcontracts.Result{Text: "合成回复", Model: "fixture"}, nil
+			}),
+			Scopes: scopeService, Senders: accounts, Recorder: conv, Outbound: race, Logger: logger,
+			MentionNames: directory.GroupMemberNames,
+			Sending:      outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
+		})
+		must(err)
+		executor.Next = replier
+		must(executor.ExecuteReply(ctx, task, nil))
+		if len(dispatched) != 2 || reviews != 2 || len(wire.actions) != 1 {
+			t.Fatalf("generation=%d supplements=%d simulated sends=%d", len(dispatched), reviews, len(wire.actions))
+		}
+		peer := task
+		peer.JobID, peer.ClaimToken = other.JobID, dbtest.Claim(t, pool, other.JobID)
+		peer.Message = intent.Message{RowID: other.MessageID, MessageID: otherPlatform, SenderID: owner + 1, Text: "我的屏幕刚才黑了"}
+		must(replier.ExecuteReply(ctx, peer, []intent.Message{task.Message}))
+		if len(dispatched) != 3 || len(wire.actions) != 2 {
+			t.Fatalf("generation=%d simulated sends=%d after another speaker", len(dispatched), len(wire.actions))
+		}
+		for idx, expected := range []struct {
+			id        int64
+			name      string
+			hasUpdate bool
+		}{
+			{owner, oldCard, false}, {owner, renamedCard, true}, {owner + 1, peerNickname, false},
+		} {
+			req := dispatched[idx]
+			current := req.Messages[len(req.Messages)-1].Content
+			if req.SenderID != expected.id || !strings.HasPrefix(current, fmt.Sprintf("[用户%d] ", expected.id)) ||
+				!strings.HasSuffix(current, fmt.Sprintf("\n群名片数据 %q", expected.name)) ||
+				strings.Contains(current, "能不能找个卫戍协议的教程") != expected.hasUpdate {
+				t.Fatalf("generation %d did not bind the expected speaker and supplement", idx+1)
+			}
+			for _, name := range []string{oldCard, renamedCard, peerNickname} {
+				if name != expected.name && strings.Contains(current, name) {
+					t.Fatalf("generation %d received a different display name", idx+1)
+				}
+			}
+		}
+		otherHistory := dispatched[2].Messages[1].Content
+		if !strings.HasPrefix(otherHistory, fmt.Sprintf("[用户%d] ", owner)) || strings.Contains(otherHistory, "群名片数据") {
+			t.Fatal("history gained speaker display data")
+		}
+		return
 	}
 	result := executor.ExecuteReply(ctx, task, nil)
 	switch mode {
