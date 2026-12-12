@@ -186,6 +186,9 @@ func (s *ReplayService) groupReplayReason(ctx context.Context, snapshot domain.D
 		return ""
 	}
 	if snapshot.Input.GroupParticipation {
+		if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil && freeze.Version < domain.GroupParticipationFreezeVersion {
+			return domain.RetiredIntentPolicy
+		}
 		if !model {
 			return ""
 		}

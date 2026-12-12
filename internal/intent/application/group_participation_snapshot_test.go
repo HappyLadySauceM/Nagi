@@ -2,6 +2,7 @@ package application
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -57,5 +58,20 @@ func TestGroupParticipationSnapshotKeepsImageReferenceOnly(t *testing.T) {
 	if bytes.Contains(raw, []byte(embedded)) || bytes.Contains(raw, []byte("images.example")) ||
 		len(ref) != 1 || ref[0].Segment != 1 || len(ref[0].SHA256) != 64 || in.Task.Segments[1].Data["file"] != embedded {
 		t.Fatalf("unexpected image projection: %s", raw)
+	}
+}
+
+func TestRetiredGroupParticipationFreezeCannotReplay(t *testing.T) {
+	snapshot := domain.DecisionSnapshot{Input: domain.SnapshotInput{
+		Task: domain.Task{Kind: "group"}, GroupParticipation: true,
+	}}
+	for _, version := range []int{1, 2} {
+		snapshot.Input.GroupParticipationFreeze = &domain.GroupParticipationFreeze{Version: version}
+		for _, model := range []bool{false, true} {
+			// A retired freeze must stop before resolving the live model or its budget.
+			if got := (&ReplayService{}).groupReplayReason(context.Background(), snapshot, model); got != domain.RetiredIntentPolicy {
+				t.Errorf("version=%d model=%t reason=%q", version, model, got)
+			}
+		}
 	}
 }

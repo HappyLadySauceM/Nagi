@@ -79,6 +79,7 @@ const REASON_TEXT: Record<string, string> = {
   target_other_recipient: '判断这句话在问其他群友',
   group_turn_closed: '发言者明确结束所选回合',
   focus_closed: '发送者已确认或结束本轮对话',
+  retired_intent_policy: '旧版意图策略的记录仅供查看，无法比较回放',
   snapshot_legacy: '历史记录缺少决策快照',
   snapshot_partial: '决策快照部分缺失',
   replay_not_completed: '回放尚未完成',

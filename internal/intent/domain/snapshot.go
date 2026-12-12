@@ -13,7 +13,9 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 2
+const GroupParticipationFreezeVersion = 3
+
+const RetiredIntentPolicy = "retired_intent_policy"
 
 // GroupParticipationFreeze stores the bounded evidence window and model calls
 // needed to replay one group participation decision.
