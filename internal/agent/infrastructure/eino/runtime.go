@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/compose"
 	einoschema "github.com/cloudwego/eino/schema"
 
 	"github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
@@ -329,7 +331,20 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	}
 	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: req.PlainReply})
 
-	opts := make([]adk.AgentRunOption, 0, 2)
+	opts := make([]adk.AgentRunOption, 0, 3)
+	type replyDelivered string
+	const completionReason replyDelivered = "source reply delivered"
+	if exposed > 0 && req.FinishAfterTools != nil {
+		opts = append(opts, adk.WithAfterToolCallsHook(func(ctx context.Context) error {
+			finished, err := req.FinishAfterTools(ctx)
+			if err == nil && finished {
+				// Stop at the completed tool batch without reporting a graph failure.
+				// 在工具批次完成处结束，避免将正常结束记作图执行失败。
+				return compose.Interrupt(ctx, completionReason)
+			}
+			return err
+		}))
+	}
 	if req.PlainReply && r.cfg.PlainReplyReasoningEffort != "" {
 		opts = append(opts, adk.WithChatModelOptions([]model.Option{
 			openai.WithReasoningEffort(openai.ReasoningEffortLevel(r.cfg.PlainReplyReasoningEffort)),
@@ -368,6 +383,16 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		}
 		if event.Err != nil {
 			return contracts.Result{}, privateRuntimeError(event.Err)
+		}
+		if req.FinishAfterTools != nil && event.Action != nil && event.Action.Interrupted != nil {
+			if slices.ContainsFunc(event.Action.Interrupted.InterruptContexts, func(interrupt *adk.InterruptCtx) bool {
+				return interrupt != nil && interrupt.IsRootCause && interrupt.Info == completionReason
+			}) {
+				result.FinishedByTools = true
+				result.Text = ""
+				continue
+			}
+			return contracts.Result{}, fmt.Errorf("agent: eino run was interrupted")
 		}
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue

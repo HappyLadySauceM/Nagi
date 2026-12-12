@@ -427,6 +427,22 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return auditErr
 	}
 	var firstSent, earlyAttempted bool
+	var finishAfterTools func(context.Context) (bool, error)
+	if task.Kind == "group" && !plainReply {
+		checked := 0
+		finishAfterTools = func(ctx context.Context) (bool, error) {
+			toolMu.Lock()
+			sendAttempted := slices.ContainsFunc(toolRuns[checked:], func(run agentcontracts.ToolRun) bool {
+				return isSendingTool(run.ToolID)
+			})
+			checked = len(toolRuns)
+			toolMu.Unlock()
+			if sendAttempted {
+				return r.deliveredToSource(ctx, task)
+			}
+			return false, nil
+		}
+	}
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
@@ -464,6 +480,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
 		PlainReply:          plainReply,
+		FinishAfterTools:    finishAfterTools,
 		OnText:              onText,
 		BotID:               task.BotID,
 		ConversationID:      task.ConversationID,
@@ -658,6 +675,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	if !latest.Enabled || !latest.StoreMessages || latest.ReplyMode == scopedomain.ModeObserveOnly || !r.sendingAllowed(latest) {
 		return r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken)
 	}
+	if result.FinishedByTools {
+		return nil
+	}
 	_, validateSpan := tracer.Start(ctx, "nagi.response.validate")
 	observability.RecordObservationSecure(ctx, validateSpan, "langfuse.observation.input", map[string]any{
 		"reply": result.Text,
@@ -744,7 +764,7 @@ func ordinaryGroupReply(task intentdomain.Task) bool {
 }
 
 func canSplitReply(limits outbounddomain.Limits) bool {
-	return limits.MaxMessages >= 2 && (limits.MaxPerHour == 0 || limits.MaxPerHour >= 2)
+	return (limits.MaxMessages == 0 || limits.MaxMessages >= 2) && (limits.MaxPerHour == 0 || limits.MaxPerHour >= 2)
 }
 
 func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefix string) {
@@ -754,7 +774,8 @@ func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefi
 	}
 	part = strings.TrimSpace(first)
 	length := utf8.RuneCountInString(part)
-	if length < 20 || length > min(limits.MaxCharsPerMessage, domain.MaxReplyRunes) || length >= limits.MaxTotalChars {
+	if length < 20 || length > domain.MaxReplyRunes || (limits.MaxTotalChars > 0 && length >= limits.MaxTotalChars) ||
+		outbounddomain.CheckBudgetChars(limits, outbounddomain.Usage{}, length) != nil {
 		return "", ""
 	}
 	last, _ := utf8.DecodeLastRuneInString(part)
