@@ -51,18 +51,18 @@ END;
 $$;
 
 CREATE FUNCTION pg_temp.intent_clean_frozen_request(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
-  -- A v3 request fingerprint depends on the bytes from Go's JSON encoder.
-  -- V3 请求比较依赖 Go JSON 编码的原始文本。
+  -- V3 replay compares the JSON request byte for byte.
+  -- V3 回放逐字节比较 JSON 请求。
   WITH original AS (
     SELECT doc#>>'{group_participation_freeze,first,request}' AS raw
   ), cleaned AS (
     SELECT pg_temp.intent_frozen_request(raw) AS fields,
-      replace(replace(raw,',"WaitingForMaterial":false',''),',"FollowupIDs":null','') AS raw
+      replace(replace(replace(raw,',"WaitingForMaterial":false',''),',"FollowupIDs":null',''),',"ReplyHeadID":""','') AS raw
     FROM original
   )
   SELECT CASE WHEN jsonb_typeof(fields)='object' AND (
-      fields @> '{"WaitingForMaterial":false}' OR fields @> '{"FollowupIDs":null}')
-    AND pg_temp.intent_frozen_request(raw)=fields - ARRAY['WaitingForMaterial','FollowupIDs']
+      fields @> '{"WaitingForMaterial":false}' OR fields @> '{"FollowupIDs":null}' OR fields @> '{"ReplyHeadID":""}')
+    AND pg_temp.intent_frozen_request(raw)=fields - ARRAY['WaitingForMaterial','FollowupIDs','ReplyHeadID']
     THEN jsonb_set(doc,'{group_participation_freeze,first,request}',to_jsonb(raw),false)
     ELSE doc END FROM cleaned
 $$;
@@ -84,6 +84,7 @@ LANGUAGE sql IMMUTABLE AS $$
     OR input#>'{group_participation_freeze,metadata,MergeCandidate}'='true'::jsonb
     OR request @> '{"WaitingForMaterial":true}'
     OR jsonb_typeof(request->'FollowupIDs')='array' AND request->'FollowupIDs'<>'[]'::jsonb
+    OR COALESCE(request->>'ReplyHeadID','')<>''
     OR semantic#>'{SemanticV3,wait_evidence_bound}'='true'::jsonb
     OR jsonb_typeof(semantic->'ContinuationRepair')='object',false)
   FROM (SELECT pg_temp.intent_frozen_request(input#>>'{group_participation_freeze,first,request}') AS request) frozen

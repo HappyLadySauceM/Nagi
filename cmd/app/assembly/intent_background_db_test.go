@@ -305,17 +305,21 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		must(db.Down(ctx, pool, migrationOnly))
 		claim := dbtest.Claim(t, pool, task.JobID)
-		var ordinary, retired int64
+		var ordinary, retiredWait, retiredReplyHead int64
+		var request map[string]json.RawMessage
+		must(json.Unmarshal([]byte(out.ParticipationFreeze.First.Request), &request))
+		refs := `,"Refs":` + string(request["Refs"])
 		for _, sample := range []struct {
 			legacy string
 			id     *int64
 		}{
-			{`,"FollowupIDs":null,"WaitingForMaterial":false`, &ordinary},
-			{`,"FollowupIDs":["m2"],"WaitingForMaterial":true`, &retired},
+			{`,"FollowupIDs":null,"WaitingForMaterial":false,"ReplyHeadID":""`, &ordinary},
+			{`,"FollowupIDs":["m2"],"WaitingForMaterial":true,"ReplyHeadID":""`, &retiredWait},
+			{`,"FollowupIDs":null,"WaitingForMaterial":false,"ReplyHeadID":"m2"`, &retiredReplyHead},
 		} {
 			freeze := *out.ParticipationFreeze
 			freeze.Metadata = &intentdomain.MetadataSignals{}
-			freeze.First.Request = strings.Replace(freeze.First.Request, `,"ReplyHeadID":`, sample.legacy+`,"ReplyHeadID":`, 1)
+			freeze.First.Request = strings.Replace(freeze.First.Request, refs, refs+sample.legacy, 1)
 			if freeze.First.Request == out.ParticipationFreeze.First.Request || !json.Valid([]byte(freeze.First.Request)) {
 				t.Fatal("v3 fixture did not contain the previous encoding")
 			}
@@ -346,17 +350,19 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			t.Fatalf("ordinary v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
 		}
 		<-requests
-		result, err = service.ReplayModel(runCtx, retired)
-		if err != nil || result.Replay == nil || result.Replay.Status != "not_comparable" ||
-			result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before+1 {
-			t.Fatalf("waiting v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
+		for _, decisionID := range []int64{retiredWait, retiredReplyHead} {
+			result, err = service.ReplayModel(runCtx, decisionID)
+			if err != nil || result.Replay == nil || result.Replay.Status != "not_comparable" ||
+				result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before+1 {
+				t.Fatalf("retired v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
+			}
 		}
 		for _, change := range []struct {
 			reason string
 			update func(*intentdomain.ParticipationCall)
 		}{
 			{"participation_prompt_changed", func(call *intentdomain.ParticipationCall) {
-				call.Request = strings.Replace(call.Request, `"ReplyHeadID":""`, `"ReplyHeadID":"m1"`, 1)
+				call.Request = strings.Replace(call.Request, `"TriggerID":`+string(request["TriggerID"]), `"TriggerID":"changed"`, 1)
 			}},
 			{"participation_prompt_changed", func(call *intentdomain.ParticipationCall) { call.PromptHash += "invalid" }},
 			{"participation_model_changed", func(call *intentdomain.ParticipationCall) { call.ModelFingerprint += "invalid" }},
