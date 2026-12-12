@@ -31,7 +31,7 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 	for {
 		if review != nil {
 			if err := review(ctx); err != nil {
-				return Outcome{}, err
+				return Outcome{}, cancelPendingReplyInput(ctx, ledger, id, claim, err)
 			}
 		}
 		err := ledger.MarkSending(ctx, id, claim...)
@@ -47,7 +47,7 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 		case errors.As(err, &gate) && gate.Reason == domain.GateInterval && gate.RetryAfter > 0:
 			delay = gate.RetryAfter
 		default:
-			return Outcome{}, err
+			return Outcome{}, cancelPendingReplyInput(ctx, ledger, id, claim, err)
 		}
 		timer := time.NewTimer(delay)
 		select {
@@ -121,4 +121,19 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 		}
 	}
 	return result, sendErr
+}
+
+func cancelPendingReplyInput(ctx context.Context, ledger DeliveryLedger, id string, claim []string, cause error) error {
+	if !errors.Is(cause, domain.ErrReplyInputsPending) || len(claim) != 1 {
+		return cause
+	}
+	canceller, ok := ledger.(interface {
+		CancelPendingReplyInput(context.Context, string, string) error
+	})
+	if !ok {
+		return cause
+	}
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer stop()
+	return errors.Join(cause, canceller.CancelPendingReplyInput(cleanup, id, claim[0]))
 }

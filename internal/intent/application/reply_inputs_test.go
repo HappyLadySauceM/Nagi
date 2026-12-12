@@ -36,6 +36,8 @@ func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 		{"group request material", "supplement", "group", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
 		{"redirect", "correction", "other", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
 		{"stop", "closure", "bot", "stop_task", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unaddressed stop", "closure", "bot", "stop_task", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"rejected redirect", "correction", "other", "mute_request", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"independent question", "new", "bot", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"uncited origin", "correction", "other", "none", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"different sender", "supplement", "bot", "none", []string{"m1", "m2"}, 99, nil, ""},
@@ -60,6 +62,9 @@ func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 				Input:          d.SnapshotInput{GroupParticipationFreeze: freeze},
 				Classification: d.Classification{Available: true},
 			}}
+			if tc.name == "stop" {
+				final.ReasonCode = d.ReasonStopRequested
+			}
 			if err := decider.applyCommittedReplyInput(t.Context(), task, final); err != nil {
 				t.Fatal(err)
 			}

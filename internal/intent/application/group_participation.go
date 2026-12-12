@@ -149,6 +149,10 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		MessageState: domain.MessageStateComplete, ForeignMentionsAreReferents: referents,
 		TaskScope: "same_request",
 	}
+	p.PendingRequestBound = in.PendingRequestID != "" && slices.Contains(wire.Refs, in.PendingRequestID) &&
+		slices.ContainsFunc(in.Messages[:index], func(message RelationShadowMessage) bool {
+			return message.ID == in.PendingRequestID && message.Sender == trigger.Sender && message.PlatformMessageID != 0
+		})
 	if wire.Relation == "new" {
 		p.TaskScope = "new_request"
 	}

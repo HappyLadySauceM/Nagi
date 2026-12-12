@@ -127,6 +127,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R03: a stop command cancels pending output; speech stays silent.
 	// R03：停止指令取消待发送输出；发言保持沉默。
 	if cls.Available && cls.Control == ControlStopTask {
+		if in.GroupParticipation && cls.GroupParticipation != nil && cls.GroupParticipation.PendingRequestBound {
+			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
+		}
 		if in.Request == nil || in.Request.ID == "" || in.Request.OriginSenderID != in.Task.Message.SenderID {
 			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonNoOwnedRequest}
 		}

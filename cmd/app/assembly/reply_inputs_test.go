@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -40,7 +41,7 @@ import (
 )
 
 func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
-	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "failed", "recalled"} {
+	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure"} {
 		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
 	}
 }
@@ -68,6 +69,15 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	} else if mode == "redirect" {
 		update = "刚才那条还是请群里的同学看吧"
 		updateSegments = []ob.Segment{ob.Text(update)}
+	} else if mode == "stop" || mode == "unaddressed_stop" {
+		update = "Nagi，刚才请你查的任务先停一下"
+		updateSegments = []ob.Segment{ob.Text(update)}
+		if mode == "stop" {
+			updateSegments = append([]ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "7811"}}}, updateSegments...)
+		}
+	} else if mode == "closure" || mode == "rejected_closure" {
+		update = "Nagi，前面那件事已经解决"
+		updateSegments = []ob.Segment{ob.Text(update)}
 	}
 	_, err := pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES($1)", bot)
 	must(err)
@@ -88,7 +98,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	must(err)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	var rootCalls, updateCalls, otherCalls, visionCalls atomic.Int32
+	var rootCalls, updateCalls, otherCalls, visionCalls, generations atomic.Int32
 	jev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			State     intentapp.RelationShadowInput
@@ -102,7 +112,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		if len(request.Questions) != 6 {
 			t.Errorf("passed %d fields to the standard model", len(request.Questions))
 		}
-		addressee, relation, responseNeed, path, refs := "directed_to_this_robot", "new", "needed", "ordinary", window.TriggerID
+		addressee, relation, responseNeed, path, control, refs := "directed_to_this_robot", "new", "needed", "ordinary", "none", window.TriggerID
 		if slices.ContainsFunc(window.Messages, func(m intentapp.RelationShadowMessage) bool {
 			return m.ID == window.TriggerID && m.Text == interjection
 		}) {
@@ -126,6 +136,14 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				relation = "supplement"
 			case "redirect":
 				addressee, relation = "directed_to_other_person", "correction"
+			case "stop", "unaddressed_stop":
+				relation, responseNeed, control = "closure", "none", "stop_task"
+			case "closure":
+				relation, responseNeed = "closure", "none"
+			case "rejected_closure":
+				relation, responseNeed, control = "closure", "none", "mute_request"
+			case "rejected_redirect":
+				addressee, relation, responseNeed, control = "directed_to_other_person", "correction", "none", "mute_request"
 			case "failed":
 				w.WriteHeader(http.StatusBadGateway)
 				return
@@ -146,7 +164,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 			}
 		}
 		answers := map[string]map[string]string{}
-		for key, value := range map[string]string{"addressee": addressee, "relation": relation, "response_need": responseNeed, "reply_path": path, "control": "none", "refs": refs} {
+		for key, value := range map[string]string{"addressee": addressee, "relation": relation, "response_need": responseNeed, "reply_path": path, "control": control, "refs": refs} {
 			answers[key] = map[string]string{"choice": value}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
@@ -213,7 +231,8 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	sent := make(chan intent.Task, 3)
 	send := replyInputExecutor(func(run context.Context, task intent.Task, _ []intent.Message) error {
 		reserved, err := ledger.Reserve(run, outboundapp.Request{JobID: task.JobID, BotID: task.BotID, ClaimToken: task.ClaimToken,
-			ConversationID: task.ConversationID, ToolCallID: "final", TargetKind: "group", TargetID: task.TargetID, Text: "fixture answer",
+			ConversationID: task.ConversationID, ToolCallID: "final", TargetKind: "group", TargetID: task.TargetID,
+			Text:   fmt.Sprintf("fixture answer %d", generations.Add(1)),
 			Limits: outbounddomain.Limits{MaxMessages: 2, MaxTotalChars: 1000, MaxCharsPerMessage: 500}})
 		if err != nil {
 			return err
@@ -275,14 +294,38 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		wantVision = 1
 	case "independent":
 		wantWrites = 2
-	case "redirect":
+	case "redirect", "stop", "closure":
 		wantWrites = 0
 		if rootState != "cancelled" {
 			t.Fatalf("redirect did not cancel origin: %s", rootState)
 		}
 	}
+	if mode == "stop" || mode == "unaddressed_stop" || mode == "rejected_closure" {
+		var reason string
+		must(pool.QueryRow(ctx, `SELECT reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1`, updateJob.Load()).Scan(&reason))
+		want := intent.ReasonControlNotAddressed
+		if mode == "stop" {
+			want = intent.ReasonStopRequested
+		}
+		if reason != want {
+			t.Errorf("control decision reason=%s, want %s", reason, want)
+		}
+	}
 	if len(sent) != wantWrites || visionCalls.Load() != wantVision {
 		t.Fatalf("platform writes=%d, vision calls=%d, origin=%s update=%s", len(sent), visionCalls.Load(), rootState, updateState)
+	}
+	switch mode {
+	case "independent", "failed", "recalled", "unaddressed_stop", "rejected_redirect", "rejected_closure":
+		var reservations, chargedMessages, chargedChars, sentChars int
+		var body string
+		must(pool.QueryRow(ctx, `SELECT count(*), max(text_content), max(charge_chars)
+ FROM agent_outbound_messages WHERE job_id=$1`, root.JobID).Scan(&reservations, &body, &sentChars))
+		must(pool.QueryRow(ctx, `SELECT reserved_messages,reserved_chars FROM agent_run_budgets WHERE job_id=$1`,
+			root.JobID).Scan(&chargedMessages, &chargedChars))
+		if reservations != 1 || body != "fixture answer 2" || chargedMessages != 1 || chargedChars != sentChars {
+			t.Fatalf("resumed reply was not rebound and charged once: reservations=%d body=%q messages=%d chars=%d/%d",
+				reservations, body, chargedMessages, chargedChars, sentChars)
+		}
 	}
 	if wantWrites != 0 {
 		first := <-sent
