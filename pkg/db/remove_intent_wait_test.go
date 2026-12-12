@@ -57,6 +57,7 @@ func TestRemoveIntentRequestsCancelsOnlyUnsentWaits(t *testing.T) {
 	})
 	type sample struct {
 		kind, wait, decision, reason, outgoing, wanted string
+		waitReason                                     string
 		jobID                                          int64
 		processing, snapshot, delivery                 bool
 	}
@@ -68,6 +69,12 @@ func TestRemoveIntentRequestsCancelsOnlyUnsentWaits(t *testing.T) {
 		{kind: "group", wanted: "pending"},
 		{kind: "group", wait: "done", decision: "reply", reason: "focus_material", snapshot: true, wanted: "cancelled"},
 		{kind: "group", wait: "open", decision: "reply", reason: "scene_directed", outgoing: "prepared", delivery: true, wanted: "pending"},
+		{kind: "group", wait: "cancelled", waitReason: "stop_requested", decision: "defer", reason: "collect_fragments", wanted: "cancelled"},
+		{kind: "group", wait: "cancelled", waitReason: "superseded_by_explicit", decision: "defer", reason: "collect_fragments", wanted: "cancelled", processing: true},
+		{kind: "group", wait: "cancelled", waitReason: "wait_reply_not_granted", decision: "silent", reason: "wait_reply_not_granted", wanted: "cancelled"},
+		{kind: "private", wait: "cancelled", waitReason: "stop_requested", wanted: "cancelled"},
+		{kind: "private", wait: "done", decision: "defer", reason: "wait_score", wanted: "cancelled"},
+		{kind: "group", wait: "cancelled", waitReason: "superseded_by_explicit", decision: "reply", reason: "scene_directed", wanted: "pending"},
 		{kind: "group", wait: "done", decision: "reply", reason: "scene_directed", wanted: "pending"},
 	}
 	for i := range samples {
@@ -89,9 +96,11 @@ func TestRemoveIntentRequestsCancelsOnlyUnsentWaits(t *testing.T) {
 		if fixture.wait == "" {
 			continue
 		}
-		exec(`INSERT INTO intent_requests(id,conversation_id,bot_id,scope_type,scope_id,state,origin_job_id)
- VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6)`, room, bot, fixture.kind, target, fixture.wait, fixture.jobID)
-		exec("INSERT INTO intent_decisions(job_id,provider,decision,reason_code) VALUES($1,'test',$2,$3)", fixture.jobID, fixture.decision, fixture.reason)
+		exec(`INSERT INTO intent_requests(id,conversation_id,bot_id,scope_type,scope_id,state,origin_job_id,reason_code)
+ VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7)`, room, bot, fixture.kind, target, fixture.wait, fixture.jobID, fixture.waitReason)
+		if fixture.decision != "" {
+			exec("INSERT INTO intent_decisions(job_id,provider,decision,reason_code) VALUES($1,'test',$2,$3)", fixture.jobID, fixture.decision, fixture.reason)
+		}
 		if fixture.snapshot {
 			exec(`INSERT INTO intent_decision_snapshots(decision_id,input)
  SELECT id,jsonb_build_object('Request',jsonb_build_object('OriginJobID',job_id),
@@ -198,7 +207,8 @@ func seedRetiredIntentHistory(t *testing.T, pool *db.Pool, bot, retiredJob, curr
 		t.Fatal(err)
 	}
 	write(`INSERT INTO intent_decision_snapshots(decision_id,input,semantic,prompt)
- VALUES($1,'{"Request":{"WaitStartedAt":"obsolete"},"ReviewAddresseeBeforeSend":true,"Engine":{"Wait":{"MaxWaitMS":2000},"Mode":"balanced"},
+ VALUES($1,'{"Request":{"WaitStartedAt":"obsolete"},"ReviewAddresseeBeforeSend":true,
+ "Engine":{"Wait":{"MaxWaitMS":2000},"Mode":"balanced","Thresholds":{"Wait":45,"Reply":65,"Observe":25,"Retained":17}},
  "Task":{"Message":{"RowID":91}},"group_participation_freeze":{"version":1,"window":{"waiting_relation":"obsolete","trigger_id":"m1"},
  "messages":[{"Alias":"m1","RowID":91}],"first":{"request":"obsolete","rendered_prompt":"obsolete","response":"obsolete","model_fingerprint":"digest"},
  "review":{"rendered_prompt":"obsolete"},"review_reason":"conflict","review_outcome":"accepted","final_relation":"directed_to_nagi"}}',
@@ -266,6 +276,7 @@ func seedRetiredIntentHistory(t *testing.T, pool *db.Pool, bot, retiredJob, curr
 		}{
 			{"legacy snapshot", `SELECT missing_fields ? 'retired_intent_policy'
   AND NOT(input ?| ARRAY['Request','ReviewAddresseeBeforeSend']) AND input#>'{Engine,Wait}' IS NULL
+  AND input#>'{Engine,Thresholds}'='{"Retained":17}'
   AND input#>'{group_participation_freeze,review}' IS NULL AND input#>'{group_participation_freeze,first,request}' IS NULL
   AND input#>'{group_participation_freeze,first,rendered_prompt}' IS NULL
   AND input#>>'{group_participation_freeze,first,model_fingerprint}'='digest'

@@ -5,11 +5,12 @@ WITH retired_jobs AS (
     claim_token=NULL,lease_expires_at=NULL,updated_at=clock_timestamp()
   FROM intent_requests r
   WHERE j.id=r.origin_job_id AND j.status IN ('pending','processing') AND NOT j.delivery_continuation
-    AND (r.state='open' OR r.state='done' AND COALESCE((
-      SELECT d.reason_code='wait_unanswered' OR s.input#>'{Request,OriginJobID}'=to_jsonb(j.id)
+    AND (r.state='open' OR COALESCE((
+      SELECT d.decision IN ('defer','silent') OR d.reason_code='wait_unanswered'
+        OR COALESCE(s.input#>'{Request,OriginJobID}'=to_jsonb(j.id),false)
       FROM intent_decisions d LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
       WHERE d.job_id=j.id ORDER BY d.id DESC LIMIT 1
-    ),false))
+    ),r.state='cancelled'))
     AND NOT EXISTS (SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=j.id AND o.status IN ('sending','sent','unknown'))
   RETURNING j.id
 ), cancelled_outbound AS (
@@ -91,6 +92,7 @@ $$;
 CREATE FUNCTION pg_temp.intent_clean_snapshot_input(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
   SELECT CASE WHEN jsonb_typeof(doc)<>'object' THEN doc ELSE
     pg_temp.intent_clean_frozen_request(doc) - ARRAY['Request','ReviewAddresseeBeforeSend'] #- '{Engine,Wait}'
+      #- '{Engine,Thresholds,Wait}' #- '{Engine,Thresholds,Reply}' #- '{Engine,Thresholds,Observe}'
       #- '{group_participation_freeze,waiting_reply_id}' #- '{group_participation_freeze,waiting_referents}'
       #- '{group_participation_freeze,merge_candidate}' #- '{group_participation_freeze,review}'
       #- '{group_participation_freeze,review_reason}' #- '{group_participation_freeze,review_outcome}'
