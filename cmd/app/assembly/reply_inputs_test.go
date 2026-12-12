@@ -22,6 +22,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	agent "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	replytool "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/replytool"
+	auditinfra "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
 	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	directorydomain "github.com/HappyLadySauceM/Nagi/internal/directory/domain"
@@ -38,6 +40,9 @@ import (
 	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
+	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
+	plugincontracts "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/plugins/infrastructure/builtin"
 	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
@@ -48,7 +53,7 @@ import (
 
 func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
 	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "quoted_redirect", "quoted_other_comment",
-		"failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure"} {
+		"failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure", "explicit_fallback", "explicit_resume", "explicit_cross_group"} {
 		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
 	}
 }
@@ -99,6 +104,11 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	policy := scope.Default(scope.ScopeGroup, group)
 	policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead, policy.ReplyMode = true, true, true, scope.ModeIntentBased
 	must(policies.Upsert(ctx, bot, policy))
+	if mode == "explicit_cross_group" {
+		target := scope.Default(scope.ScopeGroup, group+1)
+		target.Enabled, target.StoreMessages, target.ReplyMode = true, true, scope.ModeIntentBased
+		must(policies.Upsert(ctx, bot, target))
+	}
 	scopes, err := scopeapp.NewService(policies)
 	must(err)
 	inbox, err := conversationinfra.NewRepo(pool)
@@ -108,6 +118,8 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	book, err := outboundinfra.NewRepo(pool)
 	must(err)
 	ledger, err := outboundapp.NewCoordinator(book)
+	must(err)
+	audit, err := auditinfra.NewAIRecorder(pool)
 	must(err)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
@@ -254,9 +266,39 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	}}
 	sent := make(chan intent.Task, 3)
 	send := replyInputExecutor(func(run context.Context, task intent.Task, _ []intent.Message) error {
+		attempt := generations.Add(1)
+		body := fmt.Sprintf("fixture answer %d", attempt)
+		if mode == "explicit_resume" || (mode == "explicit_fallback" || mode == "explicit_cross_group") && attempt == 1 {
+			scope := pluginsapp.Scope{BotID: task.BotID, JobID: task.JobID, ClaimToken: task.ClaimToken, ConversationID: task.ConversationID,
+				Kind: task.Kind, TargetID: task.TargetID, SenderID: task.Message.SenderID, MessageID: task.Message.MessageID,
+				Permissions: map[string]bool{replytool.Permission: true, "qq.cross_conversation": true}}
+			target := group
+			if mode == "explicit_cross_group" {
+				target++
+			}
+			provider := builtin.NewPublicProvider(builtin.PublicOptions{Send: func(call context.Context, command ob.PublicCommand) (plugincontracts.SendReceipt, error) {
+				return replytool.SendPublic(call, replytool.Options{Ledger: race, Limits: outbounddomain.Limits{MaxMessages: 2, MaxTotalChars: 1000, MaxCharsPerMessage: 500}},
+					command, func(context.Context, ob.PublicCommand) (ob.PublicResult, error) {
+						sent <- task
+						return ob.PublicResult{MessageID: task.Message.MessageID + 50}, nil
+					})
+			}})
+			tools, err := provider.Tools(run)
+			if err != nil {
+				return err
+			}
+			for _, tool := range tools {
+				if tool.Descriptor.ID == replytool.ToolID {
+					_, err = pluginsapp.Guard(scope, tool.Descriptor, tool.Invoke)(pluginsapp.WithToolCallID(run, "fixture-send"),
+						fmt.Sprintf(`{"message_type":"group","group_id":%d,"message":%q}`, target, body))
+					return err
+				}
+			}
+			return errors.New("fixture could not find qq.send_msg")
+		}
 		reserved, err := ledger.Reserve(run, outboundapp.Request{JobID: task.JobID, BotID: task.BotID, ClaimToken: task.ClaimToken,
 			ConversationID: task.ConversationID, ToolCallID: "final", TargetKind: "group", TargetID: task.TargetID,
-			Text:   fmt.Sprintf("fixture answer %d", generations.Add(1)),
+			Text:   body,
 			Limits: outbounddomain.Limits{MaxMessages: 2, MaxTotalChars: 1000, MaxCharsPerMessage: 500}})
 		if err != nil {
 			return err
@@ -277,7 +319,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	})
 	must(err)
 	worker, err := conversationinfra.NewWorker(inbox, intentProcessor{decider: decider}, conversationinfra.WorkerOptions{
-		Concurrency: 1, PollInterval: 5 * time.Millisecond,
+		Concurrency: 1, PollInterval: 5 * time.Millisecond, Audit: audit,
 		PrepareRun: func(run context.Context) (context.Context, int64) {
 			return context.WithValue(run, runTimeoutKey{}, 15*time.Second), 0
 		},
@@ -322,6 +364,26 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		wantWrites = 0
 		if rootState != "cancelled" {
 			t.Fatalf("redirect did not cancel origin: %s", rootState)
+		}
+	case "explicit_cross_group":
+		wantWrites = 0
+		var unmarked int
+		must(pool.QueryRow(ctx, `SELECT count(*) FROM agent_outbound_messages WHERE job_id=$1 AND status='cancelled'
+ AND target_id=$2 AND platform_message_id IS NULL AND error_code IS DISTINCT FROM 'reply_inputs_pending'`,
+			root.JobID, group+1).Scan(&unmarked))
+		if rootState != "failed" || unmarked != 1 {
+			t.Fatalf("cross-group reservation was not protected: origin=%s old=%d", rootState, unmarked)
+		}
+	}
+	if mode == "explicit_fallback" || mode == "explicit_resume" {
+		var cancelled, delivered, reserved int
+		must(pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='cancelled' AND platform_message_id IS NULL AND error_code='reply_inputs_pending'
+   AND action='send_msg' AND payload ? 'params'),
+ count(*) FILTER (WHERE status='sent' AND text_content='fixture answer 2')
+ FROM agent_outbound_messages WHERE job_id=$1`, root.JobID).Scan(&cancelled, &delivered))
+		must(pool.QueryRow(ctx, `SELECT reserved_messages FROM agent_run_budgets WHERE job_id=$1`, root.JobID).Scan(&reserved))
+		if cancelled != 1 || delivered != 1 || reserved != 1 {
+			t.Errorf("interrupted explicit send must refund and send exactly once: cancelled=%d sent=%d reserved=%d", cancelled, delivered, reserved)
 		}
 	}
 	if mode == "stop" || mode == "unaddressed_stop" || mode == "rejected_closure" {
