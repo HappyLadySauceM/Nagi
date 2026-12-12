@@ -68,13 +68,32 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			answers := map[string]any{
 				"primary_scene": map[string]string{"choice": "A01"}, "target": map[string]string{"choice": "self_agent"},
 				"already_resolved": map[string]int{"noul": 0}, "confidence": map[string]float64{"noul": 0.9},
+				"message_state": map[string]string{"choice": "complete"}, "control": map[string]string{"choice": "none"},
 			}
-			for key, choice := range map[string]string{
-				"addressee": "directed_to_nagi", "task_scope": "new_request", "response_need": "needed", "recipient_evidence": "self_address",
-				"ambiguity_preference": "none", "message_state": "complete", "resolution": "unresolved", "incremental_value": "useful",
-				"control": "none", "turn_ref": "none", "other_ref": "none", "needs_history": "not_required", "needs_tool": "not_required",
-			} {
-				answers[key] = map[string]string{"choice": choice}
+			var wire struct {
+				State struct {
+					TriggerID string `json:"trigger_id"`
+				}
+				Questions map[string]json.RawMessage
+			}
+			if err := json.Unmarshal(body, &wire); err != nil {
+				t.Error("invalid Jev request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, participated := wire.Questions["addressee"]; participated {
+				if len(wire.Questions) != 6 || wire.State.TriggerID == "" {
+					t.Error("image description must feed one six-field participation decision")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				answers = make(map[string]any)
+				for key, choice := range map[string]string{
+					"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
+					"control": "none", "refs": wire.State.TriggerID, "reply_path": "ordinary",
+				} {
+					answers[key] = map[string]string{"choice": choice}
+				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 		default:
