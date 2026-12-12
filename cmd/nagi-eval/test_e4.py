@@ -26,7 +26,7 @@ class WorkerLedgerTest(unittest.TestCase):
                            decisionRunId='decision', traceId='1'*32, decision='reply', model='fixture',
                            provider='fixture',semanticStatus='complete',target='self_agent',focusRelation='followup',
                            arrival='2026-10-11T10:00:00Z', observedAt='2026-10-11T10:00:02Z',
-                           decisionMs=30,decisionCount=1,lastRequests=1,decisionClaim='claim',jobState='done',waitState='done',outbox=[outbound])
+                           decisionMs=30,decisionCount=1,lastRequests=1,decisionClaim='claim',jobState='done',outbox=[outbound])
 
     def project(self, **kwargs):
         return e4.project(self.frozen, self.trace, dict(self.ledger, **kwargs), self.secret)
@@ -118,14 +118,14 @@ class WorkerLedgerTest(unittest.TestCase):
         self.assertTrue({'target', 'focusRelation', 'focusCandidateId', 'issues'}.isdisjoint(row))
         self.assertEqual((row['status'], row['action'], row['selectedFocusId']), ('skipped', 'reply', 'f2'))
 
-    def test_ambiguous_outbound_and_open_wait(self):
+    def test_ambiguous_outbound_and_legacy_wait(self):
         for patch in ({'claim':'other'}, {'run':'job-22'}, {'platformId':None}, {'status':'unknown'}, {'slot':'part'}):
             with self.subTest(patch=patch):
                 row = self.project(outbox=[dict(self.ledger['outbox'][0], **patch)])
                 self.assertNotIn('deliveredReply',row)
                 self.assertEqual(row['requestEvidence']['delivery'],'unknown')
         self.assertNotIn('deliveredReply',self.project(outbox=2*self.ledger['outbox']))
-        self.assertEqual(self.project(decision='defer', jobState='pending', waitState='open', outbox=[])['state'],'wait')
+        self.assertEqual(self.project(decision='defer', jobState='pending', outbox=[])['state'],'wait')
         silent = self.project(decision='silent',outbox=[])
         self.assertIs(silent['deliveredReply'],False)
         self.assertNotIn('humanValid',silent)

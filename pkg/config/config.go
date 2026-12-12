@@ -257,15 +257,12 @@ type AI struct {
 // Intent 是意图决策配置域。
 // Intent is the intent decision config domain.
 type Intent struct {
-	Enabled               bool     `yaml:"enabled"`
-	Provider              string   `yaml:"provider"`
-	Endpoint              string   `yaml:"endpoint"`
-	APIKey                string   `yaml:"api-key"`
-	Model                 string   `yaml:"model"`
-	Timeout               Duration `yaml:"timeout"`
-	ContinuationThreshold float64  `yaml:"continuation-threshold"`
-	InterjectionThreshold float64  `yaml:"interjection-threshold"`
-	AddressedOtherMax     float64  `yaml:"addressed-other-max"`
+	Enabled  bool     `yaml:"enabled"`
+	Provider string   `yaml:"provider"`
+	Endpoint string   `yaml:"endpoint"`
+	APIKey   string   `yaml:"api-key"`
+	Model    string   `yaml:"model"`
+	Timeout  Duration `yaml:"timeout"`
 }
 
 // Role holds the bot identity shared by intent judgment and reply generation.
@@ -491,13 +488,10 @@ func defaults() Config {
 		Role:    Role{},
 		Context: Context{HistoryLimit: 30},
 		Intent: Intent{
-			Provider:              "jev",
-			Endpoint:              "https://api.typesafe.ai/v1/systemone",
-			Model:                 "jev-latest",
-			Timeout:               Duration(3 * time.Second),
-			ContinuationThreshold: 0.80,
-			InterjectionThreshold: 0.95,
-			AddressedOtherMax:     0.60,
+			Provider: "jev",
+			Endpoint: "https://api.typesafe.ai/v1/systemone",
+			Model:    "jev-latest",
+			Timeout:  Duration(3 * time.Second),
 		},
 	}
 }
@@ -757,11 +751,6 @@ func (c *Config) Validate() error {
 		}
 		if c.Intent.Timeout.D() <= 0 {
 			return fmt.Errorf("config: intent.timeout 必须为正数")
-		}
-		if c.Intent.ContinuationThreshold <= 0 || c.Intent.ContinuationThreshold > 1 ||
-			c.Intent.InterjectionThreshold <= 0 || c.Intent.InterjectionThreshold > 1 ||
-			c.Intent.AddressedOtherMax <= 0 || c.Intent.AddressedOtherMax > 1 {
-			return fmt.Errorf("config: intent 阈值必须在 (0,1] 区间")
 		}
 	}
 	archive := c.Observability.MediaArchive

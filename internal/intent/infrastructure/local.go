@@ -143,7 +143,6 @@ func classificationState(in domain.Input, botName string) (string, media.ModelMe
 		addBackgroundState(payload, in.Background)
 	}
 	addFocusState(payload, in)
-	addWaitDelta(payload, in)
 	var out bytes.Buffer
 	_ = json.NewEncoder(&out).Encode(payload)
 	return out.String(), shape

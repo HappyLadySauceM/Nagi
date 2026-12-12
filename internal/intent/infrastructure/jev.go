@@ -299,7 +299,6 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 		addBackgroundState(state, in.Background)
 	}
 	addFocusState(state, in)
-	addWaitDelta(state, in)
 	return state, shape
 }
 

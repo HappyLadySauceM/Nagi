@@ -85,6 +85,20 @@ func TestReplayEvaluationsRepoRoundTrip(t *testing.T) {
 	if items[0].ID != saved.ID || items[0].Summary.Decision != "reply" || len(items[0].Reproduction.Reasons) != 1 {
 		t.Fatalf("summary = %+v", items[0])
 	}
+	// Simulate the migration's replay marker while retaining the original result.
+	if _, err := pool.Exec(ctx, `UPDATE intent_replay_evaluations SET after_run=jsonb_set(after_run,'{Replay}',
+	  '{"Status":"not_comparable","ReasonCode":"retired_intent_policy"}',true) WHERE id=$1`, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	items, err = repo.List(ctx, contracts.ReplayEvaluationQuery{BotID: botID, DecisionID: decisionID, Limit: 10})
+	if err != nil || len(items) != 1 || items[0].Changed || items[0].Summary.Decision != "not_comparable" ||
+		items[0].Summary.ReasonCode != domain.RetiredIntentPolicy {
+		t.Fatalf("retired list = %+v err=%v", items, err)
+	}
+	got, err = repo.Get(ctx, saved.ID)
+	if err != nil || got.After.Replay == nil || got.After.Replay.Status != "not_comparable" || got.After.Summary.Decision != "reply" {
+		t.Fatalf("retired stored result = %+v err=%v", got.After, err)
+	}
 	if _, err := repo.Get(ctx, saved.ID+1000); !errors.Is(err, ErrReplayEvaluationNotFound) {
 		t.Fatalf("missing get err = %v", err)
 	}

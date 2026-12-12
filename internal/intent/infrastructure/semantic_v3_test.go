@@ -175,32 +175,12 @@ func TestV3ConsistencyDiagnosticsPreserveFocusGates(t *testing.T) {
 	}
 }
 
-func TestV3ReevaluationVisibility(t *testing.T) {
+func TestV3RejectsEvidenceAfterTrigger(t *testing.T) {
 	in := v3Fixture()
-	in.Messages = append(in.Messages, domain.SemanticV3Message{ID: "m4", Sender: "member_b", Text: "已经找到路线了", AtMS: 11}, domain.SemanticV3Message{ID: "m5", Sender: "member", Text: "明白了", AtMS: 13})
+	in.Messages = append(in.Messages, domain.SemanticV3Message{ID: "m4", Sender: "member_b", AtMS: 11})
 	in.DecisionAtMS = 15
 	if validV3Input(in) {
-		t.Fatal("initial decision accepted post-trigger evidence")
-	}
-	in.Reevaluation = true
-	in.NewEvidenceIDs = []string{"m5"}
-	if !validV3Input(in) {
-		t.Fatal("reevaluation must retain original trigger, prior evidence and new delta")
-	}
-	in.DecisionAtMS = 12
-	if validV3Input(in) {
-		t.Fatal("future evidence visible")
-	}
-	in.DecisionAtMS = 15
-	in.NewEvidenceIDs = []string{"m2"}
-	if validV3Input(in) {
-		t.Fatal("pre-trigger delta accepted")
-	}
-	in.NewEvidenceIDs = nil
-	in.Messages[3].Bot = true
-	in.Candidates[0].ReplyID = "m4"
-	if validV3Input(in) {
-		t.Fatal("post-trigger focus accepted")
+		t.Fatal("accepted evidence after current input")
 	}
 }
 
@@ -323,7 +303,6 @@ func TestProductionV3OptIn(t *testing.T) {
 	in.Policy.StoreMessages = true
 	in.Task.Message.CreatedAt = in.Now.Add(-10 * time.Second)
 	in.GroupContext = &domain.GroupContext{Current: domain.GroupEvidence{MessageID: in.Task.Message.MessageID, SenderID: in.Task.Message.SenderID, Text: "本轮触发"}, Messages: []domain.GroupEvidence{{MessageID: 88, SenderID: 77, Text: "私有历史", MillisecondsAgo: 3000}}}
-	in.Request = &domain.RequestContext{OriginJobID: in.Task.JobID, Accumulated: []domain.Message{{MessageID: 101, SenderID: 29, Text: "已知", CreatedAt: in.Now.Add(-6 * time.Second)}}, Delta: []domain.Message{{MessageID: 102, SenderID: 29, Text: "补充", CreatedAt: in.Now.Add(-time.Second)}}}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -338,10 +317,10 @@ func TestProductionV3OptIn(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if calls == 1 && (got.TriggerID != "m2" || len(got.Messages) != 4 || !got.Reevaluation || !slices.Equal(got.NewEvidenceIDs, []string{"m4"}) || got.Messages[0].Sender == "77") {
-				t.Errorf("wrong reevaluation window %+v", got)
+			if calls == 1 && (got.TriggerID != "m2" || len(got.Messages) != 2 || got.Messages[0].Sender == "77") {
+				t.Errorf("wrong current window %+v", got)
 			}
-			if calls == 2 && (got.TriggerID != "m1" || len(got.Messages) != 1 || len(got.NewEvidenceIDs) != 0) {
+			if calls == 2 && (got.TriggerID != "m1" || len(got.Messages) != 1) {
 				t.Errorf("history leaked %+v", got)
 			}
 			answer := strings.Replace(v3Answer, `"focus_candidate_id":"f1"`, `"focus_candidate_id":"invented"`, 1)
@@ -509,8 +488,8 @@ func TestV3CurrentPictureWire(t *testing.T) {
 					} else if len(wire.Questions) > 16 {
 						t.Error("too many SystemOne questions")
 					}
-					if !state.Reevaluation || state.TriggerID != "m1" || len(state.NewEvidenceIDs) != 1 || state.Messages[0].Text != "这个够了吗？" {
-						t.Errorf("lost trigger or delta: %+v", state)
+					if state.TriggerID != "m1" || state.Messages[0].Text != "这个够了吗？" {
+						t.Errorf("lost trigger: %+v", state)
 					}
 					raw, ok := strings.CutPrefix(uri, "data:image/png;base64,")
 					b, err := base64.StdEncoding.DecodeString(raw)
@@ -529,7 +508,6 @@ func TestV3CurrentPictureWire(t *testing.T) {
 				in.Task.Message.CreatedAt = in.Now.Add(-time.Second)
 				in.Policy.StoreMessages = true
 				in.GroupContext = &domain.GroupContext{Current: domain.GroupEvidence{MessageID: in.Task.Message.MessageID, SenderID: in.Task.Message.SenderID, Text: "这个够了吗？"}}
-				in.Request = &domain.RequestContext{OriginJobID: in.Task.JobID, Delta: []domain.Message{{MessageID: 9, Text: "请核对", SenderID: 71, CreatedAt: in.Now}}}
 				cfg := JevConfig{Model: "decision-model", Endpoint: server.URL, CurrentImageReader: fixtureImageReader(picture)}
 				call := (&LocalClient{Config: cfg, Client: server.Client()}).Decide
 				if protocol == "systemone" {

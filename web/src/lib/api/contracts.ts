@@ -251,9 +251,6 @@ export interface SettingsIntent {
   endpoint: string
   model: string
   timeoutSeconds: number
-  continuationThreshold: number
-  interjectionThreshold: number
-  addressedOtherMax: number
   topicContinuationEnabled: boolean
   topicIdleSeconds: number
 }
@@ -612,8 +609,6 @@ export interface DecisionDetailEntry extends DecisionEntry {
   target?: string
   hardRule?: string
   controlTask?: string
-  waitTimeMs?: number
-  requestId?: string
   groupParticipation?: {
     expiredCandidateId?: string
     addressee?: string

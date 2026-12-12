@@ -10,8 +10,7 @@ import (
 
 func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticipationFreeze {
 	freeze := &domain.GroupParticipationFreeze{
-		Version: domain.GroupParticipationFreezeVersion, WaitingReplyID: window.waitingReplyID,
-		WaitingReferents: window.waitingForeignMentionsAreReferents, MergeCandidate: window.mergeCandidate,
+		Version: domain.GroupParticipationFreezeVersion,
 	}
 	freeze.Window, _ = json.Marshal(window)
 	rows := make(map[string]int64, len(window.Messages))
@@ -43,9 +42,6 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 		json.Unmarshal(freeze.Window, &window) != nil || len(window.Messages) == 0 || len(window.Messages) != len(freeze.Messages) {
 		return window, false
 	}
-	window.waitingReplyID = freeze.WaitingReplyID
-	window.waitingForeignMentionsAreReferents = freeze.WaitingReferents
-	window.mergeCandidate = freeze.MergeCandidate
 	rows := make(map[string]int64, len(freeze.Messages))
 	seenRows := make(map[int64]bool, len(freeze.Messages))
 	for i, m := range freeze.Messages {

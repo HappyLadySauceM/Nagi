@@ -29,12 +29,9 @@
     "prefix": "/echo"
   },
   "intent": {
-    "addressed-other-max": 0.6,
     "api-key": "",
-    "continuation-threshold": 0.8,
     "enabled": false,
     "endpoint": "https://api.typesafe.ai/v1/systemone",
-    "interjection-threshold": 0.95,
     "model": "jev-latest",
     "provider": "jev",
     "timeout": "3s"

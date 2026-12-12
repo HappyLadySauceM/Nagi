@@ -64,9 +64,6 @@ function IntentConfigForm() {
             Context: { HistoryLimit: draft.context.historyLimit },
             Intent: {
               Enabled: draft.intent.enabled,
-              ContinuationThreshold: draft.intent.continuationThreshold,
-              InterjectionThreshold: draft.intent.interjectionThreshold,
-              AddressedOtherMax: draft.intent.addressedOtherMax,
               TopicContinuationEnabled: draft.intent.topicContinuationEnabled,
               TopicIdleSeconds: draft.intent.topicIdleSeconds,
             },
@@ -120,7 +117,7 @@ function IntentConfigForm() {
       }}
     >
       <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm leading-relaxed">
-        参与决策已切换为场景分类引擎（均衡模式）。旧的规则集、话题续接与判定阈值配置不再影响判断。
+        群聊和私聊根据当前消息决定是否回复。群内公开求助只有在允许主动参与且仍有发言额度时才会回复。
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
       <SettingsCard

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.4"
+	GroupParticipationVersion   = "participation-group.5"
 	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
@@ -19,8 +19,6 @@ const (
 
 	ReasonTurnClosed                = "group_turn_closed"
 	ReasonOpenGroupReply            = "open_group_reply"
-	ReasonWaitHumanAnswer           = "observe_human_answer"
-	ReasonWaitUnanswered            = "wait_unanswered"
 	ReasonParticipationUncertain    = "participation_ambiguous"
 	ReasonParticipationTriggerStale = "participation_trigger_stale"
 )
@@ -89,22 +87,8 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	case in.Policy.ReplyMode == scope.ModeMentionOnly && !direct:
 		return silent(ReasonNotAddressed)
 	}
-	if in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == in.Task.JobID {
-		fragmentInput := in
-		for _, batch := range [][]Message{in.Request.Accumulated, in.Request.Delta} {
-			for _, fragment := range batch {
-				if fragment.SenderID != in.Task.Message.SenderID {
-					continue
-				}
-				fragmentInput.Task.Segments = fragment.Segments
-				if _, foreign := v3Address(fragmentInput); foreign {
-					return silent(ReasonFocusOther)
-				}
-			}
-		}
-	}
 	if !cls.Available || p == nil || p.Status != "complete" {
-		if direct && (in.Request == nil || in.Request.OriginJobID != in.Task.JobID || in.Request.ParticipationRelation == "") {
+		if direct {
 			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
 		}
 		if cls.FailureCode == ReasonParticipationUncertain {
@@ -112,12 +96,6 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		}
 		return silent(ReasonClassifierDown)
 	}
-	// Incremental value and a model "resolved" label only withhold an unsolicited
-	// group reply. A waiting request that already received its answer still closes.
-	// 增量价值和模型给出的「已解决」只拦住主动插话。
-	// 正在等待、且新消息已经给出答案的请求仍然结束。
-	resolutionApplies := p.Relation == GroupRelationOpen
-	programAnswered := p.Resolution == "resolved" && in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0
 	switch {
 	case p.Closure != nil && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		return silent(ReasonTurnClosed)
@@ -125,9 +103,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonFocusOther)
 	case cls.FailureCode == ReasonParticipationUncertain:
 		return silent(ReasonParticipationUncertain)
-	case programAnswered:
-		return silent(RequestReasonResolved)
-	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"),
+	case p.Relation == GroupRelationOpen && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"),
 		p.Relation == GroupRelationNoResponse,
 		cls.Control != "" && cls.Control != ControlNone:
 		return silent(ReasonNoResponseNeeded)
@@ -140,32 +116,21 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		rule, reason = "R09", ReasonFocusFollowup
 	case p.Relation == GroupRelationDirected:
 		reason = ReasonSceneDirected
+
 	case p.Relation == GroupRelationOpen:
 		switch {
 		case !in.Engine.AllowProactive:
 			return silent(ReasonProactiveDisabled)
-		case proactiveRateExceeded(in):
+		case !in.Activity.Known || proactiveRateExceeded(in):
 			return silent(ReasonRateLimited)
-		case p.MessageState == MessageStateIncomplete:
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
+		case !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current"):
+			return silent(ReasonNoResponseNeeded)
 		case p.MessageState == MessageStateComplete && p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
-			if !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current") {
-				return silent(ReasonNoResponseNeeded)
-			}
-			if in.Request != nil && in.Request.OriginJobID == in.Task.JobID && in.Request.WaitReason == WaitObserveHumanAnswer {
-				return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonWaitUnanswered}
-			}
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitHumanAnswer}
+			return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonOpenGroupReply}
 		}
 	}
-	switch {
-	case reason == "":
-		return silent(ReasonNoResponseNeeded)
-	case p.MessageState == MessageStateIncomplete:
-		return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-	case p.MessageState == MessageStateComplete:
-		return HardRule{RuleID: rule, Action: DecisionReply, ReasonCode: reason}
-	default:
+	if reason == "" {
 		return silent(ReasonNoResponseNeeded)
 	}
+	return HardRule{RuleID: rule, Action: DecisionReply, ReasonCode: reason}
 }

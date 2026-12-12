@@ -194,32 +194,6 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 			return err
 		}
 	}
-	if reason == "" && incoming && scope.sourceKind == "group" {
-		var stale bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) d
- LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- CROSS JOIN LATERAL (SELECT
-  COALESCE(NULLIF(s.input#>'{Request,Delta}','null'::jsonb),'[]'::jsonb) ||
-  COALESCE(NULLIF(s.input#>'{Request,Accumulated}','null'::jsonb),'[]'::jsonb) AS delta) observed
- WHERE d.reason_code='wait_unanswered' AND ((s.input @> '{"GroupParticipation":true}' AND (NOT $4 OR $5>1)) OR NOT EXISTS (
- SELECT 1 FROM intent_requests r JOIN message_jobs j ON j.id=r.origin_job_id
- JOIN group_topics t ON t.id=$2 AND t.conversation_id=r.conversation_id AND NOT t.closed AND t.expires_at>$3
- JOIN LATERAL (SELECT enabled,reply_mode,store_messages,allow_history_read,tool_permissions FROM scope_policies
-   WHERE bot_id=r.bot_id AND scope_type='group' AND scope_id IN (0,r.scope_id) ORDER BY scope_id DESC LIMIT 1) p
-   ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
-     AND COALESCE(p.tool_permissions->'qq.reply.current','true'::jsonb)='true'::jsonb
- CROSS JOIN (SELECT $3::timestamptz AS at) quiet_clock
- WHERE j.id=$1 AND r.thread_key='topic:' || t.id
- AND NOT EXISTS (SELECT 1 FROM intent_silences sil WHERE sil.bot_id=r.bot_id AND sil.scope_type=r.scope_type
-   AND sil.scope_id=r.scope_id AND sil.user_id=r.origin_sender_id AND sil.state='active' AND sil.expires_at>quiet_clock.at)`+ordering.QuietEvidenceSQL+`)))`, delivery.job, delivery.topic, now,
-			scope.targetKind == scope.sourceKind && scope.targetID == scope.sourceTarget, sequence).Scan(&stale)
-		if err != nil {
-			return err
-		}
-		if stale {
-			reason = domain.GateStale
-		}
-	}
 	if reason == "" && incoming && scope.sourceKind == "group" && scope.targetKind == "group" && scope.targetID == scope.sourceTarget {
 		if r.checkInteraction != nil {
 			valid, err := r.checkInteraction(ctx, tx, scope.sourceID, delivery.job)
@@ -376,13 +350,9 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 	var current int64
 	var active bool
 	var decidedTopic int64
-	var evaluatedContributions bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(CASE WHEN jsonb_typeof(s.input->'TopicChange')='object' THEN (s.input#>>'{TopicChange,ID}')::bigint END,0),
- COALESCE(i.reason_code='wait_unanswered' AND (
-   jsonb_typeof(s.input#>'{Request,Delta}')='array' AND s.input#>'{Request,Delta}'<>'[]'::jsonb OR
-   jsonb_typeof(s.input#>'{Request,Accumulated}')='array' AND s.input#>'{Request,Accumulated}'<>'[]'::jsonb),false)
- FROM (SELECT 1) anchor LEFT JOIN LATERAL (SELECT id,reason_code FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) i ON true
- LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id`, d.job).Scan(&decidedTopic, &evaluatedContributions); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(CASE WHEN jsonb_typeof(s.input->'TopicChange')='object' THEN (s.input#>>'{TopicChange,ID}')::bigint END,0)
+ FROM (SELECT 1) anchor LEFT JOIN LATERAL (SELECT id FROM intent_decisions WHERE job_id=$1 ORDER BY id DESC LIMIT 1) i ON true
+ LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id`, d.job).Scan(&decidedTopic); err != nil {
 		return d, "", err
 	}
 	if decidedTopic != 0 && decidedTopic != d.topic {
@@ -395,14 +365,9 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
 	if err != nil {
 		return d, "", err
 	}
-	if current != d.version && !evaluatedContributions {
-		currentMaterial, err := participationMaterialCurrent(ctx, tx, d, scope.sourceID, current)
-		if err != nil {
-			return d, "", err
-		}
-		if !currentMaterial {
-			var merged bool
-			q := `SELECT $5::bigint>$4::bigint AND ($5-$4)=(
+	if current != d.version {
+		var merged bool
+		q := `SELECT $5::bigint>$4::bigint AND ($5-$4)=(
  SELECT count(DISTINCT i.version)
  FROM group_topic_inputs i JOIN message_jobs child ON child.incoming_message_id=i.route_id
  JOIN messages m ON m.id=i.route_id AND m.conversation_id=i.conversation_id
@@ -412,43 +377,16 @@ func lockDeliveryTopic(ctx context.Context, tx *db.Tx, id string, scope delivery
  AND m.id>original.id AND m.sender_id=original.sender_id AND m.bot_id=original.bot_id AND m.control_kind=''
  AND child.reply_input_state @> jsonb_build_object('merged_into',parent.id)
  AND parent.reply_input_state->'members' @> jsonb_build_array(child.id))`
-			if err := tx.QueryRow(ctx, q, d.job, scope.sourceID, d.topic, d.version, current, d.input).Scan(&merged); err != nil {
-				return d, "", err
-			}
-			if !merged {
-				return d, domain.GateStale, nil
-			}
+		if err := tx.QueryRow(ctx, q, d.job, scope.sourceID, d.topic, d.version, current, d.input).Scan(&merged); err != nil {
+			return d, "", err
+		}
+		if !merged {
+			return d, domain.GateStale, nil
 		}
 		d.version = current
 	}
 
 	return d, "", nil
-}
-
-// participationMaterialCurrent accepts only topic revisions represented by cited, merged material.
-// participationMaterialCurrent 仅接纳由已引用并合并的分条材料形成的话题版本。
-func participationMaterialCurrent(ctx context.Context, tx *db.Tx, d preparedDelivery, conversation string, current int64) (bool, error) {
-	var valid bool
-	err := tx.QueryRow(ctx, `WITH chosen AS (
- SELECT s.input, s.semantic FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE d.job_id=$1 AND d.id=(SELECT max(id) FROM intent_decisions WHERE job_id=$1) AND d.decision='reply'
- AND s.input @> '{"GroupParticipation":true,"Request":{"WaitReason":"collect_fragments"}}'
- AND s.input#>'{Request,OriginJobID}'=to_jsonb($1::bigint)
- AND NOT (s.input @> '{"Request":{"EvidenceTruncated":true}}')
- AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","message_state":"complete"}}'
- ) SELECT EXISTS(
- SELECT 1 FROM chosen s JOIN messages origin ON origin.id=$2 AND origin.conversation_id=$3
- WHERE $6::bigint>$5::bigint AND (
-  SELECT count(DISTINCT i.version) FROM group_topic_inputs i JOIN messages m ON m.id=i.route_id AND m.conversation_id=i.conversation_id
-  WHERE i.conversation_id=$3 AND i.topic_id=$4 AND i.version>$5 AND i.version<=$6
-  AND i.action IN ('follow_up','contribution') AND m.id>origin.id AND m.sender_id=origin.sender_id AND m.bot_id=origin.bot_id
-  AND m.direction='incoming' AND m.control_kind=''
-  AND s.input#>'{Request,MergedMessageIDs}' @> jsonb_build_array(m.id)
-  AND (s.input#>'{Request,Delta}' @> jsonb_build_array(jsonb_build_object('RowID',m.id))
-       OR s.input#>'{Request,Accumulated}' @> jsonb_build_array(jsonb_build_object('RowID',m.id)))
-  AND s.semantic#>'{group_participation,evidence_message_ids}' @> jsonb_build_array(m.platform_message_id)
- )=$6-$5)`, d.job, d.input, conversation, d.topic, d.version, current).Scan(&valid)
-	return valid, err
 }
 
 func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now time.Time) (string, error) {
@@ -460,13 +398,7 @@ func deliveryRouteReason(ctx context.Context, tx *db.Tx, d preparedDelivery, now
  SELECT 1 FROM group_topic_route_candidates p JOIN group_topic_routes r ON (r.id,r.conversation_id)=(p.route_id,p.conversation_id)
  WHERE p.topic_id=$1 AND p.version<=$2 AND r.id>$3 AND r.status IN ('pending','routing') AND r.deadline>$4
  AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=r.id AND j.reply_input_state @> jsonb_build_object('merged_into',$5::bigint))
- AND NOT EXISTS (
-  SELECT 1 FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id
-  WHERE d.id=(SELECT max(id) FROM intent_decisions WHERE job_id=$5) AND d.reason_code='wait_unanswered'
-  AND s.input @> '{"GroupParticipation":true}'
-  AND (s.input#>'{Request,Delta}' @> jsonb_build_array(jsonb_build_object('RowID',r.id))
-    OR s.input#>'{Request,Accumulated}' @> jsonb_build_array(jsonb_build_object('RowID',r.id)))
- ))`, d.topic, d.version, d.input, now, d.job).Scan(&pending)
+ )`, d.topic, d.version, d.input, now, d.job).Scan(&pending)
 	if pending {
 		return domain.GatePending, err
 	}

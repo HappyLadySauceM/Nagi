@@ -226,77 +226,6 @@ func TestExperimentRejectsRedirect(t *testing.T) {
 	}
 }
 
-func TestExperimentReevaluation(t *testing.T) {
-	id := strings.Repeat("a", 32)
-	window := fmt.Sprintf(`{"id":%q,"messages":[{"id":"m1","atMs":0,"sender":"a","text":"origin"},{"id":"m2","atMs":1,"sender":"b","text":"older evidence"},{"id":"m3","atMs":2,"sender":"c","text":"fresh answer","replyTo":"m1"}],"triggerId":"m1","decisionAtMs":3,"reevaluation":true,"newEvidenceIds":["m3"]}`, id)
-	cases, err := pilotSnapshots([]byte(window))
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := cases[0].Input
-	if in.Task.Message.Text != "origin" || len(in.Recent) != 0 || len(in.Request.Delta) != 1 || in.Request.Delta[0].Text != "fresh answer" {
-		t.Fatal("trigger/history/delta changed")
-	}
-	for _, bad := range []string{strings.Replace(window, `["m3"]`, `["m1"]`, 1), strings.Replace(window, `["m3"]`, `["absent"]`, 1), strings.Replace(window, `["m3"]`, `["m3","m2"]`, 1), strings.Replace(window, `"reevaluation":true`, `"reevaluation":false`, 1)} {
-		if _, err := pilotSnapshots([]byte(bad)); err == nil {
-			t.Fatal("accepted invalid window")
-		}
-	}
-	data := fmt.Sprintf(`{"id":%q,"source":"synthetic","split":"regression","group":%q,"conversation":%q,"expressionFamily":"w","aliasVersion":"v1","labelVersion":"v1","input":%s}`, id, id, id, window) + "\n"
-	dir := t.TempDir()
-	path := filepath.Join(dir, "window.jsonl")
-	manifest := filepath.Join(dir, "manifest.json")
-	var meta bytes.Buffer
-	if err := runFreeze(nil, strings.NewReader(data), &meta); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifest, meta.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		var req struct{ Messages []struct{ Content string } }
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 {
-			t.Error("invalid model request")
-			return
-		}
-		var sent struct {
-			Trigger  string   `json:"trigger_id"`
-			Evidence []string `json:"new_evidence_ids"`
-			Messages []struct{ ID string }
-		}
-		if err := json.Unmarshal([]byte(req.Messages[1].Content), &sent); err != nil || sent.Trigger != "m1" || len(sent.Messages) != 3 || len(sent.Evidence) != 1 || sent.Evidence[0] != "m3" {
-			t.Error("model did not see original trigger and new evidence")
-		}
-		answer := `{"schema_version":"intent-semantic-v3","primary_scene":"A01","target":"self_agent","speech_act":"question","focus_relation":"none","focus_candidate_id":"","message_state":"complete","response_need":"none","topic_relation":"same_topic","resolution":"resolved","incremental_value":"redundant","control":"none","evidence_message_ids":["m3"],"confidence":1}`
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
-	}))
-	defer srv.Close()
-	for _, variant := range []string{"E0", "E2"} {
-		var out bytes.Buffer
-		args := []string{"--mode", "stub", "--variant", variant, "--endpoint", srv.URL, "--model", "test", "--max-requests", "1", "--dataset-file", path, "--manifest", manifest, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(data)))}
-		err := runExperiment(context.Background(), args, &out)
-		var row struct {
-			Status, Action string
-			Requests       int
-		}
-		if e := json.Unmarshal(out.Bytes(), &row); e != nil {
-			t.Fatal(e)
-		}
-		if variant == "E0" {
-			if err == nil || row.Status != "reevaluation_unsupported" || row.Requests != 0 || calls.Load() != 0 {
-				t.Fatal(err, row)
-			}
-		} else if err != nil || row.Status != "complete" || row.Action != "silent" || row.Requests != 1 || calls.Load() != 1 {
-			t.Fatal(err, row)
-		}
-	}
-}
-
 func TestNativeExperimentAndImagePair(t *testing.T) {
 	var shape string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -396,5 +325,42 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		!slices.Equal(row.EvidenceMessageIDs, []string{"follow", "first", "answer"}) || !slices.Equal(row.QuotedMessageIDs, []string{"answer"}) ||
 		row.DeliveredReply != nil {
 		t.Fatalf("unexpected replay result %+v", row)
+	}
+}
+
+func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("proactive=%t", allowed), func(t *testing.T) {
+			data := fmt.Sprintf(`{"id":"open","source":"synthetic","state":{"self_sender":"agent","trigger_id":"ask","decision_at_ms":1000,"reply_mode":"intent_based","allow_proactive":%t,"truncated":false,"messages":[{"id":"ask","sender":"member","text":"有哪些易读的等高线入门教材？","at_ms":1000}]}}`, allowed)
+			path := filepath.Join(t.TempDir(), "inputs.jsonl")
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				result := `{"addressee":"group","relation":"new","response_need":"needed","control":"none","refs":["m1"],"reply_path":"ordinary"}`
+				fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, result)
+			}))
+			defer server.Close()
+			var out bytes.Buffer
+			err := runExperiment(t.Context(), []string{"--variant", "E3", "--mode", "stub", "--model", "fixture", "--endpoint", server.URL,
+				"--max-requests", "1", "--turn-inputs", path, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(data)))}, &out)
+			if err != nil {
+				t.Fatalf("evaluate: %v", err)
+			}
+			var row struct {
+				Action, Status string
+				Requests       int
+			}
+			if err := json.Unmarshal(out.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			want := "silent"
+			if allowed {
+				want = "reply"
+			}
+			if row.Action != want || row.Status != "complete" || row.Requests != 1 {
+				t.Fatalf("got %+v, want %s and one request", row, want)
+			}
+		})
 	}
 }

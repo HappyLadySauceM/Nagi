@@ -126,9 +126,8 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   一次结构化语义调用输出场景编号（12 大类 56 场景 + UNKNOWN）、接收者、消息完整度与
   控制意图；确定性强制规则 R01-R13 拥有否决权并独立执行静默/取消等控制副作用；
   评分 `S = clamp(A+I+C+V-P, 0, 100)` 由固定场景向量加确定性惩罚得到，模型不打分。
-  阈值映射为 reply/wait/observe/ignore（均衡模式 65/45/25，passive 85/65/25，active 50/30/25）。
-  WAIT 决策写入 `intent_requests` 并把消息任务重排队（`next_run_at`），等待期间同发送者的
-  后续消息并入同一请求，重评估不超过 3 次、总等待不超过 60 秒；撤回或停止指令取消等待。
+  当前入站判定为回复或静默。已安排回复在首次发送前可以接纳同一发言人的有效补充，
+  补充归属来自该条消息自身的意图判定。历史 defer 结论可查询，退役策略不可回放比较。
   分类不可用时群聊仅保留元数据级显式指向，私聊按一对一策略回复。决策与快照落
   `intent_decisions`/`intent_decision_snapshots`（v2）供评估与回放。
 - `internal/agent`：`contracts.Runtime` 业务端口；`infrastructure/eino` 用 ADK
@@ -169,7 +168,7 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   多副本每 30s 轮询版本；`domain` 负责范围、URL 与跨字段校验。`Models` 分区保存模型目录、默认值、
   会话选模和加密凭证，管理视图移除密文，凭证只通过写入操作替换或清除。
   `GET/PUT /api/v1/settings` 与 `POST /api/v1/settings/reset` 提供读取、乐观锁保存与恢复默认；
-  工具解析器、发送预算、意图阈值与模型客户端都按快照取值，因此控制台改动无需重启。
+  工具解析器、发送预算、意图开关与模型客户端都按快照取值，因此控制台改动无需重启。
   提供方清单在接口中只读展示，模型可调用哪些工具由会话的「能力授权」决定。
 - `internal/models/contracts`：发布模型配置快照、解析和凭证加密端口；`infrastructure` 提供
   AES-GCM 与系统配置目录下的持久化密钥。`/api/v1/models` 管理目录，模型变更与普通设置共享

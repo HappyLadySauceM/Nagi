@@ -61,9 +61,6 @@ type GroupParticipationRequest struct {
 	TriggerID                string
 	Turns                    map[string]string
 	Refs                     []string
-	FollowupIDs              []string
-	WaitingForMaterial       bool
-	ReplyHeadID              string
 	LeadingNameCall          bool                       `json:",omitempty"`
 	SpeakerBackgroundByAlias bool                       `json:",omitempty"`
 	UsesParticipantContext   bool                       `json:",omitempty"`

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
@@ -72,7 +71,7 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 	var run, state string
 	var id int64
 	var pending []byte
-	var replyStarted, replyCompleted bool
+	var replyStarted, replyCompleted, retiredWait bool
 	err := r.pool.QueryRow(ctx, `SELECT COALESCE(r.id::text,''),COALESCE(r.state,''),COALESCE(r.decision_id,0),r.recovery_decision,
 	 COALESCE(r.reply_started,false), COALESCE(r.reply_started,false) AND EXISTS(
 	  SELECT 1 FROM ai_audit_runs a
@@ -82,14 +81,14 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 	   AND a.operation_id='job:'||j.id::text||':claim:'||r.claim_token::text
 	   AND EXISTS(SELECT 1 FROM ai_audit_events g WHERE g.run_id=a.id AND g.stage='agent.generation'
 	    AND g.status='succeeded' AND g.started_at>=r.finished_at AND g.finished_at<=w.finished_at)
-	 )
+	 ), COALESCE(r.recovery_decision @> '{"RetiredIntentWait":true}',false)
 	 FROM message_jobs j LEFT JOIN LATERAL (
 	  SELECT id,state,decision_id,recovery_decision,reply_started,finished_at,claim_token FROM intent_decision_runs r WHERE r.job_id=j.id
 	   AND r.bot_id=$3 AND r.conversation_id=$4 AND (r.state='completed' OR (r.state='running' AND r.recovery_decision IS NOT NULL))
 	  ORDER BY r.started_at DESC,r.id DESC LIMIT 1
 	 ) r ON true
 	 WHERE j.id=$1 AND j.source_kind='incoming' AND NOT j.delivery_continuation AND j.status='processing'
-	 AND j.claim_token=$2 AND j.lease_expires_at>clock_timestamp() AND j.last_error_code='decision_resume'`, task.JobID, task.ClaimToken, task.BotID, task.ConversationID).Scan(&run, &state, &id, &pending, &replyStarted, &replyCompleted)
+	 AND j.claim_token=$2 AND j.lease_expires_at>clock_timestamp() AND j.last_error_code='decision_resume'`, task.JobID, task.ClaimToken, task.BotID, task.ConversationID).Scan(&run, &state, &id, &pending, &replyStarted, &replyCompleted, &retiredWait)
 	if errors.Is(err, sql.ErrNoRows) {
 		return decision, false, nil
 	}
@@ -113,6 +112,9 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 			return decision, true, contracts.ErrReplyResultUnknown
 		}
 	}
+	if retiredWait {
+		return domain.FinalDecision{}, true, nil
+	}
 	if state == "running" {
 		if err := json.Unmarshal(pending, &decision); err != nil {
 			return decision, true, err
@@ -120,19 +122,19 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 		if decision.RunID != run || decision.Snapshot == nil {
 			return decision, true, errors.New("intent: invalid recovery decision")
 		}
-		if err := r.RecordDecisionRun(ctx, task.JobID, decision, task.ClaimToken); err != nil {
-			return decision, true, err
+
+		if decision.Decision == domain.DecisionDefer || decision.ReasonCode == "wait_unanswered" {
+			return domain.FinalDecision{}, true, nil
 		}
-		if decision.ReasonCode != "wait_unanswered" {
-			return decision, true, nil
-		}
-		if err := r.pool.QueryRow(ctx, `SELECT decision_id FROM intent_decision_runs WHERE id=$1`, run).Scan(&id); err != nil {
-			return decision, true, err
-		}
+		err := r.RecordDecisionRun(ctx, task.JobID, decision, task.ClaimToken)
+		return decision, true, err
 	}
 	record, err := r.Get(ctx, id)
 	if err != nil {
 		return decision, true, err
+	}
+	if record.Decision == string(domain.DecisionDefer) || record.ReasonCode == "wait_unanswered" {
+		return domain.FinalDecision{}, true, nil
 	}
 	snapshot, err := r.snapshotByDecision(ctx, id)
 	if err != nil {
@@ -199,8 +201,8 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	// Bind a continuation to its delivered turn in the same transaction as reply startup.
 	// 接续回复的启动标记和已送达焦点的认领必须同时提交。
 	var focus, participation, historyAnchor sql.NullString
-	var quiet, independent bool
-	err = tx.QueryRow(ctx, `SELECT d.reason_code='wait_unanswered', `+independentParticipationSQL+`,
+	var independent bool
+	err = tx.QueryRow(ctx, `SELECT `+independentParticipationSQL+`,
 
  CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) AND NOT COALESCE(s.input @> '{"GroupParticipation":true}',false) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END,
  CASE WHEN COALESCE(s.input @> '{"GroupParticipation":true}',false) AND (d.reason_code=$6 OR
@@ -214,15 +216,9 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
    AND jsonb_typeof(s.semantic#>'{group_participation,historical_reply_id}')='number'
  THEN s.semantic#>>'{group_participation,historical_reply_id}' END
  FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&quiet, &independent, &focus, &participation, &historyAnchor)
+ WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&independent, &focus, &participation, &historyAnchor)
 	if err != nil {
 		return false, err
-	}
-	if quiet {
-		ok, err := currentQuietWindow(ctx, tx, job, run)
-		if err != nil || !ok {
-			return false, err
-		}
 	}
 	if participation.Valid {
 		if participation.String == "" {
@@ -312,28 +308,4 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		return false, err
 	}
 	return true, nil
-}
-
-// currentQuietWindow checks the current topic, visible evidence and effective group policy at each write boundary.
-// currentQuietWindow 在每个写入边界检查当前话题、可见证据和群策略。
-func currentQuietWindow(ctx context.Context, q liveWriter, job int64, run string) (bool, error) {
-	var current bool
-	err := scanLive(ctx, q, `SELECT EXISTS(SELECT 1 FROM intent_requests r JOIN message_jobs j ON j.id=r.origin_job_id
- JOIN conversations c ON c.id=r.conversation_id AND c.bot_id=r.bot_id AND c.kind='group' AND c.target_id=r.scope_id
- CROSS JOIN (SELECT clock_timestamp() AS at) quiet_clock
- JOIN group_topic_inputs i ON i.route_id=j.incoming_message_id AND i.conversation_id=c.id
- JOIN group_topics t ON t.id=i.topic_id AND t.conversation_id=c.id
- JOIN LATERAL (SELECT enabled,reply_mode,store_messages,allow_history_read,tool_permissions FROM scope_policies
- WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id) ORDER BY scope_id DESC LIMIT 1) p
- ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based' AND COALESCE(p.tool_permissions->'qq.reply.current','true'::jsonb)='true'::jsonb
- JOIN intent_decision_runs plan ON plan.id=$2 AND plan.job_id=j.id
- LEFT JOIN intent_decision_snapshots snap ON snap.decision_id=plan.decision_id
- CROSS JOIN LATERAL (SELECT
-  COALESCE(NULLIF(COALESCE(snap.input#>'{Request,Delta}',plan.recovery_decision#>'{Snapshot,Input,Request,Delta}'),'null'::jsonb),'[]'::jsonb) ||
-  COALESCE(NULLIF(COALESCE(snap.input#>'{Request,Accumulated}',plan.recovery_decision#>'{Snapshot,Input,Request,Accumulated}'),'null'::jsonb),'[]'::jsonb) AS delta) observed
- WHERE j.id=$1 AND r.wait_expires_at<=quiet_clock.at AND (r.reevaluations=0 OR r.scores->>'participation_wait_observe'='1')
- AND quiet_clock.at <= r.wait_started_at + make_interval(secs => COALESCE(plan.recovery_decision#>>'{Snapshot,Input,Engine,Wait,MaxWaitMS}',snap.input#>>'{Engine,Wait,MaxWaitMS}')::bigint / 1000.0)
- AND r.scope_type='group' AND r.thread_key='topic:' || t.id AND NOT t.closed AND t.expires_at>quiet_clock.at
- AND NOT EXISTS(SELECT 1 FROM intent_silences sil WHERE sil.bot_id=r.bot_id AND sil.scope_type=r.scope_type AND sil.scope_id=r.scope_id AND sil.user_id=r.origin_sender_id AND sil.state='active' AND sil.expires_at>quiet_clock.at)`+conversation.QuietEvidenceSQL+`)`, []any{job, run}, &current)
-	return current, err
 }

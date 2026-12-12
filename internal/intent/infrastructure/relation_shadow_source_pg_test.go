@@ -5,8 +5,6 @@ package infrastructure
 import (
 	"context"
 	"errors"
-	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -201,53 +199,6 @@ func TestRelationShadowSourcePG(t *testing.T) {
 			}
 		}
 
-		waiting, _ := NewRequestsRepo(pool)
-		record, _, err := waiting.CreateRequest(ctx, domain.RequestRecord{BotID: bot, ConversationID: conv,
-			Kind: "group", ScopeID: group, OriginJobID: job, OriginSenderID: requester, ThreadKey: "sender:501",
-			ReasonCode: string(domain.WaitCollectFragments), EvidenceCursor: origin, MergedMessageIDs: []int64{origin},
-			LastMessageID: origin, WaitStartedAt: now.Add(-45 * time.Second)}, now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var material []int64
-		for i := int64(0); i < 3; i++ {
-			id := row(conv, requester, 1510+i, "incoming", fmt.Sprintf("材料 %d", i+1), `[]`, "", "", now.Add(time.Duration(-35+i*10)*time.Second))
-			material = append(material, id)
-			for j := int64(0); j < 8; j++ {
-				row(conv, bystander, 2000+i*10+j, "incoming", "旁人插话", `[]`, "", "", now.Add(time.Duration(-34+i*10+j)*time.Second))
-			}
-			for range 2 {
-				if err := waiting.MergeMessage(ctx, record.ID, id, now); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		waiting, _ = NewRequestsRepo(pool)
-		record, found, err := waiting.OriginRequest(ctx, job)
-		if err != nil || !found || !slices.Equal(record.MergedMessageIDs[1:], material) {
-			t.Fatalf("reloaded fragment record %+v, %v", record, err)
-		}
-		followups, err := waiting.WaitMessages(ctx, record, origin, now, domain.GroupRecentLimit+1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		projection.Now = now
-		projection.Task.JobID = job
-		projection.Request = &domain.RequestContext{OriginJobID: job, OriginSenderID: requester, ParticipationRelation: domain.GroupRelationDirected,
-			ParticipationReplyID: 701, MergedMessageIDs: record.MergedMessageIDs, Delta: followups}
-		window, err := app.BuildRelationShadowInput(projection, owned)
-		if err != nil || len(window.FollowupIDs) != 3 {
-			t.Fatalf("fragment window %+v, %v", window, err)
-		}
-		var texts []string
-		for _, m := range window.Messages {
-			if slices.Contains(window.FollowupIDs, m.ID) {
-				texts = append(texts, m.Text)
-			}
-		}
-		if !slices.Equal(texts, []string{"材料 1", "材料 2", "材料 3"}) {
-			t.Fatalf("fragment order or deduplication: %v", texts)
-		}
 		quoted := row(conv, requester, 2600, "incoming", "按刚才说的来", `[{"type":"reply","data":{"id":701}}]`, "", "", now.Add(-20*time.Second))
 		firstSource.CurrentMessageRowID = quoted
 		projection, owned, err = freshRepo.ReadGroupParticipationSource(ctx, firstSource, 10*time.Minute, 25)
@@ -255,7 +206,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 			t.Fatalf("quoted old reply %+v, %v", owned, err)
 		}
 		projection.GroupParticipation = true
-		window, err = app.BuildRelationShadowInput(projection, owned)
+		window, err := app.BuildRelationShadowInput(projection, owned)
 		if err != nil || len(window.Interactions) != 1 || len(window.Messages[len(window.Messages)-1].QQ.Replies) != 1 ||
 			window.Interactions[0].Turns[0].ReplyID != window.Messages[len(window.Messages)-1].QQ.Replies[0] {
 			t.Fatalf("old quote did not resolve %+v, %v", window, err)

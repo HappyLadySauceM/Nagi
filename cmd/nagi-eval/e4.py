@@ -128,10 +128,8 @@ def project(frozen, trace, ledger, secret):
                 row[field] = value
     row['decisionRunRef'] = alias(secret,'decision-run',bot,ledger['decisionRunId'])
     row['auditRunRef'] = alias(secret,'audit-run',bot,ledger['auditRunId'])
-    if ledger.get('stateVersion') is not None:
-        row['waitStateVersion'] = ledger['stateVersion']
     observed = ledger['outbox']
-    settled = ledger['jobState'] in ('done','failed','cancelled') and ledger['waitState'] != 'open'
+    settled = ledger['jobState'] in ('done','failed','cancelled')
     same_claim = all(o['claim']==ledger['decisionClaim'] and o['bot']==bot and
                      o['conversation']==ledger['conversation'] and o['run']==f'job-{job}' for o in observed)
     if settled and same_claim:

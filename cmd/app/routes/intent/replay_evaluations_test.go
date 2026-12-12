@@ -6,6 +6,7 @@ package intent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
@@ -77,5 +80,40 @@ func TestReplayEvaluationHTTPListAndNotFound(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d: %s", path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+type replaySnapshotStub struct {
+	snapshot domain.DecisionSnapshot
+}
+
+func (r replaySnapshotStub) Snapshot(context.Context, int64) (domain.DecisionSnapshot, error) {
+	return r.snapshot, nil
+}
+
+func TestRecalculateHTTPExposesRetiredPolicyDecision(t *testing.T) {
+	original := &fakeReader{detail: contracts.DecisionRecord{ID: 7, Decision: "defer", ReasonCode: "wait_merge"}}
+	snapshots := replaySnapshotStub{snapshot: domain.DecisionSnapshot{
+		Version: domain.SnapshotVersion, MissingFields: []string{domain.RetiredIntentPolicy},
+	}}
+	replay := intentapp.NewReplayService(&intentapp.Decider{}, original, snapshots)
+	mux := http.NewServeMux()
+	NewHandler(&svc.ServiceContext{Decisions: original, IntentReplayer: replay}).Register(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/intent/decisions/7/recalculate", nil))
+	var payload struct {
+		Data struct {
+			Before, After contracts.Run
+			Changed       bool
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	out := payload.Data
+	if rec.Code != http.StatusOK || out.Before.Summary.Decision != "defer" || out.Before.Summary.ReasonCode != "wait_merge" ||
+		out.Changed || out.After.Summary.Decision != "not_comparable" || out.After.Summary.ReasonCode != domain.RetiredIntentPolicy ||
+		out.After.Replay == nil || out.After.Replay.Status != "not_comparable" || out.After.Replay.ExternalRequests != 0 {
+		t.Fatalf("recalculate status=%d response=%s", rec.Code, rec.Body.String())
 	}
 }

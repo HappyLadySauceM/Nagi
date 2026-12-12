@@ -66,8 +66,7 @@ func defaults() settingsdomain.Settings {
 		AI:      settingsdomain.AI{MaxOutputTokens: 400, GenerationTimeoutSeconds: 25},
 		Intent: settingsdomain.Intent{
 			Provider: "jev", Endpoint: "https://api.example/v1/systemone", Model: "jev",
-			TimeoutSeconds: 3, ContinuationThreshold: 0.8, InterjectionThreshold: 0.95,
-			AddressedOtherMax: 0.6,
+			TimeoutSeconds: 3,
 		},
 		Agent: settingsdomain.Agent{
 			MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30,

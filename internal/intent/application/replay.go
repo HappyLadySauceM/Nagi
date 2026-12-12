@@ -106,13 +106,16 @@ func snapshotMissingField(missing []string, field string) bool {
 // why a snapshot cannot be replayed when it cannot.
 // frozenInput 从 v2 快照重建精确决策输入；无法回放时给出原因。
 func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
+	if snapshotMissingField(snapshot.MissingFields, domain.RetiredIntentPolicy) {
+		return domain.Input{}, domain.RetiredIntentPolicy
+	}
 	if snapshot.Version != domain.SnapshotVersion {
 		return domain.Input{}, "snapshot_legacy"
 	}
 	in := domain.Input{
 		Task: snapshot.Input.Task, BotName: snapshot.Input.BotName,
 		CallIdentity: snapshot.Input.CallIdentity, Recent: snapshot.Input.Recent,
-		Request: snapshot.Input.Request, GroupContext: snapshot.Input.GroupContext, Focus: snapshot.Input.Focus,
+		GroupContext: snapshot.Input.GroupContext, Focus: snapshot.Input.Focus,
 		Activity: snapshot.Input.Activity, Policy: snapshot.Input.Policy,
 		Engine: snapshot.Input.Engine, Now: snapshot.Input.Now, Prompt: snapshot.Prompt,
 	}
@@ -337,15 +340,6 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 	if decision.ReasonCode == "" {
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
 	}
-	if in.GroupParticipation && in.Request != nil {
-		switch {
-		case meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer &&
-			(in.Request.EvidenceTruncated || decision.Decision != domain.DecisionSilent && decision.ReasonCode != domain.ReasonWaitUnanswered):
-			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.ReasonNoResponseNeeded
-		case decision.Decision != domain.DecisionReply && canMergeWaitCandidate(in, answer, meta, hard, decision):
-			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.RequestReasonMerged
-		}
-	}
 	decision.Steps = engineSteps(in, answer, meta, hard, decision, 0, true)
 	run := BuildRunFromDecision(decision, contracts.Delivery{})
 	run.Replay = modelReplayInfo(answer, "completed", "")
@@ -566,7 +560,7 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 	if err != nil {
 		return contracts.ReplayComparison{}, err
 	}
-	out := contracts.ReplayComparison{EvaluationID: evaluationID, DecisionID: evaluation.DecisionID, Changed: evaluation.Changed}
+	out := contracts.ReplayComparison{EvaluationID: evaluationID, DecisionID: evaluation.DecisionID}
 	if againstEvaluationID > 0 {
 		against, err := s.evaluations.Get(ctx, againstEvaluationID)
 		if err != nil {
@@ -577,8 +571,6 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 		if !notComparable(against.After) && !notComparable(evaluation.After) {
 			out.Differences = runDifferences(against.After, evaluation.After)
 			out.Changed = changed(against.After, evaluation.After)
-		} else {
-			out.Changed = false
 		}
 		return out, nil
 	}
@@ -591,6 +583,7 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 	out.Original, out.Replay = original, evaluation.After
 	if !notComparable(evaluation.After) {
 		out.Differences = runDifferences(original, evaluation.After)
+		out.Changed = changed(original, evaluation.After)
 	}
 	return out, nil
 }
@@ -607,6 +600,9 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 			return contracts.ReplayParameters{}, ErrSnapshotMissing
 		}
 		return contracts.ReplayParameters{}, err
+	}
+	if snapshotMissingField(snapshot.MissingFields, domain.RetiredIntentPolicy) {
+		return contracts.ReplayParameters{BackgroundReason: domain.RetiredIntentPolicy, SampleCount: 1}, nil
 	}
 	if snapshot.Version != domain.SnapshotVersion || snapshotMissingField(snapshot.MissingFields, "classification") {
 		return contracts.ReplayParameters{}, ErrSnapshotMissing
@@ -726,7 +722,7 @@ func notComparableRun(reason string, snapshot domain.DecisionSnapshot) contracts
 	run := contracts.Run{
 		RunID: snapshot.RunID, FlowVersion: snapshot.FlowVersion,
 		SnapshotStatus: domain.SnapshotStatusPartial, MissingFields: snapshot.MissingFields,
-		Summary: contracts.RunSummary{ReasonCode: reason, ReasonText: "回放不可比较：" + reason},
+		Summary: contracts.RunSummary{Decision: "not_comparable", ReasonCode: reason, ReasonText: domain.ReasonText(reason)},
 	}
 	run.Replay = &contracts.ReplayInfo{Status: "not_comparable", ReasonCode: reason}
 	return run

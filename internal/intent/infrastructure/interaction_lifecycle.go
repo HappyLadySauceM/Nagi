@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -103,8 +102,6 @@ func changeInteractionTurn(ctx context.Context, tx liveWriter, job int64, anchor
 UPDATE intent_interaction_turns t SET
  state=$3::text, claim_job_id=CASE WHEN $3::text='claimed' THEN $1 ELSE NULL END,
  claim_anchor=CASE WHEN $3::text='claimed' THEN candidate.outbound_id ELSE NULL END,
- expires_at=CASE WHEN $3::text='collecting' THEN LEAST(t.opened_at+interval '10 minutes',
-   GREATEST(t.expires_at,cur.created_at+CASE WHEN t.kind='general' THEN interval '90 seconds' ELSE interval '5 minutes' END)) ELSE t.expires_at END,
  transitions=t.transitions || jsonb_build_array(jsonb_build_object('Previous',t.state,'State',$3::text,'Reason',$4::text,
   'JobID',$1::bigint,'MessageRowID',cur.id,'OutboundID',candidate.outbound_id,
   'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),'At',clock_timestamp()))
@@ -114,10 +111,9 @@ WHERE t.source_message_id=candidate.source AND candidate.is_open AND j.id=$1 AND
  AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')>cur.created_at
  AND COALESCE(candidate.hard_deadline,t.opened_at+interval '10 minutes')>cur.created_at
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(t.transitions) e WHERE e->>'State'=$3::text AND e->>'JobID'=$1::text)
- RETURNING t.interaction_id,t.source_message_id,cur.created_at,t.state
+ RETURNING t.interaction_id,t.source_message_id
 ), activity AS (
- UPDATE intent_interactions i SET version=version+1,
- last_activity_at=CASE WHEN c.state='collecting' THEN GREATEST(i.last_activity_at,c.created_at) ELSE i.last_activity_at END
+ UPDATE intent_interactions i SET version=version+1
  FROM changed c WHERE i.id=c.interaction_id AND i.current_source_message_id=c.source_message_id
 )
 SELECT EXISTS(SELECT 1 FROM changed)
@@ -164,15 +160,7 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 			target.SourceRowID, target.ReplyRowID, p.BoundSourceMessageID, p.BoundReplyMessageID)
 		return err
 	}
-	if d.Decision != domain.DecisionDefer || p == nil || !p.CandidateBound ||
-		p.Relation != domain.GroupRelationContinuation || p.BoundReplyMessageID == 0 {
-		return nil
-	}
-	if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
-		return err
-	}
-	_, err := changeInteractionTurn(ctx, tx, job, strconv.FormatInt(p.BoundReplyMessageID, 10), "collecting", d.ReasonCode, false)
-	return err
+	return nil
 }
 
 const closeSelectedTurnSQL = `WITH closed AS (
@@ -202,20 +190,9 @@ const closeSelectedTurnSQL = `WITH closed AS (
    AND t.expires_at>statement_timestamp()
    AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.id AND dup.bot_id=c.bot_id
      AND dup.platform_message_id=h.platform_message_id AND dup.id<>h.id)
- RETURNING i.id,src.id AS source,cur.id AS trigger,c.id AS conversation,c.bot_id,c.target_id,cur.sender_id
-), interaction AS (
- UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed c WHERE i.id=c.id
+ RETURNING i.id
 )
-UPDATE intent_requests r SET state='cancelled',reason_code=$2,state_version=state_version+1,updated_at=clock_timestamp()
-FROM closed c, message_jobs origin JOIN messages m ON m.id=origin.incoming_message_id
-WHERE origin.id=r.origin_job_id AND m.id<c.trigger AND m.conversation_id=c.conversation AND m.bot_id=c.bot_id AND m.sender_id=c.sender_id
- AND r.conversation_id=c.conversation AND r.bot_id=c.bot_id AND r.scope_type='group' AND r.scope_id=c.target_id AND r.origin_sender_id=c.sender_id
- AND r.state='open' AND r.reason_code='collect_fragments'
- AND EXISTS (SELECT 1 FROM (` + contracts.InteractionReceiptSQL + `) receipt JOIN messages h ON h.id=receipt.reply_message_id
-   WHERE receipt.source_message_id=c.source AND h.id<m.id AND h.platform_message_id<>0
-     AND r.scores->'participation_wait_reply_id'=to_jsonb(h.platform_message_id)
-     AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.conversation AND dup.bot_id=c.bot_id
-       AND dup.platform_message_id=h.platform_message_id AND dup.id<>h.id))`
+UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed c WHERE i.id=c.id`
 
 const closeInteractionSQL = `WITH closed AS (
  UPDATE intent_interaction_turns t SET state='closed',transitions=t.transitions ||

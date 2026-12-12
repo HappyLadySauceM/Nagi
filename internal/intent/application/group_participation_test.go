@@ -134,27 +134,6 @@ func TestGroupParticipationOpenHelpRespectsProactivePolicy(t *testing.T) {
 	}
 }
 
-func TestGroupParticipationMaterialMaintainsOrderedEvidenceAndReceipt(t *testing.T) {
-	in := participationTestWindow()
-	in.WaitingRelation, in.waitingReplyID = domain.GroupRelationDirected, 102
-	in.FollowupIDs = []string{"m5"}
-	in.Messages = append(in.Messages, RelationShadowMessage{ID: "m5", Sender: "member_1", PlatformMessageID: 105, Text: "完整日志"})
-	raw := []byte(`{"material":"delivered","resolution":"unresolved","refs":["m5","m4"]}`)
-	answer := ParseGroupParticipation(in, raw)
-	p := answer.GroupParticipation
-	if !answer.Available || p.Relation != domain.GroupRelationContinuation || !p.CandidateBound || p.CandidateID != "i1" || p.BoundReplyMessageID != 102 {
-		t.Fatalf("unexpected resumed relation: %+v", p)
-	}
-	if !slices.Equal(p.Refs, []string{"m5", "m4", "m1", "m2"}) || !slices.Equal(p.EvidenceMessageIDs, []int64{105, 104, 101, 102}) {
-		t.Fatalf("evidence aliases lost alignment: %+v", p)
-	}
-	in.Interactions = nil
-	answer = ParseGroupParticipation(in, raw)
-	if answer.Available || answer.FailureCode != domain.ReasonParticipationUncertain {
-		t.Fatalf("stale bound receipt was reused: %+v", answer.GroupParticipation)
-	}
-}
-
 func participationTestWindow() RelationShadowInput {
 	return RelationShadowInput{SelfSender: "agent", SelfNames: map[string]string{"call": "Nagi"}, TriggerID: "m4",
 		Messages: []RelationShadowMessage{

@@ -137,8 +137,6 @@ function withSceneFields(detail: DecisionDetailEntry, steps: DecisionStepEntry[]
   const controlTask = [decision?.ControlTask, rules?.TaskAction].find(
     (value): value is string => typeof value === 'string' && value !== '',
   )
-  const waitTimeMs = typeof decision?.WaitTimeMS === 'number' ? decision.WaitTimeMS : undefined
-  const requestId = typeof decision?.RequestID === 'string' && decision.RequestID ? decision.RequestID : undefined
   if (sceneId) {
     detail.sceneId = sceneId
     detail.sceneClass = sceneId.charAt(0)
@@ -146,8 +144,6 @@ function withSceneFields(detail: DecisionDetailEntry, steps: DecisionStepEntry[]
   if (typeof classify?.Target === 'string' && classify.Target) detail.target = classify.Target
   if (hardRule) detail.hardRule = hardRule
   if (controlTask) detail.controlTask = controlTask
-  if (waitTimeMs !== undefined) detail.waitTimeMs = waitTimeMs
-  if (requestId) detail.requestId = requestId
   return detail
 }
 

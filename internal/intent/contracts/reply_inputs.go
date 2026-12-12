@@ -68,8 +68,6 @@ const replyInputCandidatesConditions = ` AND original_job.reply_input_state @> '
    AND later.created_at>=original.created_at AND later.created_at<=original.created_at+interval '90 seconds'
    AND later_job.status IN ('pending','processing') AND NOT later_job.delivery_continuation AND NOT later_job.source_recalled
    AND later_job.attempts=0 AND later_job.last_error_code IS NULL AND later_job.reply_input_state='{}'::jsonb
-   AND NOT EXISTS(SELECT 1 FROM intent_requests r WHERE r.origin_job_id=later_job.id
-     OR (r.conversation_id=later.conversation_id AND r.merged_message_ids @> jsonb_build_array(later.id)))
    AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=later.id)
    AND NOT EXISTS(SELECT 1 FROM group_topic_inputs next WHERE next.route_id=later.id AND NOT EXISTS(
      SELECT 1 FROM group_topic_inputs head WHERE head.route_id=original.id AND head.topic_id=next.topic_id

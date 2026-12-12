@@ -42,7 +42,7 @@ func testInput(kind string, policy scopedomain.Policy) Input {
 }
 
 func testPolicy() scopedomain.Policy {
-	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased}
+	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, ToolPermissions: map[string]bool{"qq.reply.current": true}}
 }
 
 func classified(scene string, mutate func(*Classification)) Classification {
@@ -69,9 +69,6 @@ func withEngine(in Input, cfg EngineConfig) Input {
 
 func testEngine() EngineConfig {
 	return EngineConfig{
-		Mode:           ModeBalanced,
-		Thresholds:     ThresholdsForMode(ModeBalanced),
-		Wait:           DefaultWaitTiming(),
 		AllowProactive: true,
 	}
 }
@@ -127,31 +124,8 @@ func TestSceneCatalogVectors(t *testing.T) {
 	}
 }
 
-// TestThresholdsForMode verifies the mode presets.
-// TestThresholdsForMode 验证模式预设。
-func TestThresholdsForMode(t *testing.T) {
-	cases := []struct {
-		mode                 EngineMode
-		reply, wait, observe int
-	}{
-		{ModePassive, 85, 65, 25},
-		{ModeBalanced, 65, 45, 25},
-		{ModeActive, 50, 30, 25},
-		{EngineMode("unknown"), 65, 45, 25},
-	}
-	for _, tc := range cases {
-		got := ThresholdsForMode(tc.mode)
-		if got != (EngineThresholds{Reply: tc.reply, Wait: tc.wait, Observe: tc.observe}) {
-			t.Fatalf("mode %s = %+v", tc.mode, got)
-		}
-	}
-}
-
-// TestScoreDecisionBands maps representative scenes to decisions under the
-// balanced mode, covering every band edge reachable with catalog vectors.
-// TestScoreDecisionBands 在均衡模式下把代表性场景映射为决策，
-// 覆盖目录向量可到达的全部档位边界。
-func TestScoreDecisionBands(t *testing.T) {
+func TestScoreDecisionEligibility(t *testing.T) {
+	groupTarget := func(c *Classification) { c.Target = TargetGroup }
 	in := testInput("group", testPolicy())
 	in.Engine = testEngine()
 	cases := []struct {
@@ -161,18 +135,16 @@ func TestScoreDecisionBands(t *testing.T) {
 		decision Decision
 		reason   string
 	}{
-		{"open_question_waits", "C01", nil, DecisionDefer, ReasonWaitScore},
-		{"group_help_reply_edge", "C02", nil, DecisionReply, ReasonScoreReply},
-		{"wait_edge_resolved_a05", "A05", func(c *Classification) { c.AlreadyResolved = 0.9 }, DecisionDefer, ReasonWaitScore},
+		{"open_question_replies", "C01", groupTarget, DecisionReply, ReasonOpenGroupReply},
+		{"group_help_replies", "C02", groupTarget, DecisionReply, ReasonOpenGroupReply},
+		{"wait_edge_resolved_a05", "A05", func(c *Classification) { c.AlreadyResolved = 0.9 }, DecisionSilent, ReasonNoResponseNeeded},
 		{"human_directed_ignored", "D01", nil, DecisionSilent, ReasonNoResponseNeeded},
 		{"human_thread_ignored", "D05", nil, DecisionSilent, ReasonNoResponseNeeded},
 		{"thanks_ignored", "H01", nil, DecisionSilent, ReasonNoResponseNeeded},
-		{"ack_observe_edge", "I02", nil, DecisionSilent, ReasonLowScore},
+		{"ack_observe_edge", "I02", nil, DecisionSilent, ReasonNoResponseNeeded},
 		{"resolved_drops_to_ignore", "I02", func(c *Classification) { c.AlreadyResolved = 0.95 }, DecisionSilent, ReasonNoResponseNeeded},
 		{"share_ignored", "I04", nil, DecisionSilent, ReasonNoResponseNeeded},
-		{"correction_replies", "H05", nil, DecisionReply, ReasonScoreReply},
-		{"task_progress_replies", "G03", nil, DecisionReply, ReasonScoreReply},
-		{"scene_target_conflict_clamps", "A01", func(c *Classification) { c.Target = TargetHuman }, DecisionDefer, ReasonWaitScore},
+		{"scene_target_conflict_clamps", "A01", func(c *Classification) { c.Target = TargetHuman }, DecisionSilent, ReasonNoResponseNeeded},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,15 +193,9 @@ func TestScoreDecisionProactiveRate(t *testing.T) {
 	in := testInput("group", policy)
 	in.Engine = testEngine()
 	in.Activity = BotActivity{Known: true, RepliesLastHour: 3}
-	if _, decision, reason := ScoreDecision(in, classified("C02", nil), MetadataSignals{}); decision != DecisionDefer || reason != ReasonWaitScore {
-		t.Fatalf("soft-penalized proactive = %s/%s, want defer/%s", decision, reason, ReasonWaitScore)
-	}
-	if _, decision, reason := ScoreDecision(in, classified("G01", nil), MetadataSignals{}); decision != DecisionSilent || reason != ReasonRateLimited {
-		t.Fatalf("hard-limited proactive = %s/%s, want silent/%s", decision, reason, ReasonRateLimited)
-	}
-	meta := MetadataSignals{Explicit: true}
-	if _, decision, _ := ScoreDecision(in, classified("G03", func(c *Classification) { c.Target = TargetSelfAgent }), meta); decision != DecisionReply {
-		t.Fatalf("directed reply under rate limit = %s, want reply", decision)
+
+	if _, decision, reason := ScoreDecision(in, classified("C02", func(c *Classification) { c.Target = TargetGroup }), MetadataSignals{}); decision != DecisionSilent || reason != ReasonRateLimited {
+		t.Fatalf("limited proactive = %s/%s, want silent/%s", decision, reason, ReasonRateLimited)
 	}
 }
 
@@ -266,8 +232,8 @@ func TestEvaluateHardRules(t *testing.T) {
 			wantRule: "R01", wantAction: DecisionSilent, wantReason: ReasonBotSender,
 		},
 		{
-			name: "stop_task_cancels", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlStopTask }),
-			wantRule: "R03", wantAction: DecisionSilent, wantReason: ReasonStopRequested, wantTask: TaskActionCancelRequest,
+			name: "stop_command_is_silent", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlStopTask }),
+			wantRule: "R03", wantAction: DecisionSilent, wantReason: ReasonStopRequested,
 		},
 		{
 			name: "mute_request", meta: MetadataSignals{Explicit: true}, policy: testPolicy(), cls: classified("C04", func(c *Classification) { c.Control = ControlMuteRequest }),
@@ -283,7 +249,7 @@ func TestEvaluateHardRules(t *testing.T) {
 		},
 		{
 			name: "proactive_disabled", policy: testPolicy(),
-			engine:   EngineConfig{Mode: ModeBalanced, Thresholds: ThresholdsForMode(ModeBalanced), Wait: DefaultWaitTiming()},
+			engine:   EngineConfig{},
 			cls:      classified("C01", nil),
 			wantRule: "R12", wantAction: DecisionSilent, wantReason: ReasonProactiveDisabled,
 		},
@@ -309,7 +275,7 @@ func TestEvaluateHardRules(t *testing.T) {
 				c.Target = TargetSelfAgent
 				c.MessageState = MessageStateIncomplete
 			}),
-			wantRule: "R13", wantAction: DecisionDefer, wantReason: ReasonWaitMerge,
+			wantRule: "R08", wantAction: DecisionReply, wantReason: ReasonSceneDirected,
 		},
 		{
 			name: "foreign_target_blocks_score", policy: testPolicy(), cls: classified("A01", func(c *Classification) { c.Target = TargetHuman }),
@@ -319,7 +285,7 @@ func TestEvaluateHardRules(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := tc.engine
-			if engine.Mode == "" {
+			if tc.name != "proactive_disabled" {
 				engine = cfg
 			}
 			in := testInput("group", tc.policy)
@@ -327,7 +293,6 @@ func TestEvaluateHardRules(t *testing.T) {
 			if tc.meta.Explicit {
 				in.Task.Segments = []ob.Segment{ob.At(ob.UserID(in.Task.BotID))}
 			}
-			in.Request = &RequestContext{ID: "test-owned", OriginSenderID: 9}
 			got := EvaluateHardRules(withEngine(in, engine), tc.cls, tc.meta)
 			if got.RuleID != tc.wantRule || got.Action != tc.wantAction || got.ReasonCode != tc.wantReason || got.TaskAction != tc.wantTask {
 				t.Fatalf("rule = %+v, want rule=%s action=%s reason=%s task=%s", got, tc.wantRule, tc.wantAction, tc.wantReason, tc.wantTask)
@@ -336,63 +301,6 @@ func TestEvaluateHardRules(t *testing.T) {
 	}
 }
 
-// TestWaitDelayFor verifies merge windows, observation delays and budgets.
-// TestWaitDelayFor 验证合并窗口、观察延迟与预算。
-func TestWaitDelayFor(t *testing.T) {
-	cfg := testEngine()
-	now := time.Unix(1000000, 0)
-	cases := []struct {
-		name     string
-		cls      Classification
-		state    WaitState
-		minDelay time.Duration
-		maxDelay time.Duration
-		outcome  WaitOutcome
-	}{
-		{
-			name: "merge_window_short",
-			cls: classified("A01", func(c *Classification) {
-				c.Target = TargetSelfAgent
-				c.MessageState = MessageStateIncomplete
-			}),
-			state: WaitState{StartedAt: now}, minDelay: 2500 * time.Millisecond, maxDelay: 2500 * time.Millisecond, outcome: WaitReschedule,
-		},
-		{
-			name: "merge_hard_deadline", cls: classified("A01", func(c *Classification) { c.MessageState = MessageStateIncomplete }),
-			state: WaitState{StartedAt: now.Add(-7 * time.Second)}, minDelay: time.Second, maxDelay: time.Second, outcome: WaitReschedule,
-		},
-		{
-			name: "open_question_observes", cls: classified("C01", nil),
-			state: WaitState{StartedAt: now}, minDelay: 10 * time.Second, maxDelay: 10 * time.Second, outcome: WaitReschedule,
-		},
-		{
-			name: "budget_caps_delay", cls: classified("C01", nil),
-			state: WaitState{StartedAt: now.Add(-55 * time.Second)}, minDelay: 5 * time.Second, maxDelay: 5 * time.Second, outcome: WaitReschedule,
-		},
-		{
-			name: "expired_exhausted", cls: classified("C01", nil),
-			state: WaitState{StartedAt: now.Add(-61 * time.Second)}, outcome: WaitExhausted,
-		},
-		{
-			name: "reeval_budget_exhausted", cls: classified("C01", nil),
-			state: WaitState{StartedAt: now, Reevaluations: 3}, outcome: WaitExhausted,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			delay, outcome := WaitDelayFor(withEngine(testInput("group", testPolicy()), cfg), tc.cls, tc.state, now)
-			if outcome != tc.outcome {
-				t.Fatalf("outcome = %s, want %s", outcome, tc.outcome)
-			}
-			if tc.outcome == WaitReschedule && (delay < tc.minDelay || delay > tc.maxDelay) {
-				t.Fatalf("delay = %s, want within [%s, %s]", delay, tc.minDelay, tc.maxDelay)
-			}
-		})
-	}
-}
-
-// TestMatchesClassificationContract rejects any stored question drift.
-// TestMatchesClassificationContract 拒绝任何存储问题集的漂移。
 func TestMatchesClassificationContract(t *testing.T) {
 	if !MatchesClassificationContract(ClassificationQuestions()) {
 		t.Fatal("the fixed contract must match itself")

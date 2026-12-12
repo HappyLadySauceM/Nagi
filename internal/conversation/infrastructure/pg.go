@@ -571,10 +571,7 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 			j.source_kind='incoming' AND EXISTS (
 				SELECT 1 FROM intent_decision_runs r WHERE r.job_id=j.id AND r.state='completed'
 				AND r.decision_id IS NOT NULL AND (r.claim_token=j.claim_token OR j.last_error_code='decision_resume')
-			) AS decided,
-            ($2='decision_resume' AND EXISTS(SELECT 1 FROM intent_decision_runs r WHERE r.job_id=j.id AND r.state='running'
-               AND r.recovery_decision->'WaitFinish'->>'RequestID' IS NOT NULL AND NOT r.reply_started
-               AND (r.claim_token=j.claim_token OR j.last_error_code='decision_resume'))) AS resumable_wait
+			) AS decided
 			FROM message_jobs j
 			WHERE j.id = $1 AND j.status = 'processing' AND j.claim_token=$5::uuid AND j.lease_expires_at>clock_timestamp()
 		)
@@ -583,7 +580,7 @@ func (r *Repo) failJob(ctx context.Context, jobID int64, code string, retryAfter
 			last_error_code = CASE WHEN j.source_recalled THEN 'source_recalled' WHEN j.delivery_outcome='blocked' THEN 'blocked' WHEN delivered.has_delivered THEN 'partial' ELSE $2 END,
 			status = CASE
 				WHEN j.source_recalled AND NOT delivered.has_delivered THEN 'cancelled'
-				WHEN delivered.has_delivered OR delivered.decided OR j.attempts + 1 >= $3 OR ($2='decision_resume' AND NOT delivered.resumable_wait) THEN 'failed'
+				WHEN delivered.has_delivered OR delivered.decided OR j.attempts + 1 >= $3 THEN 'failed'
 				ELSE 'pending'
 			END,
 			next_run_at = CASE

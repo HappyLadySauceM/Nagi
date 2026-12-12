@@ -251,7 +251,7 @@ func captureParticipationResponse(call *intentdomain.ParticipationCall, req inte
 		if json.Unmarshal(field, &value) != nil {
 			return
 		}
-		if key == "reply_path" && !req.WaitingForMaterial && value == "" {
+		if key == "reply_path" && value == "" {
 			continue
 		}
 		if !slices.Contains(req.Choices[key], value) {

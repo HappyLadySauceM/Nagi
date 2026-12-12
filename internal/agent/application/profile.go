@@ -17,7 +17,7 @@ import (
 
 func (r *Replier) replyCore(ctx context.Context, task intentdomain.Task, policy scope.Policy, merged bool) memory.CoreSnapshot {
 	reader, ok := r.memory.(memory.CoreReader)
-	if !ok || merged || !policy.AllowMemoryRead || task.SupplementGroupAnswer ||
+	if !ok || merged || !policy.AllowMemoryRead ||
 		task.Message.SenderID <= 0 || task.Message.SenderID == task.BotID {
 		return memory.CoreSnapshot{}
 	}

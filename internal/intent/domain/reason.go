@@ -3,6 +3,7 @@
 package domain
 
 var reasonText = map[string]string{
+	RetiredIntentPolicy: "旧版意图策略的记录仅供查看，无法比较回放",
 	// Scene engine codes.
 	// 场景引擎原因码。
 	"explicit_mention":       "明确 @ 或引用机器人",
@@ -35,7 +36,7 @@ var reasonText = map[string]string{
 	"unmute_requested":       "已解除静默",
 	"no_owned_request":       "没有属于当前发送者的可取消请求",
 	"control_not_addressed":  "控制指令未明确指向本机器人",
-	"stop_requested":         "已取消待发送输出",
+	"stop_requested":         "收到停止指令",
 	"invalid_event":          "重复或无效事件",
 	"bot_sender":             "机器人消息不触发回复",
 	"not_addressed":          "仅明确指向模式且未被指向",
@@ -48,8 +49,8 @@ var reasonText = map[string]string{
 	"stale_origin_job":       "来源任务已终止，清理未决等待",
 	"resolved_by_others":     "问题已被其他成员解决",
 
-	ReasonWaitHumanAnswer:        "先观察群友是否回答开放问题",
-	ReasonWaitUnanswered:         "观察结束，群内仍有可补充的问题",
+	"observe_human_answer":       "先观察群友是否回答开放问题",
+	"wait_unanswered":            "观察结束，群内仍有可补充的问题",
 	"wait_observation_elapsed":   "观察期内没有新证据，沿用原判断",
 	"wait_observation_stale":     "发送前观察证据已变化或失效，取消回复",
 	ReasonOpenGroupReply:         "群内有尚待回应的开放需求，机器人可以提供有效补充",

@@ -149,16 +149,6 @@ func TestConfirmedFocusRequiresCurrentDisclosureGrant(t *testing.T) {
 	}
 }
 
-func TestV3WaitDisclosureRechecksHistoryWithoutFocus(t *testing.T) {
-	policy := scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}
-	in := domain.Input{Task: groupTask(1), SemanticV3: true, Policy: policy, Request: &domain.RequestContext{Accumulated: []domain.Message{{Text: "authorized on initial read"}}}}
-	policy.AllowHistoryRead = false
-	b := IntentBackground{Scopes: focusPolicy{policy}}
-	if reason := b.CheckScope(context.Background(), in); reason != "background_history_denied" {
-		t.Fatalf("reason=%q", reason)
-	}
-}
-
 func TestProcessTaskExplicitSemanticV3(t *testing.T) {
 	for _, tc := range []struct {
 		kind          string

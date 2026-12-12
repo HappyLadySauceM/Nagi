@@ -127,7 +127,7 @@ const REASON_TEXT: Record<string, string> = {
   silenced: '发送者被静默，定向互动被抑制',
   mute_requested: '已记录静默指令',
   unmute_requested: '已解除静默',
-  stop_requested: '已取消待发送输出',
+  stop_requested: '收到停止指令',
   invalid_event: '重复或无效事件',
   bot_sender: '机器人消息不触发回复',
   private_closing: '私聊确认或告别，保持安静',

@@ -60,8 +60,7 @@ func testSettings() settingsdomain.Settings {
 		},
 		Intent: settingsdomain.Intent{
 			Enabled: true, Provider: "jev", Endpoint: "https://api.example/v1/systemone",
-			Model: "jev", TimeoutSeconds: 3, ContinuationThreshold: 0.8,
-			InterjectionThreshold: 0.95, AddressedOtherMax: 0.6,
+			Model: "jev", TimeoutSeconds: 3,
 		},
 		Agent: settingsdomain.Agent{
 			MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30,

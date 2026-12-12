@@ -60,14 +60,14 @@ printf 'exit=%s\n' "$?"
 
 样例预期 `synthetic/regression` 有效接续 1/1、全部必回决策召回 1/2、接续决策召回 1/1，`real/holdout` 三项均为 0/0、`N/A`，退出 3。样例只验证程序。
 
-每次输入同一冻结数据版本、策略和候选的一批 JSONL。上游先将分段消息、等待重评、发送与回执按稳定的伪名 `requestId` 归并，每个逻辑请求交一行。重复 ID 或输入错误使整批退出 1。只提供结构化标签和伪名，不传正文。G6 仅读取标准输入。
+每次输入同一冻结数据版本、策略和候选的一批 JSONL。上游先将同一原请求、已确认补充、发送与回执按稳定的伪名 `requestId` 归并，每个逻辑请求交一行。重复 ID 或输入错误使整批退出 1。只提供结构化标签和伪名，不传正文。G6 仅读取标准输入。
 
 | 字段 | 口径 |
 | --- | --- |
 | `source`, `split` | `real` / `reconstructed` / `synthetic` 和 `holdout` / `tuning` / `regression`。上游冻结留出集并核验群、会话隔离及来源。 |
 | `eligibleAtArrival`, `participation`, `continuation` | 显式提供到达时有权限且可观察的资格、人工标签 `must_reply` / `optional` / `must_be_silent` 及是否接续。 |
-| `state`, `observedMs`, `deadlineMs`, `revoked` | `terminal` 表示整次请求已结案，含可得的出站终态；`wait` 是等待重评，`pending` 包括已决定但出站仍在途。两个时间是从到达起算的观察截止和预设 SLA。未结案且未到 SLA 的请求单列 pending；到期（含等于）进分母。`revoked` 指到达后、完成前撤权，立即按成熟处理，保留在原分母并单列。 |
-| `decision` | 持久化的实际决策 `reply` / `wait` / `silent` / `unknown`。决策召回分母含所有成熟、到达合资格的必须回复请求；`reply` 即命中，不要求送达。 |
+| `state`, `observedMs`, `deadlineMs`, `revoked` | `terminal` 表示整次请求已结案，含可得的出站终态；`pending` 包括已决定但出站仍在途，`wait` 仅供已冻结的旧版样本使用。两个时间是从到达起算的观察截止和预设 SLA。未结案且未到 SLA 的请求单列 pending；到期（含等于）进分母。`revoked` 指到达后、完成前撤权，立即按成熟处理，保留在原分母并单列。 |
+| `decision` | 持久化的实际决策 `reply` / `silent` / `unknown`，历史 defer 在数据集中可读为 `wait`。决策召回分母含所有成熟、到达合资格的必须回复请求；`reply` 即命中，不要求送达。 |
 | `delivery`, `receiptId`, `deliveredMs` | `sent` / `failed` / `unknown` / `none`。`sent` 须有本请求本对象已确认平台回执的非空伪名，`deliveredMs` 为完整回复确认送达的相对毫秒数。上游用平台、发送账号、目标和有效平台消息 ID 生成稳定回执伪名。同一冻结批次及来源内，一份已确认回执只能归属于一个逻辑请求，跨 split 同样检查，冲突时整批退出 1。决策、任务完成或禁止重试均不能代替回执。 |
 | `expectedTarget`, `actualTarget`, `expectedTopic`, `actualTopic` | 人工期望和实际已发回复的对象、话题伪名，两组都须非空且匹配。 |
 | `humanValid`, `duplicateReply` | 人工确认回答有效，且核对发送台账后确认没有重复作答。分包和同一回执反复入账先行归并。 |

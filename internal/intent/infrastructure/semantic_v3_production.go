@@ -39,9 +39,8 @@ func productionV3(in domain.Input) (domain.SemanticV3Input, error) {
 		return senders[id]
 	}
 	type timedMessage struct {
-		e   domain.GroupEvidence
-		at  time.Time
-		new bool
+		e  domain.GroupEvidence
+		at time.Time
 	}
 	var window []timedMessage
 	if in.Policy.AllowHistoryRead {
@@ -55,7 +54,7 @@ func productionV3(in domain.Input) (domain.SemanticV3Input, error) {
 	}
 	// A live invitation may outlast recent history. Reserve space for its two retained messages as a pair.
 	// 实时邀请可比普通历史窗口更长，将其两条留存消息成对计入历史预算。
-	if in.Policy.AllowHistoryRead && !in.FixedBackground && len(in.FocusCandidates) <= 3 && in.Request == nil {
+	if in.Policy.AllowHistoryRead && !in.FixedBackground && len(in.FocusCandidates) <= 3 {
 		units := group.HistoryUnits
 		for _, f := range in.FocusCandidates {
 			check := in
@@ -89,17 +88,6 @@ func productionV3(in domain.Input) (domain.SemanticV3Input, error) {
 	}
 	triggerIndex := len(window)
 	window = append(window, timedMessage{e: group.Current, at: trigger.CreatedAt})
-	if req := in.Request; req != nil && req.OriginJobID == in.Task.JobID {
-		result.Reevaluation = true
-		if in.Policy.AllowHistoryRead {
-			result.Truncated = result.Truncated || req.EvidenceTruncated
-			for i, history := range [][]domain.Message{req.Accumulated, req.Delta} {
-				for _, m := range history {
-					window = append(window, timedMessage{e: domain.GroupEvidence{MessageID: m.MessageID, SenderID: m.SenderID, Text: semanticText(m.Text)}, at: m.CreatedAt, new: i == 1})
-				}
-			}
-		}
-	}
 	start := window[0].at
 	result.DecisionAtMS = in.Now.Sub(start).Milliseconds()
 	for i, item := range window {
@@ -144,9 +132,7 @@ func productionV3(in domain.Input) (domain.SemanticV3Input, error) {
 		if i == triggerIndex {
 			result.TriggerID = id
 		}
-		if item.new {
-			result.NewEvidenceIDs = append(result.NewEvidenceIDs, id)
-		}
+
 	}
 	turns := in.FocusCandidates
 	if turns == nil && in.Focus != nil {
@@ -294,8 +280,6 @@ func classifyV3(ctx context.Context, in domain.Input, reader media.MessageReader
 		return out, errors.New("semantic v3: unusable answer")
 	}
 	p := r.Prediction
-	r.WaitEvidenceBound = window.Reevaluation && len(window.NewEvidenceIDs) > 0 && slices.Contains(p.EvidenceMessageIDs, window.TriggerID) &&
-		!slices.ContainsFunc(window.NewEvidenceIDs, func(id string) bool { return !slices.Contains(p.EvidenceMessageIDs, id) })
 	r.FocusEvidenceBound = slices.Contains(p.EvidenceMessageIDs, window.TriggerID) && slices.ContainsFunc(window.Candidates, func(c domain.SemanticV3Candidate) bool {
 		return c.ID == p.FocusCandidateID && slices.Contains(p.EvidenceMessageIDs, c.ReplyID) && !slices.ContainsFunc(window.Candidates, func(other domain.SemanticV3Candidate) bool {
 			return other.ID != c.ID && slices.Contains(p.EvidenceMessageIDs, other.ReplyID)

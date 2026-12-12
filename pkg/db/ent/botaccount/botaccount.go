@@ -40,8 +40,6 @@ const (
 	EdgeMemoriesBotID = "memories_bot_id"
 	// EdgeAgentOutboundMessagesBotID holds the string denoting the agent_outbound_messages_bot_id edge name in mutations.
 	EdgeAgentOutboundMessagesBotID = "agent_outbound_messages_bot_id"
-	// EdgeIntentRequestsBotID holds the string denoting the intent_requests_bot_id edge name in mutations.
-	EdgeIntentRequestsBotID = "intent_requests_bot_id"
 	// EdgeIntentSilencesBotID holds the string denoting the intent_silences_bot_id edge name in mutations.
 	EdgeIntentSilencesBotID = "intent_silences_bot_id"
 	// PersonalProfileObservationFieldID holds the string denoting the ID field of the PersonalProfileObservation.
@@ -68,8 +66,6 @@ const (
 	MemoryFieldID = "memory_id"
 	// AgentOutboundMessageFieldID holds the string denoting the ID field of the AgentOutboundMessage.
 	AgentOutboundMessageFieldID = "id"
-	// IntentRequestFieldID holds the string denoting the ID field of the IntentRequest.
-	IntentRequestFieldID = "id"
 	// IntentSilenceFieldID holds the string denoting the ID field of the IntentSilence.
 	IntentSilenceFieldID = "id"
 	// Table holds the table name of the botaccount in the database.
@@ -158,13 +154,6 @@ const (
 	AgentOutboundMessagesBotIDInverseTable = "agent_outbound_messages"
 	// AgentOutboundMessagesBotIDColumn is the table column denoting the agent_outbound_messages_bot_id relation/edge.
 	AgentOutboundMessagesBotIDColumn = "bot_id"
-	// IntentRequestsBotIDTable is the table that holds the intent_requests_bot_id relation/edge.
-	IntentRequestsBotIDTable = "intent_requests"
-	// IntentRequestsBotIDInverseTable is the table name for the IntentRequest entity.
-	// It exists in this package in order to avoid circular dependency with the "intentrequest" package.
-	IntentRequestsBotIDInverseTable = "intent_requests"
-	// IntentRequestsBotIDColumn is the table column denoting the intent_requests_bot_id relation/edge.
-	IntentRequestsBotIDColumn = "bot_id"
 	// IntentSilencesBotIDTable is the table that holds the intent_silences_bot_id relation/edge.
 	IntentSilencesBotIDTable = "intent_silences"
 	// IntentSilencesBotIDInverseTable is the table name for the IntentSilence entity.
@@ -382,20 +371,6 @@ func ByAgentOutboundMessagesBotID(term sql.OrderTerm, terms ...sql.OrderTerm) Or
 	}
 }
 
-// ByIntentRequestsBotIDCount orders the results by intent_requests_bot_id count.
-func ByIntentRequestsBotIDCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newIntentRequestsBotIDStep(), opts...)
-	}
-}
-
-// ByIntentRequestsBotID orders the results by intent_requests_bot_id terms.
-func ByIntentRequestsBotID(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newIntentRequestsBotIDStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-
 // ByIntentSilencesBotIDCount orders the results by intent_silences_bot_id count.
 func ByIntentSilencesBotIDCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -491,13 +466,6 @@ func newAgentOutboundMessagesBotIDStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AgentOutboundMessagesBotIDInverseTable, AgentOutboundMessageFieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AgentOutboundMessagesBotIDTable, AgentOutboundMessagesBotIDColumn),
-	)
-}
-func newIntentRequestsBotIDStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(IntentRequestsBotIDInverseTable, IntentRequestFieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, IntentRequestsBotIDTable, IntentRequestsBotIDColumn),
 	)
 }
 func newIntentSilencesBotIDStep() *sqlgraph.Step {

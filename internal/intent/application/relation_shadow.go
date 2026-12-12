@@ -1,7 +1,6 @@
 package application
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 	"strconv"
@@ -15,7 +14,6 @@ import (
 )
 
 const (
-	participationFragmentLimit = 4
 	RelationShadowHistoryLimit = 24
 	RelationShadowHistoryAge   = 10 * time.Minute
 	shadowTextLimit            = 256
@@ -25,21 +23,15 @@ const (
 // RelationShadowInput is the evidence-only model input, with request-local aliases.
 // RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
 type RelationShadowInput struct {
-	SelfSender                         string                      `json:"self_sender"`
-	SelfNames                          map[string]string           `json:"self_names,omitempty"`
-	TriggerID                          string                      `json:"trigger_id"`
-	CurrentImage                       map[string]string           `json:"current_image_evidence_untrusted,omitempty"`
-	Messages                           []RelationShadowMessage     `json:"messages"`
-	Interactions                       []RelationShadowInteraction `json:"interactions"`
-	RecentExpired                      []RelationShadowInteraction `json:"recent_expired,omitempty"`
-	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
-	PendingRequestID                   string                      `json:"pending_request_id,omitempty"`
-	ObservingHumanAnswer               bool                        `json:"observing_human_answer,omitempty"`
-	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
-	mergeCandidate                     bool
-	waitingReplyID                     int64
-	waitingForeignMentionsAreReferents bool
-	HistoryGap                         bool `json:"history_gap"`
+	SelfSender       string                      `json:"self_sender"`
+	SelfNames        map[string]string           `json:"self_names,omitempty"`
+	TriggerID        string                      `json:"trigger_id"`
+	CurrentImage     map[string]string           `json:"current_image_evidence_untrusted,omitempty"`
+	Messages         []RelationShadowMessage     `json:"messages"`
+	Interactions     []RelationShadowInteraction `json:"interactions"`
+	RecentExpired    []RelationShadowInteraction `json:"recent_expired,omitempty"`
+	PendingRequestID string                      `json:"pending_request_id,omitempty"`
+	HistoryGap       bool                        `json:"history_gap"`
 }
 
 type RelationShadowMessage struct {
@@ -93,18 +85,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	for k, name := range out.SelfNames {
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
-	out.mergeCandidate = in.Request != nil && in.Request.OriginJobID != task.JobID && in.Request.OriginSenderID == trigger.SenderID
-	var waitEvidence []domain.Message
-	if in.GroupParticipation && in.Policy.AllowHistoryRead && in.Request != nil && in.Request.OriginJobID == task.JobID {
-		var truncated bool
-		waitEvidence, truncated = participationWaitEvidence(in)
-		out.HistoryGap = out.HistoryGap || truncated
-		out.WaitingRelation = in.Request.ParticipationRelation
-		out.ObservingHumanAnswer = in.Request.WaitReason == domain.WaitObserveHumanAnswer
-		out.waitingReplyID = in.Request.ParticipationReplyID
-		out.waitingForeignMentionsAreReferents = in.Request.ParticipationForeignMentionsAreReferents
-	}
-	historyLimit := RelationShadowHistoryLimit - len(waitEvidence)
+	historyLimit := RelationShadowHistoryLimit
 	var history []domain.Message
 	protectedRows := participationProtectedRows(in, active, trigger, historyLimit)
 	idCounts := map[int64]int{trigger.MessageID: 1}
@@ -156,18 +137,11 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		return senders[id]
 	}
 	messages := append(slices.Clone(history), trigger)
-	for _, msg := range waitEvidence {
-		idCounts[msg.MessageID]++
-		messages = append(messages, msg)
-	}
 	out.Messages = make([]RelationShadowMessage, len(messages))
 	byPlatform := map[int64]int{}
 	byRow := map[int64]int{}
 	for i, msg := range messages {
 		out.Messages[i] = RelationShadowMessage{ID: "m" + strconv.Itoa(i+1), Sender: sender(msg.SenderID), rowID: msg.RowID, senderID: msg.SenderID, AtMS: msg.CreatedAt.Sub(trigger.CreatedAt).Milliseconds()}
-		if i > len(history) && msg.SenderID == trigger.SenderID {
-			out.FollowupIDs = append(out.FollowupIDs, out.Messages[i].ID)
-		}
 		if msg.MessageID != 0 && idCounts[msg.MessageID] == 1 {
 			byPlatform[msg.MessageID] = i
 			out.Messages[i].PlatformMessageID = msg.MessageID
@@ -182,14 +156,6 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	for i, msg := range messages {
 		item := &out.Messages[i]
 		text := shadowMessageText(msg)
-		if i > len(history) {
-			text = msg.Text
-			for _, seg := range msg.Segments {
-				if target := seg.Data["qq"]; seg.Type == ob.SegAt && target != "" {
-					text = strings.ReplaceAll(text, "@"+target, "")
-				}
-			}
-		}
 		facts := &item.QQ
 		for _, seg := range msg.Segments {
 			switch seg.Type {
@@ -281,42 +247,6 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 	}
 	return out, nil
-}
-
-func participationWaitEvidence(in domain.Input) ([]domain.Message, bool) {
-	trigger := in.Task.Message
-	followups := slices.Concat(in.Request.Accumulated, in.Request.Delta)
-	slices.SortStableFunc(followups, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
-	var waitEvidence []domain.Message
-	prior := trigger
-	observing := in.Request.WaitReason == domain.WaitObserveHumanAnswer
-	for _, msg := range followups {
-		if observing && msg.RowID > trigger.RowID ||
-			(msg.SenderID == trigger.SenderID || in.Request.ParticipationRelation != "") && shadowBefore(prior, msg) && !msg.CreatedAt.After(in.Now) {
-			waitEvidence = append(waitEvidence, msg)
-			prior = msg
-		}
-	}
-	truncated := !observing && len(waitEvidence) > participationFragmentLimit
-	if truncated {
-		// Keep merged material first, then other messages by the requester, then group observations.
-		// 优先保留已并入的材料，其次保留请求人其他消息，最后保留群聊观察。
-		priority := func(m domain.Message) int {
-			if m.SenderID != trigger.SenderID {
-				return 2
-			}
-			if slices.Contains(in.Request.MergedMessageIDs, m.RowID) {
-				return 0
-			}
-			return 1
-		}
-		slices.SortStableFunc(waitEvidence, func(a, b domain.Message) int {
-			return cmp.Or(cmp.Compare(priority(a), priority(b)), cmp.Compare(b.RowID, a.RowID))
-		})
-		waitEvidence = waitEvidence[:participationFragmentLimit]
-		slices.SortFunc(waitEvidence, func(a, b domain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
-	}
-	return waitEvidence, truncated || in.Request.EvidenceTruncated
 }
 
 func participationProtectedRows(in domain.Input, active []contracts.InteractionSnapshot, trigger domain.Message, limit int) map[int64]bool {

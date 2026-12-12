@@ -38,8 +38,7 @@ func TestEnsureMigratesLegacyIntentFields(t *testing.T) {
 		Settings: settingsdomain.Settings{
 			Intent: settingsdomain.Intent{
 				Enabled: true, Provider: "jev", Endpoint: "https://api.example/v1/systemone",
-				Model: "jev", TimeoutSeconds: 3, ContinuationThreshold: 0.8,
-				InterjectionThreshold: 0.95, AddressedOtherMax: 0.6,
+				Model: "jev", TimeoutSeconds: 3,
 				BotName: "LegacyBot", HistoryLimit: 42,
 			},
 			Context: settingsdomain.Context{},

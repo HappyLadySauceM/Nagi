@@ -14,7 +14,6 @@ const settingsFixture = vi.hoisted(() => {
     AI: { Enabled: true, BaseURL: 'https://llm.example/v1', Model: 'test-model', MaxOutputTokens: 400, GenerationTimeoutSeconds: 25 },
     Intent: {
       Enabled: true, Provider: 'jev', Endpoint: 'https://api.example/v1/systemone', Model: 'jev-latest', TimeoutSeconds: 3,
-      ContinuationThreshold: 0.8, InterjectionThreshold: 0.95, AddressedOtherMax: 0.6,
       TopicContinuationEnabled: false, TopicIdleSeconds: 300,
     },
     Agent: { MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30, Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 } },
@@ -96,7 +95,7 @@ it('keeps overview and config tabs after the ruleset workbench was removed', asy
   expect(screen.queryByRole('tab', { name: '模拟验证' })).toBeNull()
   expect(screen.queryByRole('tab', { name: '意图提示词' })).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: '识别配置' }))
-  expect(await screen.findByText(/场景分类引擎（均衡模式）/)).toBeVisible()
+  expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
   client.clear()
 })
 

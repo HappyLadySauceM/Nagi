@@ -365,14 +365,6 @@ func snapshotSourcesRetained(ctx context.Context, live contracts.LiveDecisionRea
 	for _, msg := range in.GroupParticipationEvidence {
 		ids = append(ids, msg.MessageID)
 	}
-	if in.Request != nil {
-		for _, msg := range in.Request.Accumulated {
-			ids = append(ids, msg.MessageID)
-		}
-		for _, msg := range in.Request.Delta {
-			ids = append(ids, msg.MessageID)
-		}
-	}
 	if in.GroupContext != nil {
 		ids = append(ids, in.GroupContext.Current.MessageID)
 		for _, msg := range in.GroupContext.Messages {

@@ -22,7 +22,6 @@ func validSettings() Settings {
 		Intent: Intent{
 			Enabled: true, Provider: "jev", Endpoint: "https://api.typesafe.ai/v1/systemone",
 			Model: "jev-latest", TimeoutSeconds: 3,
-			ContinuationThreshold: 0.8, InterjectionThreshold: 0.95, AddressedOtherMax: 0.6,
 		},
 		Agent: Agent{
 			MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30,
@@ -105,16 +104,6 @@ func TestValidateRejectsBadURLAndRanges(t *testing.T) {
 		if fields[key] == "" {
 			t.Fatalf("missing %s in %+v", key, fields)
 		}
-	}
-}
-
-func TestValidateRejectsThresholdOutOfRange(t *testing.T) {
-	// 阈值必须落在 (0,1] 区间。
-	settings := validSettings()
-	settings.Intent.InterjectionThreshold = 1.2
-	fields := fieldsOf(t, settings.Validate(nil))
-	if fields["Intent.InterjectionThreshold"] == "" {
-		t.Fatalf("fields = %+v", fields)
 	}
 }
 

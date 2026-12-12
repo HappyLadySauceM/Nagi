@@ -15,7 +15,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentinteraction"
-	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrequest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
@@ -192,21 +191,6 @@ func (_u *ConversationUpdate) AddMemoryExtractionJobsConversationID(v ...*Memory
 	return _u.AddMemoryExtractionJobsConversationIDIDs(ids...)
 }
 
-// AddIntentRequestsConversationIDIDs adds the "intent_requests_conversation_id" edge to the IntentRequest entity by IDs.
-func (_u *ConversationUpdate) AddIntentRequestsConversationIDIDs(ids ...uuid.UUID) *ConversationUpdate {
-	_u.mutation.AddIntentRequestsConversationIDIDs(ids...)
-	return _u
-}
-
-// AddIntentRequestsConversationID adds the "intent_requests_conversation_id" edges to the IntentRequest entity.
-func (_u *ConversationUpdate) AddIntentRequestsConversationID(v ...*IntentRequest) *ConversationUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddIntentRequestsConversationIDIDs(ids...)
-}
-
 // AddIntentSilencesConversationIDIDs adds the "intent_silences_conversation_id" edge to the IntentSilence entity by IDs.
 func (_u *ConversationUpdate) AddIntentSilencesConversationIDIDs(ids ...uuid.UUID) *ConversationUpdate {
 	_u.mutation.AddIntentSilencesConversationIDIDs(ids...)
@@ -336,27 +320,6 @@ func (_u *ConversationUpdate) RemoveMemoryExtractionJobsConversationID(v ...*Mem
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMemoryExtractionJobsConversationIDIDs(ids...)
-}
-
-// ClearIntentRequestsConversationID clears all "intent_requests_conversation_id" edges to the IntentRequest entity.
-func (_u *ConversationUpdate) ClearIntentRequestsConversationID() *ConversationUpdate {
-	_u.mutation.ClearIntentRequestsConversationID()
-	return _u
-}
-
-// RemoveIntentRequestsConversationIDIDs removes the "intent_requests_conversation_id" edge to IntentRequest entities by IDs.
-func (_u *ConversationUpdate) RemoveIntentRequestsConversationIDIDs(ids ...uuid.UUID) *ConversationUpdate {
-	_u.mutation.RemoveIntentRequestsConversationIDIDs(ids...)
-	return _u
-}
-
-// RemoveIntentRequestsConversationID removes "intent_requests_conversation_id" edges to IntentRequest entities.
-func (_u *ConversationUpdate) RemoveIntentRequestsConversationID(v ...*IntentRequest) *ConversationUpdate {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveIntentRequestsConversationIDIDs(ids...)
 }
 
 // ClearIntentSilencesConversationID clears all "intent_silences_conversation_id" edges to the IntentSilence entity.
@@ -696,51 +659,6 @@ func (_u *ConversationUpdate) sqlSave(ctx context.Context) (_node int, err error
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
-	if _u.mutation.IntentRequestsConversationIDCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedIntentRequestsConversationIDIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsConversationIDCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.IntentRequestsConversationIDIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
 	if _u.mutation.IntentSilencesConversationIDCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -961,21 +879,6 @@ func (_u *ConversationUpdateOne) AddMemoryExtractionJobsConversationID(v ...*Mem
 	return _u.AddMemoryExtractionJobsConversationIDIDs(ids...)
 }
 
-// AddIntentRequestsConversationIDIDs adds the "intent_requests_conversation_id" edge to the IntentRequest entity by IDs.
-func (_u *ConversationUpdateOne) AddIntentRequestsConversationIDIDs(ids ...uuid.UUID) *ConversationUpdateOne {
-	_u.mutation.AddIntentRequestsConversationIDIDs(ids...)
-	return _u
-}
-
-// AddIntentRequestsConversationID adds the "intent_requests_conversation_id" edges to the IntentRequest entity.
-func (_u *ConversationUpdateOne) AddIntentRequestsConversationID(v ...*IntentRequest) *ConversationUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddIntentRequestsConversationIDIDs(ids...)
-}
-
 // AddIntentSilencesConversationIDIDs adds the "intent_silences_conversation_id" edge to the IntentSilence entity by IDs.
 func (_u *ConversationUpdateOne) AddIntentSilencesConversationIDIDs(ids ...uuid.UUID) *ConversationUpdateOne {
 	_u.mutation.AddIntentSilencesConversationIDIDs(ids...)
@@ -1105,27 +1008,6 @@ func (_u *ConversationUpdateOne) RemoveMemoryExtractionJobsConversationID(v ...*
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMemoryExtractionJobsConversationIDIDs(ids...)
-}
-
-// ClearIntentRequestsConversationID clears all "intent_requests_conversation_id" edges to the IntentRequest entity.
-func (_u *ConversationUpdateOne) ClearIntentRequestsConversationID() *ConversationUpdateOne {
-	_u.mutation.ClearIntentRequestsConversationID()
-	return _u
-}
-
-// RemoveIntentRequestsConversationIDIDs removes the "intent_requests_conversation_id" edge to IntentRequest entities by IDs.
-func (_u *ConversationUpdateOne) RemoveIntentRequestsConversationIDIDs(ids ...uuid.UUID) *ConversationUpdateOne {
-	_u.mutation.RemoveIntentRequestsConversationIDIDs(ids...)
-	return _u
-}
-
-// RemoveIntentRequestsConversationID removes "intent_requests_conversation_id" edges to IntentRequest entities.
-func (_u *ConversationUpdateOne) RemoveIntentRequestsConversationID(v ...*IntentRequest) *ConversationUpdateOne {
-	ids := make([]uuid.UUID, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemoveIntentRequestsConversationIDIDs(ids...)
 }
 
 // ClearIntentSilencesConversationID clears all "intent_silences_conversation_id" edges to the IntentSilence entity.
@@ -1488,51 +1370,6 @@ func (_u *ConversationUpdateOne) sqlSave(ctx context.Context) (_node *Conversati
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(memoryextractionjob.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
-	if _u.mutation.IntentRequestsConversationIDCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedIntentRequestsConversationIDIDs(); len(nodes) > 0 && !_u.mutation.IntentRequestsConversationIDCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.IntentRequestsConversationIDIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   conversation.IntentRequestsConversationIDTable,
-			Columns: []string{conversation.IntentRequestsConversationIDColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(intentrequest.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

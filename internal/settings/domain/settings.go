@@ -116,12 +116,9 @@ type Intent struct {
 	Model    string `json:"Model"`
 	// TimeoutSeconds bounds one semantic decision call.
 	// TimeoutSeconds 限制单次语义判定调用。
-	TimeoutSeconds           int     `json:"TimeoutSeconds"`
-	ContinuationThreshold    float64 `json:"ContinuationThreshold"`
-	InterjectionThreshold    float64 `json:"InterjectionThreshold"`
-	AddressedOtherMax        float64 `json:"AddressedOtherMax"`
-	TopicContinuationEnabled bool    `json:"TopicContinuationEnabled"`
-	TopicIdleSeconds         int     `json:"TopicIdleSeconds"`
+	TimeoutSeconds           int  `json:"TimeoutSeconds"`
+	TopicContinuationEnabled bool `json:"TopicContinuationEnabled"`
+	TopicIdleSeconds         int  `json:"TopicIdleSeconds"`
 
 	// BotName and HistoryLimit are legacy persisted fields. UnmarshalJSON reads
 	// them for old rows, Normalize migrates them into Role/Context, and the
@@ -562,15 +559,6 @@ func (s Settings) validateIntent(problems *ValidationError) {
 	}
 	if !inRange(s.Intent.TimeoutSeconds, IntentTimeoutMin, IntentTimeoutMax) {
 		problems.Add("Intent.TimeoutSeconds", rangeHint(IntentTimeoutMin, IntentTimeoutMax))
-	}
-	for field, value := range map[string]float64{
-		"Intent.ContinuationThreshold": s.Intent.ContinuationThreshold,
-		"Intent.InterjectionThreshold": s.Intent.InterjectionThreshold,
-		"Intent.AddressedOtherMax":     s.Intent.AddressedOtherMax,
-	} {
-		if value <= 0 || value > 1 {
-			problems.Add(field, "阈值必须落在 (0,1] 区间")
-		}
 	}
 }
 

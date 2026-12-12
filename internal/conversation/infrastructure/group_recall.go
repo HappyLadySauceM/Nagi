@@ -96,36 +96,10 @@ const recallSourceSQL = `WITH bound_turn AS MATERIALIZED (
  FROM bound_turn b WHERE t.id=b.turn_id RETURNING b.id,b.claim_job_id
 ), closed_interaction AS (
  UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed_turn t WHERE i.id=t.id
-), waiting_round AS (
- SELECT r.origin_job_id AS job_id FROM intent_requests r
- JOIN message_jobs j ON j.id=r.origin_job_id
- JOIN messages input ON input.id=j.incoming_message_id AND input.sender_id=$3 AND input.conversation_id=$1
- JOIN conversations c ON c.id=input.conversation_id AND c.bot_id=input.bot_id
- WHERE r.conversation_id=c.id AND r.bot_id=c.bot_id AND r.scope_type='group' AND r.scope_id=c.target_id AND r.origin_sender_id=$3
-   AND r.state IN ('open','done') AND EXISTS(SELECT 1 FROM closed_turn)
-   AND EXISTS(SELECT 1 FROM (` + intent.InteractionReceiptSQL + `) receipt
-    JOIN messages h ON h.id=receipt.reply_message_id AND h.conversation_id=c.id AND h.bot_id=c.bot_id
-     AND h.sender_id=c.bot_id AND h.direction='outgoing' AND h.sent_status='sent' AND h.control_kind='' AND h.platform_message_id<>0
-    JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.bot_id=c.bot_id AND o.conversation_id=c.id
-     AND o.target_kind='group' AND o.target_id=c.target_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
-    WHERE receipt.source_message_id=$2 AND h.id<input.id AND r.scores->'participation_wait_reply_id'=to_jsonb(h.platform_message_id)
-     AND NOT EXISTS(SELECT 1 FROM messages other WHERE other.conversation_id=c.id AND other.bot_id=c.bot_id
-       AND other.platform_message_id=h.platform_message_id AND other.id<>h.id))
-), cancelled_wait AS (
- UPDATE intent_requests r SET state='cancelled',reason_code=$6,state_version=state_version+1,updated_at=clock_timestamp()
- FROM message_jobs origin WHERE r.origin_job_id=origin.id AND r.conversation_id=$1 AND r.origin_sender_id=$3 AND r.state='open'
-  AND (origin.incoming_message_id=$2 OR r.merged_message_ids @> jsonb_build_array($2::bigint)
-  OR EXISTS (SELECT 1 FROM waiting_round w WHERE w.job_id=origin.id))
- RETURNING r.origin_job_id
 ), source_job AS (
  SELECT id,reply_input_state FROM message_jobs WHERE incoming_message_id=$2 AND source_kind='incoming'
 ), affected AS (
- SELECT r.origin_job_id AS id FROM intent_requests r JOIN message_jobs origin ON origin.id=r.origin_job_id
- WHERE r.conversation_id=$1 AND r.origin_sender_id=$3 AND r.state='done'
-  AND (origin.incoming_message_id=$2 OR r.merged_message_ids @> jsonb_build_array($2::bigint)
-  OR EXISTS (SELECT 1 FROM waiting_round w WHERE w.job_id=origin.id))
- UNION SELECT id FROM source_job UNION SELECT claim_job_id FROM closed_turn WHERE claim_job_id IS NOT NULL
- UNION SELECT origin_job_id FROM cancelled_wait
+ SELECT id FROM source_job UNION SELECT claim_job_id FROM closed_turn WHERE claim_job_id IS NOT NULL
  UNION SELECT o.focus_claim_job_id FROM source_job s JOIN agent_outbound_messages o ON o.job_id=s.id
  WHERE o.conversation_id=$1 AND o.target_kind='group' AND o.status='sent' AND o.focus_claim_job_id IS NOT NULL
   AND o.focus_consumed_by IS NULL AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=$2)

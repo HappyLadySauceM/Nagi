@@ -117,3 +117,38 @@ it('quotes model cost and requires confirmation before replaying', async () => {
   expect(await screen.findByText('已保存评估 #42')).toBeVisible()
   client.clear()
 })
+
+it('shows the original action and why a retired policy cannot be recalculated', async () => {
+  vi.stubGlobal('fetch', vi.fn((input: string, init?: RequestInit) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/intent/replay-evaluations') {
+      return Promise.resolve(response({ Items: [], Limit: 20 }))
+    }
+    if (path === '/api/v1/intent/decisions/7/recalculate' && init?.method === 'POST') {
+      return Promise.resolve(response({
+        Changed: false,
+        Before: { ...run, Summary: { Decision: 'defer', ReasonCode: 'wait_merge' } },
+        After: {
+          ...run,
+          SnapshotStatus: 'partial',
+          MissingFields: ['retired_intent_policy'],
+          Summary: { Decision: 'not_comparable', ReasonCode: 'retired_intent_policy' },
+          Replay: { Status: 'not_comparable', ReasonCode: 'retired_intent_policy', ExternalRequests: 0, Persisted: false },
+        },
+      }))
+    }
+    throw new Error(`Unexpected request ${path}`)
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ReplayControls decisionId={7} />
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '按当前策略重算' }))
+  expect(await screen.findByText('不可比较', { exact: true })).toBeVisible()
+  expect(screen.getByText('延后 · 消息未完整，等待合并')).toBeVisible()
+  expect(screen.getByText('不可比较 · 旧版意图策略的记录仅供查看，无法比较回放')).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+})

@@ -49,9 +49,6 @@ function settingsView(role: { BotName: string; Variables: { Name: string; Value:
       Endpoint: '',
       Model: '',
       TimeoutSeconds: 3,
-      ContinuationThreshold: 0.8,
-      InterjectionThreshold: 0.95,
-      AddressedOtherMax: 0.6,
     },
     Agent: {
       MaxSteps: 6,

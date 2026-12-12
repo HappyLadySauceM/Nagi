@@ -288,7 +288,7 @@ func TestE4LedgerBindsRealRepositoryRecords(t *testing.T) {
 		{"malformed clock", `input=jsonb_set(input,'{Now}','"2026-02-31T10:00:00Z"')`},
 		{"decision before arrival", `input=jsonb_set(input,'{Now}',` + jsonTime(arrival.Add(-time.Nanosecond)) + `)`},
 		{"sent after arrival", focusTime("SentAt", arrival.Add(time.Nanosecond))},
-		{"expired during wait", `input=jsonb_set(input,'{Now}',` + jsonTime(focus.SentAt.Add(5*time.Minute+time.Nanosecond)) + `)`},
+		{"outside the focus lifetime", `input=jsonb_set(input,'{Now}',` + jsonTime(focus.SentAt.Add(5*time.Minute+time.Nanosecond)) + `)`},
 		{"at expiry", focusTime("ExpiresAt", snapshot.Input.Now)},
 		{"at hard deadline", focusTime("HardDeadline", snapshot.Input.Now)},
 	} {

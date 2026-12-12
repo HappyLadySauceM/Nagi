@@ -106,35 +106,6 @@ func TestConfirmedFocusFromDeliveredHistory(t *testing.T) {
 	check(current, 10, 0)
 	exec(`UPDATE agent_outbound_messages SET action='qq.send_voice_current' WHERE conversation_id=$1 AND platform_message_id=100`, conv)
 	check(current, 10, 100)
-	fragment := incoming(10, 11)
-	topic(fragment, first, 5)
-	var request string
-	if err := pool.QueryRow(ctx, `WITH job AS (INSERT INTO message_jobs(incoming_message_id) VALUES($1) RETURNING id),
- decision AS (INSERT INTO intent_decisions(job_id,provider,decision,reason_code,created_at) SELECT id,'rules','defer','wait_merge',$6 FROM job)
- INSERT INTO intent_requests(id,scope_type,scope_id,bot_id,conversation_id,origin_job_id,origin_sender_id,thread_key,merged_message_ids,wait_expires_at)
- SELECT gen_random_uuid(),'group',42,$2,$3,id,10,'topic:' || $4::bigint,jsonb_build_array($1::bigint,$5::bigint),$7 FROM job RETURNING id`,
-		current, bot, conv, first, fragment, base.Add(10*time.Second), base.Add(time.Minute)).Scan(&request); err != nil {
-		t.Fatal(err)
-	}
-	third := incoming(10, 12)
-	check(third, 10, 0)
-	topic(third, first, 6)
-	check(third, 10, 100)
-	exec(`INSERT INTO intent_decision_snapshots(decision_id,input) SELECT d.id,jsonb_build_object('Focus',jsonb_build_object('OutboundID',o.id)) FROM intent_requests r JOIN intent_decisions d ON d.job_id=r.origin_job_id JOIN agent_outbound_messages o ON o.conversation_id=r.conversation_id AND o.platform_message_id=100 WHERE r.id=$1`, request)
-	progress, err := reader.ConfirmedFocus(ctx, intentdomain.Task{ConversationID: conv, BotID: bot, TargetID: 42, Message: intentdomain.Message{RowID: third, SenderID: 10}})
-	if err != nil || progress == nil || !progress.ExpiresAt.Equal(base.Add(99*time.Second)) {
-		t.Fatalf("bound fragment expiry=%+v err=%v", progress, err)
-	}
-	exec(`INSERT INTO agent_outbound_messages(id,bot_id,conversation_id,job_id,sequence,target_kind,target_id,action,text_content,status)
- SELECT gen_random_uuid(),bot_id,conversation_id,origin_job_id,1,'group',42,'send_group_msg','fixture','unknown' FROM intent_requests WHERE id=$1`, request)
-	check(third, 10, 0)
-	exec(`UPDATE agent_outbound_messages SET status='failed' WHERE job_id=(SELECT origin_job_id FROM intent_requests WHERE id=$1)`, request)
-	check(third, 10, 100)
-	exec(`UPDATE intent_requests SET wait_expires_at=$2 WHERE id=$1`, request, base.Add(11*time.Second))
-	check(third, 10, 0)
-	exec(`UPDATE intent_requests SET wait_expires_at=$2 WHERE id=$1`, request, base.Add(time.Minute))
-	exec(`UPDATE intent_requests SET state='cancelled' WHERE id=$1`, request)
-	check(third, 10, 0)
 	exec(`UPDATE group_topics SET closed=true WHERE id=$1`, first)
 	check(current, 10, 0)
 	check(incoming(20, 309), 20, 0)

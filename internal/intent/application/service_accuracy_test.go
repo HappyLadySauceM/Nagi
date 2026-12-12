@@ -8,7 +8,6 @@ import (
 	"errors"
 	"testing"
 
-	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
@@ -158,9 +157,7 @@ func TestEngineShortTokenNotNameCall(t *testing.T) {
 		c.Target = domain.TargetUnknown
 		c.Confidence = 0.3
 	})}
-	// 低分场景会走等待调度；这里只关心它没有命中名称召唤。
-	var waitErr *conversationdomain.WaitRescheduleError
-	if err := h.decider.ProcessTask(context.Background(), task); err != nil && !errors.As(err, &waitErr) {
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 		t.Fatalf("process: %v", err)
 	}
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
