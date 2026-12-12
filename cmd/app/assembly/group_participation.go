@@ -1,6 +1,7 @@
 package assembly
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,6 +72,20 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 			return intentdomain.Unavailable("participation_history_unavailable", 0, 0), nil
 		}
 		windowInput.Recent = read.Recent
+		if r.pendingReplyInputOrigin != nil && in.Task.ClaimToken != "" {
+			origin, err := r.pendingReplyInputOrigin(ctx, in.Task)
+			if err != nil {
+				return intentdomain.Unavailable("participation_input_unavailable", 0, 0), err
+			}
+			if origin.JobID > 0 {
+				windowInput.PendingReplyInputJobID = origin.JobID
+				windowInput.PendingReplyInputRowID = origin.Message.RowID
+				if !slices.ContainsFunc(windowInput.Recent, func(m intentdomain.Message) bool { return m.RowID == origin.Message.RowID }) {
+					windowInput.Recent = append(slices.Clone(windowInput.Recent), origin.Message)
+					slices.SortFunc(windowInput.Recent, func(a, b intentdomain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
+				}
+			}
+		}
 		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
 			return intentapp.BuildRelationShadowInput(windowInput, active)
 		})
@@ -102,6 +117,9 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	if in.IntentImage != nil {
 		freeze.Images = in.IntentImage.Images
 	}
+	if window.PendingRequestID != "" {
+		freeze.PendingReplyInputJobID = in.PendingReplyInputJobID
+	}
 	var evidence *intentdomain.BackgroundEvidence
 	if in.FrozenParticipation == nil {
 		var alias string
@@ -114,7 +132,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			}
 		}
 		in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
-		if evidence.Participant != nil {
+		if r.participationReplaySource != nil && (evidence.Participant != nil || window.PendingRequestID != "") {
 			source := in
 			source.FrozenParticipation = &intentdomain.GroupParticipationFreeze{Messages: freeze.Messages}
 			ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(run context.Context, write func() error) error {
@@ -140,7 +158,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		profile, _ := executionSettings(runCtx, r.settings).Models.Selected("intent", 0, "", 0)
 		var usage intentdomain.SemanticUsage
 		answer, err := intentapp.RunGroupParticipation(window, func() ([]byte, error) {
-			req := participationCallRequest(window, in.Background.Participant)
+			req := participationCallRequest(window, in.Background.Participant, frozen)
 			captured := captureParticipationCall(req, dest.Fingerprint, profile.Protocol, profile.Model)
 			if frozen != nil && !sameParticipationCall(&frozen.First, captured) {
 				return nil, errParticipationReplayChanged
@@ -185,8 +203,16 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	return answer, err
 }
 
-func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext) intentcontracts.GroupParticipationRequest {
+func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext, frozen *intentdomain.GroupParticipationFreeze) intentcontracts.GroupParticipationRequest {
 	req := intentapp.GroupParticipationRequest(window)
+	req.SpeakerBackgroundByAlias = participant != nil
+	if frozen != nil && (req.LeadingNameCall || req.SpeakerBackgroundByAlias) {
+		var recorded struct{ LeadingNameCall, SpeakerBackgroundByAlias bool }
+		if json.Unmarshal([]byte(frozen.First.Request), &recorded) == nil {
+			req.LeadingNameCall = req.LeadingNameCall && recorded.LeadingNameCall
+			req.SpeakerBackgroundByAlias = req.SpeakerBackgroundByAlias && recorded.SpeakerBackgroundByAlias
+		}
+	}
 	req.UsesParticipantContext = participant != nil
 	req.Participant = participant
 	return req
@@ -269,7 +295,7 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return reason
 	}
 	profile, _ := executionSettings(ctx, r.settings).Models.Selected("intent", 0, "", 0)
-	first := captureParticipationCall(participationCallRequest(window, participant), primary.Fingerprint, profile.Protocol, profile.Model)
+	first := captureParticipationCall(participationCallRequest(window, participant, frozen), primary.Fingerprint, profile.Protocol, profile.Model)
 	if !sameParticipationCall(&frozen.First, first) {
 		return "participation_prompt_changed"
 	}

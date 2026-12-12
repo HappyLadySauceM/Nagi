@@ -537,8 +537,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	semantic.relationSource = decisionsRepo.ReadGroupParticipationSource
 	semantic.participationReplaySource = decisionsRepo.WithParticipationReplaySource
 	semantic.imageSource = decisionsRepo.WithIntentImageSource
+	semantic.pendingReplyInputOrigin = decisionsRepo.PendingReplyInputOrigin
 	if executor != nil {
-		executor = intentapp.ReplyInputMerger{Next: executor, Store: decisionsRepo, Classify: semantic.classifyReplyInput, WithSearchReuse: pluginsapp.WithReplySearchReuse}
+		executor = intentapp.ReplyInputMerger{Next: executor, Store: decisionsRepo, WithSearchReuse: pluginsapp.WithReplySearchReuse}
 	}
 	if promptService == nil {
 		return nil, nil, nil, nil, nil, fmt.Errorf("assembly: prompt service required")

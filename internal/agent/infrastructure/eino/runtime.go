@@ -576,6 +576,9 @@ func privateRuntimeError(err error) error {
 	if errors.Is(err, outbound.ErrReplyInputsChanged) {
 		return outbound.ErrReplyInputsChanged
 	}
+	if errors.Is(err, outbound.ErrReplyInputsPending) {
+		return outbound.ErrReplyInputsPending
+	}
 	if errors.Is(err, outbound.ErrContinuation) {
 		return outbound.ErrContinuation
 	}

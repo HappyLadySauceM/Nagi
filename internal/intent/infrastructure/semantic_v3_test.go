@@ -738,8 +738,9 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 		var wire struct {
 			Questions map[string]jevQuestion
 			State     struct {
-				Participant  domain.ParticipantContext `json:"current_participant"`
-				CurrentImage map[string]string         `json:"current_image_evidence_untrusted"`
+				Speakers     map[string]domain.ParticipantContext `json:"speaker_background_untrusted"`
+				Legacy       json.RawMessage                      `json:"current_participant"`
+				CurrentImage map[string]string                    `json:"current_image_evidence_untrusted"`
 				Messages     []struct{ ID, Text string }
 			}
 			Image json.RawMessage
@@ -747,14 +748,15 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil ||
 			len(wire.Questions) != 6 || wire.Questions["refs"].Type != "choice" ||
 			wire.Questions["refs"].Criteria["m4,m2,m3"] == "" ||
-			!strings.Contains(wire.Questions["addressee"].Instructions, contracts.ParticipantContextInstructions) ||
+			!strings.Contains(wire.Questions["addressee"].Instructions, contracts.ParticipantRecipientInstructions) ||
 			!strings.Contains(wire.Questions["addressee"].Instructions, triggerText) ||
 			!strings.Contains(wire.Questions["response_need"].Instructions, triggerText) ||
 			!strings.Contains(wire.Questions["refs"].Instructions, domain.IntentImageInstruction) ||
 			len(wire.State.Messages) != 4 || wire.State.Messages[3].ID != "m4" || wire.State.Messages[3].Text != triggerText ||
 			wire.State.CurrentImage["description"] != "合成图示" ||
-			wire.State.Participant.Alias != "member" || wire.State.Participant.QQID != "990001" ||
-			!slices.Equal(wire.State.Participant.Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) ||
+			len(wire.State.Speakers) != 1 || len(wire.State.Legacy) != 0 ||
+			wire.State.Speakers["member"].Alias != "member" || wire.State.Speakers["member"].QQID != "990001" ||
+			!slices.Equal(wire.State.Speakers["member"].Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) ||
 			len(wire.Image) != 0 {
 			t.Errorf("missing six-choice quote and redirect evidence contract: %v", err)
 			http.Error(w, "invalid request", http.StatusBadRequest)
@@ -773,11 +775,12 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 		t.Fatal(err)
 	}
 	req := contracts.GroupParticipationRequest{
-		Instructions:           domain.IntentImageInstruction,
-		UsesParticipantContext: true,
-		Participant:            &domain.ParticipantContext{Alias: "member", QQID: "990001", Memories: []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}},
-		State:                  json.RawMessage(`{"self_sender":"agent","current_image_evidence_untrusted":{"description":"合成图示"},"messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","text":"` + triggerText + `","qq":{"replies":["m2"]}}]}`),
-		TriggerID:              "m4", Turns: map[string]string{"m2": "m1"}, Refs: []string{"m1", "m2", "m3", "m4"},
+		Instructions:             domain.IntentImageInstruction,
+		UsesParticipantContext:   true,
+		SpeakerBackgroundByAlias: true,
+		Participant:              &domain.ParticipantContext{Alias: "member", QQID: "990001", Memories: []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}},
+		State:                    json.RawMessage(`{"self_sender":"agent","trigger_id":"m4","current_image_evidence_untrusted":{"description":"合成图示"},"messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","text":"` + triggerText + `","qq":{"replies":["m2"]}}]}`),
+		TriggerID:                "m4", Turns: map[string]string{"m2": "m1"}, Refs: []string{"m1", "m2", "m3", "m4"},
 		Choices: map[string][]string{
 			"addressee": {"bot", "other", "group", "unknown"}, "relation": {"new"}, "response_need": {"needed"},
 			"reply_path": {"ordinary"}, "control": {"none"},

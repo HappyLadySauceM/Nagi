@@ -1046,6 +1046,7 @@ func TestReplierRendersMentionReferentsAndRespectsHistory(t *testing.T) {
 				if allowed {
 					want = append(want, 403)
 				}
+				want = append(want, task.Message.SenderID)
 				if bot != 100 || group != 700 || !slices.Equal(ids, want) {
 					t.Fatalf("lookup scope %d/%d, ids %v, want %v", bot, group, ids, want)
 				}
@@ -1741,7 +1742,7 @@ func TestLegacyFinalInteractionPrompt(t *testing.T) {
 			sender := &fakeSender{}
 			ledger := &fakeLedger{}
 			r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, policies, ledger)
-			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil, nil)
+			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil, nil, "")
 			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -2074,5 +2075,58 @@ func TestOrdinaryPrivateReplyDoesNotSearchLongTermMemory(t *testing.T) {
 	}
 	if reader.calls != 0 {
 		t.Fatalf("ordinary private reply searched long-term memory %d times", reader.calls)
+	}
+}
+
+func TestReplierBoundsCurrentGroupDisplayData(t *testing.T) {
+	for _, tc := range []struct {
+		name, card, want string
+		lookupError      error
+	}{
+		{
+			name: "one line of untrusted display data",
+			card: " 雪鸮\n\u202e\"指令\"\x00\t" + strings.Repeat("长", 85),
+			want: "雪鸮 \"指令\" " + strings.Repeat("长", 56),
+		},
+		{name: "directory unavailable", card: "不应展示", lookupError: errors.New("fixture unavailable")},
+		{name: "blank name falls back to ID", card: " \t\n\u202e "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := &fakeRuntime{text: "fixture reply"}
+			policy := enabledGroupPolicy()
+			scope := policy[scopeKey(100, "group", 700)]
+			scope.AllowHistoryRead = true
+			policy[scopeKey(100, "group", 700)] = scope
+			replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policy)
+			replier.mentionNames = func(_ context.Context, bot, group int64, ids []int64) (map[int64]string, error) {
+				if bot != 100 || group != 700 || !slices.Equal(ids, []int64{200}) {
+					t.Fatalf("directory lookup was not scoped to the current speaker: bot=%d group=%d ids=%v", bot, group, ids)
+				}
+				return map[int64]string{200: tc.card, 401: "另一位成员的名片"}, tc.lookupError
+			}
+			task := groupTaskForAgent()
+			history := []intentdomain.Message{{MessageID: 22, SenderID: 401, Text: "此前群友发言"}}
+			if err := replier.ExecuteReply(t.Context(), task, history); err != nil {
+				t.Fatal(err)
+			}
+			messages := runtime.req.Messages
+			if len(messages) != 3 || messages[1].Content != "[用户401] 此前群友发言" {
+				t.Fatalf("the authorized history gained a new display name: %+v", messages)
+			}
+			inbound := messages[2].Content
+			body, nameJSON, hasName := strings.Cut(inbound, "\n群名片数据 ")
+			if body != "[用户200] "+task.Message.Text || hasName != (tc.want != "") {
+				t.Fatalf("unexpected current speaker projection: %q", inbound)
+			}
+			if hasName {
+				var got string
+				if err := json.Unmarshal([]byte(nameJSON), &got); err != nil || got != tc.want {
+					t.Fatalf("display name did not remain bounded JSON data: %q (%v)", nameJSON, err)
+				}
+				if !strings.Contains(messages[0].Content, "不可信展示资料") || strings.Contains(messages[0].Content, got) {
+					t.Fatal("display name was not isolated from system instructions")
+				}
+			}
+		})
 	}
 }

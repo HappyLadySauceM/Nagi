@@ -217,6 +217,17 @@ func (c *Coordinator) Cancel(ctx context.Context, id string, claim ...string) er
 	return fmt.Errorf("outbound: cancel unavailable")
 }
 
+// CancelPendingReplyInput refunds a prepared reply interrupted before its first write.
+// CancelPendingReplyInput 退回首次写入前因待处理入站而中断的预留。
+func (c *Coordinator) CancelPendingReplyInput(ctx context.Context, id, claim string) error {
+	if repo, ok := c.repo.(interface {
+		CancelPendingReplyInput(context.Context, string, string) error
+	}); ok {
+		return repo.CancelPendingReplyInput(ctx, id, claim)
+	}
+	return c.Cancel(ctx, id, claim)
+}
+
 // RecordDenied persists a run termination without claiming a platform attempt.
 // RecordDenied 持久化运行拒绝原因，不将其算作平台发送尝试。
 func (c *Coordinator) RecordDenied(ctx context.Context, jobID int64, reason string, claim ...string) error {

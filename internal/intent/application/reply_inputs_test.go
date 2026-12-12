@@ -1,38 +1,89 @@
 package application
 
 import (
-	"bytes"
+	"context"
+	"encoding/json"
 	"testing"
 
 	ct "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	d "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
-func TestReplyInputReviewConfirmsMissingTargetWithoutLaterMessage(t *testing.T) {
-	task := d.Task{Message: d.Message{Text: "想找一篇文章"}}
-	update := d.Message{Text: "找城市规划入门的"}
-	combined := []byte(`{"reply_input":"amends","update_scope":"same_need","original_result":"find_resource","update_result":"find_resource","independent_question":"asks","reply_path":"tool_or_media","refs":["original","update"]}`)
+type replyInputDecisionProbe struct {
+	recorded []ct.ReplyInputDecision
+}
+
+func (p *replyInputDecisionProbe) Record(context.Context, int64, d.FinalDecision, ...string) error {
+	return nil
+}
+
+func (p *replyInputDecisionProbe) ApplyReplyInputDecision(_ context.Context, _ d.Task, decision ct.ReplyInputDecision) (bool, error) {
+	p.recorded = append(p.recorded, decision)
+	return false, nil
+}
+
+func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
+	const sender = 12
 	for _, tc := range []struct {
-		specific string
-		accept   bool
+		name, relation, addressee, control, need string
+		refs                                     []string
+		originSender                             int64
+		segments                                 []ob.Segment
+		want                                     ct.ReplyInputAction
 	}{
-		{"unfilled_target", true},
-		{"specified_target", false},
+		{"supplement", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
+		{"group request material", "supplement", "group", "none", "can_help", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
+		{"redirect", "correction", "other", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"closure shared with another recipient", "closure", "other", "none", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unbound closure", "closure", "other", "none", "none", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"closure with another possible referent", "closure", "other", "none", "none", []string{"m1", "m2", "m3"}, sender, nil, ct.ReplyInputSeparate},
+		{"another sender's closure", "closure", "other", "none", "none", []string{"m1", "m2"}, 99, nil, ""},
+		{"ambiguous closure", "closure", "unknown", "none", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"closure with remaining response", "closure", "other", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"rejected closure control", "closure", "other", "mute_request", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unaddressed stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"rejected redirect", "correction", "other", "mute_request", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"independent question", "new", "bot", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"uncited origin", "correction", "other", "none", "needed", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"different sender", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, 99, nil, ""},
+		{"foreign mention", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, sender, []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "99"}}}, ct.ReplyInputSeparate},
 	} {
-		t.Run(tc.specific, func(t *testing.T) {
-			var calls int
-			accepted, route, err := ReviewReplyInput(task, nil, update, func(req ct.GroupParticipationRequest) ([]byte, error) {
-				calls++
-				if calls == 1 {
-					return combined, nil
+		t.Run(tc.name, func(t *testing.T) {
+			window := RelationShadowInput{TriggerID: "m2", PendingRequestID: "m1", Messages: []RelationShadowMessage{
+				{ID: "m1", Sender: "member_1", rowID: 100, PlatformMessageID: 101, senderID: tc.originSender},
+				{ID: "m3", Sender: "member_2", rowID: 105, PlatformMessageID: 105, senderID: 99},
+				{ID: "m2", Sender: "member_1", rowID: 110, PlatformMessageID: 111, senderID: sender},
+			}}
+			freeze := FreezeParticipationWindow(window)
+			freeze.PendingReplyInputJobID = 71
+			raw, err := json.Marshal(map[string]any{"relation": tc.relation, "addressee": tc.addressee, "control": tc.control, "response_need": tc.need, "reply_path": "tool_or_media", "refs": tc.refs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			freeze.First.Response = string(raw)
+			probe := &replyInputDecisionProbe{}
+			decider := &Decider{recorder: probe}
+			task := d.Task{BotID: 1, Message: d.Message{RowID: 110, MessageID: 111, SenderID: sender, Text: "更详细一点"}, Segments: tc.segments}
+			final := d.FinalDecision{RunID: "recorded", Snapshot: &d.DecisionSnapshot{
+				Input:          d.SnapshotInput{GroupParticipationFreeze: freeze},
+				Classification: d.Classification{Available: true},
+			}}
+			if tc.name == "stop" {
+				final.ReasonCode = d.ReasonStopRequested
+			}
+			if err := decider.applyCommittedReplyInput(t.Context(), task, final); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(probe.recorded) != 0 {
+					t.Fatal("unrelated origin was passed to storage")
 				}
-				if calls != 2 || bytes.Contains(req.State, []byte(update.Text)) || !bytes.Contains(req.State, []byte(task.Message.Text)) {
-					t.Fatalf("source-only review received %s", req.State)
-				}
-				return []byte(`{"original_specific":"` + tc.specific + `","refs":["original"]}`), nil
-			})
-			if err != nil || accepted != tc.accept || calls != 2 || accepted && route != d.ReplyPathToolMedia {
-				t.Fatalf("accepted=%t path=%s calls=%d err=%v", accepted, route, calls, err)
+				return
+			}
+			if len(probe.recorded) != 1 || probe.recorded[0].Action != tc.want || probe.recorded[0].OriginRowID != 100 {
+				t.Fatalf("persisted result = %+v, action = %s", probe.recorded, tc.want)
 			}
 		})
 	}

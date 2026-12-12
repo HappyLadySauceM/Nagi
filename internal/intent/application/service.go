@@ -361,6 +361,9 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			return decisionPersistenceError{cause: err}
 		}
 		if found {
+			if err := d.applyCommittedReplyInput(ctx, task, decision); err != nil {
+				return err
+			}
 			if decision.Snapshot == nil || !decision.Snapshot.Input.GenerationEligible || !policy.Enabled || !policy.StoreMessages ||
 				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode {
 				return nil
@@ -438,7 +441,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		runID = id
 		defer func() {
 			var resume waitResumeError
-			if runErr == nil || errors.As(runErr, &resume) {
+			if runErr == nil || errors.As(runErr, &resume) || errors.Is(runErr, contracts.ErrReplyInputDeferred) {
 				return
 			}
 			state, reason := "failed", "decision_failed"
@@ -794,6 +797,9 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	}
 
 	if err := record(&decision); err != nil {
+		return err
+	}
+	if err := d.applyCommittedReplyInput(ctx, task, decision); err != nil {
 		return err
 	}
 	d.logger.Info("intent decided",
@@ -1419,8 +1425,17 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				task.ObservedGroupQuestion = decision.ReasonCode == domain.ReasonWaitUnanswered
 				task.SupplementGroupAnswer = task.ObservedGroupQuestion && participation.Resolution == "partial"
 				task.MergeBeforeSend = !task.ObservedGroupQuestion &&
-					(participation.Relation == domain.GroupRelationDirected ||
+					(participation.Relation == domain.GroupRelationDirected || participation.Relation == domain.GroupRelationOpen ||
 						participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound)
+				input := decision.Snapshot.Input
+				in := domain.Input{Task: task, CallIdentity: input.CallIdentity, BotName: input.BotName, Request: input.Request, Focus: input.Focus}
+				var meta domain.MetadataSignals
+				if input.GroupParticipationFreeze != nil && input.GroupParticipationFreeze.Metadata != nil {
+					meta = *input.GroupParticipationFreeze.Metadata
+				} else {
+					meta = d.metadataSignals(ctx, task, in)
+				}
+				task.ProvisionalReplyRecipient = verifyReplyRecipientBeforeSend(in, decision.Snapshot.Classification, meta, decision)
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)
@@ -1581,11 +1596,10 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               snapshotTask(in), BotName: in.BotName, CallIdentity: in.CallIdentity,
 				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
-				GroupParticipationEvidence:     snapshotGroupParticipationEvidence(in, cls),
-				GroupParticipationFreeze:       cls.ParticipationFreeze,
-				VerifyReplyRecipientBeforeSend: verifyReplyRecipientBeforeSend(in, cls, meta, *decision),
-				IndependentQuestion:            independentQuestion(in, cls),
-				HistoryWindowSkipped:           in.HistoryWindowSkipped, Activity: in.Activity,
+				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
+				GroupParticipationFreeze:   cls.ParticipationFreeze,
+				IndependentQuestion:        independentQuestion(in, cls),
+				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
 			Classification: cls, Prompt: in.Prompt, HardRule: hard,

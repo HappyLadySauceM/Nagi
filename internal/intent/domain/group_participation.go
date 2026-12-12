@@ -46,6 +46,7 @@ type GroupParticipationResult struct {
 	ExpiredCandidateID   string            `json:"expired_candidate_id,omitempty"`
 	HistoricalReplyID    int64             `json:"historical_reply_id,omitempty"`
 	CandidateBound       bool              `json:"candidate_bound,omitempty"`
+	PendingRequestBound  bool              `json:"pending_request_bound,omitempty"`
 	CandidateID          string            `json:"candidate_id,omitempty"`
 	Refs                 []string          `json:"refs,omitempty"`
 	EvidenceMessageIDs   []int64           `json:"evidence_message_ids,omitempty"`

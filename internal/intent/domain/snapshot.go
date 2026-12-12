@@ -21,17 +21,18 @@ const RetiredIntentPolicy = "retired_intent_policy"
 // needed to replay one group participation decision.
 // GroupParticipationFreeze 保存回放一条群聊参与决策所需的证据窗口与模型调用。
 type GroupParticipationFreeze struct {
-	Version          int                    `json:"version"`
-	Window           json.RawMessage        `json:"window"`
-	Messages         []ParticipationMessage `json:"messages"`
-	Turns            []ParticipationTurn    `json:"turns,omitempty"`
-	WaitingReplyID   int64                  `json:"waiting_reply_id,omitempty"`
-	WaitingReferents bool                   `json:"waiting_referents,omitempty"`
-	MergeCandidate   bool                   `json:"merge_candidate,omitempty"`
-	Images           []ParticipationImage   `json:"images,omitempty"`
-	First            ParticipationCall      `json:"first"`
-	Metadata         *MetadataSignals       `json:"metadata,omitempty"`
-	FinalRelation    string                 `json:"final_relation,omitempty"`
+	Version                int                    `json:"version"`
+	Window                 json.RawMessage        `json:"window"`
+	Messages               []ParticipationMessage `json:"messages"`
+	Turns                  []ParticipationTurn    `json:"turns,omitempty"`
+	WaitingReplyID         int64                  `json:"waiting_reply_id,omitempty"`
+	WaitingReferents       bool                   `json:"waiting_referents,omitempty"`
+	MergeCandidate         bool                   `json:"merge_candidate,omitempty"`
+	Images                 []ParticipationImage   `json:"images,omitempty"`
+	First                  ParticipationCall      `json:"first"`
+	Metadata               *MetadataSignals       `json:"metadata,omitempty"`
+	FinalRelation          string                 `json:"final_relation,omitempty"`
+	PendingReplyInputJobID int64                  `json:"pending_reply_input_job_id,omitempty"`
 }
 
 type ParticipationMessage struct {
@@ -135,13 +136,10 @@ type SnapshotInput struct {
 	Engine               EngineConfig
 	Now                  time.Time
 
-	// Keep the stored key for pending deliveries written by earlier versions.
-	// 旧版本写入的待发送任务继续使用原有数据库键。
-	VerifyReplyRecipientBeforeSend bool                      `json:"ReviewAddresseeBeforeSend,omitempty"`
-	IndependentQuestion            bool                      `json:",omitempty"`
-	GroupParticipation             bool                      `json:",omitempty"`
-	GroupParticipationEvidence     []Message                 `json:",omitempty"`
-	GroupParticipationFreeze       *GroupParticipationFreeze `json:"group_participation_freeze,omitempty"`
+	IndependentQuestion        bool                      `json:",omitempty"`
+	GroupParticipation         bool                      `json:",omitempty"`
+	GroupParticipationEvidence []Message                 `json:",omitempty"`
+	GroupParticipationFreeze   *GroupParticipationFreeze `json:"group_participation_freeze,omitempty"`
 }
 
 // DecisionSnapshot stores the original input, classification and prompt

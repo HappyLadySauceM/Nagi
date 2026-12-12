@@ -369,7 +369,7 @@ func (r *Repo) ClaimReadyJobs(ctx context.Context, limit int) ([]domain.Job, err
  AND (c.kind<>'group' OR j.source_kind<>'incoming' OR candidate.job_id IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM group_topic_routes route WHERE route.id=m.id AND route.status IN ('pending','routing')
   AND route.deadline>clock_timestamp() AND EXISTS(SELECT 1 FROM group_topic_route_candidates candidate WHERE candidate.route_id=route.id))
- AND j.next_run_at<=clock_timestamp()` + ordering.ClaimOrderGuard
+ AND j.next_run_at<=clock_timestamp()` + ordering.ReplyInputQueueGuard + ordering.ClaimOrderGuard
 	locked, err := tx.Query(ctx, `SELECT c.id FROM conversations c WHERE EXISTS (`+readyJob+`)
  ORDER BY c.id LIMIT $1 FOR UPDATE OF c SKIP LOCKED`, limit)
 	if err != nil {

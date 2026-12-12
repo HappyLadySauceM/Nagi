@@ -205,7 +205,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		must(err)
 		return intentdomain.Input{Task: task, Policy: policy, Now: time.Now(), BotName: "Nagi", GroupParticipation: true, UseParticipantContext: live}
 	}
-	run := func(in intentdomain.Input, allowed bool) intentdomain.Classification {
+	check := func(in intentdomain.Input, allowed bool, field string) intentdomain.Classification {
 		t.Helper()
 		before := calls.Load()
 		answer, err := router.Decide(ctx, in)
@@ -217,12 +217,16 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		select {
 		case state := <-requests:
-			for _, value := range []string{"current_participant", strconv.FormatInt(sender, 10), card, profileMemory, groupMemory, relationshipMemory, relevantFact} {
+			for _, value := range []string{field, strconv.FormatInt(sender, 10), card, profileMemory, groupMemory, relationshipMemory, relevantFact} {
 				if strings.Contains(state, value) != allowed {
 					t.Fatalf("authorization mismatch for %s", value)
 				}
 			}
-			for _, value := range []string{strconv.FormatInt(peer, 10), peerCard, peerMemory, otherGroupCard} {
+			opposite := "current_participant"
+			if field == opposite {
+				opposite = "speaker_background_untrusted"
+			}
+			for _, value := range []string{opposite, strconv.FormatInt(peer, 10), peerCard, peerMemory, otherGroupCard} {
 				if strings.Contains(state, value) {
 					t.Fatalf("unrelated identity or memory present: %s", value)
 				}
@@ -231,6 +235,9 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			t.Fatal("expected one model request")
 		}
 		return answer
+	}
+	run := func(in intentdomain.Input, allowed bool) intentdomain.Classification {
+		return check(in, allowed, "speaker_background_untrusted")
 	}
 	run(input(task, true), false)
 	version, err := catalog.SetIntentMemoryGrant(ctx, bot, group, true, dest.Fingerprint, revision.Version, "fixture")
@@ -265,6 +272,18 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	replay.FixedBackground, replay.UseParticipantContext = true, false
 	replay.FrozenParticipation, replay.FrozenBackground = out.ParticipationFreeze, out.BackgroundEvidence
 	run(replay, true)
+	oldWindow, ok := intentapp.RestoreParticipationWindow(out.ParticipationFreeze)
+	if !ok {
+		t.Fatal("participant replay evidence is incomplete")
+	}
+	legacy := *out.ParticipationFreeze
+	legacyRequest := participationCallRequest(oldWindow, &intentdomain.ParticipantContext{}, nil)
+	legacyRequest.LeadingNameCall = false
+	legacyRequest.SpeakerBackgroundByAlias = false
+	legacy.First = captureParticipationCall(legacyRequest, dest.Fingerprint, model.Protocol, model.Model)
+	replay.FrozenParticipation = &legacy
+	check(replay, true, "current_participant")
+	replay.FrozenParticipation = out.ParticipationFreeze
 	setCard("SYNTH_RENAMED")
 	before = calls.Load()
 	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_participant_changed" || calls.Load() != before {

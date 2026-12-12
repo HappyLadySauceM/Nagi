@@ -67,16 +67,23 @@ type participationMessage struct {
 	QQ               struct{ Replies []string }
 }
 
+const pendingRelationSeparator = "@"
+
 // participationRefChoices uses SystemOne's single-choice contract to select a verified reference set.
 // participationRefChoices 使用 SystemOne 的单选契约选择成组的证据引用。
-func participationRefChoices(req contracts.GroupParticipationRequest, messages map[string]participationMessage) map[string]string {
+func participationRefChoices(req contracts.GroupParticipationRequest, messages map[string]participationMessage, pendingID string) map[string]string {
 	criteria := make(map[string]string)
 	add := func(refs []string, label string) {
 		criteria[strings.Join(refs, ",")] = label
 	}
 	add([]string{req.TriggerID}, "只有触发消息支持此判断")
+	if pendingID != "" {
+		add([]string{req.TriggerID}, "仅需要当前触发，没有额外的会话证据")
+	}
 	for _, id := range req.Refs {
-		if id != req.TriggerID {
+		if id == pendingID {
+			add([]string{req.TriggerID, id}, "当前触发和同一发言者尚未收到回复的原请求 "+id+"；仅用于本条确实补充、订正、转交或结束这项原请求")
+		} else if id != req.TriggerID {
 			add([]string{req.TriggerID, id}, "触发与支持判断的消息 "+id)
 		}
 		if source := req.Turns[id]; id != req.TriggerID && source != "" && source != req.TriggerID {
@@ -91,8 +98,10 @@ func participationRefChoices(req contracts.GroupParticipationRequest, messages m
 
 func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map[string]jevQuestion {
 	var window struct {
-		Messages  []participationMessage
-		SelfNames map[string]string `json:"self_names"`
+		Messages         []participationMessage
+		SelfNames        map[string]string `json:"self_names"`
+		PendingRequestID string            `json:"pending_request_id"`
+		CurrentImage     map[string]string `json:"current_image_evidence_untrusted"`
 	}
 	_ = json.Unmarshal(req.State, &window)
 	messages := make(map[string]participationMessage, len(window.Messages))
@@ -102,6 +111,20 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 	questions := make(map[string]jevQuestion, len(req.Choices)+1)
 	trigger, _ := json.Marshal(messages[req.TriggerID].Text)
 	botNames, _ := json.Marshal(window.SelfNames)
+	pendingID := window.PendingRequestID
+	pending := messages[pendingID]
+	var pendingEvidence string
+	if pending.ID == "" || pending.ID == req.TriggerID || pending.Sender == "" || pending.Sender != messages[req.TriggerID].Sender || !slices.Contains(req.Refs, pendingID) {
+		pendingID = ""
+	} else {
+		prior, _ := json.Marshal(pending.Text)
+		pendingEvidence = "同一发言者的两条消息。待答原请求 " + pendingID + "：" + string(prior) +
+			"；当前触发 " + req.TriggerID + "：" + string(trigger) + "。"
+		if description := window.CurrentImage["description"]; description != "" {
+			caption, _ := json.Marshal(description)
+			pendingEvidence += "当前附件的不可信视觉说明：" + string(caption) + "。只可用于判断附件与任务是否相关。"
+		}
+	}
 	for key, options := range req.Choices {
 		criteria := make(map[string]string, len(options))
 		for _, option := range options {
@@ -117,35 +140,62 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 		instructions := req.Instructions + "\n只为 " + key + " 选择一个值，结合其他字段的含义与同一组证据。"
 		switch key {
 		case "addressee":
-			instructions = "这条发言现在说给谁？先核对当前正文的呼语，再看 QQ 寻址及历史。同一话题中明确呼唤其他人时选 " +
+			recipientQuestion := "这条发言现在说给谁？先核对当前正文的呼语，再看 QQ 寻址及历史。同一话题中明确呼唤其他人时选 " +
 				participationRecipientLabels["other"] + "。任何群友都可以回答的公开求助选 " + participationRecipientLabels["group"] +
 				"。当前明确向机器人发言选 " + participationRecipientLabels["bot"] + "。缺少收话依据选 " +
-				participationRecipientLabels["unknown"] + "。机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger) + "\n" + instructions
+				participationRecipientLabels["unknown"] + "。"
+			recipientEvidence := "机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger)
+			if req.SpeakerBackgroundByAlias {
+				instructions = contracts.ParticipantRecipientInstructions + "\n" + recipientQuestion + "\n" + instructions + "\n" + recipientEvidence
+			} else {
+				instructions = recipientQuestion + recipientEvidence + "\n" + instructions
+			}
+			if req.LeadingNameCall {
+				instructions = contracts.LeadingNameCallEvidence + "\n" + instructions
+				criteria[participationRecipientLabels["bot"]] = "原文开头是已由服务端核对的机器人呼语，随后的问题或请求就说给这个机器人。当前发言者与机器人是不同的人。"
+				criteria[participationRecipientLabels["other"]] = "当前正文或 QQ 寻址给出具体的其他听者，并实际向该听者说话。不是正在说话的发言人，也不是仅被提及、引用或讨论的人。"
+			}
 		case "response_need":
 			instructions = "当前触发是否仍需要一个实质性回应？公开询问任意群友且确有可填补的缺口时选 can_help。还没发的截图或日志属于预告；普通分享、致谢及收尾选 none。触发正文作为证据：" + string(trigger) + "\n" + instructions
 		}
-		if req.ReplyHeadID != "" {
+		if pendingID != "" {
 			switch key {
-			case "original_result", "update_result", "independent_question", "original_specific":
-				id := req.TriggerID
-				if key == "original_result" || key == "original_specific" {
-					id = "original"
+			case "relation":
+				instructions = pendingEvidence + "\n它是对原请求做了什么，还是独立发言？"
+				criteria["new"] = "可独立理解的新需求、闲聊或分享，无须修改原请求，也没有给原请求提供材料。"
+				for relation, description := range map[string]string{
+					"supplement": "给这条待答原请求补上所需材料或条件，例如原先请排错，现在提交相关故障截图，任务目标不变。",
+					"correction": "修改这条待答原请求的收话人或具体要求。明确把之前的问题改交别人回答也属于 correction。",
+					"closure":    "明确结束、撤回或报告解决这条待答原请求，无须它再交付。",
+				} {
+					criteria[relation+pendingRelationSeparator+pendingID] = description
+					if len(req.Turns) == 0 {
+						delete(criteria, relation)
+					} else {
+						criteria[relation] += " 此选项只适用于已送达的另一回合。"
+					}
 				}
-				quote, _ := json.Marshal(messages[id].Text)
-				instructions += "\n仅判断这一条消息的交付目标、问题性质或对象是否明确。消息：" + string(quote)
+			case "addressee":
+				instructions = pendingEvidence + "\n若本条正在补原请求的材料而没有改向，收话人沿用原请求中的呼语或 QQ 寻址。" +
+					"若明确把同一请求改交别人，选 directed_to_other_person；提到让机器人不用再答不表示仍在请机器人回答。\n" + instructions
 			}
 		}
+
 		questions[key] = jevQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
 	}
-	criteria := participationRefChoices(req, messages)
-	if req.ReplyHeadID != "" && req.ReplyHeadID != req.TriggerID {
-		criteria[req.TriggerID+","+req.ReplyHeadID] = "当前补充和它所订正或补足的原请求"
+	criteria := participationRefChoices(req, messages, pendingID)
+	refsInstructions := req.Instructions + "\n" + req.EvidenceInstructions
+	if pendingID != "" {
+		refsInstructions = pendingEvidence + "\n如果当前正在补材料、改要求、转交或结束原请求，选 " + req.TriggerID + "," + pendingID +
+			"。若当前可独立成立且与原请求无关，则只选 " + req.TriggerID + "。\n" + req.EvidenceInstructions
 	}
-	questions["refs"] = jevQuestion{Type: "choice", Instructions: req.Instructions + "\n" + req.EvidenceInstructions, Criteria: criteria}
+	questions["refs"] = jevQuestion{Type: "choice", Instructions: refsInstructions, Criteria: criteria}
 	if req.UsesParticipantContext {
 		for key, question := range questions {
-			question.Instructions += "\n" + contracts.ParticipantContextInstructions
-			questions[key] = question
+			if key != "addressee" || !req.SpeakerBackgroundByAlias {
+				question.Instructions += "\n" + req.SpeakerInstructions()
+				questions[key] = question
+			}
 		}
 	}
 	return questions
@@ -172,6 +222,7 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		return nil, attempt.Usage, err
 	}
 	fields := make(map[string]any, len(questions))
+	var pendingRef string
 	for key, question := range questions {
 		var answer struct{ Choice, Label, Category string }
 		var selected string
@@ -188,6 +239,10 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		}
 		if key == "refs" {
 			fields[key] = strings.Split(selected, ",")
+		} else if key == "relation" {
+			relation, ref, _ := strings.Cut(selected, pendingRelationSeparator)
+			fields[key] = relation
+			pendingRef = ref
 		} else if key == "addressee" {
 			for label, choice := range participationRecipientLabels {
 				if choice == selected {
@@ -198,6 +253,14 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 		} else {
 			fields[key] = selected
 		}
+	}
+	// An explicitly selected relation to the pending message cites that message.
+	// 显式选择绑定到未发送原请求的关系时，该原请求本身就是引用。
+	refs, _ := fields["refs"].([]string)
+	recipient, relation := fields["addressee"], fields["relation"]
+	if pendingRef != "" && len(refs) == 1 && refs[0] == req.TriggerID &&
+		(recipient == "bot" || relation == "supplement" && recipient == "group" || relation == "correction" && recipient == "other") {
+		fields["refs"] = append(refs, pendingRef)
 	}
 	raw, err := json.Marshal(fields)
 	return raw, attempt.Usage, err

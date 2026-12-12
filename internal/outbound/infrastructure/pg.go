@@ -114,6 +114,7 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 			return domain.Record{}, fmt.Errorf("outbound: invalid payload metadata")
 		}
 	}
+	_, explicitPayload := object["params"]
 	if in.ChargeChars == 0 {
 		in.ChargeChars = len([]rune(in.Text))
 	}
@@ -229,20 +230,32 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 	if control != hasProposal || (control && (source != "memory_consent_prompt" || sourceKind != "group" || in.TargetKind != sourceKind || in.TargetID != sourceTarget)) || (!control && source != "incoming") {
 		return domain.Record{}, domain.ErrConsentSendDenied
 	}
+	strict := derived || control
+	currentGroupReply := !strict && sourceKind == "group" && in.TargetKind == sourceKind && in.TargetID == sourceTarget
 	var changedSlot bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_outbound_messages old WHERE old.job_id=$1 AND old.claim_token IS DISTINCT FROM $2::uuid AND (
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_outbound_messages old JOIN message_jobs j ON j.id=old.job_id
+ WHERE old.job_id=$1 AND old.claim_token IS DISTINCT FROM $2::uuid AND (
  (old.payload @> '{"cross_group_fact":true}'::jsonb AND (NOT $4 OR old.tool_call_id IS DISTINCT FROM $3))
  OR (old.status IN ('sending','sent','unknown') AND $4)
  OR old.error_code='consent_resume_evidence_missing'
  OR ((old.tool_call_id LIKE 'explicit:v1:%' OR old.tool_call_id LIKE 'explicit:consent:v1:%' OR (COALESCE(old.tool_call_id,'') NOT IN ('final','memory_consent_prompt') AND (old.payload ? 'params' OR old.action='qq.send_voice_current')))
-  AND NOT ($4 AND old.tool_call_id=$3 AND old.payload @> '{"cross_group_fact":true}'::jsonb))))`, in.JobID, in.ClaimToken, in.ToolCallID, derived).Scan(&changedSlot); err != nil {
+  AND NOT ($4 AND old.tool_call_id=$3 AND old.payload @> '{"cross_group_fact":true}'::jsonb)
+  AND NOT ($5 AND old.status='cancelled' AND old.error_code=$6 AND old.platform_message_id IS NULL
+    AND old.target_kind='group' AND old.target_id=$7 AND old.action IN ('send_msg','send_group_msg')
+    AND old.tool_call_id ~ '^explicit:v1:[0-9a-f]{64}(:inputs:[1-9][0-9]*)?$'
+    AND old.payload ? 'params' AND NOT (old.payload ? 'cross_group_fact')
+    AND NOT (j.reply_input_state @> '{"tool_write":true}')
+    AND NOT EXISTS(SELECT 1 FROM messages WHERE outbound_id=old.id)
+    AND NOT EXISTS(SELECT 1 FROM agent_outbound_messages written WHERE written.job_id=old.job_id
+      AND written.status IN ('sending','sent','unknown','failed'))))))`,
+		in.JobID, in.ClaimToken, in.ToolCallID, derived, currentGroupReply, pendingReplyInputCancellation, sourceTarget).Scan(&changedSlot); err != nil {
 		return domain.Record{}, err
 	}
 	if changedSlot {
 		return domain.Record{}, domain.ErrConsentSendDenied
 	}
-	strict := derived || control
 	var reusable *domain.Record
+	var retryPendingReply, rebindReply bool
 	var previousClaim string
 	var storedPermit, storedDependencies []byte
 	if in.ToolCallID != "" {
@@ -254,7 +267,11 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
  charge_chars,claim_token::text,COALESCE(error_code,''),send_permit,memory_dependencies FROM agent_outbound_messages
  WHERE job_id=$1 AND tool_call_id=$2 FOR UPDATE`, in.JobID, in.ToolCallID, in.Payload).Scan(&old.ID, &old.Sequence, &old.Text, &status, &old.PlatformMessageID, &old.TargetKind, &old.TargetID, &old.Action, &old.Payload, &samePayload, &old.ChargeChars, &previousClaim, &reason, &storedPermit, &storedDependencies)
 		if err == nil {
-			if old.Text != in.Text || old.TargetKind != in.TargetKind || old.TargetID != in.TargetID || old.Action != in.Action || !samePayload || old.ChargeChars != in.ChargeChars {
+			retryPendingReply = currentGroupReply && status == string(domain.StatusCancelled) &&
+				reason == pendingReplyInputCancellation && old.PlatformMessageID == 0
+			rebindReply = retryPendingReply && !explicitPayload
+			if old.TargetKind != in.TargetKind || old.TargetID != in.TargetID || old.Action != in.Action ||
+				!rebindReply && (old.Text != in.Text || !samePayload || old.ChargeChars != in.ChargeChars) {
 				return domain.Record{}, fmt.Errorf("outbound: conflicting tool call")
 			}
 			if status == string(domain.StatusCancelled) {
@@ -262,7 +279,7 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 					if previousClaim == in.ClaimToken || reason != "lease_expired_prepared_refunded" || old.PlatformMessageID != 0 {
 						return domain.Record{}, domain.ErrConsentSendDenied
 					}
-				} else if reason != "" && reason != "lease_recovered" {
+				} else if reason != "" && reason != "lease_recovered" && !retryPendingReply {
 					return domain.Record{}, &domain.TransitionError{RecordID: old.ID, From: domain.StatusCancelled, To: domain.StatusPrepared}
 				}
 				reusable = &old
@@ -398,16 +415,23 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 		updated, err := tx.Exec(ctx, `UPDATE agent_outbound_messages o
  SET status='prepared',platform_message_id=NULL,error_code=NULL,run_id=$2,claim_token=$3::uuid,
      created_at=statement_timestamp(),updated_at=statement_timestamp(),
-     payload=CASE WHEN $5 THEN jsonb_set(o.payload,'{lease_recoveries}',
+     text_content=CASE WHEN $6 THEN $7 ELSE o.text_content END,
+     charge_chars=CASE WHEN $6 THEN $8 ELSE o.charge_chars END,
+     payload=CASE WHEN $6 THEN $9::jsonb WHEN $5 THEN jsonb_set(o.payload,'{lease_recoveries}',
          COALESCE(o.payload->'lease_recoveries','[]'::jsonb) || jsonb_build_array(jsonb_build_object(
              'reason',o.error_code,'refunded_at',o.updated_at,'reserved_at',statement_timestamp(),
              'messages',1,'chars',o.charge_chars,'new_attempt',j.attempts))) ELSE o.payload END
  FROM message_jobs j
  WHERE o.id=$1 AND o.status='cancelled' AND o.claim_token=$4::uuid AND j.id=o.job_id
    AND j.status='processing' AND j.claim_token=$3::uuid AND j.lease_expires_at>clock_timestamp()
+   AND (NOT $10 OR (o.error_code=$11 AND o.platform_message_id IS NULL
+    AND NOT (j.reply_input_state @> '{"tool_write":true}')
+    AND NOT EXISTS(SELECT 1 FROM messages WHERE outbound_id=o.id)
+    AND NOT EXISTS(SELECT 1 FROM agent_outbound_messages written WHERE written.job_id=o.job_id
+        AND written.status IN ('sending','sent','unknown','failed'))))
    AND (NOT $5 OR (o.error_code='lease_expired_prepared_refunded' AND o.platform_message_id IS NULL
         AND jsonb_typeof(o.payload)='object' AND jsonb_typeof(COALESCE(o.payload->'lease_recoveries','[]'::jsonb))='array'))`,
-			record.ID, record.RunID, in.ClaimToken, previousClaim, strict)
+			record.ID, record.RunID, in.ClaimToken, previousClaim, strict, rebindReply, in.Text, in.ChargeChars, in.Payload, retryPendingReply, pendingReplyInputCancellation)
 		if err != nil {
 			return domain.Record{}, err
 		}
@@ -741,12 +765,27 @@ func (r *Repo) Cancel(ctx context.Context, id string, claim ...string) error {
 	if len(claim) != 1 || claim[0] == "" {
 		return ErrLeaseLost
 	}
+	return r.cancelPrepared(ctx, id, claim[0], false)
+}
+
+const pendingReplyInputCancellation = "reply_inputs_pending"
+
+// CancelPendingReplyInput allows a reply cancelled before writing to be regenerated.
+// CancelPendingReplyInput 允许因待处理入站在写入前取消的回复重新生成。
+func (r *Repo) CancelPendingReplyInput(ctx context.Context, id, claim string) error {
+	return r.cancelPrepared(ctx, id, claim, true)
+}
+
+func (r *Repo) cancelPrepared(ctx context.Context, id, claim string, pendingReplyInput bool) error {
+	if claim == "" {
+		return ErrLeaseLost
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := lockDelivery(ctx, tx, id, claim[0]); err != nil {
+	if err := lockDelivery(ctx, tx, id, claim); err != nil {
 		return err
 	}
 	var state string
@@ -759,7 +798,19 @@ func (r *Repo) Cancel(ctx context.Context, id string, claim ...string) error {
 	if state != "prepared" {
 		return &domain.TransitionError{RecordID: id, From: domain.Status(state), To: domain.StatusCancelled}
 	}
-	result, err := tx.Exec(ctx, `WITH cancelled AS(UPDATE agent_outbound_messages SET status='cancelled',updated_at=clock_timestamp() WHERE id=$1 AND status='prepared' AND claim_token=$2::uuid AND EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=agent_outbound_messages.job_id AND j.status='processing' AND j.claim_token=agent_outbound_messages.claim_token AND j.lease_expires_at>clock_timestamp()) RETURNING job_id,charge_chars chars) UPDATE agent_run_budgets b SET reserved_messages=GREATEST(0,reserved_messages-1),reserved_chars=GREATEST(0,reserved_chars-c.chars) FROM cancelled c WHERE b.job_id=c.job_id`, id, claim[0])
+	result, err := tx.Exec(ctx, `WITH cancelled AS (
+ UPDATE agent_outbound_messages o SET status='cancelled',updated_at=clock_timestamp(),
+ error_code=CASE WHEN $3 AND o.platform_message_id IS NULL AND o.target_kind='group' AND NOT (o.payload ? 'cross_group_fact')
+  AND (o.action='send_group_msg' AND o.tool_call_id ~ '^final(:part:1)?(:inputs:[1-9][0-9]*)?$' AND NOT (o.payload ? 'params')
+   OR o.action IN ('send_msg','send_group_msg') AND o.tool_call_id ~ '^explicit:v1:[0-9a-f]{64}(:inputs:[1-9][0-9]*)?$' AND o.payload ? 'params')
+  AND NOT EXISTS(SELECT 1 FROM messages WHERE outbound_id=o.id)
+  AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=o.conversation_id AND c.kind='group' AND c.target_id=o.target_id)
+  THEN $4 ELSE o.error_code END
+ WHERE o.id=$1 AND o.status='prepared' AND o.claim_token=$2::uuid
+ AND EXISTS (SELECT 1 FROM message_jobs j WHERE j.id=o.job_id AND j.status='processing' AND j.claim_token=o.claim_token AND j.lease_expires_at>clock_timestamp())
+ RETURNING job_id,charge_chars
+ ) UPDATE agent_run_budgets b SET reserved_messages=GREATEST(0,reserved_messages-1),reserved_chars=GREATEST(0,reserved_chars-c.charge_chars)
+ FROM cancelled c WHERE b.job_id=c.job_id`, id, claim, pendingReplyInput, pendingReplyInputCancellation)
 	if err != nil {
 		return err
 	}
