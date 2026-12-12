@@ -272,6 +272,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	legacy := *out.ParticipationFreeze
 	legacyRequest := participationCallRequest(oldWindow, &intentdomain.ParticipantContext{}, nil)
 	legacyRequest.LeadingNameCall = false
+	legacyRequest.ParticipantLast = false
 	legacy.First = captureParticipationCall(legacyRequest, dest.Fingerprint, model.Protocol, model.Model)
 	replay.FrozenParticipation = &legacy
 	run(replay, true)

@@ -140,10 +140,16 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 		instructions := req.Instructions + "\n只为 " + key + " 选择一个值，结合其他字段的含义与同一组证据。"
 		switch key {
 		case "addressee":
-			instructions = "这条发言现在说给谁？先核对当前正文的呼语，再看 QQ 寻址及历史。同一话题中明确呼唤其他人时选 " +
+			recipientQuestion := "这条发言现在说给谁？先核对当前正文的呼语，再看 QQ 寻址及历史。同一话题中明确呼唤其他人时选 " +
 				participationRecipientLabels["other"] + "。任何群友都可以回答的公开求助选 " + participationRecipientLabels["group"] +
 				"。当前明确向机器人发言选 " + participationRecipientLabels["bot"] + "。缺少收话依据选 " +
-				participationRecipientLabels["unknown"] + "。机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger) + "\n" + instructions
+				participationRecipientLabels["unknown"] + "。"
+			recipientEvidence := "机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger)
+			if req.ParticipantLast {
+				instructions = contracts.ParticipantRecipientInstructions + "\n" + recipientQuestion + "\n" + instructions + "\n" + recipientEvidence
+			} else {
+				instructions = recipientQuestion + recipientEvidence + "\n" + instructions
+			}
 			if req.LeadingNameCall {
 				instructions = contracts.LeadingNameCallEvidence + "\n" + instructions
 				criteria[participationRecipientLabels["bot"]] = "原文开头是已由服务端核对的机器人呼语，随后的问题或请求就说给这个机器人。当前发言者与机器人是不同的人。"
@@ -186,8 +192,10 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 	questions["refs"] = jevQuestion{Type: "choice", Instructions: refsInstructions, Criteria: criteria}
 	if req.UsesParticipantContext {
 		for key, question := range questions {
-			question.Instructions += "\n" + contracts.ParticipantContextInstructions
-			questions[key] = question
+			if key != "addressee" || !req.ParticipantLast {
+				question.Instructions += "\n" + contracts.ParticipantContextInstructions
+				questions[key] = question
+			}
 		}
 	}
 	return questions

@@ -205,10 +205,12 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 
 func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext, frozen *intentdomain.GroupParticipationFreeze) intentcontracts.GroupParticipationRequest {
 	req := intentapp.GroupParticipationRequest(window)
-	if frozen != nil && req.LeadingNameCall {
-		var recorded struct{ LeadingNameCall bool }
-		if json.Unmarshal([]byte(frozen.First.Request), &recorded) != nil || !recorded.LeadingNameCall {
-			req.LeadingNameCall = false
+	req.ParticipantLast = participant != nil
+	if frozen != nil && (req.LeadingNameCall || req.ParticipantLast) {
+		var recorded struct{ LeadingNameCall, ParticipantLast bool }
+		if json.Unmarshal([]byte(frozen.First.Request), &recorded) == nil {
+			req.LeadingNameCall = req.LeadingNameCall && recorded.LeadingNameCall
+			req.ParticipantLast = req.ParticipantLast && recorded.ParticipantLast
 		}
 	}
 	req.UsesParticipantContext = participant != nil
