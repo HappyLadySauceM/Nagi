@@ -60,7 +60,7 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 			result.Action = intentcontracts.ReplyInputCancel
 		case wire.Control == string(intentdomain.ControlNone) &&
 			(wire.Addressee == "bot" && wire.Relation == "closure" && wire.ResponseNeed == "none" ||
-				wire.Relation == "correction" && wire.Addressee == "other"):
+				wire.Addressee == "other" && (wire.Relation == "correction" || protocolReplyInputRedirect(origin, update))):
 			result.Action = intentcontracts.ReplyInputCancel
 		case (wire.Addressee == "bot" || wire.Addressee == "group" && wire.Relation == "supplement") && wire.Control == "none" &&
 			(wire.Relation == "supplement" || wire.Relation == "correction") && supportedReplyInput(origin, update):
@@ -215,6 +215,38 @@ func (e ReplyInputMerger) checkReplyInputs(ctx context.Context, task intentdomai
 
 func replyInputText(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 512
+}
+
+// protocolReplyInputRedirect recognizes a direct quote of the original request addressed only to another recipient.
+// protocolReplyInputRedirect 识别仅引用原请求并明确改投另一名收话人的协议消息。
+func protocolReplyInputRedirect(origin intentdomain.Task, update intentdomain.Message) bool {
+	if origin.Message.MessageID == 0 || strings.TrimSpace(update.Text) != "" {
+		return false
+	}
+	quoted, addressed := false, false
+	for _, segment := range update.Segments {
+		switch segment.Type {
+		case ob.SegReply:
+			if quoted || segment.Data["id"] != strconv.FormatInt(origin.Message.MessageID, 10) {
+				return false
+			}
+			quoted = true
+		case ob.SegAt:
+			recipient, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
+			if addressed || err != nil || recipient <= 0 || recipient == origin.BotID || recipient == origin.Message.SenderID ||
+				segment.Data["qq"] != strconv.FormatInt(recipient, 10) {
+				return false
+			}
+			addressed = true
+		case ob.SegText:
+			if strings.TrimSpace(segment.Data["text"]) != "" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return quoted && addressed
 }
 
 func supportedReplyInput(task intentdomain.Task, update intentdomain.Message) bool {

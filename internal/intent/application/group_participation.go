@@ -46,9 +46,14 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}
 	for _, message := range in.Messages {
 		req.Refs = append(req.Refs, message.ID)
+		if message.ID == in.TriggerID && len(message.QQ.Mentions) == 0 && len(message.QQ.Replies) == 0 {
+			called, reference := domain.NameCall(message.Text, in.SelfNames)
+			req.LeadingNameCall = called && !reference
+		}
 	}
 	if in.WaitingRelation != "" {
 		req.WaitingForMaterial = true
+		req.LeadingNameCall = false
 		req.FollowupIDs = in.FollowupIDs
 		req.Instructions = "原消息处于分条等待。核对同人补充是否已提供原请求明确缺少的具体材料，以及群友是否已解决原请求。"
 		req.EvidenceInstructions = "引用触发、交付材料的同人后续消息或实际解决该请求的群友消息。"
@@ -60,7 +65,8 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}
 	req.EvidenceInstructions = "refs 必须包含当前触发。引用机器人作答必须包含该被引用的消息；自然接续、补充、改口和收尾需引用同一发言者自己已送达回合的来源和回复。收尾只选择当前回合。只引用真正支持判断的消息。"
 	if in.PendingRequestID != "" {
-		req.EvidenceInstructions = "pending_request_id 是该发言者当前仍未完成的原请求。若本次补足同一个交付目标（包括发送原请求所需的图片），或订正它，选 supplement 或 correction 并引用原请求和当前触发。若明确改变这个原请求的收话人，选 correction，标记实际收话人并引用这两条消息；明确取消则选 closure。独立新需求、另外找人和单纯分享均不改变原请求。"
+		req.Instructions += "\n服务端的 pending_request_id 是当前发言者仍在生成、尚未发答复的原请求。可比较本条和原请求，无须已送达答复。补充同一任务的材料或条件选 supplement；明确改动原要求或把同一个请求转给别人选 correction；明确撤回同一个请求选 closure；另起需求或闲聊选 new。提供原问题所需材料时，若没有改向，沿用原收话人和回应需求。"
+		req.EvidenceInstructions = "refs 必须含当前触发。补足、订正、改向或撤回待答原请求时，也必须引用 pending_request_id。无关材料、独立需求或者另找人聊其他事不得引用它。"
 	}
 	req.Turns = make(map[string]string)
 	for _, candidate := range slices.Concat(in.Interactions, in.RecentExpired) {

@@ -41,7 +41,8 @@ import (
 )
 
 func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
-	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure"} {
+	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "quoted_redirect", "quoted_other_comment",
+		"failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure"} {
 		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
 	}
 }
@@ -69,6 +70,12 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	} else if mode == "redirect" {
 		update = "刚才那条还是请群里的同学看吧"
 		updateSegments = []ob.Segment{ob.Text(update)}
+	} else if mode == "quoted_redirect" || mode == "quoted_other_comment" {
+		update, updateSegments = "", []ob.Segment{ob.Reply(ob.MessageID(rootPlatform)), {Type: ob.SegAt, Data: map[string]string{"qq": "7816"}}}
+		if mode == "quoted_other_comment" {
+			update = "只是给你看看我刚才发了什么"
+			updateSegments = append(updateSegments, ob.Text(update))
+		}
 	} else if mode == "stop" || mode == "unaddressed_stop" {
 		update = "Nagi，刚才请你查的任务先停一下"
 		updateSegments = []ob.Segment{ob.Text(update)}
@@ -136,6 +143,8 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				relation = "supplement"
 			case "redirect":
 				addressee, relation = "directed_to_other_person", "correction"
+			case "quoted_redirect", "quoted_other_comment":
+				addressee, relation, responseNeed = "directed_to_other_person", "new", "none"
 			case "stop", "unaddressed_stop":
 				relation, responseNeed, control = "closure", "none", "stop_task"
 			case "closure":
@@ -148,8 +157,17 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
+			var relationQuestion struct {
+				Criteria map[string]string
+			}
+			_ = json.Unmarshal(request.Questions["relation"], &relationQuestion)
+			boundRelation := relation + "@" + window.PendingRequestID
+			if _, allowed := relationQuestion.Criteria[boundRelation]; allowed {
+				relation = boundRelation
+			}
 			if mode == "picture" {
 				path = "tool_or_media"
+				refs = window.TriggerID
 				if window.CurrentImage["description"] != pictureDescription {
 					t.Error("Jev did not receive the screenshot description")
 				}
@@ -294,7 +312,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		wantVision = 1
 	case "independent":
 		wantWrites = 2
-	case "redirect", "stop", "closure":
+	case "redirect", "quoted_redirect", "stop", "closure":
 		wantWrites = 0
 		if rootState != "cancelled" {
 			t.Fatalf("redirect did not cancel origin: %s", rootState)
@@ -315,7 +333,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		t.Fatalf("platform writes=%d, vision calls=%d, origin=%s update=%s", len(sent), visionCalls.Load(), rootState, updateState)
 	}
 	switch mode {
-	case "independent", "failed", "recalled", "unaddressed_stop", "rejected_redirect", "rejected_closure":
+	case "independent", "failed", "recalled", "unaddressed_stop", "rejected_redirect", "rejected_closure", "quoted_other_comment":
 		var reservations, chargedMessages, chargedChars, sentChars int
 		var body string
 		must(pool.QueryRow(ctx, `SELECT count(*), max(text_content), max(charge_chars)

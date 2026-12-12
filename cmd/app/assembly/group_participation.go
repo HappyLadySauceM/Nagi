@@ -158,7 +158,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		profile, _ := executionSettings(runCtx, r.settings).Models.Selected("intent", 0, "", 0)
 		var usage intentdomain.SemanticUsage
 		answer, err := intentapp.RunGroupParticipation(window, func() ([]byte, error) {
-			req := participationCallRequest(window, in.Background.Participant)
+			req := participationCallRequest(window, in.Background.Participant, frozen)
 			captured := captureParticipationCall(req, dest.Fingerprint, profile.Protocol, profile.Model)
 			if frozen != nil && !sameParticipationCall(&frozen.First, captured) {
 				return nil, errParticipationReplayChanged
@@ -203,8 +203,14 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	return answer, err
 }
 
-func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext) intentcontracts.GroupParticipationRequest {
+func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext, frozen *intentdomain.GroupParticipationFreeze) intentcontracts.GroupParticipationRequest {
 	req := intentapp.GroupParticipationRequest(window)
+	if frozen != nil && req.LeadingNameCall {
+		var recorded struct{ LeadingNameCall bool }
+		if json.Unmarshal([]byte(frozen.First.Request), &recorded) != nil || !recorded.LeadingNameCall {
+			req.LeadingNameCall = false
+		}
+	}
 	req.UsesParticipantContext = participant != nil
 	req.Participant = participant
 	return req
@@ -287,7 +293,7 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return reason
 	}
 	profile, _ := executionSettings(ctx, r.settings).Models.Selected("intent", 0, "", 0)
-	first := captureParticipationCall(participationCallRequest(window, participant), primary.Fingerprint, profile.Protocol, profile.Model)
+	first := captureParticipationCall(participationCallRequest(window, participant, frozen), primary.Fingerprint, profile.Protocol, profile.Model)
 	if !sameParticipationCall(&frozen.First, first) {
 		return "participation_prompt_changed"
 	}

@@ -265,6 +265,17 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	replay.FixedBackground, replay.UseParticipantContext = true, false
 	replay.FrozenParticipation, replay.FrozenBackground = out.ParticipationFreeze, out.BackgroundEvidence
 	run(replay, true)
+	oldWindow, ok := intentapp.RestoreParticipationWindow(out.ParticipationFreeze)
+	if !ok {
+		t.Fatal("participant replay evidence is incomplete")
+	}
+	legacy := *out.ParticipationFreeze
+	legacyRequest := participationCallRequest(oldWindow, &intentdomain.ParticipantContext{}, nil)
+	legacyRequest.LeadingNameCall = false
+	legacy.First = captureParticipationCall(legacyRequest, dest.Fingerprint, model.Protocol, model.Model)
+	replay.FrozenParticipation = &legacy
+	run(replay, true)
+	replay.FrozenParticipation = out.ParticipationFreeze
 	setCard("SYNTH_RENAMED")
 	before = calls.Load()
 	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_participant_changed" || calls.Load() != before {
