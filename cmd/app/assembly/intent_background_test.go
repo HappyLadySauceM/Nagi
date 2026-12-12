@@ -511,6 +511,21 @@ func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
 			router, probe, in := newBackgroundFixture(protocol, server.URL)
 			reader := &currentPictureFixture{data: picture}
 			router.currentImageReader = reader
+			main, err := router.models.ResolveModel(context.Background(), "intent", 0, "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			router.models = intentImageFixtureModels{
+				"intent": main,
+				models.IntentImageDefault: {Profile: models.Profile{
+					ID: "photo", Usage: "generation", Protocol: "openai", Images: true,
+					BaseURL: server.URL, Model: "fixture-photo", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(),
+				}},
+			}
+			router.imageBackground = intentapp.IntentBackground{Scopes: probe, Grants: probe}
+			router.imageSource = func(_ context.Context, in intentdomain.Input, use func([]ob.Segment) error) error {
+				return use(in.Task.Segments)
+			}
 			in.SemanticV3 = true
 			in.Policy = scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}
 			probe.policy = in.Policy
@@ -528,7 +543,9 @@ func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
 				return conn, err
 			}
 			out, _ := router.Decide(context.Background(), in)
-			if reader.reads.Load() != 1 || received.Load() != 0 || out.ExternalRequests != 0 || out.UnknownRequests != 0 || out.BackgroundFailure != "background_history_denied" {
+			if reader.reads.Load() != 1 || received.Load() != 0 || out.ExternalRequests != 0 || out.UnknownRequests != 0 ||
+				out.IntentImage == nil || out.IntentImage.Requests != 0 || out.IntentImage.UnknownRequests != 0 ||
+				out.BackgroundFailure != "background_history_denied" {
 				t.Fatalf("read=%d received=%d classified=%+v", reader.reads.Load(), received.Load(), out)
 			}
 		})

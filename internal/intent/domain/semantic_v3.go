@@ -12,6 +12,7 @@ type SemanticV3Image struct {
 
 type SemanticV3Input struct {
 	CurrentImages  []SemanticV3Image     `json:"-"`
+	CurrentImage   map[string]string     `json:"current_image_evidence_untrusted,omitempty"`
 	SelfSender     string                `json:"self_sender"`
 	SelfNames      map[string]string     `json:"self_names,omitempty"`
 	ReplyMode      string                `json:"reply_mode,omitempty"`

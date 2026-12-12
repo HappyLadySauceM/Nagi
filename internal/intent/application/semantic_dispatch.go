@@ -168,7 +168,7 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 						reason, dispatchErr = dispatch()
 						return dispatchErr
 					})
-				} else if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupParticipation || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
+				} else if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.CurrentImageDisclosure || in.GroupParticipation || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
 						reason = b.checkScope(writeCtx, in, withMemory)
 						if reason == "" && withParticipant {

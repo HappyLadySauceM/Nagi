@@ -25,7 +25,7 @@ export interface ModelProfile {
 export interface ModelView {
   Catalog: {
     Profiles: ModelProfile[];
-    Defaults: Partial<Record<Usage, string>>;
+    Defaults: Partial<Record<Usage | "intent_image", string>>;
     Selections: Record<string, string>;
     HasBilibiliCredential: boolean;
   };

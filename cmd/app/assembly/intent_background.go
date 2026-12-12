@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -39,6 +40,10 @@ func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.Semanti
 
 func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
 	_, dest, _ := r.resolve(ctx)
+	if in.IntentImage == nil {
+		in.IntentImage = answer.IntentImage
+	}
+	ctx = r.withIntentImageDisclosure(ctx, in)
 	if in.FrozenParticipation != nil {
 		if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
 			return reason, nil
@@ -66,6 +71,18 @@ func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain
 			}
 			return "", err
 		}
+	}
+	if fence := intentcontracts.ReplyInputDisclosure(ctx); fence != nil && in.IntentImage != nil && in.IntentImage.Status == intentdomain.IntentImageDescribed {
+		var reason string
+		err := fence(ctx, func() error {
+			var err error
+			reason, err = r.background.WithSemanticResult(ctx, in, answer, dest, use)
+			return err
+		})
+		if errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) {
+			return "intent_image_source_unavailable", nil
+		}
+		return reason, err
 	}
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

@@ -195,10 +195,16 @@ func (g *v3WindowGuard) Complete(written, partial, uncertain bool, reason string
 
 // CurrentIntentImages prepares bounded images from the current trigger only.
 func CurrentIntentImages(ctx context.Context, in domain.Input, reader media.MessageReader) ([]domain.SemanticV3Image, error) {
-	if !slices.ContainsFunc(in.Task.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
+	imageCount := 0
+	for _, seg := range in.Task.Segments {
+		if seg.Type == ob.SegImage {
+			imageCount++
+		}
+	}
+	if imageCount == 0 {
 		return nil, nil
 	}
-	if reader == nil || in.FixedBackground {
+	if reader == nil || in.FixedBackground || imageCount > 4 {
 		return nil, errCurrentIntentImage
 	}
 	parts, err := reader.Parts(ctx, in.Task.BotID, in.Task.ConversationID, in.Task.Segments, in.Task.Message.Text)
@@ -233,12 +239,16 @@ func classifyV3(ctx context.Context, in domain.Input, reader media.MessageReader
 	if err != nil {
 		return domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{"invalid_input"}}}, err
 	}
-	window.CurrentImages, err = CurrentIntentImages(ctx, in, reader)
-	if errors.Is(err, errCurrentIntentImage) {
-		return unavailableV3Image()
-	}
-	if err != nil {
-		return domain.Classification{}, err
+	if in.IntentImage != nil {
+		window.CurrentImage = in.IntentImage.ModelEvidence()
+	} else {
+		window.CurrentImages, err = CurrentIntentImages(ctx, in, reader)
+		if errors.Is(err, errCurrentIntentImage) {
+			return unavailableV3Image()
+		}
+		if err != nil {
+			return domain.Classification{}, err
+		}
 	}
 
 	var observe v3WindowGuard

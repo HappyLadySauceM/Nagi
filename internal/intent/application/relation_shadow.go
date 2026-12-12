@@ -28,6 +28,7 @@ type RelationShadowInput struct {
 	SelfSender                         string                      `json:"self_sender"`
 	SelfNames                          map[string]string           `json:"self_names,omitempty"`
 	TriggerID                          string                      `json:"trigger_id"`
+	CurrentImage                       map[string]string           `json:"current_image_evidence_untrusted,omitempty"`
 	Messages                           []RelationShadowMessage     `json:"messages"`
 	Interactions                       []RelationShadowInteraction `json:"interactions"`
 	RecentExpired                      []RelationShadowInteraction `json:"recent_expired,omitempty"`

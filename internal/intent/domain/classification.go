@@ -135,6 +135,7 @@ func (t *SceneTarget) UnmarshalJSON(raw []byte) error {
 // Classification 是一次场景分类调用的结构化回答。
 // Available=false 表示回答不可用，流水线随之降级。
 type Classification struct {
+	IntentImage        *IntentImageEvidence        `json:"-"`
 	SemanticV3         *SemanticV3Result           `json:",omitempty"`
 	SemanticV3Window   *SemanticV3WindowEvidence   `json:",omitempty"`
 	ContinuationRepair *ContinuationRepairEvidence `json:",omitempty"`

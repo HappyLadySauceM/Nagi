@@ -28,8 +28,6 @@ type groupParticipationModel interface {
 
 func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination) (intentdomain.Classification, error) {
 	model, ok := decider.(groupParticipationModel)
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	windowInput := in
 	if in.FrozenParticipation != nil {
 		if !ok {
@@ -38,16 +36,10 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
 			return intentdomain.Classification{BackgroundFailure: reason}, nil
 		}
-		window, _ := intentapp.RestoreParticipationWindow(in.FrozenParticipation)
-		if len(in.FrozenParticipation.Images) > 0 {
-			err := r.participationReplaySource(ctx, in, func(segments []ob.Segment) error {
-				windowInput.Task.Segments = segments
-				return nil
-			})
-			if err != nil {
-				return intentdomain.Classification{BackgroundFailure: "participation_media_unavailable"}, nil
-			}
+		if reason := r.checkReplayImage(ctx, in, true); reason != "" {
+			return intentdomain.Classification{BackgroundFailure: reason}, nil
 		}
+		window, _ := intentapp.RestoreParticipationWindow(in.FrozenParticipation)
 		ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(run context.Context, write func() error) error {
 			return r.participationReplaySource(run, in, func([]ob.Segment) error { return write() })
 		})
@@ -69,10 +61,12 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if r.relationSource == nil {
 			return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
 		}
-		read, active, readErr := r.relationSource(ctx, intentinfra.RelationShadowSource{
+		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		read, active, readErr := r.relationSource(readCtx, intentinfra.RelationShadowSource{
 			BotID: in.Task.BotID, GroupID: in.Task.TargetID, ConversationID: in.Task.ConversationID,
 			OwnerSenderID: in.Task.Message.SenderID, CurrentMessageRowID: in.Task.Message.RowID,
 		}, intentapp.RelationShadowHistoryAge, intentapp.RelationShadowHistoryLimit+1)
+		cancel()
 		if errors.Is(readErr, intentinfra.ErrRelationShadowStale) {
 			return intentdomain.Unavailable(intentdomain.ReasonParticipationTriggerStale, 0, 0), nil
 		}
@@ -145,9 +139,24 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	if err != nil {
 		return intentdomain.Unavailable("participation_input_unavailable", 0, 0), nil
 	}
+	if in.FrozenParticipation == nil {
+		in.IntentImage, err = r.describeIntentImages(ctx, in)
+		if err != nil {
+			return intentdomain.Classification{IntentImage: in.IntentImage}, err
+		}
+	}
+	if in.IntentImage != nil {
+		window.CurrentImage = in.IntentImage.ModelEvidence()
+	}
+	ctx = r.withIntentImageDisclosure(ctx, in)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
 	var reviewResult intentdomain.Classification
 	background := r.background
 	freeze := intentapp.FreezeParticipationWindow(window)
+	if in.IntentImage != nil {
+		freeze.Images = in.IntentImage.Images
+	}
 	var evidence *intentdomain.BackgroundEvidence
 	if in.FrozenParticipation == nil {
 		var alias string
@@ -179,21 +188,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 	}
 	answer, err := background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
-		if slices.ContainsFunc(in.Task.Segments, func(segment ob.Segment) bool { return segment.Type == ob.SegImage }) {
-			if reason := background.CheckDispatch(runCtx, in, dest, dest.Endpoint, evidence); reason != "" {
-				return intentdomain.Classification{BackgroundFailure: reason}, nil
-			}
-		}
-		imageInput := in
-		if in.FrozenParticipation != nil {
-			imageInput.FixedBackground = false
-		}
-		images, err := intentinfra.CurrentIntentImages(runCtx, imageInput, r.currentImageReader)
-		if err != nil {
-			return intentdomain.Unavailable("participation_media_unavailable", 0, 0), err
-		}
 		var total intentdomain.SemanticUsage
-		freeze.Images = intentapp.ParticipationImageRefs(images)
 		frozen := in.FrozenParticipation
 		if frozen != nil && !slices.Equal(frozen.Images, freeze.Images) {
 			return intentdomain.Classification{BackgroundFailure: "participation_media_changed"}, nil
@@ -206,7 +201,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				if frozen != nil && frozen.Review == nil {
 					return nil, errParticipationReplayChanged
 				}
-				if len(images) > 0 {
+				if in.IntentImage != nil {
 					return nil, intentapp.ErrGroupParticipationReviewUnavailable
 				}
 				config := executionSettings(runCtx, r.settings).ContinuationAdjudication
@@ -247,7 +242,6 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			if frozen != nil && !sameParticipationCall(expected, captured) {
 				return nil, errParticipationReplayChanged
 			}
-			req.CurrentImages = images
 			guard := makeGuard(callCtx)
 			raw, usage, err := model.GroupParticipation(intentinfra.WithRequestGuard(callCtx, guard), req)
 			captureParticipationResponse(&captured, req, raw)
@@ -277,6 +271,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 		return answer, err
 	})
+	answer.IntentImage = in.IntentImage
 	if answer.GroupParticipation != nil && in.Policy.AllowHistoryRead {
 		for _, message := range in.Recent {
 			if in.Task.QuotesMessage(message.MessageID) || slices.Contains(answer.GroupParticipation.EvidenceMessageIDs, message.MessageID) {
@@ -383,6 +378,12 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return "participation_replay_source_unavailable"
 	}
 	frozen := in.FrozenParticipation
+	if reason := r.checkReplayImage(ctx, in, false); reason != "" {
+		return reason
+	}
+	if in.IntentImage != nil {
+		window.CurrentImage = in.IntentImage.ModelEvidence()
+	}
 	for _, m := range frozen.Messages {
 		if m.Alias == window.TriggerID && (m.RowID != in.Task.Message.RowID || m.PlatformMessageID != in.Task.Message.MessageID || m.SenderID != in.Task.Message.SenderID) {
 			return "participation_replay_source_unavailable"

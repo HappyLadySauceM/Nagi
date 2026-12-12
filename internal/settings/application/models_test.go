@@ -38,6 +38,43 @@ func modelService(t *testing.T) *Service {
 	return s
 }
 
+func TestIntentImageDefaultUsesVerifiedImageGeneration(t *testing.T) {
+	s := modelService(t)
+	ctx := context.Background()
+	view := s.Models()
+	generation := view.Catalog.Defaults["generation"]
+	intent := view.Catalog.Defaults["intent"]
+	if _, err := s.ConfigureModels(ctx, map[string]string{models.IntentImageDefault: intent}, nil, false, view.Version, "test"); err == nil {
+		t.Fatal("accepted text intent as an image model")
+	}
+	if _, err := s.ResolveModel(ctx, models.IntentImageDefault, 0, "", 0); err == nil {
+		t.Fatal("unconfigured image route used another default")
+	}
+	view, err := s.ConfigureModels(ctx, map[string]string{models.IntentImageDefault: generation}, nil, false, view.Version, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := s.ResolveModel(ctx, models.IntentImageDefault, 0, "", 0)
+	if err != nil || resolved.Profile.ID != generation || view.Catalog.Defaults["intent"] != intent {
+		t.Fatal("image default changed the text route")
+	}
+	profile := resolved.Profile
+	profile.Images = false
+	if _, err := s.SaveModel(ctx, generation, ModelEdit{Profile: profile, Version: view.Version}, "test"); err == nil {
+		t.Fatal("removed image support from the selected profile")
+	}
+	if _, err := s.DeleteModel(ctx, generation, view.Version, "test"); err == nil {
+		t.Fatal("deleted an image default")
+	}
+	view, err = s.ConfigureModels(ctx, map[string]string{models.IntentImageDefault: ""}, nil, false, view.Version, "test")
+	if err != nil || view.Catalog.Defaults[models.IntentImageDefault] != "" {
+		t.Fatal("could not clear image route")
+	}
+	if _, err := s.ResolveModel(ctx, models.IntentImageDefault, 0, "", 0); err == nil {
+		t.Fatal("cleared image route used another default")
+	}
+}
+
 // TestModelCredentialsSurviveEditsAndReset verifies safe views, replacement, clear and one-time import.
 // TestModelCredentialsSurviveEditsAndReset 验证安全视图、替换、清除及一次性导入。
 func TestModelCredentialsSurviveEditsAndReset(t *testing.T) {

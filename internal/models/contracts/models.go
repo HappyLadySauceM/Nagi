@@ -50,6 +50,15 @@ type Catalog struct {
 	HasBilibiliCredential bool
 }
 
+const IntentImageDefault = "intent_image"
+
+func (p Profile) MatchesDefault(slot string) bool {
+	if slot == IntentImageDefault {
+		return p.Usage == "generation" && p.Protocol == "openai" && p.Images
+	}
+	return p.Usage == slot
+}
+
 // Resolved freezes a profile and its credential for one run.
 // Resolved 固定单次运行所用的模型及凭证。
 type Resolved struct {
@@ -140,7 +149,7 @@ func (c Catalog) Selected(usage string, bot int64, kind string, target int64) (P
 		}
 	}
 	for _, p := range c.Profiles {
-		if p.ID == id && p.Usage == usage {
+		if p.ID == id && p.MatchesDefault(usage) {
 			return p, p.Verified()
 		}
 	}

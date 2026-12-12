@@ -118,6 +118,7 @@ func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
 	}
 	in.GroupParticipation = snapshot.Input.GroupParticipation
 	in.FrozenParticipation = snapshot.Input.GroupParticipationFreeze
+	in.IntentImage = snapshot.Input.IntentImage
 	if in.GroupParticipation {
 		in.Recent = append(slices.Clone(in.Recent), snapshot.Input.GroupParticipationEvidence...)
 	}
@@ -500,7 +501,8 @@ func (s *ReplayService) ReplayModelConfirmed(ctx context.Context, decisionID int
 func inputForReplay(snapshot domain.DecisionSnapshot) domain.Input {
 	return domain.Input{Task: snapshot.Input.Task, Policy: snapshot.Input.Policy, Now: snapshot.Input.Now,
 		GroupParticipation: snapshot.Input.GroupParticipation, FixedBackground: snapshot.Input.GroupParticipation && snapshot.Input.IntentAsked,
-		FrozenParticipation: snapshot.Input.GroupParticipationFreeze, FrozenBackground: snapshot.Classification.BackgroundEvidence}
+		FrozenParticipation: snapshot.Input.GroupParticipationFreeze, FrozenBackground: snapshot.Classification.BackgroundEvidence,
+		IntentImage: snapshot.Input.IntentImage}
 }
 
 // SaveRecalculateEvaluation runs the free local recalculation and persists an
@@ -633,6 +635,11 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 				params.BackgroundReason = "background_destination_unavailable"
 			}
 		}
+		if guard, ok := s.decider.semantic.(interface {
+			CheckIntentImageReplay(context.Context, domain.Input) string
+		}); ok && !snapshot.Input.GroupParticipation && params.BackgroundReason == "" {
+			params.BackgroundReason = guard.CheckIntentImageReplay(ctx, inputForReplay(snapshot))
+		}
 	}
 	if snapshot.Input.GroupParticipation {
 		freeze := snapshot.Input.GroupParticipationFreeze
@@ -658,6 +665,10 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 		params.TokenEstimate = estimateReplayTokens(snapshot, requests)
 		raw, _ := json.Marshal(freeze)
 		params.BackgroundFingerprint = fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
+	if image := snapshot.Input.IntentImage; image != nil {
+		encoded, _ := json.Marshal(image)
+		params.BackgroundFingerprint = fmt.Sprintf("%x", sha256.Sum256(append([]byte(params.BackgroundFingerprint), encoded...)))
 	}
 	params.Budget = contracts.ReplayBudgetPlan{RequestLimit: requests, Destination: params.DestinationFingerprint}
 	if s.budgetPlanner != nil {
@@ -785,6 +796,8 @@ func estimateReplayTokens(snapshot domain.DecisionSnapshot, requests int) contra
 		if freeze.Review != nil {
 			input += len(freeze.Review.Request) / 3
 		}
+	} else if image := snapshot.Input.IntentImage; image != nil {
+		input += len(image.Description) / 3
 	}
 	output := 128 * requests
 	estimate.InputTokens, estimate.OutputTokens, estimate.TotalTokens = input, output, input+output

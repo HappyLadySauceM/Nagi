@@ -136,6 +136,12 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 	state, shape := c.buildState(in)
 	specs := classificationSpecs(in)
 	wireQuestions := questionsFromSpecs(specs)
+	if in.IntentImage != nil {
+		for key, question := range wireQuestions {
+			question.Instructions += " " + domain.IntentImageInstruction
+			wireQuestions[key] = question
+		}
+	}
 	if in.ActiveFocus() {
 		q := domain.FocusRelationQuestion()
 		wireQuestions[domain.QuestionFocusRelationKey] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
@@ -271,6 +277,9 @@ func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMedi
 		"bot_last_spoke_seconds_ago": in.BotLastSpoke(),
 		"mentions_bot":               in.MentionsBot(),
 		"replies_to_bot":             in.RepliesToBot(),
+	}
+	if in.IntentImage != nil {
+		state[domain.IntentImageStateKey] = in.IntentImage.ModelEvidence()
 	}
 	if in.CallIdentity != nil && in.CallIdentity.BotID == in.Task.BotID {
 		data, _ := json.Marshal(in.CallNames())

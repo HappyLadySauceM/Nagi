@@ -260,6 +260,8 @@ func modelFingerprint(settings settingsdomain.Settings) string {
 // semanticRouter 依据实时配置选择 jev 或 openai 客户端，
 // 端点、模型或超时变化时重建。
 type semanticRouter struct {
+	imageSource               func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
+	imageBackground           intentapp.IntentBackground
 	participationReplaySource func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
 	relationSource            func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error)
 	adjudication              *settingsapp.Service
@@ -322,14 +324,28 @@ func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (int
 		return intentdomain.Classification{BackgroundFailure: reason}, nil
 	}
 	in.Background = projection
+	if in.FixedBackground {
+		if reason := r.checkReplayImage(ctx, in, true); reason != "" {
+			return intentdomain.Classification{BackgroundFailure: reason}, nil
+		}
+	} else {
+		in.IntentImage, err = r.describeIntentImages(ctx, in)
+		if err != nil {
+			return intentdomain.Classification{IntentImage: in.IntentImage}, err
+		}
+	}
+	ctx = r.withIntentImageDisclosure(ctx, in)
 	if !in.FixedBackground && evidence == nil && in.GroupContext == nil {
 		answer, err := decider.Decide(ctx, in)
+		answer.IntentImage = in.IntentImage
 		if answer.ExternalRequests > 0 {
 			answer.BackgroundEvidence = evidence
 		}
 		return answer, err
 	}
-	return r.dispatch(ctx, decider, in, dest, evidence)
+	answer, err := r.dispatch(ctx, decider, in, dest, evidence)
+	answer.IntentImage = in.IntentImage
+	return answer, err
 }
 
 func (r *semanticRouter) resolveCurrent(ctx context.Context) (intentapp.SemanticDecider, settingscontracts.IntentDestination, error) {
@@ -368,7 +384,7 @@ func (r *semanticRouter) clientFor(ctx context.Context, resolved models.Resolved
 		return r.current, dest, nil
 	}
 	timeout := time.Duration(p.TimeoutSeconds) * time.Second
-	cfg := intentinfra.JevConfig{CurrentImageReader: r.currentImageReader, Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
+	cfg := intentinfra.JevConfig{Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
 	var decider intentapp.SemanticDecider
 	if p.Protocol == "openai" {
 		decider = &intentinfra.LocalClient{Config: cfg, Client: &http.Client{Timeout: timeout, Transport: r.transport}}
