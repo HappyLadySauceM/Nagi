@@ -95,7 +95,6 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       }
     }),
     groupParticipation: participation && {
-      correction: readOptionalString(participation, 'Correction', DECISIONS_ENDPOINT),
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
       botName: readOptionalString(participation, 'BotName', DECISIONS_ENDPOINT),

@@ -34,13 +34,6 @@ const GROUP_RELATIONS: Record<string, string> = {
 function botLabel(name?: string) {
   return name?.trim() || '机器人'
 }
-const PARTICIPATION_CORRECTIONS: Record<string, string> = {
-  quoted_speech: '问句属于转述内容，当前发言未提出新的问题',
-  paired_reply: '按同人请求和已送达回复确认接续',
-  direct_vocative: '根据正文中明确向机器人提出的问句调整归属',
-  recipient_evidence: '按已核验的收话和回应依据调整归属',
-  expired_turn_new: '近期同人回合可确认收话人，本次开启新回合',
-}
 const PARTICIPATION_ADDRESSEES: Record<string, string> = {
   other: '其他群友', group: '全群', unknown: '待确认',
 }
@@ -106,7 +99,6 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
   if (!participation) return null
   const bot = botLabel(participation.botName)
   const relations: Record<string, string> = { ...GROUP_RELATIONS, directed_to_nagi: `本轮发言指向 ${bot}` }
-  const corrections: Record<string, string> = { ...PARTICIPATION_CORRECTIONS, direct_vocative: `根据正文中明确向 ${bot} 提出的问句调整归属` }
   const addressees: Record<string, string> = { ...PARTICIPATION_ADDRESSEES, bot, nagi: bot }
   const shadow = participation.shadowDecision
   return (
@@ -116,10 +108,6 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         {shadow && <Badge variant="outline">历史旁路记录</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-        {participation.correction && <>
-          <dt className="text-muted-foreground">程序修正</dt>
-          <dd>{corrections[participation.correction] ?? '归属已调整'}</dd>
-        </>}
         {participation.expiredCandidateId && <>
           <dt className="text-muted-foreground">过期候选</dt>
           <dd>{participation.expiredCandidateId} · 已到期</dd>

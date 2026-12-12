@@ -317,7 +317,6 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		return &v1.GroupParticipationDetail{Status: "unavailable"}
 	}
 	out := &v1.GroupParticipationDetail{
-		Correction:         result.Correction,
 		ExpiredCandidateID: result.ExpiredCandidateID,
 		Addressee:          result.Addressee,
 		BotName:            participationBotName(snapshot.Input),

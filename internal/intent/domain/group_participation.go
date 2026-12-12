@@ -43,7 +43,6 @@ type GroupParticipationResult struct {
 	ReplyPath            ReplyPath         `json:"reply_path,omitempty"`
 	Status               string            `json:"status"`
 	Relation             string            `json:"relation,omitempty"`
-	Correction           string            `json:"correction,omitempty"`
 	ExpiredCandidateID   string            `json:"expired_candidate_id,omitempty"`
 	HistoricalReplyID    int64             `json:"historical_reply_id,omitempty"`
 	CandidateBound       bool              `json:"candidate_bound,omitempty"`
@@ -139,9 +138,6 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	case p.Relation == GroupRelationContinuation && p.CandidateBound && p.CandidateID != "" && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		rule, reason = "R09", ReasonFocusFollowup
 	case p.Relation == GroupRelationDirected:
-		if p.Correction == "active_turn_address" && (!in.Policy.StoreMessages || !in.Policy.AllowHistoryRead) {
-			return silent(ReasonNoResponseNeeded)
-		}
 		reason = ReasonSceneDirected
 	case p.Relation == GroupRelationOpen:
 		switch {

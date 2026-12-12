@@ -210,6 +210,11 @@ func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
 	}
 	live := input(task, true)
 	out := run(live, true)
+	ambiguous := ingest(group, sender, 740014, "那地图呢？")
+	ambiguousAnswer := run(input(ambiguous, true), true)
+	if p := ambiguousAnswer.GroupParticipation; p == nil || p.Relation != intentdomain.GroupRelationNoResponse || ambiguousAnswer.FailureCode != intentdomain.ReasonParticipationUncertain {
+		t.Fatalf("unrelated authorized memory changed the requested recipient: %+v", p)
+	}
 	if out.BackgroundEvidence.Participant == nil || len(out.BackgroundEvidence.Participant.Profile) != 1 ||
 		out.BackgroundEvidence.Participant.Profile[0].SourceMessageID != profileSource.Message.RowID {
 		t.Fatal("profile source missing from frozen references")

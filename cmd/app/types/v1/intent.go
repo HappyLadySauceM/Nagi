@@ -70,7 +70,6 @@ type DecisionDetail struct {
 }
 
 type GroupParticipationDetail struct {
-	Correction         string `json:",omitempty"`
 	ExpiredCandidateID string `json:",omitempty"`
 	Addressee          string `json:",omitempty"`
 	BotName            string `json:",omitempty"`

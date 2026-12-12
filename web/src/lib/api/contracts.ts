@@ -615,7 +615,6 @@ export interface DecisionDetailEntry extends DecisionEntry {
   waitTimeMs?: number
   requestId?: string
   groupParticipation?: {
-    correction?: string
     expiredCandidateId?: string
     addressee?: string
     botName?: string

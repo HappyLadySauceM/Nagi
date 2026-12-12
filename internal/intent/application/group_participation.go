@@ -193,8 +193,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 			out.FailureCode = domain.ReasonParticipationUncertain
 		case !ownMention && quote && !quotedEvidence:
 			out.FailureCode = domain.ReasonParticipationUncertain
-		case !ownMention && !quotedEvidence && !meaningfulName && binding == nil &&
-			(!in.ParticipantMemoryAvailable || wire.Relation != "new" || len(wire.Refs) != 1 || in.HistoryGap):
+		case !ownMention && !quotedEvidence && !meaningfulName && binding == nil:
 			out.FailureCode = domain.ReasonParticipationUncertain
 		default:
 			p.Relation = domain.GroupRelationDirected
@@ -235,6 +234,7 @@ func trailingNameCall(text string, names map[string]string) bool {
 		if !matched || name == "" || before == "" {
 			continue
 		}
+		before = strings.TrimRightFunc(before, unicode.IsSpace)
 		if strings.TrimRightFunc(before, unicode.IsPunct) != before {
 			return true
 		}

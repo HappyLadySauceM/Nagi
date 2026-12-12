@@ -136,7 +136,6 @@ it.each([false, true])('shows verified group participation and the stored final 
           CandidateID: 'i2',
           Evidence: [{ Ref: 'm2', Text: '可以继续帮你确认。' }],
           ...(shadow ? { ShadowDecision: 'reply', ShadowReason: 'focus_followup' } : {
-            Correction: 'expired_turn_new',
             ExpiredCandidateID: 'h1',
             Addressee: 'bot',
             SemanticRelation: 'supplement',
@@ -162,7 +161,6 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(screen.getByText('语义判定耗时').nextElementSibling).toHaveTextContent('460 ms')
   expect(screen.getByText('入站至首条 QQ 回执').nextElementSibling).toHaveTextContent('7250 ms')
   if (!shadow) {
-    expect(card.getByText('程序修正').nextElementSibling).toHaveTextContent('本次开启新回合')
     expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
     expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('小雪')
     expect(card.getByText('当前回复需求').nextElementSibling).toHaveTextContent('需要回应')

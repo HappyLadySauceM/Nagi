@@ -132,7 +132,6 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			return intentdomain.Classification{BackgroundFailure: reason}, nil
 		}
 	}
-	window.ParticipantMemoryAvailable = in.Background.Participant != nil && len(in.Background.Participant.Memories) != 0
 	answer, err := background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
 		frozen := in.FrozenParticipation
 		if frozen != nil && !slices.Equal(frozen.Images, freeze.Images) {
