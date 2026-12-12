@@ -116,10 +116,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R03: an addressed stop command itself stays silent.
 	// R03：明确发出的停止指令本身保持静默。
 	if cls.Available && cls.Control == ControlStopTask {
-		if in.GroupParticipation && cls.GroupParticipation != nil && cls.GroupParticipation.PendingRequestBound {
-			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
-		}
-		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: "no_owned_request"}
+		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
 	}
 	// R04: silence commands update the silence state without speaking.
 	// R04：静默指令更新静默状态，不发言。

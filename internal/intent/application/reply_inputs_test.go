@@ -43,6 +43,7 @@ func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 		{"closure with remaining response", "closure", "other", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"rejected closure control", "closure", "other", "mute_request", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unbound stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"unaddressed stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"rejected redirect", "correction", "other", "mute_request", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
 		{"independent question", "new", "bot", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
@@ -70,8 +71,9 @@ func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 				Input:          d.SnapshotInput{GroupParticipationFreeze: freeze},
 				Classification: d.Classification{Available: true},
 			}}
-			if tc.name == "stop" {
+			if tc.name == "stop" || tc.name == "unbound stop" {
 				final.ReasonCode = d.ReasonStopRequested
+				final.Snapshot.Classification.GroupParticipation = &d.GroupParticipationResult{PendingRequestBound: tc.name == "stop"}
 			}
 			if err := decider.applyCommittedReplyInput(t.Context(), task, final); err != nil {
 				t.Fatal(err)

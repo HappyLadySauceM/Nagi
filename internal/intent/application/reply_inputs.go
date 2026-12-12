@@ -56,7 +56,8 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 		update := task.Message
 		update.Segments = task.Segments
 		switch {
-		case wire.Addressee == "bot" && wire.Control == string(intentdomain.ControlStopTask) && decision.ReasonCode == intentdomain.ReasonStopRequested:
+		case wire.Addressee == "bot" && wire.Control == string(intentdomain.ControlStopTask) && decision.ReasonCode == intentdomain.ReasonStopRequested &&
+			answer.GroupParticipation != nil && answer.GroupParticipation.PendingRequestBound:
 			result.Action = intentcontracts.ReplyInputCancel
 		case wire.Control == string(intentdomain.ControlNone) && wire.Relation == "closure" && wire.ResponseNeed == "none" &&
 			(wire.Addressee == "bot" || wire.Addressee == "other" && len(wire.Refs) == 2):
