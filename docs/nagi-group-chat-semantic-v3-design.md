@@ -2,8 +2,14 @@
 
 > 状态：生产架构已更新，阶段 1 合成基线已记录 | 更新：2026-12-06
 > 当前架构以 `129ee6621fc2` 的生产链路为起点。第 1 节保留早期问题与观测限制，第 11 节记录当前评估进展及待验收项。
-> 范围：单 Agent 多人群聊的语义接续、目标判断、等待介入及评估闭环。多 Agent 仲裁沿用既有信任契约，暂不作为本阶段上线前提。
+> 范围：单 Agent 多人群聊的语义接续、目标判断、主动回答及评估闭环。多 Agent 仲裁沿用既有信任契约，暂不作为本阶段上线前提。
 > 核心原则：**语义由模型理解，状态与权限由程序维护，策略由数据校准，质量由独立评估证明。**
+
+### 当前回复策略
+
+群聊和私聊都在当前消息到达后决定回复或静默。群内明确向所有成员求助时，只有在授权有效、主动额度可用且机器人能提供有效帮助的情况下才立即回答。明确向机器人求助、但还缺完成请求必需的信息时，只问一个最关键的澄清问题。仅预告稍后发图、普通分享、收尾或无法确认收话人的消息保持静默。
+
+发送前收到同一发言人的补充时，仍由当前未送达任务核对归属后处理。系统没有主动观察计时器、分条合并等待或定时重判。历史决策保留原始结论和原因。使用退役等待或二审流程的快照保留展示且标记为不可比较，不重跑规则或模型。以下各节中的观察时间、等待实验与比较指标为早期设计及历史测量。
 
 ## 1. 背景与问题定义
 
@@ -159,9 +165,9 @@ flowchart TD
 
 ## 5. 对话焦点与待交互状态（G1）
 
-生产路径用 `intent_interactions` 标记各交互的当前回合。同一发言者可有多个独立交互。`intent_interaction_turns` 和 `intent_interaction_receipts` 保存已核验的回复及状态变化。等待使用 `intent_requests`，跨重启从投递台账恢复已确认回执。
+生产路径用 `intent_interactions` 标记各交互的当前回合。同一发言者可有多个独立交互。`intent_interaction_turns` 和 `intent_interaction_receipts` 保存已核验的回复及状态变化。跨重启从投递台账恢复已确认回执。
 
-自然收尾由当次群聊参与模型判定，须选定唯一当前回合，并引用触发消息、回合来源与已送达回复。同一发言者有多个候选且未直接引用时，发言中的话题证据须能佐证唯一候选。决策事务复核发言者、会话授权、回执与交互版本，关闭该回合及以其回执为锚的分条等待。致谢后继续问、他人回答、转向他人和无法归属的收尾不触发回合关闭。控制台中文详情展示决策原因、引用和实际状态变化。
+自然收尾由当次群聊参与模型判定，须选定唯一当前回合，并引用触发消息、回合来源与已送达回复。同一发言者有多个候选且未直接引用时，发言中的话题证据须能佐证唯一候选。决策事务复核发言者、会话授权、回执与交互版本，关闭该回合。致谢后继续问、他人回答、转向他人和无法归属的收尾不触发回合关闭。控制台中文详情展示决策原因、引用和实际状态变化。
 
 ### 5.1 数据模型
 
@@ -437,8 +443,8 @@ metadata 固定 `git_sha`, `deployment_id`, `prompt_hash`, `model_id`, `schema_v
 |---|---|---|
 | 窗口与回合 | [relation_shadow.go](../internal/intent/application/relation_shadow.go)、[interaction_lifecycle.go](../internal/intent/infrastructure/interaction_lifecycle.go) | 投影获准历史、协议引用及该发言者可核验的已送达回合 |
 | 模型与证据 | [生产装配](../cmd/app/assembly/group_participation.go)、[请求及结果校验](../internal/intent/application/group_participation.go) | 当前群消息只向 Jev 发起一次语义判断，校验本次收话、用途及回合引用 |
-| 策略与等待 | [群聊参与规则](../internal/intent/domain/group_participation.go)、[意图应用服务](../internal/intent/application/service.go) | 按协议、策略和语义证据选择回复、等待或沉默，维护材料等待及重评状态 |
-| 来源撤回 | [OneBot 入站](../internal/conversation/infrastructure/handler.go)、[撤回仓储](../internal/conversation/infrastructure/group_recall.go) | 记录原作者与操作者，关闭精确匹配的当前回合与等待，在领取、发送和回执恢复时阻止重开 |
+| 策略与等待 | [群聊参与规则](../internal/intent/domain/group_participation.go)、[意图应用服务](../internal/intent/application/service.go) | 按协议、策略和语义证据选择回复或沉默 |
+| 来源撤回 | [OneBot 入站](../internal/conversation/infrastructure/handler.go)、[撤回仓储](../internal/conversation/infrastructure/group_recall.go) | 记录原作者与操作者，关闭精确匹配的当前回合，在领取、发送和回执恢复时阻止重开 |
 | 回执 | [Outbound Gate](../internal/outbound/infrastructure/gate.go)、[交互生命周期](../internal/intent/infrastructure/interaction_lifecycle.go) | 处理发送状态，使用已确认回执更新交互状态 |
 | 评估 | [nagi-eval experiment](../cmd/nagi-eval/experiment.md)、[独立计分](../cmd/semantic-metrics/participation.py) | 重放 GroupParticipation 判定，用独立期待分别评分动作、关系、证据、真实绑定回合、回复路径及 QQ 送达，继续生成旧行为指标 |
 

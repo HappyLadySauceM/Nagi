@@ -341,10 +341,6 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 	messages := map[int64]intentdomain.Message{trigger.MessageID: trigger}
 	duplicate := map[int64]bool{}
 	history := slices.Concat(snapshot.Input.Recent, snapshot.Input.GroupParticipationEvidence)
-	if request := snapshot.Input.Request; request != nil {
-		history = append(history, request.Accumulated...)
-		history = append(history, request.Delta...)
-	}
 	for _, message := range history {
 		if prior, exists := messages[message.MessageID]; exists && prior.RowID != message.RowID {
 			duplicate[message.MessageID] = true

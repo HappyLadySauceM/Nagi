@@ -25,9 +25,6 @@ type GroupParticipationFreeze struct {
 	Window                 json.RawMessage        `json:"window"`
 	Messages               []ParticipationMessage `json:"messages"`
 	Turns                  []ParticipationTurn    `json:"turns,omitempty"`
-	WaitingReplyID         int64                  `json:"waiting_reply_id,omitempty"`
-	WaitingReferents       bool                   `json:"waiting_referents,omitempty"`
-	MergeCandidate         bool                   `json:"merge_candidate,omitempty"`
 	Images                 []ParticipationImage   `json:"images,omitempty"`
 	First                  ParticipationCall      `json:"first"`
 	Metadata               *MetadataSignals       `json:"metadata,omitempty"`
@@ -125,12 +122,11 @@ type SnapshotInput struct {
 	BotName              string        `json:",omitempty"`
 	CallIdentity         *CallIdentity `json:",omitempty"`
 	Recent               []Message
-	Request              *RequestContext `json:",omitempty"`
-	SemanticV3           bool            `json:",omitempty"`
-	FocusCandidates      []FocusTurn     `json:",omitempty"`
-	Focus                *FocusTurn      `json:",omitempty"`
-	GroupContext         *GroupContext   `json:",omitempty"`
-	HistoryWindowSkipped bool            `json:",omitempty"`
+	SemanticV3           bool          `json:",omitempty"`
+	FocusCandidates      []FocusTurn   `json:",omitempty"`
+	Focus                *FocusTurn    `json:",omitempty"`
+	GroupContext         *GroupContext `json:",omitempty"`
+	HistoryWindowSkipped bool          `json:",omitempty"`
 	Activity             BotActivity
 	Policy               scopedomain.Policy
 	Engine               EngineConfig

@@ -28,12 +28,11 @@ type conversationCase struct {
 		Target   domain.SceneTarget
 		Relation domain.FocusRelation `json:"focus_relation"`
 	}
-	Want         domain.Decision
-	Unavailable  bool
-	Image        bool
-	Mention      int64
-	WhileWaiting string `json:"while_waiting"`
-	Resolved     float64
+	Want        domain.Decision
+	Unavailable bool
+	Image       bool
+	Mention     int64
+	Resolved    float64
 }
 type replayPolicy struct{ fakeAuthorizer }
 
@@ -97,20 +96,13 @@ func runConversationCase(t *testing.T, c conversationCase) domain.FinalDecision 
 	classification := sceneAnswer(c.Classifier.Scene, func(s *domain.Classification) {
 		s.Target = c.Classifier.Target
 		s.FocusRelation = c.Classifier.Relation
+		s.AlreadyResolved = c.Resolved
 	})
 	h.classifier.answer = []domain.Classification{classification}
 	if c.Unavailable {
 		h.classifier.answer = nil
 	}
-	if c.WhileWaiting != "" {
-		if err := h.decider.ProcessTask(context.Background(), task); !isWait(err) {
-			t.Fatalf("initial decision should wait: %v", err)
-		}
-		h.decider.history = append(history, domain.Message{RowID: 101, SenderID: 10, MessageID: 1101, Text: c.WhileWaiting, CreatedAt: now.Add(time.Second)})
-		classification.AlreadyResolved = c.Resolved
-		h.classifier.answer = append(h.classifier.answer, classification)
-	}
-	if err := h.decider.ProcessTask(context.Background(), task); err != nil && !isWait(err) {
+	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.recorder.decisions) == 0 {

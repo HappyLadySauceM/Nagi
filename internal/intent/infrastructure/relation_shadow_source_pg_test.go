@@ -5,8 +5,6 @@ package infrastructure
 import (
 	"context"
 	"errors"
-	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -208,7 +206,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 			t.Fatalf("quoted old reply %+v, %v", owned, err)
 		}
 		projection.GroupParticipation = true
-		window, err = app.BuildRelationShadowInput(projection, owned)
+		window, err := app.BuildRelationShadowInput(projection, owned)
 		if err != nil || len(window.Interactions) != 1 || len(window.Messages[len(window.Messages)-1].QQ.Replies) != 1 ||
 			window.Interactions[0].Turns[0].ReplyID != window.Messages[len(window.Messages)-1].QQ.Replies[0] {
 			t.Fatalf("old quote did not resolve %+v, %v", window, err)

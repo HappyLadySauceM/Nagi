@@ -33,9 +33,6 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       Endpoint: 'https://api.example/v1/systemone',
       Model: 'jev-latest',
       TimeoutSeconds: 3,
-      ContinuationThreshold: 0.8,
-      InterjectionThreshold: 0.95,
-      AddressedOtherMax: 0.6,
     },
     Agent: {
       MaxSteps: 6,

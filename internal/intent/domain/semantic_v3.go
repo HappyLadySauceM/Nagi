@@ -17,8 +17,6 @@ type SemanticV3Input struct {
 	SelfNames      map[string]string     `json:"self_names,omitempty"`
 	ReplyMode      string                `json:"reply_mode,omitempty"`
 	AllowProactive bool                  `json:"allow_proactive,omitempty"`
-	Reevaluation   bool                  `json:"reevaluation,omitempty"`
-	NewEvidenceIDs []string              `json:"new_evidence_ids,omitempty"`
 	Messages       []SemanticV3Message   `json:"messages"`
 	TriggerID      string                `json:"trigger_id"`
 	DecisionAtMS   int64                 `json:"decision_at_ms"`
@@ -90,8 +88,6 @@ type SemanticV3Result struct {
 	// TriggerEvidenceBound records whether validated evidence cites the current trigger.
 	// TriggerEvidenceBound 记录通过校验的证据是否引用当前触发消息。
 	TriggerEvidenceBound bool `json:"trigger_evidence_bound,omitempty"`
-	// WaitEvidenceBound requires the trigger and every new contribution to be cited.
-	WaitEvidenceBound bool `json:"wait_evidence_bound,omitempty"`
 	// FocusEvidenceBound records server validation of both the candidate reply and the trigger.
 	// FocusEvidenceBound 记录服务端对候选回复与本次触发消息双重引用的校验结果。
 	FocusEvidenceBound bool                 `json:"focus_evidence_bound,omitempty"`

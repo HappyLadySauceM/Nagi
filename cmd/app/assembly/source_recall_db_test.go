@@ -242,44 +242,6 @@ func TestGroupSourceRecallFromOneBot(t *testing.T) {
 	sent(other, 104)
 	state(other, "open")
 
-	waiting := ingest(group, sender, -105, "我还有一个问题")
-	waits, err := intentinfra.NewRequestsRepo(pool)
-	must(err)
-	waitingRecord, found, err := waits.CreateRequest(ctx, intent.RequestRecord{OriginJobID: waiting.job, BotID: bot,
-		ConversationID: waiting.conversation, OriginSenderID: sender, Kind: "group", ScopeID: group, ThreadKey: "test-wait",
-		MergedMessageIDs: []int64{waiting.row}, ReasonCode: string(intent.WaitCollectFragments)}, time.Now().Add(time.Minute))
-	must(err)
-	if !found {
-		t.Fatal("wait not created")
-	}
-	material := ingest(group, sender, -110, "补充等待中的问题")
-	must(waits.MergeMessage(ctx, waitingRecord.ID, material.row, time.Now().Add(time.Minute)))
-	recall(group, sender, admin, material.platform)
-	recall(group, sender, admin, material.platform)
-	assertJob(material, "cancelled")
-	waitingRecord, found, err = waits.OriginRequest(ctx, waiting.job)
-	must(err)
-	if !found || waitingRecord.State != intent.RequestStateCancelled || waitingRecord.ReasonCode != intent.RequestReasonRecalled {
-		t.Fatalf("wait after recall=%+v found=%t", waitingRecord, found)
-	}
-	assertJob(waiting, "cancelled")
-
-	boundWait := ingest(group, sender, -111, "当前回合尚未发完的问题")
-	unrelatedWait := ingest(group, sender, -112, "同一人另一个问题")
-	createBoundWait := func(s source, thread string, receipt int) {
-		t.Helper()
-		_, found, err := waits.CreateRequest(ctx, intent.RequestRecord{OriginJobID: s.job, BotID: bot,
-			ConversationID: s.conversation, OriginSenderID: sender, Kind: "group", ScopeID: group, ThreadKey: thread,
-			MergedMessageIDs: []int64{s.row}, Scores: map[string]int{"participation_wait_reply_id": receipt},
-			ReasonCode: string(intent.WaitCollectFragments)}, time.Now().Add(time.Minute))
-		must(err)
-		if !found {
-			t.Fatal("bound wait not created")
-		}
-	}
-	createBoundWait(boundWait, "bound-to-current", 103)
-	createBoundWait(unrelatedWait, "unrelated-current", 777)
-
 	continuing := ingest(group, sender, -106, "[CQ:reply,id=103] 正准备回复")
 	claim, prepared := beginReply(continuing)
 	state(current, "claimed")
@@ -287,18 +249,6 @@ func TestGroupSourceRecallFromOneBot(t *testing.T) {
 	recall(group, sender, admin, current.platform)
 	state(current, "closed")
 	state(other, "open")
-	foundBound, found, err := waits.OriginRequest(ctx, boundWait.job)
-	must(err)
-	if !found || foundBound.State != intent.RequestStateCancelled || foundBound.ReasonCode != intent.RequestReasonRecalled {
-		t.Fatalf("receipt-bound wait=%+v found=%t", foundBound, found)
-	}
-	foundUnrelated, found, err := waits.OriginRequest(ctx, unrelatedWait.job)
-	must(err)
-	if !found || foundUnrelated.State != intent.RequestStateOpen {
-		t.Fatalf("unrelated wait=%+v found=%t", foundUnrelated, found)
-	}
-	must(waits.FinishRequest(ctx, foundUnrelated.ID, intent.RequestStateDone, intent.RequestReasonReply))
-	must(jobs.CompleteJob(ctx, unrelatedWait.job, dbtest.Claim(t, pool, unrelatedWait.job)))
 	var gate *outbound.GateError
 	if err := book.MarkSending(ctx, prepared.ID, claim.ClaimToken); !errors.As(err, &gate) || gate.Reason != "source_recalled" {
 		t.Fatalf("prepared send passed or wrong reason: %v", err)

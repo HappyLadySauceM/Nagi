@@ -31,7 +31,7 @@ SELECT jsonb_build_object(
    END END,
  'lastRequests',s.semantic->'ExternalRequests','lastUsage',s.semantic->'Usage',
  'decisionCount',(SELECT count(*) FROM intent_decisions x WHERE x.job_id=r.job_id),
- 'jobState',j.status,'waitState',q.state,'stateVersion',q.state_version,
+ 'jobState',j.status,
  'observedAt',transaction_timestamp(),'decisionClaim',r.claim_token,
  'outbox',COALESCE((SELECT jsonb_agg(jsonb_build_object('claim',o.claim_token,
    'bot',o.bot_id,'conversation',o.conversation_id,'run',o.run_id,'targetKind',o.target_kind,
@@ -135,7 +135,6 @@ LEFT JOIN LATERAL (
      AND starts_with(other.input->>'tool','qq.send_') AND other.id<>e.id)
    AND NOT EXISTS (SELECT 1 FROM agent_outbound_messages other WHERE other.job_id=r.job_id AND other.id<>o.id)
 ) tool ON true
-LEFT JOIN intent_requests q ON q.origin_job_id=r.job_id AND q.bot_id=r.bot_id AND q.conversation_id=r.conversation_id
 WHERE r.id=:'decision_run'::uuid AND r.state='completed'
  AND s.input->>'WorkerAuditRunID'=a.id::text AND s.semantic->'SemanticV3' IS NOT NULL
  AND EXISTS(SELECT 1 FROM ai_audit_events e WHERE e.run_id=a.id AND e.stage='intent.decision'

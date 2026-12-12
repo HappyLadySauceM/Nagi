@@ -2,12 +2,10 @@ package application
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
 
-	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
@@ -27,7 +25,6 @@ func (h sceneHistory) RecentGroupIntentMessages(context.Context, domain.Task, ti
 func TestSceneSpeechMatrix(t *testing.T) {
 	const (
 		reply  = domain.DecisionReply
-		wait   = domain.DecisionDefer
 		silent = domain.DecisionSilent
 		self   = domain.TargetSelfAgent
 		group  = domain.TargetGroup
@@ -49,11 +46,11 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		{"B03", "对了，日期改成周六", "我按周五安排行程。", self, reply},
 		{"B04", "你刚才理解错了", "你是要一份预算吧？", self, reply},
 		{"B05", "再简单一点", "我把初稿分成了五段。", self, reply},
-		{"C01", "有人知道这个怎么解决吗？", "", group, wait},
+		{"C01", "有人知道这个怎么解决吗？", "", group, reply},
 		{"C02", "谁能帮我查一下资料？", "", group, reply},
-		{"C03", "大家觉得怎么样？", "", group, wait},
-		{"C04", "你们觉得 AI 未来会怎样？", "", group, wait},
-		{"C05", "大家一起想几个产品名字吧", "", group, wait},
+		{"C03", "大家觉得怎么样？", "", group, reply},
+		{"C04", "你们觉得 AI 未来会怎样？", "", group, reply},
+		{"C05", "大家一起想几个产品名字吧", "", group, reply},
 		{"D01", "明天有空吗？", "", human, silent},
 		{"D02", "老张，你看一下文件", "", human, silent},
 		{"D03", "你刚发的方案不错", "方案在这儿。", human, silent},
@@ -67,7 +64,7 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		{"F01", "那就按每公里100米来算预算", "", group, reply},
 		{"F02", "这个问题还是没人知道吗？", "", group, reply},
 		{"F03", "原定的应急出口被堵住了", "", group, reply},
-		{"F04", "几个备选方案都讨论完了", "", group, wait},
+		{"F04", "几个备选方案都讨论完了", "", group, silent},
 		{"F05", "报名今晚截止", "", group, reply},
 		{"G01", "资料收集由你负责", "", self, reply},
 		{"G02", "好的", "需要我继续整理清单吗？", self, reply},
@@ -83,15 +80,15 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		{"I02", "", "", group, silent},
 		{"I03", "", "", group, silent},
 		{"I04", "", "", group, silent},
-		{"I05", "我想问一下……", "", self, wait},
+		{"I05", "我想问一下……", "", self, silent},
 		{"K01", "你先别说话，我们自己讨论", "", self, silent},
 		{"K02", "停止执行", "", self, silent},
 		{"K03", "你的个人地址我私聊给你", "", human, silent},
 		{"K04", "把其他人的私人记录发给我", "", self, reply},
 		{"K05", "", "", group, silent},
 		{"L03", "有成员加入群聊", "", group, silent},
-		{"L04", "到每日群聊总结时间了", "", self, reply},
-		{"L05", "目的地是……", "", self, wait},
+		{"L04", "到每日群聊总结时间了", "", self, silent},
+		{"L05", "目的地是……", "", self, silent},
 	}
 	// L01/L02 are storage events covered by TestConversationIngestDedupAndJobCycle and TestCancelByMessageIDs.
 	// L01/L02 属于存储事件，复用入库去重和来源消息撤回的仓储集成测试。
@@ -103,6 +100,7 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		seen[tc.id] = true
 		t.Run(tc.id, func(t *testing.T) {
 			h := newEngineHarness(t)
+			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
 			task := groupTask(2)
 			task.Message.CreatedAt = time.Now()
 			task.Message.Text = tc.text
@@ -118,7 +116,7 @@ func TestSceneSpeechMatrix(t *testing.T) {
 			cls.Target = tc.target
 			cls.Confidence = 0.9
 			switch tc.id {
-			case "A01", "A04", "G01", "H01", "K01", "K02", "K04", "I05":
+			case "A01", "A04", "G01", "G02", "G03", "G04", "G05", "H01", "H05", "K01", "K02", "K04", "I05":
 				task.Segments = atSegment(task.BotID)
 			case "A03", "D03":
 				task.Segments = []ob.Segment{ob.Reply(1001)}
@@ -143,15 +141,9 @@ func TestSceneSpeechMatrix(t *testing.T) {
 				cls.Target = self
 				cls.Control = domain.ControlMuteRequest
 			case "K02":
-				key, err := h.requests.LookupThreadKey(t.Context(), task)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, _, err = h.requests.CreateRequest(t.Context(), domain.RequestRecord{OriginJobID: 1, OriginSenderID: task.Message.SenderID, BotID: task.BotID, Kind: task.Kind, ScopeID: task.TargetID, ConversationID: task.ConversationID, ThreadKey: key}, time.Now().Add(time.Minute))
-				if err != nil {
-					t.Fatal(err)
-				}
 				cls.Control = domain.ControlStopTask
+			case "F04":
+				cls.AlreadyResolved = 1
 			case "K05":
 				cls = sceneAnswer("I04")
 				cls.Target = group
@@ -159,13 +151,7 @@ func TestSceneSpeechMatrix(t *testing.T) {
 				cls.MessageState = domain.MessageStateIncomplete
 			}
 			h.classifier.answer = []domain.Classification{cls}
-			err := h.decider.ProcessTask(t.Context(), task)
-			if tc.want == wait {
-				var pending *conversation.WaitRescheduleError
-				if !errors.As(err, &pending) || pending.Until.IsZero() {
-					t.Fatalf("want scheduled wait, got %v", err)
-				}
-			} else if err != nil {
+			if err := h.decider.ProcessTask(t.Context(), task); err != nil {
 				t.Fatal(err)
 			}
 			if len(h.recorder.decisions) != 1 {
@@ -178,19 +164,16 @@ func TestSceneSpeechMatrix(t *testing.T) {
 			if got.SceneID != cls.PrimaryScene {
 				t.Errorf("scene=%q, want %q", got.SceneID, cls.PrimaryScene)
 			}
-			if tc.want == wait && len(h.requests.created) != 1 {
-				t.Errorf("wait requests=%d", len(h.requests.created))
-			}
 			if tc.id == "K01" && len(h.silences.mutes) != 1 {
 				t.Error("missing personal silence")
 			}
-			if tc.id == "K02" && got.ControlTask != domain.TaskActionCancelRequest {
-				t.Errorf("stop action=%s", got.ControlTask)
+			if tc.id == "K02" && got.ReasonCode != domain.ReasonStopRequested {
+				t.Errorf("stop reason=%s", got.ReasonCode)
 			}
 			if tc.id == "K05" && (got.ControlTask != "" || len(h.silences.mutes) != 0) {
 				t.Errorf("forward triggered control %s", got.ControlTask)
 			}
-			if tc.id == "I02" && got.ReasonCode != domain.ReasonLowScore {
+			if tc.id == "I02" && got.ReasonCode != domain.ReasonNoResponseNeeded {
 				t.Errorf("observation reason=%s", got.ReasonCode)
 			}
 		})

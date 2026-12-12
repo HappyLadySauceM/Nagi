@@ -182,9 +182,7 @@ function SceneSummary({ detail }: { detail: DecisionDetailEntry }) {
         {detail.target ? <Badge variant="outline">{SCENE_TARGET_TEXT[detail.target] ?? detail.target}</Badge> : null}
         {detail.hardRule && detail.hardRule !== 'R13' ? <Badge variant="warning">命中规则 {detail.hardRule}</Badge> : null}
         {detail.controlTask ? <Badge variant="outline">{CONTROL_TASK_TEXT[detail.controlTask] ?? detail.controlTask}</Badge> : null}
-        {detail.waitTimeMs && detail.waitTimeMs > 0 ? <Badge variant="warning">等待 {detail.waitTimeMs} ms 后重评</Badge> : null}
       </div>
-      {detail.requestId ? <p className="break-all font-mono text-xs text-muted-foreground">等待请求 {detail.requestId}</p> : null}
       {hasScores ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

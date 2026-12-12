@@ -33,7 +33,7 @@ python3 cmd/nagi-eval/testdata/semantic-pilot/compare.py \
 
 `--variant E0` 为默认，使用原场景模型。`--variant E2` 使用 `DecideV3`，报告 `semanticStatus`、受校验的原始 `semantic` 字段、`issues` 和 V3 Prompt 摘要。完整预测通过同一套回放规则计算动作。`resolution` 的 unresolved、partial、resolved 对应旧规则的 0、0.5、1，unknown 时报告 `policy_unavailable`。其他字段保留作独立评估。`focusRelation` 取实际解析到的模型字段。
 
-对于取得历史使用和指定模型披露授权的输入，先按 [冻结协议](freeze.md) 建立 dataset 和 manifest。各行的 `input` 使用 pilot 消息格式，其中 `id` 与外层样本伪名相同，`sender` 为每个具体账号使用独立的局部假名，`Nagi` 为当前自身保留。可附 `candidates`，每项含 `id`、`source_id` 和 `reply_id`，由上游核实可见的已确认出站及其来源。首次判定的 triggerId 位于窗口末尾。重评输入另设 `reevaluation:true`，保持原 `triggerId`，按时间排列截至 `decisionAtMs` 的可见消息。`newEvidenceIds` 按到达先后引用原触发后的本轮增量，空数组表示本轮没有新消息。E2 将原触发、可见窗口与本轮增量交给模型，重评规则使用本轮增量。E0 对重评行输出 `reevaluation_unsupported`，请求数为 0。归并多群前应统一冻结这些群在本实验中使用的策略。每次执行仅读取一次数据文件，限制 64 MiB，校验全批后构建模型消息。标签、评审与分区元数据只在本地处理。
+对于取得历史使用和指定模型披露授权的输入，先按 [冻结协议](freeze.md) 建立 dataset 和 manifest。各行的 `input` 使用 pilot 消息格式，其中 `id` 与外层样本伪名相同，`sender` 为每个具体账号使用独立的局部假名，`Nagi` 为当前自身保留。可附 `candidates`，每项含 `id`、`source_id` 和 `reply_id`，由上游核实可见的已确认出站及其来源。每行只做一次判定，triggerId 位于窗口末尾。归并多群前应统一冻结这些群在本实验中使用的策略。每次执行仅读取一次数据文件，限制 64 MiB，校验全批后构建模型消息。标签、评审与分区元数据只在本地处理。
 
 ```sh
 for variant in E0 E2; do

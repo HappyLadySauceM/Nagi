@@ -549,10 +549,6 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	requestsRepo, err := intentinfra.NewRequestsRepo(pool)
-	if err != nil {
-		return nil, nil, nil, nil, nil, err
-	}
 	silencesRepo, err := intentinfra.NewSilencesRepo(pool)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
@@ -566,12 +562,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		Scopes:   scope,
 		Recorder: decisionsRepo,
 		Executor: executor,
-		Requests: requestsRepo,
 		Silences: silencesRepo,
 		Engine: intentdomain.EngineConfig{
-			Mode:           intentdomain.ModeBalanced,
-			Thresholds:     intentdomain.ThresholdsForMode(intentdomain.ModeBalanced),
-			Wait:           intentdomain.DefaultWaitTiming(),
+
 			AllowProactive: true,
 		},
 		HistoryLimit: live.Context.HistoryLimit,
@@ -655,9 +648,7 @@ func intentRuntime(s settingsdomain.Settings) intentapp.RuntimeConfig {
 // 模式/阈值/等待的设置控件随控制台改造上线；此前使用均衡预设并允许主动参与。
 func engineConfig(current settingsdomain.Settings) intentdomain.EngineConfig {
 	engine := intentdomain.EngineConfig{
-		Mode:           intentdomain.ModeBalanced,
-		Thresholds:     intentdomain.ThresholdsForMode(intentdomain.ModeBalanced),
-		Wait:           intentdomain.DefaultWaitTiming(),
+
 		AllowProactive: true,
 	}
 	return engine

@@ -10,45 +10,9 @@ import (
 	"strings"
 )
 
-// EngineMode is a threshold preset; modes never override mandatory rules.
-// EngineMode 是阈值预设；模式不覆盖强制规则。
-type EngineMode string
-
-// Supported modes.
-// 受支持的模式。
-const (
-	ModePassive  EngineMode = "passive"
-	ModeBalanced EngineMode = "balanced"
-	ModeActive   EngineMode = "active"
-)
-
-// EngineThresholds are the score boundaries of one mode.
-// EngineThresholds 是一个模式的分数边界。
-type EngineThresholds struct {
-	Reply   int
-	Wait    int
-	Observe int
-}
-
-// ThresholdsForMode returns the preset boundaries of one mode.
-// ThresholdsForMode 返回一个模式的预设边界。
-func ThresholdsForMode(mode EngineMode) EngineThresholds {
-	switch mode {
-	case ModePassive:
-		return EngineThresholds{Reply: 85, Wait: 65, Observe: 25}
-	case ModeActive:
-		return EngineThresholds{Reply: 50, Wait: 30, Observe: 25}
-	default:
-		return EngineThresholds{Reply: 65, Wait: 45, Observe: 25}
-	}
-}
-
-// EngineConfig carries the scoring and scheduling configuration of one decision.
-// EngineConfig 携带单次决策的评分与调度配置。
+// EngineConfig carries the proactive policy of one decision.
+// EngineConfig 携带单次决策的主动参与策略。
 type EngineConfig struct {
-	Mode           EngineMode
-	Thresholds     EngineThresholds
-	Wait           WaitTiming
 	AllowProactive bool
 	// ProactiveMinIntervalMS is the hard minimum gap between non-directed
 	// replies. Zero disables it.
@@ -67,17 +31,15 @@ const (
 // ScoreDecision reasons emitted by the score mapping.
 // 评分映射产生的稳定原因码。
 const (
-	ReasonScoreReply        = "score_reply"
-	ReasonWaitScore         = "wait_score"
-	ReasonWaitLowConfidence = "wait_low_confidence"
-	ReasonLowScore          = "low_score"
-	ReasonNoResponseNeeded  = "no_response_needed"
-	ReasonPrivateNormal     = "private_normal"
-	ReasonPrivateClosing    = "private_closing"
-	ReasonRateLimited       = "proactive_rate_limited"
-	ReasonUnknownScene      = "unknown_scene"
-	ReasonClassifierDown    = "jev_unavailable"
-	ReasonPrivateNoAnswer   = "private_semantic_unavailable"
+	ReasonScoreReply       = "score_reply"
+	ReasonLowScore         = "low_score"
+	ReasonNoResponseNeeded = "no_response_needed"
+	ReasonPrivateNormal    = "private_normal"
+	ReasonPrivateClosing   = "private_closing"
+	ReasonRateLimited      = "proactive_rate_limited"
+	ReasonUnknownScene     = "unknown_scene"
+	ReasonClassifierDown   = "jev_unavailable"
+	ReasonPrivateNoAnswer  = "private_semantic_unavailable"
 )
 
 // ScoreBreakdown is the explainable five-dimension result of one decision.
@@ -104,10 +66,8 @@ func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBre
 		return ScoreBreakdown{PolicyVersion: GroupParticipationVersion}, hard.Action, hard.ReasonCode
 	}
 	if usesV3Participation(in, cls) {
-		if hard := EvaluateHardRules(in, cls, meta); hard.ReasonCode != "" {
-			return ScoreBreakdown{PolicyVersion: v3ParticipationVersion}, hard.Action, hard.ReasonCode
-		}
-		return scoreV3Proactive(in, cls)
+		hard := EvaluateHardRules(in, cls, meta)
+		return ScoreBreakdown{PolicyVersion: v3ParticipationVersion}, hard.Action, hard.ReasonCode
 	}
 	scene, ok := SceneByID(cls.PrimaryScene)
 	breakdown := ScoreBreakdown{}
@@ -156,13 +116,7 @@ func ScoreDecision(in Input, cls Classification, meta MetadataSignals) (ScoreBre
 		breakdown.Reasons = append(breakdown.Reasons, ScenePenaltyRate)
 	}
 	breakdown.Total = clampScore(breakdown.Addressing + breakdown.Intent + breakdown.Context + breakdown.Value - breakdown.Penalty)
-	decision, reason := mapScoreToDecision(in, cls, meta, directed, breakdown)
-	// Confidence is an ordinal caution signal for unsolicited speech.
-	// 非定向发言使用置信度作保守分流。
-	if open && cls.Available && !meta.Explicit && !meta.NameCalled && decision == DecisionReply && cls.Confidence < 0.5 {
-		breakdown.Reasons = append(breakdown.Reasons, "low_scene_confidence")
-		return breakdown, DecisionDefer, ReasonWaitLowConfidence
-	}
+	decision, reason := mapSceneToDecision(in, cls, meta)
 	return breakdown, decision, reason
 }
 
@@ -195,45 +149,44 @@ func proactiveRateExceeded(in Input) bool {
 	if in.Policy.MaxRepliesPerHour > 0 && in.BotRepliesLastHour() >= in.Policy.MaxRepliesPerHour {
 		return true
 	}
-	if in.Engine.ProactiveMinIntervalMS > 0 {
-		if since := in.BotLastSpoke(); since >= 0 && since*1000 < int64(in.Engine.ProactiveMinIntervalMS) {
+	if interval := max(in.Policy.MinReplyIntervalMS, in.Engine.ProactiveMinIntervalMS); interval > 0 {
+		if since := in.BotLastSpoke(); since >= 0 && since*1000 < int64(interval) {
 			return true
 		}
 	}
 	return false
 }
 
-// mapScoreToDecision applies the threshold mapping, private-chat behavior and
-// the hard proactive rate limit.
-// mapScoreToDecision 应用阈值映射、私聊行为与硬性主动频控。
-func mapScoreToDecision(in Input, cls Classification, meta MetadataSignals, directed bool, breakdown ScoreBreakdown) (Decision, string) {
+func mapSceneToDecision(in Input, cls Classification, meta MetadataSignals) (Decision, string) {
 	if in.Task.Kind == "private" {
-		// Question evidence (？/? or 吗/么 suffix) means the message is a
-		// summoning question, not an ack: ack/closing silence must not apply.
-		// 疑问证据（？/? 或吗/么后缀）说明消息是召唤提问而不是确认：
-		// 确认/告别静默不适用。
 		if _, closing := ScenePrivateSilent[cls.PrimaryScene]; closing && !meta.PrivateQuestion {
 			return DecisionSilent, ReasonPrivateClosing
 		}
-		if cls.Available && cls.Incomplete() {
-			return DecisionDefer, ReasonWaitMerge
+		if cls.Incomplete() && !(cls.Direct() && cls.Target == TargetSelfAgent || meta.PrivateQuestion) {
+			return DecisionSilent, ReasonNoResponseNeeded
 		}
 		return DecisionReply, ReasonPrivateNormal
 	}
-	if !directed && !meta.Explicit && breakdown.Total >= in.Engine.Thresholds.Reply && proactiveRateExceeded(in) {
-		return DecisionSilent, ReasonRateLimited
+	// Group participation uses the six-field policy above. The scene engine
+	// still interprets explicitly addressed task follow-ups and control-adjacent
+	// scenes for its remaining callers.
+	if meta.Explicit && cls.Target == TargetSelfAgent &&
+		(cls.Class() == SceneClassG || cls.PrimaryScene == "H05" || cls.PrimaryScene == "K04") {
+		return DecisionReply, ReasonExplicitMention
 	}
-	th := in.Engine.Thresholds
-	switch {
-	case breakdown.Total >= th.Reply:
-		return DecisionReply, ReasonScoreReply
-	case breakdown.Total >= th.Wait:
-		return DecisionDefer, ReasonWaitScore
-	case breakdown.Total >= th.Observe:
-		return DecisionSilent, ReasonLowScore
-	default:
+	if !cls.Proactive() || cls.Target != TargetGroup || cls.Incomplete() || cls.AlreadyResolved >= 0.8 {
 		return DecisionSilent, ReasonNoResponseNeeded
 	}
+	if !in.Engine.AllowProactive {
+		return DecisionSilent, ReasonProactiveDisabled
+	}
+	if !in.Policy.PermissionGranted("qq.reply.current") {
+		return DecisionSilent, ReasonNoResponseNeeded
+	}
+	if proactiveRateExceeded(in) {
+		return DecisionSilent, ReasonRateLimited
+	}
+	return DecisionReply, ReasonOpenGroupReply
 }
 
 // clampScore bounds the total score to [0, 100].

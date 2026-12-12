@@ -136,16 +136,13 @@ func v3Participation(in Input, cls Classification, meta MetadataSignals) HardRul
 	case focusReason != "":
 		reason, rule = focusReason, "R09"
 	case r.Status == "complete" && cls.Available && r.TriggerEvidenceBound && p.Target == TargetSelfAgent && p.ResponseNeed == "required" && request &&
-		p.MessageState == MessageStateComplete && p.FocusRelation == FocusRelationNone && p.FocusCandidateID == "" && p.Control == ControlNone &&
+		(p.MessageState == MessageStateComplete || p.MessageState == MessageStateIncomplete) && p.FocusRelation == FocusRelationNone && p.FocusCandidateID == "" && p.Control == ControlNone &&
 		(p.Resolution == "unresolved" || p.Resolution == "partial"):
 		reason = ReasonSceneDirected
 	case p.Target == TargetSelfAgent && p.ResponseNeed == "required" && request && (cls.Class() == SceneClassA || p.FocusRelation == FocusRelationClosure) && len(p.EvidenceMessageIDs) > 0:
 		reason = ReasonSceneDirected
 	}
 	if reason != "" {
-		if p.MessageState == MessageStateIncomplete || p.MessageState == "" {
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		}
 		return HardRule{RuleID: rule, Action: DecisionReply, ReasonCode: reason}
 	}
 	if !in.Engine.AllowProactive {
@@ -157,41 +154,11 @@ func v3Participation(in Input, cls Classification, meta MetadataSignals) HardRul
 		(p.Resolution != "unresolved" && p.Resolution != "partial") || p.IncrementalValue != "useful" || len(p.EvidenceMessageIDs) == 0 {
 		return silent(ReasonNoResponseNeeded)
 	}
-	return HardRule{RuleID: "R13", Action: DecisionSilent}
-}
-
-// scoreV3Proactive maps eligible open needs to the configured thresholds after semantic adjustments.
-// scoreV3Proactive 用结构化语义调整合格开放需求的分项，再应用配置阈值。
-func scoreV3Proactive(in Input, cls Classification) (ScoreBreakdown, Decision, string) {
-	scene, _ := SceneByID(cls.PrimaryScene)
-	p := cls.SemanticV3.Prediction
-	b := ScoreBreakdown{PolicyVersion: v3ParticipationVersion, Addressing: scene.A, Intent: scene.I, Context: scene.C, Value: scene.V, Penalty: scene.P}
-	if p.ResponseNeed == "required" {
-		b.Intent += 5
-		b.Reasons = append(b.Reasons, "required_need")
+	if !in.Policy.PermissionGranted("qq.reply.current") {
+		return silent(ReasonNoResponseNeeded)
 	}
-	if p.Resolution == "partial" {
-		b.Value -= 5
-		b.Reasons = append(b.Reasons, "partially_resolved")
+	if proactiveRateExceeded(in) {
+		return silent(ReasonRateLimited)
 	}
-	if p.IncrementalValue == "useful" {
-		b.Value += 5
-		b.Reasons = append(b.Reasons, "incremental_value")
-	}
-	if recentProactivePenalty(in) {
-		b.Penalty += 15
-		b.Reasons = append(b.Reasons, ScenePenaltyRate)
-	}
-	b.Addressing = min(40, max(0, b.Addressing))
-	b.Intent = min(25, max(0, b.Intent))
-	b.Context = min(15, max(0, b.Context))
-	b.Value = min(20, max(0, b.Value))
-	b.Penalty = clampScore(b.Penalty)
-	b.Total = clampScore(b.Addressing + b.Intent + b.Context + b.Value - b.Penalty)
-	decision, reason := mapScoreToDecision(in, cls, MetadataSignals{}, false, b)
-	if decision == DecisionReply && (p.Confidence == nil || *p.Confidence < 0.5) {
-		b.Reasons = append(b.Reasons, "low_scene_confidence")
-		return b, DecisionDefer, ReasonWaitLowConfidence
-	}
-	return b, decision, reason
+	return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonOpenGroupReply}
 }

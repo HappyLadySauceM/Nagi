@@ -126,9 +126,8 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   一次结构化语义调用输出场景编号（12 大类 56 场景 + UNKNOWN）、接收者、消息完整度与
   控制意图；确定性强制规则 R01-R13 拥有否决权并独立执行静默/取消等控制副作用；
   评分 `S = clamp(A+I+C+V-P, 0, 100)` 由固定场景向量加确定性惩罚得到，模型不打分。
-  阈值映射为 reply/wait/observe/ignore（均衡模式 65/45/25，passive 85/65/25，active 50/30/25）。
-  WAIT 决策写入 `intent_requests` 并把消息任务重排队（`next_run_at`），等待期间同发送者的
-  后续消息并入同一请求，重评估不超过 3 次、总等待不超过 60 秒；撤回或停止指令取消等待。
+  当前入站判定为回复或静默。已安排回复在首次发送前可以接纳同一发言人的有效补充，
+  补充归属来自该条消息自身的意图判定。历史 defer 结论可查询，退役策略不可回放比较。
   分类不可用时群聊仅保留元数据级显式指向，私聊按一对一策略回复。决策与快照落
   `intent_decisions`/`intent_decision_snapshots`（v2）供评估与回放。
 - `internal/agent`：`contracts.Runtime` 业务端口；`infrastructure/eino` 用 ADK

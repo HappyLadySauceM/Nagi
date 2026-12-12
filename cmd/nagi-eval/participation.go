@@ -24,7 +24,7 @@ type participationModel interface {
 func classifySyntheticParticipation(ctx context.Context, model participationModel, sample experimentCase) (domain.Classification, app.RelationShadowInput, error) {
 	in := domain.Input{
 		Task: sample.Input.Task, BotName: sample.Input.BotName, CallIdentity: sample.Input.CallIdentity,
-		Recent: sample.Input.Recent, Request: sample.Input.Request, Policy: sample.Input.Policy, Now: sample.Input.Now,
+		Recent: sample.Input.Recent, Policy: sample.Input.Policy, Now: sample.Input.Now,
 		GroupParticipation: true, HistoryWindowSkipped: sample.historyGap,
 	}
 	active := participationTurns(in, sample.semantic)
@@ -190,7 +190,7 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		}
 		s := envelope.State
 		if envelope.Source != "synthetic" || envelope.ID == "" || seen[envelope.ID] ||
-			s.SelfSender == "" || s.AllowProactive == nil || s.Truncated == nil || s.ReplyMode != "intent_based" || s.Reevaluation {
+			s.SelfSender == "" || s.AllowProactive == nil || s.Truncated == nil || s.ReplyMode != "intent_based" {
 			return nil, "", fmt.Errorf("row %d: unsupported turn input", len(batch)+1)
 		}
 		msgs := make([]map[string]any, 0, len(s.Messages))

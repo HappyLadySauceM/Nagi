@@ -79,15 +79,6 @@ export function validateSettings(
     if (!draft.intent.model.trim()) {
       add(errors, 'Intent.Model', '模型名不能为空')
     }
-    for (const [field, value] of [
-      ['Intent.ContinuationThreshold', draft.intent.continuationThreshold],
-      ['Intent.InterjectionThreshold', draft.intent.interjectionThreshold],
-      ['Intent.AddressedOtherMax', draft.intent.addressedOtherMax],
-    ] as const) {
-      if (!Number.isFinite(value) || value <= 0 || value > 1) {
-        add(errors, field, '阈值必须落在 (0,1] 区间')
-      }
-    }
     checkRange(errors, 'Intent.TimeoutSeconds', draft.intent.timeoutSeconds)
   }
 

@@ -80,10 +80,9 @@ WITH jobs AS MATERIALIZED (
            d.confirmed, d.first_settlement, d.last_settlement,
            CASE WHEN d.confirmed=d.timed THEN d.first_receipt END AS first_receipt,
            CASE WHEN d.confirmed=d.timed THEN d.last_receipt END AS last_receipt,
-           (r.rescheduled OR request.origin_job_id IS NOT NULL OR EXISTS (
+           (COALESCE(r.rescheduled,false) OR EXISTS (
                SELECT 1 FROM intent_decisions i WHERE i.job_id=j.id AND i.decision='defer'
-           )) AS waited,
-           extract(epoch FROM (request.wait_expires_at-request.wait_started_at)) * 1000 AS planned_wait_ms,
+           )) AS historical_wait,
            EXISTS (
                SELECT 1
                FROM ai_audit_runs prev
@@ -95,17 +94,16 @@ WITH jobs AS MATERIALIZED (
     JOIN claims r ON r.id=j.id
     LEFT JOIN attempts a ON a.job_id=j.id
     LEFT JOIN deliveries d ON d.id=j.id
-    LEFT JOIN intent_requests request ON request.origin_job_id=j.id
 ), cohorts AS (
     SELECT x.*, cohort.name AS cohort
     FROM observations x
     CROSS JOIN LATERAL (
         SELECT 'all' AS name UNION ALL
-        SELECT 'ordinary_text' WHERE NOT waited AND NOT queued_while_same_group_busy
+        SELECT 'ordinary_text' WHERE NOT historical_wait AND NOT queued_while_same_group_busy
             AND NOT has_media AND NOT coalesce(media_tool,false) AND tool_calls=0 AND confirmed>0
             AND coalesce(plain_reply,true)
         UNION ALL SELECT 'tool_media' WHERE has_media OR media_tool
-        UNION ALL SELECT 'active_wait' WHERE waited
+        UNION ALL SELECT 'historical_wait' WHERE historical_wait
         UNION ALL SELECT 'same_group_busy_at_ingress' WHERE queued_while_same_group_busy
     ) cohort
 )
@@ -120,7 +118,6 @@ CROSS JOIN LATERAL (VALUES
     ('stored_to_worker_legacy_ms', extract(epoch FROM (first_run-created_at)) * 1000),
     ('intent_semantic_ms', intent_semantic_ms),
     ('worker_to_decision_ms', worker_to_decision_ms),
-    ('planned_wait_ms', planned_wait_ms),
     ('memory_recall_ms', memory_ms),
     ('current_media_ms', current_media_ms),
     ('history_media_ms', history_media_ms),

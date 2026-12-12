@@ -41,9 +41,6 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       Endpoint: 'https://api.example/v1/systemone',
       Model: 'jev-latest',
       TimeoutSeconds: 3,
-      ContinuationThreshold: 0.8,
-      InterjectionThreshold: 0.95,
-      AddressedOtherMax: 0.6,
       TopicContinuationEnabled: false,
       TopicIdleSeconds: 300,
     },
@@ -107,7 +104,7 @@ describe('IntentConfig', () => {
     })
     renderConfig()
 
-    expect(await screen.findByText(/参与决策已切换为场景分类引擎（均衡模式）/)).toBeVisible()
+    expect(await screen.findByText(/群聊和私聊根据当前消息决定是否回复/)).toBeVisible()
     expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
     expect(screen.getByText('会话上下文')).toBeVisible()
     expect(screen.getByLabelText('历史条数上限')).toHaveValue(30)
@@ -138,9 +135,6 @@ describe('IntentConfig', () => {
     expect(body.Sections.Context).toEqual({ HistoryLimit: 40 })
     expect(body.Sections.Intent).toMatchObject({
       Enabled: true,
-      ContinuationThreshold: 0.8,
-      InterjectionThreshold: 0.95,
-      AddressedOtherMax: 0.6,
       TopicContinuationEnabled: false,
       TopicIdleSeconds: 300,
     })
@@ -148,6 +142,9 @@ describe('IntentConfig', () => {
     expect(body.Sections.Intent).not.toHaveProperty('Endpoint')
     expect(body.Sections.Intent).not.toHaveProperty('Model')
     expect(body.Sections.Intent).not.toHaveProperty('TimeoutSeconds')
+    expect(body.Sections.Intent).not.toHaveProperty('ContinuationThreshold')
+    expect(body.Sections.Intent).not.toHaveProperty('InterjectionThreshold')
+    expect(body.Sections.Intent).not.toHaveProperty('AddressedOtherMax')
     expect(await screen.findByText('配置已保存')).toBeVisible()
   })
 

@@ -30,9 +30,8 @@ type HardRule struct {
 // Control task actions recorded by mandatory rules.
 // 强制规则记录的控制动作。
 const (
-	TaskActionCancelRequest = "cancel_request"
-	TaskActionMute          = "mute"
-	TaskActionUnmute        = "unmute"
+	TaskActionMute   = "mute"
+	TaskActionUnmute = "unmute"
 )
 
 // MetadataSignals carries the deterministic facts rules consult. They come
@@ -65,14 +64,6 @@ type MetadataSignals struct {
 	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
 	// 确认/告别静默不适用。
 	PrivateQuestion bool
-	// MergeCandidate marks a same-sender message arriving while its own wait
-	// request is open; the pipeline folds it in after classification.
-	// MergeCandidate 标记同发送者消息到达时其等待请求未决；
-	// 流水线在分类之后将其并入。
-	MergeCandidate bool
-	// AwaitingMerge marks an open wait request whose origin job is this task.
-	// AwaitingMerge 标记存在以本任务为来源的未决等待请求。
-	Reevaluation bool
 }
 
 // HardRuleReason codes produced by the mandatory pass.
@@ -83,14 +74,12 @@ const (
 	ReasonPolicyDisabled      = "policy_disabled"
 	ReasonObserveOnly         = "observe_only"
 	ReasonStopRequested       = "stop_requested"
-	ReasonNoOwnedRequest      = "no_owned_request"
 	ReasonControlNotAddressed = "control_not_addressed"
 	ReasonMuteRequested       = "mute_requested"
 	ReasonUnmuteRequested     = "unmute_requested"
 	ReasonSilenced            = "silenced"
 	ReasonProactiveDisabled   = "proactive_disabled"
 	ReasonNotAddressed        = "not_addressed"
-	ReasonWaitMerge           = "wait_merge"
 	ReasonExplicitMention     = "explicit_mention"
 	ReasonDirectNameCall      = "direct_name_call"
 	ReasonSceneDirected       = "scene_directed"
@@ -124,16 +113,13 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 		}
 		return HardRule{RuleID: rule, Action: DecisionSilent, ReasonCode: ReasonControlNotAddressed}
 	}
-	// R03: a stop command cancels pending output; speech stays silent.
-	// R03：停止指令取消待发送输出；发言保持沉默。
+	// R03: an addressed stop command itself stays silent.
+	// R03：明确发出的停止指令本身保持静默。
 	if cls.Available && cls.Control == ControlStopTask {
 		if in.GroupParticipation && cls.GroupParticipation != nil && cls.GroupParticipation.PendingRequestBound {
 			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
 		}
-		if in.Request == nil || in.Request.ID == "" || in.Request.OriginSenderID != in.Task.Message.SenderID {
-			return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonNoOwnedRequest}
-		}
-		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested, TaskAction: TaskActionCancelRequest}
+		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: "no_owned_request"}
 	}
 	// R04: silence commands update the silence state without speaking.
 	// R04：静默指令更新静默状态，不发言。
@@ -161,11 +147,6 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if meta.Silenced && (meta.Explicit || cls.Direct() || directedMention || focus != "") {
 		return HardRule{RuleID: "R05", Action: DecisionSilent, ReasonCode: ReasonSilenced}
 	}
-	// Fresh answers during a wait can resolve the origin before direct-address rules fire.
-	// 等待期间的新增答复可能已经解决原请求，优先于定向回复规则。
-	if in.Request != nil && in.Request.OriginJobID == in.Task.JobID && len(in.Request.Delta) > 0 && cls.Available && cls.AlreadyResolved >= 0.8 {
-		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: RequestReasonResolved}
-	}
 	if usesV3Participation(in, cls) {
 		return v3Participation(in, cls, meta)
 	}
@@ -177,11 +158,8 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	if in.Task.Kind == "group" && meta.NameReferenceOnly && !meta.Explicit {
 		return HardRule{RuleID: "R08", Action: DecisionSilent, ReasonCode: "name_reference_only"}
 	}
-	if meta.NameCalled && !cls.Incomplete() {
+	if meta.NameCalled && (!cls.Available || !cls.Incomplete() || cls.Direct()) {
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
-	}
-	if meta.NameCalled && cls.Available && cls.Incomplete() {
-		return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
 	}
 	// R07/R12: proactive participation needs the scope's permission. Explicit
 	// summonses are not proactive and stay eligible.
@@ -196,15 +174,9 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 		if !meta.Explicit {
 			return HardRule{RuleID: "R07", Action: DecisionSilent, ReasonCode: ReasonNotAddressed}
 		}
-		if cls.Available && cls.Incomplete() {
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		}
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
 	}
 	if focus != "" && !meta.Explicit && !meta.NameCalled {
-		if cls.Available && cls.Incomplete() {
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		}
 		return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: focus}
 	}
 	if in.Focus != nil && cls.Available && cls.Class() == SceneClassB && !meta.Explicit && !meta.NameCalled {
@@ -216,9 +188,6 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R08/R09：指向本 Agent 的场景必须回应；目标冲突时落入评分，
 	// 避免错误分类强制回复。
 	if cls.Available && cls.Direct() && cls.Target == TargetSelfAgent {
-		if cls.Incomplete() {
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		}
 		if cls.Class() == SceneClassA {
 			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonSceneDirected}
 		}
@@ -228,12 +197,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// 定向请求的目标误判时，用 QQ @ 或完整的文本称呼确认接收者。
 	if directedMention && cls.Available &&
 		(cls.Direct() || cls.PrimaryScene == "D01" || cls.PrimaryScene == "D04") {
-		if cls.Incomplete() {
-			return HardRule{RuleID: "R13", Action: DecisionDefer, ReasonCode: ReasonWaitMerge}
-		}
-		if cls.MessageState == MessageStateComplete {
-			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
-		}
+		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
 	}
 	// R13: no mandatory rule hit; the scoring engine decides.
 	// R13：无强制规则命中，由评分引擎决定。

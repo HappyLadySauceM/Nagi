@@ -151,13 +151,13 @@ func TestShadowRequiresEveryCandidateSource(t *testing.T) {
 		missingID bool
 		want      bool
 	}{
-		{name: "all retained", want: true}, {name: "selected source removed", removed: -11}, {name: "unselected source removed", removed: -13}, {name: "unselected reply removed", removed: -14}, {name: "accumulated evidence removed", removed: -15}, {name: "missing candidate source reference", missingID: true},
+		{name: "all retained", want: true}, {name: "selected source removed", removed: -11}, {name: "unselected source removed", removed: -13}, {name: "unselected reply removed", removed: -14}, {name: "participation evidence removed", removed: -15}, {name: "missing candidate source reference", missingID: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &shadowSource{retained: map[int64]bool{7: true, -11: true, -12: true, -13: true, -14: true, -15: true}}
 			delete(repo.retained, tc.removed)
 			repo.detail = contracts.DecisionRecord{ID: 3, BotID: 1, ConversationID: "group-test", Decision: "silent"}
-			repo.snap = domain.DecisionSnapshot{Version: domain.SnapshotVersion, Input: domain.SnapshotInput{Now: time.Now(), Task: domain.Task{Kind: "group", BotID: 1, TargetID: 2, ConversationID: "group-test", Message: domain.Message{MessageID: 7}}, Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true}, Focus: &focus, FocusCandidates: []domain.FocusTurn{focus, other}, Request: &domain.RequestContext{Accumulated: []domain.Message{{MessageID: -15}}}}}
+			repo.snap = domain.DecisionSnapshot{Version: domain.SnapshotVersion, Input: domain.SnapshotInput{Now: time.Now(), Task: domain.Task{Kind: "group", BotID: 1, TargetID: 2, ConversationID: "group-test", Message: domain.Message{MessageID: 7}}, Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true}, Focus: &focus, FocusCandidates: []domain.FocusTurn{focus, other}, GroupParticipationEvidence: []domain.Message{{MessageID: -15}}}}
 			if tc.missingID {
 				repo.snap.Input.FocusCandidates[1].SourceMessageID = 0
 			}

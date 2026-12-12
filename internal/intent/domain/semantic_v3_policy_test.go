@@ -20,12 +20,13 @@ func TestGroupParticipationSameTextInDifferentContexts(t *testing.T) {
 		{"文明6 #23 上轮是群友回答", GroupRelationContinuation, false, 0, DecisionSilent, ReasonNoResponseNeeded},
 		{"文明6 #23 明确引用其他群友", GroupRelationContinuation, true, 81, DecisionSilent, ReasonFocusOther},
 		{"文明6 #23 明确转向其他群友", GroupRelationOther, true, 0, DecisionSilent, ReasonFocusOther},
-		{"群内开放需求有补充价值", GroupRelationOpen, false, 0, DecisionDefer, ReasonWaitHumanAnswer},
+		{"群内开放需求有补充价值", GroupRelationOpen, false, 0, DecisionReply, ReasonOpenGroupReply},
 		{"明确对 Nagi 发问", GroupRelationDirected, false, 0, DecisionReply, ReasonSceneDirected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := withEngine(testInput("group", testPolicy()), testEngine())
 			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead = true, true, true
+			in.Activity.Known = true
 			in.Policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
 			in.Task.BotID = 100
 			in.Task.Message = Message{SenderID: 9, Text: "你知道文明6嘛？"}
@@ -61,7 +62,7 @@ func TestGroupParticipationGates(t *testing.T) {
 		{"分条暂未说完", func(_ *Input, c *Classification, _ *MetadataSignals) {
 			c.GroupParticipation.MessageState = MessageStateIncomplete
 			c.GroupParticipation.IncrementalValue = "none"
-		}, DecisionDefer, ReasonWaitMerge},
+		}, DecisionSilent, ReasonNoResponseNeeded},
 		{"没有有效补充", func(_ *Input, c *Classification, _ *MetadataSignals) { c.GroupParticipation.IncrementalValue = "none" }, DecisionSilent, ReasonNoResponseNeeded},
 		{"禁止主动参与", func(in *Input, _ *Classification, _ *MetadataSignals) { in.Engine.AllowProactive = false }, DecisionSilent, ReasonProactiveDisabled},
 		{"主动参与触发频控", func(in *Input, _ *Classification, _ *MetadataSignals) {
@@ -89,6 +90,7 @@ func TestGroupParticipationGates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := withEngine(testInput("group", testPolicy()), testEngine())
 			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead = true, true, true
+			in.Activity.Known = true
 			in.Task.BotID = 100
 			cls := Classification{Available: true, GroupParticipation: &GroupParticipationResult{
 				Status: "complete", Relation: GroupRelationOpen, MessageState: MessageStateComplete,
@@ -118,7 +120,7 @@ func TestV3Participation(t *testing.T) {
 		{name: "wrong owner", edit: func(in *Input, _ *SemanticV3Prediction) { in.Focus.OwnerSenderID++ }, action: DecisionSilent, reason: ReasonNoResponseNeeded},
 		{name: "unrelated topic", edit: func(_ *Input, p *SemanticV3Prediction) { p.TopicRelation = "unrelated" }, action: DecisionSilent, reason: ReasonNoResponseNeeded},
 		{name: "statement after invitation", edit: func(_ *Input, p *SemanticV3Prediction) { p.SpeechAct = "statement" }, action: DecisionSilent, reason: ReasonNoResponseNeeded},
-		{name: "bound fragment", edit: func(_ *Input, p *SemanticV3Prediction) { p.MessageState = MessageStateIncomplete }, action: DecisionDefer, reason: ReasonWaitMerge},
+		{name: "bound fragment", edit: func(_ *Input, p *SemanticV3Prediction) { p.MessageState = MessageStateIncomplete }, action: DecisionReply, reason: ReasonFocusFollowup},
 		{name: "standalone B01 request", edit: func(in *Input, p *SemanticV3Prediction) {
 			in.Focus = nil
 			p.FocusRelation = FocusRelationNone
@@ -152,14 +154,13 @@ func TestV3Participation(t *testing.T) {
 			p.PrimaryScene = "C02"
 			p.FocusRelation = FocusRelationNone
 			p.ResponseNeed = "optional"
-		}, action: DecisionReply, reason: ReasonScoreReply},
+		}, action: DecisionReply, reason: ReasonOpenGroupReply},
 		{name: "proactive disabled", edit: func(in *Input, p *SemanticV3Prediction) {
 			in.Engine.AllowProactive = false
 			p.PrimaryScene = "C02"
 			p.FocusRelation = FocusRelationNone
 		}, action: DecisionSilent, reason: ReasonProactiveDisabled},
 		{name: "unresolved useful rate limited", edit: func(in *Input, p *SemanticV3Prediction) {
-			in.Engine.Thresholds = ThresholdsForMode(ModeActive)
 			in.Policy.MaxRepliesPerHour = 1
 			in.Activity.RepliesLastHour = 1
 			p.PrimaryScene = "C02"
@@ -232,33 +233,6 @@ func TestV3UnavailableDirectRequiresStructuredRecipient(t *testing.T) {
 			got := EvaluateHardRules(in, Classification{}, MetadataSignals{NameCalled: true, Explicit: true})
 			if got.Action != tc.want || got.ReasonCode == "" {
 				t.Fatalf("%+v", got)
-			}
-		})
-	}
-}
-
-func TestParticipationObservationDelay(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		speakers      []int64
-		elapsed, want time.Duration
-	}{
-		{name: "quiet", want: 8 * time.Second},
-		{name: "one recent speaker", speakers: []int64{1, 1}, want: 8 * time.Second},
-		{name: "active", speakers: []int64{1, 2}, want: 15 * time.Second},
-		{name: "caps total wait", speakers: []int64{1, 2}, elapsed: 8 * time.Second, want: 12 * time.Second},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			now := time.Now()
-			in := withEngine(testInput("group", testPolicy()), testEngine())
-			in.Now, in.GroupParticipation, in.Policy.AllowHistoryRead = now, true, true
-			for _, sender := range test.speakers {
-				in.Recent = append(in.Recent, Message{SenderID: sender, CreatedAt: now.Add(-time.Second)})
-			}
-			cls := Classification{Available: true, GroupParticipation: &GroupParticipationResult{Relation: GroupRelationOpen}}
-			got, outcome := WaitDelayFor(in, cls, WaitState{StartedAt: now.Add(-test.elapsed)}, now)
-			if outcome != WaitReschedule || got != test.want {
-				t.Fatalf("delay=%v outcome=%s, want %v", got, outcome, test.want)
 			}
 		})
 	}

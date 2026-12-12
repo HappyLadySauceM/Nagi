@@ -590,7 +590,7 @@ function ScoreDetail({ detail }: { detail: Record<string, unknown> }) {
       </ul>
       <p className="text-sm">
         {SCORE_V2_TEXT.total}:<span className="font-mono font-medium">{scoreNumber(detail.Total) ?? '—'}</span>
-        <span className="ml-2 text-meta text-muted-foreground">S = A + I + C + V − P，映射为回复／等待／观察／忽略。</span>
+        <span className="ml-2 text-meta text-muted-foreground">S = A + I + C + V − P，显示各项证据的分值。</span>
       </p>
       {reasons.length > 0 ? (
         <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
@@ -650,8 +650,6 @@ function DecisionDetail({ detail, sceneEngine }: { detail: Record<string, unknow
           ['原因', code || text ? reasonText(code, text) : undefined],
           ...(sceneEngine ? [
             ['控制动作', sceneLabel(CONTROL_TASK_TEXT, detail.ControlTask)],
-            ['等待时长', typeof detail.WaitTimeMS === 'number' && detail.WaitTimeMS > 0 ? `${String(detail.WaitTimeMS)} ms` : undefined],
-            ['等待请求', typeof detail.RequestID === 'string' && detail.RequestID ? detail.RequestID : undefined],
           ] as Array<[string, unknown]> : []),
         ]}
       />

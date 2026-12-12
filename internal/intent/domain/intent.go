@@ -15,9 +15,8 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-// Decision is the final speech decision. defer means WAIT: the job is
-// rescheduled for a bounded re-evaluation.
-// Decision 是最终发言决策。defer 表示 WAIT：任务被重排队做有界重评估。
+// Decision is the final speech decision. Defer is only read from historical records.
+// Decision 是最终发言决策。defer 仅用于读取历史记录。
 type Decision string
 
 // Supported decisions.
@@ -55,8 +54,6 @@ type Task struct {
 	MergeBeforeSend           bool      `json:"-"`
 	ProvisionalReplyRecipient bool      `json:"-"`
 	IndependentQuestion       bool      `json:"-"`
-	ObservedGroupQuestion     bool      `json:"-"`
-	SupplementGroupAnswer     bool      `json:"-"`
 	ClaimToken                string
 	JobID                     int64
 	BotID                     int64
@@ -92,28 +89,6 @@ type BotActivity struct {
 	RepliesLastHour int
 }
 
-// RequestContext mirrors the open wait request coordinated for this scope.
-// RequestContext 镜像该作用域当前未决的等待请求。
-type RequestContext struct {
-	WaitReason       WaitReason `json:",omitempty"`
-	OriginSenderID   int64      `json:",omitempty"`
-	ID               string
-	OriginJobID      int64
-	Reevaluations    int
-	WaitStartedAt    time.Time
-	MergedMessageIDs []int64
-	// Delta holds authorized messages received during the wait, oldest first.
-	// Delta 按时间正序保存等待期间收到的已授权消息。
-	Delta                   []Message `json:",omitempty"`
-	Accumulated             []Message `json:",omitempty"`
-	EvidenceTruncated       bool      `json:",omitempty"`
-	ParticipationRelation   string    `json:",omitempty"`
-	ParticipationNewRequest bool      `json:",omitempty"`
-	ParticipationReplyID    int64     `json:",omitempty"`
-
-	ParticipationForeignMentionsAreReferents bool `json:",omitempty"`
-}
-
 // Input is the full decision input assembled by the pipeline.
 // Input 是流水线组装的完整决策输入。
 type Input struct {
@@ -125,12 +100,9 @@ type Input struct {
 	CallIdentity           *CallIdentity
 	// Recent is chronological authorized history including bot replies.
 	// Recent 是按时间正序的授权历史，包含机器人回复。
-	Recent []Message
-	// Request is the open wait request of this scope; nil when none exists.
-	// Request 是该作用域的未决等待请求；不存在时为 nil。
+	Recent               []Message
 	FocusCandidates      []FocusTurn `json:"-"`
 	Focus                *FocusTurn
-	Request              *RequestContext
 	GroupContext         *GroupContext
 	HistoryWindowSkipped bool
 	ClassificationSkip   string `json:",omitempty"`
@@ -372,9 +344,6 @@ type FinalDecision struct {
 	HardRule      string `json:",omitempty"`
 	ControlIntent string `json:",omitempty"`
 	LatencyMS     int64
-	WaitTimeMS    int64       `json:",omitempty"`
-	RequestID     string      `json:",omitempty"`
-	WaitFinish    *WaitFinish `json:",omitempty"`
 	RunID         string
 	FlowVersion   string
 	Steps         []Step

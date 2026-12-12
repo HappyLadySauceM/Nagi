@@ -5,8 +5,8 @@
 ## 一行需要什么
 
 - `authorized` 由管理员核验历史读取、留存和本次评估披露授权后填写。`source` 按记录来源填 `real`、`reconstructed` 或 `synthetic`。`split`、`expressionFamily`、`pairId`、`labelVersion` 使用本批冻结约定。族与对的代号会原样输出，须使用专用于评估的公开代号。
-- `botId`、`group`、`conversation` 取稳定来源标识。`request` 使用能覆盖即时回复、沉默、等待的统一请求键，如 `origin:<起始入站库内ID>`。`messages` 按到达顺序列入本请求所有入站的库内 ID，第一项为起始消息。WAIT 重评沿用同一请求。逐条核对 origin job 与 `intent_requests.merged_message_ids`，同一入站重复归属会使整批失败。[等待归并](../../internal/intent/infrastructure/requests.go)
-- `arrivedAt` 和 `observedAt` 用带时区的 RFC 3339 时间。`deadlineMs` 来自预先约定的 SLA。`observedAt` 或 `deadlineMs` 缺证可省略，表示成熟窗口未知。`state` 取 `wait`、`pending`、`terminal`。结案包括已知的出站终态，单独的 job 完成时间不足以判定。
+- `botId`、`group`、`conversation` 取稳定来源标识。`request` 使用能覆盖即时回复、沉默和历史 defer 的统一请求键，如 `origin:<起始入站库内ID>`。`messages` 按到达顺序列入本请求所有入站的库内 ID，第一项为起始消息。同一原请求下已核验补充由 `message_jobs.reply_input_state` 确认归属。逐条核对原任务和补充成员，同一入站重复归属会使整批失败。[补充归属](../../internal/intent/infrastructure/reply_inputs.go)
+- `arrivedAt` 和 `observedAt` 用带时区的 RFC 3339 时间。`deadlineMs` 来自预先约定的 SLA。`observedAt` 或 `deadlineMs` 缺证可省略，表示成熟窗口未知。`state` 取 `pending`、`terminal`，历史样本仍可用 `wait`。结案包括已知的出站终态，单独的 job 完成时间不足以判定。
 - `eligibleAtArrival` 表示按采样协议，到达时是否有权限且可观察。确有针对该到达时刻和对象的历史记录时，填布尔值，并以 `arrivalEvidence` 指向凭据。缺证填 `null`。`revoked` 单独记录到达后完成前撤权，缺证同样填 `null`。当前导出器检查读取时授权，worker 在处理任务时另行解析策略，快照保存决定时策略。这三个来源各有自己的时间点。推断到达资格须有覆盖到达时刻的独立历史证据。[导出器](dataset.go) · [任务处理](../../internal/intent/application/service.go) · [决定快照](../../internal/intent/domain/snapshot.go)
 - `decision` 取已持久化的 `reply/wait/silent`，缺证填 `unknown`。`delivery` 取 `sent/failed/none/unknown`。`actualTarget` 与 `actualTopic` 取实际发出回复的归属。完整送达有证时，填写 `deliveredAt` 与 `receipt`，后者使用来源侧可回查的复合身份（平台、发送账号、目标、有效平台消息 ID）。工具只对这份引用去标识。多段发送的完整性和重复情况由管理员核对整套出站记录。[发送结算](../../internal/outbound/infrastructure/pg.go)
 - `reviews` 保存标注员各自锁定的 `{reviewer,label}`。每个 `label` 含 `participation`、`continuation`，可补 `expectedTarget`、`expectedTopic`。对象和话题与实际出站使用同一来源命名空间。先独立判参与和归属，再按完整观察窗裁定 `humanValid`、`duplicateReply`。`expectedOutput` 用同一结构存最终裁定，待裁定时省略。

@@ -491,10 +491,6 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 		if errors.As(err, &noRetry) && noRetry.StopJobRetry() {
 			failureCode, maxAttempts = "decision_persistence_failed", 1
 		}
-		var resume interface{ ResumeWaitDecision() bool }
-		if errors.As(err, &resume) && resume.ResumeWaitDecision() {
-			failureCode, maxAttempts = "decision_resume", w.opts.MaxAttempts
-		}
 		var uncertain *auditcontracts.SideEffectUncertainError
 		if errors.Is(err, intentcontracts.ErrReplyResultUnknown) {
 			failureCode, maxAttempts = intentcontracts.ReplyResultUnknownCode, 1

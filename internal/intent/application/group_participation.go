@@ -23,13 +23,7 @@ type GroupParticipationWire struct {
 	Refs         []string         `json:"refs"`
 }
 
-func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
-	if in.WaitingRelation != "" {
-		return map[string][]string{
-			"material":   {"delivered", "awaiting", "unrelated", "unknown"},
-			"resolution": {"unresolved", "resolved", "unknown"},
-		}
-	}
+func GroupParticipationChoices() map[string][]string {
 	return map[string][]string{
 		"addressee":     {"bot", "other", "group", "unknown"},
 		"relation":      {"new", "continuation", "supplement", "correction", "closure"},
@@ -42,7 +36,7 @@ func GroupParticipationChoices(in RelationShadowInput) map[string][]string {
 func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipationRequest {
 	state, _ := json.Marshal(in)
 	req := contracts.GroupParticipationRequest{
-		State: state, TriggerID: in.TriggerID, Choices: GroupParticipationChoices(in),
+		State: state, TriggerID: in.TriggerID, Choices: GroupParticipationChoices(),
 	}
 	for _, message := range in.Messages {
 		req.Refs = append(req.Refs, message.ID)
@@ -50,14 +44,6 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 			called, reference := domain.NameCall(message.Text, in.SelfNames)
 			req.LeadingNameCall = called && !reference
 		}
-	}
-	if in.WaitingRelation != "" {
-		req.WaitingForMaterial = true
-		req.LeadingNameCall = false
-		req.FollowupIDs = in.FollowupIDs
-		req.Instructions = "原消息处于分条等待。核对同人补充是否已提供原请求明确缺少的具体材料，以及群友是否已解决原请求。"
-		req.EvidenceInstructions = "引用触发、交付材料的同人后续消息或实际解决该请求的群友消息。"
-		return req
 	}
 	req.Instructions = GroupParticipationPrompt
 	if len(in.CurrentImage) > 0 {
@@ -82,7 +68,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 func DecodeGroupParticipation(in RelationShadowInput, raw []byte) (GroupParticipationWire, bool) {
 	var wire GroupParticipationWire
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	choices := GroupParticipationChoices(in)
+	choices := GroupParticipationChoices()
 	seen := make(map[string]bool, len(choices)+1)
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return wire, false
@@ -121,9 +107,6 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	wire, valid := DecodeGroupParticipation(in, raw)
 	if !valid {
 		return out
-	}
-	if in.WaitingRelation != "" {
-		return parseParticipationMaterial(in, raw, out)
 	}
 	index := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
 	if index < 0 {
@@ -164,7 +147,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	}
 	out.Available, out.FailureCode, out.GroupParticipation = true, "", p
 	out.MessageState, out.Control = p.MessageState, domain.ControlNone
-	if wire.Addressee == "bot" && !foreign && !groupAt && (ownMention || meaningfulName || quotedEvidence || binding != nil) && !in.ObservingHumanAnswer {
+	if wire.Addressee == "bot" && !foreign && !groupAt && (ownMention || meaningfulName || quotedEvidence || binding != nil) {
 		out.Control = domain.ControlIntent(wire.Control)
 	}
 	for _, ref := range wire.Refs {
@@ -181,22 +164,19 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 		}
 	}
 
-	humanAnswer := in.ObservingHumanAnswer && slices.ContainsFunc(in.Messages[index+1:], func(m RelationShadowMessage) bool {
-		return m.Sender != trigger.Sender && m.Sender != in.SelfSender && m.PlatformMessageID != 0 && slices.Contains(wire.Refs, m.ID)
-	})
 	switch {
 	case foreign || wire.Addressee == "other":
 		p.Relation = domain.GroupRelationOther
 	case wire.Relation == "closure":
 		if wire.Addressee == "bot" && wire.ResponseNeed == "none" && out.Control == domain.ControlNone &&
-			binding != nil && !expired && len(wire.Refs) == 3 && !trigger.QQ.Incomplete && !groupAt && !in.ObservingHumanAnswer {
+			binding != nil && !expired && len(wire.Refs) == 3 && !trigger.QQ.Incomplete && !groupAt {
 			p.Closure = participationClosureTarget(in, *binding)
 			if p.Closure != nil {
 				p.CandidateBound, p.CandidateID = true, binding.InteractionID
 			}
 		}
 	case out.Control != domain.ControlNone:
-	case (wire.Addressee == "bot" || wire.Addressee == "unknown" && ownMention) && !groupAt && !in.ObservingHumanAnswer:
+	case (wire.Addressee == "bot" || wire.Addressee == "unknown" && ownMention) && !groupAt:
 		switch {
 		case wire.ResponseNeed != "needed":
 		case trigger.QQ.Incomplete && !ownMention && !meaningfulName:
@@ -218,16 +198,11 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 				p.BoundReplyMessageID, p.BoundSourceMessageID = 0, 0
 			}
 		}
-	case wire.Addressee == "group" && !ownMention && !quote && wire.ResponseNeed == "can_help":
+	case wire.Addressee == "group" && !ownMention && !quote && (wire.ResponseNeed == "can_help" || wire.ResponseNeed == "needed"):
 		p.Relation, p.Resolution, p.IncrementalValue = domain.GroupRelationOpen, "unresolved", "useful"
-		if humanAnswer {
-			p.Resolution = "partial"
-		}
 		if trigger.QQ.Incomplete {
 			p.MessageState, out.MessageState = domain.MessageStateIncomplete, domain.MessageStateIncomplete
 		}
-	case wire.ResponseNeed == "none" && humanAnswer:
-		p.Resolution, out.AlreadyResolved = "resolved", 1
 	default:
 		if wire.ResponseNeed != "none" {
 			out.FailureCode = domain.ReasonParticipationUncertain
@@ -284,78 +259,6 @@ func participationBinding(in RelationShadowInput, triggerIndex int, refs []strin
 	})
 }
 
-func parseParticipationMaterial(in RelationShadowInput, raw []byte, out domain.Classification) domain.Classification {
-	var wire struct {
-		Material   string   `json:"material"`
-		Resolution string   `json:"resolution"`
-		Refs       []string `json:"refs"`
-	}
-	if json.Unmarshal(raw, &wire) != nil || len(wire.Refs) > 4 || !relationShadowModelRefsValid(in, RelationShadowModelCandidate{RelationShadowSelection: RelationShadowSelection{Refs: wire.Refs}}) {
-		return out
-	}
-	out.FailureCode = domain.ReasonParticipationUncertain
-	if in.WaitingRelation != domain.GroupRelationDirected && in.WaitingRelation != domain.GroupRelationOpen {
-		return out
-	}
-	trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
-	if trigger < 0 {
-		return out
-	}
-	delivered, answered := false, false
-	var boundSource string
-	p := &domain.GroupParticipationResult{Status: "complete", Relation: in.WaitingRelation, Refs: wire.Refs, ForeignMentionsAreReferents: in.waitingForeignMentionsAreReferents}
-	for i, m := range in.Messages {
-		if !slices.Contains(wire.Refs, m.ID) {
-			continue
-		}
-		if i > trigger {
-			delivered = delivered || slices.Contains(in.FollowupIDs, m.ID)
-			answered = answered || m.Sender != in.Messages[trigger].Sender && m.Sender != in.SelfSender
-		}
-	}
-	switch {
-	case wire.Resolution == "resolved" && answered:
-		p.MessageState, p.Resolution = domain.MessageStateComplete, "resolved"
-		out.AlreadyResolved = 1
-	case wire.Resolution == "resolved", wire.Material == "unknown":
-		return out
-	case wire.Material == "unrelated", wire.Material == "awaiting":
-		p.MessageState = domain.MessageStateIncomplete
-	case wire.Material == "delivered" && delivered && wire.Resolution == "unresolved":
-		p.MessageState, p.Resolution, p.IncrementalValue = domain.MessageStateComplete, "unresolved", "useful"
-		if in.waitingReplyID != 0 {
-			turn := participationWaitTurn(in)
-			if turn == nil {
-				return out
-			}
-			p.Relation, p.CandidateBound, p.CandidateID = domain.GroupRelationContinuation, true, turn.InteractionID
-			p.BoundReplyMessageID = in.waitingReplyID
-			boundSource = turn.SourceID
-			for _, ref := range []string{turn.SourceID, turn.ReplyID} {
-				if !slices.Contains(p.Refs, ref) {
-					p.Refs = append(p.Refs, ref)
-				}
-			}
-		}
-	default:
-		return out
-	}
-	for _, ref := range p.Refs {
-		for _, m := range in.Messages {
-			if m.ID == ref && m.PlatformMessageID != 0 {
-				p.EvidenceMessageIDs = append(p.EvidenceMessageIDs, m.PlatformMessageID)
-				if ref == boundSource {
-					p.BoundSourceMessageID = m.PlatformMessageID
-				}
-				break
-			}
-		}
-	}
-	out.Available, out.FailureCode, out.Control = true, "", domain.ControlNone
-	out.GroupParticipation, out.MessageState = p, p.MessageState
-	return out
-}
-
 func participationClosureTarget(in RelationShadowInput, binding RelationShadowTurnBinding) *domain.GroupTurnClosure {
 	for _, candidate := range in.Interactions {
 		if candidate.ID != binding.InteractionID || candidate.interactionID == "" || candidate.version <= 0 {
@@ -365,31 +268,6 @@ func participationClosureTarget(in RelationShadowInput, binding RelationShadowTu
 			if turn.Current && turn.SourceID == binding.SourceID && turn.ReplyID == binding.ReplyID {
 				return &domain.GroupTurnClosure{InteractionID: candidate.interactionID, Version: candidate.version,
 					SourceRowID: turn.sourceRowID, ReplyRowID: turn.replyRowID}
-			}
-		}
-	}
-	return nil
-}
-
-func participationWaitTurn(in RelationShadowInput) *RelationShadowTurnBinding {
-	if in.waitingForeignMentionsAreReferents {
-		trigger := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
-		if trigger < 0 || in.Messages[trigger].QQ.Incomplete || slices.Contains(in.Messages[trigger].QQ.Mentions, "all") {
-			return nil
-		}
-		in = withoutParticipationReferentMentions(in, trigger)
-	}
-	for _, m := range in.Messages {
-		if m.PlatformMessageID != in.waitingReplyID {
-			continue
-		}
-		for _, candidate := range in.Interactions {
-			for _, turn := range candidate.Turns {
-				if turn.ReplyID == m.ID {
-					_, binding := resolveRelationShadow(in, RelationShadowSelection{Relation: "continue", InteractionID: candidate.ID,
-						Refs: []string{in.TriggerID, turn.SourceID, turn.ReplyID}})
-					return binding
-				}
 			}
 		}
 	}

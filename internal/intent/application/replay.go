@@ -106,13 +106,16 @@ func snapshotMissingField(missing []string, field string) bool {
 // why a snapshot cannot be replayed when it cannot.
 // frozenInput 从 v2 快照重建精确决策输入；无法回放时给出原因。
 func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
+	if snapshotMissingField(snapshot.MissingFields, domain.RetiredIntentPolicy) {
+		return domain.Input{}, domain.RetiredIntentPolicy
+	}
 	if snapshot.Version != domain.SnapshotVersion {
 		return domain.Input{}, "snapshot_legacy"
 	}
 	in := domain.Input{
 		Task: snapshot.Input.Task, BotName: snapshot.Input.BotName,
 		CallIdentity: snapshot.Input.CallIdentity, Recent: snapshot.Input.Recent,
-		Request: snapshot.Input.Request, GroupContext: snapshot.Input.GroupContext, Focus: snapshot.Input.Focus,
+		GroupContext: snapshot.Input.GroupContext, Focus: snapshot.Input.Focus,
 		Activity: snapshot.Input.Activity, Policy: snapshot.Input.Policy,
 		Engine: snapshot.Input.Engine, Now: snapshot.Input.Now, Prompt: snapshot.Prompt,
 	}
@@ -336,15 +339,6 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 	decision.SceneID = answer.PrimaryScene
 	if decision.ReasonCode == "" {
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
-	}
-	if in.GroupParticipation && in.Request != nil {
-		switch {
-		case meta.Reevaluation && in.Request.WaitReason == domain.WaitObserveHumanAnswer &&
-			(in.Request.EvidenceTruncated || decision.Decision != domain.DecisionSilent && decision.ReasonCode != domain.ReasonWaitUnanswered):
-			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.ReasonNoResponseNeeded
-		case decision.Decision != domain.DecisionReply && canMergeWaitCandidate(in, answer, meta, hard, decision):
-			decision.Decision, decision.ReasonCode = domain.DecisionSilent, domain.RequestReasonMerged
-		}
 	}
 	decision.Steps = engineSteps(in, answer, meta, hard, decision, 0, true)
 	run := BuildRunFromDecision(decision, contracts.Delivery{})
@@ -607,6 +601,9 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 			return contracts.ReplayParameters{}, ErrSnapshotMissing
 		}
 		return contracts.ReplayParameters{}, err
+	}
+	if snapshotMissingField(snapshot.MissingFields, domain.RetiredIntentPolicy) {
+		return contracts.ReplayParameters{BackgroundReason: domain.RetiredIntentPolicy, SampleCount: 1}, nil
 	}
 	if snapshot.Version != domain.SnapshotVersion || snapshotMissingField(snapshot.MissingFields, "classification") {
 		return contracts.ReplayParameters{}, ErrSnapshotMissing

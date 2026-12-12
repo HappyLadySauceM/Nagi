@@ -41,13 +41,11 @@ type experimentCase struct {
 }
 
 type pilotCase struct {
-	Reevaluation   bool                         `json:"reevaluation,omitempty"`
-	NewEvidenceIDs []string                     `json:"newEvidenceIds,omitempty"`
-	Candidates     []domain.SemanticV3Candidate `json:"candidates,omitempty"`
-	ID             string                       `json:"id"`
-	TriggerID      string                       `json:"triggerId"`
-	DecisionAtMS   *int64                       `json:"decisionAtMs"`
-	Messages       []struct {
+	Candidates   []domain.SemanticV3Candidate `json:"candidates,omitempty"`
+	ID           string                       `json:"id"`
+	TriggerID    string                       `json:"triggerId"`
+	DecisionAtMS *int64                       `json:"decisionAtMs"`
+	Messages     []struct {
 		ID       string   `json:"id"`
 		Sender   string   `json:"sender"`
 		Text     string   `json:"text"`
@@ -71,12 +69,12 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 		if err != nil {
 			return nil, errors.New("invalid pilot input schema")
 		}
-		if c.ID == "" || cases[c.ID] || len(c.Messages) == 0 || c.TriggerID == "" || c.DecisionAtMS == nil || !c.Reevaluation && (len(c.NewEvidenceIDs) != 0 || c.Messages[len(c.Messages)-1].ID != c.TriggerID) {
+		if c.ID == "" || cases[c.ID] || len(c.Messages) == 0 || c.TriggerID == "" || c.DecisionAtMS == nil || c.Messages[len(c.Messages)-1].ID != c.TriggerID {
 			return nil, errors.New("invalid pilot id, trigger or clock")
 		}
 		cases[c.ID] = true
 		in := domain.SnapshotInput{IntentAsked: true, BotName: "Nagi", CallIdentity: &domain.CallIdentity{BotID: 1, CallName: "Nagi"}, Policy: scope.Policy{Enabled: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}, Now: time.UnixMilli(*c.DecisionAtMS).UTC()}
-		v3 := domain.SemanticV3Input{SelfSender: "Nagi", SelfNames: map[string]string{"call_name": "Nagi"}, TriggerID: c.TriggerID, DecisionAtMS: *c.DecisionAtMS, Candidates: c.Candidates, Reevaluation: c.Reevaluation, NewEvidenceIDs: c.NewEvidenceIDs}
+		v3 := domain.SemanticV3Input{SelfSender: "Nagi", SelfNames: map[string]string{"call_name": "Nagi"}, TriggerID: c.TriggerID, DecisionAtMS: *c.DecisionAtMS, Candidates: c.Candidates}
 		senders := map[string]int64{"Nagi": 1}
 		messages := map[string]int64{}
 		prevMS := int64(0)
@@ -124,18 +122,6 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 		trigger := messages[c.TriggerID]
 		if trigger == 0 {
 			return nil, errors.New("unknown pilot trigger")
-		}
-		if c.Reevaluation {
-			in.Request = &domain.RequestContext{ID: c.ID, OriginJobID: in.Task.JobID, OriginSenderID: in.Task.Message.SenderID, Reevaluations: 1, WaitStartedAt: in.Task.Message.CreatedAt}
-			last := trigger
-			for _, id := range c.NewEvidenceIDs {
-				index := messages[id]
-				if index <= last {
-					return nil, errors.New("new evidence must follow original trigger in arrival order")
-				}
-				last = index
-				in.Request.Delta = append(in.Request.Delta, replayMessages[index-1])
-			}
 		}
 		if len(c.Candidates) > 3 {
 			return nil, errors.New("too many focus candidates")
@@ -445,7 +431,7 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	store := &pilotReplay{}
-	engine := domain.EngineConfig{Mode: domain.ModeBalanced, Thresholds: domain.ThresholdsForMode(domain.ModeBalanced), AllowProactive: true}
+	engine := domain.EngineConfig{AllowProactive: true}
 	decider, err := app.NewDecider(app.Options{Logger: logger, Scopes: store, Recorder: store, Semantic: classifier, Engine: engine})
 	if err != nil {
 		return err
@@ -521,8 +507,6 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			if *variant == "E0" {
 				row["policy"], row["prompt"] = "unknown", "unknown"
 			}
-		} else if s.semantic.Reevaluation && *variant == "E0" {
-			row["status"] = "reevaluation_unsupported"
 		} else if transport.calls < transport.limit {
 			store.snapshot = s.DecisionSnapshot
 			classifier.answer = domain.Classification{}

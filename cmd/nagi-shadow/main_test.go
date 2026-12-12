@@ -14,7 +14,7 @@ func TestShadowProjectsDecisionOnly(t *testing.T) {
 	const atPeer = `[{"Type":"at","Data":{"qq":"4"}}]`
 	for _, tc := range []struct{ name, fields, segments, action, reason string }{
 		{"reply", ``, `[]`, "reply", "scene_directed"},
-		{"wait", ``, `[]`, "defer", "wait_merge"},
+		{"incomplete directed request", ``, `[]`, "reply", "scene_directed"},
 		{"mute", `,"Control":"mute_request"`, atSelf, "silent", "mute_requested"},
 		{"unmute", `,"Control":"unmute_request"`, atSelf, "silent", "unmute_requested"},
 		{"mute metadata alone", `,"Control":"mute_request"`, `[]`, "silent", "control_not_addressed"},
@@ -22,7 +22,7 @@ func TestShadowProjectsDecisionOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := strings.Replace(groupSnapshot, `"Available":true`, `"Available":true`+tc.fields, 1)
-			if tc.name == "wait" {
+			if tc.name == "incomplete directed request" {
 				in = strings.Replace(in, `"message_state":"complete"`, `"message_state":"incomplete"`, 1)
 			}
 			in = strings.Replace(in, `"Segments":[]`, `"Segments":`+tc.segments, 1)
