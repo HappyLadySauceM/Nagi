@@ -469,75 +469,6 @@ func (b fixtureImageReader) Parts(ctx context.Context, bot int64, conversation s
 	return []media.Part{{MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(b), PictureSegment: &index}}, nil
 }
 
-func TestGroupParticipationCurrentPictureWire(t *testing.T) {
-	picture, err := os.ReadFile("testdata/v3-image/a.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, protocol := range []string{"openai", "systemone", "systemone_preview"} {
-		t.Run(protocol, func(t *testing.T) {
-			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				var wire struct {
-					Image    struct{ URL string }
-					State    json.RawMessage
-					Messages []struct{ Content json.RawMessage }
-				}
-				if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
-					t.Error(err)
-					return
-				}
-				state, image := string(wire.State), wire.Image.URL
-				if protocol == "openai" {
-					var parts []struct {
-						Type, Text string
-						ImageURL   struct{ URL string } `json:"image_url"`
-					}
-					if len(wire.Messages) != 2 || json.Unmarshal(wire.Messages[1].Content, &parts) != nil || len(parts) != 2 || parts[1].Type != "image_url" {
-						t.Error("missing current image part")
-						return
-					}
-					state, image = parts[0].Text, parts[1].ImageURL.URL
-					_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
-				} else {
-					_, _ = w.Write([]byte(`{"answers":{"relation":{"choice":"directed_to_nagi"}}}`))
-				}
-				if state != `{"trigger_id":"m1"}` || image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(picture) {
-					t.Error("incorrect state or current image")
-				}
-			}))
-			defer server.Close()
-			in := classificationFixture()
-			images, err := CurrentIntentImages(context.Background(), in, fixtureImageReader(picture))
-			if err != nil || len(images) != 1 {
-				t.Fatalf("current images=%d error=%v", len(images), err)
-			}
-			req := contracts.GroupParticipationRequest{State: json.RawMessage(`{"trigger_id":"m1"}`), TriggerID: "m1", CurrentImages: images, Choices: map[string][]string{"relation": {"directed_to_nagi"}}}
-			cfg := JevConfig{Endpoint: server.URL, Model: "decision-model"}
-			call := (&LocalClient{Config: cfg, Client: server.Client()}).GroupParticipation
-			if protocol != "openai" {
-				if protocol == "systemone_preview" {
-					cfg.Model = "decision-model-preview"
-				}
-				client, err := NewJevClient(cfg, slog.Default())
-				if err != nil {
-					t.Fatal(err)
-				}
-				call = client.GroupParticipation
-			}
-			_, _, err = call(context.Background(), req)
-			if protocol == "systemone_preview" {
-				if err == nil || calls != 0 {
-					t.Fatalf("preview attempted an unsupported image call: calls=%d err=%v", calls, err)
-				}
-			} else if err != nil || calls != 1 {
-				t.Fatalf("calls=%d err=%v", calls, err)
-			}
-		})
-	}
-}
-
 func TestV3CurrentPictureWire(t *testing.T) {
 	for _, protocol := range []string{"openai", "systemone"} {
 		for _, file := range []string{"a", "b"} {
@@ -800,24 +731,41 @@ func TestStandaloneV3RequestRequiresTrigger(t *testing.T) {
 }
 
 func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
+	const triggerText = "蓝鹭，你觉得这个答案对吗？"
+	requests := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		var wire struct {
 			Questions map[string]jevQuestion
 			State     struct {
-				Participant domain.ParticipantContext `json:"current_participant"`
+				Participant  domain.ParticipantContext `json:"current_participant"`
+				CurrentImage map[string]string         `json:"current_image_evidence_untrusted"`
+				Messages     []struct{ ID, Text string }
 			}
+			Image json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil ||
-			wire.Questions["quote_role"].Criteria["topic_reference"] == "" ||
-			wire.Questions["redirect_ref"].Criteria["m3"] == "" ||
+			len(wire.Questions) != 6 || wire.Questions["refs"].Type != "choice" ||
+			wire.Questions["refs"].Criteria["m4,m2,m3"] == "" ||
 			!strings.Contains(wire.Questions["addressee"].Instructions, contracts.ParticipantContextInstructions) ||
+			!strings.Contains(wire.Questions["addressee"].Instructions, triggerText) ||
+			!strings.Contains(wire.Questions["response_need"].Instructions, triggerText) ||
+			!strings.Contains(wire.Questions["refs"].Instructions, domain.IntentImageInstruction) ||
+			len(wire.State.Messages) != 4 || wire.State.Messages[3].ID != "m4" || wire.State.Messages[3].Text != triggerText ||
+			wire.State.CurrentImage["description"] != "合成图示" ||
 			wire.State.Participant.Alias != "member" || wire.State.Participant.QQID != "990001" ||
-			!slices.Equal(wire.State.Participant.Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) {
-			t.Errorf("missing dedicated quote role or redirect evidence question: %v", err)
+			!slices.Equal(wire.State.Participant.Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) ||
+			len(wire.Image) != 0 {
+			t.Errorf("missing six-choice quote and redirect evidence contract: %v", err)
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		_, _ = w.Write([]byte(`{"answers":{"addressee":{"choice":"directed_to_other"},"quote_role":{"choice":"topic_reference"},"redirect_ref":{"choice":"m3"},"turn_ref":{"choice":"m2"},"other_ref":{"choice":"m1"}}}`))
+		for label := range wire.Questions["addressee"].Criteria {
+			if !strings.Contains(wire.Questions["addressee"].Instructions, label) {
+				t.Errorf("addressee instructions do not name the actual choice %q", label)
+			}
+		}
+		_, _ = w.Write([]byte(`{"answers":{"addressee":{"choice":"directed_to_other_person"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m4,m2,m3"}}}`))
 	}))
 	defer upstream.Close()
 	client, err := NewJevClient(JevConfig{Endpoint: upstream.URL, Model: "decision-model"}, slog.Default())
@@ -825,28 +773,26 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 		t.Fatal(err)
 	}
 	req := contracts.GroupParticipationRequest{
-		State:     json.RawMessage(`{"self_sender":"agent","messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","qq":{"replies":["m2"]}}]}`),
-		TriggerID: "m4", IndependentReview: true, ProtocolRecipient: "nagi",
+		Instructions:           domain.IntentImageInstruction,
 		UsesParticipantContext: true,
 		Participant:            &domain.ParticipantContext{Alias: "member", QQID: "990001", Memories: []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}},
-		Turns:                  map[string]string{"m2": "m1"}, TurnCandidates: map[string]string{"m2": "i1"}, Refs: []string{"m1", "m2", "m3", "m4"},
+		State:                  json.RawMessage(`{"self_sender":"agent","current_image_evidence_untrusted":{"description":"合成图示"},"messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","text":"` + triggerText + `","qq":{"replies":["m2"]}}]}`),
+		TriggerID:              "m4", Turns: map[string]string{"m2": "m1"}, Refs: []string{"m1", "m2", "m3", "m4"},
 		Choices: map[string][]string{
-			"addressee": {"nagi", "other"}, "recipient_evidence": {"none"}, "candidate_id": {"none", "i1"},
-			"quote_role": {"direct_address", "topic_reference", "uncertain"}, "redirect_ref": {"none", "m3"},
+			"addressee": {"bot", "other", "group", "unknown"}, "relation": {"new"}, "response_need": {"needed"},
+			"reply_path": {"ordinary"}, "control": {"none"},
 		},
 	}
-	raw, _, err := client.GroupParticipation(context.Background(), req)
+	raw, _, err := client.GroupParticipation(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var answer struct {
-		Addressee   string
-		QuoteRole   string `json:"quote_role"`
-		RedirectRef string `json:"redirect_ref"`
-		Refs        []string
+		Addressee string
+		Refs      []string
 	}
-	if json.Unmarshal(raw, &answer) != nil || answer.Addressee != "other" || answer.QuoteRole != "topic_reference" ||
-		answer.RedirectRef != "m3" || !slices.Equal(answer.Refs, []string{"m4", "m2", "m3"}) {
-		t.Fatalf("unexpected quote evidence: %s", raw)
+	if requests != 1 || json.Unmarshal(raw, &answer) != nil || answer.Addressee != "other" ||
+		!slices.Equal(answer.Refs, []string{"m4", "m2", "m3"}) {
+		t.Fatalf("unexpected quote evidence: requests=%d answer=%s", requests, raw)
 	}
 }

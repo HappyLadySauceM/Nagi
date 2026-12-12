@@ -35,12 +35,11 @@ func (r *DecisionsRepo) WithParticipationReplaySource(ctx context.Context, in do
 		return err
 	}
 	var authorized bool
-	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled AND store_messages AND reply_mode='intent_based' AND updated_at<=$6
- AND (NOT $3 OR (allow_history_read AND version=$4)) AND (NOT $5 OR
- COALESCE((tool_permissions->>'qq.reply.current')::boolean,true))
+	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled AND store_messages AND reply_mode='intent_based' AND updated_at<=$5
+ AND (NOT $3 OR (allow_history_read AND version=$4))
  FROM scope_policies WHERE bot_id=$1 AND scope_type='group' AND scope_id IN (0,$2)
  ORDER BY scope_id DESC LIMIT 1), false)`, task.BotID, task.TargetID, in.Policy.AllowHistoryRead,
-		max(in.Policy.Version, in.Policy.TemplateVersion), in.ContinuationRepair, in.Now).Scan(&authorized)
+		max(in.Policy.Version, in.Policy.TemplateVersion), in.Now).Scan(&authorized)
 	if err != nil {
 		return err
 	}

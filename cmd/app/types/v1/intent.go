@@ -70,27 +70,20 @@ type DecisionDetail struct {
 }
 
 type GroupParticipationDetail struct {
-	InitialRelation     string `json:",omitempty"`
-	Correction          string `json:",omitempty"`
-	ExpiredCandidateID  string `json:",omitempty"`
-	ReviewReason        string `json:",omitempty"`
-	ReviewOutcome       string `json:",omitempty"`
-	Addressee           string `json:",omitempty"`
-	BotName             string `json:",omitempty"`
-	ResponseNeed        string `json:",omitempty"`
-	RecipientEvidence   string `json:",omitempty"`
-	TaskScope           string `json:",omitempty"`
-	QuoteRole           string `json:",omitempty"`
-	RedirectRef         string `json:",omitempty"`
-	ProposedCandidateID string `json:",omitempty"`
+	ExpiredCandidateID string `json:",omitempty"`
+	Addressee          string `json:",omitempty"`
+	BotName            string `json:",omitempty"`
+	ResponseNeed       string `json:",omitempty"`
+	SemanticRelation   string `json:",omitempty"`
+	ReplyPath          string `json:",omitempty"`
+	Control            string `json:",omitempty"`
 
-	Status              string
-	Relation            string
-	CandidateID         string `json:",omitempty"`
-	AmbiguityPreference string
-	Evidence            []GroupParticipationEvidence
-	ShadowDecision      string `json:",omitempty"`
-	ShadowReason        string `json:",omitempty"`
+	Status         string
+	Relation       string
+	CandidateID    string `json:",omitempty"`
+	Evidence       []GroupParticipationEvidence
+	ShadowDecision string `json:",omitempty"`
+	ShadowReason   string `json:",omitempty"`
 }
 
 type GroupParticipationEvidence struct {

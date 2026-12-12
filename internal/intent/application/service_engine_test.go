@@ -901,12 +901,10 @@ func TestEngineReevaluationRetainsOriginalGroupRequest(t *testing.T) {
 					t.Fatal(err)
 				}
 				if in.Request == nil {
-					raw, _ := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationDirected, ResponseNeed: "needed", RecipientEvidence: "self_address", CandidateID: "none",
-						AmbiguityPreference: "none", MessageState: domain.MessageStateIncomplete, Resolution: "unresolved",
-						IncrementalValue: "none", Control: "none", Refs: []string{window.TriggerID}})
-					return ParseGroupParticipation(window, raw)
+					return domain.Classification{Available: true, MessageState: domain.MessageStateIncomplete, Control: domain.ControlNone,
+						GroupParticipation: &domain.GroupParticipationResult{Status: "complete", Relation: domain.GroupRelationDirected, MessageState: domain.MessageStateIncomplete}}
 				}
-				if window.WaitingRelation != domain.GroupRelationDirected || !GroupParticipationRequest(window, false).WaitingForMaterial || len(window.Messages) != 2 {
+				if window.WaitingRelation != domain.GroupRelationDirected || !GroupParticipationRequest(window).WaitingForMaterial || len(window.Messages) != 2 {
 					t.Fatalf("incorrect re-evaluation projection: %+v", window)
 				}
 				raw, _ := json.Marshal(map[string]any{"material": tc.wireMaterial, "resolution": tc.resolution, "refs": []string{window.TriggerID, window.Messages[1].ID}})
@@ -1336,8 +1334,12 @@ func TestGroupParticipationObservesOpenQuestion(t *testing.T) {
 				if tc.resolution != "unresolved" {
 					refs = append(refs, window.Messages[1].ID)
 				}
-				raw, err := json.Marshal(GroupParticipationWire{Relation: domain.GroupRelationOpen, ResponseNeed: "needed", RecipientEvidence: "group_request", CandidateID: "none", MessageState: "complete",
-					AmbiguityPreference: "none", Resolution: tc.resolution, IncrementalValue: "useful", Control: "none", Refs: refs})
+				need := "can_help"
+				if tc.resolution == "resolved" {
+					need = "none"
+				}
+				raw, err := json.Marshal(GroupParticipationWire{Addressee: "group", Relation: "new", ResponseNeed: need,
+					ReplyPath: domain.ReplyPathOrdinary, Control: "none", Refs: refs})
 				if err != nil {
 					t.Fatal(err)
 				}

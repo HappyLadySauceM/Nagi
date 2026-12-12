@@ -5,7 +5,6 @@ package assembly
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -64,17 +63,14 @@ func (g *continuationTestGenerator) Run(_ context.Context, req ac.Request) (ac.R
 
 func TestContinuationIngressWorker(t *testing.T) {
 	for _, tc := range []struct {
-		name                          string
-		disabled, foreign, otherOwner bool
-		alternateCalls                int32
-		reply                         bool
+		name, relation                        string
+		foreign, otherOwner, ambiguous, reply bool
 	}{
-		{name: "uncertain-continuation-reviewed", alternateCalls: 1, reply: true},
-		{name: "alternate-no-response", alternateCalls: 1},
-		{name: "alternate-timeout", alternateCalls: 1},
-		{name: "structured-foreign", foreign: true},
-		{name: "other-owner", otherOwner: true},
-		{name: "opt-out", disabled: true},
+		{name: "same-sender continuation", relation: "continuation", reply: true},
+		{name: "same-sender correction", relation: "correction", reply: true},
+		{name: "ambiguous address", ambiguous: true},
+		{name: "verified other recipient", foreign: true},
+		{name: "other receipt owner", otherOwner: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -97,8 +93,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 				}
 			}
 			const bot, group, owner, message int64 = 7213900, 7213901, 7213902, 7213903
-			const primaryModel, altModel = "fixture-systemone", "fixture-hy4"
-			var primaryCalls, altCalls atomic.Int32
+			const primaryModel = "fixture-systemone"
+			const firstAddressedQuestion = "Nagi，" + firstQuestion
+			var primaryCalls atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/systemone":
@@ -113,23 +110,24 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "primary request", 400)
 						return
 					}
-					choices := map[string]string{"addressee": "directed_to_nagi", "task_scope": "new_request", "response_need": "needed", "recipient_evidence": "self_address", "ambiguity_preference": "none",
-						"message_state": "complete", "resolution": "unresolved", "incremental_value": "useful", "control": "none", "turn_ref": "none", "other_ref": "none"}
+					choices := map[string]string{
+						"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
+						"reply_path": "ordinary", "control": "none", "refs": req.State.TriggerID,
+					}
 					if turn >= 2 {
 						state := req.State
-						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstQuestion || state.Messages[1].Text != invitationText ||
+						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstAddressedQuestion || state.Messages[1].Text != invitationText ||
 							state.Messages[0].Sender == state.SelfSender || state.Messages[1].Sender != state.SelfSender || state.Messages[2].Sender == state.SelfSender ||
 							!strings.Contains(state.Messages[2].Text, nextQuestion) || (len(state.Interactions) == 1) != !tc.otherOwner {
-							t.Errorf("invalid second participation window: %+v", state)
+							t.Errorf("invalid continuation window: %+v", state)
 						}
-						choices["addressee"] = "unknown"
-						choices["recipient_evidence"] = "none"
-						if tc.foreign {
-							choices["addressee"] = "directed_to_other"
-						}
-						if tc.otherOwner {
-							choices["addressee"] = "unknown"
-							choices["response_need"] = "none"
+						switch {
+						case tc.reply:
+							choices["relation"], choices["refs"] = tc.relation, "m3,m1,m2"
+						case tc.foreign:
+							choices["addressee"] = "directed_to_other_person"
+						case tc.ambiguous || tc.otherOwner:
+							choices["addressee"], choices["response_need"] = "address_unclear", "none"
 						}
 					}
 					answers := map[string]any{}
@@ -140,35 +138,6 @@ func TestContinuationIngressWorker(t *testing.T) {
 						answers[key] = map[string]string{"choice": answer}
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
-				case "/chat/completions":
-					altCalls.Add(1)
-					var req struct {
-						Model    string
-						Messages []struct{ Content string }
-					}
-					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != altModel || len(req.Messages) != 2 {
-						t.Errorf("invalid HY4 request: model=%q messages=%d err=%v", req.Model, len(req.Messages), err)
-						http.Error(w, "alternate request", 400)
-						return
-					}
-					for _, want := range []string{firstQuestion, invitationText, nextQuestion, "i1", "m1", "m2", "m3"} {
-						if !strings.Contains(req.Messages[1].Content, want) {
-							t.Errorf("HY4 request missing %q", want)
-						}
-					}
-					if tc.name == "alternate-timeout" {
-						select {
-						case <-r.Context().Done():
-						case <-time.After(18 * time.Second):
-							t.Error("alternate request did not time out")
-						}
-						return
-					}
-					answer := `{"addressee":"nagi","task_scope":"same_request","response_need":"needed","recipient_evidence":"turn","candidate_id":"i1","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","refs":["m3","m1","m2"]}`
-					if tc.name == "alternate-no-response" {
-						answer = `{"addressee":"unknown","task_scope":"unknown","response_need":"none","recipient_evidence":"none","candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"resolved","incremental_value":"none","control":"none","refs":["m3"]}`
-					}
-					fmt.Fprintf(w, `{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, answer)
 				default:
 					t.Errorf("unexpected upstream path: %s", r.URL.Path)
 					http.NotFound(w, r)
@@ -210,9 +179,6 @@ func TestContinuationIngressWorker(t *testing.T) {
 			live.Role.CallNames = map[int64]string{bot: "Nagi"}
 			live.Intent.Enabled, live.Intent.Provider, live.Intent.Model = true, "jev", primaryModel
 			live.AI.Enabled = true
-			live.ContinuationAdjudication = &cfg.ContinuationAdjudication{
-				Enabled: true, ParticipationReview: !tc.disabled, BotID: bot, GroupID: group, PrimaryModel: primaryModel, Model: altModel,
-			}
 			now := time.Now()
 			live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
 				{ID: "fixture-intent", Usage: "intent", Protocol: "jev", Model: primaryModel, BaseURL: upstream.URL + "/systemone", Version: 1, VerifiedVersion: 1, VerifiedAt: now},
@@ -233,7 +199,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			worker, decisions, _, _, replay, err := buildWorker(workerConfig, logger, pool, provider, catalog, nil, prompts, nil, scopes, conversation, accounts, replier, nil, recorder, nil, nil)
 			must(err)
 
-			firstJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, []ob.Segment{ob.Text(firstQuestion)}, 0, func(job int64) bool {
+			firstJob, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, []ob.Segment{ob.Text(firstAddressedQuestion)}, 0, func(job int64) bool {
 				var projected bool
 				must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_interaction_turns t JOIN message_jobs j ON j.incoming_message_id=t.source_message_id WHERE j.id=$1)`, job).Scan(&projected))
 				return projected
@@ -256,8 +222,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 					t.Errorf("job %d audit status=%s revision=%d (want done, %d)", job, auditStatus, configRevision, revision.Version)
 				}
 			}
-			if primaryCalls.Load() != 2 || altCalls.Load() != tc.alternateCalls {
-				t.Errorf("SystemOne calls=%d, HY4 calls=%d (want 2, %d)", primaryCalls.Load(), altCalls.Load(), tc.alternateCalls)
+			if primaryCalls.Load() != 2 {
+				t.Errorf("SystemOne calls=%d, want one per turn", primaryCalls.Load())
 			}
 			want := []string{invitationText}
 			if tc.reply {
@@ -290,43 +256,40 @@ func TestContinuationIngressWorker(t *testing.T) {
 			snapshot, err := decisions.Snapshot(ctx, decisionID)
 			must(err)
 			freeze := snapshot.Input.GroupParticipationFreeze
-			if freeze == nil || freeze.Review == nil {
-				t.Fatal("missing first or review snapshot")
-			}
-			if freeze.Review.Model != altModel || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
-				!strings.Contains(freeze.First.Response, `"unknown"`) || !strings.Contains(freeze.Review.Response, `"task_scope":"same_request"`) {
-				t.Fatalf("frozen models %q/%q turns=%d responses=%q/%q", freeze.First.Model, freeze.Review.Model, len(freeze.Turns), freeze.First.Response, freeze.Review.Response)
+			if freeze == nil || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
+				!strings.Contains(freeze.First.Response, `"relation":"`+tc.relation+`"`) {
+				t.Fatalf("single-shot snapshot: %+v", freeze)
 			}
 			replay.WithReplayBudgetPlanner(func(_ context.Context, params intentcontracts.ReplayParameters) intentcontracts.ReplayBudgetPlan {
 				plan := params.Budget
-				plan.RequestLimit = 1
+				plan.RequestLimit = 0
 				return plan
 			})
 			estimate, err := replay.EstimateModelReplay(ctx, decisionID)
 			must(err)
 			if estimate.ConfirmationToken != "" || estimate.ReasonCode != "semantic_replay_budget_exhausted" {
-				t.Fatalf("insufficient review budget: %+v", estimate)
+				t.Fatalf("insufficient single request budget: %+v", estimate)
 			}
 			replay.WithReplayBudgetPlanner(nil)
 			estimate, err = replay.EstimateModelReplay(ctx, decisionID)
 			must(err)
-			if estimate.EstimatedExternalRequests != 2 || estimate.ConfirmationToken == "" {
-				t.Fatalf("review budget estimate: %+v", estimate)
+			if estimate.EstimatedExternalRequests != 1 || estimate.ConfirmationToken == "" {
+				t.Fatalf("single request budget estimate: %+v", estimate)
 			}
 			evaluation, err := replay.ReplayModelConfirmed(ctx, decisionID, estimate.ConfirmationToken, "", "")
 			must(err)
 			run := evaluation.After
-			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != 2 ||
-				run.Summary.Decision != "reply" || run.Summary.ReasonCode != id.ReasonFocusFollowup || primaryCalls.Load() != 3 || altCalls.Load() != 2 ||
+			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != 1 ||
+				run.Summary.Decision != "reply" || run.Summary.ReasonCode != id.ReasonFocusFollowup || primaryCalls.Load() != 3 ||
 				len(wire.actions) != 2 || len(gen.requests) != 2 {
-				t.Fatalf("replay=%+v requests=%d/%d sends=%d", run.Replay, primaryCalls.Load(), altCalls.Load(), len(wire.actions))
+				t.Fatalf("replay=%+v requests=%d sends=%d", run.Replay, primaryCalls.Load(), len(wire.actions))
 			}
 			must(repo.RecallGroupSource(ctx, cd.GroupRecall{BotID: bot, GroupID: group, PlatformMessageID: message, SenderID: owner, OperatorID: owner, ReceivedAt: time.Now()}))
 			run, err = replay.ReplayModel(ctx, decisionID)
 			must(err)
 			if run.Replay == nil || run.Replay.Status != "not_comparable" || run.Replay.ReasonCode != "participation_replay_source_unavailable" ||
-				primaryCalls.Load() != 3 || altCalls.Load() != 2 {
-				t.Fatalf("recall replay=%+v requests=%d/%d", run.Replay, primaryCalls.Load(), altCalls.Load())
+				primaryCalls.Load() != 3 {
+				t.Fatalf("recall replay=%+v requests=%d", run.Replay, primaryCalls.Load())
 			}
 		})
 	}

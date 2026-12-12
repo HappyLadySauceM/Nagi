@@ -215,7 +215,6 @@ func (s *Service) Replace(ctx context.Context, incoming settingsdomain.Settings,
 	if err != nil {
 		return View{}, err
 	}
-	incoming.ContinuationAdjudication = current.Settings.ContinuationAdjudication
 	if incoming.SemanticV3Groups == nil {
 		incoming.SemanticV3Groups = slices.Clone(current.Settings.SemanticV3Groups)
 	}
@@ -263,13 +262,6 @@ func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdo
 	incoming.Tools.WebSearch = &search
 	if err := incoming.Validate(s.knownPermissions); err != nil {
 		return View{}, err
-	}
-	if config := incoming.ContinuationAdjudication; config != nil && config.Enabled && (current.ContinuationAdjudication == nil || *config != *current.ContinuationAdjudication) {
-		if _, _, ok := ContinuationDestinations(incoming, *config); !ok {
-			return View{}, &settingsdomain.ValidationError{Fields: map[string]string{
-				"ContinuationAdjudication.Model": "需要匹配当前 SystemOne 模型以及已验证的 OpenAI 生成端点",
-			}}
-		}
 	}
 	if s.repo == nil {
 		current := s.provider.Current()

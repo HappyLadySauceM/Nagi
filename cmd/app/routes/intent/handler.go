@@ -317,21 +317,15 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		return &v1.GroupParticipationDetail{Status: "unavailable"}
 	}
 	out := &v1.GroupParticipationDetail{
-		InitialRelation:     result.InitialRelation,
-		Correction:          result.Correction,
-		ExpiredCandidateID:  result.ExpiredCandidateID,
-		ReviewReason:        result.ReviewReason,
-		ReviewOutcome:       result.ReviewOutcome,
-		Addressee:           result.Addressee,
-		BotName:             participationBotName(snapshot.Input),
-		ResponseNeed:        result.ResponseNeed,
-		RecipientEvidence:   result.RecipientEvidence,
-		TaskScope:           result.TaskScope,
-		QuoteRole:           result.QuoteRole,
-		RedirectRef:         result.RedirectRef,
-		ProposedCandidateID: result.ProposedCandidateID,
+		ExpiredCandidateID: result.ExpiredCandidateID,
+		Addressee:          result.Addressee,
+		BotName:            participationBotName(snapshot.Input),
+		ResponseNeed:       result.ResponseNeed,
+		SemanticRelation:   result.SemanticRelation,
+		ReplyPath:          string(result.ReplyPath),
+		Control:            string(result.SemanticControl),
 
-		Status: result.Status, Relation: result.Relation, AmbiguityPreference: result.AmbiguityPreference,
+		Status: result.Status, Relation: result.Relation,
 		ShadowDecision: result.ShadowDecision, ShadowReason: result.ShadowReason,
 	}
 	if result.CandidateBound {

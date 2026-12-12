@@ -53,35 +53,19 @@ type SemanticV3Group struct {
 	GroupID int64 `json:"group_id"`
 }
 
-// ContinuationAdjudication opts one bot and group into an alternate model on its generation endpoint.
-// ContinuationAdjudication 为单个机器人及群启用生成端点上的替代模型。
-type ContinuationAdjudication struct {
-	ParticipationReview bool
-	Enabled             bool
-	BotID               int64
-	GroupID             int64
-	PrimaryModel        string
-	Model               string
-}
-
-func (c ContinuationAdjudication) Matches(botID int64, kind string, groupID int64) bool {
-	return c.Enabled && kind == "group" && botID > 0 && groupID > 0 && c.BotID == botID && c.GroupID == groupID
-}
-
 type Settings struct {
-	ContinuationAdjudication *ContinuationAdjudication `json:"ContinuationAdjudication,omitempty"`
-	Langfuse                 *Langfuse                 `json:"Langfuse,omitempty"`
-	SemanticV3Groups         []SemanticV3Group         `json:"SemanticV3Groups,omitempty"`
-	IntentMemoryGrants       []IntentMemoryGrant       `json:"intent_memory_grants,omitempty"`
-	Extraction               *Extraction               `json:"Extraction,omitempty"`
-	Models                   models.Catalog            `json:"Models"`
-	Role                     Role                      `json:"Role"`
-	Context                  Context                   `json:"Context"`
-	AI                       AI                        `json:"AI"`
-	Intent                   Intent                    `json:"Intent"`
-	Agent                    Agent                     `json:"Agent"`
-	Messages                 Messages                  `json:"Messages"`
-	Tools                    Tools                     `json:"Tools"`
+	Langfuse           *Langfuse           `json:"Langfuse,omitempty"`
+	SemanticV3Groups   []SemanticV3Group   `json:"SemanticV3Groups,omitempty"`
+	IntentMemoryGrants []IntentMemoryGrant `json:"intent_memory_grants,omitempty"`
+	Extraction         *Extraction         `json:"Extraction,omitempty"`
+	Models             models.Catalog      `json:"Models"`
+	Role               Role                `json:"Role"`
+	Context            Context             `json:"Context"`
+	AI                 AI                  `json:"AI"`
+	Intent             Intent              `json:"Intent"`
+	Agent              Agent               `json:"Agent"`
+	Messages           Messages            `json:"Messages"`
+	Tools              Tools               `json:"Tools"`
 }
 
 // PromptVariable is one user-defined prompt variable substituted at runtime.
@@ -410,11 +394,6 @@ func (s Settings) Clone() Settings {
 		tracing := *s.Langfuse
 		clone.Langfuse = &tracing
 	}
-	if s.ContinuationAdjudication != nil {
-		cfg := *s.ContinuationAdjudication
-		clone.ContinuationAdjudication = &cfg
-	}
-
 	clone.SemanticV3Groups = slices.Clone(s.SemanticV3Groups)
 	clone.IntentMemoryGrants = slices.Clone(s.IntentMemoryGrants)
 	clone.Models = s.Models.Clone()
@@ -472,20 +451,6 @@ func (s Settings) Validate(knownPermissions map[string]bool) error {
 	s.validateLangfuse(problems)
 	s.validateContext(problems)
 	s.validateIntent(problems)
-	if c := s.ContinuationAdjudication; c != nil && c.Enabled {
-		const field = "ContinuationAdjudication"
-		if c.BotID <= 0 || c.GroupID <= 0 || !slices.Contains(s.SemanticV3Groups, SemanticV3Group{BotID: c.BotID, GroupID: c.GroupID}) {
-			problems.Add(field+".GroupID", "请选择复核许可名单中的单一账号与群号配对")
-		}
-		for name, value := range map[string]string{"PrimaryModel": c.PrimaryModel, "Model": c.Model} {
-			if value == "" || len(value) > 160 || strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
-				problems.Add(field+"."+name, "模型名须为不含空白或控制字符的非空字符串，最多 160 字节")
-			}
-		}
-		if c.Model == c.PrimaryModel {
-			problems.Add(field+".Model", "复核模型必须与首次判定模型不同")
-		}
-	}
 	s.validateRole(problems)
 	s.validateAgent(problems)
 	s.validateMessages(problems)

@@ -436,11 +436,23 @@ metadata 固定 `git_sha`, `deployment_id`, `prompt_hash`, `model_id`, `schema_v
 | 模块 | 当前入口 | 实际职责 |
 |---|---|---|
 | 窗口与回合 | [relation_shadow.go](../internal/intent/application/relation_shadow.go)、[interaction_lifecycle.go](../internal/intent/infrastructure/interaction_lifecycle.go) | 投影获准历史、协议引用及该发言者可核验的已送达回合 |
-| 模型与证据 | [生产装配](../cmd/app/assembly/group_participation.go)、[请求及结果校验](../internal/intent/application/group_participation.go) | 一次主调用，合适且配置已授权时独立复核，验证引用、归属和回合绑定 |
+| 模型与证据 | [生产装配](../cmd/app/assembly/group_participation.go)、[请求及结果校验](../internal/intent/application/group_participation.go) | 当前群消息只向 Jev 发起一次语义判断，校验本次收话、用途及回合引用 |
 | 策略与等待 | [群聊参与规则](../internal/intent/domain/group_participation.go)、[意图应用服务](../internal/intent/application/service.go) | 按协议、策略和语义证据选择回复、等待或沉默，维护材料等待及重评状态 |
 | 来源撤回 | [OneBot 入站](../internal/conversation/infrastructure/handler.go)、[撤回仓储](../internal/conversation/infrastructure/group_recall.go) | 记录原作者与操作者，关闭精确匹配的当前回合与等待，在领取、发送和回执恢复时阻止重开 |
 | 回执 | [Outbound Gate](../internal/outbound/infrastructure/gate.go)、[交互生命周期](../internal/intent/infrastructure/interaction_lifecycle.go) | 处理发送状态，使用已确认回执更新交互状态 |
 | 评估 | [nagi-eval experiment](../cmd/nagi-eval/experiment.md)、[独立计分](../cmd/semantic-metrics/participation.py) | 重放 GroupParticipation 判定，用独立期待分别评分动作、关系、证据、真实绑定回合、回复路径及 QQ 送达，继续生成旧行为指标 |
+
+本次判定使用六个字段：`addressee`（`bot`、`other`、`group`、`unknown`）、`relation`（`new`、`continuation`、`supplement`、`correction`、`closure`）、`response_need`（`needed`、`can_help`、`none`）、`reply_path`（`ordinary`、`history_or_memory`、`tool_or_media`）、`control` 和 `refs`。Jev 单选协议的 `refs` 候选由服务端从同一输入窗口生成，解码后为消息别名数组。有效引用必须包括当前触发、不得重复或超出窗口。接续、补充、更正和自然收尾引用同人来源与已确认送达的回执，收尾还需匹配当前版本。权限、真实 QQ @、引用及送达归属由服务端校验。历史多次判断快照仍可查看原结论，模型回放标为不可比较。
+
+2026-12-13 使用同一个已验证的 Jev 端点做匿名合成配对。前置图片说明作为合成输入提供，未执行实际看图、回复生成及 QQ 发送。时延包含该样本的模型请求与决策求值。
+
+| 样本 | 改动前动作命中 / 请求数 | 单次判断动作命中 / 请求数 | 改动前与单次版 P50 / P95 |
+|---|---:|---:|---|
+| 提示调试集 13 条 | 9/13 · 20 | 11/13 · 13 | 640 / 832 ms → 175 / 317 ms |
+| 冻结保留集 15 条 | 12/15 · 17 | 13/15 · 15 | 255 / 622 ms → 170 / 331 ms |
+
+调试集中，单次版补回了穿插聊天中的追问和改口，仍有正文改向群友误回应和公开求助漏回应各一条。保留集中，两个未命中动作分别是带引用的省略追问和明确公开求助。其后统一了 Jev 提示词中的选项名与请求候选名，重跑调试集时动作一致，保留集维持原来的单次测量。两批均为合成输入，指标只描述这些样本的决策动作和请求。
+随后增加了回复前的收话人核验。模型判断指向机器人时，当前发言还需要命中可信的机器人昵称、明确提及、引用或可信回合。已授权记忆继续参与语义判断。上述两组对比来自核验收紧前。
 
 ### 11.2 阶段 1 合成基线
 

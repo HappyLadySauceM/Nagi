@@ -384,10 +384,12 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 	var streamed atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Stream   bool
-			Messages []struct{ Content string }
+			Stream    bool
+			Messages  []struct{ Content string }
+			State     intent.RelationShadowInput
+			Questions map[string]json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Stream && len(req.Messages) != 2 {
 			http.Error(w, "invalid classify request", http.StatusBadRequest)
 			return
 		}
@@ -423,27 +425,31 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"在一百项中查找，只需比较不到十次。\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			return
 		}
-		var state intent.RelationShadowInput
-		if err := json.Unmarshal([]byte(req.Messages[1].Content), &state); err != nil || state.TriggerID == "" {
-			http.Error(w, "missing trigger", http.StatusBadRequest)
+		state := req.State
+		if state.TriggerID == "" || len(req.Questions) != 6 {
+			http.Error(w, "missing trigger or questions", http.StatusBadRequest)
 			return
 		}
-		path := "unknown"
-		if stream {
-			path = "ordinary"
-		}
-		taskScope, recipient := "new_request", "self_address"
-		refs := []string{state.TriggerID}
+		relation, refs := "new", []string{state.TriggerID}
 		for _, trigger := range state.Messages {
-			if trigger.ID == state.TriggerID && len(trigger.QQ.Replies) == 1 {
-				taskScope, recipient = "same_request", "protocol"
-				refs = append(refs, trigger.QQ.Replies[0])
-				break
+			if trigger.ID != state.TriggerID || len(trigger.QQ.Replies) != 1 {
+				continue
 			}
+			refs = append(refs, trigger.QQ.Replies[0])
+			for _, candidate := range state.Interactions {
+				for _, turn := range candidate.Turns {
+					if turn.ReplyID == trigger.QQ.Replies[0] {
+						relation, refs = "continuation", []string{state.TriggerID, turn.SourceID, turn.ReplyID}
+					}
+				}
+			}
+			break
 		}
-		evidence, _ := json.Marshal(refs)
-		answer := fmt.Sprintf(`{"addressee":"nagi","task_scope":%q,"response_need":"needed","recipient_evidence":%q,"candidate_id":"none","ambiguity_preference":"none","message_state":"complete","resolution":"unresolved","incremental_value":"useful","control":"none","reply_path":%q,"refs":%s}`, taskScope, recipient, path, evidence)
-		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
+		answers := make(map[string]any)
+		for key, choice := range map[string]string{"addressee": "directed_to_this_robot", "relation": relation, "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": strings.Join(refs, ",")} {
+			answers[key] = map[string]string{"choice": choice}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
 	defer upstream.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -518,9 +524,9 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 	must(err)
 	live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
 	live.Role.CallNames = map[int64]string{bot: "Nagi"}
-	live.Intent.Enabled, live.Intent.Provider, live.Intent.Model, live.AI.Enabled = true, "openai", model, true
+	live.Intent.Enabled, live.Intent.Provider, live.Intent.Model, live.AI.Enabled = true, "jev", model, true
 	live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
-		{ID: "fixture-intent", Usage: "intent", Protocol: "openai", Model: model, BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
+		{ID: "fixture-intent", Usage: "intent", Protocol: "jev", Model: model, BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
 	}, Defaults: map[string]string{"intent": "fixture-intent"}}
 	settingsRepo, err := settingsinfra.NewRepo(pool)
 	must(err)

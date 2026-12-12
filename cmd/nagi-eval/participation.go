@@ -35,19 +35,9 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var usage domain.SemanticUsage
-	answer, err := app.RunGroupParticipation(window, func(review bool) ([]byte, error) {
-		callCtx := ctx
-		if review {
-			var cancel context.CancelFunc
-			callCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
-		}
-		raw, observed, err := model.GroupParticipation(callCtx, app.GroupParticipationRequest(window, review))
-		usage.InputTokens += observed.InputTokens
-		usage.OutputTokens += observed.OutputTokens
-		usage.Responses += observed.Responses
-		usage.InputResponses += observed.InputResponses
-		usage.OutputResponses += observed.OutputResponses
+	answer, err := app.RunGroupParticipation(window, func() ([]byte, error) {
+		raw, observed, err := model.GroupParticipation(ctx, app.GroupParticipationRequest(window))
+		usage = observed
 		return raw, err
 	})
 	answer.Usage = usage
@@ -96,7 +86,7 @@ func writeParticipationObservation(row map[string]any, sample experimentCase, wi
 	row["qqReceipt"] = nil
 	row["decisionLatencyMs"] = row["latencyMs"]
 	row["windowTruncated"] = window.HistoryGap
-	raw, _ := json.Marshal(app.GroupParticipationRequest(window, false))
+	raw, _ := json.Marshal(app.GroupParticipationRequest(window))
 	row["windowSHA256"] = fmt.Sprintf("%x", sha256.Sum256(raw))
 	alias := func(id int64) string {
 		if id > 0 && id <= int64(len(sample.semantic.Messages)) {
@@ -122,8 +112,8 @@ func writeParticipationObservation(row map[string]any, sample experimentCase, wi
 	if p == nil {
 		return
 	}
-	row["initialRelation"], row["correction"], row["expiredCandidateId"] = p.InitialRelation, p.Correction, p.ExpiredCandidateID
-	row["reviewReason"], row["reviewOutcome"] = p.ReviewReason, p.ReviewOutcome
+	row["semanticRelation"], row["addressee"], row["responseNeed"] = p.SemanticRelation, p.Addressee, p.ResponseNeed
+	row["control"], row["expiredCandidateId"] = p.SemanticControl, p.ExpiredCandidateID
 	if p.Status != "complete" {
 		return
 	}

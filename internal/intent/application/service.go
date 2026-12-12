@@ -1527,12 +1527,12 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 	return history, activity, degraded, nil
 }
 
-func reviewAddresseeBeforeSend(in domain.Input, cls domain.Classification, meta domain.MetadataSignals, decision domain.FinalDecision) bool {
+func verifyReplyRecipientBeforeSend(in domain.Input, cls domain.Classification, meta domain.MetadataSignals, decision domain.FinalDecision) bool {
 	p := cls.GroupParticipation
 	if in.Task.Kind != "group" || decision.Decision != domain.DecisionReply ||
 		decision.ReasonCode != domain.ReasonSceneDirected || meta.Explicit || meta.NameCalled ||
 		in.Request != nil || in.Focus != nil || p == nil || p.Status != "complete" ||
-		p.Relation != domain.GroupRelationDirected || p.CandidateBound || p.CandidateID != "" ||
+		p.Relation != domain.GroupRelationDirected || p.Addressee != "bot" || p.CandidateBound || p.CandidateID != "" ||
 		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.HistoricalReplyID != 0 || p.ForeignMentionsAreReferents {
 		return false
 	}
@@ -1581,11 +1581,11 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               snapshotTask(in), BotName: in.BotName, CallIdentity: in.CallIdentity,
 				Recent: snapshotRecent(in), Request: in.Request, GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
-				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
-				GroupParticipationFreeze:   cls.ParticipationFreeze,
-				ReviewAddresseeBeforeSend:  reviewAddresseeBeforeSend(in, cls, meta, *decision),
-				IndependentQuestion:        independentQuestion(in, cls),
-				HistoryWindowSkipped:       in.HistoryWindowSkipped, Activity: in.Activity,
+				GroupParticipationEvidence:     snapshotGroupParticipationEvidence(in, cls),
+				GroupParticipationFreeze:       cls.ParticipationFreeze,
+				VerifyReplyRecipientBeforeSend: verifyReplyRecipientBeforeSend(in, cls, meta, *decision),
+				IndependentQuestion:            independentQuestion(in, cls),
+				HistoryWindowSkipped:           in.HistoryWindowSkipped, Activity: in.Activity,
 				Policy: in.Policy, Engine: in.Engine, Now: in.Now,
 			},
 			Classification: cls, Prompt: in.Prompt, HardRule: hard,
@@ -1689,9 +1689,6 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	}
 	if asked && cls.SemanticV3 != nil && cls.SemanticV3.SystemOneWire != nil {
 		auditDecision["SystemOneWire"] = cls.SemanticV3.SystemOneWire
-	}
-	if cls.ContinuationRepair != nil {
-		auditDecision["ContinuationRepair"] = cls.ContinuationRepair
 	}
 	if image := cls.IntentImage; image != nil {
 		auditDecision["IntentImage"] = map[string]any{"Status": image.Status, "Requests": image.Requests, "UnknownRequests": image.UnknownRequests, "Usage": image.Usage}

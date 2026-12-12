@@ -263,6 +263,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 					p := &intent.GroupParticipationResult{Status: "complete", Relation: intent.GroupRelationNoResponse, MessageState: intent.MessageStateComplete}
 					if in.Task.Message.MessageID == originalID {
 						p.Relation, p.ForeignMentionsAreReferents = intent.GroupRelationDirected, tc.referent
+						p.Addressee, p.SemanticRelation, p.ResponseNeed = "bot", "new", "needed"
 						p.CandidateBound = tc.bound
 						if tc.bound {
 							p.CandidateID, p.BoundSourceMessageID, p.BoundReplyMessageID = "f1", -81, -82

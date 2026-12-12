@@ -19,7 +19,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/middleware"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
-	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
@@ -655,60 +654,6 @@ func TestPutSettingsUsesPersistedRevisionAcrossReplicas(t *testing.T) {
 		len(repo.revision.Settings.Role.CallNames) != 0 || repo.revision.Settings.Agent.MaxSteps != 8 {
 		t.Fatalf("explicit clear status=%d stored version=%d names=%v max steps=%d", status,
 			repo.revision.Version, repo.revision.Settings.Role.CallNames, repo.revision.Settings.Agent.MaxSteps)
-	}
-}
-
-func TestPatchContinuationAdjudication(t *testing.T) {
-	h, repo := newTestHandler(t)
-	mux := http.NewServeMux()
-	h.Register(mux)
-	authed := middleware.Auth("admin-fixture-token")(mux)
-	call := func(handler http.Handler, authorized bool, version int64, section string, want int) {
-		t.Helper()
-		payload := fmt.Sprintf(`{"Version":%d,"Sections":{"ContinuationAdjudication":%s}}`, version, section)
-		r := httptest.NewRequest(http.MethodPatch, "/api/v1/settings", strings.NewReader(payload))
-		if authorized {
-			r.Header.Set("Authorization", "Bearer admin-fixture-token")
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("status=%d want=%d body=%s", w.Code, want, w.Body.String())
-		}
-	}
-	first := repo.revision.Version
-	if h.svcCtx.Settings.View().Settings.ContinuationAdjudication != nil {
-		t.Fatal("adjudication must default off")
-	}
-	const enable = `{"Enabled":true,"BotID":1,"GroupID":20,"PrimaryModel":"jev","Model":"repair"}`
-	call(authed, false, first, enable, http.StatusUnauthorized)
-	call(mux, false, first, enable, http.StatusForbidden)
-	call(authed, true, first, enable, http.StatusBadRequest)
-	s := &repo.revision.Settings
-	s.Intent.Enabled = true
-	s.SemanticV3Groups = []settingsdomain.SemanticV3Group{{BotID: 1, GroupID: 20}}
-	profile := func(id, usage, protocol, endpoint string) models.Profile {
-		return models.Profile{ID: id, Usage: usage, Protocol: protocol, BaseURL: endpoint, Model: id, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 3}
-	}
-	s.Models = models.Catalog{Initialized: true, Defaults: map[string]string{"intent": "jev", "generation": "gen"}, Profiles: []models.Profile{
-		profile("jev", "intent", "jev", "https://intent.example/systemone"),
-		profile("gen", "generation", "openai", "https://generation.example/v1"),
-	}}
-	call(authed, true, first, strings.Replace(enable, `"jev"`, `"wrong"`, 1), http.StatusBadRequest)
-	call(authed, true, first, enable, http.StatusOK)
-	saved := repo.revision
-	if saved.Settings.ContinuationAdjudication == nil || !saved.Settings.ContinuationAdjudication.Enabled || saved.UpdatedBy != "admin" || saved.Settings.ContinuationAdjudication.Model != "repair" || saved.Settings.Models.Defaults["generation"] != "gen" {
-		t.Fatalf("unexpected saved switch: %+v", saved.Settings.ContinuationAdjudication)
-	}
-	call(authed, true, first, `{"Enabled":false}`, http.StatusConflict)
-	older := saved.Settings.Clone()
-	older.ContinuationAdjudication = nil
-	if _, err := h.svcCtx.Settings.Replace(context.Background(), older, saved.Version, "admin", settingsapp.WebSearchCredentialEdit{}, settingsapp.LangfuseCredentialEdit{}); err != nil || !repo.revision.Settings.ContinuationAdjudication.Enabled {
-		t.Fatalf("older console lost opt-in: %v", err)
-	}
-	call(authed, true, repo.revision.Version, `{"Enabled":false}`, http.StatusOK)
-	if repo.revision.Settings.ContinuationAdjudication.Enabled || len(repo.revision.Settings.SemanticV3Groups) != 1 {
-		t.Fatal("disable must preserve Semantic V3 rollout")
 	}
 }
 

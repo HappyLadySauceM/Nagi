@@ -74,9 +74,6 @@ func (b IntentBackground) checkScope(ctx context.Context, in intentdomain.Input,
 		(!policy.AllowHistoryRead || policy.Version != in.Policy.Version || policy.TemplateVersion != in.Policy.TemplateVersion)) {
 		return "background_history_denied"
 	}
-	if in.ContinuationRepair && (!policy.StoreMessages || !policy.AllowHistoryRead || policy.ReplyMode != "intent_based" || !policy.PermissionGranted("qq.reply.current")) {
-		return "background_scope_denied"
-	}
 	if in.SemanticV3 && (!policy.StoreMessages || in.Request != nil && (len(in.Request.Delta) > 0 || len(in.Request.Accumulated) > 0) && in.Policy.AllowHistoryRead && !policy.AllowHistoryRead) {
 		return "background_history_denied"
 	}

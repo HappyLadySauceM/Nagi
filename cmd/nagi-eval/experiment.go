@@ -507,7 +507,6 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			row["policy"] = domain.GroupParticipationVersion
 			row["allowProactive"] = engine.AllowProactive
 			row["prompt"] = "GroupParticipation"
-			row["review"] = "unavailable"
 			row["decisionTimeoutMs"] = 8000
 			if *settingsRevision > 0 {
 				row["settingsRevision"] = *settingsRevision

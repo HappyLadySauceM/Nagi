@@ -179,7 +179,7 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 		}
 		for _, mode := range modes {
 			start := time.Now()
-			raw, usage, err := model.GroupParticipation(ctx, intentapp.GroupParticipationRequest(window, false))
+			raw, usage, err := model.GroupParticipation(ctx, intentapp.GroupParticipationRequest(window))
 			if err != nil {
 				t.Fatalf("intent inference failed for sample %d", i+1)
 			}
@@ -224,30 +224,5 @@ func TestLiveReplyLatencyProbe(t *testing.T) {
 			firstPara, _, hasParagraph := strings.Cut(probe.usage.Text, "\n\n")
 			t.Logf("probe sample=%d shape=%s mode=%s config=%d path=%s intent_ms=%d first_text_ms=%d first_ready_ms=%d first_paragraph_runes=%d has_paragraph=%t generated_runes=%d first_capture_ms=%d last_capture_ms=%d complete_ms=%d parts=%d intent_calls=1 generation_runs=%d tool_calls=%d intent_input=%d intent_output=%d intent_usage=%t/%t gen_input=%d gen_output=%d", i+1, sample.kind, mode, revision.Version, path, intentMS, firstText, ready, utf8.RuneCountInString(firstPara), hasParagraph, utf8.RuneCountInString(probe.usage.Text), first, last, time.Since(start).Milliseconds(), len(probe.sentAt), probe.calls, len(probe.usage.ToolRuns), usage.InputTokens, usage.OutputTokens, usage.InputValue() != nil, usage.OutputValue() != nil, probe.usage.InputUsage, probe.usage.OutputUsage)
 		}
-	}
-}
-
-func TestLegacyParticipationReplayUsesFrozenPromptOnlyForSameWindow(t *testing.T) {
-	window := intentapp.RelationShadowInput{TriggerID: "m1", SelfSender: "agent",
-		Messages: []intentapp.RelationShadowMessage{{ID: "m1", Sender: "member_1", Text: "saved trigger"}}}
-	legacy := intentapp.GroupParticipationRequest(window, false)
-	delete(legacy.Choices, "addressee")
-	delete(legacy.Choices, "task_scope")
-	legacy.Choices["relation"] = []string{"directed_to_nagi", "no_response"}
-	legacy.TurnCandidates = nil
-	legacy.FrozenPrompt = `{"relation":{"type":"choice","criteria":{"directed_to_nagi":"legacy choice"}}}`
-	saved := captureParticipationCall(legacy, "model-fingerprint", "jev", "decision-model")
-	replay := participationCallRequest(window, false, &saved, nil)
-	if actual := captureParticipationCall(replay, "model-fingerprint", "jev", "decision-model"); !sameParticipationCall(&saved, actual) {
-		t.Fatal("replay changed the frozen request or rendered questions")
-	}
-	altered := saved
-	altered.PromptHash = "corrupt"
-	if actual := captureParticipationCall(participationCallRequest(window, false, &altered, nil), "model-fingerprint", "jev", "decision-model"); sameParticipationCall(&altered, actual) {
-		t.Fatal("accepted a mismatching prompt digest")
-	}
-	window.Messages[0].Text = "different authorized state"
-	if actual := participationCallRequest(window, false, &saved, nil); actual.FrozenPrompt != "" {
-		t.Fatal("loaded an old prompt for changed evidence")
 	}
 }

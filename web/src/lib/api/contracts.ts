@@ -615,24 +615,17 @@ export interface DecisionDetailEntry extends DecisionEntry {
   waitTimeMs?: number
   requestId?: string
   groupParticipation?: {
-    initialRelation?: string
-    correction?: string
     expiredCandidateId?: string
-    reviewReason?: string
-    reviewOutcome?: string
     addressee?: string
     botName?: string
     responseNeed?: string
-    recipientEvidence?: string
-    taskScope?: string
-    quoteRole?: string
-    redirectRef?: string
-    proposedCandidateId?: string
+    semanticRelation?: string
+    replyPath?: string
+    control?: string
 
     status: string
     relation: string
     candidateId?: string
-    ambiguityPreference: string
     evidence: { ref: string; text: string }[]
     shadowDecision?: IntentDecisionKind
     shadowReason?: string

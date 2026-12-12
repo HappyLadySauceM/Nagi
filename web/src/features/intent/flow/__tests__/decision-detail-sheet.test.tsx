@@ -134,19 +134,13 @@ it.each([false, true])('shows verified group participation and the stored final 
           Status: 'complete',
           Relation: 'same_speaker_continuation',
           CandidateID: 'i2',
-          AmbiguityPreference: 'same_speaker_confirmed_reply',
           Evidence: [{ Ref: 'm2', Text: '可以继续帮你确认。' }],
           ...(shadow ? { ShadowDecision: 'reply', ShadowReason: 'focus_followup' } : {
-            InitialRelation: 'no_response',
-            Correction: 'expired_turn_new',
             ExpiredCandidateID: 'h1',
-            ReviewReason: 'recent_turn_conflict',
-            ReviewOutcome: 'accepted',
-            Addressee: 'nagi',
-            RecipientEvidence: 'turn',
+            Addressee: 'bot',
+            SemanticRelation: 'supplement',
+            ReplyPath: 'history_or_memory',
             ResponseNeed: 'needed',
-            TaskScope: 'same_request',
-            ProposedCandidateID: 'i2',
           }),
         },
       }))
@@ -161,20 +155,18 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(card.getByText('同一发言者接续与智能体的对话')).toBeVisible()
   expect(card.getByText('可以继续帮你确认。')).toBeVisible()
   expect(card.getByText(shadow ? '旁路所选对话' : '所选对话').nextElementSibling).toHaveTextContent('i2')
-  expect(card.getByText(shadow ? '旁路歧义偏好' : '歧义偏好')).toBeVisible()
-  expect(card.getByText('发言指向有轻度歧义，按同一发言者已有的已送达回复接续')).toBeVisible()
   expect(card.getByText('沉默')).toBeVisible()
   expect(screen.getByRole('heading', { name: '判断这句话在问其他群友' })).toBeVisible()
   expect(screen.queryByText('focus_other_recipient')).toBeNull()
   expect(screen.getByText('语义判定耗时').nextElementSibling).toHaveTextContent('460 ms')
   expect(screen.getByText('入站至首条 QQ 回执').nextElementSibling).toHaveTextContent('7250 ms')
   if (!shadow) {
-    expect(card.getByText('模型初判').nextElementSibling).toHaveTextContent('无需参与')
-    expect(card.getByText('程序修正').nextElementSibling).toHaveTextContent('本次开启新回合')
     expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
-    expect(card.getByText('独立复核').nextElementSibling).toHaveTextContent('采纳复核判定')
-    expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('小雪 · 同一发言者的已送达回复')
-    expect(card.getByText('当前回复需求').nextElementSibling).toHaveTextContent('需要回应 · 同一请求')
+    expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('小雪')
+    expect(card.getByText('当前回复需求').nextElementSibling).toHaveTextContent('需要回应')
+    expect(card.getByText('回合关系').nextElementSibling).toHaveTextContent('补充')
+    expect(card.getByText('回复路径').nextElementSibling).toHaveTextContent('需要历史或记忆')
+    expect(card.queryByText('独立复核')).toBeNull()
   }
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()

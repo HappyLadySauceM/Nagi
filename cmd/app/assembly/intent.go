@@ -519,7 +519,6 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	}
 
 	semantic := newSemanticRouter(settings, catalog, logger)
-	semantic.adjudication = catalog
 	semantic.currentImageReader, _ = mediaService.(media.MessageReader)
 	facts, err := memoryinfra.NewRepo(pool)
 	if err != nil {
