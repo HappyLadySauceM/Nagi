@@ -26,31 +26,39 @@ func (p *replyInputDecisionProbe) ApplyReplyInputDecision(_ context.Context, _ d
 func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 	const sender = 12
 	for _, tc := range []struct {
-		name, relation, addressee, control string
-		refs                               []string
-		originSender                       int64
-		segments                           []ob.Segment
-		want                               ct.ReplyInputAction
+		name, relation, addressee, control, need string
+		refs                                     []string
+		originSender                             int64
+		segments                                 []ob.Segment
+		want                                     ct.ReplyInputAction
 	}{
-		{"supplement", "supplement", "bot", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
-		{"group request material", "supplement", "group", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
-		{"redirect", "correction", "other", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
-		{"stop", "closure", "bot", "stop_task", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
-		{"unaddressed stop", "closure", "bot", "stop_task", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
-		{"rejected redirect", "correction", "other", "mute_request", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
-		{"independent question", "new", "bot", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
-		{"uncited origin", "correction", "other", "none", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
-		{"different sender", "supplement", "bot", "none", []string{"m1", "m2"}, 99, nil, ""},
-		{"foreign mention", "supplement", "bot", "none", []string{"m1", "m2"}, sender, []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "99"}}}, ct.ReplyInputSeparate},
+		{"supplement", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
+		{"group request material", "supplement", "group", "none", "can_help", []string{"m1", "m2"}, sender, nil, ct.ReplyInputAdd},
+		{"redirect", "correction", "other", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"closure shared with another recipient", "closure", "other", "none", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unbound closure", "closure", "other", "none", "none", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"closure with another possible referent", "closure", "other", "none", "none", []string{"m1", "m2", "m3"}, sender, nil, ct.ReplyInputSeparate},
+		{"another sender's closure", "closure", "other", "none", "none", []string{"m1", "m2"}, 99, nil, ""},
+		{"ambiguous closure", "closure", "unknown", "none", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"closure with remaining response", "closure", "other", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"rejected closure control", "closure", "other", "mute_request", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputCancel},
+		{"unaddressed stop", "closure", "bot", "stop_task", "none", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"rejected redirect", "correction", "other", "mute_request", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"independent question", "new", "bot", "none", "needed", []string{"m1", "m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"uncited origin", "correction", "other", "none", "needed", []string{"m2"}, sender, nil, ct.ReplyInputSeparate},
+		{"different sender", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, 99, nil, ""},
+		{"foreign mention", "supplement", "bot", "none", "needed", []string{"m1", "m2"}, sender, []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "99"}}}, ct.ReplyInputSeparate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			window := RelationShadowInput{TriggerID: "m2", PendingRequestID: "m1", Messages: []RelationShadowMessage{
 				{ID: "m1", Sender: "member_1", rowID: 100, PlatformMessageID: 101, senderID: tc.originSender},
+				{ID: "m3", Sender: "member_2", rowID: 105, PlatformMessageID: 105, senderID: 99},
 				{ID: "m2", Sender: "member_1", rowID: 110, PlatformMessageID: 111, senderID: sender},
 			}}
 			freeze := FreezeParticipationWindow(window)
 			freeze.PendingReplyInputJobID = 71
-			raw, err := json.Marshal(map[string]any{"relation": tc.relation, "addressee": tc.addressee, "control": tc.control, "response_need": "needed", "reply_path": "tool_or_media", "refs": tc.refs})
+			raw, err := json.Marshal(map[string]any{"relation": tc.relation, "addressee": tc.addressee, "control": tc.control, "response_need": tc.need, "reply_path": "tool_or_media", "refs": tc.refs})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -110,6 +110,10 @@ func TestGroupParticipationClosureUsesCurrentDeliveredTurn(t *testing.T) {
 	if close := got.GroupParticipation.Closure; close == nil || close.InteractionID != "durable-turn" || close.Version != 2 || close.ReplyRowID != 2 {
 		t.Fatalf("verified closure missing: %+v", got.GroupParticipation)
 	}
+	other := []byte(`{"addressee":"other","relation":"closure","response_need":"none","reply_path":"ordinary","control":"none","refs":["m4","m1","m2"]}`)
+	if close := ParseGroupParticipation(in, other).GroupParticipation.Closure; close != nil {
+		t.Fatalf("a closure addressed to another person changed a delivered turn: %+v", close)
+	}
 	turn.Current = false
 	if close := ParseGroupParticipation(in, raw).GroupParticipation.Closure; close != nil {
 		t.Fatalf("superseded turn was closed: %+v", close)

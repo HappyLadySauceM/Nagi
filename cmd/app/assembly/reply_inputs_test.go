@@ -53,7 +53,7 @@ import (
 
 func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
 	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "quoted_redirect", "quoted_other_comment",
-		"failed", "recalled", "stop", "closure", "unaddressed_stop", "rejected_redirect", "rejected_closure", "explicit_fallback", "explicit_resume", "explicit_cross_group"} {
+		"failed", "recalled", "stop", "closure", "closure_other", "unaddressed_stop", "rejected_redirect", "rejected_closure", "explicit_fallback", "explicit_resume", "explicit_cross_group"} {
 		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
 	}
 }
@@ -96,6 +96,9 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	} else if mode == "closure" || mode == "rejected_closure" {
 		update = "Nagi，前面那件事已经解决"
 		updateSegments = []ob.Segment{ob.Text(update)}
+	} else if mode == "closure_other" {
+		update = "我刚才问的事有人解决了，就不用继续查了"
+		updateSegments = []ob.Segment{ob.At(7816), ob.Text(update)}
 	}
 	_, err := pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES($1)", bot)
 	must(err)
@@ -167,6 +170,8 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				relation, responseNeed, control = "closure", "none", "stop_task"
 			case "closure":
 				relation, responseNeed = "closure", "none"
+			case "closure_other":
+				addressee, relation, responseNeed = "directed_to_other_person", "closure", "none"
 			case "rejected_closure":
 				relation, responseNeed, control = "closure", "none", "mute_request"
 			case "rejected_redirect":
@@ -360,7 +365,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		wantVision = 1
 	case "independent":
 		wantWrites = 2
-	case "redirect", "quoted_redirect", "stop", "closure":
+	case "redirect", "quoted_redirect", "stop", "closure", "closure_other":
 		wantWrites = 0
 		if rootState != "cancelled" {
 			t.Fatalf("redirect did not cancel origin: %s", rootState)
