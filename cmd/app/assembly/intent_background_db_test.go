@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	intentroute "github.com/HappyLadySauceM/Nagi/cmd/app/routes/intent"
@@ -39,7 +41,9 @@ import (
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	settingsinfra "github.com/HappyLadySauceM/Nagi/internal/settings/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/migrations"
 )
 
 func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
@@ -284,6 +288,88 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	replay.FrozenParticipation = &legacy
 	check(replay, true, "current_participant")
 	replay.FrozenParticipation = out.ParticipationFreeze
+	t.Run("migrate v3 frozen requests and replay", func(t *testing.T) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		const migration = "20261213001700_remove_intent_requests"
+		migrationOnly := fstest.MapFS{}
+		for _, suffix := range []string{".up.sql", ".down.sql"} {
+			name := migration + suffix
+			content, err := fs.ReadFile(migrations.FS, name)
+			must(err)
+			migrationOnly[name] = &fstest.MapFile{Data: content}
+		}
+		must(db.Down(ctx, pool, migrationOnly))
+		claim := dbtest.Claim(t, pool, task.JobID)
+		var ordinary, retired int64
+		for _, sample := range []struct {
+			legacy string
+			id     *int64
+		}{
+			{`,"FollowupIDs":null,"WaitingForMaterial":false`, &ordinary},
+			{`,"FollowupIDs":["m2"],"WaitingForMaterial":true`, &retired},
+		} {
+			freeze := *out.ParticipationFreeze
+			freeze.Metadata = &intentdomain.MetadataSignals{}
+			freeze.First.Request = strings.Replace(freeze.First.Request, `,"ReplyHeadID":`, sample.legacy+`,"ReplyHeadID":`, 1)
+			if freeze.First.Request == out.ParticipationFreeze.First.Request || !json.Valid([]byte(freeze.First.Request)) {
+				t.Fatal("v3 fixture did not contain the previous encoding")
+			}
+			snapshot := intentdomain.DecisionSnapshot{Version: intentdomain.SnapshotVersion, Input: intentdomain.SnapshotInput{
+				Task: task, IntentAsked: true, BotName: live.BotName, Policy: live.Policy, Now: live.Now,
+				GroupParticipation: true, GroupParticipationFreeze: &freeze,
+			}, Classification: out}
+			must(decisions.Record(ctx, task.JobID, intentdomain.FinalDecision{
+				Decision: intentdomain.DecisionReply, ReasonCode: "explicit_mention", Snapshot: &snapshot,
+			}, claim))
+			must(pool.QueryRow(ctx, "SELECT max(id) FROM intent_decisions WHERE job_id=$1", task.JobID).Scan(sample.id))
+		}
+		_, err := db.Migrate(ctx, pool, migrationOnly)
+		must(err)
+		migrated, err := decisions.Snapshot(ctx, ordinary)
+		must(err)
+		freeze := migrated.Input.GroupParticipationFreeze
+		if freeze == nil || freeze.First != out.ParticipationFreeze.First {
+			t.Fatal("migration changed the equivalent request, rendered prompt, hashes, or model identity")
+		}
+		decider, err := intentapp.NewDecider(intentapp.Options{Scopes: scopes, Recorder: decisions, Semantic: router, Logger: logger})
+		must(err)
+		service := intentapp.NewReplayService(decider, decisions, decisions)
+		runCtx := intentapp.WithRuntimeConfig(ctx, intentapp.RuntimeConfig{AIEnabled: true, GroupParticipation: true})
+		before := calls.Load()
+		result, err := service.ReplayModel(runCtx, ordinary)
+		if err != nil || result.Replay == nil || result.Replay.Status != "completed" || calls.Load() != before+1 {
+			t.Fatalf("ordinary v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
+		}
+		<-requests
+		result, err = service.ReplayModel(runCtx, retired)
+		if err != nil || result.Replay == nil || result.Replay.Status != "not_comparable" ||
+			result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before+1 {
+			t.Fatalf("waiting v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
+		}
+		for _, change := range []struct {
+			reason string
+			update func(*intentdomain.ParticipationCall)
+		}{
+			{"participation_prompt_changed", func(call *intentdomain.ParticipationCall) {
+				call.Request = strings.Replace(call.Request, `"ReplyHeadID":""`, `"ReplyHeadID":"m1"`, 1)
+			}},
+			{"participation_prompt_changed", func(call *intentdomain.ParticipationCall) { call.PromptHash += "invalid" }},
+			{"participation_model_changed", func(call *intentdomain.ParticipationCall) { call.ModelFingerprint += "invalid" }},
+		} {
+			altered := replay
+			copy := *freeze
+			change.update(&copy.First)
+			altered.FrozenParticipation = &copy
+			if reason := router.CheckGroupParticipationReplay(ctx, altered); reason != change.reason || calls.Load() != before+1 {
+				t.Errorf("changed frozen material: reason=%q, want %q", reason, change.reason)
+			}
+		}
+	})
 	setCard("SYNTH_RENAMED")
 	before = calls.Load()
 	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_participant_changed" || calls.Load() != before {

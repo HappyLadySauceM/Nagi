@@ -168,7 +168,7 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   多副本每 30s 轮询版本；`domain` 负责范围、URL 与跨字段校验。`Models` 分区保存模型目录、默认值、
   会话选模和加密凭证，管理视图移除密文，凭证只通过写入操作替换或清除。
   `GET/PUT /api/v1/settings` 与 `POST /api/v1/settings/reset` 提供读取、乐观锁保存与恢复默认；
-  工具解析器、发送预算、意图阈值与模型客户端都按快照取值，因此控制台改动无需重启。
+  工具解析器、发送预算、意图开关与模型客户端都按快照取值，因此控制台改动无需重启。
   提供方清单在接口中只读展示，模型可调用哪些工具由会话的「能力授权」决定。
 - `internal/models/contracts`：发布模型配置快照、解析和凭证加密端口；`infrastructure` 提供
   AES-GCM 与系统配置目录下的持久化密钥。`/api/v1/models` 管理目录，模型变更与普通设置共享

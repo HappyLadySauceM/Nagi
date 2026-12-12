@@ -40,6 +40,32 @@ WHERE m.id=j.incoming_message_id AND j.source_kind='incoming' AND j.status IN ('
 
 -- Discard retired model material while keeping its diagnosis and delivery evidence.
 -- 清理已退役的模型材料，保留当时的结论与投递证据。
+CREATE FUNCTION pg_temp.intent_frozen_request(raw text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+BEGIN
+  IF pg_input_is_valid(raw,'jsonb') THEN
+    RETURN raw::jsonb;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION pg_temp.intent_clean_frozen_request(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
+  -- A v3 request fingerprint depends on the bytes from Go's JSON encoder.
+  -- V3 请求比较依赖 Go JSON 编码的原始文本。
+  WITH original AS (
+    SELECT doc#>>'{group_participation_freeze,first,request}' AS raw
+  ), cleaned AS (
+    SELECT pg_temp.intent_frozen_request(raw) AS fields,
+      replace(replace(raw,',"WaitingForMaterial":false',''),',"FollowupIDs":null','') AS raw
+    FROM original
+  )
+  SELECT CASE WHEN jsonb_typeof(fields)='object' AND (
+      fields @> '{"WaitingForMaterial":false}' OR fields @> '{"FollowupIDs":null}')
+    AND pg_temp.intent_frozen_request(raw)=fields - ARRAY['WaitingForMaterial','FollowupIDs']
+    THEN jsonb_set(doc,'{group_participation_freeze,first,request}',to_jsonb(raw),false)
+    ELSE doc END FROM cleaned
+$$;
+
 CREATE FUNCTION pg_temp.intent_retired_snapshot(input jsonb, semantic jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
   SELECT COALESCE(jsonb_typeof(input->'Request')='object'
@@ -55,13 +81,16 @@ LANGUAGE sql IMMUTABLE AS $$
       AND input#>'{group_participation_freeze,window,followup_ids}'<>'[]'::jsonb
     OR input#>'{group_participation_freeze,metadata,Reevaluation}'='true'::jsonb
     OR input#>'{group_participation_freeze,metadata,MergeCandidate}'='true'::jsonb
+    OR request @> '{"WaitingForMaterial":true}'
+    OR jsonb_typeof(request->'FollowupIDs')='array' AND request->'FollowupIDs'<>'[]'::jsonb
     OR semantic#>'{SemanticV3,wait_evidence_bound}'='true'::jsonb
     OR jsonb_typeof(semantic->'ContinuationRepair')='object',false)
+  FROM (SELECT pg_temp.intent_frozen_request(input#>>'{group_participation_freeze,first,request}') AS request) frozen
 $$;
 
 CREATE FUNCTION pg_temp.intent_clean_snapshot_input(doc jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
   SELECT CASE WHEN jsonb_typeof(doc)<>'object' THEN doc ELSE
-    doc - ARRAY['Request','ReviewAddresseeBeforeSend'] #- '{Engine,Wait}'
+    pg_temp.intent_clean_frozen_request(doc) - ARRAY['Request','ReviewAddresseeBeforeSend'] #- '{Engine,Wait}'
       #- '{group_participation_freeze,waiting_reply_id}' #- '{group_participation_freeze,waiting_referents}'
       #- '{group_participation_freeze,merge_candidate}' #- '{group_participation_freeze,review}'
       #- '{group_participation_freeze,review_reason}' #- '{group_participation_freeze,review_outcome}'
@@ -205,5 +234,7 @@ DROP FUNCTION pg_temp.intent_clean_detail(jsonb);
 DROP FUNCTION pg_temp.intent_clean_snapshot_semantic(jsonb);
 DROP FUNCTION pg_temp.intent_clean_snapshot_input(jsonb);
 DROP FUNCTION pg_temp.intent_retired_snapshot(jsonb,jsonb);
+DROP FUNCTION pg_temp.intent_clean_frozen_request(jsonb);
+DROP FUNCTION pg_temp.intent_frozen_request(text);
 
 INSERT INTO schema_migrations(version,name) VALUES (20261213001700,'remove_intent_requests');

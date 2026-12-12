@@ -23,7 +23,7 @@
   export NAGI_EVAL_HMAC_KEY=$(openssl rand -hex 32)
   go build -o "$work/nagi-eval" ./cmd/nagi-eval
   "$work/nagi-eval" evidence prepare demo-v1 > "$work/requests.jsonl" <<'JSONL'
-{"authorized":true,"botId":1,"request":"origin:1","group":"demo-group","conversation":"demo-conversation","messages":["1"],"source":"synthetic","split":"regression","expressionFamily":"demo","labelVersion":"demo-v1","arrivedAt":"2026-01-01T00:00:00Z","observedAt":"2026-01-01T00:00:01Z","deadlineMs":1000,"eligibleAtArrival":true,"arrivalEvidence":"synthetic-arrival-1","revoked":false,"state":"wait","decision":"wait","delivery":"none","expectedOutput":{"participation":"must_reply","continuation":true}}
+{"authorized":true,"botId":1,"request":"origin:1","group":"demo-group","conversation":"demo-conversation","messages":["1"],"source":"synthetic","split":"regression","expressionFamily":"demo","labelVersion":"demo-v1","arrivedAt":"2026-01-01T00:00:00Z","observedAt":"2026-01-01T00:00:01Z","deadlineMs":1000,"eligibleAtArrival":true,"arrivalEvidence":"synthetic-arrival-1","revoked":false,"state":"pending","decision":"reply","delivery":"none","expectedOutput":{"participation":"must_reply","continuation":true}}
 JSONL
   "$work/nagi-eval" freeze < "$work/requests.jsonl" > "$work/manifest.json"
   "$work/nagi-eval" freeze --check "$work/manifest.json" < "$work/requests.jsonl"
@@ -32,7 +32,7 @@ JSONL
 )
 ```
 
-本例在 SLA 当刻仍在等待，合成接续分母为 1、分子为 0。只要有请求的到达资格、撤权、窗口或最终参加标签未知，`evidence g6` 会列出缺证条数，整批返回 1，已冻结的数据仍可供补证。合资格且已成熟但缺送达结果的请求交给 G6 按未命中计。
+本例在 SLA 当刻已判回复，尚无送达回执。合成接续分母为 1、分子为 0。只要有请求的到达资格、撤权、窗口或最终参加标签未知，`evidence g6` 会列出缺证条数，整批返回 1，已冻结的数据仍可供补证。合资格且已成熟但缺送达结果的请求交给 G6 按未命中计。
 ## 拼接 E0 和 E4 共用的冻结样本
 
 每个逻辑请求需要两份来源侧记录。第一份沿用上述 `evidence prepare` 输出。第二份是获准的语义输入和独立标注，采用 [freeze 行格式](freeze.md)，使用第一份输出的 `id/group/conversation/source/split/expressionFamily/pairId/aliasVersion/labelVersion`。按来源台账核对归属后，填入 [experiment 的消息窗口](experiment.md)。窗口的 `input.id` 等于逻辑请求 `id`，`triggerId` 以及对应的 `messages[].id` 使用第一份的 `requestEvidence.members[0]`。其余消息引用使用同一窗口内可校验的假名。已有入站导出采用每条消息的 item ID 与平台消息假名，需要保管者按起始入站库内 ID、账号、会话对齐这两个命名空间。
