@@ -16,7 +16,7 @@
 
 | 依赖 | 说明 |
 | --- | --- |
-| Go 1.27.4+ | `go.mod` 要求 1.27.4；CI 使用 `GOTOOLCHAIN=auto` 按需拉取补丁工具链 |
+| Go 1.27.5+ | `go.mod` 要求 1.27.5；CI 使用 `GOTOOLCHAIN=auto` 按需拉取补丁工具链 |
 | SnowLuma | 已登录目标 QQ 账号，并在 WebUI 中配置 OneBot v11 **正向 WS 服务端** |
 | Docker + Compose | `just test-infra-up` 启动 PostgreSQL **18.6**、Redis、MinIO，并等待初始化完成 |
 | PostgreSQL（可选） | 未配置 DSN 时仍可连接 OneBot 并提供状态接口，群聊和私聊入站默认拒绝 |
@@ -350,7 +350,7 @@ configs/        config-example.yaml（config.yaml 为本地文件，已 gitignor
   `infrastructure/golang:1.27`），产物不保证与 CI 逐字节一致。
 - CI 在 Zot 的 Ubuntu 24.04 底镜中运行，从 ARC 节点的 `/opt/arc-runner/nagi/toolchains/v1` 只读挂载工具。
   节点挂载 `/opt/arc-runner/nagi/toolchains/v1` 提供 just/pnpm 等；Go 版本由 workflow 的
-  `GOTOOLCHAIN=auto` 与 `go.mod`（1.27.4）对齐。另含 Node 24.22.1、pnpm 12.14.0 等。
+  `GOTOOLCHAIN=auto` 与 `go.mod`（1.27.5）对齐。另含 Node 24.22.1、pnpm 12.14.0 等。
   在新节点加入 builder 池前准备同版本的目录和缓存。升级时先在各节点安装由 root 管理的新版本目录，
   用相同 Ubuntu 底镜以 UID 1001 验证，再更新 ARC 和 workflow 的挂载路径。
 - CI 仅 **[`build-images`](.github/workflows/build-images.yml)**：PR / 特性分支只跑 **`verify` job**；

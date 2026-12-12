@@ -9,8 +9,9 @@ ARG BASE_IMAGE=zot.infra-registry.svc.cluster.local:5000/infrastructure/alpine:3
 FROM ${GO_IMAGE} AS build
 
 ENV CGO_ENABLED=0
-# 只用镜像内的工具链，避免 GOTOOLCHAIN=auto 静默去 proxy 下另一个 Go 版本。
-ENV GOTOOLCHAIN=local
+# Fetch the patch version required by go.mod if the base image is older.
+# 基础镜像尚未更新时，按 go.mod 下载所需的补丁版本。
+ENV GOTOOLCHAIN=auto
 # 依赖走国内代理，与本地 go env 及 CI 的 GOPROXY 设置保持一致。
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
