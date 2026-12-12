@@ -57,7 +57,7 @@ func run(args []string, input io.Reader, output io.Writer) error {
 		}
 		candidate := item.Snapshot.Classification.GroupParticipation
 		if item.Snapshot.Input.GroupParticipation || candidate == nil || item.Observed == nil ||
-			!validObserved(*item.Observed) || !validObserved(shadowDecision{domain.Decision(candidate.ShadowDecision), candidate.ShadowReason}) {
+			!validHistoricalAction(*item.Observed) || !validHistoricalAction(shadowDecision{domain.Decision(candidate.ShadowDecision), candidate.ShadowReason}) {
 			return errors.New("expected a historical shadow snapshot and its recorded Observed action")
 		}
 		return json.NewEncoder(output).Encode(struct {
@@ -68,12 +68,18 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	if !item.Snapshot.Input.GroupParticipation {
 		return errors.New("historical snapshot lacks current group participation classification")
 	}
+	if freeze := item.Snapshot.Input.GroupParticipationFreeze; freeze != nil && freeze.Version < domain.GroupParticipationFreezeVersion {
+		return errors.New("snapshot uses a retired intent policy")
+	}
 	if item.Metadata == nil {
-		return errors.New("expected frozen metadata for reevaluation")
+		return errors.New("expected metadata saved with the original decision")
 	}
 	decision, reason, err := application.ShadowGroupDecision(*bot, *group, item.Snapshot, *item.Metadata)
 	if err != nil {
 		return err
+	}
+	if decision != domain.DecisionReply && decision != domain.DecisionSilent {
+		return errors.New("frozen snapshot does not produce a current decision")
 	}
 	return json.NewEncoder(output).Encode(shadowDecision{decision, reason})
 }
@@ -83,7 +89,7 @@ type shadowDecision struct {
 	ReasonCode string
 }
 
-func validObserved(action shadowDecision) bool {
+func validHistoricalAction(action shadowDecision) bool {
 	return action.ReasonCode != "" && (action.Decision == domain.DecisionReply ||
 		action.Decision == domain.DecisionSilent || action.Decision == domain.DecisionDefer)
 }

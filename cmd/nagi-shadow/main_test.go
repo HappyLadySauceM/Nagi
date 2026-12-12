@@ -39,7 +39,7 @@ func TestShadowProjectsDecisionOnly(t *testing.T) {
 }
 
 func TestShadowReadsRecordedHistoricalActions(t *testing.T) {
-	const input = `{"Snapshot":{"Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2}},"Classification":{"Target":"other_agent","group_participation":{"shadow_decision":"reply","shadow_reason":"focus_followup"}}},"Observed":{"Decision":"silent","ReasonCode":"target_other_recipient"}}`
+	const input = `{"Snapshot":{"Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2}},"Classification":{"Target":"other_agent","group_participation":{"shadow_decision":"defer","shadow_reason":"wait_merge"}}},"Observed":{"Decision":"silent","ReasonCode":"target_other_recipient"}}`
 	args := []string{"-enable", "-bot=1", "-group=2"}
 	var out bytes.Buffer
 	if err := run(args, strings.NewReader(input), &out); err == nil || out.Len() != 0 {
@@ -50,7 +50,7 @@ func TestShadowReadsRecordedHistoricalActions(t *testing.T) {
 	}
 	var got map[string]shadowDecision
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got["Baseline"] != (shadowDecision{"silent", "target_other_recipient"}) ||
-		got["Candidate"] != (shadowDecision{"reply", "focus_followup"}) {
+		got["Candidate"] != (shadowDecision{"defer", "wait_merge"}) {
 		t.Fatalf("historical actions: %s", out.Bytes())
 	}
 }

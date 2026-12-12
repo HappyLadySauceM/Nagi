@@ -1,6 +1,6 @@
-# 历史群聊分类对照实验
+# 群聊意图评估
 
-`nagi-eval experiment` 内嵌 [12 条合成输入](testdata/semantic-pilot/inputs.jsonl)，用于复现历史场景分类和 V3 策略。`target` 来自模型，`action` 来自对应历史规则的重放。目标与收话人使用[五类评分口径](../semantic-metrics/README.md)。实验只报告模型返回的目标类别。需要测具体账号时，另锁定带 `recipient` 的独立预测。此命令输出预测 JSONL，人工标注只在后续对照时读取。
+`nagi-eval experiment --variant E3` 使用当前群聊的一次语义判断，输出模型分类、落地动作和可核对的证据。可以使用[内置合成输入](testdata/semantic-pilot/inputs.jsonl)或独立冻结的数据。只在对照时读取人工标注。
 
 ## 运行
 
@@ -10,7 +10,7 @@
 set -eu
 bin=$(mktemp -d)/nagi-eval
 go build -buildvcs=true -o "$bin" ./cmd/nagi-eval
-"$bin" experiment --mode model --endpoint "$NAGI_EVAL_ENDPOINT" \
+"$bin" experiment --variant E3 --mode model --endpoint "$NAGI_EVAL_ENDPOINT" \
   --model "$NAGI_EVAL_MODEL" --max-requests 12 > predictions.jsonl
 python3 cmd/nagi-eval/testdata/semantic-pilot/compare.py \
   cmd/nagi-eval/testdata/semantic-pilot/gold.jsonl predictions.jsonl
@@ -25,7 +25,7 @@ python3 cmd/nagi-eval/testdata/semantic-pilot/compare.py \
 - 每行包含样本与运行 ID、整批共享的 UTC 开始时刻 `startedAt`、实验变体、来源和分区、输入文件 SHA-256、构建 revision 与工作树状态、Prompt 来源、模型、目的地 URL 摘要、策略、请求/输出预算。构建缺少 VCS 信息时显示 `unknown`。
 - 实际请求另报适配器发出的完整 JSON 请求体 SHA-256、HTTP 状态、耗时和供应商返回的 token 数。摘要覆盖模型、Prompt 和可见消息。未提供用量时 token 为 `null`。
 - `complete` 有有效分类和决定。`partial` 保留已解析的模型目标。`invalid_answer`、`request_failed`、`cancelled`、`budget_skipped` 逐项保留，缺失目标或动作输出 `unavailable`。有未完成行则进程返回 1，JSONL 仍可独立对照。全部完成返回 0，正确率由对照器计算。
-- 策略固定为允许主动参与的 intent_based 群聊、balanced 阈值。样本时间、引用与说话人映射为隔离的合成上下文。样本缺少生产焦点归属、等待记录和收据，实验只覆盖单次分类与规则回放。历史 Prompt 的时间粒度也限制了 1 毫秒边界的可见性。
+- E3 使用合成授权及可用的主动额度。已冻结的回合输入可以按样本关闭主动参与。样本时间、引用和说话人映射为隔离的合成上下文。输出动作是回复或静默。
 
 ## E0、E2 与冻结外部输入
 
@@ -81,7 +81,7 @@ nagi-eval publish --api cloud-v4 --dataset nagi-semantic-pilot-b395600d \
   --predictions E3.jsonl --metrics E3.scores.json
 ```
 
-`experiment` 即使遇到模型答案不可用也保留决策行，报告已完成调度的动作与回退原因，任何样本模型判定未完成则返回非零。结果记录源代码版本、模型、配置修订号（如已提供）、请求和窗口摘要、实际绑定的来源与回复 ID、校验后的引用及动作。计分只使用冻结输入和独立标签，缺证行留在分母。旧八类行为指标和成本沿用 `behavior.py`。同一次真实运行的已审计 QQ 回执可通过 `--deliveries` 附加，此文件独立于预测并按运行、请求及去重后的回执关联。运行器不会执行回复，不调度实际等待或二次复核。
+`experiment` 即使遇到模型答案不可用也保留决策行，报告已完成调度的动作与回退原因，任何样本模型判定未完成则返回非零。结果记录源代码版本、模型、配置修订号（如已提供）、请求和窗口摘要、实际绑定的来源与回复 ID、校验后的引用及动作。计分只使用冻结输入和独立标签，缺证行留在分母。历史台账可用 `behavior.py` 按原口径查看。同一次真实运行的已审计 QQ 回执可通过 `--deliveries` 附加，此文件独立于预测并按运行、请求及去重后的回执关联。运行器不会执行回复，不调度实际等待或二次复核。
 
 ## 真人自然对话路由验收
 

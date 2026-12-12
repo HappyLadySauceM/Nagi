@@ -467,7 +467,7 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			"id": s.RunID, "runId": runID, "startedAt": startedAt, "variant": *variant, "source": s.source, "split": s.split,
 			"datasetSHA256": dataHash, "revision": revision, "dirty": dirty, "mode": *mode,
 			"provider": *provider, "model": *model, "destinationSHA256": destinationHash,
-			"policy": "intent_based/balanced/proactive;synthetic-v1", "prompt": "LocalClient/default",
+			"policy": "intent_based;synthetic-v2", "prompt": "LocalClient/default",
 			"maxRequests": *limit, "maxOutputTokens": cfg.MaxOutputTokens, "status": "budget_skipped",
 			"target": "unavailable", "focusRelation": "unavailable", "action": "unavailable",
 			"requests": 0, "inputTokens": nil, "outputTokens": nil,
@@ -490,6 +490,8 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 		if *variant == "E3" {
 			s.Input.GroupParticipation = true
 			s.Input.Policy.StoreMessages = true
+			s.Input.Policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
+			s.Input.Activity = domain.BotActivity{Known: true}
 			row["policy"] = domain.GroupParticipationVersion
 			row["allowProactive"] = engine.AllowProactive
 			row["prompt"] = "GroupParticipation"
@@ -568,11 +570,12 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			case *variant == "E2" && classifier.v3.Status == "skipped":
 				row["status"] = "input_skipped"
 			case callErr == nil && answer.Available && complete:
-				action := decision
-				if action == string(domain.DecisionDefer) {
-					action = "wait"
+				switch domain.Decision(decision) {
+				case domain.DecisionReply, domain.DecisionSilent:
+					row["action"], row["status"], row["scene"], row["reason"] = decision, "complete", answer.PrimaryScene, reason
+				default:
+					row["status"], row["failureReason"] = "policy_unavailable", domain.RetiredIntentPolicy
 				}
-				row["action"], row["status"], row["scene"], row["reason"] = action, "complete", answer.PrimaryScene, reason
 			case ctx.Err() != nil:
 				row["status"] = "cancelled"
 			case *variant == "E2" && classifier.v3.Status == "complete" && !answer.Available:

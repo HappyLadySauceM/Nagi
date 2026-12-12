@@ -327,3 +327,40 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		t.Fatalf("unexpected replay result %+v", row)
 	}
 }
+
+func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("proactive=%t", allowed), func(t *testing.T) {
+			data := fmt.Sprintf(`{"id":"open","source":"synthetic","state":{"self_sender":"agent","trigger_id":"ask","decision_at_ms":1000,"reply_mode":"intent_based","allow_proactive":%t,"truncated":false,"messages":[{"id":"ask","sender":"member","text":"有哪些易读的等高线入门教材？","at_ms":1000}]}}`, allowed)
+			path := filepath.Join(t.TempDir(), "inputs.jsonl")
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				result := `{"addressee":"group","relation":"new","response_need":"needed","control":"none","refs":["m1"],"reply_path":"ordinary"}`
+				fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, result)
+			}))
+			defer server.Close()
+			var out bytes.Buffer
+			err := runExperiment(t.Context(), []string{"--variant", "E3", "--mode", "stub", "--model", "fixture", "--endpoint", server.URL,
+				"--max-requests", "1", "--turn-inputs", path, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(data)))}, &out)
+			if err != nil {
+				t.Fatalf("evaluate: %v", err)
+			}
+			var row struct {
+				Action, Status string
+				Requests       int
+			}
+			if err := json.Unmarshal(out.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			want := "silent"
+			if allowed {
+				want = "reply"
+			}
+			if row.Action != want || row.Status != "complete" || row.Requests != 1 {
+				t.Fatalf("got %+v, want %s and one request", row, want)
+			}
+		})
+	}
+}
