@@ -24,7 +24,7 @@ type groupParticipationModel interface {
 }
 
 func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination) (intentdomain.Classification, error) {
-	model, ok := decider.(*intentinfra.JevClient)
+	model, ok := decider.(groupParticipationModel)
 	windowInput := in
 	if in.FrozenParticipation != nil {
 		if !ok {

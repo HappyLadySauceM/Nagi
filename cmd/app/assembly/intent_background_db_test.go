@@ -43,6 +43,14 @@ import (
 )
 
 func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
+	for _, protocol := range []string{"jev", "openai"} {
+		t.Run(protocol, func(t *testing.T) {
+			testGroupParticipationSpeakerContext(t, protocol)
+		})
+	}
+}
+
+func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	ctx := t.Context()
 	pool := isolatedE4WorkerPool(t, ctx)
 	must := func(err error) {
@@ -61,19 +69,42 @@ func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
 		var wire struct {
 			State     json.RawMessage
 			Questions map[string]json.RawMessage
+			Messages  []struct{ Role, Content string }
 		}
-		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil || len(wire.Questions) != 6 {
+		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
 			t.Error("invalid synthetic model request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		switch protocol {
+		case "jev":
+			if len(wire.Questions) != 6 {
+				t.Error("Jev must receive exactly six questions")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		case "openai":
+			if r.URL.Path != "/chat/completions" || len(wire.Messages) != 2 || wire.Messages[0].Role != "system" || wire.Messages[1].Role != "user" ||
+				!strings.Contains(wire.Messages[0].Content, "response_need") || !strings.Contains(wire.Messages[0].Content, "refs") {
+				t.Error("OpenAI-compatible provider must receive the six-field classification prompt")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			wire.State = json.RawMessage(wire.Messages[1].Content)
+		}
 		var window intentapp.RelationShadowInput
-		if err := json.Unmarshal(wire.State, &window); err != nil {
+		if err := json.Unmarshal(wire.State, &window); err != nil || window.TriggerID == "" {
 			t.Error("invalid synthetic participation window")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		requests <- string(wire.State)
+		if protocol == "openai" {
+			raw, _ := json.Marshal(intentapp.GroupParticipationWire{Addressee: "bot", Relation: "new", ResponseNeed: "needed",
+				ReplyPath: intentdomain.ReplyPathOrdinary, Control: "none", Refs: []string{window.TriggerID}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(raw)}}}})
+			return
+		}
 		answers := make(map[string]any)
 		for key, choice := range map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": window.TriggerID} {
 			answers[key] = map[string]string{"choice": choice}
@@ -82,7 +113,7 @@ func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
 	}))
 	defer server.Close()
 
-	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: "jev", BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
+	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: protocol, BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
 	dest, err := settingsapp.IntentModelDestination(model)
 	must(err)
 	settingsRepo, err := settingsinfra.NewRepo(pool)
@@ -176,7 +207,11 @@ func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
 	}
 	run := func(in intentdomain.Input, allowed bool) intentdomain.Classification {
 		t.Helper()
+		before := calls.Load()
 		answer, err := router.Decide(ctx, in)
+		if calls.Load() != before+1 {
+			t.Fatalf("got %d external calls for one decision", calls.Load()-before)
+		}
 		if err != nil || !answer.Available {
 			t.Fatalf("participation classification unavailable: %s / %s / %v", answer.FailureCode, answer.BackgroundFailure, err)
 		}
