@@ -65,7 +65,8 @@ func (g *RequestGuard) Complete(written, partial, uncertain bool, reason string)
 }
 
 func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence, score func(context.Context, func(context.Context) *RequestGuard, func(int, *RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error)) (answer intentdomain.Classification, err error) {
-	withMemory := len(in.Background.Memories) > 0
+	withParticipant := evidence != nil && evidence.Participant != nil
+	withMemory := len(in.Background.Memories) > 0 || withParticipant
 	fence, _ := b.Grants.(settingscontracts.IntentDisclosureFence)
 	var revision int64
 	if fence != nil {
@@ -73,6 +74,9 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 		revision, reason = fence.IntentDisclosureRevision(ctx, in.Task.BotID, in.Task.TargetID, dest, withMemory)
 		if reason != "" {
 			return stoppedIntent(in.FixedBackground, intentdomain.Classification{}, reason)
+		}
+		if withParticipant && revision != evidence.Participant.GrantRevision {
+			return stoppedIntent(in.FixedBackground, intentdomain.Classification{}, "background_disclosure_denied")
 		}
 	}
 	runCtx, cancel := context.WithCancel(ctx)
@@ -89,6 +93,11 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 	checkRevision := func(ctx context.Context) string {
 		if fence == nil {
 			return verify(ctx, dest.Endpoint)
+		}
+		if withParticipant {
+			if reason := b.checkScope(ctx, in, true); reason != "" {
+				return reason
+			}
 		}
 		current, reason := fence.IntentDisclosureRevision(ctx, in.Task.BotID, in.Task.TargetID, dest, true)
 		if reason == "" && current != revision {
@@ -128,11 +137,14 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 				return ReserveReplayRequest(questionCtx, dest.Fingerprint)
 			},
 			write: func(writeCtx context.Context, endpoint string, write func() error) (string, error) {
-				if reason := verify(writeCtx, endpoint); reason != "" {
-					if writeCtx.Err() == nil {
-						stopRun(reason)
+				replyFence := intentcontracts.ReplyInputDisclosure(writeCtx)
+				if !withParticipant || replyFence == nil {
+					if reason := verify(writeCtx, endpoint); reason != "" {
+						if writeCtx.Err() == nil {
+							stopRun(reason)
+						}
+						return reason, nil
 					}
-					return reason, nil
 				}
 				dispatch := func() (string, error) {
 					if fence == nil {
@@ -142,9 +154,13 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 				}
 				var reason string
 				var err error
-				if replyFence := intentcontracts.ReplyInputDisclosure(writeCtx); replyFence != nil {
+				if replyFence != nil {
 					err = replyFence(writeCtx, func() error {
-						reason = b.CheckScope(writeCtx, in)
+						if withParticipant {
+							reason = verify(writeCtx, endpoint)
+						} else {
+							reason = b.checkScope(writeCtx, in, withMemory)
+						}
 						if reason != "" {
 							return nil
 						}
@@ -154,7 +170,10 @@ func (b IntentBackground) Dispatch(ctx context.Context, in intentdomain.Input, d
 					})
 				} else if policyFence, ok := b.Scopes.(scopecontracts.PolicyReadFence); ok && (in.GroupParticipation || in.SemanticV3 || (in.GroupContext != nil || in.Focus != nil) && in.Policy.AllowHistoryRead) {
 					err = policyFence.WithPolicyRead(writeCtx, in.Task.BotID, in.Task.Kind, func() error {
-						reason = b.CheckScope(writeCtx, in)
+						reason = b.checkScope(writeCtx, in, withMemory)
+						if reason == "" && withParticipant {
+							reason = verify(writeCtx, endpoint)
+						}
 						if reason != "" {
 							return nil
 						}
@@ -266,7 +285,8 @@ func (b IntentBackground) WithSemanticResult(ctx context.Context, in intentdomai
 		return reason, nil
 	}
 	if fence, ok := b.Grants.(settingscontracts.IntentDisclosureFence); ok {
-		return fence.WithIntentDisclosure(ctx, in.Task.BotID, in.Task.TargetID, dest, len(in.Background.Memories) > 0, answer.DisclosureRevision(), use)
+		withParticipant := answer.BackgroundEvidence.Participant != nil
+		return fence.WithIntentDisclosure(ctx, in.Task.BotID, in.Task.TargetID, dest, len(in.Background.Memories) > 0 || withParticipant, answer.DisclosureRevision(), use)
 	}
 	return "", use()
 }

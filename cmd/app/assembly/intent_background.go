@@ -54,5 +54,18 @@ func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain
 		}
 		return reason, err
 	}
+	if answer.Available && answer.BackgroundEvidence != nil && answer.BackgroundEvidence.Participant != nil && r.participationReplaySource != nil {
+		if answer.ParticipationFreeze == nil {
+			return "background_evidence_missing", nil
+		}
+		source := in
+		source.FrozenParticipation = &intentdomain.GroupParticipationFreeze{Messages: answer.ParticipationFreeze.Messages}
+		if err := r.participationReplaySource(ctx, source, func([]ob.Segment) error { return nil }); err != nil {
+			if errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) {
+				return "participation_source_unavailable", nil
+			}
+			return "", err
+		}
+	}
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }

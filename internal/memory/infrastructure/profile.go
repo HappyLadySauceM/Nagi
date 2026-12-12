@@ -101,7 +101,7 @@ var currentProfile = `WITH target AS (
  SELECT DISTINCT ON (predicate,lower(btrim(value))) *
  FROM admitted ORDER BY predicate,lower(btrim(value)),local DESC,(evidence_kind='self_report') DESC,created_at DESC,source_message_id DESC,id
 ), visible_profile AS (
- SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at FROM dedup
+ SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at,source_message_id FROM dedup
  ORDER BY created_at DESC,source_message_id DESC,id LIMIT 8
 )`
 
@@ -110,7 +110,7 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	if err != nil || in.BotID <= 0 || in.UserID <= 0 || in.UserID == in.BotID || in.TargetID <= 0 || (in.Kind != "group" && in.Kind != "private") {
 		return nil, nil
 	}
-	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at FROM visible_profile ORDER BY predicate,created_at DESC,id`,
+	rows, err := r.pool.Query(ctx, currentProfile+` SELECT id,predicate,value,evidence_kind,portable,created_at,updated_at,source_message_id FROM visible_profile ORDER BY predicate,created_at DESC,id`,
 		in.BotID, in.UserID, in.Kind, in.TargetID, conversation)
 	if err != nil {
 		return nil, err
@@ -119,7 +119,7 @@ func (r *Repo) PersonalProfile(ctx context.Context, in contracts.ProfileRequest)
 	var out []contracts.ProfileItem
 	for rows.Next() {
 		var item contracts.ProfileItem
-		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.EvidenceKind, &item.Portable, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Predicate, &item.Value, &item.EvidenceKind, &item.Portable, &item.CreatedAt, &item.UpdatedAt, &item.SourceMessageID); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

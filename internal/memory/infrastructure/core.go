@@ -79,6 +79,28 @@ func (r *Repo) CoreVersion(ctx context.Context, in contracts.ProfileRequest) (st
 }
 
 func (r *Repo) CoreMemories(ctx context.Context, in contracts.ProfileRequest) ([]domain.Memory, error) {
+	return r.coreMemories(ctx, in, 0)
+}
+
+func (r *Repo) IntentCoreFacts(ctx context.Context, in contracts.ProfileRequest, triggerID int64) ([]contracts.IntentCoreFact, error) {
+	if in.Kind != "group" || triggerID <= 0 {
+		return nil, nil
+	}
+	rows, err := r.coreMemories(ctx, in, triggerID)
+	if err != nil {
+		return nil, err
+	}
+	facts := make([]contracts.IntentCoreFact, 0, len(rows))
+	for _, item := range rows {
+		facts = append(facts, contracts.IntentCoreFact{
+			IntentFact: contracts.IntentFact{ID: item.ID, Content: item.Content, UpdatedAt: item.UpdatedAt, SourceMessageID: item.SourceMessageID},
+			Kind:       string(item.SubjectType), AuthorizationVersion: item.AuthorizationVersion,
+		})
+	}
+	return facts, nil
+}
+
+func (r *Repo) coreMemories(ctx context.Context, in contracts.ProfileRequest, triggerID int64) ([]domain.Memory, error) {
 	conversation, err := uuid.Parse(in.ConversationID)
 	if err != nil {
 		return nil, nil
@@ -90,14 +112,17 @@ func (r *Repo) CoreMemories(ctx context.Context, in contracts.ProfileRequest) ([
 		memory.Or(memory.EvidenceKind(string(domain.EvidenceSelfReport)),
 			memory.And(memory.Origin(string(domain.OriginManual)), memory.ApprovedByNEQ(""))))
 	agent := memory.And(memory.SubjectType(string(domain.SubjectAgent)), memory.SubjectID(strconv.FormatInt(in.BotID, 10)))
-	subjects := []predicate.Memory{relationship, agent}
+	subjects := []predicate.Memory{relationship}
+	if triggerID == 0 {
+		subjects = append(subjects, agent)
+	}
 	if in.Kind == "group" {
 		subjects = append(subjects, memory.And(memory.SubjectType(string(domain.SubjectGroup)), memory.SubjectID(strconv.FormatInt(in.TargetID, 10))))
 	}
-	nodes, err := r.visibleMemories(domain.SearchRequest{
+	nodes, err := r.visibleMemoriesForTrigger(domain.SearchRequest{
 		BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID,
 		ReplyJob: contracts.ReplyJobFrom(ctx),
-	}).Where(memory.SourceConversationID(conversation), memory.VisibilityNEQ(string(domain.VisibilityBotShared)), memory.Or(subjects...),
+	}, triggerID).Where(memory.SourceConversationID(conversation), memory.VisibilityNEQ(string(domain.VisibilityBotShared)), memory.Or(subjects...),
 		func(sel *entsql.Selector) {
 			columns := sel.SelectedColumns()
 			sel.SelectExpr(entsql.Expr("DISTINCT ON (" + sel.C(memory.FieldSubjectType) + ") " + columns[0])).

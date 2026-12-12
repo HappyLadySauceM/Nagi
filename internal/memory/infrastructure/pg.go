@@ -255,6 +255,10 @@ func (r *Repo) ReadVisible(ctx context.Context, in domain.SearchRequest, id stri
 }
 
 func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
+	return r.visibleMemoriesForTrigger(in, 0)
+}
+
+func (r *Repo) visibleMemoriesForTrigger(in domain.SearchRequest, triggerID int64) *ent.MemoryQuery {
 	q := r.pool.Client.Memory.Query().Where(m.BotID(in.BotID), m.Status("active"), m.Or(m.ExpiresAtIsNil(), m.ExpiresAtGT(time.Now())))
 	if in.BotID <= 0 || in.TargetID <= 0 || in.Kind != "group" && in.Kind != "private" {
 		return q.Where(m.BotID(0))
@@ -267,17 +271,24 @@ func (r *Repo) visibleMemories(in domain.SearchRequest) *ent.MemoryQuery {
 		personal := m.And(m.SubjectTypeIn(string(domain.SubjectUser), string(domain.SubjectRelationship)), func(sel *sql.Selector) {
 			conversation, conversationErr := uuid.Parse(in.ConversationID)
 			claim, claimErr := uuid.Parse(in.ReplyJob.Claim)
-			if in.ReplyJob.ID <= 0 || conversationErr != nil || claimErr != nil {
+			if conversationErr != nil || triggerID == 0 && (in.ReplyJob.ID <= 0 || claimErr != nil) {
 				sel.Where(sql.False())
 				return
 			}
 			sel.Where(sql.P(func(b *sql.Builder) {
-				b.WriteString(`EXISTS (
- SELECT 1 FROM message_jobs j JOIN messages s ON s.id=j.incoming_message_id
- JOIN conversations c ON c.id=s.conversation_id AND c.bot_id=s.bot_id
- WHERE j.id=`).Arg(in.ReplyJob.ID).WriteString(` AND j.claim_token=`).Arg(claim).WriteString(`
+				b.WriteString(`EXISTS (SELECT 1 FROM messages s
+ JOIN conversations c ON c.id=s.conversation_id AND c.bot_id=s.bot_id WHERE `)
+				if triggerID > 0 {
+					b.WriteString(`s.id=`).Arg(triggerID).WriteString(`
+ AND NOT EXISTS(SELECT 1 FROM group_source_recalls g WHERE g.bot_id=c.bot_id AND g.group_id=c.target_id
+  AND g.platform_message_id=s.platform_message_id AND g.sender_id=s.sender_id)`)
+				} else {
+					b.WriteString(`EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=s.id
+ AND j.id=`).Arg(in.ReplyJob.ID).WriteString(` AND j.claim_token=`).Arg(claim).WriteString(`
  AND j.status='processing' AND j.lease_expires_at>clock_timestamp()
- AND NOT j.source_recalled AND j.source_kind='incoming' AND s.direction='incoming' AND s.control_kind=''
+ AND NOT j.source_recalled AND j.source_kind='incoming')`)
+				}
+				b.WriteString(` AND s.direction='incoming' AND s.control_kind=''
  AND s.sender_id>0 AND s.sender_id<>s.bot_id
  AND c.id=`).Arg(conversation).WriteString(" AND c.bot_id=").Arg(in.BotID).WriteString(
 					" AND c.kind='group' AND c.target_id=").Arg(in.TargetID).WriteString(

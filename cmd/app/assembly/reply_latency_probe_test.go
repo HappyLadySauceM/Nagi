@@ -237,17 +237,17 @@ func TestLegacyParticipationReplayUsesFrozenPromptOnlyForSameWindow(t *testing.T
 	legacy.TurnCandidates = nil
 	legacy.FrozenPrompt = `{"relation":{"type":"choice","criteria":{"directed_to_nagi":"legacy choice"}}}`
 	saved := captureParticipationCall(legacy, "model-fingerprint", "jev", "decision-model")
-	replay := participationCallRequest(window, false, &saved)
+	replay := participationCallRequest(window, false, &saved, nil)
 	if actual := captureParticipationCall(replay, "model-fingerprint", "jev", "decision-model"); !sameParticipationCall(&saved, actual) {
 		t.Fatal("replay changed the frozen request or rendered questions")
 	}
 	altered := saved
 	altered.PromptHash = "corrupt"
-	if actual := captureParticipationCall(participationCallRequest(window, false, &altered), "model-fingerprint", "jev", "decision-model"); sameParticipationCall(&altered, actual) {
+	if actual := captureParticipationCall(participationCallRequest(window, false, &altered, nil), "model-fingerprint", "jev", "decision-model"); sameParticipationCall(&altered, actual) {
 		t.Fatal("accepted a mismatching prompt digest")
 	}
 	window.Messages[0].Text = "different authorized state"
-	if actual := participationCallRequest(window, false, &saved); actual.FrozenPrompt != "" {
+	if actual := participationCallRequest(window, false, &saved, nil); actual.FrozenPrompt != "" {
 		t.Fatal("loaded an old prompt for changed evidence")
 	}
 }

@@ -500,7 +500,7 @@ func (s *ReplayService) ReplayModelConfirmed(ctx context.Context, decisionID int
 func inputForReplay(snapshot domain.DecisionSnapshot) domain.Input {
 	return domain.Input{Task: snapshot.Input.Task, Policy: snapshot.Input.Policy, Now: snapshot.Input.Now,
 		GroupParticipation: snapshot.Input.GroupParticipation, FixedBackground: snapshot.Input.GroupParticipation && snapshot.Input.IntentAsked,
-		FrozenParticipation: snapshot.Input.GroupParticipationFreeze}
+		FrozenParticipation: snapshot.Input.GroupParticipationFreeze, FrozenBackground: snapshot.Classification.BackgroundEvidence}
 }
 
 // SaveRecalculateEvaluation runs the free local recalculation and persists an

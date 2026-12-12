@@ -18,9 +18,13 @@ func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.Grou
 	if !ok {
 		return nil, domain.SemanticUsage{}, errors.New("intent: invalid current image")
 	}
-	var content any = string(req.State)
+	state, err := req.ModelState()
+	if err != nil {
+		return nil, domain.SemanticUsage{}, err
+	}
+	var content any = string(state)
 	if len(images) != 0 {
-		parts := []map[string]any{{"type": "text", "text": string(req.State)}}
+		parts := []map[string]any{{"type": "text", "text": string(state)}}
 		for _, image := range images {
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": image})
 		}
@@ -280,6 +284,12 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) (ma
 		}
 		questions["other_ref"] = jevQuestion{Type: "choice", Instructions: instruction, Criteria: other}
 	}
+	if req.UsesParticipantContext {
+		for key, question := range questions {
+			question.Instructions += "\n" + contracts.ParticipantContextInstructions
+			questions[key] = question
+		}
+	}
 	return questions, window.SelfSender, messages
 }
 
@@ -307,7 +317,11 @@ func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupP
 	if !ok || len(images) > 0 && strings.HasSuffix(c.cfg.Model, "decision-model-preview") {
 		return nil, domain.SemanticUsage{}, errors.New("intent: current image unsupported")
 	}
-	answers, attempt, err := c.ask(ctx, req.State, questions, shape, true, images...)
+	state, err := req.ModelState()
+	if err != nil {
+		return nil, domain.SemanticUsage{}, err
+	}
+	answers, attempt, err := c.ask(ctx, state, questions, shape, true, images...)
 	if err != nil {
 		return nil, attempt.Usage, err
 	}

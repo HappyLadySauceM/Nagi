@@ -13,7 +13,7 @@ import (
 func TestIntentMemoryGrantResistsStaleAndClientWrites(t *testing.T) {
 	ctx := context.Background()
 	baseline := testSettings()
-	profile := models.Profile{ID: "intent-fixture", Usage: "intent", Protocol: "openai", BaseURL: "http://127.0.0.1/one", Model: "fixture", TimeoutSeconds: 10, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
+	profile := models.Profile{ID: "intent-fixture", Name: "测试模型", Usage: "intent", Protocol: "openai", BaseURL: "http://127.0.0.1/one", Model: "fixture", TimeoutSeconds: 10, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
 	baseline.Models = models.Catalog{Initialized: true, Defaults: map[string]string{"intent": profile.ID}, Profiles: []models.Profile{profile}}
 	repo := &fakeRepo{}
 	writer, _ := newService(t, repo, baseline)
@@ -24,10 +24,11 @@ func TestIntentMemoryGrantResistsStaleAndClientWrites(t *testing.T) {
 	if err := other.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_, fp, version, err := writer.IntentMemoryGrant(ctx, 1, 22)
-	if err != nil || fp == "" {
-		t.Fatalf("destination missing: %v", err)
+	view, err := writer.IntentMemoryGrant(ctx, 1, 22)
+	if err != nil || view.Destination == "" || view.DestinationName != profile.Name || !view.IntentEnabled || view.Allow || view.HasGrant {
+		t.Fatalf("unexpected initial view: %+v, %v", view, err)
 	}
+	fp, version := view.Destination, view.Version
 	if _, err := writer.SetIntentMemoryGrant(ctx, 1, 22, true, "wrong", version, "admin"); !errors.Is(err, ErrIntentMemoryDestination) {
 		t.Fatalf("wrong destination = %v", err)
 	}
@@ -62,6 +63,51 @@ func TestIntentMemoryGrantResistsStaleAndClientWrites(t *testing.T) {
 	}
 	if writer.MayDiscloseIntentMemory(ctx, 1, 22, dest, dest.Endpoint) || repo.revision.Settings.Role.BotName != "edited" {
 		t.Fatal("grant was restored or ordinary edit lost")
+	}
+}
+
+func TestIntentMemoryGrantViewAfterDefaultModelChanges(t *testing.T) {
+	ctx := context.Background()
+	baseline := testSettings()
+	first := models.Profile{ID: "first", Name: "模型一", Usage: "intent", Protocol: "openai", BaseURL: "https://test.invalid/one", Model: "fixture", TimeoutSeconds: 10, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
+	second := first
+	second.ID, second.Name = "second", "模型二"
+	baseline.Models = models.Catalog{Initialized: true, Defaults: map[string]string{"intent": first.ID}, Profiles: []models.Profile{first, second}}
+	repo := &fakeRepo{}
+	svc, _ := newService(t, repo, baseline)
+	if err := svc.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.IntentMemoryGrant(ctx, 1, 22)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := svc.SetIntentMemoryGrant(ctx, 1, 22, true, before.Destination, before.Version, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := svc.IntentMemoryGrant(ctx, 1, 22)
+	if err != nil || !active.Allow || !active.HasGrant || active.Version != saved {
+		t.Fatalf("unexpected active view: %+v, %v", active, err)
+	}
+	afterModels, err := svc.ConfigureModels(ctx, map[string]string{"intent": second.ID}, nil, false, saved, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := svc.IntentMemoryGrant(ctx, 1, 22)
+	if err != nil || stale.Allow || !stale.HasGrant || stale.Destination == before.Destination || stale.DestinationName != second.Name || stale.Version != afterModels.Version {
+		t.Fatalf("unexpected stale view: %+v, %v", stale, err)
+	}
+	unrelated, err := svc.IntentMemoryGrant(ctx, 2, 22)
+	if err != nil || unrelated.Allow || unrelated.HasGrant {
+		t.Fatalf("unrelated account got a grant: %+v, %v", unrelated, err)
+	}
+	if _, err := svc.SetIntentMemoryGrant(ctx, 1, 22, false, "", stale.Version, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := svc.IntentMemoryGrant(ctx, 1, 22)
+	if err != nil || revoked.Allow || revoked.HasGrant {
+		t.Fatalf("unexpected revoked view: %+v, %v", revoked, err)
 	}
 }
 

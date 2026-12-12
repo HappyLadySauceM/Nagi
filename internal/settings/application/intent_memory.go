@@ -58,14 +58,15 @@ func (s *Service) settingsAtVersion(ctx context.Context, expected int64) (Snapsh
 	return current, nil
 }
 
-func storedIntentDestination(stored settingsdomain.Settings) (settingscontracts.IntentDestination, error) {
+func storedIntentDestination(stored settingsdomain.Settings) (settingscontracts.IntentDestination, string, error) {
 	id := stored.Models.Defaults["intent"]
 	for _, profile := range stored.Models.Profiles {
 		if profile.ID == id && profile.Usage == "intent" && profile.Verified() {
-			return IntentModelDestination(profile)
+			destination, err := IntentModelDestination(profile)
+			return destination, profile.Name, err
 		}
 	}
-	return settingscontracts.IntentDestination{}, ErrIntentMemoryDestination
+	return settingscontracts.IntentDestination{}, "", ErrIntentMemoryDestination
 }
 
 func (s *Service) IntentMemoryRouteCurrent(ctx context.Context, destination settingscontracts.IntentDestination) bool {
@@ -76,7 +77,7 @@ func (s *Service) IntentMemoryRouteCurrent(ctx context.Context, destination sett
 	if err != nil || !found || !rev.Settings.Intent.Enabled {
 		return false
 	}
-	current, err := storedIntentDestination(rev.Settings)
+	current, _, err := storedIntentDestination(rev.Settings)
 	return err == nil && current == destination
 }
 
@@ -88,7 +89,7 @@ func (s *Service) MayDiscloseIntentMemory(ctx context.Context, botID, groupID in
 	if err != nil || !found || !rev.Settings.Intent.Enabled {
 		return false
 	}
-	current, err := storedIntentDestination(rev.Settings)
+	current, _, err := storedIntentDestination(rev.Settings)
 	if err != nil || current != destination {
 		return false
 	}
@@ -106,7 +107,7 @@ func intentGrant(stored settingsdomain.Settings, botID, groupID int64, destinati
 }
 
 func intentDisclosureState(stored settingsdomain.Settings, botID, groupID int64, destination settingscontracts.IntentDestination, memory bool) (int64, string) {
-	current, err := storedIntentDestination(stored)
+	current, _, err := storedIntentDestination(stored)
 	if err != nil || !stored.Intent.Enabled || current != destination {
 		return 0, "background_destination_changed"
 	}
@@ -155,23 +156,45 @@ func (s *Service) WithIntentDisclosure(ctx context.Context, botID, groupID int64
 	return reason, err
 }
 
-func (s *Service) IntentMemoryGrant(ctx context.Context, botID, groupID int64) (bool, string, int64, error) {
+// IntentMemoryGrantView includes the current destination and whether an earlier grant can be revoked.
+// IntentMemoryGrantView 包含当前目的地，以及是否存在可撤销的旧授权。
+type IntentMemoryGrantView struct {
+	Allow           bool
+	HasGrant        bool
+	IntentEnabled   bool
+	Destination     string
+	DestinationName string
+	Version         int64
+}
+
+// IntentMemoryGrant reads the group grant and model configuration from one revision.
+// IntentMemoryGrant 从同一修订读取群授权和模型配置。
+func (s *Service) IntentMemoryGrant(ctx context.Context, botID, groupID int64) (IntentMemoryGrantView, error) {
 	if s.repo == nil {
-		return false, "", 0, ErrIntentMemoryDestination
+		return IntentMemoryGrantView{}, ErrIntentMemoryDestination
 	}
 	rev, found, err := s.repo.Load(ctx)
 	if err != nil {
-		return false, "", 0, err
+		return IntentMemoryGrantView{}, err
 	}
 	if !found {
-		return false, "", 0, ErrIntentMemoryDestination
+		return IntentMemoryGrantView{}, ErrIntentMemoryDestination
 	}
-	dest, err := storedIntentDestination(rev.Settings)
-	if err != nil {
-		return false, "", rev.Version, nil
+	view := IntentMemoryGrantView{
+		IntentEnabled: rev.Settings.Intent.Enabled,
+		Version:       rev.Version,
 	}
-	_, allowed := intentGrant(rev.Settings, botID, groupID, dest.Fingerprint)
-	return allowed, dest.Fingerprint, rev.Version, nil
+	if dest, name, err := storedIntentDestination(rev.Settings); err == nil {
+		view.Destination = dest.Fingerprint
+		view.DestinationName = name
+	}
+	for _, grant := range rev.Settings.IntentMemoryGrants {
+		if grant.BotID == botID && grant.GroupID == groupID {
+			view.HasGrant = true
+			view.Allow = view.Allow || (view.Destination != "" && grant.Destination == view.Destination)
+		}
+	}
+	return view, nil
 }
 
 func (s *Service) SetIntentMemoryGrant(ctx context.Context, botID, groupID int64, allow bool, expectedDestination string, version int64, actor string) (int64, error) {
@@ -184,7 +207,7 @@ func (s *Service) SetIntentMemoryGrant(ctx context.Context, botID, groupID int64
 	if err != nil {
 		return 0, err
 	}
-	dest, err := storedIntentDestination(current.Settings)
+	dest, _, err := storedIntentDestination(current.Settings)
 	if allow && (err != nil || expectedDestination != dest.Fingerprint) {
 		return 0, ErrIntentMemoryDestination
 	}

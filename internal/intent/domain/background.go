@@ -6,7 +6,17 @@ type BackgroundEvidence struct {
 	RoleLayers    []BackgroundRoleLayer
 	RoleHash      string
 	Memories      []BackgroundMemoryRef
-	MemoryOutcome string `json:",omitempty"`
+	MemoryOutcome string                         `json:",omitempty"`
+	Participant   *BackgroundParticipantEvidence `json:",omitempty"`
+}
+
+type BackgroundParticipantEvidence struct {
+	Alias             string
+	Binding           string
+	DisplayNameDigest string `json:",omitempty"`
+	GrantRevision     int64
+	Profile           []BackgroundMemoryRef `json:",omitempty"`
+	Core              []BackgroundMemoryRef `json:",omitempty"`
 }
 
 type BackgroundRoleLayer struct {
@@ -30,8 +40,21 @@ type SemanticUsage struct {
 }
 
 type SemanticBackground struct {
-	Role     *PromptIntentContext
-	Memories []string
+	Role        *PromptIntentContext
+	Memories    []string
+	Participant *ParticipantContext `json:"-"`
+}
+
+type ParticipantContext struct {
+	Alias       string              `json:"alias"`
+	QQID        string              `json:"qq_id"`
+	DisplayName string              `json:"display_name,omitempty"`
+	Memories    []ParticipantMemory `json:"memories,omitempty"`
+}
+
+type ParticipantMemory struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 func (u SemanticUsage) InputValue() *int64 {
