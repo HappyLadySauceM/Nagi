@@ -477,7 +477,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	}
 
 	in, historyDegraded, err := d.prepareDecisionInput(ctx, domain.Input{
-		Task: task, Policy: policy, Now: time.Now(), Engine: runtime.Engine,
+		Task: task, Policy: policy, Now: time.Now(), Engine: runtime.Engine, UseParticipantContext: task.JobID > 0 && task.ClaimToken != "",
 	}, runtime)
 	if err != nil {
 		return err
@@ -1306,7 +1306,7 @@ func (d *Decider) decideSemantic(ctx context.Context, in domain.Input) (domain.C
 		}
 	}
 	switch reason := answer.BackgroundFailure; reason {
-	case "background_destination_unavailable", "background_destination_changed", "background_scope_denied", "background_history_denied", "background_disclosure_denied", "background_role_unavailable", "background_memory_unavailable", "background_evidence_missing", "semantic_replay_budget_exhausted":
+	case "background_destination_unavailable", "background_destination_changed", "background_scope_denied", "background_history_denied", "background_disclosure_denied", "background_role_unavailable", "background_memory_unavailable", "background_participant_changed", "background_evidence_missing", "participation_source_unavailable", "semantic_replay_budget_exhausted":
 		if answer.ExternalRequests == 0 && answer.UnknownRequests == 0 {
 			status = "skipped"
 			span.SetAttributes(attribute.String(classifyMetadata+"skip_reason", reason))
@@ -1652,6 +1652,9 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 			return decisionPersistenceError{cause: err}
 		}
 		if reason != "" {
+			if cls.BackgroundEvidence.Participant != nil {
+				return decisionPersistenceError{cause: fmt.Errorf("intent: participant evidence no longer authorized: %s", reason)}
+			}
 			if in.SemanticV3 && len(in.FocusCandidates) > 0 {
 				return fmt.Errorf("intent: focus evidence no longer authorized: %s", reason)
 			}
@@ -1690,9 +1693,13 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		auditDecision["ContinuationRepair"] = cls.ContinuationRepair
 	}
 	if evidence := cls.BackgroundEvidence; evidence != nil {
+		count := len(evidence.Memories)
+		if evidence.Participant != nil {
+			count += len(evidence.Participant.Profile) + len(evidence.Participant.Core)
+		}
 		auditDecision["SemanticBackground"] = map[string]any{
 			"Version": evidence.Version, "RoleLayers": evidence.RoleLayers, "RoleKnown": evidence.RoleHash != "",
-			"MemoryCount": len(evidence.Memories), "MemoryOutcome": evidence.MemoryOutcome,
+			"MemoryCount": count, "MemoryOutcome": evidence.MemoryOutcome,
 		}
 	}
 	if cls.BackgroundFailure != "" {

@@ -23,6 +23,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	directorydomain "github.com/HappyLadySauceM/Nagi/internal/directory/domain"
+	directoryinfra "github.com/HappyLadySauceM/Nagi/internal/directory/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -39,6 +41,211 @@ import (
 	settingsinfra "github.com/HappyLadySauceM/Nagi/internal/settings/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
+
+func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
+	ctx := t.Context()
+	pool := isolatedE4WorkerPool(t, ctx)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const bot, group, otherGroup, sender, peer int64 = 740001, 740002, 740003, 740004, 740005
+	const profileMemory, peerMemory, groupMemory, relationshipMemory, relevantFact = "SYNTH_PROFILE", "SYNTH_PEER_PROFILE", "SYNTH_GROUP", "SYNTH_RELATION", "SYNTH_RELEVANT"
+	const card, peerCard, otherGroupCard = "SYNTH_CARD", "SYNTH_PEER_CARD", "SYNTH_OTHER_GROUP_CARD"
+	var calls atomic.Int32
+	requests := make(chan string, 12)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var wire struct {
+			Messages []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil || len(wire.Messages) != 2 {
+			t.Error("invalid synthetic model request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var window intentapp.RelationShadowInput
+		if err := json.Unmarshal([]byte(wire.Messages[1].Content), &window); err != nil {
+			t.Error("invalid synthetic participation window")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- wire.Messages[1].Content
+		answer := intentapp.GroupParticipationWire{Addressee: "nagi", TaskScope: "new_request", ResponseNeed: "needed",
+			RecipientEvidence: "self_address", CurrentAddress: "confirmed", CandidateID: "none", MessageState: "complete",
+			Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{window.TriggerID}}
+		data, _ := json.Marshal(answer)
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(data)}}}})
+	}))
+	defer server.Close()
+
+	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: "openai", BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
+	dest, err := settingsapp.IntentModelDestination(model)
+	must(err)
+	settingsRepo, err := settingsinfra.NewRepo(pool)
+	must(err)
+	stored := settingsdomain.Settings{}
+	stored.Intent.Enabled = true
+	stored.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{model}, Defaults: map[string]string{"intent": model.ID}}
+	revision, err := settingsRepo.Insert(ctx, stored, "fixture")
+	must(err)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: stored})
+	catalog, err := settingsapp.NewService(settingsapp.Options{Repository: settingsRepo, Provider: provider, Logger: logger})
+	must(err)
+	memoryRepo, err := memoryinfra.NewRepo(pool)
+	must(err)
+	directory, err := directoryinfra.NewRepo(pool)
+	must(err)
+	policies, err := scopeinfra.NewRepo(pool)
+	must(err)
+	scopes, err := scopeapp.NewService(policies)
+	must(err)
+	conversations, err := conversationinfra.NewRepo(pool, conversationinfra.WithMemoryAuthorizationStamper(policies))
+	must(err)
+	decisions, err := intentinfra.NewDecisionsRepo(pool)
+	must(err)
+	router := newSemanticRouter(provider, backgroundResolver{model}, logger)
+	router.background = intentapp.IntentBackground{Facts: memoryRepo, Profiles: memoryRepo, Core: memoryRepo, MemberNames: directory.GroupMemberNames, Scopes: scopes, Grants: catalog}
+	router.participationReplaySource = decisions.WithParticipationReplaySource
+	_, err = pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES ($1)`, bot)
+	must(err)
+	for _, gid := range []int64{group, otherGroup} {
+		policy := scopedomain.Default(scopedomain.ScopeGroup, gid)
+		policy.Enabled, policy.StoreMessages, policy.AllowMemoryRead, policy.AllowMemoryWrite = true, true, true, true
+		policy.ReplyMode = scopedomain.ModeIntentBased
+		must(policies.Upsert(ctx, bot, policy))
+	}
+	setCard := func(card string) {
+		t.Helper()
+		must(directory.UpsertGroupMembers(ctx, bot, group, []directorydomain.GroupMember{{UserID: sender, Card: card}, {UserID: peer, Card: peerCard}}))
+	}
+	setCard(card)
+	must(directory.UpsertGroupMembers(ctx, bot, otherGroup, []directorydomain.GroupMember{{UserID: sender, Card: otherGroupCard}}))
+	ingest := func(gid, user, platform int64, body string) intentdomain.Task {
+		t.Helper()
+		segments := []ob.Segment{ob.Text(body)}
+		res, err := conversations.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.KindGroup,
+			TargetID: gid, SenderID: user, PlatformMessageID: platform, Text: body, Segments: segments})
+		must(err)
+		message := intentdomain.Message{SenderID: user, MessageID: platform, Text: body}
+		must(pool.QueryRow(ctx, `SELECT m.id,m.created_at FROM messages m JOIN message_jobs j ON j.incoming_message_id=m.id WHERE j.id=$1`, res.JobID).Scan(&message.RowID, &message.CreatedAt))
+		return intentdomain.Task{BotID: bot, TargetID: gid, Kind: "group", ConversationID: res.ConversationID, JobID: res.JobID, Message: message, Segments: segments}
+	}
+	addMemory := func(source intentdomain.Task, subject memorydomain.SubjectType, subjectID, content string, profile, fact bool) {
+		t.Helper()
+		item := memorydomain.Memory{BotID: bot, OwnerKey: source.ConversationID, Visibility: memorydomain.VisibilityConversation,
+			SourceConversationID: source.ConversationID, SourceMessageID: source.Message.RowID, SourceSenderID: source.Message.SenderID,
+			SubjectType: subject, SubjectID: subjectID, Content: content, Status: memorydomain.StatusActive}
+		if profile {
+			item.Origin, item.EvidenceKind, item.Category = memorydomain.OriginExtraction, memorydomain.EvidenceSelfReport, "address"
+			item.StructuredContent = map[string]any{"profile": true, "explicit": true, "value": content}
+		} else {
+			item.ApprovedBy = "fixture"
+		}
+		id, err := memoryRepo.Insert(ctx, item)
+		must(err)
+		if fact {
+			_, err := pool.Exec(ctx, `UPDATE memories SET fact_key=$2 WHERE memory_id=$1`, id, "fixture:"+id)
+			must(err)
+		}
+		if profile || fact {
+			_, err := pool.Exec(ctx, `INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id)
+ SELECT gen_random_uuid(),$1,id,memory_authorization_event_id FROM messages WHERE id=$2`, id, source.Message.RowID)
+			must(err)
+		}
+	}
+	task := ingest(group, sender, 740010, "Nagi，地图问题能解释一下吗？")
+	profileSource := ingest(group, sender, 740011, "请记住称呼")
+	peerSource := ingest(group, peer, 740012, "请记住别人的称呼")
+	otherTask := ingest(otherGroup, sender, 740013, "Nagi，另一个群的问题")
+	addMemory(profileSource, memorydomain.SubjectUser, strconv.FormatInt(sender, 10), profileMemory, true, false)
+	addMemory(peerSource, memorydomain.SubjectUser, strconv.FormatInt(peer, 10), peerMemory, true, false)
+	addMemory(profileSource, memorydomain.SubjectGroup, strconv.FormatInt(group, 10), groupMemory, false, false)
+	addMemory(profileSource, memorydomain.SubjectRelationship, fmt.Sprintf("%d:%d", bot, sender), relationshipMemory, false, false)
+	addMemory(peerSource, memorydomain.SubjectRelationship, fmt.Sprintf("%d:%d", bot, peer), peerMemory, false, false)
+	addMemory(profileSource, memorydomain.SubjectUser, strconv.FormatInt(sender, 10), "地图 "+relevantFact, false, true)
+	input := func(task intentdomain.Task, live bool) intentdomain.Input {
+		t.Helper()
+		policy, err := scopes.Resolve(ctx, bot, scopedomain.ScopeGroup, task.TargetID)
+		must(err)
+		return intentdomain.Input{Task: task, Policy: policy, Now: time.Now(), BotName: "Nagi", GroupParticipation: true, UseParticipantContext: live}
+	}
+	run := func(in intentdomain.Input, allowed bool) intentdomain.Classification {
+		t.Helper()
+		answer, err := router.Decide(ctx, in)
+		if err != nil || !answer.Available {
+			t.Fatalf("participation classification unavailable: %s / %s / %v", answer.FailureCode, answer.BackgroundFailure, err)
+		}
+		select {
+		case state := <-requests:
+			for _, value := range []string{"current_participant", strconv.FormatInt(sender, 10), card, profileMemory, groupMemory, relationshipMemory, relevantFact} {
+				if strings.Contains(state, value) != allowed {
+					t.Fatalf("authorization mismatch for %s", value)
+				}
+			}
+			for _, value := range []string{strconv.FormatInt(peer, 10), peerCard, peerMemory, otherGroupCard} {
+				if strings.Contains(state, value) {
+					t.Fatalf("unrelated identity or memory present: %s", value)
+				}
+			}
+		default:
+			t.Fatal("expected one model request")
+		}
+		return answer
+	}
+	run(input(task, true), false)
+	version, err := catalog.SetIntentMemoryGrant(ctx, bot, group, true, dest.Fingerprint, revision.Version, "fixture")
+	must(err)
+	run(input(task, false), false)
+	run(input(otherTask, true), false)
+	forged := input(task, true)
+	forged.Task.Message.SenderID = peer
+	before := calls.Load()
+	if ret, _ := router.Decide(ctx, forged); ret.Available || ret.BackgroundFailure != "participation_source_unavailable" || calls.Load() != before {
+		t.Fatalf("forged speaker reached the model: %s", ret.BackgroundFailure)
+	}
+	live := input(task, true)
+	out := run(live, true)
+	if out.BackgroundEvidence.Participant == nil || len(out.BackgroundEvidence.Participant.Profile) != 1 ||
+		out.BackgroundEvidence.Participant.Profile[0].SourceMessageID != profileSource.Message.RowID {
+		t.Fatal("profile source missing from frozen references")
+	}
+	frozen, err := json.Marshal(out.ParticipationFreeze)
+	must(err)
+	for _, value := range []string{card, profileMemory, groupMemory, relationshipMemory, relevantFact, `"qq_id"`} {
+		if strings.Contains(string(frozen), value) {
+			t.Fatalf("context found in frozen model request: %s", value)
+		}
+	}
+	replay := live
+	replay.FixedBackground, replay.UseParticipantContext = true, false
+	replay.FrozenParticipation, replay.FrozenBackground = out.ParticipationFreeze, out.BackgroundEvidence
+	run(replay, true)
+	setCard("SYNTH_RENAMED")
+	before = calls.Load()
+	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_participant_changed" || calls.Load() != before {
+		t.Fatalf("renamed speaker was replayed: %s", ret.BackgroundFailure)
+	}
+	setCard(card)
+	_, err = pool.Exec(ctx, `INSERT INTO group_source_recalls(bot_id,group_id,platform_message_id,sender_id,operator_id) VALUES($1,$2,$3,$4,$4)`, bot, group, profileSource.Message.MessageID, sender)
+	must(err)
+	if reason, err := router.WithSemanticResult(ctx, live, out, func() error {
+		t.Error("withdrawn profile result was persisted")
+		return nil
+	}); reason != "background_memory_unavailable" || err != nil {
+		t.Fatalf("late profile withdrawal: %s / %v", reason, err)
+	}
+	version, err = catalog.SetIntentMemoryGrant(ctx, bot, group, false, "", version, "fixture")
+	must(err)
+	_, err = catalog.SetIntentMemoryGrant(ctx, bot, group, true, dest.Fingerprint, version, "fixture")
+	must(err)
+	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_disclosure_denied" || calls.Load() != before {
+		t.Fatalf("replay reused an old grant: %s", ret.BackgroundFailure)
+	}
+}
 
 func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 	pool := dbtest.Open(t)

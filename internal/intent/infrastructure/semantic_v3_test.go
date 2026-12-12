@@ -801,10 +801,18 @@ func TestStandaloneV3RequestRequiresTrigger(t *testing.T) {
 
 func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var wire struct{ Questions map[string]jevQuestion }
+		var wire struct {
+			Questions map[string]jevQuestion
+			State     struct {
+				Participant domain.ParticipantContext `json:"current_participant"`
+			}
+		}
 		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil ||
 			wire.Questions["quote_role"].Criteria["topic_reference"] == "" ||
-			wire.Questions["redirect_ref"].Criteria["m3"] == "" {
+			wire.Questions["redirect_ref"].Criteria["m3"] == "" ||
+			!strings.Contains(wire.Questions["addressee"].Instructions, contracts.ParticipantContextInstructions) ||
+			wire.State.Participant.Alias != "member" || wire.State.Participant.QQID != "990001" ||
+			!slices.Equal(wire.State.Participant.Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) {
 			t.Errorf("missing dedicated quote role or redirect evidence question: %v", err)
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
@@ -819,7 +827,9 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 	req := contracts.GroupParticipationRequest{
 		State:     json.RawMessage(`{"self_sender":"agent","messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","qq":{"replies":["m2"]}}]}`),
 		TriggerID: "m4", IndependentReview: true, ProtocolRecipient: "nagi",
-		Turns: map[string]string{"m2": "m1"}, TurnCandidates: map[string]string{"m2": "i1"}, Refs: []string{"m1", "m2", "m3", "m4"},
+		UsesParticipantContext: true,
+		Participant:            &domain.ParticipantContext{Alias: "member", QQID: "990001", Memories: []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}},
+		Turns:                  map[string]string{"m2": "m1"}, TurnCandidates: map[string]string{"m2": "i1"}, Refs: []string{"m1", "m2", "m3", "m4"},
 		Choices: map[string][]string{
 			"addressee": {"nagi", "other"}, "recipient_evidence": {"none"}, "candidate_id": {"none", "i1"},
 			"quote_role": {"direct_address", "topic_reference", "uncertain"}, "redirect_ref": {"none", "m3"},

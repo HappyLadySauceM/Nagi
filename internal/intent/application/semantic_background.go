@@ -24,10 +24,13 @@ type intentBackgroundRoles interface {
 }
 
 type IntentBackground struct {
-	Roles  intentBackgroundRoles
-	Facts  memorycontracts.IntentFactReader
-	Grants settingscontracts.IntentMemoryDisclosure
-	Scopes scopecontracts.Authorizer
+	Roles       intentBackgroundRoles
+	Facts       memorycontracts.IntentFactReader
+	Grants      settingscontracts.IntentMemoryDisclosure
+	Scopes      scopecontracts.Authorizer
+	Profiles    memorycontracts.ProfileReader
+	Core        memorycontracts.IntentCoreReader
+	MemberNames func(context.Context, int64, int64, []int64) (map[int64]string, error)
 }
 
 func (b IntentBackground) CheckRoute(ctx context.Context, dest settingscontracts.IntentDestination) string {
@@ -40,7 +43,7 @@ func (b IntentBackground) CheckRoute(ctx context.Context, dest settingscontracts
 }
 
 func (b IntentBackground) canRead(ctx context.Context, task intentdomain.Task, destination settingscontracts.IntentDestination, endpoint string) bool {
-	if task.Kind != "group" || task.ConversationID == "" || b.Scopes == nil || b.Grants == nil || b.Facts == nil {
+	if task.Kind != "group" || task.ConversationID == "" || b.Scopes == nil || b.Grants == nil {
 		return false
 	}
 	policy, err := scopecontracts.ResolveConversation(ctx, b.Scopes, task.BotID, task.Kind, task.TargetID)
@@ -48,6 +51,10 @@ func (b IntentBackground) canRead(ctx context.Context, task intentdomain.Task, d
 }
 
 func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input) string {
+	return b.checkScope(ctx, in, false)
+}
+
+func (b IntentBackground) checkScope(ctx context.Context, in intentdomain.Input, withMemory bool) string {
 	if b.Scopes == nil {
 		return "background_scope_denied"
 	}
@@ -56,6 +63,9 @@ func (b IntentBackground) CheckScope(ctx context.Context, in intentdomain.Input)
 	policy, err := scopecontracts.ResolveConversation(ctx, b.Scopes, in.Task.BotID, in.Task.Kind, in.Task.TargetID)
 	if err != nil || ctx.Err() != nil || !policy.Enabled || policy.ReplyMode == "observe_only" {
 		return "background_scope_denied"
+	}
+	if withMemory && !policy.AllowMemoryRead {
+		return "background_disclosure_denied"
 	}
 	if in.GroupParticipation && (!policy.StoreMessages || policy.ReplyMode != "intent_based" || in.Policy.AllowHistoryRead &&
 		(!policy.AllowHistoryRead || policy.Version != in.Policy.Version || policy.TemplateVersion != in.Policy.TemplateVersion)) {
@@ -104,7 +114,7 @@ func (b IntentBackground) Prepare(ctx context.Context, in intentdomain.Input, de
 		evidence.RoleHash = RoleBackgroundHash(role)
 		evidence.RoleLayers = refs
 	}
-	if in.Policy.AllowMemoryRead && in.Task.JobID > 0 {
+	if b.Facts != nil && in.Policy.AllowMemoryRead && in.Task.JobID > 0 {
 		readCtx, cancel := context.WithTimeout(ctx, backgroundReadTimeout)
 		defer cancel()
 		if b.canRead(readCtx, in.Task, dest, dest.Endpoint) {
@@ -239,7 +249,7 @@ func (b IntentBackground) VerifyFacts(ctx context.Context, task intentdomain.Tas
 	if !b.canRead(ctx, task, dest, endpoint) {
 		return nil, "background_disclosure_denied"
 	}
-	if len(refs) > 4 {
+	if b.Facts == nil || len(refs) > 4 {
 		return nil, "background_memory_unavailable"
 	}
 	ids := make([]string, 0, len(refs))
@@ -279,7 +289,9 @@ func (b IntentBackground) CheckDispatch(ctx context.Context, in intentdomain.Inp
 		return reason
 	}
 	var reason string
-	if in.FixedBackground && in.FrozenParticipation == nil {
+	if evidence != nil && evidence.Participant != nil {
+		_, reason = b.RestoreParticipant(ctx, in, dest, endpoint, evidence)
+	} else if in.FixedBackground && in.FrozenParticipation == nil {
 		_, _, reason = b.Restore(ctx, in, dest, evidence)
 	} else if evidence != nil && len(in.Background.Memories) > 0 {
 		_, reason = b.VerifyFacts(ctx, in.Task, dest, endpoint, evidence.Memories)

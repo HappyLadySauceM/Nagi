@@ -35,12 +35,12 @@ func (h *Handler) intentMemoryGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		allowed, destination, version, err := h.svcCtx.Settings.IntentMemoryGrant(r.Context(), botID, groupID)
+		view, err := h.svcCtx.Settings.IntentMemoryGrant(r.Context(), botID, groupID)
 		if err != nil {
 			h.writeError(w, err)
 			return
 		}
-		common.WriteSuccess(w, map[string]any{"Allow": allowed, "Destination": destination, "Version": version})
+		common.WriteSuccess(w, view)
 		return
 	}
 	var input struct {
