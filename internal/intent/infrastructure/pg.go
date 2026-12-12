@@ -139,43 +139,6 @@ func (r *DecisionsRepo) record(ctx context.Context, jobID int64, decision domain
 			return err
 		}
 	}
-	if decision.ReasonCode == "wait_unanswered" {
-		if decision.WaitFinish == nil || decision.Snapshot == nil {
-			return fmt.Errorf("intent: missing quiet wait plan")
-		}
-		current, err := currentQuietWindow(ctx, client, jobID, live)
-		if err != nil {
-			return err
-		}
-		if !current {
-			decision.Decision, decision.ReasonCode = domain.DecisionSilent, "wait_observation_stale"
-			finish := *decision.WaitFinish
-			finish.State, finish.Reason = domain.RequestStateCancelled, decision.ReasonCode
-			decision.WaitFinish = &finish
-			snapshot := *decision.Snapshot
-			snapshot.Input.GenerationEligible = false
-			decision.Snapshot = &snapshot
-			decision.Steps = []domain.Step{{Phase: domain.StepFinal, NodeID: domain.NodeDecision, NodeVersion: 1, Status: domain.NodeStatusExecuted, Branch: string(decision.Decision), ReasonCode: decision.ReasonCode}}
-		}
-	}
-	if finish := decision.WaitFinish; finish != nil {
-		if decision.Decision == domain.DecisionDefer || (finish.State != domain.RequestStateDone && finish.State != domain.RequestStateCancelled) {
-			return fmt.Errorf("intent: invalid terminal wait decision")
-		}
-		res, err := client.ExecContext(ctx, `UPDATE intent_requests r SET state=$3,reason_code=$4,state_version=state_version+1,updated_at=clock_timestamp()
- FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
- WHERE j.id=$1 AND r.id=$2 AND r.state='open' AND r.state_version=$5 AND r.conversation_id=m.conversation_id AND r.bot_id=m.bot_id AND r.origin_sender_id=m.sender_id`, jobID, finish.RequestID, finish.State, finish.Reason, finish.Version)
-		if err != nil {
-			return err
-		}
-		changed, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed != 1 {
-			return fmt.Errorf("intent: wait request changed before decision commit")
-		}
-	}
 	scores := decision.Scores
 	if scores == nil {
 		scores = map[string]float64{}

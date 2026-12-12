@@ -42,6 +42,7 @@ func TestLiveRecoveryUsesDurableFacts(t *testing.T) {
 	for _, tc := range []struct {
 		name, window, status, code   string
 		replyStarted, interruptFirst bool
+		replayRetired                bool
 		wantReply                    bool
 	}{
 		{name: "before-registration", window: "unregistered", status: "pending", code: "lease_expired"},
@@ -51,6 +52,7 @@ func TestLiveRecoveryUsesDurableFacts(t *testing.T) {
 		{name: "branch-only", window: "branch", status: "failed", code: "semantic_result_unknown"},
 		{name: "result-durable", window: "result", status: "pending", code: "decision_resume", interruptFirst: true, wantReply: true},
 		{name: "decision-durable", window: "completed", status: "pending", code: "decision_resume", wantReply: true},
+		{name: "decision-durable-but-replay-retired", window: "completed", status: "pending", code: "decision_resume", replayRetired: true, wantReply: true},
 		{name: "reply-already-started", window: "completed", status: "pending", code: "decision_resume", replyStarted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -89,6 +91,11 @@ func TestLiveRecoveryUsesDurableFacts(t *testing.T) {
 					}
 					if err := pool.QueryRow(ctx, `SELECT decision_id FROM intent_decision_runs WHERE id=$1`, run).Scan(&previousID); err != nil {
 						t.Fatal(err)
+					}
+					if tc.replayRetired {
+						if _, err := pool.Exec(ctx, `UPDATE intent_decision_snapshots SET missing_fields='["retired_intent_policy"]' WHERE decision_id=$1`, previousID); err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 			}
