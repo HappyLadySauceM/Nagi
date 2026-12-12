@@ -35,12 +35,6 @@ func DeliverWithRecheck(ctx context.Context, ledger DeliveryLedger, id string, r
 			}
 		}
 		err := ledger.MarkSending(ctx, id, claim...)
-		if errors.Is(err, domain.ErrReplyInputsPending) && review != nil {
-			if ctx.Err() != nil {
-				return Outcome{}, ctx.Err()
-			}
-			continue
-		}
 		if err == nil {
 			break
 		}

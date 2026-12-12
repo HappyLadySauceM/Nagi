@@ -124,23 +124,10 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 		case "response_need":
 			instructions = "当前触发是否仍需要一个实质性回应？公开询问任意群友且确有可填补的缺口时选 can_help。还没发的截图或日志属于预告；普通分享、致谢及收尾选 none。触发正文作为证据：" + string(trigger) + "\n" + instructions
 		}
-		if req.ReplyHeadID != "" {
-			switch key {
-			case "original_result", "update_result", "independent_question", "original_specific":
-				id := req.TriggerID
-				if key == "original_result" || key == "original_specific" {
-					id = "original"
-				}
-				quote, _ := json.Marshal(messages[id].Text)
-				instructions += "\n仅判断这一条消息的交付目标、问题性质或对象是否明确。消息：" + string(quote)
-			}
-		}
+
 		questions[key] = jevQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
 	}
 	criteria := participationRefChoices(req, messages)
-	if req.ReplyHeadID != "" && req.ReplyHeadID != req.TriggerID {
-		criteria[req.TriggerID+","+req.ReplyHeadID] = "当前补充和它所订正或补足的原请求"
-	}
 	questions["refs"] = jevQuestion{Type: "choice", Instructions: req.Instructions + "\n" + req.EvidenceInstructions, Criteria: criteria}
 	if req.UsesParticipantContext {
 		for key, question := range questions {

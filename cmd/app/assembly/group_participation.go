@@ -1,6 +1,7 @@
 package assembly
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,6 +72,20 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 			return intentdomain.Unavailable("participation_history_unavailable", 0, 0), nil
 		}
 		windowInput.Recent = read.Recent
+		if r.pendingReplyInputOrigin != nil && in.Task.ClaimToken != "" {
+			origin, err := r.pendingReplyInputOrigin(ctx, in.Task)
+			if err != nil {
+				return intentdomain.Unavailable("participation_input_unavailable", 0, 0), err
+			}
+			if origin.JobID > 0 {
+				windowInput.PendingReplyInputJobID = origin.JobID
+				windowInput.PendingReplyInputRowID = origin.Message.RowID
+				if !slices.ContainsFunc(windowInput.Recent, func(m intentdomain.Message) bool { return m.RowID == origin.Message.RowID }) {
+					windowInput.Recent = append(slices.Clone(windowInput.Recent), origin.Message)
+					slices.SortFunc(windowInput.Recent, func(a, b intentdomain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
+				}
+			}
+		}
 		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
 			return intentapp.BuildRelationShadowInput(windowInput, active)
 		})
@@ -102,6 +117,9 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	if in.IntentImage != nil {
 		freeze.Images = in.IntentImage.Images
 	}
+	if window.PendingRequestID != "" {
+		freeze.PendingReplyInputJobID = in.PendingReplyInputJobID
+	}
 	var evidence *intentdomain.BackgroundEvidence
 	if in.FrozenParticipation == nil {
 		var alias string
@@ -114,7 +132,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			}
 		}
 		in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
-		if evidence.Participant != nil {
+		if r.participationReplaySource != nil && (evidence.Participant != nil || window.PendingRequestID != "") {
 			source := in
 			source.FrozenParticipation = &intentdomain.GroupParticipationFreeze{Messages: freeze.Messages}
 			ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(run context.Context, write func() error) error {

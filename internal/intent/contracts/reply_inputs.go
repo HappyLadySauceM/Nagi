@@ -12,21 +12,47 @@ type ReplyInputCandidate struct {
 	JobID   int64
 }
 
+type ReplyInputAction string
+
+const (
+	ReplyInputSeparate ReplyInputAction = "separate"
+	ReplyInputAdd      ReplyInputAction = "add"
+	ReplyInputCancel   ReplyInputAction = "cancel"
+)
+
+type ReplyInputDecision struct {
+	RunID       string
+	OriginJobID int64
+	OriginRowID int64
+	Action      ReplyInputAction
+	Path        domain.ReplyPath
+}
+
 type ReplyInputStore interface {
 	StartReplyInputCheck(context.Context, domain.Task) (bool, error)
 	FinishReplyInputs(context.Context, domain.Task) error
+	DeferReplyInputs(context.Context, domain.Task) (bool, error)
 	FenceReplyWrite(context.Context, domain.Task, int) error
 	WithReplyInputDisclosure(context.Context, domain.Task, func() error) error
 	ReplyInputState(context.Context, domain.Task) ([]domain.Message, domain.ReplyPath, error)
 	NextReplyInput(context.Context, domain.Task) (ReplyInputCandidate, error)
-	CommitReplyInput(context.Context, domain.Task, ReplyInputCandidate, bool, domain.ReplyPath) (bool, error)
 }
 
 var ErrReplyInputPolicyChanged = errors.New("intent: reply input policy changed")
 
-// ReplyInputCandidatesSQL is shared by the reviewer and the locked first-send check.
-// ReplyInputCandidatesSQL 由补充核验与加锁后的首次发送检查共用。
-const ReplyInputCandidatesSQL = `
+// ErrReplyInputDeferred tells the worker that the job released its claim pending another inbound decision.
+// ErrReplyInputDeferred 通知工作器任务已释放认领，待另一条入站完成决策后继续。
+var ErrReplyInputDeferred = errors.New("intent: deferred until the next reply input is decided")
+
+// ReplyInputCandidatesSQL is shared by job claiming and the locked first-send check.
+// ReplyInputCandidatesSQL 由任务领取与加锁后的首次发送检查共用。
+const ReplyInputCandidatesSQL = replyInputCandidatesQuery + "$1" + replyInputCandidatesConditions
+
+// RelatedReplyInputSQL selects the same candidate using an outer row as the origin.
+// RelatedReplyInputSQL 用外层会话排序行定位原任务并查询同一候选。
+const RelatedReplyInputSQL = replyInputCandidatesQuery + "other.job_id" + replyInputCandidatesConditions
+
+const replyInputCandidatesQuery = `
  SELECT later_job.id AS job_id, later.id AS message_id, later.platform_message_id, later.sender_id,
         later.text_content, later.segments, later.created_at
  FROM message_jobs original_job
@@ -34,14 +60,14 @@ const ReplyInputCandidatesSQL = `
  JOIN messages later ON later.conversation_id=original.conversation_id AND later.bot_id=original.bot_id
    AND later.sender_id=original.sender_id AND later.direction='incoming' AND later.control_kind=''
  JOIN message_jobs later_job ON later_job.incoming_message_id=later.id AND later_job.source_kind='incoming'
- WHERE original_job.id=$1 AND original_job.reply_input_state @> '{"closed":false}'
+ WHERE original_job.id=`
+
+const replyInputCandidatesConditions = ` AND original_job.reply_input_state @> '{"closed":false}'
    AND later.id>(original_job.reply_input_state->>'checked_through')::bigint
-   AND COALESCE((` + ReplyInputPolicySQL + `),false)
+   AND COALESCE((` + replyInputPolicyQuery + `original_job.id),false)
    AND later.created_at>=original.created_at AND later.created_at<=original.created_at+interval '90 seconds'
-   AND later_job.status='pending' AND NOT later_job.delivery_continuation
+   AND later_job.status IN ('pending','processing') AND NOT later_job.delivery_continuation AND NOT later_job.source_recalled
    AND later_job.attempts=0 AND later_job.last_error_code IS NULL AND later_job.reply_input_state='{}'::jsonb
-   AND NOT EXISTS(SELECT 1 FROM intent_decisions d WHERE d.job_id=later_job.id)
-   AND NOT EXISTS(SELECT 1 FROM intent_decision_runs r WHERE r.job_id=later_job.id)
    AND NOT EXISTS(SELECT 1 FROM intent_requests r WHERE r.origin_job_id=later_job.id
      OR (r.conversation_id=later.conversation_id AND r.merged_message_ids @> jsonb_build_array(later.id)))
    AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=later.id)
@@ -54,7 +80,9 @@ const ReplyInputCandidatesSQL = `
 
 // ReplyInputPolicySQL fences the source history grant for merged replies.
 // ReplyInputPolicySQL 校验合并回复使用的来源历史许可。
-const ReplyInputPolicySQL = `
+const ReplyInputPolicySQL = replyInputPolicyQuery + "$1"
+
+const replyInputPolicyQuery = `
  SELECT p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
    AND p.send_permit_instance::text=source_job.reply_input_state->>'policy_instance'
    AND p.version=(source_job.reply_input_state->>'policy_version')::bigint
@@ -65,7 +93,15 @@ const ReplyInputPolicySQL = `
   SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version FROM scope_policies
   WHERE bot_id=conversation.bot_id AND scope_type='group' AND scope_id IN (conversation.target_id,0)
   ORDER BY scope_id DESC LIMIT 1
- ) p ON true WHERE conversation.kind='group' AND source_job.id=$1`
+ ) p ON true WHERE conversation.kind='group'
+ AND NOT EXISTS (
+  SELECT 1 FROM jsonb_array_elements_text(source_job.reply_input_state->'members') member
+  LEFT JOIN message_jobs j ON j.id=member.value::bigint AND j.source_kind='incoming'
+   AND j.reply_input_state @> jsonb_build_object('merged_into',source_job.id) AND NOT j.source_recalled
+  LEFT JOIN messages m ON m.id=j.incoming_message_id AND m.conversation_id=source.conversation_id
+   AND m.bot_id=source.bot_id AND m.sender_id=source.sender_id AND m.direction='incoming' AND m.control_kind=''
+  WHERE m.id IS NULL
+ ) AND source_job.id=`
 
 type replyDisclosureKey struct{}
 

@@ -60,7 +60,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}
 	req.EvidenceInstructions = "refs 必须包含当前触发。引用机器人作答必须包含该被引用的消息；自然接续、补充、改口和收尾需引用同一发言者自己已送达回合的来源和回复。收尾只选择当前回合。只引用真正支持判断的消息。"
 	if in.PendingRequestID != "" {
-		req.EvidenceInstructions = "pending_request_id 是该发言者当前仍未完成的原请求。若本次发言补充或更正原请求，引用原请求和当前触发。另一个需求、转向他人或单纯分享不作原请求的补充。"
+		req.EvidenceInstructions = "pending_request_id 是该发言者当前仍未完成的原请求。若本次补足同一个交付目标（包括发送原请求所需的图片），或订正它，选 supplement 或 correction 并引用原请求和当前触发。若明确改变这个原请求的收话人，选 correction，标记实际收话人并引用这两条消息；明确取消则选 closure。独立新需求、另外找人和单纯分享均不改变原请求。"
 	}
 	req.Turns = make(map[string]string)
 	for _, candidate := range slices.Concat(in.Interactions, in.RecentExpired) {

@@ -99,6 +99,26 @@ const GroupDeliveryIndependent = `COALESCE((` + groupOrderCompatible + `)
   WHERE snapshot.input @> '{"IndependentQuestion":true}'
  ))),false)`
 
+const nextUnsentReplyInput = `j.id=(SELECT job_id FROM (` + intent.RelatedReplyInputSQL + ` LIMIT 1) next_input)`
+
+const interveningBeforeReplyInput = `EXISTS (
+  SELECT 1 FROM message_jobs origin_job
+  JOIN messages origin ON origin.id=origin_job.incoming_message_id
+   AND origin.conversation_id=c.id AND origin.bot_id=c.bot_id AND origin.sender_id=candidate.sender_id
+  WHERE origin_job.status='pending' AND origin_job.reply_input_state ? 'awaiting_job'
+   AND origin.id<other.input_id
+   AND EXISTS (SELECT 1 FROM (SELECT origin_job.id AS job_id) other
+    JOIN LATERAL (` + intent.RelatedReplyInputSQL + ` LIMIT 1) next_input ON next_input.job_id=j.id)
+ )`
+
+// ReplyInputQueueGuard lets a deferred origin resume once its next input has settled.
+// ReplyInputQueueGuard 在下一条入站已落定后，让释放认领的原任务继续执行。
+const ReplyInputQueueGuard = `
+ AND NOT (c.kind='group' AND j.reply_input_state ? 'awaiting_job' AND EXISTS(
+   SELECT 1 FROM (SELECT j.id AS job_id) other
+   JOIN LATERAL (` + intent.RelatedReplyInputSQL + ` LIMIT 1) next_input ON true
+ ))`
+
 // ClaimOrderGuard evaluates under the locked conversation row in both claim paths.
 // ClaimOrderGuard 由两条认领路径在锁定会话行后检查。
 const ClaimOrderGuard = `
@@ -109,6 +129,8 @@ const ClaimOrderGuard = `
     AND NOT (other.next_run_at>clock_timestamp() AND NOT other.delivery_continuation AND other.last_error_code IS NULL
       AND EXISTS (SELECT 1 FROM intent_requests r WHERE r.origin_job_id=other.job_id))
     AND NOT (` + GroupJobsIndependent + `)
+    AND NOT COALESCE((` + nextUnsentReplyInput + `),false)
+    AND NOT (` + interveningBeforeReplyInput + `)
  )
  AND NOT EXISTS (
   SELECT 1 FROM message_jobs busy
@@ -116,7 +138,8 @@ const ClaimOrderGuard = `
   LEFT JOIN memory_consent_proposals bp ON bp.id=busy.consent_proposal_id
   LEFT JOIN LATERAL (` + GroupOrderedInputs + ` AND input_job.id=busy.id) other ON c.kind='group'
   WHERE COALESCE(bm.conversation_id,bp.source_conversation_id)=c.id AND busy.status='processing' AND busy.id<>j.id
-  HAVING count(*)>=2 OR COALESCE(bool_or(NOT (` + GroupJobsIndependent + `)),false)
+  HAVING count(*)>=2 OR COALESCE(bool_or(NOT (` + GroupJobsIndependent + `)
+    AND NOT COALESCE((` + nextUnsentReplyInput + `),false)),false)
  )`
 
 // QuietEvidenceSQL requires every later input to be evaluated or attributed to another topic.

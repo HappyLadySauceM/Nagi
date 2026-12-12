@@ -469,6 +469,12 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 		if finishAddressCorrection(err) {
 			return
 		}
+		if errors.Is(err, intentcontracts.ErrReplyInputDeferred) {
+			if auditErr := finishAudit("done", "reply_input_deferred"); auditErr != nil {
+				w.logger.Warn("finish deferred reply audit failed", "job_id", job.ID, "error", auditErr)
+			}
+			return
+		}
 		// A WAIT decision parks the job back into the pending queue without
 		// counting a failed attempt; the claim is released by the reschedule.
 		// WAIT 决策把任务放回 pending 队列且不计失败尝试；认领随重排队一并释放。

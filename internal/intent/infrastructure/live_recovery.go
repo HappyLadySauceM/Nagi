@@ -145,14 +145,16 @@ func (r *DecisionsRepo) LoadDecisionRecovery(ctx context.Context, task domain.Ta
 		Snapshot: &snapshot}, true, nil
 }
 
-const replyInputRecoverySafe = `j.reply_input_state @> '{"members_pending":true}'
- AND NOT (j.reply_input_state @> '{"tool_write":true}')
+const replyInputRecoverySafe = `(j.reply_input_state @> '{"members_pending":true}' OR j.reply_input_state ? 'awaiting_job') AND (` + replyInputRestartSafe + `)`
+
+const replyInputRestartSafe = `NOT (j.reply_input_state @> '{"tool_write":true}')
  AND NOT EXISTS (
  SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=j.id AND
- (o.status<>'cancelled' OR o.platform_message_id IS NOT NULL OR o.tool_call_id LIKE 'explicit:%')
+ (o.status<>'cancelled' OR o.platform_message_id IS NOT NULL)
  ) AND NOT EXISTS (
  SELECT 1 FROM ai_audit_runs a JOIN ai_audit_events e ON e.run_id=a.id
- WHERE a.job_id=j.id AND e.stage='tool.execute'
+ WHERE a.job_id=j.id AND e.stage='tool.execute' AND e.error_code IS DISTINCT FROM 'reply_inputs_pending'
+ AND NOT COALESCE(e.input @> '{"read_only":true}',false)
  )`
 
 func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task, run string) (bool, error) {

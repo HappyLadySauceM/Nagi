@@ -19,12 +19,8 @@ func replyAddressCorrection(ctx context.Context, tx *db.Tx, delivery preparedDel
 	var segments []byte
 	err := tx.QueryRow(ctx, `SELECT later.id, original.bot_id, original.sender_id, later.segments
  FROM messages original
- JOIN LATERAL (
-  SELECT d.decision,d.reason_code,s.input FROM intent_decisions d
-  LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
-  WHERE d.job_id=$1 ORDER BY d.id DESC LIMIT 1
- ) decided ON decided.decision='reply' AND decided.reason_code='scene_directed'
-  AND decided.input @> '{"ReviewAddresseeBeforeSend":true}'
+ JOIN message_jobs original_job ON original_job.id=$1 AND original_job.incoming_message_id=original.id
+  AND original_job.reply_input_state @> '{"provisional_recipient":true}'
  JOIN LATERAL (
   SELECT m.* FROM messages m WHERE m.conversation_id=original.conversation_id AND m.direction='incoming'
    AND m.id>original.id ORDER BY m.id LIMIT 1

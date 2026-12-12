@@ -263,6 +263,7 @@ type semanticRouter struct {
 	imageSource               func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
 	imageBackground           intentapp.IntentBackground
 	participationReplaySource func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
+	pendingReplyInputOrigin   func(context.Context, intentdomain.Task) (intentcontracts.ReplyInputCandidate, error)
 	relationSource            func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error)
 	currentImageReader        media.MessageReader
 	transport                 intentinfra.RequestTransport

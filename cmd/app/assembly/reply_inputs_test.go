@@ -4,8 +4,17 @@ package assembly
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,15 +24,277 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
 	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
+	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
+	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
+	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
+
+func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
+	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "failed", "recalled"} {
+		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
+	}
+}
+
+func testCommittedReplyInput(t *testing.T, mode string) {
+	pool := isolatedE4WorkerPool(t, t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const bot, group, speaker, rootPlatform, updatePlatform int64 = 7811, 7812, 7813, 7814, 7815
+	const pictureDescription = "SYNTH_REPLY_SCREENSHOT"
+	const interjection = "这句只是另一位群友的感叹"
+	original, update := "Nagi，帮我看看这条报错", "请顺便解释修复原因"
+	updateSegments := []ob.Segment{ob.Text(update)}
+	if mode == "picture" {
+		update, updateSegments = "", []ob.Segment{{Type: ob.SegImage, Data: map[string]string{"file": "fixture-image"}}}
+	} else if mode == "independent" {
+		update = "Nagi，另外问个问题，怎么重命名文件？"
+		updateSegments = []ob.Segment{ob.Text(update)}
+	} else if mode == "redirect" {
+		update = "刚才那条还是请群里的同学看吧"
+		updateSegments = []ob.Segment{ob.Text(update)}
+	}
+	_, err := pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES($1)", bot)
+	must(err)
+	policies, err := scopeinfra.NewRepo(pool)
+	must(err)
+	policy := scope.Default(scope.ScopeGroup, group)
+	policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead, policy.ReplyMode = true, true, true, scope.ModeIntentBased
+	must(policies.Upsert(ctx, bot, policy))
+	scopes, err := scopeapp.NewService(policies)
+	must(err)
+	inbox, err := conversationinfra.NewRepo(pool)
+	must(err)
+	journal, err := intentinfra.NewDecisionsRepo(pool)
+	must(err)
+	book, err := outboundinfra.NewRepo(pool)
+	must(err)
+	ledger, err := outboundapp.NewCoordinator(book)
+	must(err)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	var rootCalls, updateCalls, otherCalls, visionCalls atomic.Int32
+	jev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			State     intentapp.RelationShadowInput
+			Questions map[string]json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error("invalid Jev request")
+			return
+		}
+		window := request.State
+		if len(request.Questions) != 6 {
+			t.Errorf("passed %d fields to the standard model", len(request.Questions))
+		}
+		addressee, relation, responseNeed, path, refs := "directed_to_this_robot", "new", "needed", "ordinary", window.TriggerID
+		if slices.ContainsFunc(window.Messages, func(m intentapp.RelationShadowMessage) bool {
+			return m.ID == window.TriggerID && m.Text == interjection
+		}) {
+			otherCalls.Add(1)
+			addressee, responseNeed = "address_unclear", "none"
+			if window.PendingRequestID != "" {
+				t.Error("intervening speaker received another person's pending request binding")
+			}
+		} else if window.PendingRequestID == "" {
+			rootCalls.Add(1)
+		} else {
+			updateCalls.Add(1)
+			if !slices.ContainsFunc(window.Messages, func(m intentapp.RelationShadowMessage) bool {
+				return m.ID == window.PendingRequestID && m.Text == original
+			}) {
+				t.Error("missing scoped pending request")
+			}
+			refs += "," + window.PendingRequestID
+			switch mode {
+			case "supplement", "interleaved", "picture", "recalled":
+				relation = "supplement"
+			case "redirect":
+				addressee, relation = "directed_to_other_person", "correction"
+			case "failed":
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			if mode == "picture" {
+				path = "tool_or_media"
+				if window.CurrentImage["description"] != pictureDescription {
+					t.Error("Jev did not receive the screenshot description")
+				}
+			}
+			if mode == "recalled" {
+				if err := inbox.RecallGroupSource(r.Context(), conversation.GroupRecall{BotID: bot, GroupID: group, SenderID: speaker, OperatorID: speaker,
+					PlatformMessageID: updatePlatform, ReceivedAt: time.Now()}); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+			}
+		}
+		answers := map[string]map[string]string{}
+		for key, value := range map[string]string{"addressee": addressee, "relation": relation, "response_need": responseNeed, "reply_path": path, "control": "none", "refs": refs} {
+			answers[key] = map[string]string{"choice": value}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+	}))
+	defer jev.Close()
+	vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		visionCalls.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if err != nil || !strings.Contains(string(body), "data:image/png;base64,") || strings.Contains(string(body), original) {
+			t.Error("invalid vision request")
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"`+pictureDescription+`"}}]}`)
+	}))
+	defer vision.Close()
+	jevProfile := models.Profile{ID: "fixture-jev", Usage: "intent", Protocol: "jev", Model: "fixture-jev", BaseURL: jev.URL, Version: 1, TimeoutSeconds: 5}
+	visionProfile := models.Profile{ID: "fixture-vision", Usage: "generation", Protocol: "openai", Model: "fixture-vision",
+		BaseURL: vision.URL, Images: true, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 5}
+	modelCatalog := models.Catalog{Defaults: map[string]string{"intent": jevProfile.ID}, Profiles: []models.Profile{jevProfile}}
+	router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsdomain.Settings{Models: modelCatalog}}),
+		intentImageFixtureModels{"intent": {Profile: jevProfile}, models.IntentImageDefault: {Profile: visionProfile}}, logger)
+	probe := &backgroundProbe{policy: policy}
+	router.background = intentapp.IntentBackground{Grants: probe, Scopes: scopes}
+	router.imageBackground = router.background
+	router.relationSource = journal.ReadGroupParticipationSource
+	router.participationReplaySource = journal.WithParticipationReplaySource
+	router.pendingReplyInputOrigin = journal.PendingReplyInputOrigin
+	router.imageSource = journal.WithIntentImageSource
+	png, err := os.ReadFile("../../../internal/models/infrastructure/testdata/probe.png")
+	must(err)
+	router.currentImageReader = intentImageFixtureReader(func(context.Context, int64, string, []ob.Segment, string) ([]media.Part, error) {
+		index := 0
+		return []media.Part{{PictureSegment: &index, MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(png)}}, nil
+	})
+
+	ingest := func(platform, sender int64, text string, segments []ob.Segment) (conversation.IngestResult, error) {
+		message, err := inbox.Ingest(ctx, conversation.IngestInput{BotID: bot, TargetID: group, Kind: conversation.KindGroup,
+			SenderID: sender, PlatformMessageID: platform, Text: text, Segments: segments})
+		if err == nil {
+			_, err = pool.Exec(ctx, "UPDATE group_topic_routes SET status='unrelated' WHERE id=$1", message.MessageID)
+		}
+		return message, err
+	}
+	root, err := ingest(rootPlatform, speaker, original, []ob.Segment{ob.Text(original)})
+	must(err)
+	var updateJob atomic.Int64
+	var otherJob atomic.Int64
+	ingestError := make(chan error, 1)
+	race := &replyInputRaceLedger{Coordinator: ledger, arrive: func() {
+		if mode == "interleaved" {
+			other, err := ingest(updatePlatform+1, speaker+1, interjection, []ob.Segment{ob.Text(interjection)})
+			if err != nil {
+				ingestError <- err
+				return
+			}
+			otherJob.Store(other.JobID)
+		}
+		message, err := ingest(updatePlatform, speaker, update, updateSegments)
+		if err != nil {
+			ingestError <- err
+			return
+		}
+		updateJob.Store(message.JobID)
+	}}
+	sent := make(chan intent.Task, 3)
+	send := replyInputExecutor(func(run context.Context, task intent.Task, _ []intent.Message) error {
+		reserved, err := ledger.Reserve(run, outboundapp.Request{JobID: task.JobID, BotID: task.BotID, ClaimToken: task.ClaimToken,
+			ConversationID: task.ConversationID, ToolCallID: "final", TargetKind: "group", TargetID: task.TargetID, Text: "fixture answer",
+			Limits: outbounddomain.Limits{MaxMessages: 2, MaxTotalChars: 1000, MaxCharsPerMessage: 500}})
+		if err != nil {
+			return err
+		}
+		defer ledger.Cancel(context.WithoutCancel(run), reserved.ID, reserved.ClaimToken)
+		_, err = outboundapp.Deliver(run, race, reserved.ID, func(context.Context) (int64, error) {
+			sent <- task
+			return task.Message.MessageID + 50, nil
+		}, reserved.ClaimToken)
+		return err
+	})
+	decider, err := intentapp.NewDecider(intentapp.Options{Scopes: scopes, Recorder: journal, Semantic: router, Logger: logger,
+		Executor: intentapp.ReplyInputMerger{Store: journal, Next: send},
+		Dynamic: func() intentapp.RuntimeConfig {
+			return intentapp.RuntimeConfig{Enabled: true, AIEnabled: true, GroupParticipation: true}
+		},
+		CallName: func(context.Context, int64) (string, string) { return "Nagi", "fixture" },
+	})
+	must(err)
+	worker, err := conversationinfra.NewWorker(inbox, intentProcessor{decider: decider}, conversationinfra.WorkerOptions{
+		Concurrency: 1, PollInterval: 5 * time.Millisecond,
+		PrepareRun: func(run context.Context) (context.Context, int64) {
+			return context.WithValue(run, runTimeoutKey{}, 15*time.Second), 0
+		},
+	}, logger)
+	must(err)
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	defer func() { cancel(); must(<-done) }()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	var rootState, updateState, otherState string
+	for {
+		if id := updateJob.Load(); id > 0 {
+			must(pool.QueryRow(ctx, "SELECT status FROM message_jobs WHERE id=$1", root.JobID).Scan(&rootState))
+			must(pool.QueryRow(ctx, "SELECT status FROM message_jobs WHERE id=$1", id).Scan(&updateState))
+			if otherID := otherJob.Load(); otherID > 0 {
+				must(pool.QueryRow(ctx, "SELECT status FROM message_jobs WHERE id=$1", otherID).Scan(&otherState))
+			}
+			if rootState != "pending" && rootState != "processing" && updateState != "pending" && updateState != "processing" &&
+				otherState != "pending" && otherState != "processing" {
+				break
+			}
+		}
+		select {
+		case <-poll.C:
+		case err := <-ingestError:
+			t.Fatalf("ingest before physical write: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("queue did not settle at concurrency 1: origin=%s update=%s", rootState, updateState)
+		}
+	}
+	if rootCalls.Load() != 1 || updateCalls.Load() != 1 || (mode == "interleaved") != (otherCalls.Load() == 1) {
+		t.Fatalf("root classifications=%d, update classifications=%d", rootCalls.Load(), updateCalls.Load())
+	}
+	wantWrites, wantVision := 1, int32(0)
+	switch mode {
+	case "picture":
+		wantVision = 1
+	case "independent":
+		wantWrites = 2
+	case "redirect":
+		wantWrites = 0
+		if rootState != "cancelled" {
+			t.Fatalf("redirect did not cancel origin: %s", rootState)
+		}
+	}
+	if len(sent) != wantWrites || visionCalls.Load() != wantVision {
+		t.Fatalf("platform writes=%d, vision calls=%d, origin=%s update=%s", len(sent), visionCalls.Load(), rootState, updateState)
+	}
+	if wantWrites != 0 {
+		first := <-sent
+		if first.JobID != root.JobID || update != "" && (mode == "supplement" || mode == "interleaved") != strings.Contains(first.Message.Text, update) {
+			t.Fatal("wrong reply content or ownership")
+		}
+		if mode == "picture" && (first.ReplyPath != intent.ReplyPathToolMedia ||
+			!slices.ContainsFunc(first.Segments, func(s ob.Segment) bool { return s.Type == ob.SegImage && s.Data["file"] == "fixture-image" })) {
+			t.Fatal("the original image was lost before generation")
+		}
+	}
+}
 
 type replyInputExecutor func(context.Context, intent.Task, []intent.Message) error
 
@@ -34,6 +305,23 @@ func (e replyInputExecutor) ExecuteReply(ctx context.Context, task intent.Task, 
 type replyInputRaceLedger struct {
 	*outboundapp.Coordinator
 	arrive func()
+}
+
+type replyInputFixtureStore struct {
+	*intentinfra.DecisionsRepo
+	commit func(context.Context, intent.Task, intentcontracts.ReplyInputCandidate) error
+}
+
+func (s replyInputFixtureStore) DeferReplyInputs(ctx context.Context, task intent.Task) (bool, error) {
+	for {
+		candidate, err := s.NextReplyInput(ctx, task)
+		if err != nil || candidate.JobID == 0 {
+			return false, err
+		}
+		if err := s.commit(ctx, task, candidate); err != nil {
+			return false, err
+		}
+	}
 }
 
 func (l *replyInputRaceLedger) MarkSending(ctx context.Context, id string, claims ...string) error {
@@ -110,6 +398,36 @@ func testReplyInputs(t *testing.T, mode string) {
 			second = ingest(owner, "我打不明白")
 		}
 	}}
+	commitCandidate := func(run context.Context, origin intent.Task, candidate intentcontracts.ReplyInputCandidate) error {
+		child := intent.Task{JobID: candidate.JobID, ClaimToken: dbtest.Claim(t, pool, candidate.JobID),
+			BotID: origin.BotID, Kind: origin.Kind, TargetID: origin.TargetID, ConversationID: origin.ConversationID, Message: candidate.Message}
+		runID, owned, err := store.StartDecisionRun(run, child)
+		if err != nil {
+			return err
+		}
+		if !owned {
+			return errors.New("fixture child is not owned")
+		}
+		freeze := &intent.GroupParticipationFreeze{Version: intent.GroupParticipationFreezeVersion, PendingReplyInputJobID: origin.JobID,
+			Messages: []intent.ParticipationMessage{
+				{Alias: "m1", RowID: origin.Message.RowID, PlatformMessageID: origin.Message.MessageID, SenderID: origin.Message.SenderID},
+				{Alias: "m2", RowID: child.Message.RowID, PlatformMessageID: child.Message.MessageID, SenderID: child.Message.SenderID},
+			}}
+		snapshot := &intent.DecisionSnapshot{Version: intent.SnapshotVersion, RunID: runID, FlowVersion: intent.FlowVersion,
+			Input:          intent.SnapshotInput{Task: child, GroupParticipation: true, GroupParticipationFreeze: freeze},
+			Classification: intent.Classification{Available: true}}
+		decision := intent.FinalDecision{RunID: runID, Decision: intent.DecisionSilent, ReasonCode: intent.ReasonNoResponseNeeded, Snapshot: snapshot}
+		if err := store.RecordDecisionRun(run, child.JobID, decision, child.ClaimToken); err != nil {
+			return err
+		}
+		proceed, err := store.ApplyReplyInputDecision(run, child, intentcontracts.ReplyInputDecision{
+			RunID: runID, OriginJobID: origin.JobID, OriginRowID: origin.Message.RowID, Action: intentcontracts.ReplyInputAdd, Path: intent.ReplyPathToolMedia,
+		})
+		if err == nil && !proceed {
+			return errors.New("fixture decision did not attach")
+		}
+		return err
+	}
 	if mode == "recovery releases" {
 		enabled, err := store.StartReplyInputCheck(ctx, task)
 		must(err)
@@ -119,11 +437,7 @@ func testReplyInputs(t *testing.T, mode string) {
 		race.arrive()
 		candidate, err := store.NextReplyInput(ctx, task)
 		must(err)
-		attached, err := store.CommitReplyInput(ctx, task, candidate, true, intent.ReplyPathToolMedia)
-		must(err)
-		if !attached {
-			t.Fatal("candidate was not attached")
-		}
+		must(commitCandidate(ctx, task, candidate))
 		pending, err := inbox.ClaimReadyJobs(ctx, 4)
 		must(err)
 		for _, job := range pending {
@@ -145,14 +459,13 @@ func testReplyInputs(t *testing.T, mode string) {
 	noMerge := mode == "tool write" || mode == "existing plan"
 	fixtureFailure := errors.New("fixture operation failed")
 	executor := intentapp.ReplyInputMerger{
-		Store: store,
-		Classify: func(_ context.Context, head intent.Task, accepted []intent.Message, update intent.Message) (bool, intent.ReplyPath, error) {
+		Store: replyInputFixtureStore{DecisionsRepo: store, commit: func(run context.Context, head intent.Task, update intentcontracts.ReplyInputCandidate) error {
 			reviews++
-			if head.JobID != root.JobID || update.SenderID != owner || len(accepted) != reviews-1 {
+			if head.JobID != root.JobID || update.Message.SenderID != owner {
 				t.Fatal("incorrectly scoped review")
 			}
-			return true, intent.ReplyPathToolMedia, nil
-		},
+			return commitCandidate(run, head, update)
+		}},
 		Next: replyInputExecutor(func(run context.Context, task intent.Task, _ []intent.Message) error {
 			calls++
 			if mode == "tool write" && calls == 1 {

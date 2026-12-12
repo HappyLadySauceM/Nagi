@@ -50,20 +50,21 @@ func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == bo
 type Task struct {
 	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
 	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
-	ReplySemanticV3       bool      `json:"-"`
-	ReplyPath             ReplyPath `json:"-"`
-	MergeBeforeSend       bool      `json:"-"`
-	IndependentQuestion   bool      `json:"-"`
-	ObservedGroupQuestion bool      `json:"-"`
-	SupplementGroupAnswer bool      `json:"-"`
-	ClaimToken            string
-	JobID                 int64
-	BotID                 int64
-	Kind                  string
-	TargetID              int64
-	ConversationID        string
-	Message               Message
-	Segments              []obdomain.Segment
+	ReplySemanticV3           bool      `json:"-"`
+	ReplyPath                 ReplyPath `json:"-"`
+	MergeBeforeSend           bool      `json:"-"`
+	ProvisionalReplyRecipient bool      `json:"-"`
+	IndependentQuestion       bool      `json:"-"`
+	ObservedGroupQuestion     bool      `json:"-"`
+	SupplementGroupAnswer     bool      `json:"-"`
+	ClaimToken                string
+	JobID                     int64
+	BotID                     int64
+	Kind                      string
+	TargetID                  int64
+	ConversationID            string
+	Message                   Message
+	Segments                  []obdomain.Segment
 }
 
 // QuotesMessage reports whether the incoming protocol payload quotes this platform ID.
@@ -156,9 +157,11 @@ type Input struct {
 	// Prompt 是语义调用前选定的不可变 Prompt 快照。
 	Prompt Prompt
 
-	GroupParticipation    bool                      `json:",omitempty"`
-	UseParticipantContext bool                      `json:"-"`
-	FrozenParticipation   *GroupParticipationFreeze `json:"-"`
+	GroupParticipation     bool                      `json:",omitempty"`
+	UseParticipantContext  bool                      `json:"-"`
+	FrozenParticipation    *GroupParticipationFreeze `json:"-"`
+	PendingReplyInputRowID int64                     `json:"-"`
+	PendingReplyInputJobID int64                     `json:"-"`
 }
 
 // HistoryBeforeCurrent returns authorized history preceding the current message and its timestamp.

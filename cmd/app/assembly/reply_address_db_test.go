@@ -248,10 +248,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			must(err)
 			executor := intentapp.ReplyInputMerger{
 				Store: journal,
-				Classify: func(context.Context, intent.Task, []intent.Message, intent.Message) (bool, intent.ReplyPath, error) {
-					return false, "", nil
-				},
-				Next: replier,
+				Next:  replier,
 			}
 			decider, err := intentapp.NewDecider(intentapp.Options{
 				Scopes: rt.Scope, Recorder: journal, Executor: executor, Logger: logger,

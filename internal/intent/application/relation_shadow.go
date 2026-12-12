@@ -175,6 +175,10 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		byRow[msg.RowID] = i
 	}
 	out.TriggerID = out.Messages[len(history)].ID
+	if index, ok := byRow[in.PendingReplyInputRowID]; ok && index < len(history) &&
+		messages[index].SenderID == trigger.SenderID && shadowBefore(messages[index], trigger) {
+		out.PendingRequestID = out.Messages[index].ID
+	}
 	for i, msg := range messages {
 		item := &out.Messages[i]
 		text := shadowMessageText(msg)
@@ -319,6 +323,9 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 	rows := make(map[int64]bool)
 	if !in.GroupParticipation {
 		return rows
+	}
+	if in.PendingReplyInputRowID > 0 && limit > 0 {
+		rows[in.PendingReplyInputRowID] = true
 	}
 	var quoted int64
 	quoteCount := 0

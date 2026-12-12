@@ -111,7 +111,7 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 			traceInput = map[string]any{"tool": descriptor.ID, "arguments": toolArguments(argumentsInJSON)}
 		}
 		observability.RecordObservationSecure(ctx, span, "langfuse.observation.input", traceInput)
-		auditInput := map[string]any{"tool": descriptor.ID, "permission": descriptor.Permission, "sensitive": descriptor.Sensitive}
+		auditInput := map[string]any{"tool": descriptor.ID, "permission": descriptor.Permission, "sensitive": descriptor.Sensitive, "read_only": descriptor.ReadOnly}
 		slot := ""
 		if descriptor.ID == "qq.send_msg" && !memory.CrossGroupReadUsed(ctx) {
 			slot = ExplicitSendSlot(ctx, scope.ClaimToken)
@@ -219,6 +219,12 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 		}
 		if errors.Is(err, outbound.ErrReplyInputsChanged) {
 			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "done", "reply_inputs_changed", nil); auditErr != nil {
+				return "", auditErr
+			}
+			return "", err
+		}
+		if errors.Is(err, outbound.ErrReplyInputsPending) {
+			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "done", "reply_inputs_pending", nil); auditErr != nil {
 				return "", auditErr
 			}
 			return "", err
