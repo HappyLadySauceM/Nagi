@@ -73,16 +73,15 @@ func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain
 		}
 	}
 	if fence := intentcontracts.ReplyInputDisclosure(ctx); fence != nil && in.IntentImage != nil && in.IntentImage.Status == intentdomain.IntentImageDescribed {
-		var reason string
-		err := fence(ctx, func() error {
-			var err error
-			reason, err = r.background.WithSemanticResult(ctx, in, answer, dest, use)
-			return err
-		})
+		// Release the source read lock before the decision transaction locks the conversation.
+		// 先释放来源读锁，再由决策事务锁定会话。
+		err := fence(ctx, func() error { return nil })
 		if errors.Is(err, intentinfra.ErrParticipationReplaySourceUnavailable) {
 			return "intent_image_source_unavailable", nil
 		}
-		return reason, err
+		if err != nil {
+			return "", err
+		}
 	}
 	return r.background.WithSemanticResult(ctx, in, answer, dest, use)
 }
