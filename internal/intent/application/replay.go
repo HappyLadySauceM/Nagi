@@ -208,9 +208,6 @@ func groupParticipationModelReplayReason(snapshot domain.DecisionSnapshot) strin
 	if !validParticipationCall(freeze.First) || freeze.Metadata == nil {
 		return "group_participation_first_request_missing"
 	}
-	if freeze.ReviewReason != "" && (freeze.Review == nil || !validParticipationCall(*freeze.Review) || freeze.ReviewOutcome == "unavailable" || freeze.ReviewOutcome == "failed") {
-		return "group_participation_review_request_missing"
-	}
 	return ""
 }
 
@@ -447,9 +444,6 @@ func (s *ReplayService) ReplayModelConfirmed(ctx context.Context, decisionID int
 		return contracts.ReplayEvaluation{}, err
 	}
 	budget := &replayBudget{plan: params.Budget, destination: params.DestinationFingerprint}
-	if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil && freeze.Review != nil {
-		budget.reviewDestination = freeze.Review.ModelFingerprint
-	}
 	run := notComparableRun(params.BackgroundReason, snapshot)
 	var answer domain.Classification
 	if params.BackgroundReason == "" {
@@ -655,9 +649,6 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 			params.BackgroundReason = guard.CheckGroupParticipationReplay(ctx, inputForReplay(snapshot))
 		}
 		requests = 1
-		if freeze.Review != nil {
-			requests++
-		}
 		params.Provider, params.Model = freeze.First.Protocol, freeze.First.Model
 		params.PromptHash = freeze.First.PromptHash
 		params.DestinationFingerprint = freeze.First.ModelFingerprint
@@ -681,13 +672,8 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 		if params.Budget.RequestLimit == 0 {
 			params.BackgroundReason = "semantic_replay_budget_exhausted"
 		}
-		if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil {
-			switch {
-			case params.Budget.RequestLimit < requests:
-				params.BackgroundReason = "semantic_replay_budget_exhausted"
-			case params.Budget.AmountLimitMicros != nil && freeze.Review != nil && freeze.Review.ModelFingerprint != freeze.First.ModelFingerprint:
-				params.BackgroundReason = "semantic_replay_price_unverified"
-			}
+		if snapshot.Input.GroupParticipationFreeze != nil && params.Budget.RequestLimit < requests {
+			params.BackgroundReason = "semantic_replay_budget_exhausted"
 		}
 		if plan := (&replayBudget{plan: params.Budget, destination: params.DestinationFingerprint}); params.BackgroundReason == "" {
 			params.BackgroundReason = plan.validationReason()
@@ -793,9 +779,6 @@ func estimateReplayTokens(snapshot domain.DecisionSnapshot, requests int) contra
 	input := len(raw)/3 + len(snapshot.Prompt.Hash)
 	if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil {
 		input = len(freeze.First.Request) / 3
-		if freeze.Review != nil {
-			input += len(freeze.Review.Request) / 3
-		}
 	} else if image := snapshot.Input.IntentImage; image != nil {
 		input += len(image.Description) / 3
 	}

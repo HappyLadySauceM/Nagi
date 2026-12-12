@@ -105,7 +105,7 @@ func v3Participation(in Input, cls Classification, meta MetadataSignals) HardRul
 	if in.Policy.ReplyMode == scope.ModeMentionOnly && !direct {
 		return silent(ReasonNotAddressed)
 	}
-	r := cls.effectiveV3()
+	r := cls.SemanticV3
 	if r == nil || r.Status != "complete" && r.Status != "partial" {
 		if direct {
 			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}

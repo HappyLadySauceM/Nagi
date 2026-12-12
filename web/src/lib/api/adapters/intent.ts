@@ -95,24 +95,18 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       }
     }),
     groupParticipation: participation && {
-      initialRelation: readOptionalString(participation, 'InitialRelation', DECISIONS_ENDPOINT),
       correction: readOptionalString(participation, 'Correction', DECISIONS_ENDPOINT),
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
-      reviewReason: readOptionalString(participation, 'ReviewReason', DECISIONS_ENDPOINT),
-      reviewOutcome: readOptionalString(participation, 'ReviewOutcome', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
       botName: readOptionalString(participation, 'BotName', DECISIONS_ENDPOINT),
       responseNeed: readOptionalString(participation, 'ResponseNeed', DECISIONS_ENDPOINT),
-      recipientEvidence: readOptionalString(participation, 'RecipientEvidence', DECISIONS_ENDPOINT),
-      taskScope: readOptionalString(participation, 'TaskScope', DECISIONS_ENDPOINT),
-      quoteRole: readOptionalString(participation, 'QuoteRole', DECISIONS_ENDPOINT),
-      redirectRef: readOptionalString(participation, 'RedirectRef', DECISIONS_ENDPOINT),
-      proposedCandidateId: readOptionalString(participation, 'ProposedCandidateID', DECISIONS_ENDPOINT),
+      semanticRelation: readOptionalString(participation, 'SemanticRelation', DECISIONS_ENDPOINT),
+      replyPath: readOptionalString(participation, 'ReplyPath', DECISIONS_ENDPOINT),
+      control: readOptionalString(participation, 'Control', DECISIONS_ENDPOINT),
 
       status: readString(participation, 'Status', DECISIONS_ENDPOINT),
       relation: readString(participation, 'Relation', DECISIONS_ENDPOINT, ''),
       candidateId: readOptionalString(participation, 'CandidateID', DECISIONS_ENDPOINT),
-      ambiguityPreference: readString(participation, 'AmbiguityPreference', DECISIONS_ENDPOINT, ''),
       shadowDecision,
       shadowReason: readOptionalString(participation, 'ShadowReason', DECISIONS_ENDPOINT),
       evidence: asArray(participation.Evidence ?? [], DECISIONS_ENDPOINT, 'Evidence').map(value => {

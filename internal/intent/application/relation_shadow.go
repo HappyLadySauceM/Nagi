@@ -33,6 +33,8 @@ type RelationShadowInput struct {
 	Interactions                       []RelationShadowInteraction `json:"interactions"`
 	RecentExpired                      []RelationShadowInteraction `json:"recent_expired,omitempty"`
 	FollowupIDs                        []string                    `json:"followup_ids,omitempty"`
+	PendingRequestID                   string                      `json:"pending_request_id,omitempty"`
+	ParticipantMemoryAvailable         bool                        `json:"-"`
 	ObservingHumanAnswer               bool                        `json:"observing_human_answer,omitempty"`
 	WaitingRelation                    string                      `json:"waiting_relation,omitempty"`
 	mergeCandidate                     bool

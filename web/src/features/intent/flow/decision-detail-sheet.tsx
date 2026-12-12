@@ -36,40 +36,25 @@ function botLabel(name?: string) {
 }
 const PARTICIPATION_CORRECTIONS: Record<string, string> = {
   quoted_speech: '问句属于转述内容，当前发言未提出新的问题',
-  paired_reply: '按复核引用的同人请求和已送达回复确认接续',
+  paired_reply: '按同人请求和已送达回复确认接续',
   direct_vocative: '根据正文中明确向机器人提出的问句调整归属',
   recipient_evidence: '按已核验的收话和回应依据调整归属',
   expired_turn_new: '近期同人回合可确认收话人，本次开启新回合',
 }
-const PARTICIPATION_REVIEW_REASONS: Record<string, string> = {
-  direct_address_conflict: 'QQ 寻址和模型对当前请求的判定有分歧',
-  recent_turn_conflict: '核对当前需求与近期同人已送达回复',
-  unverified_turn_conflict: '核对初判未能绑定的已送达回合',
-  unsupported_group_address: '初判有当前需求，但缺少对全群求助的依据',
-  recipient_evidence_conflict: '收话对象和所给的寻址依据有分歧',
-  current_address_conflict: '当前正文的独立寻址判断有分歧',
-}
-const PARTICIPATION_REVIEW_OUTCOMES: Record<string, string> = {
-  accepted: '采纳复核判定',
-  kept: '维持初判结果',
-  unavailable: '独立复核不可用',
-  failed: '复核请求失败',
-}
 const PARTICIPATION_ADDRESSEES: Record<string, string> = {
   other: '其他群友', group: '全群', unknown: '待确认',
 }
-const PARTICIPATION_RECIPIENT_EVIDENCE: Record<string, string> = {
-  protocol: 'QQ 艾特或引用', turn: '同一发言者的已送达回复',
-  self_address: '当前正文寻址', group_request: '公开求助', none: '依据不足',
+const PARTICIPATION_RELATIONS: Record<string, string> = {
+  new: '新发言', continuation: '接续', supplement: '补充', correction: '更正', closure: '收尾',
 }
 const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
-  needed: '需要回应', open_help: '公开求助', social_invitation: '活动邀约', none: '无需回应',
+  needed: '需要回应', can_help: '可以提供帮助', none: '无需回应',
 }
-const PARTICIPATION_QUOTE_ROLES: Record<string, string> = {
-  topic_reference: '引用仅用于说明话题', uncertain: '用途待确认',
+const PARTICIPATION_REPLY_PATHS: Record<string, string> = {
+  ordinary: '直接回复', history_or_memory: '需要历史或记忆', tool_or_media: '需要工具或媒体',
 }
-const PARTICIPATION_TASK_SCOPES: Record<string, string> = {
-  new_request: '新的请求', same_request: '同一请求', unknown: '关联待确认',
+const PARTICIPATION_CONTROLS: Record<string, string> = {
+  mute_request: '静默请求', unmute_request: '解除静默请求', stop_task: '停止任务', overreach_request: '越权请求',
 }
 const GROUP_STATUSES: Record<string, string> = {
   complete: '判定完成',
@@ -77,10 +62,6 @@ const GROUP_STATUSES: Record<string, string> = {
   skipped: '跳过判定',
   unavailable: '归属未确认',
 }
-const AMBIGUITY_PREFERENCES: Record<string, string> = {
-  same_speaker_confirmed_reply: '发言指向有轻度歧义，按同一发言者已有的已送达回复接续',
-}
-
 const interactionStates: Record<string, string> = {
   open: '开放', collecting: '收集中', claimed: '已认领', frozen: '待核对回执',
   consumed: '已消费', closed: '已关闭', expired: '已过期',
@@ -126,8 +107,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
   const bot = botLabel(participation.botName)
   const relations: Record<string, string> = { ...GROUP_RELATIONS, directed_to_nagi: `本轮发言指向 ${bot}` }
   const corrections: Record<string, string> = { ...PARTICIPATION_CORRECTIONS, direct_vocative: `根据正文中明确向 ${bot} 提出的问句调整归属` }
-  const addressees: Record<string, string> = { ...PARTICIPATION_ADDRESSEES, nagi: bot }
-  const quoteRoles: Record<string, string> = { ...PARTICIPATION_QUOTE_ROLES, direct_address: `向被引用的 ${bot} 发言` }
+  const addressees: Record<string, string> = { ...PARTICIPATION_ADDRESSEES, bot, nagi: bot }
   const shadow = participation.shadowDecision
   return (
     <Card className="space-y-3 p-5 text-sm" aria-label="群聊参与归属">
@@ -136,10 +116,6 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         {shadow && <Badge variant="outline">历史旁路记录</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-        {participation.initialRelation && <>
-          <dt className="text-muted-foreground">模型初判</dt>
-          <dd>{relations[participation.initialRelation] ?? '归属待确认'}</dd>
-        </>}
         {participation.correction && <>
           <dt className="text-muted-foreground">程序修正</dt>
           <dd>{corrections[participation.correction] ?? '归属已调整'}</dd>
@@ -148,45 +124,31 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">过期候选</dt>
           <dd>{participation.expiredCandidateId} · 已到期</dd>
         </>}
-        {participation.reviewReason && <>
-          <dt className="text-muted-foreground">独立复核</dt>
-          <dd>
-            {PARTICIPATION_REVIEW_REASONS[participation.reviewReason] ?? '核对收话依据'}
-            {participation.reviewOutcome && <span className="text-muted-foreground"> · {PARTICIPATION_REVIEW_OUTCOMES[participation.reviewOutcome]}</span>}
-          </dd>
-        </>}
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
         <dd>{relations[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
         {participation.addressee && <>
           <dt className="text-muted-foreground">当前收话人</dt>
-          <dd>{addressees[participation.addressee] ?? (participation.addressee === bot ? bot : participation.addressee)}
-            {participation.recipientEvidence && <span className="text-muted-foreground"> · {PARTICIPATION_RECIPIENT_EVIDENCE[participation.recipientEvidence]}</span>}
-          </dd>
+          <dd>{addressees[participation.addressee] ?? participation.addressee}</dd>
+        </>}
+        {participation.semanticRelation && <>
+          <dt className="text-muted-foreground">回合关系</dt>
+          <dd>{PARTICIPATION_RELATIONS[participation.semanticRelation] ?? participation.semanticRelation}</dd>
         </>}
         {participation.responseNeed && <>
           <dt className="text-muted-foreground">当前回复需求</dt>
-          <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed]}
-            {participation.taskScope && <span className="text-muted-foreground"> · {PARTICIPATION_TASK_SCOPES[participation.taskScope]}</span>}
-          </dd>
+          <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed] ?? participation.responseNeed}</dd>
         </>}
-        {participation.quoteRole && <>
-          <dt className="text-muted-foreground">QQ 引用用途</dt>
-          <dd>{quoteRoles[participation.quoteRole] ?? participation.quoteRole}
-            {participation.redirectRef && <span className="text-muted-foreground"> · 转向依据 {participation.redirectRef}</span>}
-          </dd>
+        {participation.replyPath && <>
+          <dt className="text-muted-foreground">回复路径</dt>
+          <dd>{PARTICIPATION_REPLY_PATHS[participation.replyPath] ?? participation.replyPath}</dd>
         </>}
-        {participation.proposedCandidateId && participation.proposedCandidateId !== 'none' &&
-          participation.proposedCandidateId !== participation.candidateId && participation.proposedCandidateId !== participation.expiredCandidateId && <>
-          <dt className="text-muted-foreground">未绑定的历史候选</dt>
-          <dd className="font-mono">{participation.proposedCandidateId}</dd>
+        {participation.control && PARTICIPATION_CONTROLS[participation.control] && <>
+          <dt className="text-muted-foreground">控制意图</dt>
+          <dd>{PARTICIPATION_CONTROLS[participation.control]}</dd>
         </>}
         {participation.candidateId && <>
           <dt className="text-muted-foreground">{shadow ? '旁路所选对话' : '所选对话'}</dt>
           <dd className="font-mono">{participation.candidateId}</dd>
-        </>}
-        {participation.ambiguityPreference && <>
-          <dt className="text-muted-foreground">{shadow ? '旁路歧义偏好' : '歧义偏好'}</dt>
-          <dd>{AMBIGUITY_PREFERENCES[participation.ambiguityPreference] ?? participation.ambiguityPreference}</dd>
         </>}
         {shadow && <>
           <dt className="text-muted-foreground">旁路候选动作</dt>

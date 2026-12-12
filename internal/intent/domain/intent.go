@@ -119,7 +119,6 @@ type Input struct {
 	IntentImage            *IntentImageEvidence `json:"-"`
 	CurrentImageDisclosure bool                 `json:"-"`
 	SemanticV3             bool                 `json:"-"`
-	ContinuationRepair     bool                 `json:"-"`
 	Task                   Task
 	BotName                string
 	CallIdentity           *CallIdentity

@@ -100,33 +100,3 @@ type SemanticV3Result struct {
 	Issues             []string             `json:"issues,omitempty"`
 	Usage              SemanticUsage        `json:"usage"`
 }
-
-// ContinuationRepairEvidence records the outcome of one guarded second opinion.
-// ContinuationRepairEvidence 记录一次受守卫约束的接续复核结果。
-type ContinuationRepairEvidence struct {
-	Outcome      string        `json:"outcome"`
-	Model        string        `json:"model,omitempty"`
-	ElapsedMS    int64         `json:"elapsed_ms"`
-	CandidateID  string        `json:"candidate_id,omitempty"`
-	SourceID     string        `json:"source_id,omitempty"`
-	ReplyID      string        `json:"reply_id,omitempty"`
-	CurrentID    string        `json:"current_id,omitempty"`
-	Relation     FocusRelation `json:"relation,omitempty"`
-	ResponseNeed string        `json:"response_need,omitempty"`
-	Resolution   string        `json:"resolution,omitempty"`
-}
-
-func (c Classification) effectiveV3() *SemanticV3Result {
-	r, repair := c.SemanticV3, c.ContinuationRepair
-	if r == nil || repair == nil || repair.Outcome != "applied" {
-		return r
-	}
-	effective := *r
-	effective.FocusEvidenceBound, effective.TriggerEvidenceBound = true, true
-	p := &effective.Prediction
-	p.Target, p.FocusRelation, p.FocusCandidateID = TargetSelfAgent, repair.Relation, repair.CandidateID
-	p.ResponseNeed, p.Resolution = repair.ResponseNeed, repair.Resolution
-	p.IncrementalValue = "useful"
-	p.EvidenceMessageIDs = []string{repair.SourceID, repair.ReplyID, repair.CurrentID}
-	return &effective
-}

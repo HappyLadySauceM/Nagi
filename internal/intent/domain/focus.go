@@ -38,7 +38,7 @@ func (in *Input) BindV3Focus(cls Classification) {
 		return
 	}
 	in.Focus = nil
-	r := cls.effectiveV3()
+	r := cls.SemanticV3
 	if !cls.Available || r == nil || !r.FocusEvidenceBound || len(in.FocusCandidates) > 3 {
 		return
 	}

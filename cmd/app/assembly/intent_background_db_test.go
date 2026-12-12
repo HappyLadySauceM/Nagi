@@ -59,29 +59,30 @@ func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var wire struct {
-			Messages []struct{ Content string }
+			State     json.RawMessage
+			Questions map[string]json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil || len(wire.Messages) != 2 {
+		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil || len(wire.Questions) != 6 {
 			t.Error("invalid synthetic model request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		var window intentapp.RelationShadowInput
-		if err := json.Unmarshal([]byte(wire.Messages[1].Content), &window); err != nil {
+		if err := json.Unmarshal(wire.State, &window); err != nil {
 			t.Error("invalid synthetic participation window")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		requests <- wire.Messages[1].Content
-		answer := intentapp.GroupParticipationWire{Addressee: "nagi", TaskScope: "new_request", ResponseNeed: "needed",
-			RecipientEvidence: "self_address", CurrentAddress: "confirmed", CandidateID: "none", MessageState: "complete",
-			Resolution: "unresolved", IncrementalValue: "useful", Control: "none", AmbiguityPreference: "none", Refs: []string{window.TriggerID}}
-		data, _ := json.Marshal(answer)
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(data)}}}})
+		requests <- string(wire.State)
+		answers := make(map[string]any)
+		for key, choice := range map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": window.TriggerID} {
+			answers[key] = map[string]string{"choice": choice}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
 	defer server.Close()
 
-	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: "openai", BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
+	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: "jev", BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
 	dest, err := settingsapp.IntentModelDestination(model)
 	must(err)
 	settingsRepo, err := settingsinfra.NewRepo(pool)

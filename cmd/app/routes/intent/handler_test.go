@@ -157,11 +157,11 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 			},
 		},
 		Classification: intentdomain.Classification{GroupParticipation: &intentdomain.GroupParticipationResult{
-			Status: "complete", Relation: intentdomain.GroupRelationContinuation, AmbiguityPreference: "same_speaker_confirmed_reply",
+			Status: "complete", Relation: intentdomain.GroupRelationContinuation,
 			CandidateBound: true, CandidateID: "i2",
-			Addressee: "nagi", ResponseNeed: "needed", TaskScope: "same_request", RecipientEvidence: "turn",
-			ProposedCandidateID: "i2",
-			Refs:                []string{"m1", "m2", "m3"}, EvidenceMessageIDs: []int64{20, 15, 30},
+			Addressee: "bot", SemanticRelation: "supplement", ResponseNeed: "needed",
+			ReplyPath: intentdomain.ReplyPathHistory, SemanticControl: intentdomain.ControlNone,
+			Refs: []string{"m1", "m2", "m3"}, EvidenceMessageIDs: []int64{20, 15, 30},
 		}},
 	}
 	filter := func(messages []map[string]any) []map[string]any {
@@ -171,11 +171,11 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 		return messages[1:]
 	}
 	out := groupParticipationDetail(snapshot, filter)
-	if out == nil || out.Relation != intentdomain.GroupRelationContinuation || out.CandidateID != "i2" || out.AmbiguityPreference != "same_speaker_confirmed_reply" {
+	if out == nil || out.Relation != intentdomain.GroupRelationContinuation || out.CandidateID != "i2" {
 		t.Fatalf("participation detail lost verified metadata: %+v", out)
 	}
-	if out.BotName != "群名片" || out.Addressee != "nagi" || out.ResponseNeed != "needed" || out.TaskScope != "same_request" ||
-		out.RecipientEvidence != "turn" || out.ProposedCandidateID != "i2" {
+	if out.BotName != "群名片" || out.Addressee != "bot" || out.SemanticRelation != "supplement" ||
+		out.ResponseNeed != "needed" || out.ReplyPath != string(intentdomain.ReplyPathHistory) || out.Control != "none" {
 		t.Fatalf("participation detail lost structured model evidence: %+v", out)
 	}
 	if len(out.Evidence) != 2 || out.Evidence[0].Ref != "m2" || out.Evidence[0].Text != "Evidence outside the baseline window" || out.Evidence[1].Ref != "m3" || out.Evidence[1].Text != "Current question" {

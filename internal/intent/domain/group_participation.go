@@ -2,15 +2,13 @@ package domain
 
 import (
 	"slices"
-	"strings"
 	"time"
 
-	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.3"
+	GroupParticipationVersion   = "participation-group.4"
 	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
@@ -45,16 +43,12 @@ type GroupParticipationResult struct {
 	ReplyPath            ReplyPath         `json:"reply_path,omitempty"`
 	Status               string            `json:"status"`
 	Relation             string            `json:"relation,omitempty"`
-	InitialRelation      string            `json:"initial_relation,omitempty"`
 	Correction           string            `json:"correction,omitempty"`
 	ExpiredCandidateID   string            `json:"expired_candidate_id,omitempty"`
-	ReviewReason         string            `json:"review_reason,omitempty"`
-	ReviewOutcome        string            `json:"review_outcome,omitempty"`
 	HistoricalReplyID    int64             `json:"historical_reply_id,omitempty"`
 	CandidateBound       bool              `json:"candidate_bound,omitempty"`
 	CandidateID          string            `json:"candidate_id,omitempty"`
 	Refs                 []string          `json:"refs,omitempty"`
-	AmbiguityPreference  string            `json:"ambiguity_preference,omitempty"`
 	EvidenceMessageIDs   []int64           `json:"evidence_message_ids,omitempty"`
 	BoundSourceMessageID int64             `json:"bound_source_message_id,omitempty"`
 	BoundReplyMessageID  int64             `json:"bound_reply_message_id,omitempty"`
@@ -65,66 +59,12 @@ type GroupParticipationResult struct {
 	Resolution           string            `json:"resolution,omitempty"`
 	IncrementalValue     string            `json:"incremental_value,omitempty"`
 
-	ForeignMentionsAreReferents bool   `json:"foreign_mentions_are_referents,omitempty"`
-	Addressee                   string `json:"addressee,omitempty"`
-	ResponseNeed                string `json:"response_need,omitempty"`
-	RecipientEvidence           string `json:"recipient_evidence,omitempty"`
-	CurrentAddress              string `json:"current_address,omitempty"`
-	QuoteRole                   string `json:"quote_role,omitempty"`
-	RedirectRef                 string `json:"redirect_ref,omitempty"`
-	TaskScope                   string `json:"task_scope,omitempty"`
-	ProposedCandidateID         string `json:"proposed_candidate_id,omitempty"`
-	SameRequestEvidence         bool   `json:"same_request_evidence,omitempty"`
-}
-
-// selfAddressed reports whether the stored addressee is this bot.
-// The category "nagi" means the bot; a configured call name means the same bot.
-// selfAddressed 判断已存储的收话人是不是这台机器人。
-// 类别 nagi 表示机器人本人，配置的呼叫名也同样表示。
-func selfAddressed(addressee string, in Input) bool {
-	if addressee == "nagi" {
-		return true
-	}
-	addressee = strings.TrimSpace(addressee)
-	if addressee == "" {
-		return false
-	}
-	if in.BotName != "" && strings.EqualFold(strings.TrimSpace(in.BotName), addressee) {
-		return true
-	}
-	for _, name := range in.CallNames() {
-		if strings.EqualFold(strings.TrimSpace(name), addressee) {
-			return true
-		}
-	}
-	return false
-}
-
-// nativeMentionObligation keeps a reply for a QQ @ of this bot when the model
-// already named this bot as the addressee. Task value and a stored no_response
-// label do not remove it. Quotes, redirects, and other addressees do not qualify.
-// nativeMentionObligation 在模型已把收话人标成这台机器人时，保留对本机器人的 QQ @ 的回应。
-// 任务价值和已经记下的无需参与不能取消它。引用、转向和其他收话人不算。
-func nativeMentionObligation(in Input, p *GroupParticipationResult) bool {
-	if p == nil || !selfAddressed(p.Addressee, in) || p.Closure != nil || p.RedirectRef != "" || p.Relation != GroupRelationNoResponse {
-		return false
-	}
-	if _, foreign := protocolAddress(in, p.ForeignMentionsAreReferents); foreign {
-		return false
-	}
-	mentioned := false
-	for _, segment := range in.Task.Segments {
-		switch segment.Type {
-		case ob.SegAt:
-			if segment.Data["qq"] == "all" {
-				return false
-			}
-			if in.Task.BotID > 0 && segment.Data["qq"] == itoa(in.Task.BotID) {
-				mentioned = true
-			}
-		}
-	}
-	return mentioned
+	ForeignMentionsAreReferents bool          `json:"foreign_mentions_are_referents,omitempty"`
+	Addressee                   string        `json:"addressee,omitempty"`
+	ResponseNeed                string        `json:"response_need,omitempty"`
+	SemanticRelation            string        `json:"semantic_relation,omitempty"`
+	SemanticControl             ControlIntent `json:"semantic_control,omitempty"`
+	TaskScope                   string        `json:"task_scope,omitempty"`
 }
 
 func groupParticipation(in Input, cls Classification, meta MetadataSignals) HardRule {
@@ -188,7 +128,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	case programAnswered:
 		return silent(RequestReasonResolved)
 	case resolutionApplies && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"),
-		p.Relation == GroupRelationNoResponse && !nativeMentionObligation(in, p),
+		p.Relation == GroupRelationNoResponse,
 		cls.Control != "" && cls.Control != ControlNone:
 		return silent(ReasonNoResponseNeeded)
 	}
