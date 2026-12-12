@@ -146,6 +146,8 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 				participationRecipientLabels["unknown"] + "。机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger) + "\n" + instructions
 			if req.LeadingNameCall {
 				instructions = contracts.LeadingNameCallEvidence + "\n" + instructions
+				criteria[participationRecipientLabels["bot"]] = "原文开头是已由服务端核对的机器人呼语，随后的问题或请求就说给这个机器人。当前发言者与机器人是不同的人。"
+				criteria[participationRecipientLabels["other"]] = "当前正文或 QQ 寻址给出具体的其他听者，并实际向该听者说话。不是正在说话的发言人，也不是仅被提及、引用或讨论的人。"
 			}
 		case "response_need":
 			instructions = "当前触发是否仍需要一个实质性回应？公开询问任意群友且确有可填补的缺口时选 can_help。还没发的截图或日志属于预告；普通分享、致谢及收尾选 none。触发正文作为证据：" + string(trigger) + "\n" + instructions
