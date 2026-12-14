@@ -269,6 +269,69 @@ func TestV4OldTaskEffectAndNewActionAreIndependent(t *testing.T) {
 	}
 }
 
+func TestV4HumanRecipientEvidenceCompetesWithDeliveredTask(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, evidence, reviewed, reviewedEvidence, want string
+		explicit, wantReview, wantBinding                       bool
+	}{
+		{"human turn wins review", "follow_up@t2", "m3", "to_other", "m3", "to_other", false, true, false},
+		{"robot turn wins review", "follow_up@t2", "m3", "answer@t2", "none", "answer@t2", false, true, true},
+		{"unresolved review stays silent", "follow_up@t2", "m3", "follow_up@t2", "m3", "uncertain", false, true, false},
+		{"unrelated interjection keeps binding", "answer@t2", "none", "", "", "answer@t2", false, false, true},
+		{"concrete human recipient takes precedence over memory", "to_other", "m3", "", "", "to_other", false, false, false},
+		{"trusted address takes precedence over competition", "answer@t2", "m3", "", "", "answer@t2", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[0].Text = "帮我找一下旧笔记。"
+			window.Messages[1].Text = "你还记得那本笔记的收藏编号吗？"
+			window.Messages[2].Text = "刚看到球赛比分。"
+			if tc.evidence == "m3" {
+				window.Messages[2].Text = "你之前说的收藏编号是多少？"
+			}
+			window.Messages[3].Text = "44号，和我之前说的一样。"
+			if tc.explicit {
+				window.Messages[3].QQ.Mentions = []string{"agent"}
+			}
+			req := GroupParticipationRequest(window)
+			if !slices.Equal(req.Choices["human_recipient_evidence"], []string{"none", "m3"}) {
+				t.Fatalf("human recipient options = %v", req.Choices["human_recipient_evidence"])
+			}
+			reviews := 0
+			cls, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
+				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "recall",
+					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2"}), nil
+			}, func(plan ParticipationReview) ([]byte, error) {
+				reviews++
+				req := plan.Request()
+				if !slices.Contains(plan.Reasons, DialogueConflictHumanRecipient) ||
+					req.ReviewHumanEvidence != "m3" || !strings.Contains(string(req.State), window.Messages[2].Text) ||
+					!slices.Contains(req.Choices["action"], "follow_up@t2") {
+					t.Fatalf("review omitted competing evidence: %+v", req)
+				}
+				return v4Answer("m4", tc.reviewed, map[string]any{"human_recipient_evidence": tc.reviewedEvidence}), nil
+			})
+			p := cls.GroupParticipation
+			if err != nil || !cls.Available || p.Action != tc.want || p.CandidateBound != tc.wantBinding ||
+				p.PreviousTaskEffect.Effect != "keep" || p.Closure != nil || reviews > 1 || (reviews == 1) != tc.wantReview {
+				t.Fatalf("classification = %+v, audit = %+v, error = %v", p, audit, err)
+			}
+			if tc.want == "to_other" && !slices.Contains(p.Refs, "m3") {
+				t.Fatalf("classification omitted verified human evidence: %+v", p)
+			}
+		})
+	}
+
+	window := participationTestWindow()
+	if _, valid := DecodeGroupParticipation(window, v4Answer("m4", "to_other", map[string]any{"human_recipient_evidence": "m2"})); valid {
+		t.Fatal("bot message accepted as evidence of a human recipient")
+	}
+	window.HistoryAllowed = false
+	if choices := GroupParticipationRequest(window).Choices["human_recipient_evidence"]; len(choices) != 0 {
+		t.Fatalf("history denied but human recipient candidates exposed: %v", choices)
+	}
+}
+
 func TestV4ReviewOnlyWhenConflictCanChangePlan(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, reviewed, reason string

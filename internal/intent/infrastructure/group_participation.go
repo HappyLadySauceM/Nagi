@@ -85,6 +85,13 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 	}
 	for key, options := range req.Choices {
 		switch key {
+		case "human_recipient_evidence":
+			criteria := map[string]string{"none": "没有具备实际承接关系的真人原话"}
+			for _, option := range options[1:] {
+				criteria[option] = "当前发言实际承接真人原话 " + option
+			}
+			questions[key] = systemOneQuestion{Type: "choice", Instructions: instructions + "\n" + contracts.HumanRecipientEvidencePrompt + req.HumanEvidenceReviewInstructions(),
+				Criteria: criteria}
 		case "information_needs", "capability_needs":
 			for _, option := range options {
 				questions[key+"."+option] = systemOneQuestion{Type: "choice",
@@ -115,6 +122,9 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 		}
 	}
 	action := questions["action"]
+	if len(req.Choices["human_recipient_evidence"]) > 0 {
+		action.Instructions += "\n" + contracts.HumanRecipientEvidencePrompt + req.HumanEvidenceReviewInstructions()
+	}
 	if req.LeadingNameCall {
 		action.Instructions += "\n" + contracts.LeadingNameCallEvidence
 	}

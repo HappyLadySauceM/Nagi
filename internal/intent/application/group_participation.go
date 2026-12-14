@@ -137,6 +137,32 @@ func participationCandidateByID(candidates []participationCandidate, id string) 
 	return found
 }
 
+func humanRecipientCandidates(in RelationShadowInput, index int, candidates []participationCandidate) []string {
+	if index < 0 || !in.HistoryAllowed || in.ConversationKind == "private" {
+		return nil
+	}
+	trigger := in.Messages[index]
+	firstReply := index
+	for _, candidate := range candidates {
+		if candidate.ReplyID == "" {
+			continue
+		}
+		replyIndex := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == candidate.ReplyID })
+		if replyIndex >= 0 {
+			firstReply = min(firstReply, replyIndex)
+		}
+	}
+	var ids []string
+	for i := firstReply + 1; i < index; i++ {
+		m := in.Messages[i]
+		if m.Sender != "" && m.Sender != trigger.Sender && m.Sender != in.SelfSender && m.PlatformMessageID != 0 &&
+			!m.TextTruncated && m.AtMS <= trigger.AtMS && strings.TrimSpace(m.Text) != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
 func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipationRequest {
 	candidates := participationCandidates(in)
 	state, _ := json.Marshal(struct {
@@ -149,6 +175,10 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 		EvidenceInstructions: "refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	req.Turns = make(map[string]string)
 	index := participationTrigger(in)
+	if ids := humanRecipientCandidates(in, index, candidates); len(ids) != 0 {
+		req.Choices["human_recipient_evidence"] = append([]string{"none"}, ids...)
+		req.Instructions += "\n" + contracts.HumanRecipientEvidencePrompt
+	}
 	if index >= 0 {
 		trigger := in.Messages[index]
 		for _, message := range in.Messages[:index+1] {
@@ -300,7 +330,13 @@ func DecodeGroupParticipation(in RelationShadowInput, raw []byte) (GroupParticip
 			}
 		}
 	}
-	if token, err := decoder.Token(); err != nil || token != json.Delim('}') || len(seen) != len(req.Choices)+1 || !seen["refs"] {
+	expectedFields := len(req.Choices) + 1
+	// Previously frozen decisions can predate human recipient evidence.
+	// 旧的冻结判断可能早于真人收话证据字段。
+	if len(req.Choices["human_recipient_evidence"]) != 0 && !seen["human_recipient_evidence"] {
+		expectedFields--
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('}') || len(seen) != expectedFields || !seen["refs"] {
 		return wire, false
 	}
 	if _, err := decoder.Token(); err != io.EOF || json.Unmarshal(raw, &wire) != nil {
@@ -518,6 +554,9 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		}
 	}
 	addRef(address.quote)
+	if wire.Action == "to_other" && wire.HumanRecipientEvidence != "none" {
+		addRef(wire.HumanRecipientEvidence)
+	}
 	if effect != nil {
 		p.TaskEffectTarget = effect.binding
 		p.PendingRequestBound = effect.ID == "pending"
@@ -701,7 +740,7 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 	audit.First = &initial
 	plan := PlanParticipationReview(in, initial)
 	selected := initial
-	unresolved := slices.Contains(plan.Reasons, DialogueConflictAddress) || slices.Contains(plan.Reasons, DialogueConflictCandidate)
+	unresolved := plan.unresolvedRecipient()
 	if len(plan.Reasons) > 0 {
 		audit.ConflictReasons = plan.Reasons
 		for _, message := range plan.Window.Messages {
@@ -733,7 +772,7 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 					default:
 						selected = reviewed
 						remaining := PlanParticipationReview(in, reviewed)
-						unresolved = slices.Contains(remaining.Reasons, DialogueConflictAddress) || slices.Contains(remaining.Reasons, DialogueConflictCandidate)
+						unresolved = remaining.unresolvedRecipient()
 						audit.ReviewStatus, audit.FinalStage, audit.DecisionSource = "applied", "review", "review"
 					}
 				}
@@ -775,6 +814,5 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 // FirstDialogueParticipation 应用语义首判，用于与复核结果比较。
 func FirstDialogueParticipation(in RelationShadowInput, wire GroupParticipationWire) domain.Classification {
 	plan := PlanParticipationReview(in, wire)
-	return applyParticipationDecision(in, wire, slices.Contains(plan.Reasons, DialogueConflictAddress) ||
-		slices.Contains(plan.Reasons, DialogueConflictCandidate))
+	return applyParticipationDecision(in, wire, plan.unresolvedRecipient())
 }

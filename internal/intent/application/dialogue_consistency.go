@@ -8,21 +8,30 @@ import (
 )
 
 const (
-	DialogueConflictAddress     = "address_conflict"
-	DialogueConflictCandidate   = "candidate_ambiguous"
-	DialogueConflictAwaiting    = "awaiting_input_conflict"
-	DialogueConflictTaskEffect  = "task_effect_conflict"
-	DialogueConflictHistoryPath = "history_reply_path"
+	DialogueConflictAddress        = "address_conflict"
+	DialogueConflictCandidate      = "candidate_ambiguous"
+	DialogueConflictAwaiting       = "awaiting_input_conflict"
+	DialogueConflictTaskEffect     = "task_effect_conflict"
+	DialogueConflictHistoryPath    = "history_reply_path"
+	DialogueConflictHumanRecipient = "human_recipient_conflict"
 )
 
 type ParticipationReview struct {
-	Window  RelationShadowInput
-	Reasons []string
+	Window                 RelationShadowInput
+	Reasons                []string
+	HumanRecipientEvidence string
+}
+
+func (review ParticipationReview) unresolvedRecipient() bool {
+	return slices.ContainsFunc(review.Reasons, func(reason string) bool {
+		return reason == DialogueConflictAddress || reason == DialogueConflictCandidate || reason == DialogueConflictHumanRecipient
+	})
 }
 
 func (review ParticipationReview) Request() contracts.GroupParticipationRequest {
 	req := GroupParticipationRequest(review.Window)
 	req.ReviewReasons = review.Reasons
+	req.ReviewHumanEvidence = review.HumanRecipientEvidence
 	req.Instructions += "\n只复核当前发言与窗口内的竞争解释。找出当前最后一个实际需要行动的分句。核对发言是在回答待补内容、明确结束或转交、另起问题，还是短暂和其他群友说话。若去掉先前的事实无法可靠回答，在同一次判断中选择所需资料。没有唯一依据时选择 uncertain。"
 	return req
 }
@@ -40,7 +49,14 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	effect := first.PreviousTaskEffect
 	candidates := participationCandidates(in)
 	bound := participationCandidateByID(candidates, id)
-	recallAddressConflict := first.Action == "to_other" && !address.other && !address.group && recentParticipation(candidates) &&
+	humanRef := first.HumanRecipientEvidence
+	humanEvidence := slices.Contains(humanRecipientCandidates(in, index, candidates), humanRef)
+	concreteOther := first.Action == "to_other" && humanEvidence
+	if first.Addressee == "bot" && humanEvidence && !address.self && !address.other && !address.group {
+		plan.Reasons = append(plan.Reasons, DialogueConflictHumanRecipient)
+		plan.HumanRecipientEvidence = humanRef
+	}
+	recallAddressConflict := first.Action == "to_other" && !concreteOther && !address.other && !address.group && recentParticipation(candidates) &&
 		(first.MemoryAction == "recall" || slices.Contains(first.InformationNeeds, "personal_memory") || slices.Contains(first.InformationNeeds, "group_memory") || slices.Contains(first.InformationNeeds, "history"))
 	if recallAddressConflict || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
 		bound != nil && address.quote != "" && !address.other && bound.ReplyID != address.quote && bound.SourceID != address.quote {
@@ -50,7 +66,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		plan.Reasons = append(plan.Reasons, DialogueConflictTaskEffect)
 	}
 	progress, progressID, _ := strings.Cut(first.PreviousTaskProgress, "@")
-	if !address.other && !address.group && effect.Effect == "keep" &&
+	if !address.other && !address.group && !concreteOther && effect.Effect == "keep" &&
 		(first.Action == "ack" || first.Action == "uncertain" || first.Action == "to_other" || first.Action == "new_to_bot") {
 		awaiting := slices.ContainsFunc(candidates, func(candidate participationCandidate) bool {
 			return candidate.current && (candidate.ID == progressID && progress == "awaiting_input" ||
@@ -61,7 +77,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 			plan.Reasons = append(plan.Reasons, DialogueConflictAwaiting)
 		}
 	}
-	if first.MemoryAction == "recall" && (first.Addressee == "bot" || address.self || recentParticipation(candidates)) &&
+	if !concreteOther && first.MemoryAction == "recall" && (first.Addressee == "bot" || address.self || recentParticipation(candidates)) &&
 		!slices.ContainsFunc(first.InformationNeeds, func(need string) bool {
 			return need == "history" || need == "personal_memory" || need == "group_memory"
 		}) {
@@ -74,6 +90,13 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		return plan
 	}
 	keep := map[string]bool{in.TriggerID: true}
+	if humanEvidence {
+		keep[humanRef] = true
+		message := participationMessageByID(in.Messages[:index], humanRef)
+		for _, ref := range message.QQ.Replies {
+			keep[ref] = true
+		}
+	}
 	for _, id := range in.Messages[index].QQ.Replies {
 		keep[id] = true
 	}

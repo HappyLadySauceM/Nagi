@@ -262,7 +262,7 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("answer@t2")) {
 			t.Errorf("missing production window or reply path: %v", err)
 		}
-		writeSystemOneParticipation(t, w, "answer@t2", "ordinary", "", "m3")
+		writeSystemOneParticipation(t, w, "answer@t2", "ordinary", "", "m3", false)
 	}))
 	defer server.Close()
 	var out bytes.Buffer
@@ -296,7 +296,7 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				writeSystemOneParticipation(t, w, "to_group", "ordinary", "open_help", "m1")
+				writeSystemOneParticipation(t, w, "to_group", "ordinary", "open_help", "m1", false)
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -323,7 +323,7 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 	}
 }
 
-func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, path, social, refs string) {
+func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, path, social, refs string, hasHumanRecipientQuestion bool) {
 	t.Helper()
 	if social == "" {
 		social = "none"
@@ -334,6 +334,9 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, pa
 		"information_needs.personal_memory": "no", "information_needs.group_memory": "no",
 		"capability_needs.tool": "no", "capability_needs.media": "no",
 		"social_intent": social, "memory_action": "none", "control": "none", "refs": refs,
+	}
+	if hasHumanRecipientQuestion {
+		options["human_recipient_evidence"] = "none"
 	}
 	switch path {
 	case "history_or_memory":
@@ -404,7 +407,7 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 				if requests.Add(1) == 2 {
 					path = "history_or_memory"
 				}
-				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3")
+				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3", false)
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -527,7 +530,8 @@ func TestDialogue85E3Offline(t *testing.T) {
 		if isReview && tc.reviewStatus == "rejected" {
 			route = "invalid_control"
 		}
-		writeSystemOneParticipation(t, w, action, route, "", wire.State.TriggerID)
+		_, hasHumanRecipientQuestion := wire.Questions["human_recipient_evidence"]
+		writeSystemOneParticipation(t, w, action, route, "", wire.State.TriggerID, hasHumanRecipientQuestion)
 	}))
 	defer server.Close()
 	budget := 0
@@ -582,6 +586,7 @@ func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
 			State struct {
 				Trigger string `json:"trigger_id"`
 			}
+			Questions map[string]json.RawMessage
 		}
 		if json.Unmarshal(raw, &req) != nil || req.State.Trigger == "" {
 			t.Error("missing trigger in SystemOne request")
@@ -589,7 +594,8 @@ func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
 			return
 		}
 		payloads <- string(raw)
-		writeSystemOneParticipation(t, w, "to_other", "ordinary", "", req.State.Trigger)
+		_, hasHumanRecipientQuestion := req.Questions["human_recipient_evidence"]
+		writeSystemOneParticipation(t, w, "to_other", "ordinary", "", req.State.Trigger, hasHumanRecipientQuestion)
 	}))
 	defer server.Close()
 	collect := func() []string {
