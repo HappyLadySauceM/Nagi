@@ -347,7 +347,7 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, pa
 		}
 		if strings.HasPrefix(field, "mention_roles.") {
 			options[field] = "uncertain"
-			if action == "to_other" {
+			if action == "to_other" || field == "mention_roles.agent" {
 				options[field] = "addressee"
 			}
 		}

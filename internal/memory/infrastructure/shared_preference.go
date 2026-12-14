@@ -127,6 +127,9 @@ const sharedPreferenceReadScope = `
  AND NOT EXISTS(SELECT 1 FROM message_jobs x WHERE x.incoming_message_id=inbound.id AND x.source_recalled)
 `
 
+const sharedPreferenceCategoryMatch = `(subject.category='general' OR p.category=subject.category
+ OR (subject.category='leisure' AND p.category IN ('game','hobby')))`
+
 const sharedPreferenceSubjectColumns = `user_id bigint,category text,evidence_kind text,original_evidence_kind text,
  evidence_row_id bigint,evidence_message_id bigint,evidence_trigger_row_id bigint,evidence_trigger_message_id bigint,continuation_interaction_id text,continuation_reply_row_id bigint`
 
@@ -169,7 +172,7 @@ func (r *Repo) readSharedPreferences(ctx context.Context, in contracts.SharedPre
   SELECT * FROM jsonb_to_recordset($9::jsonb) AS r(`+sharedPreferenceSubjectColumns+`)
  ), checked AS (
    SELECT subject.*,scope.id AS conversation_id,
-     COALESCE((`+sharedPreferenceProof+`),false) AND subject.category IN ('game','hobby','food','drink','general') AS proven
+     COALESCE((`+sharedPreferenceProof+`),false) AND subject.category IN ('game','hobby','food','drink','general','leisure') AS proven
    FROM subjects subject LEFT JOIN scope ON true
    LEFT JOIN messages origin ON origin.id=subject.evidence_trigger_row_id
    LEFT JOIN messages evidence ON evidence.id=subject.evidence_row_id
@@ -186,7 +189,7 @@ func (r *Repo) readSharedPreferences(ctx context.Context, in contracts.SharedPre
    FROM memories m `+sharedPreferenceProjection+`
    WHERE subject.proven AND m.bot_id=$2 AND m.source_conversation_id=subject.conversation_id
      AND m.subject_id=subject.user_id::text
-     AND (subject.category='general' OR p.category=subject.category) AND `+sharedPreferenceCandidate+`
+     AND `+sharedPreferenceCategoryMatch+` AND `+sharedPreferenceCandidate+`
    ORDER BY p.category,p.value,m.updated_at DESC,m.memory_id
    ) distinct_facts ORDER BY updated_at DESC,id LIMIT 3
  ) chosen ON true
@@ -249,7 +252,7 @@ func validateDeliverySharedPreference(ctx context.Context, tx contracts.Delivery
  JOIN memories m ON m.memory_id=$7::uuid AND m.bot_id=scope.bot_id AND m.source_conversation_id=scope.id
  `+sharedPreferenceProjection+`
  WHERE m.subject_id=subject.user_id::text AND subject.user_id>0 AND subject.user_id<>scope.bot_id
- AND (subject.category='general' OR p.category=subject.category)
+ AND `+sharedPreferenceCategoryMatch+`
  AND p.fact_version=$8 AND p.source_message_id=$9 AND p.authorization_event_id=$10
  AND `+sharedPreferenceCandidate+` AND `+sharedPreferenceProof+`)`, scope.ConversationID, scope.BotID, scope.TargetID, scope.InboundMessageID,
 		proof.VerificationVersion, string(raw), read.ID, proof.FactVersion, proof.SourceMessageID, proof.AuthorizationEventID).Scan(&valid)

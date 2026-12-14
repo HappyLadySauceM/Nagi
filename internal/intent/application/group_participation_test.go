@@ -308,9 +308,13 @@ func TestV4HumanRecipientEvidenceCompetesWithDeliveredTask(t *testing.T) {
 			}
 			reviews := 0
 			cls, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
+				roles := map[string]string{}
+				if tc.explicit {
+					roles["agent"] = "addressee"
+				}
 				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "recall",
 					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2",
-					"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": []string{"member_1"}}), nil
+					"mention_roles": roles, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": []string{"member_1"}}), nil
 			}, func(plan ParticipationReview) ([]byte, error) {
 				reviews++
 				req := plan.Request()
@@ -356,6 +360,8 @@ func TestV4ReviewOnlyWhenConflictCanChangePlan(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			window := dialogue85Window()
+			window.Messages[0].Text = "Nagi，可以帮我找旧菜谱吗？"
+			window.Messages[1].Text = "我可以找。你记得是哪家餐馆的吗？"
 			if tc.explicit {
 				window.Messages[2].QQ.Mentions = []string{"agent"}
 			}
@@ -800,9 +806,9 @@ func TestDialogueV5SeparatesThirdPersonFromTheListener(t *testing.T) {
 
 	unavailable, audit, err := RunDialogueParticipation(in, func() ([]byte, error) { return initial, nil },
 		func(ParticipationReview) ([]byte, error) { return nil, context.DeadlineExceeded })
-	if err != nil || audit.ReviewStatus != "timeout" || unavailable.GroupParticipation.Participation != domain.ParticipationSilent ||
+	if err != nil || audit.ReviewStatus != "timeout" || unavailable.GroupParticipation.Participation != domain.ParticipationRequired ||
 		unavailable.GroupParticipation.Closure != nil {
-		t.Fatalf("failed review changed participation or released the turn: %+v (%+v, %v)", unavailable.GroupParticipation, audit, err)
+		t.Fatalf("failed review discarded verified listener or released the turn: %+v (%+v, %v)", unavailable.GroupParticipation, audit, err)
 	}
 }
 
@@ -845,5 +851,131 @@ func TestDialogueV5SubjectLimitAndContinuation(t *testing.T) {
 	in.Messages[0].Sender = "different_speaker"
 	if choices := GroupParticipationRequest(in).Choices["memory_subjects"]; slices.Contains(choices, "member_2") {
 		t.Fatalf("another speaker's subject became a candidate: %v", choices)
+	}
+}
+
+func TestDialogueV6ResolvesVerifiedPersonalRecallWithoutBindingAnOpening(t *testing.T) {
+	window := dialogue85Window()
+	window.Messages[1].Text = "在的，请说。"
+	window.Messages[0].Text = "Nagi，方便说话吗？"
+	request := GroupParticipationRequest(window)
+	if slices.Contains(request.Choices["action"], "follow_up@t13") || len(request.Choices["subject_resolution"]) != 0 {
+		t.Fatalf("opening or redundant subject choice exposed: %v", request.Choices)
+	}
+	initial := v4Answer(window.TriggerID, "new_to_bot", map[string]any{
+		"mention_roles": map[string]string{}, "memory_subjects": []string{"member_1"}, "memory_category": "food",
+		"subject_resolution": "none", "memory_action": "recall", "information_needs": []string{"history"},
+	})
+	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return initial, nil },
+		func(ParticipationReview) ([]byte, error) {
+			t.Fatal("verified subject should not trigger review")
+			return nil, nil
+		})
+	if err != nil || audit.FinalStage != "first" || got.GroupParticipation.SubjectResolution != domain.SubjectResolved ||
+		got.GroupParticipation.CandidateBound || got.GroupParticipation.Binding != nil ||
+		!slices.Contains(got.GroupParticipation.InformationNeeds, "personal_memory") {
+		t.Fatalf("unexpected resolution: %+v, %+v, %v", got.GroupParticipation, audit, err)
+	}
+}
+
+func TestDialogueV6HumanRecipientEvidenceSurvivesAnUnrelatedReview(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[2].Text = "我把迁移脚本改完了，你来检查一下吗"
+	window.Messages[3].Text = "好，我现在看"
+	raw := v4Answer("m4", "to_other", map[string]any{
+		"refs": []string{"m4", "m3"}, "mention_roles": map[string]string{}, "memory_subjects": []string{"member_1"}, "memory_category": "general",
+	})
+	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil },
+		func(review ParticipationReview) ([]byte, error) {
+			if !slices.Contains(review.Reasons, DialogueConflictSubject) || slices.Contains(review.Reasons, DialogueConflictAddress) {
+				t.Fatalf("unexpected review reasons: %v", review.Reasons)
+			}
+			return v4Answer("m4", "follow_up@t2", nil), nil
+		})
+	if err != nil || audit.ReviewVeto != "verified_human_recipient" || got.GroupParticipation.Relation != domain.GroupRelationOther ||
+		got.GroupParticipation.PreviousTaskEffect.Effect != "keep" || got.GroupParticipation.Binding != nil {
+		t.Fatalf("review changed a verified human recipient: %+v, %+v, %v", got.GroupParticipation, audit, err)
+	}
+}
+
+func TestDialogueV6ContinuedHumanAddressCompetesWithEarlierBotReceipt(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[3].QQ.Replies = []string{"m3"}
+	window.Messages[3].Text = "你当时在哪里拍的？"
+	window.TriggerID = "m5"
+	window.Messages = append(window.Messages, RelationShadowMessage{ID: "m5", Sender: "member_1", Text: "可以把另外那张也发出来吗？", PlatformMessageID: 105})
+	raw := v4Answer("m5", "new_to_bot", nil)
+	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil },
+		func(review ParticipationReview) ([]byte, error) {
+			if !slices.Contains(review.Reasons, DialogueConflictHumanRecipient) || review.HumanRecipientEvidence != "m4" {
+				t.Fatalf("latest verified human thread missing from review: %+v", review)
+			}
+			return raw, nil
+		})
+	if err != nil || audit.ReviewStatus != "applied" || got.GroupParticipation.Participation != domain.ParticipationSilent ||
+		got.GroupParticipation.PreviousTaskEffect.Effect != "keep" {
+		t.Fatalf("earlier robot turn overrode human address: %+v, %+v, %v", got.GroupParticipation, audit, err)
+	}
+}
+
+func TestDialogueV6MentionedBotCanBeAReferent(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[3].QQ.Mentions = []string{"agent", "member_2"}
+	window.Messages[3].Text = "member_2，你觉得 agent 也会参加吗？"
+	raw := v4Answer("m4", "new_to_bot", map[string]any{
+		"mention_roles":   map[string]string{"agent": "referent", "member_2": "addressee"},
+		"memory_subjects": []string{}, "memory_category": "general",
+	})
+	result := ParseGroupParticipation(window, raw).GroupParticipation
+	if result.Relation != domain.GroupRelationOther || result.VerifiedDirectAddress ||
+		result.Participation != domain.ParticipationSilent || result.Closure != nil {
+		t.Fatalf("mention promoted a referent into recipient: %+v", result)
+	}
+}
+
+func TestDialogueV6LinguisticEvidenceKeepsOldListenerWithoutPublishingSilentSubjects(t *testing.T) {
+	window := dialogue85Window()
+	window.subjectUsers = map[string]int64{"member_1": 1, "member_2": 2}
+	trigger := &window.Messages[2]
+	trigger.Text = "你听说 member_2 的新项目用什么引擎吗？"
+	trigger.QQ.Mentions = []string{"member_2"}
+	raw := func(role string) []byte {
+		return v4Answer(window.TriggerID, "to_other", map[string]any{
+			"mention_roles": map[string]string{"member_2": role}, "memory_subjects": []string{"member_2"}, "memory_category": "general",
+			"memory_action": "recall", "information_needs": []string{"personal_memory"},
+		})
+	}
+	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw("addressee"), nil },
+		func(ParticipationReview) ([]byte, error) { return raw("referent"), nil })
+	if err != nil || got.GroupParticipation.Participation != domain.ParticipationRequired || got.GroupParticipation.Binding != nil ||
+		got.GroupParticipation.SubjectResolution != domain.SubjectResolved || got.GroupParticipation.MentionRoles["member_2"] != domain.MentionReferent ||
+		!slices.Equal(audit.ObligationRefs, []string{"m12", "m13", "m14"}) ||
+		audit.First.MentionRoles["member_2"] != domain.MentionAddressee {
+		t.Fatalf("current grammar and delivered listener did not resolve conflict: %+v, %+v, %v", got.GroupParticipation, audit, err)
+	}
+	trigger.Text = "讨论到这里。member_2，你的新项目用什么引擎？"
+	got, audit, err = RunDialogueParticipation(window, func() ([]byte, error) { return raw("referent"), nil },
+		func(ParticipationReview) ([]byte, error) { return raw("addressee"), nil })
+	if err != nil || got.GroupParticipation.Participation != domain.ParticipationSilent || len(got.GroupParticipation.MemorySubjects) != 0 ||
+		len(audit.Final.MemorySubjects) != 0 || !slices.Equal(audit.First.MemorySubjects, []string{"member_2"}) {
+		t.Fatalf("human-directed turn published a downstream subject or lost diagnostics: %+v, %+v, %v", got.GroupParticipation, audit, err)
+	}
+}
+
+func TestDialogueV6UncertainForeignMentionIsNotRecordedAsARedirect(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[3].QQ.Mentions = []string{"member_2"}
+	in := domain.Input{Task: domain.Task{Kind: "group", BotID: 9, Segments: []ob.Segment{ob.At(55)}},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased}}
+	for _, item := range []struct {
+		action, role, reason string
+	}{{"uncertain", "uncertain", domain.ReasonParticipationUncertain}, {"to_other", "addressee", domain.ReasonFocusOther}} {
+		cls := ParseGroupParticipation(window, v4Answer(window.TriggerID, item.action, map[string]any{
+			"mention_roles": map[string]string{"member_2": item.role}, "memory_subjects": []string{}, "memory_category": "general",
+		}))
+		rule := domain.EvaluateParticipationRules(in, cls, domain.MetadataSignals{})
+		if rule.Action != domain.DecisionSilent || rule.ReasonCode != item.reason {
+			t.Fatalf("action %s, role %s: %+v", item.action, item.role, rule)
+		}
 	}
 }

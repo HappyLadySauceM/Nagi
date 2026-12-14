@@ -5,6 +5,7 @@ package infrastructure
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -29,6 +30,12 @@ func TestSharedPreferenceRequiresGroupSelfReportAndLiveSubjectProof(t *testing.T
 	learn := func(name, shareCategory string, protected bool) (string, int64) {
 		t.Helper()
 		value, text := name, "在种田游戏里，"+name+"是我最喜欢玩的。"
+		switch shareCategory {
+		case "hobby":
+			text = "我休闲时最喜欢" + name + "。"
+		case "food":
+			text = "我最喜欢吃" + name + "。"
+		}
 		if shareCategory == "" {
 			value, text = "玩"+name, "欢迎分享游戏！我喜欢玩"+name+"。"
 		}
@@ -40,7 +47,7 @@ func TestSharedPreferenceRequiresGroupSelfReportAndLiveSubjectProof(t *testing.T
 		defer tx.Rollback(f.ctx)
 		var sharing *domain.SharedPreferenceReviewDecision
 		switch shareCategory {
-		case "game":
+		case "game", "hobby", "food":
 			sharing = &domain.SharedPreferenceReviewDecision{Category: shareCategory, Value: name}
 		case "denied":
 			sharing = &domain.SharedPreferenceReviewDecision{}
@@ -101,6 +108,23 @@ func TestSharedPreferenceRequiresGroupSelfReportAndLiveSubjectProof(t *testing.T
 	if preview := read(request, true); len(preview.Items) != 1 || preview.Items[0] != got.Items[0] {
 		t.Fatalf("unexpected preview %+v", preview)
 	}
+	hobbyID, _ := learn("绘制地图", "hobby", false)
+	_, _ = learn("蜂蜜蛋糕", "food", false)
+	leisure := request
+	leisure.Subjects = slices.Clone(request.Subjects)
+	leisure.Subjects[0].Category = contracts.PreferenceLeisure
+	for _, isPreview := range []bool{false, true} {
+		got := read(leisure, isPreview)
+		if len(got.Items) != 2 || !slices.ContainsFunc(got.Items, func(item contracts.SharedPreference) bool { return item.ID == id }) ||
+			!slices.ContainsFunc(got.Items, func(item contracts.SharedPreference) bool { return item.ID == hobbyID }) {
+			t.Fatalf("leisure scope returned unexpected categories: %+v", got)
+		}
+		if !isPreview {
+			if err := repo.ValidateSharedPreferences(ctx, leisure, got.Items); err != nil {
+				t.Fatalf("live authorization failed to revalidate leisure facts: %v", err)
+			}
+		}
+	}
 	if _, err := repo.SharedPreferences(f.ctx, request); !errors.Is(err, contracts.ErrReadChanged) {
 		t.Fatalf("read without live lease returned %v", err)
 	}
@@ -117,7 +141,7 @@ func TestSharedPreferenceRequiresGroupSelfReportAndLiveSubjectProof(t *testing.T
 		t.Fatalf("wrong group %+v", result)
 	}
 	wrongCategory := request
-	subject.Category = "food"
+	subject.Category = "drink"
 	wrongCategory.Subjects = []contracts.SharedPreferenceSubject{subject}
 	if result := read(wrongCategory, false); len(result.Items) != 0 || result.Statuses[0].Reason != "no_match" {
 		t.Fatalf("wrong category %+v", result)

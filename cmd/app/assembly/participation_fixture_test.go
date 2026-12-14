@@ -30,6 +30,9 @@ func fixtureParticipationChoice(field string, options map[string]string) string 
 	case strings.HasPrefix(field, "memory_subjects."):
 		return "no"
 	case strings.HasPrefix(field, "mention_roles."):
+		if field == "mention_roles.agent" {
+			return "addressee"
+		}
 		if options["action"] == "to_other" {
 			return "addressee"
 		}
@@ -79,11 +82,10 @@ func fixtureTurn(reply string) string {
 }
 
 func hasFixtureSubjectQuestions[T any](questions map[string]T) bool {
-	_, resolution := questions["subject_resolution"]
 	_, category := questions["memory_category"]
 	for field := range questions {
 		if strings.HasPrefix(field, "memory_subjects.") {
-			return resolution && category
+			return category
 		}
 	}
 	return false

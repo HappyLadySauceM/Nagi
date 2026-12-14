@@ -1088,6 +1088,19 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	commit := func() error {
 		decision.RunID = runID
 		decision.FlowVersion = domain.FlowVersion
+		if hard.Action != domain.DecisionReply {
+			if p := cls.GroupParticipation; p != nil {
+				projected := *p
+				projected.SubjectResolution, projected.MemorySubjects = domain.SubjectNone, nil
+				cls.GroupParticipation = &projected
+			}
+			if freeze := cls.ParticipationFreeze; freeze != nil && freeze.Dialogue != nil && freeze.Dialogue.Final != nil {
+				projected, audit, final := *freeze, *freeze.Dialogue, *freeze.Dialogue.Final
+				final.SubjectResolution, final.MemorySubjects = domain.SubjectNone, nil
+				audit.Final, projected.Dialogue = &final, &audit
+				cls.ParticipationFreeze = &projected
+			}
+		}
 		decision.Steps = dialogueSteps(in, cls, meta, hard, *decision, asked)
 		if err := step(5, domain.StepRules, contracts.LiveDecisionFacts{RuleID: hard.RuleID, Branch: string(hard.Action), ReasonCode: hard.ReasonCode}); err != nil {
 			return errOrStartFailure(err)

@@ -53,6 +53,7 @@ type RelationShadowMessage struct {
 type RelationShadowQQFacts struct {
 	Replies    []string `json:"replies,omitempty"`
 	Mentions   []string `json:"mentions,omitempty"`
+	Vocatives  []string `json:"vocatives,omitempty"`
 	Incomplete bool     `json:"incomplete,omitempty"`
 }
 
@@ -93,6 +94,10 @@ type RelationShadowTurn struct {
 // BuildRelationShadowInput 投影调用方已授权、按时间正序读取的会话窗口及同一触发消息的 ActiveInteractions。
 // Recent 没有作用域字段，调用方须按 Task 的账号和会话读取。
 func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSnapshot) (RelationShadowInput, error) {
+	return buildRelationShadowInput(in, active, 0)
+}
+
+func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSnapshot, unplacedTriggerMentions int) (RelationShadowInput, error) {
 	task := in.Task
 	trigger := task.Message
 	if (task.Kind != "group" && task.Kind != "private") || task.Kind == "private" && task.TargetID != trigger.SenderID ||
@@ -208,15 +213,37 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				facts.Mentions = append(facts.Mentions, mention)
 			}
 		}
-		if in.GroupParticipation && i == len(history) &&
-			slices.ContainsFunc(facts.Mentions, func(alias string) bool { return alias != out.SelfSender && alias != "all" }) {
-			text = shadowMessageTextWithMentions(msg, func(target string) string {
+		if in.GroupParticipation && i == len(history) && len(facts.Mentions) > 0 {
+			type mentionPosition struct {
+				alias string
+				from  int
+			}
+			var positions []mentionPosition
+			projected := shadowMessageTextWithMentions(msg, func(target string, offset int) string {
+				if unplacedTriggerMentions > 0 {
+					unplacedTriggerMentions--
+					return ""
+				}
 				if id, err := strconv.ParseInt(target, 10, 64); err == nil && id > 0 {
-					return sender(id)
+					alias := sender(id)
+					positions = append(positions, mentionPosition{alias, offset})
+					return alias
 				}
 				return ""
 			})
-			facts.Incomplete = facts.Incomplete || len(shadowClip(text, shadowTextLimit)) < len(text)
+			truncatedProjection := len(shadowClip(projected, shadowTextLimit)) < len(projected)
+			if !facts.Incomplete && !truncatedProjection {
+				for _, position := range positions {
+					before, after := projected[:position.from], projected[position.from+len(position.alias):]
+					if explicitMentionVocative(before, after) && !slices.Contains(facts.Vocatives, position.alias) {
+						facts.Vocatives = append(facts.Vocatives, position.alias)
+					}
+				}
+			}
+			if slices.ContainsFunc(facts.Mentions, func(alias string) bool { return alias != out.SelfSender && alias != "all" }) {
+				facts.Incomplete = facts.Incomplete || truncatedProjection
+				text = projected
+			}
 		}
 		item.Text = shadowClip(text, shadowTextLimit)
 		item.TextTruncated = len(item.Text) < len(text)
@@ -523,7 +550,7 @@ func shadowMessageText(msg domain.Message) string {
 	return shadowMessageTextWithMentions(msg, nil)
 }
 
-func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string) string) string {
+func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string, int) string) string {
 	if len(msg.Segments) == 0 {
 		return msg.Text
 	}
@@ -535,7 +562,7 @@ func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string
 			text.WriteString(shadowClip(part.Data["text"], shadowTextLimit+1))
 		case ob.SegAt:
 			if renderMention != nil {
-				text.WriteString(renderMention(part.Data["qq"]))
+				text.WriteString(renderMention(part.Data["qq"], text.Len()))
 			}
 		case ob.SegReply:
 			continue

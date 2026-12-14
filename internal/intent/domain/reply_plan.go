@@ -108,9 +108,13 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 	}
 	plan.Action, _, _ = strings.Cut(result.Action, "@")
 	plan.Addressee, plan.SocialIntent = result.Addressee, result.SocialIntent
-	plan.SubjectResolution = result.SubjectResolution
-	if result.SubjectResolution == SubjectResolved {
-		plan.MemorySubjects = slices.Clone(result.MemorySubjects)
+	if decision == DecisionReply {
+		plan.SubjectResolution = result.SubjectResolution
+		if result.SubjectResolution == SubjectResolved {
+			plan.MemorySubjects = slices.Clone(result.MemorySubjects)
+		}
+	} else {
+		plan.SubjectResolution = SubjectNone
 	}
 	plan.InformationNeeds = slices.Clone(result.InformationNeeds)
 	plan.CapabilityNeeds = slices.Clone(result.CapabilityNeeds)

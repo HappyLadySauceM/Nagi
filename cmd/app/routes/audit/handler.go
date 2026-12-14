@@ -18,6 +18,7 @@ import (
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"github.com/google/uuid"
@@ -404,7 +405,7 @@ func replySubjectMetadata(output map[string]json.RawMessage, retained bool) map[
 			}
 		}
 		switch subject.Category {
-		case "game", "hobby", "food", "drink", "general":
+		case "game", "hobby", "food", "drink", "general", memorycontracts.PreferenceLeisure:
 		default:
 			subject.Category = ""
 		}

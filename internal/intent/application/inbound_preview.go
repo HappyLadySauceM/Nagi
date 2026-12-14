@@ -286,12 +286,18 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	*participation = answer.GroupParticipation
 	if p := answer.GroupParticipation; p != nil {
 		result.DialogueAction = contracts.ProjectDialogueAction(p)
-		if p.SubjectResolution != "" {
+		if rule.Action == domain.DecisionReply && p.SubjectResolution != "" {
 			result.SubjectResolution = p.SubjectResolution
 		}
 		result.MentionRoles = p.MentionRoles
-		for _, subject := range p.MemorySubjects {
-			result.MemorySubjects = append(result.MemorySubjects, subject.Alias)
+		if rule.Action == domain.DecisionReply {
+			for _, subject := range p.MemorySubjects {
+				result.MemorySubjects = append(result.MemorySubjects, subject.Alias)
+			}
+		} else if result.Final != nil {
+			final := *result.Final
+			final.SubjectResolution, final.MemorySubjects = domain.SubjectNone, nil
+			result.Final = &final
 		}
 		result.Target, result.ResponseNeed, result.Relation, result.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 	}
@@ -418,7 +424,7 @@ func adoptInboundSpeakerMemory(materials *agent.ReplyMaterials, data memory.Core
 		for _, fact := range data.Memories {
 			if item.Source == agent.MaterialGroup && fact.SubjectType == "group" {
 				add(fact.SubjectType, fact.Content, string(fact.Memory.EvidenceKind))
-			} else if item.Source == agent.MaterialSpeaker && fact.SubjectID == strconv.FormatInt(speakerID, 10) &&
+			} else if item.Source == agent.MaterialSpeaker && fact.SubjectType == "user" && fact.SubjectID == strconv.FormatInt(speakerID, 10) &&
 				(agent.MatchesMaterialCategory(item.Category, fact.Memory.Category)) {
 				add(fact.Memory.Category, fact.Content, string(fact.Memory.EvidenceKind))
 			}
@@ -499,7 +505,7 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	var reads []memory.ReadDependency
 	for _, item := range adopted {
 		index := slices.IndexFunc(request.Subjects, func(subject memory.SharedPreferenceSubject) bool {
-			return subject.UserID == item.UserID && (subject.Category == "general" || subject.Category == item.Category)
+			return subject.UserID == item.UserID && memory.MatchesPreferenceScope(subject.Category, item.Category)
 		})
 		if index < 0 {
 			return nil, access.ErrDenied
@@ -672,6 +678,12 @@ func prepareInboundReply(in domain.Input) contracts.InboundReplyInput {
 		projected := *plan
 		projected.Binding = nil
 		projected.MemorySubjects = nil
+		for _, subject := range plan.MemorySubjects {
+			projected.MemorySubjects = append(projected.MemorySubjects, domain.MemorySubject{
+				UserID: aliases[subject.UserID], Alias: subject.Alias, Role: subject.Role,
+				Category: subject.Category, EvidenceKind: subject.EvidenceKind,
+			})
+		}
 		projected.TaskMaterials = nil
 		projected.HistoryMaterials = nil
 		for _, msg := range in.Recent {
@@ -690,13 +702,6 @@ func prepareInboundReply(in domain.Input) contracts.InboundReplyInput {
 	}
 	input.Task.BotID, input.Task.TargetID, input.Task.ConversationID = 1, 2, ""
 	input.Task.Message = project(in.Task.Message)
-	if in.Task.ReplyPlan != nil {
-		for _, subject := range in.Task.ReplyPlan.MemorySubjects {
-			if subject.UserID != in.Task.Message.SenderID && subject.EvidenceKind == domain.SubjectQuote {
-				input.Task.Message.Segments = append(input.Task.Message.Segments, ob.Text("\n当前引用的发言者别名："+subject.Alias))
-			}
-		}
-	}
 	input.Task.Segments = input.Task.Message.Segments
 	return input
 }

@@ -13,7 +13,7 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 7
+const GroupParticipationFreezeVersion = 8
 
 const RetiredIntentPolicy = "retired_intent_policy"
 

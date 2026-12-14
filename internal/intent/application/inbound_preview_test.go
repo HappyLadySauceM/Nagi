@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
@@ -295,6 +296,40 @@ func TestAddInboundUsageReportsDirectionalUnknown(t *testing.T) {
 			want := access.Usage{Requests: requests, InputTokens: tc.wantIn, OutputTokens: tc.wantOut}
 			if !reflect.DeepEqual(got, want) || in != 4 || out != 7 {
 				t.Fatalf("got %+v, want %+v; input counters %d/%d", got, want, in, out)
+			}
+		})
+	}
+}
+
+func TestInboundReplyMaterialsKeepMatchingNumericGroupAndSpeakerIDsSeparate(t *testing.T) {
+	const id = 41
+	for _, kind := range []string{"group", "private"} {
+		t.Run(kind, func(t *testing.T) {
+			task := domain.Task{BotID: 50, TargetID: id, Kind: kind, Message: domain.Message{SenderID: id},
+				ReplyPlan: &domain.ReplyPlan{Participation: domain.ParticipationRequired,
+					InformationNeeds: []string{"personal_memory", "group_memory"}, SubjectResolution: domain.SubjectResolved,
+					MemorySubjects: []domain.MemorySubject{{UserID: id, Alias: "member_1", Category: "general"}},
+				},
+			}
+			materials, _ := agent.PlanReplyMaterials(task)
+			snapshot := memory.CoreSnapshot{Memories: []memory.RecallItem{
+				{SubjectType: "group", SubjectID: "41", Content: "群体约定"},
+				{SubjectType: "user", SubjectID: "41", Content: "本人偏好"},
+				{SubjectType: "user", SubjectID: "42", Content: "其他人偏好"},
+			}}
+			adoptInboundSpeakerMemory(&materials, snapshot, id)
+			want := []agent.ReplyMaterialValue{{Value: "本人偏好"}}
+			if len(materials.Subjects) == 0 || materials.Subjects[0].Source != agent.MaterialSpeaker ||
+				!reflect.DeepEqual(materials.Subjects[0].Values, want) {
+				t.Fatalf("speaker materials included a fact from another identity: %+v", materials)
+			}
+			if kind == "private" {
+				if len(materials.Subjects) != 1 {
+					t.Fatalf("private preview included group materials: %+v", materials)
+				}
+			} else if len(materials.Subjects) != 2 || materials.Subjects[1].Source != agent.MaterialGroup ||
+				!reflect.DeepEqual(materials.Subjects[1].Values, []agent.ReplyMaterialValue{{Category: "group", Value: "群体约定"}}) {
+				t.Fatalf("group preview omitted or misattributed the group fact: %+v", materials)
 			}
 		})
 	}
