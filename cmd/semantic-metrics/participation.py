@@ -13,9 +13,10 @@ from score import ACTION, TARGET_LABEL_VERSION, load, rate
 
 
 RELATIONS = {'directed_to_nagi', 'same_speaker_continuation', 'directed_to_other', 'open_group', 'no_response'}
-DIALOGUE_POLICY = 'dialogue.1'
+DIALOGUE_POLICY = 'dialogue.2'
 REPLY_PATHS = {'ordinary', 'history_or_memory', 'tool_or_media'}
 NAMES = ('relation', 'bound_turn', 'evidence', 'quote', 'reply_path', 'action', 'qq_receipt')
+ADDRESSEES = {'bot', 'other', 'group', 'unknown', 'none'}
 
 
 def evaluate(inputs, gold, predictions, deliveries):
@@ -26,6 +27,7 @@ def evaluate(inputs, gold, predictions, deliveries):
         raise ValueError('expected one versioned E3 run')
     receipts = set()
     groups = defaultdict(list)
+    scenarios = defaultdict(list)
     results = []
     legacy_gold = {}
     for key, g in gold.items():
@@ -117,7 +119,10 @@ def evaluate(inputs, gold, predictions, deliveries):
             raise ValueError(f'{key}: observation source differs from frozen input or gold')
         split = g.get('split', inputs[key].get('split', 'regression'))
         legacy_gold[key] = {**legacy_row, 'source': source, 'split': split}
-        groups[source, split].append((key, legacy_row, observed, scores))
+        observation = (key, legacy_row, observed, scores)
+        groups[source, split].append(observation)
+        if g.get('scenarioGroup'):
+            scenarios[g['scenarioGroup']].append(observation)
         results.append(dict(id=key, scores={n + '_correct': int(v) for n, v in scores.items() if v is not None}))
     legacy = score.evaluate(legacy_gold, {k: {**p, 'deliveredReply': None} for k, p in predictions.items()}, 'synthetic')
     legacy_rows = {r['id']: r['scores'] for r in legacy['rows']}
@@ -126,7 +131,9 @@ def evaluate(inputs, gold, predictions, deliveries):
         row['scores'].update(legacy_rows[row['id']])
     return dict(schemaVersion=2, targetLabelVersion=TARGET_LABEL_VERSION, rows=results,
                 legacySemantic=legacy['overall'], overall=summarize([row for group in groups.values() for row in group]),
-                strata=[dict(source=s, split=t, **summarize(group)) for (s, t), group in sorted(groups.items())])
+                strata=[dict(source=s, split=t, **summarize(group)) for (s, t), group in sorted(groups.items())],
+                scenarioGroups=[dict(name=name, count=len(group), **summarize_dialogue(group))
+                                for name, group in sorted(scenarios.items())])
 
 
 def summarize(rows):
@@ -155,12 +162,17 @@ def summarize_dialogue(rows):
     actions = {'first': [], 'final': []}
     required_paths = {'first': [], 'final': []}
     changes = defaultdict(list)
+    changes_by_source = defaultdict(lambda: defaultdict(list))
     coverage = Counter()
     review_status, conflict_reasons, call_status = Counter(), Counter(), Counter()
     dispatch = Counter()
     latency_values = defaultdict(list)
     latency_missing, latency_not_called = Counter(), Counter()
-    for _, row, pred, _ in rows:
+    token_values = defaultdict(list)
+    joint, addressees = defaultdict(list), defaultdict(list)
+    case_scores = []
+    decision_sources, review_vetoes, failures = Counter(), Counter(), Counter()
+    for key, row, pred, _ in rows:
         if not pred:
             coverage['missing'] += 1
         elif pred.get('policy') != DIALOGUE_POLICY:
@@ -175,6 +187,9 @@ def summarize_dialogue(rows):
         conflict_reasons.update(conflicts)
         attempted = (pred.get('reviewRequest') or {}).get('requests', 0) > 0
         applied = dialogue.get('review_status') == 'applied'
+        decision_sources[dialogue.get('decision_source', 'unknown')] += 1
+        if dialogue.get('review_veto'):
+            review_vetoes[dialogue['review_veto']] += 1
         if dialogue.get('first') is not None:
             reviewed.append((bool(conflicts), attempted, applied))
         for stage, latency_field in (('first', 'firstDecisionLatencyMs'), ('review', 'reviewDecisionLatencyMs'),
@@ -184,6 +199,13 @@ def summarize_dialogue(rows):
             if stage != 'final':
                 call_status[stage + '/' + state] += 1
                 dispatch[stage] += (request or {}).get('requests', 0)
+                if (request or {}).get('failure'):
+                    failures[stage + '/' + request['failure']] += 1
+            token_source = pred if stage == 'final' else request or {}
+            for name in ('inputTokens', 'outputTokens'):
+                value = token_source.get(name)
+                if isinstance(value, int) and value >= 0:
+                    token_values[stage, name].append(value)
             latency = behavior.number(pred, latency_field)
             if latency is not None and state not in ('not_called', 'not_dispatched', 'budget_skipped'):
                 latency_values[stage].append(latency)
@@ -203,19 +225,48 @@ def summarize_dialogue(rows):
         if path is None and label.get('reply_path') is not None:
             path = [label['reply_path']]
         path_pair = [pred.get('firstReplyPath'), pred.get('replyPath')]
+        address_pair = [pred.get('firstAddressee'), pred.get('addressee')]
+        expected_addressees = label.get('acceptableAddressees')
+        if expected_addressees is not None and (
+            not isinstance(expected_addressees, list) or not expected_addressees or
+            any(value not in ADDRESSEES for value in expected_addressees)
+        ):
+            raise ValueError(f'{key}: invalid gold addressee')
         if path:
             for stage, value in zip(required_paths, path_pair):
                 required_paths[stage].append((path, value if value in REPLY_PATHS else None))
-        if applied:
-            if expected_actions in (['reply'], ['silent']):
-                changes['action'].append([a in expected_actions if a in ('reply', 'silent') else None for a in action_pair])
-            if path:
-                changes['replyPath'].append([a in path if a in REPLY_PATHS else None for a in path_pair])
+        case = dict(id=key, group=row.get('scenarioGroup'))
+        for stage, action, address, route in zip(actions, action_pair, address_pair, path_pair):
+            fields = {}
+            for name, value, expected, allowed in (
+                ('action', action, expected_actions if expected_actions != [None] else None, ACTION),
+                ('addressee', address, expected_addressees, ADDRESSEES),
+                ('replyPath', route, path, REPLY_PATHS),
+            ):
+                if expected:
+                    fields[name] = value in expected if value in allowed else None
+            if 'addressee' in fields:
+                addressees[stage].append(fields['addressee'])
+            if fields:
+                result = False if False in fields.values() else None if None in fields.values() else True
+                joint[stage].append(result)
+                case[stage] = dict(correct=result, **fields)
+        if key is not None:
+            case_scores.append(case)
+        if attempted:
+            for name in ('action', 'addressee', 'replyPath'):
+                first = case.get('first', {})
+                final = case.get('final', {})
+                if name in first and name in final:
+                    pair = [first[name], final[name]]
+                    changes[name].append(pair)
+                    changes_by_source[dialogue.get('decision_source', 'unknown')][name].append(pair)
     routing = {}
     for stage, observed in actions.items():
         missed = [action for target, action in observed if target == 'reply']
         extraneous = [action for target, action in observed if target == 'silent']
-        routing[stage] = dict(missedReply=rate(missed.count('silent'), len(missed)),
+        routing[stage] = dict(accuracy=rate(missed.count('reply') + extraneous.count('silent'), len(observed)),
+                              missedReply=rate(missed.count('silent'), len(missed)),
                               falseReply=rate(extraneous.count('reply'), len(extraneous)),
                               unknownMustReply=sum(a not in ('reply', 'silent') for a in missed),
                               unknownMustStaySilent=sum(a not in ('reply', 'silent') for a in extraneous))
@@ -227,20 +278,36 @@ def summarize_dialogue(rows):
                             missing=len(observations)-len(observed),
                             memoryPathAccuracy=rate(memory.count('history_or_memory'), len(memory)),
                             memoryPathUnknown=memory.count(None))
-    outcomes = {}
-    for name in ('action', 'replyPath'):
-        observations = changes[name]
+    def changes_summary(observations):
         comparable = [pair for pair in observations if None not in pair]
-        outcomes[name] = dict(corrected=rate(comparable.count([False, True]), sum(not first for first, _ in comparable)),
-                              regressed=rate(comparable.count([True, False]), sum(first for first, _ in comparable)),
-                              comparable=len(comparable), missing=len(observations)-len(comparable))
+        return dict(corrected=rate(comparable.count([False, True]), sum(not first for first, _ in comparable)),
+                    regressed=rate(comparable.count([True, False]), sum(first for first, _ in comparable)),
+                    comparable=len(comparable), missing=len(observations)-len(comparable))
+
+    names = ('action', 'addressee', 'replyPath')
+    outcomes = {name: changes_summary(changes[name]) for name in names}
+    outcomes_by_source = {source: {name: changes_summary(metrics[name]) for name in names}
+                          for source, metrics in sorted(changes_by_source.items())}
     triggered = sum(conflict for conflict, _, _ in reviewed)
     attempted = sum(dispatched for _, dispatched, _ in reviewed)
+    def accuracy(values):
+        return dict(**rate(values.count(True), len(values)), missing=values.count(None))
+
+    def tokens(stage, name):
+        values = token_values[stage, name]
+        total = coverage['current'] if stage == 'final' else dispatch[stage]
+        return dict(total=sum(values) if values else None, observed=len(values), missing=total-len(values))
+
     return dict(coverage=coverage, routing=routing, replyPaths=paths,
+                addressees={s: accuracy(addressees[s]) for s in actions},
+                jointAccuracy={s: accuracy(joint[s]) for s in actions}, cases=case_scores,
                 review=dict(trigger=rate(triggered, len(reviewed)), dispatched=rate(attempted, triggered),
                             effective=rate(sum(applied for _, _, applied in reviewed), attempted),
-                            statuses=review_status, conflictReasons=conflict_reasons, changes=outcomes),
-                requests=dict(dispatched=dispatch, status=call_status),
+                            statuses=review_status, conflictReasons=conflict_reasons, changes=outcomes,
+                            changesByDecisionSource=outcomes_by_source, decisionSources=decision_sources, vetoes=review_vetoes),
+                requests=dict(dispatched=dispatch, status=call_status, failures=failures,
+                              tokens={s: {name: tokens(s, name) for name in ('inputTokens', 'outputTokens')}
+                                      for s in ('first', 'review', 'final')}),
                 latencies={s + 'DecisionMs': audited_latency(latency_values[s], latency_missing[s], latency_not_called[s])
                            for s in ('first', 'review', 'final')})
 

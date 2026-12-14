@@ -69,7 +69,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 	}{
 		{name: "same-sender continuation", relation: "continuation", reply: true},
 		{name: "same-sender correction", relation: "correction", reply: true},
-		{name: "ambiguous address", ambiguous: true},
+		{name: "ambiguous address with a verified question", relation: "new", ambiguous: true, reply: true},
+		{name: "ambiguous address on a statement", ambiguous: true},
 		{name: "verified other recipient", foreign: true},
 		{name: "other receipt owner", otherOwner: true},
 		{name: "decision 85 review routes a new topic without old materials", relation: "new", reply: true, review: true},
@@ -98,6 +99,12 @@ func TestContinuationIngressWorker(t *testing.T) {
 			const primaryModel = "fixture-systemone"
 			firstAddressedQuestion, firstReply, trigger := "Nagi，"+firstQuestion, invitationText, nextQuestion
 			modelRequests := 1
+			if tc.ambiguous && !tc.reply {
+				trigger = "星图上的线看着挺密。"
+			}
+			if tc.ambiguous && tc.reply {
+				modelRequests = 2
+			}
 			if tc.review {
 				firstAddressedQuestion, firstReply, trigger = "nagi 在不在？", "在，怎么啦？", "你知道我喜欢吃什么嘛？"
 				modelRequests = 2
@@ -139,12 +146,12 @@ func TestContinuationIngressWorker(t *testing.T) {
 							} else {
 								choices["addressee"], choices["response_need"] = "directed_to_other_person", "none"
 							}
+						case tc.ambiguous || tc.otherOwner:
+							choices["addressee"], choices["response_need"] = "address_unclear", "none"
 						case tc.reply:
 							choices["relation"], choices["refs"] = tc.relation, "m3,m1,m2"
 						case tc.foreign:
 							choices["addressee"] = "directed_to_other_person"
-						case tc.ambiguous || tc.otherOwner:
-							choices["addressee"], choices["response_need"] = "address_unclear", "none"
 						}
 					}
 					answers := map[string]any{}
@@ -265,7 +272,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(pool.QueryRow(ctx, `SELECT d.id,d.decision,d.reason_code,COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}'='-101',false)
 				FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decisionID, &decision, &reason, &bound))
 			replyReason := id.ReasonFocusFollowup
-			if tc.review {
+			independent := tc.review || tc.ambiguous && tc.reply
+			if independent {
 				replyReason = id.ReasonSceneDirected
 				for _, message := range gen.requests[1].Messages {
 					if strings.Contains(message.Content, firstAddressedQuestion) || strings.Contains(message.Content, firstReply) {
@@ -273,7 +281,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					}
 				}
 			}
-			if tc.reply && (decision != "reply" || reason != replyReason || bound == tc.review) || !tc.reply && (decision != "silent" || bound) {
+			if tc.reply && (decision != "reply" || reason != replyReason || bound == independent) || !tc.reply && (decision != "silent" || bound) {
 				t.Errorf("second decision=%s reason=%s receipt bound=%t; want reply=%t", decision, reason, bound, tc.reply)
 			}
 			if !tc.reply {
@@ -290,6 +298,10 @@ func TestContinuationIngressWorker(t *testing.T) {
 				freeze.Dialogue.Final.Addressee != "bot" || freeze.Dialogue.ReviewStatus != "applied" ||
 				snapshot.Classification.GroupParticipation.ConversationBinding == nil) {
 				t.Fatalf("review decision snapshot: %+v", freeze)
+			}
+			if tc.ambiguous && (freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "rejected" ||
+				freeze.Dialogue.DecisionSource != "evidence" || freeze.Dialogue.ResponseObligation != "delivered_turn") {
+				t.Fatalf("server did not resolve the verified question: %+v", freeze.Dialogue)
 			}
 			replay.WithReplayBudgetPlanner(func(_ context.Context, params intentcontracts.ReplayParameters) intentcontracts.ReplayBudgetPlan {
 				plan := params.Budget

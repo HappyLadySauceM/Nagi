@@ -154,6 +154,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	var participation *v1.GroupParticipationDetail
 	if history {
 		participation = h.attachSnapshotDetails(r.Context(), record)
+		if record.FlowVersion == intentdomain.FlowVersion {
+			for i := range record.Steps {
+				dialogueStepRefs(record.Steps[i].Detail)
+			}
+		}
 	} else {
 		for i := range record.Steps {
 			step := &record.Steps[i]
@@ -370,17 +375,21 @@ func attachDialogueEvidence(record intentcontracts.DecisionRecord, in intentdoma
 			delete(message, "MessageID")
 		}
 	}
-	aliases := map[string]string{}
-	checked := map[string]bool{}
-	window, restored := intentapp.RestoreParticipationWindow(in.GroupParticipationFreeze)
-	if in.Policy.AllowHistoryRead && restored {
-		for i, message := range window.Messages {
+	type evidenceSource struct {
+		row  int64
+		text string
+	}
+	aliases := map[string]evidenceSource{}
+	checked := map[int64]bool{}
+	if in.Policy.AllowHistoryRead {
+		for i, message := range dialogueEvidenceMessages(in.GroupParticipationFreeze) {
+			row := in.GroupParticipationFreeze.Messages[i].RowID
 			text := message.Text
-			if retained, ok := visible[in.GroupParticipationFreeze.Messages[i].RowID]; ok {
+			if retained, ok := visible[row]; ok {
 				text = retained
-				checked[message.ID] = true
+				checked[row] = true
 			}
-			aliases[message.ID] = boundContextText(text)
+			aliases[message.ID] = evidenceSource{row: row, text: boundContextText(text)}
 		}
 	}
 	for i := range record.Steps {
@@ -388,35 +397,66 @@ func attachDialogueEvidence(record intentcontracts.DecisionRecord, in intentdoma
 		if step.NodeID == intentdomain.NodeContext && step.Detail != nil {
 			step.Detail["Messages"] = messages
 		}
-		var refs []string
-		for _, field := range []string{"TurnRefs", "EvidenceRefs"} {
-			refs = append(refs, dialogueRefs(step.Detail[field])...)
-			delete(step.Detail, field)
-		}
-		if judgment, ok := step.Detail["Judgment"].(map[string]any); ok {
-			refs = append(refs, dialogueRefs(judgment["refs"])...)
-			delete(judgment, "refs")
-		}
+		refs := dialogueStepRefs(step.Detail)
 		seen := make(map[string]bool, len(refs))
 		for _, ref := range refs {
-			if _, ok := aliases[ref]; !ok || seen[ref] {
+			source, exists := aliases[ref]
+			if !exists || seen[ref] {
 				continue
 			}
 			seen[ref] = true
-			if !checked[ref] {
-				checked[ref] = true
-				index := slices.IndexFunc(in.GroupParticipationFreeze.Messages, func(message intentdomain.ParticipationMessage) bool {
-					return message.Alias == ref
-				})
-				if index < 0 || !sourceAllowed(in.GroupParticipationFreeze.Messages[index].RowID) {
-					delete(aliases, ref)
-				}
+			allowed, checkedAlready := checked[source.row]
+			if !checkedAlready {
+				allowed = sourceAllowed(source.row)
+				checked[source.row] = allowed
 			}
-			if text, ok := aliases[ref]; ok {
-				step.Evidence = append(step.Evidence, intentcontracts.EvidenceItem{Kind: ref, Text: text})
+			if allowed {
+				step.Evidence = append(step.Evidence, intentcontracts.EvidenceItem{Kind: ref, Text: source.text})
 			}
 		}
 	}
+}
+
+// dialogueEvidenceMessages reads legacy message bindings for display without restoring a replayable window.
+// dialogueEvidenceMessages 仅读取旧版消息绑定供展示，不恢复可回放的窗口。
+func dialogueEvidenceMessages(freeze *intentdomain.GroupParticipationFreeze) []intentapp.RelationShadowMessage {
+	if freeze == nil || freeze.Version != 4 {
+		window, ok := intentapp.RestoreParticipationWindow(freeze)
+		if !ok {
+			return nil
+		}
+		return window.Messages
+	}
+	var window intentapp.RelationShadowInput
+	if json.Unmarshal(freeze.Window, &window) != nil || len(window.Messages) != len(freeze.Messages) {
+		return nil
+	}
+	aliases := make(map[string]bool, len(freeze.Messages))
+	rows := make(map[int64]bool, len(freeze.Messages))
+	for i, source := range freeze.Messages {
+		if source.Alias == "" || source.Alias != window.Messages[i].ID || aliases[source.Alias] ||
+			source.RowID <= 0 || rows[source.RowID] || source.SenderID <= 0 {
+			return nil
+		}
+		aliases[source.Alias], rows[source.RowID] = true, true
+	}
+	if !aliases[window.TriggerID] {
+		return nil
+	}
+	return window.Messages
+}
+
+func dialogueStepRefs(detail map[string]any) []string {
+	var refs []string
+	for _, field := range []string{"TurnRefs", "EvidenceRefs", "ObligationRefs"} {
+		refs = append(refs, dialogueRefs(detail[field])...)
+		delete(detail, field)
+	}
+	if judgment, ok := detail["Judgment"].(map[string]any); ok {
+		refs = append(refs, dialogueRefs(judgment["refs"])...)
+		delete(judgment, "refs")
+	}
+	return refs
 }
 
 func dialogueRefs(value any) []string {

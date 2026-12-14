@@ -1,6 +1,6 @@
 # 群聊与私聊交谈评估
 
-`nagi-eval experiment --variant E3` 使用当前群聊和私聊的交谈判定。首判与获授权的证据发生冲突时，同一 SystemOne 模型独立复核一次。合法复核优先，无效、失败、超时或耗尽请求预算时保留首判。运行使用[内置合成输入](testdata/semantic-pilot/inputs.jsonl)或独立冻结的合成数据，计分时才读取人工标注。
+`nagi-eval experiment --variant E3` 使用当前群聊和私聊的交谈判定。首判与获授权的证据发生冲突时，同一 SystemOne 模型独立复核一次。复核结论须与可核验的当前收话人和回应义务一致。复核不可用或被否决时，根据首判与证据给出终判。运行使用内置合成输入或独立冻结的合成数据，计分时才读取人工标注。[内置合成输入](testdata/semantic-pilot/inputs.jsonl)
 
 ## 运行
 
@@ -64,15 +64,23 @@ HY4 Flash 图片诊断可以加 `--hy4-no-think`，在请求中设置 `chat_temp
 
 ## E3 交谈判定
 
-E3 复用生产的有界窗口、SystemOne 适配器、复核计划、证据校验和回复规则。`--turn-inputs` 接受与获准 SHA-256 一致的合成回合 JSONL，保留协议引用、@、候选来源与已确认的前序回复。`state.conversation_kind` 可选 `group` 或 `private`，默认群聊。可用 `state.allow_history_read: false` 模拟历史读取关闭。真实或重构样本缺少完整生产快照时跳过，原始输入和现有记录仍可读取。
+E3 复用生产的有界窗口、SystemOne 适配器、复核计划、证据校验和回复规则。`--turn-inputs` 接受与获准 SHA-256 一致的合成回合 JSONL，保留协议引用、@、候选来源与已确认的前序回复。`state.conversation_kind` 可选 `group` 或 `private`，默认群聊。`state.allow_history_read: false` 模拟历史读取关闭。`state.synthetic_participant` 将虚构昵称 `display_name` 和由 `kind`、`value` 组成的虚构记忆 `memories` 绑定至当前说话人的别名。真实或重构样本缺少完整生产快照时跳过，原始输入和现有记录仍可读取。
 
-`firstRequest` 与 `reviewRequest` 分别记录实际分发数、发送状态、请求体和提示词摘要、已知 HTTP 状态及用量。没有 HTTP 响应的已分发请求标记 `unknown`。请求未分发时按情况标记 `not_called`、`not_dispatched` 或 `budget_skipped`。输出保留经过结构校验的首判、有效复核、终判、冲突理由及证据别名。`firstAction` 和 `firstReplyPath` 用缓存的首判响应离线重算，零额外模型调用。终判时间从开始构建窗口计至最终规则完成。首判及复核时间为各自独立语义调用的耗时。QQ 回执须用同一次真实运行的独立审计文件通过 `--deliveries` 导入。
+`firstRequest` 与 `reviewRequest` 分别记录实际分发数、发送状态、请求体和提示词摘要、已知 HTTP 状态及用量。没有 HTTP 响应的已分发请求标记 `unknown`。请求未分发时按情况标记 `not_called`、`not_dispatched` 或 `budget_skipped`。输出保留经过结构校验的首判、复核、终判、冲突理由、复核否决和决策来源。`firstAction`、`firstAddressee` 和 `firstReplyPath` 用首判响应和原首判规则离线重算，零额外模型调用。终判时间从开始构建窗口计至最终规则完成。首判及复核时间为各自独立语义调用的耗时。QQ 回执须用同一次真实运行的独立审计文件通过 `--deliveries` 导入。
 
-评分保留旧版 E3 指标，旧策略在本次复核指标中计为 `legacyNotComparable`。新指标按来源和分区列出样本数、应回漏回率、应静默误回率、记忆路径准确率，以及首判、复核和终判用时的 P50/P95。未知动作及未知路径单列，分母保留适用的全部标签。复核触发率以首判有效的样本为分母，分发率以触发复核的样本为分母，复核有效率以分发复核的样本为分母。改对率和改错率分别以有效复核中首判错误和首判正确且两阶段都有可比结论的样本为分母，动作和路径分别统计。
+旧策略的复核结果计入 `legacyNotComparable`，新指标以 `dialogue.2` 为口径。评分按来源、分区及可选的 `scenarioGroup` 报告首判和终判的动作、收话人、路径和联合准确率，以及漏回、误回、P50/P95 和 Token 用量。联合准确率要求所有已标注的动作、收话人和路径字段均正确。未知单列并计入适用标签的准确率分母。复核触发率以首判有效为分母，分发率以触发复核为分母，采用率以实际分发为分母。已分发复核的动作、收话人及路径改对率和改错率分别以首判错误及正确且两阶段可比较的样本为分母，另按最终决策来源列出。
+
+### 普通已送达回合
+
+合成批次包含 32 个独立场景及单独冻结的金标。第 85、93 条保留相对时钟和机器人回复对来源消息的协议引用。两条都是 `general` 回合，第 93 条使用虚构昵称和偏好。其他场景覆盖同人换题、插话、改向人类、未确认送达、过期、反问、转述、收尾和私聊。输入和金标可独立导入，输入文件不包括预期动作、收话人或路径。[合成输入](testdata/dialogue-consistency/inputs.jsonl) · [金标](testdata/dialogue-consistency/gold.jsonl)
+
+```bash
+go test -count=1 -run '^TestDialogueGeneralE3Offline$' ./cmd/nagi-eval
+```
 
 ### #85 离线回归
 
-以下命令用本机回环 SystemOne 替身执行 12 条[合成输入](testdata/dialogue-85/inputs.jsonl)，首判与复核最多共分发 20 次。`set -o pipefail` 让测试失败时命令报错。
+以下命令用本机回环 SystemOne 替身执行 12 条合成输入，首判与复核最多共分发 19 次。`set -o pipefail` 让测试失败时命令报错。[合成输入](testdata/dialogue-85/inputs.jsonl)
 
 ```bash
 set -euo pipefail
@@ -87,7 +95,7 @@ python3 -B cmd/semantic-metrics/participation.py \
 rm -f "$predictions"
 ```
 
-替身固定返回分类，覆盖正常纠正、复核失败或无效、复核维持首判、换题、插话、改错、明确转向、发言人变化、私聊、历史禁读和复核预算耗尽。此批验证请求和决策程序的行为。真人质量以独立真实留出评估为准。
+替身固定返回分类，覆盖正常纠正、复核失败或无效、否决缺乏依据的负向复核、换题、插话、明确转向、发言人变化、私聊、历史禁读和复核预算耗尽。真人质量以独立真实留出评估为准。
 
 ## 真人自然对话路由验收
 

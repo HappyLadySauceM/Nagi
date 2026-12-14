@@ -336,40 +336,84 @@ func TestFlowReturnsFixedDefinition(t *testing.T) {
 }
 
 func TestDialogueEvidenceOnlyShowsRetainedSources(t *testing.T) {
-	record := intentcontracts.DecisionRecord{FlowVersion: intentdomain.FlowVersion, Steps: []intentcontracts.DecisionStep{
-		{NodeID: intentdomain.NodeContext, Detail: map[string]any{"TurnRefs": []any{"m1", "m2"}}},
-		{NodeID: intentdomain.NodeReview, Detail: map[string]any{
-			"EvidenceRefs": []any{"m1", "m2"},
-			"Judgment":     map[string]any{"addressee": "bot", "refs": []any{"m1", "m2"}},
+	for _, tc := range []struct {
+		label        string
+		version      int
+		allowHistory bool
+	}{
+		{"current", intentdomain.GroupParticipationFreezeVersion, true},
+		{"legacy v4", 4, true},
+		{"legacy v4 without history", 4, false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			record := intentcontracts.DecisionRecord{FlowVersion: intentdomain.FlowVersion, Steps: []intentcontracts.DecisionStep{
+				{NodeID: intentdomain.NodeContext, Detail: map[string]any{"TurnRefs": []any{"m1", "m2"}}},
+				{NodeID: intentdomain.NodeReview, Detail: map[string]any{
+					"EvidenceRefs": []any{"m1", "m2"},
+					"Judgment":     map[string]any{"addressee": "bot", "refs": []any{"m1", "m2"}},
+				}},
+				{NodeID: intentdomain.NodeDecision, Detail: map[string]any{
+					"ResponseObligation": "direct_name",
+					"ObligationRefs":     []any{"m1", "m2"},
+				}},
+			}}
+			input := intentdomain.SnapshotInput{Task: intentdomain.Task{Kind: "private"}}
+			input.Policy.AllowHistoryRead = tc.allowHistory
+			input.GroupParticipationFreeze = &intentdomain.GroupParticipationFreeze{
+				Version: tc.version,
+				Window:  json.RawMessage(`{"trigger_id":"m1","messages":[{"id":"m1","text":"retained source"},{"id":"m2","text":"revoked source"}]}`),
+				Messages: []intentdomain.ParticipationMessage{
+					{Alias: "m1", RowID: 101, PlatformMessageID: 10, SenderID: 11},
+					{Alias: "m2", RowID: 102, PlatformMessageID: 20, SenderID: 11},
+				},
+			}
+			messages := []map[string]any{{"sourceRowID": int64(101), "MessageID": int64(10), "SenderID": int64(11), "Text": "retained source"}}
+			checked := map[int64]int{}
+			attachDialogueEvidence(record, input, messages, func(row int64) bool {
+				checked[row]++
+				return row == 101
+			})
+			for _, step := range record.Steps {
+				if !tc.allowHistory {
+					if len(step.Evidence) != 0 {
+						t.Fatalf("unauthorized step = %+v", step)
+					}
+					continue
+				}
+				if len(step.Evidence) != 1 || step.Evidence[0].Text != "retained source" || step.Evidence[0].Kind != "m1" {
+					t.Fatalf("step = %+v", step)
+				}
+			}
+			payload, err := json.Marshal(record.Steps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			revokedChecks := 0
+			if tc.allowHistory {
+				revokedChecks = 1
+			}
+			if checked[101] != 0 || checked[102] != revokedChecks || strings.Contains(string(payload), "revoked source") ||
+				strings.Contains(string(payload), "SenderID") || strings.Contains(string(payload), "m2") {
+				t.Fatalf("checked = %+v, steps = %s", checked, payload)
+			}
+		})
+	}
+}
+
+func TestGetDialogueDecisionWithoutSnapshotStripsUnresolvedRefs(t *testing.T) {
+	record := intentcontracts.DecisionRecord{ID: 5, FlowVersion: intentdomain.FlowVersion, Steps: []intentcontracts.DecisionStep{
+		{NodeID: intentdomain.NodeDecision, Detail: map[string]any{
+			"DecisionSource":     "evidence",
+			"ResponseObligation": "direct_name",
+			"ObligationRefs":     []any{"private-evidence-alias"},
+			"Judgment":           map[string]any{"addressee": "bot", "refs": []any{"private-evidence-alias"}},
 		}},
 	}}
-	input := intentdomain.SnapshotInput{Task: intentdomain.Task{Kind: "private"}}
-	input.Policy.AllowHistoryRead = true
-	input.GroupParticipationFreeze = &intentdomain.GroupParticipationFreeze{
-		Version: intentdomain.GroupParticipationFreezeVersion,
-		Window:  json.RawMessage(`{"trigger_id":"m1","messages":[{"id":"m1","text":"retained source"},{"id":"m2","text":"revoked source"}]}`),
-		Messages: []intentdomain.ParticipationMessage{
-			{Alias: "m1", RowID: 101, PlatformMessageID: 10, SenderID: 11},
-			{Alias: "m2", RowID: 102, PlatformMessageID: 20, SenderID: 11},
-		},
-	}
-	messages := []map[string]any{{"MessageID": int64(10), "SenderID": int64(11), "Text": "retained source"}}
-	checked := map[int64]int{}
-	attachDialogueEvidence(record, input, messages, func(row int64) bool {
-		checked[row]++
-		return row == 101
-	})
-	for _, step := range record.Steps {
-		if len(step.Evidence) != 1 || step.Evidence[0].Text != "retained source" || step.Evidence[0].Kind != "m1" {
-			t.Fatalf("step = %+v", step)
-		}
-	}
-	payload, err := json.Marshal(record.Steps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked[101] != 1 || checked[102] != 1 || strings.Contains(string(payload), "revoked source") ||
-		strings.Contains(string(payload), "SenderID") || strings.Contains(string(payload), "m2") {
-		t.Fatalf("checked = %+v, steps = %s", checked, payload)
+	rec := httptest.NewRecorder()
+	newServer(&fakeReader{detail: record}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/intent/decisions/5", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "DecisionSource") ||
+		!strings.Contains(body, "direct_name") || strings.Contains(body, "private-evidence-alias") {
+		t.Fatalf("status = %d, body = %s", rec.Code, body)
 	}
 }

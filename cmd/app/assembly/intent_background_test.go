@@ -31,7 +31,7 @@ import (
 
 type backgroundResolver struct{ profile models.Profile }
 
-func TestDialogueReviewTimeoutOverHTTPKeepsFirstAnswer(t *testing.T) {
+func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedObligation(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
@@ -44,7 +44,7 @@ func TestDialogueReviewTimeoutOverHTTPKeepsFirstAnswer(t *testing.T) {
 			if strings.Contains(string(raw), "独立核对") {
 				t.Error("review instructions in the first request")
 			}
-			_, _ = io.WriteString(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`)
+			_, _ = io.WriteString(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"none"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`)
 		case 2:
 			if !strings.Contains(string(raw), "独立核对") {
 				t.Error("the second request did not carry review instructions")
@@ -63,13 +63,14 @@ func TestDialogueReviewTimeoutOverHTTPKeepsFirstAnswer(t *testing.T) {
 	in.Task.Segments = []ob.Segment{ob.At(ob.UserID(in.Task.BotID)), ob.Text(in.Task.Message.Text)}
 	answer, err := router.Decide(t.Context(), in)
 	if err != nil || !answer.Available || answer.BackgroundFailure != "" || answer.GroupParticipation == nil ||
-		answer.GroupParticipation.ReplyPath != intentdomain.ReplyPathOrdinary || answer.ExternalRequests != 2 ||
+		answer.GroupParticipation.ReplyPath != intentdomain.ReplyPathHistory || answer.ExternalRequests != 2 ||
 		answer.UnknownRequests != 0 || calls.Load() != 2 {
 		t.Fatalf("classification=%+v calls=%d err=%v", answer, calls.Load(), err)
 	}
 	freeze := answer.ParticipationFreeze
 	if freeze == nil || freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "timeout" ||
-		freeze.Dialogue.FinalStage != "first" || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
+		freeze.Dialogue.FinalStage != "evidence" || freeze.Dialogue.ResponseObligation != "protocol" ||
+		freeze.Dialogue.Final == nil || freeze.Dialogue.Final.ResponseNeed != "needed" || freeze.Dialogue.Final.ReplyPath != intentdomain.ReplyPathHistory || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
 		t.Fatalf("missing timed-out review in the decision snapshot: %+v", freeze)
 	}
 }

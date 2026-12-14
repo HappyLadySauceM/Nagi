@@ -41,9 +41,19 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 	meta := app.ParticipationMetadata(in)
 	before := transport.calls
 	firstRequest, reviewRequest := map[string]any{"status": "not_called", "requests": 0}, map[string]any{"status": "not_called", "requests": 0}
-	var firstRaw []byte
 	var usage domain.SemanticUsage
 	send := func(req contracts.GroupParticipationRequest, timeout time.Duration, call map[string]any) ([]byte, error) {
+		if sample.participant != nil {
+			for _, message := range window.Messages {
+				if message.ID == window.TriggerID {
+					participant := *sample.participant
+					participant.Alias = message.Sender
+					req.SpeakerBackgroundByAlias, req.UsesParticipantContext = true, true
+					req.Participant = &participant
+					break
+				}
+			}
+		}
 		call["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(infra.GroupParticipationPrompt(req, "systemone"))))
 		if transport.calls >= transport.limit {
 			call["status"] = "budget_skipped"
@@ -64,6 +74,14 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 			}
 		}
 		call["inputTokens"], call["outputTokens"] = observed.InputValue(), observed.OutputValue()
+		switch {
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(stage.Err(), context.DeadlineExceeded):
+			call["failure"] = "timeout"
+		case errors.Is(err, context.Canceled):
+			call["failure"] = "cancelled"
+		case err != nil:
+			call["failure"] = "model_error"
+		}
 		usage.InputTokens += observed.InputTokens
 		usage.OutputTokens += observed.OutputTokens
 		usage.InputResponses += observed.InputResponses
@@ -72,9 +90,7 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 		return raw, err
 	}
 	answer, audit, err := app.RunDialogueParticipation(window, func() ([]byte, error) {
-		raw, err := send(app.GroupParticipationRequest(window), experimentFirstTimeout, firstRequest)
-		firstRaw = raw
-		return raw, err
+		return send(app.GroupParticipationRequest(window), experimentFirstTimeout, firstRequest)
 	}, func(plan app.ParticipationReview) ([]byte, error) {
 		return send(plan.Request(), experimentReviewTimeout, reviewRequest)
 	})
@@ -102,12 +118,13 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 		row["reviewDecisionLatencyMs"] = audit.ReviewLatencyMS
 	}
 	if audit.First != nil {
-		first, _, _ := app.RunDialogueParticipation(window, func() ([]byte, error) { return firstRaw, nil }, nil)
+		first := app.FirstDialogueParticipation(window, *audit.First)
 		if first.Available {
 			row["firstAction"] = domain.EvaluateParticipationRules(in, first, meta).Action
-			if first.GroupParticipation != nil {
-				row["firstReplyPath"] = first.GroupParticipation.ReplyPath
-			}
+		}
+		if first.GroupParticipation != nil {
+			row["firstReplyPath"] = first.GroupParticipation.ReplyPath
+			row["firstAddressee"] = first.GroupParticipation.Addressee
 		}
 	}
 	writeParticipationObservation(row, sample, window, answer)
@@ -248,6 +265,10 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 				ReplyMode        string `json:"reply_mode"`
 				ConversationKind string `json:"conversation_kind"`
 				AllowHistoryRead *bool  `json:"allow_history_read"`
+				Participant      *struct {
+					DisplayName string                     `json:"display_name"`
+					Memories    []domain.ParticipantMemory `json:"memories"`
+				} `json:"synthetic_participant"`
 			}
 		}
 		if err := dec.Decode(&envelope); err == io.EOF {
@@ -287,6 +308,11 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		}
 		sample := cases[0]
 		sample.proactive, sample.historyGap = s.AllowProactive, *s.Truncated
+		if s.Participant != nil {
+			sample.participant = &domain.ParticipantContext{
+				QQID: "1000000000", DisplayName: s.Participant.DisplayName, Memories: s.Participant.Memories,
+			}
+		}
 		if s.ConversationKind == "private" {
 			sample.Input.Task.Kind = s.ConversationKind
 			sample.Input.Task.TargetID = sample.Input.Task.Message.SenderID

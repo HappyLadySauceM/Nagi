@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
 func TestExperimentRetiredBaselineDoesNotDispatch(t *testing.T) {
@@ -328,6 +330,91 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, addressee,
 	}
 }
 
+func TestDialogueGeneralE3Offline(t *testing.T) {
+	data, err := os.ReadFile("testdata/dialogue-consistency/inputs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := bytes.SplitN(data, []byte{'\n'}, 3)
+	for i, tc := range []struct {
+		id, addressee, path, refs, veto string
+		background                      bool
+		relative                        [2]int64
+	}{
+		{"general-85", "directed_to_other_person", "ordinary", "m3,m1,m2", "unverified_recipient", false, [2]int64{-30402, -22261}},
+		{"general-93", "directed_to_this_robot", "history_or_memory", "m3", "unverified_no_response", true, [2]int64{-55915, -47637}},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "inputs.jsonl")
+			if err := os.WriteFile(path, cases[i], 0600); err != nil {
+				t.Fatal(err)
+			}
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				var payload struct {
+					State struct {
+						Messages []struct {
+							AtMS int64 `json:"at_ms"`
+							QQ   struct{ Replies []string }
+						}
+						Background map[string]json.RawMessage `json:"speaker_background_untrusted"`
+					}
+				}
+				if err := json.Unmarshal(raw, &payload); err != nil {
+					t.Error(err)
+					return
+				}
+				msgs := payload.State.Messages
+				if len(msgs) != 3 || !slices.Equal(msgs[1].QQ.Replies, []string{"m1"}) ||
+					msgs[0].AtMS-msgs[2].AtMS != tc.relative[0] || msgs[1].AtMS-msgs[2].AtMS != tc.relative[1] {
+					t.Error("missing chronology or verified reply quote")
+				}
+				if (len(payload.State.Background) == 1) != tc.background || bytes.Contains(raw, []byte(tc.id)) ||
+					bytes.Contains(raw, []byte("acceptableActions")) {
+					t.Error("unexpected participant binding or evaluation data in model request")
+				}
+				refs := tc.refs
+				if requests.Add(1) == 2 && tc.background {
+					refs = "m3,m1,m2"
+				}
+				writeSystemOneParticipation(t, w, tc.addressee, "new", "none", tc.path, refs)
+			}))
+			defer server.Close()
+			var out bytes.Buffer
+			err := runExperiment(t.Context(), []string{"--variant", "E3", "--mode", "stub", "--model", "fixture", "--endpoint", server.URL,
+				"--max-requests", "2", "--turn-inputs", path, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256(cases[i]))}, &out)
+			if err != nil {
+				t.Fatalf("evaluate: %v\n%s", err, &out)
+			}
+			var row struct {
+				ID, Action, FirstAction, Addressee, ReplyPath, FirstReplyPath, BoundSourceId, BoundReplyId string
+				Dialogue                                                                                   domain.DialogueAudit
+			}
+			if err := json.Unmarshal(out.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			audit := row.Dialogue
+			if row.ID != tc.id || row.FirstAction != "silent" || row.FirstReplyPath != tc.path ||
+				row.Action != "reply" || row.Addressee != "bot" || row.ReplyPath != "history_or_memory" ||
+				row.BoundSourceId != "" || row.BoundReplyId != "" || requests.Load() != 2 ||
+				audit.TurnKind != "general" || audit.ResponseObligation != "delivered_turn" ||
+				audit.ReviewStatus != "rejected" || audit.ReviewVeto != tc.veto || audit.DecisionSource != "evidence" ||
+				audit.First == nil || !slices.Equal(audit.First.Refs, strings.Split(tc.refs, ",")) ||
+				audit.Final == nil || audit.Final.Relation != "new" {
+				t.Fatalf("unexpected observation: %s", &out)
+			}
+			if bytes.Contains(out.Bytes(), []byte("小岚")) || bytes.Contains(out.Bytes(), []byte("栗子南瓜汤")) {
+				t.Fatal("observation leaked fixture content")
+			}
+		})
+	}
+}
+
 func TestDialogue85E3Offline(t *testing.T) {
 	path := "testdata/dialogue-85/inputs.jsonl"
 	input, err := os.ReadFile(path)
@@ -342,17 +429,17 @@ func TestDialogue85E3Offline(t *testing.T) {
 		historyAllowed      bool
 	}{
 		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
-		{false, false, "unavailable", "silent", "silent", "ordinary", 2, true},
-		{false, false, "invalid_answer", "silent", "silent", "ordinary", 2, true},
-		{false, false, "applied", "silent", "silent", "ordinary", 2, true},
+		{false, false, "unavailable", "silent", "reply", "history_or_memory", 2, true},
+		{false, false, "invalid_answer", "silent", "reply", "history_or_memory", 2, true},
+		{false, false, "rejected", "silent", "reply", "history_or_memory", 2, true},
 		{false, true, "applied", "silent", "reply", "ordinary", 2, true},
 		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
-		{false, true, "applied", "silent", "reply", "ordinary", 2, true},
+		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{true, true, "applied", "reply", "reply", "history_or_memory", 2, true},
 		{false, false, "not_needed", "silent", "silent", "ordinary", 1, false},
-		{false, false, "budget_skipped", "silent", "silent", "ordinary", 1, true},
+		{false, false, "budget_skipped", "silent", "reply", "history_or_memory", 1, true},
 	}
 	var observedRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -458,7 +545,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 			row.FirstAction != tc.first || row.Action != tc.final || row.ReplyPath != tc.path ||
 			row.BoundReplyID != "" || row.Policy == "" || row.ObservationKind != "stub" ||
 			(row.Dialogue.FinalStage == "review") != (tc.reviewStatus == "applied") {
-			t.Fatalf("case %d: got %+v, expected %+v", i, row, tc)
+			t.Errorf("case %d: got %+v, expected %+v", i, row, tc)
 		}
 		t.Logf("E3_OBSERVATION %s", lines[i])
 	}

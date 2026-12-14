@@ -188,7 +188,7 @@ function contextAuthRows(detail: Record<string, unknown>): Array<[string, string
   ]
 }
 
-function ContextMessages({ detail }: { detail: Record<string, unknown> }) {
+function ContextMessages({ detail, dialogue }: { detail: Record<string, unknown>; dialogue?: boolean }) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   const messages = contextMessages(detail.Messages)
   return (
@@ -223,7 +223,7 @@ function ContextMessages({ detail }: { detail: Record<string, unknown> }) {
         </ul>
       ) : (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {typeof detail.HistoryCount === 'number' && detail.HistoryCount > 0
+          {!dialogue && typeof detail.HistoryCount === 'number' && detail.HistoryCount > 0
             ? `当时引用了 ${detail.HistoryCount} 条上下文，这次详情没有带上正文。`
             : '这条决策没有可展示的上下文正文。'}
         </p>
@@ -716,6 +716,40 @@ const DIALOGUE_CONFLICTS: Record<string, string> = {
   unanswered_invitation: '当前发言可能回应已送达的邀请或补充请求',
   confirmed_bot_quote: 'QQ 引用已核实为机器人的回复',
   speaker_preference_path: '当前问题可能需要查阅发言者的偏好',
+  response_obligation: '首判与已核实的回应义务冲突',
+  history_reply_path: '首判路径与查阅历史或记忆的需求不符',
+}
+
+const DIALOGUE_OBLIGATIONS: Record<string, string> = {
+  direct_name: '直接称呼机器人并提出待答问题或请求',
+  protocol: '@ 或引用已核实指向机器人，且有待答问题或请求',
+  delivered_turn: '延续已送达的交谈，且有待答问题或请求',
+  private: '私聊中提出待答问题或请求',
+}
+
+const DIALOGUE_OBLIGATION_BLOCKS: Record<string, string> = {
+  recipient_redirect: '正文明确改向他人或面向群体',
+  reported_speech: '正文是转述',
+  closed_or_rhetorical: '正文明确结束交谈或问题已解决',
+  rhetorical: '正文属于反问',
+  competing_exchange: '存在相竞争的交谈线索',
+  ambiguous_protocol: '协议指向不明确',
+}
+
+const DIALOGUE_REVIEW_VETOES: Record<string, string> = {
+  unverified_recipient: '复核改判收话人，缺少可核验的依据',
+  unverified_no_response: '复核判定无需回应，缺少可核验的依据',
+  history_path_conflict: '复核路径未满足查阅历史或记忆的需求',
+  task_relation_conflict: '复核采用的任务关系与证据不符',
+  control_not_allowed: '复核提出的控制动作超出允许范围',
+}
+
+const DIALOGUE_DECISION_SOURCES: Record<string, string> = {
+  first: '模型首判',
+  review: '模型复核',
+  evidence: '服务端依据证据修正',
+  discarded: '丢弃语义结论后按固定规则处理',
+  none: '固定规则降级',
 }
 
 const DIALOGUE_BRANCHES: Record<string, string> = {
@@ -723,7 +757,8 @@ const DIALOGUE_BRANCHES: Record<string, string> = {
   not_supported: '当前通道未提供复核',
   first_skipped: '跳过首判',
   first_unavailable: '首判不可用',
-  applied: '采用复核',
+  applied: '复核通过',
+  rejected: '复核未通过一致性校验',
   unavailable: '复核调用失败',
   timeout: '复核超时',
   invalid_answer: '复核答案无效',
@@ -777,6 +812,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
               ['期间有他人插话', detail.Interrupted],
               ['已送达回复允许换题', detail.TopicSwitchAllowed],
               ['历史读取', detail.HistoryAllowed],
+              ['语义窗口内的历史消息数', detail.DialogueHistoryCount],
             ]} />
           </Section>
           <DialogueEvidence node={node} />
@@ -785,7 +821,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
     case 'classify':
       return (
         <>
-          <DialogueJudgment value={detail.Judgment} title="首判结论" />
+          <DialogueJudgment value={detail.Judgment} title="模型首判原结论" />
           <DialogueEvidence node={node} />
         </>
       )
@@ -801,7 +837,15 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
               </ul>
             </Section>
           ) : null}
-          <DialogueJudgment value={detail.Judgment} title="复核结论" />
+          {typeof detail.ConsistencyChecked === 'boolean' && (
+            <Section title="一致性校验">
+              <FieldGrid rows={[
+                ['校验状态', detail.ConsistencyChecked ? '已执行' : '无可用首判'],
+                ['复核否决理由', sceneLabel(DIALOGUE_REVIEW_VETOES, detail.ReviewVeto)],
+              ]} />
+            </Section>
+          )}
+          <DialogueJudgment value={detail.Judgment} title="模型复核原结论" />
           <DialogueEvidence node={node} />
         </>
       )
@@ -816,14 +860,21 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           ]} />
         </Section>
       )
-    case 'decision':
+    case 'decision': {
+      const consistencyRecorded = typeof detail.ConsistencyChecked === 'boolean'
       return (
         <>
           <DecisionDetail detail={detail} sceneEngine />
-          <DialogueJudgment value={detail.Judgment} title="核实后的语义终判" />
+          <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" />
           <Section title="决策依据与请求">
+            {!consistencyRecorded && typeof detail.FinalStage === 'string' && (
+              <p className="text-xs text-muted-foreground">此历史记录没有按当前一致性规则校验，无法直接比较。</p>
+            )}
             <FieldGrid rows={[
-              ['采用的判定', sceneLabel({ first: '首判', review: '复核', discarded: '语义结论已丢弃，按固定规则处理', none: '固定规则降级' }, detail.FinalStage)],
+              ['语义裁决来源', sceneLabel(DIALOGUE_DECISION_SOURCES, detail.DecisionSource ?? detail.FinalStage)],
+              ['最终动作规则', detail.RuleID || undefined],
+              ['回应义务', consistencyRecorded ? sceneLabel(DIALOGUE_OBLIGATIONS, detail.ResponseObligation) ?? '未建立' : undefined],
+              ['义务排除依据', sceneLabel(DIALOGUE_OBLIGATION_BLOCKS, detail.ObligationBlock)],
               ['任务衔接', sceneLabel({ same_request: '延续同一请求', new_request: '开启新请求，不继承旧任务材料' }, detail.TaskScope)],
               ['收话人依据', sceneLabel(ADDRESS_REASONS, detail.AddressReason) ?? detail.AddressReason],
               ['降级原因', detail.FailureReason ? reasonText(String(detail.FailureReason)) : undefined],
@@ -836,6 +887,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           <DialogueEvidence node={node} />
         </>
       )
+    }
     default:
       return null
   }
@@ -898,7 +950,7 @@ function NodeRunBody({
   if (contextSheet) {
     return (
       <div className="grid items-start gap-5">
-        <ContextMessages detail={runNode.detail} />
+        <ContextMessages detail={runNode.detail} dialogue={dialogueFlow} />
         <div className="min-w-0">
           {conclusion}
           {dialogueFlow ? detail : (

@@ -263,6 +263,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		case answer.BackgroundFailure != "":
 			freeze.Dialogue.Final = nil
 			freeze.Dialogue.FinalStage = "discarded"
+			freeze.Dialogue.DecisionSource = "discarded"
 			freeze.Dialogue.FailureReason = answer.BackgroundFailure
 		case !answer.Available:
 			freeze.Dialogue.FailureReason = answer.FailureCode

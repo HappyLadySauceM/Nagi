@@ -6,7 +6,7 @@
 
 ```sh
 go run ./cmd/nagi-shadow -enable -bot 1 -group 2 <<'JSON'
-{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2,"Message":{"SenderID":3}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true},"GroupParticipation":true},"Classification":{"Available":true,"group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}},"Metadata":{}}
+{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"DialogueVersion":2,"Task":{"BotID":1,"Kind":"group","TargetID":2,"Message":{"SenderID":3}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true},"GroupParticipation":true},"Classification":{"Available":true,"group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}},"Metadata":{}}
 JSON
 ```
 

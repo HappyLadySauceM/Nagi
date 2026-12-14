@@ -244,3 +244,47 @@ func TestDialogueRunProjectsActualReviewBranch(t *testing.T) {
 		})
 	}
 }
+
+func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) {
+	window := RelationShadowInput{
+		HistoryAllowed: true,
+		TriggerID:      "m3",
+		Messages: []RelationShadowMessage{
+			{ID: "m1", rowID: 1, senderID: 10},
+			{ID: "m2", rowID: 2, senderID: 20},
+			{ID: "m3", rowID: 3, senderID: 10},
+		},
+	}
+	freeze := FreezeParticipationWindow(window)
+	first := &domain.ParticipationDecision{Addressee: "other", ResponseNeed: "none"}
+	reviewed := &domain.ParticipationDecision{Addressee: "bot", ResponseNeed: "none", Refs: []string{"m1"}}
+	final := &domain.ParticipationDecision{Addressee: "bot", ResponseNeed: "needed", Refs: []string{"m3"}}
+	freeze.Dialogue = &domain.DialogueAudit{
+		First: first, Reviewed: reviewed, Final: final, ReviewStatus: "rejected", FinalStage: "evidence",
+		ConflictReasons: []string{"response_obligation"}, ResponseObligation: "direct_name", ObligationRefs: []string{"m3"},
+		DecisionSource: "evidence", ReviewVeto: "unverified_no_response",
+	}
+	cls := domain.Classification{Available: true, ParticipationFreeze: freeze}
+	decision := domain.FinalDecision{Decision: domain.DecisionReply, FlowVersion: domain.FlowVersion}
+	decision.Steps = dialogueSteps(domain.Input{}, cls, domain.MetadataSignals{}, domain.HardRule{}, decision, true)
+	run := BuildRunFromDecision(decision, contracts.Delivery{})
+	if run.Nodes[1].Detail["DialogueHistoryCount"] != 2 || run.Nodes[1].Detail["HistoryCount"] != nil {
+		t.Fatalf("context = %+v", run.Nodes[1])
+	}
+	for i, want := range map[int]*domain.ParticipationDecision{2: first, 3: reviewed, 5: final} {
+		got, ok := run.Nodes[i].Detail["Judgment"].(*domain.ParticipationDecision)
+		if !ok || got.Addressee != want.Addressee || got.ResponseNeed != want.ResponseNeed || len(got.Refs) != 0 {
+			t.Fatalf("judgment at node %d = %+v", i, got)
+		}
+	}
+	review, result := run.Nodes[3], run.Nodes[5]
+	if review.Status != domain.NodeStatusExecuted || review.Detail["ReviewVeto"] != "unverified_no_response" ||
+		result.Detail["DecisionSource"] != "evidence" || result.Detail["ResponseObligation"] != "direct_name" ||
+		result.Detail["ObligationRefs"] != nil {
+		t.Fatalf("review = %+v, final = %+v", review, result)
+	}
+	refs, ok := decision.Steps[5].Detail["ObligationRefs"].([]string)
+	if !ok || len(refs) != 1 || refs[0] != "m3" {
+		t.Fatalf("original obligation refs = %+v", refs)
+	}
+}

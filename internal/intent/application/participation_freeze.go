@@ -100,6 +100,13 @@ func frozenParticipationAnswer(freeze *domain.GroupParticipationFreeze, window R
 	switch freeze.Dialogue.FinalStage {
 	case "first":
 		return DecodeGroupParticipation(window, []byte(freeze.First.Response))
+	case "evidence":
+		if freeze.Version == domain.GroupParticipationFreezeVersion && freeze.Dialogue.Final != nil {
+			raw, err := json.Marshal(freeze.Dialogue.Final)
+			if err == nil {
+				return DecodeGroupParticipation(window, raw)
+			}
+		}
 	case "review":
 		if freeze.Review != nil {
 			initial, ok := DecodeGroupParticipation(window, []byte(freeze.First.Response))
