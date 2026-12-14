@@ -331,7 +331,8 @@ const DIALOGUE_NEEDS: Record<string, string> = {
 }
 const DIALOGUE_SOCIAL_INTENTS: Record<string, string> = {
   greeting: '问候', listen: '倾听', celebrate: '庆祝', comfort: '安慰', playful: '玩笑',
-  invitation: '邀请', open_help: '公开求助',
+  invitation: '邀请', open_help: '公开求助', open_help_partial: '补充群友的回答',
+  listen_continuation: '让发言人继续讲',
 }
 const DIALOGUE_MEMORY_ACTIONS: Record<string, string> = {
   recall: '查找记忆', remember: '记住信息', correct: '更正记忆',

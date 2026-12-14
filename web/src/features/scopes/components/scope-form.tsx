@@ -168,6 +168,7 @@ function Section({
 
 interface ScopeFormProps {
   modelAvailability?: { generation: boolean; asr: boolean; tts: boolean }
+  canConfigureProactive?: boolean
   form: UseFormReturn<ScopeFormValues>
   disabled?: boolean
   /**
@@ -566,6 +567,7 @@ export function ScopeFormFields({
   section,
   modelAvailability,
   groupRole,
+  canConfigureProactive = false,
 }: ScopeFormProps) {
   const { register, formState, watch, setValue } = form
   const errors = formState.errors
@@ -694,6 +696,16 @@ export function ScopeFormFields({
             </Select>
           </FormField>
         </div>
+        {canConfigureProactive && (
+          <SwitchRow
+            id="allowProactive"
+            label="允许主动参与群聊"
+            description="意图回复模式下，群友公开求助且仍需要补充，或群聊有合适的话头时，可以接话。默认关闭。"
+            checked={watch('allowProactive')}
+            disabled={disabled}
+            onChange={(checked) => setValue('allowProactive', checked, { shouldDirty: true })}
+          />
+        )}
       </Section>
 
       <Section

@@ -147,6 +147,34 @@ func (_c *ScopePolicyCreate) SetNillableAllowHistoryRead(v *bool) *ScopePolicyCr
 	return _c
 }
 
+// SetAllowProactive sets the "allow_proactive" field.
+func (_c *ScopePolicyCreate) SetAllowProactive(v bool) *ScopePolicyCreate {
+	_c.mutation.SetAllowProactive(v)
+	return _c
+}
+
+// SetNillableAllowProactive sets the "allow_proactive" field if the given value is not nil.
+func (_c *ScopePolicyCreate) SetNillableAllowProactive(v *bool) *ScopePolicyCreate {
+	if v != nil {
+		_c.SetAllowProactive(*v)
+	}
+	return _c
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (_c *ScopePolicyCreate) SetProactiveVersion(v int64) *ScopePolicyCreate {
+	_c.mutation.SetProactiveVersion(v)
+	return _c
+}
+
+// SetNillableProactiveVersion sets the "proactive_version" field if the given value is not nil.
+func (_c *ScopePolicyCreate) SetNillableProactiveVersion(v *int64) *ScopePolicyCreate {
+	if v != nil {
+		_c.SetProactiveVersion(*v)
+	}
+	return _c
+}
+
 // SetMemoryAuthorizationEventID sets the "memory_authorization_event_id" field.
 func (_c *ScopePolicyCreate) SetMemoryAuthorizationEventID(v int64) *ScopePolicyCreate {
 	_c.mutation.SetMemoryAuthorizationEventID(v)
@@ -369,6 +397,14 @@ func (_c *ScopePolicyCreate) defaults() {
 		v := scopepolicy.DefaultAllowHistoryRead
 		_c.mutation.SetAllowHistoryRead(v)
 	}
+	if _, ok := _c.mutation.AllowProactive(); !ok {
+		v := scopepolicy.DefaultAllowProactive
+		_c.mutation.SetAllowProactive(v)
+	}
+	if _, ok := _c.mutation.ProactiveVersion(); !ok {
+		v := scopepolicy.DefaultProactiveVersion
+		_c.mutation.SetProactiveVersion(v)
+	}
 	if _, ok := _c.mutation.MinReplyIntervalMs(); !ok {
 		v := scopepolicy.DefaultMinReplyIntervalMs
 		_c.mutation.SetMinReplyIntervalMs(v)
@@ -493,6 +529,14 @@ func (_c *ScopePolicyCreate) createSpec() (*ScopePolicy, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AllowHistoryRead(); ok {
 		_spec.SetField(scopepolicy.FieldAllowHistoryRead, field.TypeBool, value)
 		_node.AllowHistoryRead = value
+	}
+	if value, ok := _c.mutation.AllowProactive(); ok {
+		_spec.SetField(scopepolicy.FieldAllowProactive, field.TypeBool, value)
+		_node.AllowProactive = value
+	}
+	if value, ok := _c.mutation.ProactiveVersion(); ok {
+		_spec.SetField(scopepolicy.FieldProactiveVersion, field.TypeInt64, value)
+		_node.ProactiveVersion = value
 	}
 	if value, ok := _c.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(scopepolicy.FieldMemoryAuthorizationEventID, field.TypeInt64, value)
@@ -742,6 +786,36 @@ func (u *ScopePolicyUpsert) SetAllowHistoryRead(v bool) *ScopePolicyUpsert {
 // UpdateAllowHistoryRead sets the "allow_history_read" field to the value that was provided on create.
 func (u *ScopePolicyUpsert) UpdateAllowHistoryRead() *ScopePolicyUpsert {
 	u.SetExcluded(scopepolicy.FieldAllowHistoryRead)
+	return u
+}
+
+// SetAllowProactive sets the "allow_proactive" field.
+func (u *ScopePolicyUpsert) SetAllowProactive(v bool) *ScopePolicyUpsert {
+	u.Set(scopepolicy.FieldAllowProactive, v)
+	return u
+}
+
+// UpdateAllowProactive sets the "allow_proactive" field to the value that was provided on create.
+func (u *ScopePolicyUpsert) UpdateAllowProactive() *ScopePolicyUpsert {
+	u.SetExcluded(scopepolicy.FieldAllowProactive)
+	return u
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (u *ScopePolicyUpsert) SetProactiveVersion(v int64) *ScopePolicyUpsert {
+	u.Set(scopepolicy.FieldProactiveVersion, v)
+	return u
+}
+
+// UpdateProactiveVersion sets the "proactive_version" field to the value that was provided on create.
+func (u *ScopePolicyUpsert) UpdateProactiveVersion() *ScopePolicyUpsert {
+	u.SetExcluded(scopepolicy.FieldProactiveVersion)
+	return u
+}
+
+// AddProactiveVersion adds v to the "proactive_version" field.
+func (u *ScopePolicyUpsert) AddProactiveVersion(v int64) *ScopePolicyUpsert {
+	u.Add(scopepolicy.FieldProactiveVersion, v)
 	return u
 }
 
@@ -1143,6 +1217,41 @@ func (u *ScopePolicyUpsertOne) SetAllowHistoryRead(v bool) *ScopePolicyUpsertOne
 func (u *ScopePolicyUpsertOne) UpdateAllowHistoryRead() *ScopePolicyUpsertOne {
 	return u.Update(func(s *ScopePolicyUpsert) {
 		s.UpdateAllowHistoryRead()
+	})
+}
+
+// SetAllowProactive sets the "allow_proactive" field.
+func (u *ScopePolicyUpsertOne) SetAllowProactive(v bool) *ScopePolicyUpsertOne {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.SetAllowProactive(v)
+	})
+}
+
+// UpdateAllowProactive sets the "allow_proactive" field to the value that was provided on create.
+func (u *ScopePolicyUpsertOne) UpdateAllowProactive() *ScopePolicyUpsertOne {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.UpdateAllowProactive()
+	})
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (u *ScopePolicyUpsertOne) SetProactiveVersion(v int64) *ScopePolicyUpsertOne {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.SetProactiveVersion(v)
+	})
+}
+
+// AddProactiveVersion adds v to the "proactive_version" field.
+func (u *ScopePolicyUpsertOne) AddProactiveVersion(v int64) *ScopePolicyUpsertOne {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.AddProactiveVersion(v)
+	})
+}
+
+// UpdateProactiveVersion sets the "proactive_version" field to the value that was provided on create.
+func (u *ScopePolicyUpsertOne) UpdateProactiveVersion() *ScopePolicyUpsertOne {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.UpdateProactiveVersion()
 	})
 }
 
@@ -1742,6 +1851,41 @@ func (u *ScopePolicyUpsertBulk) SetAllowHistoryRead(v bool) *ScopePolicyUpsertBu
 func (u *ScopePolicyUpsertBulk) UpdateAllowHistoryRead() *ScopePolicyUpsertBulk {
 	return u.Update(func(s *ScopePolicyUpsert) {
 		s.UpdateAllowHistoryRead()
+	})
+}
+
+// SetAllowProactive sets the "allow_proactive" field.
+func (u *ScopePolicyUpsertBulk) SetAllowProactive(v bool) *ScopePolicyUpsertBulk {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.SetAllowProactive(v)
+	})
+}
+
+// UpdateAllowProactive sets the "allow_proactive" field to the value that was provided on create.
+func (u *ScopePolicyUpsertBulk) UpdateAllowProactive() *ScopePolicyUpsertBulk {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.UpdateAllowProactive()
+	})
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (u *ScopePolicyUpsertBulk) SetProactiveVersion(v int64) *ScopePolicyUpsertBulk {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.SetProactiveVersion(v)
+	})
+}
+
+// AddProactiveVersion adds v to the "proactive_version" field.
+func (u *ScopePolicyUpsertBulk) AddProactiveVersion(v int64) *ScopePolicyUpsertBulk {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.AddProactiveVersion(v)
+	})
+}
+
+// UpdateProactiveVersion sets the "proactive_version" field to the value that was provided on create.
+func (u *ScopePolicyUpsertBulk) UpdateProactiveVersion() *ScopePolicyUpsertBulk {
+	return u.Update(func(s *ScopePolicyUpsert) {
+		s.UpdateProactiveVersion()
 	})
 }
 

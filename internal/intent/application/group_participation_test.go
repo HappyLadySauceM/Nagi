@@ -188,7 +188,9 @@ func TestV4CandidateActionRestoresDeliveredIDs(t *testing.T) {
 		{"answer despite interruption", "answer@t2", domain.ParticipationRequired, nil, true, true},
 		{"revise", "revise@t2", domain.ParticipationRequired, nil, true, true},
 		{"follow up", "follow_up@t2", domain.ParticipationRequired, nil, true, true},
-		{"social return", "social_return@t2", domain.ParticipationRequired, nil, true, true},
+		{"social return", "social_return@t2", domain.ParticipationRequired, func(w *RelationShadowInput) {
+			w.Interactions[0].Turns[0].Kind = "invitation"
+		}, true, true},
 		{"temporary interruption", "to_other", domain.ParticipationSilent, nil, false, true},
 		{"active alone does not answer", "ack", domain.ParticipationSilent, nil, false, true},
 		{"explicit other before old task", "revise@t2", domain.ParticipationSilent, func(w *RelationShadowInput) { w.Messages[3].QQ.Mentions = []string{"member_2"} }, false, true},
@@ -493,4 +495,107 @@ func TestV4PureQQTransferProducesAnAuditablePendingEffect(t *testing.T) {
 			t.Fatalf("pending task and audit disagreed about the protocol transfer: %+v %+v %v", p, audit, err)
 		}
 	}
+}
+
+func TestV4OptionalParticipationNeedsAnOpeningAndAuthority(t *testing.T) {
+	for _, tc := range []struct {
+		name, social, reason string
+		prepare              func(*RelationShadowInput, *domain.Input)
+		overrides            map[string]any
+	}{
+		{name: "open help", social: "open_help", reason: domain.ReasonOpenGroupReply},
+		{name: "room for a joke", social: "playful", reason: domain.ReasonOpenGroupReply},
+		{name: "help missing a detail", social: "open_help_partial", reason: domain.ReasonOpenGroupReply, overrides: map[string]any{"refs": []string{"m4", "m3"}}},
+		{name: "partial answer without proof", social: "open_help_partial", reason: domain.ReasonNoResponseNeeded},
+		{name: "disabled group", social: "open_help", reason: domain.ReasonProactiveDisabled, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.AllowProactive = false
+		}},
+		{name: "human already answered", social: "none", reason: domain.ReasonNoResponseNeeded},
+		{name: "needs an actual search", social: "open_help", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"capability_needs": []string{"tool"}}},
+		{name: "needs unavailable history", social: "open_help", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"information_needs": []string{"history"}}},
+		{name: "given to another person", social: "open_help", reason: domain.ReasonFocusOther, prepare: func(w *RelationShadowInput, _ *domain.Input) {
+			w.Messages[3].QQ.Replies = []string{"m3"}
+		}},
+		{name: "cooldown", social: "open_help", reason: domain.ReasonRateLimited, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Engine.ProactiveMinIntervalMS = 30000
+			in.Activity.LastReplyAt = in.Now.Add(-time.Second)
+		}},
+		{name: "hourly limit", social: "open_help", reason: domain.ReasonRateLimited, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.MaxRepliesPerHour, in.Activity.RepliesLastHour = 2, 2
+		}},
+		{name: "reply access denied", social: "open_help", reason: domain.ReasonNoResponseNeeded, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.EffectiveToolPermissions["qq.reply.current"] = false
+		}},
+		{name: "history access denied", social: "open_help", reason: domain.ReasonNoResponseNeeded, prepare: func(w *RelationShadowInput, in *domain.Input) {
+			w.HistoryAllowed, in.Policy.AllowHistoryRead = false, false
+		}},
+		{name: "mention only", social: "open_help", reason: domain.ReasonNotAddressed, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.ReplyMode = scope.ModeMentionOnly
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := participationTestWindow()
+			w.Messages[3].Text = "宿舍的窗纱破了，有人知道先找谁吗？"
+			w.Messages[2].Text = "物业能修，但我不知道怎么报。"
+			w.Messages[2].rowID, w.Messages[2].senderID = 3, 20
+			in := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group"}, Now: time.Now(),
+				Engine: domain.EngineConfig{AllowProactive: true}, Activity: domain.BotActivity{Known: true},
+				Policy: scope.Policy{Enabled: true, ReplyMode: scope.ModeIntentBased, StoreMessages: true,
+					AllowHistoryRead: true, AllowProactive: true, EffectiveToolPermissions: map[string]bool{"qq.reply.current": true}}}
+			if tc.prepare != nil {
+				tc.prepare(&w, &in)
+			}
+			fields := map[string]any{"social_intent": tc.social}
+			for key, value := range tc.overrides {
+				fields[key] = value
+			}
+			cls := ParseGroupParticipation(w, v4Answer("m4", "to_group", fields))
+			rule := domain.EvaluateHardRules(in, cls, domain.MetadataSignals{})
+			if rule.ReasonCode != tc.reason || (rule.Action == domain.DecisionReply) != (tc.reason == domain.ReasonOpenGroupReply) {
+				t.Fatalf("rule=%+v participation=%+v", rule, cls.GroupParticipation)
+			}
+			if tc.social == "open_help_partial" && rule.Action == domain.DecisionReply {
+				plan := domain.PlanReply(rule.Action, cls.GroupParticipation)
+				if len(plan.TaskMaterials) != 1 || plan.TaskMaterials[0].MessageID != 103 || plan.TaskMaterials[0].Role != "partial_answer" {
+					t.Fatalf("missing verified existing answer: %+v", plan)
+				}
+			}
+		})
+	}
+}
+
+func TestV4SocialInvitationAndListeningKeepTasksSeparate(t *testing.T) {
+	window := participationTestWindow()
+	window.Messages[3].Text = "我拿到资格了！"
+	window.Interactions[0].Turns[0].Kind = "invitation"
+	invitation := v4Answer("m4", "social_return@t2", map[string]any{"social_intent": "celebrate"})
+	requireAction := func(w RelationShadowInput, raw []byte, participation string, available bool) {
+		t.Helper()
+		cls := ParseGroupParticipation(w, raw)
+		if cls.Available != available || cls.GroupParticipation.Participation != participation || cls.GroupParticipation.TaskEffectTarget != nil {
+			t.Fatalf("unexpected classification: %+v", cls.GroupParticipation)
+		}
+	}
+	requireAction(window, invitation, domain.ParticipationRequired, true)
+	window.Messages[3].QQ.Replies = []string{"m3"}
+	requireAction(window, invitation, domain.ParticipationSilent, true)
+	window.Messages[3].QQ.Replies = nil
+	window.Messages[3].AtMS = (5 * time.Minute).Milliseconds()
+	requireAction(window, invitation, "", false)
+	window.Messages[3].AtMS = 0
+	window.Interactions[0].Turns[0].Kind = "clarification"
+	requireAction(window, invitation, "", false)
+
+	window.Messages[3].Text = "Nagi，听我讲讲今天的事。"
+	listen := v4Answer("m4", "direct_social", map[string]any{"social_intent": "listen"})
+	requireAction(window, listen, domain.ParticipationRequired, true)
+	window.Messages[3].Text = "Nagi，我刚讲到会议散了，后面的还没说完。"
+	window.Interactions[0].Turns[0].Kind = "social"
+	window.Interactions[0].Turns[0].ExpectedSlots = []string{domain.SocialListening}
+	continuation := v4Answer("m4", "direct_social", map[string]any{"social_intent": "listen_continuation"})
+	requireAction(window, continuation, domain.ParticipationSilent, true)
+	requireAction(window, listen, domain.ParticipationSilent, true)
+	requireAction(window, v4Answer("m4", "new_to_bot", nil), domain.ParticipationRequired, true)
+	window.Messages[3].Text = "KK 想听我的故事吗？"
+	requireAction(window, v4Answer("m4", "to_other", nil), domain.ParticipationSilent, true)
 }

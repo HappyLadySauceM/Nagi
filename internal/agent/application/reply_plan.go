@@ -9,6 +9,7 @@ import (
 
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
@@ -48,7 +49,7 @@ func matchesPlanMaterial(material intentdomain.ReplyMaterial, m intentdomain.Mes
 }
 
 func planTools(p *intentdomain.ReplyPlan) bool {
-	return p.NeedsCapability("tool") || p.NeedsCapability("media")
+	return !p.SocialTurn() && (p.NeedsCapability("tool") || p.NeedsCapability("media"))
 }
 
 func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
@@ -64,11 +65,20 @@ func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
 	case intentdomain.ReplyStyleAcknowledge:
 		w.WriteString("简短接住这句话。\n")
 	case intentdomain.ReplyStyleListen:
-		w.WriteString("简短回应并把话留给当前发言人，等对方讲完。\n")
+		w.WriteString("简短表达正在听，把话留给当前发言人。省略建议、分析和追问。\n")
 	case intentdomain.ReplyStyleEmpathize:
 		w.WriteString("以简短回应表达理解，遵守当前发言人提出的交流边界。\n")
 	case intentdomain.ReplyStyleCasualChat:
 		w.WriteString("按当前对话轻松回应。\n")
+	}
+	if p.SocialTurn() {
+		w.WriteString("一两句接住当前情绪，允许自然结束。社交答复无需附赠方案或例行追问。只承诺可以在线上实际完成的行为，线下邀约礼貌接话，保持线上助手身份。\n")
+		if p.SocialIntent == "celebrate" || p.Action == "social_return" {
+			w.WriteString("报喜时先接住好消息；用了已送达的邀请时，只沿用邀请相关的来由。\n")
+		}
+	}
+	if p.Participation == intentdomain.ParticipationOptional {
+		w.WriteString("用一条简短回复提供这场群聊确实缺少的帮助或自然接话，避开真人已经讲清楚的内容。只补能可靠提供的部分。\n")
 	}
 	if len(p.TaskMaterials) == 0 {
 		w.WriteString("以当前请求为本轮任务，只有与当前问题直接相关的证据可用。\n")
@@ -93,6 +103,12 @@ func markPlanMessage(task intentdomain.Task, message intentdomain.Message, text 
 		return "[绑定原请求] " + text
 	case "delivered_reply":
 		return "[绑定已送达答复] " + text
+	case "delivered_invitation":
+		return "[已送达的社交邀请] " + text
+	case "invitation_context":
+		return "[社交邀请的来由] " + text
+	case "partial_answer":
+		return "[群友已经提供的部分答案] " + text
 	case "supplement", "correction":
 		return "[已绑定补充或更正] " + text
 	default:
@@ -178,4 +194,19 @@ func (r *Replier) recallPlannedMemory(ctx context.Context, task intentdomain.Tas
 		audit.Outcome = "matched"
 	}
 	return items, audit
+}
+
+func replyInteractionFocus(plan *intentdomain.ReplyPlan, suggestion, text string) (outboundcontracts.InteractionFocus, bool) {
+	focus, valid := outboundcontracts.ParseInteractionFocus([]byte(suggestion), text)
+	if !valid || plan == nil {
+		return focus, valid
+	}
+	if plan.Participation == intentdomain.ParticipationOptional || plan.ReplyStyle == intentdomain.ReplyStyleListen {
+		return outboundcontracts.InteractionFocus{}, false
+	}
+	if focus.Kind == "invitation" {
+		return focus, plan.SocialTurn() || focus.TopicSwitchAllowed && plan.Action == "new_to_bot" &&
+			plan.Binding == nil && len(plan.TaskMaterials) == 0
+	}
+	return focus, !plan.SocialTurn()
 }

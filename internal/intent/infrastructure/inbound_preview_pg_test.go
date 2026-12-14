@@ -170,7 +170,22 @@ func TestInboundPreviewRepositoryHistoricalWindow(t *testing.T) {
 			if err := repo.RecheckInbound(ctx, snapshot); err != nil {
 				t.Fatalf("stable evidence failed recheck: %v", err)
 			}
+			if snapshot.Input.Policy.AllowProactive {
+				t.Fatal("template must not allow proactive participation in the preview")
+			}
 			if scenario.kind == "group" {
+				exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read,reply_mode,allow_proactive,proactive_version)
+ VALUES($1,'group',$2,true,true,true,'intent_based',true,1)`, bot, tuple.TargetID)
+				active, err := repo.ReadInbound(ctx, tuple, trigger, true)
+				if err != nil || !active.Input.Policy.AllowProactive || !active.Input.Activity.Known || active.Input.Policy.ProactiveVersion != 1 {
+					t.Fatalf("preview did not load independent proactive settings: %+v %v", active.Input, err)
+				}
+				exec(`UPDATE scope_policies SET allow_proactive=false,proactive_version=2 WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, tuple.TargetID)
+				if err := repo.RecheckInbound(ctx, active); !errors.Is(err, access.ErrDenied) {
+					t.Fatalf("preview retained stale proactive permission: %v", err)
+				}
+				exec(`DELETE FROM scope_policies WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, tuple.TargetID)
+
 				exec(`UPDATE messages SET control_kind='' WHERE id=$1`, control)
 				completeTurn(control, laterReply, 507, laterReplyAt)
 				exec(`UPDATE intent_interaction_turns SET transitions=jsonb_build_array(jsonb_build_object(

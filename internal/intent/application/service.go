@@ -855,6 +855,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 		if task.Kind == "private" && !task.HasPrivatePeer() {
 			return nil
 		}
+		if decision.ReasonCode == domain.ReasonOpenGroupReply && !runtime.Engine.AllowProactive {
+			return nil
+		}
 		if decision.Snapshot != nil {
 			frozen := decision.Snapshot.Input.Policy
 			current, err := scopecontracts.ResolveConversation(ctx, d.scopes, task.BotID, task.Kind, task.TargetID)
@@ -865,6 +868,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 			if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly ||
 				frozen.ReplyMode != "" && current.ReplyMode != frozen.ReplyMode ||
 				usedHistory && (!current.AllowHistoryRead || current.Version != frozen.Version || current.TemplateVersion != frozen.TemplateVersion) {
+				return nil
+			}
+			if decision.ReasonCode == domain.ReasonOpenGroupReply && !current.AllowProactive {
 				return nil
 			}
 			_, explicit := current.ToolPermissions["qq.reply.current"]
@@ -897,13 +903,18 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 					task.ReplyPlan = domain.PlanReply(decision.Decision, p)
 					task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
 					for _, message := range history {
+						if slices.ContainsFunc(task.ReplyPlan.TaskMaterials, func(material domain.ReplyMaterial) bool {
+							return material.RowID == message.RowID && material.MessageID == message.MessageID && material.SenderID == message.SenderID
+						}) {
+							continue
+						}
 						task.ReplyPlan.HistoryMaterials = append(task.ReplyPlan.HistoryMaterials, domain.ReplyMaterial{RowID: message.RowID, MessageID: message.MessageID, SenderID: message.SenderID, Role: replyEvidenceRole(task, message)})
 					}
 					task.ReplyPath = task.ReplyPlan.Path()
 				} else {
 					task.ReplyPath = p.ReplyPath
 				}
-				task.MergeBeforeSend = task.Kind == "group" && (p.Relation == domain.GroupRelationDirected || p.Relation == domain.GroupRelationOpen ||
+				task.MergeBeforeSend = task.Kind == "group" && !task.ReplyPlan.SocialTurn() && (p.Relation == domain.GroupRelationDirected ||
 					p.Relation == domain.GroupRelationContinuation && p.CandidateBound)
 			}
 		}

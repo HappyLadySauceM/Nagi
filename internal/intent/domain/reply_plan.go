@@ -28,6 +28,7 @@ type ReplyNeeds struct {
 
 type ReplyPlan struct {
 	Participation, ReplyStyle, Action, Addressee string
+	SocialIntent                                 string
 	Binding                                      *GroupTurnBinding
 	InformationNeeds, CapabilityNeeds            []string
 	TaskMaterials, Supplements, HistoryMaterials []ReplyMaterial
@@ -67,7 +68,7 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 		plan.Participation = ParticipationOptional
 	}
 	plan.Action, _, _ = strings.Cut(result.Action, "@")
-	plan.Addressee = result.Addressee
+	plan.Addressee, plan.SocialIntent = result.Addressee, result.SocialIntent
 	plan.InformationNeeds = slices.Clone(result.InformationNeeds)
 	plan.CapabilityNeeds = slices.Clone(result.CapabilityNeeds)
 	if result.CandidateBound && result.TaskScope != "new_request" {
@@ -75,21 +76,29 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 			binding := *result.Binding
 			plan.Binding = &binding
 		}
+	}
+	if plan.Participation == ParticipationOptional || result.CandidateBound && result.TaskScope != "new_request" {
 		plan.TaskMaterials = slices.Clone(result.TaskMaterials)
 	}
 	switch {
 	case result.MessageState == MessageStateIncomplete:
 		plan.ReplyStyle = ReplyStyleClarify
-	case result.SocialIntent == "listen":
+	case plan.Action == "direct_social" && result.SocialIntent == SocialListening:
 		plan.ReplyStyle = ReplyStyleListen
-	case result.SocialIntent == "comfort":
+	case plan.Action == "direct_social" && result.SocialIntent == "comfort":
 		plan.ReplyStyle = ReplyStyleEmpathize
 	case plan.Action == "ack":
 		plan.ReplyStyle = ReplyStyleAcknowledge
-	case plan.Action == "direct_social" || plan.Action == "social_return":
+	case plan.SocialTurn() || plan.Participation == ParticipationOptional && plan.SocialIntent == "playful":
 		plan.ReplyStyle = ReplyStyleCasualChat
 	case plan.Action == "answer" || plan.Action == "revise":
 		plan.ReplyStyle = ReplyStyleCompleteTask
 	}
 	return plan
+}
+
+// SocialTurn reports whether this reply is a social exchange with the current speaker.
+// SocialTurn 判断本轮是否在与当前发言者进行社交交流。
+func (p *ReplyPlan) SocialTurn() bool {
+	return p != nil && (p.Action == "direct_social" || p.Action == "social_return")
 }

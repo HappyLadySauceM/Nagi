@@ -86,7 +86,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		Activity: domain.BotActivity{Known: true},
 		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, AllowMemoryRead: memoryAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
 	}, participant: st.SyntheticParticipant, mentionNames: map[int64]string{1: role.CallName}}
-	in.Engine.AllowProactive = st.AllowProactive
+	in.Engine.AllowProactive, in.Policy.AllowProactive = st.AllowProactive, st.AllowProactive
 	ids := make(map[string]int64, len(st.Messages))
 	senders := map[string]int64{st.SelfSender: 1}
 	senderID := func(sender string) int64 {

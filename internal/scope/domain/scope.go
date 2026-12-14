@@ -81,6 +81,8 @@ type Policy struct {
 	AllowMemoryWrite bool
 	AllowMemoryRead  bool
 	AllowHistoryRead bool
+	AllowProactive   bool
+	ProactiveVersion int64
 
 	MinReplyIntervalMS int
 	MaxRepliesPerHour  int
@@ -138,6 +140,9 @@ func Default(t ScopeType, scopeID int64) Policy {
 // WithDefaults 仅补齐缺少回复模式的旧策略。零值现在是有效取值（表示不限），
 // 因此不会在此覆盖发送上限。
 func (p Policy) WithDefaults() Policy {
+	if p.ScopeType != ScopeGroup || p.ScopeID <= 0 || p.Source == "default" {
+		p.AllowProactive, p.ProactiveVersion = false, 0
+	}
 	if !p.ReplyMode.Valid() {
 		p.ReplyMode = ModeMentionOnly
 	}
@@ -155,6 +160,9 @@ func (p Policy) Validate() error {
 	}
 	if !p.ReplyMode.Valid() {
 		return fmt.Errorf("scope: invalid reply mode %q", p.ReplyMode)
+	}
+	if p.AllowProactive && (p.ScopeType != ScopeGroup || p.ScopeID == 0) {
+		return fmt.Errorf("scope: proactive participation requires a specific group")
 	}
 	if p.MinReplyIntervalMS < 0 || p.MaxRepliesPerHour < 0 {
 		return fmt.Errorf("scope: policy numbers must not be negative")

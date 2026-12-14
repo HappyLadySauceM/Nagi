@@ -342,6 +342,7 @@ export interface ScopeForm {
   enabled: boolean
   replyMode: ReplyMode
   storeMessages: boolean
+  allowProactive: boolean
   allowHistoryRead: boolean
   allowMemoryRead: boolean
   allowMemoryWrite: boolean

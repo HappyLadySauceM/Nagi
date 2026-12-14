@@ -106,6 +106,16 @@ func AllowHistoryRead(v bool) predicate.ScopePolicy {
 	return predicate.ScopePolicy(sql.FieldEQ(FieldAllowHistoryRead, v))
 }
 
+// AllowProactive applies equality check predicate on the "allow_proactive" field. It's identical to AllowProactiveEQ.
+func AllowProactive(v bool) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldEQ(FieldAllowProactive, v))
+}
+
+// ProactiveVersion applies equality check predicate on the "proactive_version" field. It's identical to ProactiveVersionEQ.
+func ProactiveVersion(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldEQ(FieldProactiveVersion, v))
+}
+
 // MemoryAuthorizationEventID applies equality check predicate on the "memory_authorization_event_id" field. It's identical to MemoryAuthorizationEventIDEQ.
 func MemoryAuthorizationEventID(v int64) predicate.ScopePolicy {
 	return predicate.ScopePolicy(sql.FieldEQ(FieldMemoryAuthorizationEventID, v))
@@ -429,6 +439,56 @@ func AllowHistoryReadEQ(v bool) predicate.ScopePolicy {
 // AllowHistoryReadNEQ applies the NEQ predicate on the "allow_history_read" field.
 func AllowHistoryReadNEQ(v bool) predicate.ScopePolicy {
 	return predicate.ScopePolicy(sql.FieldNEQ(FieldAllowHistoryRead, v))
+}
+
+// AllowProactiveEQ applies the EQ predicate on the "allow_proactive" field.
+func AllowProactiveEQ(v bool) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldEQ(FieldAllowProactive, v))
+}
+
+// AllowProactiveNEQ applies the NEQ predicate on the "allow_proactive" field.
+func AllowProactiveNEQ(v bool) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldNEQ(FieldAllowProactive, v))
+}
+
+// ProactiveVersionEQ applies the EQ predicate on the "proactive_version" field.
+func ProactiveVersionEQ(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldEQ(FieldProactiveVersion, v))
+}
+
+// ProactiveVersionNEQ applies the NEQ predicate on the "proactive_version" field.
+func ProactiveVersionNEQ(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldNEQ(FieldProactiveVersion, v))
+}
+
+// ProactiveVersionIn applies the In predicate on the "proactive_version" field.
+func ProactiveVersionIn(vs ...int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldIn(FieldProactiveVersion, vs...))
+}
+
+// ProactiveVersionNotIn applies the NotIn predicate on the "proactive_version" field.
+func ProactiveVersionNotIn(vs ...int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldNotIn(FieldProactiveVersion, vs...))
+}
+
+// ProactiveVersionGT applies the GT predicate on the "proactive_version" field.
+func ProactiveVersionGT(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldGT(FieldProactiveVersion, v))
+}
+
+// ProactiveVersionGTE applies the GTE predicate on the "proactive_version" field.
+func ProactiveVersionGTE(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldGTE(FieldProactiveVersion, v))
+}
+
+// ProactiveVersionLT applies the LT predicate on the "proactive_version" field.
+func ProactiveVersionLT(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldLT(FieldProactiveVersion, v))
+}
+
+// ProactiveVersionLTE applies the LTE predicate on the "proactive_version" field.
+func ProactiveVersionLTE(v int64) predicate.ScopePolicy {
+	return predicate.ScopePolicy(sql.FieldLTE(FieldProactiveVersion, v))
 }
 
 // MemoryAuthorizationEventIDEQ applies the EQ predicate on the "memory_authorization_event_id" field.

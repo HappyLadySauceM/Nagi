@@ -185,6 +185,41 @@ func (_u *ScopePolicyUpdate) SetNillableAllowHistoryRead(v *bool) *ScopePolicyUp
 	return _u
 }
 
+// SetAllowProactive sets the "allow_proactive" field.
+func (_u *ScopePolicyUpdate) SetAllowProactive(v bool) *ScopePolicyUpdate {
+	_u.mutation.SetAllowProactive(v)
+	return _u
+}
+
+// SetNillableAllowProactive sets the "allow_proactive" field if the given value is not nil.
+func (_u *ScopePolicyUpdate) SetNillableAllowProactive(v *bool) *ScopePolicyUpdate {
+	if v != nil {
+		_u.SetAllowProactive(*v)
+	}
+	return _u
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (_u *ScopePolicyUpdate) SetProactiveVersion(v int64) *ScopePolicyUpdate {
+	_u.mutation.ResetProactiveVersion()
+	_u.mutation.SetProactiveVersion(v)
+	return _u
+}
+
+// SetNillableProactiveVersion sets the "proactive_version" field if the given value is not nil.
+func (_u *ScopePolicyUpdate) SetNillableProactiveVersion(v *int64) *ScopePolicyUpdate {
+	if v != nil {
+		_u.SetProactiveVersion(*v)
+	}
+	return _u
+}
+
+// AddProactiveVersion adds value to the "proactive_version" field.
+func (_u *ScopePolicyUpdate) AddProactiveVersion(v int64) *ScopePolicyUpdate {
+	_u.mutation.AddProactiveVersion(v)
+	return _u
+}
+
 // SetMemoryAuthorizationEventID sets the "memory_authorization_event_id" field.
 func (_u *ScopePolicyUpdate) SetMemoryAuthorizationEventID(v int64) *ScopePolicyUpdate {
 	_u.mutation.ResetMemoryAuthorizationEventID()
@@ -505,6 +540,15 @@ func (_u *ScopePolicyUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.AllowHistoryRead(); ok {
 		_spec.SetField(scopepolicy.FieldAllowHistoryRead, field.TypeBool, value)
 	}
+	if value, ok := _u.mutation.AllowProactive(); ok {
+		_spec.SetField(scopepolicy.FieldAllowProactive, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ProactiveVersion(); ok {
+		_spec.SetField(scopepolicy.FieldProactiveVersion, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProactiveVersion(); ok {
+		_spec.AddField(scopepolicy.FieldProactiveVersion, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(scopepolicy.FieldMemoryAuthorizationEventID, field.TypeInt64, value)
 	}
@@ -777,6 +821,41 @@ func (_u *ScopePolicyUpdateOne) SetNillableAllowHistoryRead(v *bool) *ScopePolic
 	if v != nil {
 		_u.SetAllowHistoryRead(*v)
 	}
+	return _u
+}
+
+// SetAllowProactive sets the "allow_proactive" field.
+func (_u *ScopePolicyUpdateOne) SetAllowProactive(v bool) *ScopePolicyUpdateOne {
+	_u.mutation.SetAllowProactive(v)
+	return _u
+}
+
+// SetNillableAllowProactive sets the "allow_proactive" field if the given value is not nil.
+func (_u *ScopePolicyUpdateOne) SetNillableAllowProactive(v *bool) *ScopePolicyUpdateOne {
+	if v != nil {
+		_u.SetAllowProactive(*v)
+	}
+	return _u
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (_u *ScopePolicyUpdateOne) SetProactiveVersion(v int64) *ScopePolicyUpdateOne {
+	_u.mutation.ResetProactiveVersion()
+	_u.mutation.SetProactiveVersion(v)
+	return _u
+}
+
+// SetNillableProactiveVersion sets the "proactive_version" field if the given value is not nil.
+func (_u *ScopePolicyUpdateOne) SetNillableProactiveVersion(v *int64) *ScopePolicyUpdateOne {
+	if v != nil {
+		_u.SetProactiveVersion(*v)
+	}
+	return _u
+}
+
+// AddProactiveVersion adds value to the "proactive_version" field.
+func (_u *ScopePolicyUpdateOne) AddProactiveVersion(v int64) *ScopePolicyUpdateOne {
+	_u.mutation.AddProactiveVersion(v)
 	return _u
 }
 
@@ -1129,6 +1208,15 @@ func (_u *ScopePolicyUpdateOne) sqlSave(ctx context.Context) (_node *ScopePolicy
 	}
 	if value, ok := _u.mutation.AllowHistoryRead(); ok {
 		_spec.SetField(scopepolicy.FieldAllowHistoryRead, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.AllowProactive(); ok {
+		_spec.SetField(scopepolicy.FieldAllowProactive, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ProactiveVersion(); ok {
+		_spec.SetField(scopepolicy.FieldProactiveVersion, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProactiveVersion(); ok {
+		_spec.AddField(scopepolicy.FieldProactiveVersion, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.MemoryAuthorizationEventID(); ok {
 		_spec.SetField(scopepolicy.FieldMemoryAuthorizationEventID, field.TypeInt64, value)

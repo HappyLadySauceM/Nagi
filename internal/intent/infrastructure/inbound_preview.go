@@ -127,14 +127,15 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 	cutoff := r.cutoff()
 	var dbCutoff *time.Time
 	err = tx.QueryRowContext(ctx, `SELECT c.id,m.created_at,COALESCE(m.platform_message_id,0),m.text_content,`+relationShadowSegmentsSQL+`,
- p.send_permit_instance,p.version,p.reply_mode,p.allow_history_read,p.allow_memory_read,p.min_reply_interval_ms,p.max_replies_per_hour,
+ p.send_permit_instance,p.version,p.reply_mode,p.allow_history_read,p.allow_memory_read,
+ (c.kind='group' AND p.scope_id=c.target_id AND p.allow_proactive),p.proactive_version,p.min_reply_interval_ms,p.max_replies_per_hour,
  CASE WHEN `+previewRetentionDaysSQL+`>0 THEN statement_timestamp()-make_interval(days=>`+previewRetentionDaysSQL+`) END,
  EXISTS(SELECT 1 FROM intent_silences s WHERE s.bot_id=c.bot_id AND s.scope_type=c.kind AND s.scope_id=c.target_id
   AND s.user_id=m.sender_id AND s.state='active' AND s.expires_at>statement_timestamp())`+
 		inboundPreviewSourceSQL+inboundPreviewTupleSQL+` AND m.id=$6`,
 		cutoff, s.BotID, s.Kind, s.TargetID, s.SenderID, rowID).
 		Scan(&in.Task.ConversationID, &trigger.CreatedAt, &trigger.MessageID, &trigger.Text, &raw,
-			&out.PolicyKey, &p.Version, &p.ReplyMode, &p.AllowHistoryRead, &p.AllowMemoryRead,
+			&out.PolicyKey, &p.Version, &p.ReplyMode, &p.AllowHistoryRead, &p.AllowMemoryRead, &p.AllowProactive, &p.ProactiveVersion,
 			&p.MinReplyIntervalMS, &p.MaxRepliesPerHour, &dbCutoff, &out.Silenced)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, access.ErrDenied
@@ -146,6 +147,22 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 		return out, err
 	}
 	in.Task.Segments, in.Task.ReplyMode, in.Now = trigger.Segments, p.ReplyMode, trigger.CreatedAt
+	if p.AllowProactive {
+		err = tx.QueryRowContext(ctx, `WITH activity AS (
+ SELECT CASE WHEN status IN ('sent','unknown','sending') AND updated_at<=$2 THEN updated_at END AS spoke_at,created_at AS reserved_at
+ FROM agent_outbound_messages WHERE conversation_id=$1 AND status IN ('prepared','sending','sent','unknown') AND created_at<=$2
+ UNION ALL
+ SELECT created_at,created_at FROM messages WHERE conversation_id=$1 AND direction='outgoing'
+  AND outbound_id IS NULL AND sent_status IN ('sent','unknown') AND created_at<=$2
+ )
+ SELECT COALESCE(max(spoke_at),'0001-01-01 00:00:00+00'::timestamptz),
+    count(*) FILTER(WHERE reserved_at>$2::timestamptz-interval '1 hour') FROM activity`,
+			in.Task.ConversationID, in.Now).Scan(&in.Activity.LastReplyAt, &in.Activity.RepliesLastHour)
+		if err != nil {
+			return out, err
+		}
+		in.Engine.AllowProactive, in.Activity.Known = true, true
+	}
 	p.AllowHistoryRead = p.AllowHistoryRead && withHistory
 	in.HistoryWindowSkipped = !p.AllowHistoryRead
 	if s.Kind == "group" && p.AllowHistoryRead {

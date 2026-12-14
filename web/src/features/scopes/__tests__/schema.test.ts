@@ -7,6 +7,7 @@ const validValues = {
   enabled: true,
   replyMode: 'mention_only',
   storeMessages: true,
+  allowProactive: false,
   allowHistoryRead: false,
   allowMemoryRead: false,
   allowMemoryWrite: false,

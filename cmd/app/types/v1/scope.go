@@ -18,6 +18,7 @@ type PolicyUpdate struct {
 	AllowMemoryWrite   bool            `json:"allow_memory_write"`
 	AllowMemoryRead    bool            `json:"allow_memory_read"`
 	AllowHistoryRead   bool            `json:"allow_history_read"`
+	AllowProactive     bool            `json:"allow_proactive"`
 	MinReplyIntervalMS int             `json:"min_reply_interval_ms"`
 	MaxRepliesPerHour  int             `json:"max_replies_per_hour"`
 	ToolPermissions    map[string]bool `json:"tool_permissions"`

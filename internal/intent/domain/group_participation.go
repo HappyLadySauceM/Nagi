@@ -56,6 +56,7 @@ const (
 	ParticipationRequired = "required"
 	ParticipationOptional = "optional"
 	ParticipationSilent   = "silent"
+	SocialListening       = "listen"
 )
 
 type GroupParticipationResult struct {
@@ -165,11 +166,13 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 
 	case p.Relation == GroupRelationOpen:
 		switch {
-		case !in.Engine.AllowProactive:
+		case !in.Engine.AllowProactive || !in.Policy.AllowProactive:
 			return silent(ReasonProactiveDisabled)
 		case !in.Activity.Known || proactiveRateExceeded(in):
 			return silent(ReasonRateLimited)
 		case !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current"):
+			return silent(ReasonNoResponseNeeded)
+		case p.DialogueVersion == DialogueVersion && (p.Participation != ParticipationOptional || len(p.CapabilityNeeds) != 0 || len(p.InformationNeeds) != 0):
 			return silent(ReasonNoResponseNeeded)
 		case p.MessageState == MessageStateComplete && p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
 			return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonOpenGroupReply}
