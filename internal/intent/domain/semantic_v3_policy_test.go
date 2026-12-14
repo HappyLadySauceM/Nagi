@@ -25,7 +25,7 @@ func TestGroupParticipationSameTextInDifferentContexts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := withEngine(testInput("group", testPolicy()), testEngine())
-			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead = true, true, true
+			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead, in.Policy.AllowProactive = true, true, true, true
 			in.Activity.Known = true
 			in.Policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
 			in.Task.BotID = 100
@@ -89,7 +89,7 @@ func TestGroupParticipationGates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := withEngine(testInput("group", testPolicy()), testEngine())
-			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead = true, true, true
+			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead, in.Policy.AllowProactive = true, true, true, true
 			in.Activity.Known = true
 			in.Task.BotID = 100
 			cls := Classification{Available: true, GroupParticipation: &GroupParticipationResult{

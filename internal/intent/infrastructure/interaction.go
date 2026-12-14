@@ -133,6 +133,7 @@ var projectInteractionSQL = `WITH proof AS (
         ` + dialogueDecisionSQL + ` AS dialogue,
         s.semantic#>'{group_participation,binding}' AS binding,
         split_part(s.semantic#>>'{group_participation,action}','@',1) AS action,
+        s.semantic#>>'{group_participation,social_intent}' AS social_intent,
         CASE WHEN o.payload->'interaction_focus'=$7::jsonb AND EXISTS (
          SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(h.segments)='array' THEN h.segments ELSE '[]'::jsonb END) seg
          WHERE seg->>'type'='text' AND strpos(seg#>>'{data,text}',$8)>0)
@@ -317,6 +318,8 @@ var projectInteractionSQL = `WITH proof AS (
     AND p.source_at<COALESCE(i.last_activity_at,current_turn.replied_at)+interval '30 minutes'
     AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=p.conversation_id AND ambiguous.bot_id=p.bot_id
                     AND ambiguous.platform_message_id=anchor.platform_message_id AND ambiguous.id<>anchor.id)
+    AND (NOT p.dialogue OR CASE WHEN p.action='social_return' THEN current_turn.kind='invitation'
+      ELSE current_turn.kind NOT IN ('invitation','social') END)
     AND ((p.dialogue AND p.binding @> jsonb_build_object('InteractionID',i.id,'SourceRowID',current_turn.source_message_id,'ReplyRowID',anchor.id)
           AND prev.source_message_id=current_turn.source_message_id AND current_turn.claim_job_id=p.job_id)
       OR (NOT p.dialogue AND ((p.quote_count=1 AND anchor.platform_message_id::text=p.quote_id)
@@ -348,7 +351,8 @@ var projectInteractionSQL = `WITH proof AS (
 )
 SELECT source_id,COALESCE(root_message_id,source_id),reply_id,COALESCE(interaction_id,gen_random_uuid()),policy_instance,policy_version,
        COALESCE(opened_at,replied_at),replied_at,job_id,decision_id,previous_source,extra,COALESCE(verified_focus->>'kind',CASE WHEN action IN ('direct_social','social_return') THEN 'social' ELSE 'general' END),
-       COALESCE(verified_focus->'expected_slots','[]'::jsonb),conversation_previous,conversation_deadline
+       COALESCE(verified_focus->'expected_slots',CASE WHEN action='direct_social' AND social_intent='listen'
+         THEN '["listen"]'::jsonb ELSE '[]'::jsonb END),conversation_previous,conversation_deadline
 FROM linked`
 
 // ActiveInteractions reads proof available before the incoming row and under the current history policy.
@@ -383,19 +387,23 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 	for rows.Next() {
 		s := contracts.InteractionSnapshot{ConversationID: turn.ConversationID, BotID: turn.BotID, Kind: turn.Kind, TargetID: turn.TargetID, OwnerSenderID: turn.OwnerSenderID, PendingObligations: []string{}}
 		var completed contracts.InteractionTurn
-		var focus, supplementIDs []byte
+		var focus, supplementIDs, slots []byte
 		var body string
 		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.RootMessageRowID, &supplementIDs,
 			&completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &s.State,
 			&s.CurrentSourceMessageRowID, &s.Version, &s.Expired, &s.ConversationSuperseded, &s.ConversationValidUntil,
-			&completed.InterruptionCount, &focus, &body, &completed.Kind, &s.Paused, &s.TaskState); err != nil {
+			&completed.InterruptionCount, &focus, &body, &completed.Kind, &slots, &s.Paused, &s.TaskState); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(supplementIDs, &completed.SupplementMessageRowIDs); err != nil {
 			return nil, err
 		}
 		completed.Interrupted = completed.InterruptionCount > 0
-		if completed.Kind != "social" {
+		if completed.Kind == "social" {
+			if err := json.Unmarshal(slots, &completed.ExpectedSlots); err != nil {
+				return nil, err
+			}
+		} else {
 			completed.Kind = "general"
 		}
 		if hint, ok := outbound.ParseInteractionFocus(focus, body); ok {
@@ -405,7 +413,7 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 			out = append(out, s)
 		}
 		last := &out[len(out)-1]
-		if completed.SourceMessageRowID == last.CurrentSourceMessageRowID && len(completed.ExpectedSlots) > 0 {
+		if completed.Kind != "social" && completed.SourceMessageRowID == last.CurrentSourceMessageRowID && len(completed.ExpectedSlots) > 0 {
 			last.PendingObligations = completed.ExpectedSlots
 		}
 		last.CompletedTurns = append(last.CompletedTurns, completed)
@@ -560,6 +568,6 @@ SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_
        a.state,CASE WHEN $9 THEN max(r.source_message_id) OVER (PARTITION BY r.interaction_id)
             ELSE COALESCE(r.current_source_message_id,0) END,
        CASE WHEN $9 THEN 0 ELSE COALESCE(r.version,0) END,a.expired,a.conversation_superseded OR a.paused,a.conversation_deadline,
-       r.interruption_count,r.focus,r.body,r.kind,a.paused,a.task_state
+       r.interruption_count,r.focus,r.body,r.kind,r.expected_slots,a.paused,a.task_state
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted OR r.source_message_id=r.root_message_id
 ORDER BY a.expired,a.paused,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

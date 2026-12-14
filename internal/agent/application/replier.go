@@ -551,7 +551,8 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
-	if plainReply && task.Message.MessageID != 0 && (task.ReplyPlan == nil || task.ReplyPlan.Binding == nil) {
+	if plainReply && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
+		task.ReplyPlan.Binding == nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.Participation != intentdomain.ParticipationOptional) {
 		limits := r.limitsFor(ctx, task)
 		if canSplitReply(limits) {
 			onText = func(chunk string) error {
@@ -784,7 +785,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken)
 	}
 	if firstSent && latest.AllowHistoryRead && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
-		if hint, ok := outboundcontracts.ParseInteractionFocus([]byte(suggestion), strings.TrimSpace(emittedPrefix)); ok {
+		if hint, ok := replyInteractionFocus(task.ReplyPlan, suggestion, strings.TrimSpace(emittedPrefix)); ok {
 			if ledger, ok := r.outbound.(interface {
 				AttachStreamedFocus(context.Context, int64, string, outboundcontracts.InteractionFocus) error
 			}); ok {
@@ -938,7 +939,7 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 		segments = append([]obdomain.Segment{obdomain.Reply(obdomain.MessageID(task.Message.MessageID))}, segments...)
 	}
 	payload := map[string]any{"message": reply, "segments": obdomain.WireSegments(segments)}
-	if focus, ok := outboundcontracts.ParseInteractionFocus([]byte(suggestion), reply); ok {
+	if focus, ok := replyInteractionFocus(task.ReplyPlan, suggestion, reply); ok {
 		payload["interaction_focus"] = focus
 	}
 	var wire []byte
@@ -1198,7 +1199,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		writeReplyPlan(&runtimeText, task.ReplyPlan)
 	}
 	runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
-	if marker != "" {
+	if marker != "" && task.ReplyPlan.SocialTurn() && task.ReplyPlan.ReplyStyle != intentdomain.ReplyStyleListen {
+		fmt.Fprintf(&runtimeText, "只有在可见正文确实邀请当前发言人以后带回某条消息时，可另起末行，以 %s 加空格开头，紧跟 kind 为 invitation 的 JSON 对象。anchor 是正文连续原文，expected_slots 是其中一至四个被邀请分享的短语。以实际送达正文确认社交邀请。\n", marker)
+	} else if marker != "" && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || task.ReplyPlan.Participation != intentdomain.ParticipationOptional) {
 		fmt.Fprintf(&runtimeText, "普通最终回复先写可见正文。仅当你在正文明确向当前发言人索取补充、确认、材料或邀请继续提问时，可另起末行，以 %s 加空格开头，紧跟 JSON 对象。kind 取 clarification/confirmation/material/invitation；anchor 是正文连续原文，expected_slots 是其中一至四个待答短语。仅明确邀请换话题时加 topic_switch_allowed=true。此末行仅用于最终回复，工具发送使用工具参数。\n", marker)
 	}
 

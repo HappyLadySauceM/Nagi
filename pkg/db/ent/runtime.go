@@ -1071,40 +1071,48 @@ func init() {
 	scopepolicyDescAllowHistoryRead := scopepolicyFields[11].Descriptor()
 	// scopepolicy.DefaultAllowHistoryRead holds the default value on creation for the allow_history_read field.
 	scopepolicy.DefaultAllowHistoryRead = scopepolicyDescAllowHistoryRead.Default.(bool)
+	// scopepolicyDescAllowProactive is the schema descriptor for allow_proactive field.
+	scopepolicyDescAllowProactive := scopepolicyFields[12].Descriptor()
+	// scopepolicy.DefaultAllowProactive holds the default value on creation for the allow_proactive field.
+	scopepolicy.DefaultAllowProactive = scopepolicyDescAllowProactive.Default.(bool)
+	// scopepolicyDescProactiveVersion is the schema descriptor for proactive_version field.
+	scopepolicyDescProactiveVersion := scopepolicyFields[13].Descriptor()
+	// scopepolicy.DefaultProactiveVersion holds the default value on creation for the proactive_version field.
+	scopepolicy.DefaultProactiveVersion = scopepolicyDescProactiveVersion.Default.(int64)
 	// scopepolicyDescMinReplyIntervalMs is the schema descriptor for min_reply_interval_ms field.
-	scopepolicyDescMinReplyIntervalMs := scopepolicyFields[13].Descriptor()
+	scopepolicyDescMinReplyIntervalMs := scopepolicyFields[15].Descriptor()
 	// scopepolicy.DefaultMinReplyIntervalMs holds the default value on creation for the min_reply_interval_ms field.
 	scopepolicy.DefaultMinReplyIntervalMs = scopepolicyDescMinReplyIntervalMs.Default.(int)
 	// scopepolicyDescMaxRepliesPerHour is the schema descriptor for max_replies_per_hour field.
-	scopepolicyDescMaxRepliesPerHour := scopepolicyFields[14].Descriptor()
+	scopepolicyDescMaxRepliesPerHour := scopepolicyFields[16].Descriptor()
 	// scopepolicy.DefaultMaxRepliesPerHour holds the default value on creation for the max_replies_per_hour field.
 	scopepolicy.DefaultMaxRepliesPerHour = scopepolicyDescMaxRepliesPerHour.Default.(int)
 	// scopepolicyDescUpdatedAt is the schema descriptor for updated_at field.
-	scopepolicyDescUpdatedAt := scopepolicyFields[15].Descriptor()
+	scopepolicyDescUpdatedAt := scopepolicyFields[17].Descriptor()
 	// scopepolicy.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	scopepolicy.DefaultUpdatedAt = scopepolicyDescUpdatedAt.Default.(func() time.Time)
 	// scopepolicyDescToolPermissions is the schema descriptor for tool_permissions field.
-	scopepolicyDescToolPermissions := scopepolicyFields[16].Descriptor()
+	scopepolicyDescToolPermissions := scopepolicyFields[18].Descriptor()
 	// scopepolicy.DefaultToolPermissions holds the default value on creation for the tool_permissions field.
 	scopepolicy.DefaultToolPermissions = scopepolicyDescToolPermissions.Default.(jsontext.Value)
 	// scopepolicyDescVersion is the schema descriptor for version field.
-	scopepolicyDescVersion := scopepolicyFields[17].Descriptor()
+	scopepolicyDescVersion := scopepolicyFields[19].Descriptor()
 	// scopepolicy.DefaultVersion holds the default value on creation for the version field.
 	scopepolicy.DefaultVersion = scopepolicyDescVersion.Default.(int64)
 	// scopepolicyDescMaxMessagesPerRun is the schema descriptor for max_messages_per_run field.
-	scopepolicyDescMaxMessagesPerRun := scopepolicyFields[19].Descriptor()
+	scopepolicyDescMaxMessagesPerRun := scopepolicyFields[21].Descriptor()
 	// scopepolicy.DefaultMaxMessagesPerRun holds the default value on creation for the max_messages_per_run field.
 	scopepolicy.DefaultMaxMessagesPerRun = scopepolicyDescMaxMessagesPerRun.Default.(int)
 	// scopepolicyDescMaxCharsPerMessage is the schema descriptor for max_chars_per_message field.
-	scopepolicyDescMaxCharsPerMessage := scopepolicyFields[20].Descriptor()
+	scopepolicyDescMaxCharsPerMessage := scopepolicyFields[22].Descriptor()
 	// scopepolicy.DefaultMaxCharsPerMessage holds the default value on creation for the max_chars_per_message field.
 	scopepolicy.DefaultMaxCharsPerMessage = scopepolicyDescMaxCharsPerMessage.Default.(int)
 	// scopepolicyDescMaxTotalCharsPerRun is the schema descriptor for max_total_chars_per_run field.
-	scopepolicyDescMaxTotalCharsPerRun := scopepolicyFields[21].Descriptor()
+	scopepolicyDescMaxTotalCharsPerRun := scopepolicyFields[23].Descriptor()
 	// scopepolicy.DefaultMaxTotalCharsPerRun holds the default value on creation for the max_total_chars_per_run field.
 	scopepolicy.DefaultMaxTotalCharsPerRun = scopepolicyDescMaxTotalCharsPerRun.Default.(int)
 	// scopepolicyDescMessageIntervalMs is the schema descriptor for message_interval_ms field.
-	scopepolicyDescMessageIntervalMs := scopepolicyFields[22].Descriptor()
+	scopepolicyDescMessageIntervalMs := scopepolicyFields[24].Descriptor()
 	// scopepolicy.DefaultMessageIntervalMs holds the default value on creation for the message_interval_ms field.
 	scopepolicy.DefaultMessageIntervalMs = scopepolicyDescMessageIntervalMs.Default.(int)
 	sendscopeselectionFields := nagi.SendScopeSelection{}.Fields()

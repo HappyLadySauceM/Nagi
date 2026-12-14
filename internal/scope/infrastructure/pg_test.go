@@ -179,3 +179,65 @@ func TestExplicitZeroPolicyLimitsRoundTrip(t *testing.T) {
 		t.Fatalf("zero values changed in resolution: %+v %v", resolved, err)
 	}
 }
+
+func TestProactiveParticipationIsAnIndependentGroupSetting(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := t.Context()
+	const botID, groupID = 990014, 990015
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES ($1)`, botID)
+	must(err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM scope_policies WHERE bot_id=$1`, botID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM scope_memory_authorization_events WHERE bot_id=$1`, botID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM send_scope_selections WHERE bot_id=$1`, botID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM bot_accounts WHERE bot_id=$1`, botID)
+	})
+	repo, err := NewRepo(pool)
+	must(err)
+	svc, err := scopeapp.NewService(repo)
+	must(err)
+	template := domain.Default(domain.ScopeGroup, 0)
+	template.Enabled, template.AllowHistoryRead, template.ReplyMode = true, true, domain.ModeIntentBased
+	must(svc.Upsert(ctx, botID, template))
+	template.AllowProactive = true
+	if err := svc.Upsert(ctx, botID, template); err == nil {
+		t.Fatal("group template accepted proactive permission")
+	}
+	private := domain.Default(domain.ScopePrivate, groupID)
+	private.AllowProactive = true
+	if err := svc.Upsert(ctx, botID, private); err == nil {
+		t.Fatal("private scope accepted proactive permission")
+	}
+	group, err := svc.Resolve(ctx, botID, domain.ScopeGroup, groupID)
+	must(err)
+	if group.AllowProactive || group.Source != "default" {
+		t.Fatalf("inherited group allowed proactive participation: %+v", group)
+	}
+	must(svc.Upsert(ctx, botID, group))
+	group, err = svc.Resolve(ctx, botID, domain.ScopeGroup, groupID)
+	must(err)
+	if group.AllowProactive || group.Source != "independent" {
+		t.Fatalf("new group was not off: %+v", group)
+	}
+	directedVersion := group.Version
+	group.AllowProactive = true
+	must(svc.Upsert(ctx, botID, group))
+	opened, err := svc.Resolve(ctx, botID, domain.ScopeGroup, groupID)
+	must(err)
+	if !opened.AllowProactive || opened.ProactiveVersion != 1 || opened.Version != directedVersion {
+		t.Fatalf("switch changed directed policy revision: %+v", opened)
+	}
+	group.AllowProactive = false
+	must(svc.Upsert(ctx, botID, group))
+	closed, err := svc.Resolve(ctx, botID, domain.ScopeGroup, groupID)
+	must(err)
+	if closed.AllowProactive || closed.ProactiveVersion != 2 || closed.Version != directedVersion || closed.ReplyMode != domain.ModeIntentBased {
+		t.Fatalf("turning off proactive affected directed replies: %+v", closed)
+	}
+}

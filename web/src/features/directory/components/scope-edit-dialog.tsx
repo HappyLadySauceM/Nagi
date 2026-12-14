@@ -227,7 +227,7 @@ export function ScopeEditDialog({
             </div>
           ) : scope.isError ? null : (
             <><ConversationModel botId={botId} kind={scopeType} targetId={scopeId}/><form id="scope-edit-dialog-form" onSubmit={onSubmit} className="min-h-0 min-w-0 overflow-y-auto">
-              <ScopeFormFields modelAvailability={modelAvailability} form={form} disabled={isBusy} catalog={tools.isError || tools.isLoading ? undefined : tools.data} section={section} groupRole={scopeType === 'group' && scopeId > 0 ? { status: groupRole.isLoading ? 'loading' : groupRole.isError ? 'error' : 'ready', role: groupRole.data } : undefined} />
+              <ScopeFormFields canConfigureProactive={scopeType === 'group' && scopeId > 0} modelAvailability={modelAvailability} form={form} disabled={isBusy} catalog={tools.isError || tools.isLoading ? undefined : tools.data} section={section} groupRole={scopeType === 'group' && scopeId > 0 ? { status: groupRole.isLoading ? 'loading' : groupRole.isError ? 'error' : 'ready', role: groupRole.data } : undefined} />
             </form></>
           )}
 

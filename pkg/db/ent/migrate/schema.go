@@ -2181,6 +2181,8 @@ var (
 		{Name: "allow_memory_write", Type: field.TypeBool, Default: schema.Expr("false")},
 		{Name: "allow_memory_read", Type: field.TypeBool, Default: schema.Expr("false")},
 		{Name: "allow_history_read", Type: field.TypeBool, Default: schema.Expr("false")},
+		{Name: "allow_proactive", Type: field.TypeBool, Default: schema.Expr("false")},
+		{Name: "proactive_version", Type: field.TypeInt64, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "memory_authorization_event_id", Type: field.TypeInt64, Nullable: true, SchemaType: map[string]string{"postgres": "bigint"}},
 		{Name: "min_reply_interval_ms", Type: field.TypeInt, Default: schema.Expr("10000"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "max_replies_per_hour", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
@@ -2202,7 +2204,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "scope_policies_bot_accounts_scope_policies_bot_id",
-				Columns:    []*schema.Column{ScopePoliciesColumns[22]},
+				Columns:    []*schema.Column{ScopePoliciesColumns[24]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -2211,7 +2213,7 @@ var (
 			{
 				Name:    "scope_policies_business_key",
 				Unique:  true,
-				Columns: []*schema.Column{ScopePoliciesColumns[22], ScopePoliciesColumns[3], ScopePoliciesColumns[4]},
+				Columns: []*schema.Column{ScopePoliciesColumns[24], ScopePoliciesColumns[3], ScopePoliciesColumns[4]},
 			},
 		},
 	}
@@ -2656,6 +2658,7 @@ func init() {
 		Table: "scope_policies",
 	}
 	ScopePoliciesTable.Annotation.Checks = map[string]string{
+		"scope_policies_allow_proactive_check":     "((NOT allow_proactive) OR ((scope_type = 'group'::text) AND (scope_id > 0)))",
 		"scope_policies_message_interval_ms_check": "(((message_interval_ms >= 0) AND (message_interval_ms <= 60000)))",
 		"scope_policies_reply_mode_check":          "((reply_mode = ANY (ARRAY['mention_only'::text, 'intent_based'::text, 'observe_only'::text])))",
 		"scope_policies_scope_type_check":          "((scope_type = ANY (ARRAY['group'::text, 'private'::text])))",

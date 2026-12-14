@@ -2372,3 +2372,42 @@ func TestSyntheticReplyPlanLabelsSuppliedGroupEvidence(t *testing.T) {
 		t.Fatalf("group evidence attributed to the wrong subject or tools falsely enabled: %s", system)
 	}
 }
+
+func TestSocialReplyGuidanceAndReceiptFocus(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		plan       intentdomain.ReplyPlan
+		cue        string
+		invitation bool
+	}{
+		{"listening leaves the floor", intentdomain.ReplyPlan{Action: "direct_social", ReplyStyle: intentdomain.ReplyStyleListen}, "省略建议、分析和追问", false},
+		{"celebration can invite an update", intentdomain.ReplyPlan{Action: "direct_social", SocialIntent: "celebrate"}, "报喜时先接住好消息", true},
+		{"offline invitation stays online", intentdomain.ReplyPlan{Action: "direct_social", SocialIntent: "invitation"}, "保持线上助手身份", true},
+		{"optional limits the interruption", intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional}, "避开真人已经讲清楚的内容", false},
+		{"task reply keeps task state", intentdomain.ReplyPlan{Action: "follow_up"}, "当前发言人的明确要求", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var prompt strings.Builder
+			writeReplyPlan(&prompt, &tc.plan)
+			if !strings.Contains(prompt.String(), tc.cue) {
+				t.Fatalf("guidance missing: %s", prompt.String())
+			}
+			suggestion := `{"kind":"invitation","anchor":"欢迎分享结果","expected_slots":["结果"]}`
+			if _, valid := replyInteractionFocus(&tc.plan, suggestion, "欢迎分享结果。"); valid != tc.invitation {
+				t.Fatalf("focus validity=%t", valid)
+			}
+			if _, valid := replyInteractionFocus(&tc.plan, suggestion, "祝你顺利。"); valid {
+				t.Fatal("invitation metadata accepted without matching visible text")
+			}
+		})
+	}
+	switchTopic := `{"kind":"invitation","anchor":"换个话题","expected_slots":["话题"],"topic_switch_allowed":true}`
+	plan := &intentdomain.ReplyPlan{Action: "new_to_bot"}
+	if _, valid := replyInteractionFocus(plan, switchTopic, "我们可以换个话题。"); !valid {
+		t.Fatal("confirmed invitation to an independent topic was dropped")
+	}
+	plan.Binding = &intentdomain.GroupTurnBinding{InteractionID: "waiting"}
+	if _, valid := replyInteractionFocus(plan, switchTopic, "我们可以换个话题。"); valid {
+		t.Fatal("topic switch invitation could displace a bound task")
+	}
+}

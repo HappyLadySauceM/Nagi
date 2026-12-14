@@ -40,6 +40,7 @@ describe('scope adapter', () => {
       enabled: true,
       replyMode: 'mention_only',
       storeMessages: true,
+      allowProactive: false,
       allowMemoryWrite: false,
       allowMemoryRead: false,
       allowHistoryRead: true,
@@ -116,6 +117,7 @@ describe('scope adapter', () => {
       enabled: false,
       replyMode: 'observe_only',
       storeMessages: false,
+      allowProactive: false,
       allowHistoryRead: false,
       allowMemoryRead: false,
       allowMemoryWrite: false,
@@ -127,6 +129,7 @@ describe('scope adapter', () => {
     expect(Object.keys(body).sort()).toEqual(
       [
         'allow_history_read',
+        'allow_proactive',
         'allow_memory_read',
         'allow_memory_write',
         'enabled',
@@ -141,6 +144,14 @@ describe('scope adapter', () => {
     expect(body.reply_mode).toBe('observe_only')
     expect(body.store_messages).toBe(true)
     expect(body.max_chars_per_message).toBe(4500)
+  })
+
+  it('defaults to off and applies proactive participation only to independent groups', () => {
+    expect(toScopePolicy(POLICY).allowProactive).toBe(false)
+    expect(toScopePolicy({ ...POLICY, ScopeType: 'group', ScopeID: 555, Source: 'independent', AllowProactive: true }).allowProactive).toBe(true)
+    expect(toScopePolicy({ ...POLICY, ScopeType: 'group', ScopeID: 555, Source: 'default', AllowProactive: true }).allowProactive).toBe(false)
+    expect(toScopePolicy({ ...POLICY, ScopeType: 'group', ScopeID: 0, AllowProactive: true }).allowProactive).toBe(false)
+    expect(toScopePolicy({ ...POLICY, ScopeType: 'private', ScopeID: 555, AllowProactive: true }).allowProactive).toBe(false)
   })
 
   it('round-trips a policy into the form shape', () => {

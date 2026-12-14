@@ -185,6 +185,7 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 		AllowMemoryWrite:        body.AllowMemoryWrite,
 		AllowMemoryRead:         body.AllowMemoryRead,
 		AllowHistoryRead:        body.AllowHistoryRead,
+		AllowProactive:          body.AllowProactive,
 		MinReplyIntervalMS:      body.MinReplyIntervalMS,
 		MaxRepliesPerHour:       body.MaxRepliesPerHour,
 		ToolPermissions:         body.ToolPermissions,

@@ -134,11 +134,12 @@ func newEngineHarness(t *testing.T) *engineHarness {
 
 type fakeAuthorizer struct {
 	allowHistoryRead bool
+	allowProactive   bool
 	allowReply       bool
 }
 
 func (f *fakeAuthorizer) Resolve(_ context.Context, _ int64, scopeType scopedomain.ScopeType, _ int64) (scopedomain.Policy, error) {
-	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, AllowHistoryRead: f.allowHistoryRead, StoreMessages: true,
+	return scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased, AllowHistoryRead: f.allowHistoryRead, AllowProactive: f.allowProactive, StoreMessages: true,
 		ToolPermissions: map[string]bool{"qq.reply.current": f.allowReply}, Source: "test", Version: 1, ScopeType: scopeType}, nil
 }
 
@@ -644,7 +645,7 @@ func TestGroupParticipationActsOnCurrentMessage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEngineHarness(t)
-			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: tc.allowed}
+			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowProactive: !tc.directed, allowReply: tc.allowed}
 			h.decider.executor = &focusReplyCapture{}
 			cfg := h.decider.runtimeFor(t.Context())
 			cfg.Enabled, cfg.AIEnabled, cfg.GroupParticipation = true, true, true

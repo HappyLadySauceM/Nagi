@@ -58900,6 +58900,9 @@ type ScopePolicyMutation struct {
 	allow_memory_write               *bool
 	allow_memory_read                *bool
 	allow_history_read               *bool
+	allow_proactive                  *bool
+	proactive_version                *int64
+	addproactive_version             *int64
 	memory_authorization_event_id    *int64
 	addmemory_authorization_event_id *int64
 	min_reply_interval_ms            *int
@@ -59447,6 +59450,98 @@ func (m *ScopePolicyMutation) OldAllowHistoryRead(ctx context.Context) (v bool, 
 // ResetAllowHistoryRead resets all changes to the "allow_history_read" field.
 func (m *ScopePolicyMutation) ResetAllowHistoryRead() {
 	m.allow_history_read = nil
+}
+
+// SetAllowProactive sets the "allow_proactive" field.
+func (m *ScopePolicyMutation) SetAllowProactive(b bool) {
+	m.allow_proactive = &b
+}
+
+// AllowProactive returns the value of the "allow_proactive" field in the mutation.
+func (m *ScopePolicyMutation) AllowProactive() (r bool, exists bool) {
+	v := m.allow_proactive
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowProactive returns the old "allow_proactive" field's value of the ScopePolicy entity.
+// If the ScopePolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ScopePolicyMutation) OldAllowProactive(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowProactive is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowProactive requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowProactive: %w", err)
+	}
+	return oldValue.AllowProactive, nil
+}
+
+// ResetAllowProactive resets all changes to the "allow_proactive" field.
+func (m *ScopePolicyMutation) ResetAllowProactive() {
+	m.allow_proactive = nil
+}
+
+// SetProactiveVersion sets the "proactive_version" field.
+func (m *ScopePolicyMutation) SetProactiveVersion(i int64) {
+	m.proactive_version = &i
+	m.addproactive_version = nil
+}
+
+// ProactiveVersion returns the value of the "proactive_version" field in the mutation.
+func (m *ScopePolicyMutation) ProactiveVersion() (r int64, exists bool) {
+	v := m.proactive_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProactiveVersion returns the old "proactive_version" field's value of the ScopePolicy entity.
+// If the ScopePolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ScopePolicyMutation) OldProactiveVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProactiveVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProactiveVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProactiveVersion: %w", err)
+	}
+	return oldValue.ProactiveVersion, nil
+}
+
+// AddProactiveVersion adds i to the "proactive_version" field.
+func (m *ScopePolicyMutation) AddProactiveVersion(i int64) {
+	if m.addproactive_version != nil {
+		*m.addproactive_version += i
+	} else {
+		m.addproactive_version = &i
+	}
+}
+
+// AddedProactiveVersion returns the value that was added to the "proactive_version" field in this mutation.
+func (m *ScopePolicyMutation) AddedProactiveVersion() (r int64, exists bool) {
+	v := m.addproactive_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetProactiveVersion resets all changes to the "proactive_version" field.
+func (m *ScopePolicyMutation) ResetProactiveVersion() {
+	m.proactive_version = nil
+	m.addproactive_version = nil
 }
 
 // SetMemoryAuthorizationEventID sets the "memory_authorization_event_id" field.
@@ -60137,7 +60232,7 @@ func (m *ScopePolicyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ScopePolicyMutation) Fields() []string {
-	fields := make([]string, 0, 22)
+	fields := make([]string, 0, 24)
 	if m.send_permit_instance != nil {
 		fields = append(fields, scopepolicy.FieldSendPermitInstance)
 	}
@@ -60170,6 +60265,12 @@ func (m *ScopePolicyMutation) Fields() []string {
 	}
 	if m.allow_history_read != nil {
 		fields = append(fields, scopepolicy.FieldAllowHistoryRead)
+	}
+	if m.allow_proactive != nil {
+		fields = append(fields, scopepolicy.FieldAllowProactive)
+	}
+	if m.proactive_version != nil {
+		fields = append(fields, scopepolicy.FieldProactiveVersion)
 	}
 	if m.memory_authorization_event_id != nil {
 		fields = append(fields, scopepolicy.FieldMemoryAuthorizationEventID)
@@ -60234,6 +60335,10 @@ func (m *ScopePolicyMutation) Field(name string) (ent.Value, bool) {
 		return m.AllowMemoryRead()
 	case scopepolicy.FieldAllowHistoryRead:
 		return m.AllowHistoryRead()
+	case scopepolicy.FieldAllowProactive:
+		return m.AllowProactive()
+	case scopepolicy.FieldProactiveVersion:
+		return m.ProactiveVersion()
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		return m.MemoryAuthorizationEventID()
 	case scopepolicy.FieldMinReplyIntervalMs:
@@ -60287,6 +60392,10 @@ func (m *ScopePolicyMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAllowMemoryRead(ctx)
 	case scopepolicy.FieldAllowHistoryRead:
 		return m.OldAllowHistoryRead(ctx)
+	case scopepolicy.FieldAllowProactive:
+		return m.OldAllowProactive(ctx)
+	case scopepolicy.FieldProactiveVersion:
+		return m.OldProactiveVersion(ctx)
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		return m.OldMemoryAuthorizationEventID(ctx)
 	case scopepolicy.FieldMinReplyIntervalMs:
@@ -60395,6 +60504,20 @@ func (m *ScopePolicyMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAllowHistoryRead(v)
 		return nil
+	case scopepolicy.FieldAllowProactive:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowProactive(v)
+		return nil
+	case scopepolicy.FieldProactiveVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProactiveVersion(v)
+		return nil
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		v, ok := value.(int64)
 		if !ok {
@@ -60483,6 +60606,9 @@ func (m *ScopePolicyMutation) AddedFields() []string {
 	if m.addscope_id != nil {
 		fields = append(fields, scopepolicy.FieldScopeID)
 	}
+	if m.addproactive_version != nil {
+		fields = append(fields, scopepolicy.FieldProactiveVersion)
+	}
 	if m.addmemory_authorization_event_id != nil {
 		fields = append(fields, scopepolicy.FieldMemoryAuthorizationEventID)
 	}
@@ -60517,6 +60643,8 @@ func (m *ScopePolicyMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case scopepolicy.FieldScopeID:
 		return m.AddedScopeID()
+	case scopepolicy.FieldProactiveVersion:
+		return m.AddedProactiveVersion()
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		return m.AddedMemoryAuthorizationEventID()
 	case scopepolicy.FieldMinReplyIntervalMs:
@@ -60548,6 +60676,13 @@ func (m *ScopePolicyMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddScopeID(v)
+		return nil
+	case scopepolicy.FieldProactiveVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddProactiveVersion(v)
 		return nil
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		v, ok := value.(int64)
@@ -60679,6 +60814,12 @@ func (m *ScopePolicyMutation) ResetField(name string) error {
 		return nil
 	case scopepolicy.FieldAllowHistoryRead:
 		m.ResetAllowHistoryRead()
+		return nil
+	case scopepolicy.FieldAllowProactive:
+		m.ResetAllowProactive()
+		return nil
+	case scopepolicy.FieldProactiveVersion:
+		m.ResetProactiveVersion()
 		return nil
 	case scopepolicy.FieldMemoryAuthorizationEventID:
 		m.ResetMemoryAuthorizationEventID()

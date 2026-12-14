@@ -38,6 +38,10 @@ const (
 	FieldAllowMemoryRead = "allow_memory_read"
 	// FieldAllowHistoryRead holds the string denoting the allow_history_read field in the database.
 	FieldAllowHistoryRead = "allow_history_read"
+	// FieldAllowProactive holds the string denoting the allow_proactive field in the database.
+	FieldAllowProactive = "allow_proactive"
+	// FieldProactiveVersion holds the string denoting the proactive_version field in the database.
+	FieldProactiveVersion = "proactive_version"
 	// FieldMemoryAuthorizationEventID holds the string denoting the memory_authorization_event_id field in the database.
 	FieldMemoryAuthorizationEventID = "memory_authorization_event_id"
 	// FieldMinReplyIntervalMs holds the string denoting the min_reply_interval_ms field in the database.
@@ -89,6 +93,8 @@ var Columns = []string{
 	FieldAllowMemoryWrite,
 	FieldAllowMemoryRead,
 	FieldAllowHistoryRead,
+	FieldAllowProactive,
+	FieldProactiveVersion,
 	FieldMemoryAuthorizationEventID,
 	FieldMinReplyIntervalMs,
 	FieldMaxRepliesPerHour,
@@ -129,6 +135,10 @@ var (
 	DefaultAllowMemoryRead bool
 	// DefaultAllowHistoryRead holds the default value on creation for the "allow_history_read" field.
 	DefaultAllowHistoryRead bool
+	// DefaultAllowProactive holds the default value on creation for the "allow_proactive" field.
+	DefaultAllowProactive bool
+	// DefaultProactiveVersion holds the default value on creation for the "proactive_version" field.
+	DefaultProactiveVersion int64
 	// DefaultMinReplyIntervalMs holds the default value on creation for the "min_reply_interval_ms" field.
 	DefaultMinReplyIntervalMs int
 	// DefaultMaxRepliesPerHour holds the default value on creation for the "max_replies_per_hour" field.
@@ -205,6 +215,16 @@ func ByAllowMemoryRead(opts ...sql.OrderTermOption) OrderOption {
 // ByAllowHistoryRead orders the results by the allow_history_read field.
 func ByAllowHistoryRead(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAllowHistoryRead, opts...).ToFunc()
+}
+
+// ByAllowProactive orders the results by the allow_proactive field.
+func ByAllowProactive(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAllowProactive, opts...).ToFunc()
+}
+
+// ByProactiveVersion orders the results by the proactive_version field.
+func ByProactiveVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProactiveVersion, opts...).ToFunc()
 }
 
 // ByMemoryAuthorizationEventID orders the results by the memory_authorization_event_id field.

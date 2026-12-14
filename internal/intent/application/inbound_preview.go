@@ -91,6 +91,16 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 		}
 		return checkCall(ctx)
 	})
+	if in.Policy.AllowProactive && s.Background.Scopes != nil {
+		current, err := s.Background.Scopes.Resolve(ctx, tuple.BotID, scope.ScopeType(tuple.Kind), tuple.TargetID)
+		if err != nil {
+			return result, nil, err
+		}
+		if current.Version != in.Policy.Version || current.ProactiveVersion != in.Policy.ProactiveVersion || !current.Enabled || !current.AllowProactive {
+			return result, nil, access.ErrDenied
+		}
+		in.Policy.EffectiveToolPermissions = map[string]bool{"qq.reply.current": current.PermissionGranted("qq.reply.current")}
+	}
 	meta := ParticipationMetadata(in)
 	meta.Silenced = snapshot.Silenced
 	if reason := domain.ParticipationTriggerReason(in, meta); reason != "" {

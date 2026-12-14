@@ -102,6 +102,9 @@ var claimDialogueTurnSQL = `WITH claimed AS (
   AND cur.direction='incoming' AND cur.control_kind='' AND cur.sender_id<>c.bot_id
   AND src.id<h.id AND h.id<cur.id AND src.created_at<=h.created_at AND h.created_at<=cur.created_at
   AND t.source_message_id=src.id AND t.interaction_id=i.id AND t.kind<>'social'
+  AND CASE WHEN split_part(s.semantic#>>'{group_participation,action}','@',1)='social_return'
+           THEN t.kind='invitation' ELSE t.kind<>'invitation' END
+  AND (t.kind<>'invitation' OR statement_timestamp()<i.last_activity_at+interval '5 minutes')
   AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
   AND (
     (i.state='open' AND t.state IN ('open','collecting') AND cur.created_at<i.last_activity_at+interval '5 minutes')
@@ -471,8 +474,60 @@ func (r *DecisionsRepo) CheckInteractionDelivery(ctx context.Context, tx *db.Tx,
        NOT (p.enabled AND p.allow_history_read AND p.store_messages AND p.reply_mode='intent_based') OR
        (current_turn.state IN ('claimed','frozen') AND current_turn.claim_job_id<>j.id)
   ))`, conversationID, job).Scan(&valid)
+	if err != nil || !valid {
+		return valid, err
+	}
+	err = tx.QueryRow(ctx, checkOpenGroupDeliverySQL, conversationID, job, domain.ReasonOpenGroupReply, domain.GroupParticipationFreshness.Seconds()).Scan(&valid)
 	return valid, err
 }
+
+// Unclassified arrivals can supersede an optional draft. The final send gate has no model call.
+// 未经判定的新入站可能使可选回复过时。最终发送闸门无需调用模型。
+const checkOpenGroupDeliverySQL = `WITH latest AS (
+ SELECT d.reason_code, s.input
+ FROM intent_decision_runs run JOIN intent_decisions d ON d.id=run.decision_id
+ JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ WHERE run.job_id=$2 AND run.conversation_id=$1 AND run.state='completed' AND run.reply_started AND d.decision='reply'
+ ORDER BY run.finished_at DESC, d.id DESC LIMIT 1
+)
+SELECT NOT EXISTS(SELECT 1 FROM latest WHERE reason_code=$3) OR EXISTS (
+ SELECT 1 FROM latest JOIN message_jobs j ON j.id=$2 AND NOT j.source_recalled
+ JOIN messages cur ON cur.id=j.incoming_message_id AND cur.direction='incoming' AND cur.control_kind=''
+ JOIN conversations c ON c.id=cur.conversation_id AND c.id=$1 AND c.kind='group' AND c.bot_id=cur.bot_id
+ JOIN LATERAL (
+  SELECT enabled,store_messages,allow_history_read,reply_mode,version,min_reply_interval_ms,max_replies_per_hour,scope_id,allow_proactive,proactive_version
+  FROM scope_policies WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN (0,c.target_id)
+  ORDER BY scope_id DESC LIMIT 1
+ ) p ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
+   AND p.scope_id=c.target_id AND p.allow_proactive
+ WHERE latest.reason_code=$3 AND latest.input @> '{"Engine":{"AllowProactive":true}}'
+  AND cur.created_at>statement_timestamp()-make_interval(secs => $4)
+  AND latest.input->'Policy' @> jsonb_build_object('Version',p.version,'ProactiveVersion',p.proactive_version,'AllowProactive',true)
+  AND NOT EXISTS (SELECT 1 FROM intent_silences silence WHERE silence.bot_id=c.bot_id AND silence.conversation_id=c.id
+    AND silence.user_id=cur.sender_id AND silence.state='active' AND silence.expires_at>statement_timestamp())
+  AND NOT EXISTS (SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+    AND recall.platform_message_id=cur.platform_message_id AND recall.sender_id=cur.sender_id)
+  AND NOT EXISTS (
+   SELECT 1 FROM messages later
+   WHERE later.conversation_id=c.id AND later.bot_id=c.bot_id AND later.id>cur.id
+    AND later.direction='incoming' AND later.control_kind='' AND later.sender_id<>c.bot_id
+    AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+      AND recall.platform_message_id=later.platform_message_id AND recall.sender_id=later.sender_id)
+  )
+  AND EXISTS (
+   SELECT 1 FROM (
+    SELECT CASE WHEN status IN ('sending','sent','unknown') THEN updated_at END AS spoke_at,created_at AS reserved_at
+    FROM agent_outbound_messages WHERE conversation_id=c.id AND status IN ('prepared','sending','sent','unknown')
+      AND (job_id<>j.id OR status<>'prepared')
+    UNION ALL
+    SELECT created_at,created_at FROM messages WHERE conversation_id=c.id AND direction='outgoing'
+      AND outbound_id IS NULL AND sent_status IN ('sent','unknown')
+   ) activity
+   HAVING (p.max_replies_per_hour=0 OR count(*) FILTER(WHERE reserved_at>statement_timestamp()-interval '1 hour')<p.max_replies_per_hour)
+    AND (max(spoke_at) IS NULL OR max(spoke_at)<=statement_timestamp()-
+      GREATEST(p.min_reply_interval_ms,COALESCE((latest.input#>>'{Engine,ProactiveMinIntervalMS}')::integer,0))*interval '1 millisecond')
+  )
+)`
 
 func (r *DecisionsRepo) InteractionChanges(ctx context.Context, decisionID int64) ([]contracts.InteractionChange, error) {
 	rows, err := r.pool.Query(ctx, `SELECT t.interaction_id,t.source_message_id,src.sender_id,topic.topic_id,e

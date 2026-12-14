@@ -29,6 +29,7 @@ export const DEFAULT_SCOPE_FORM: ScopeForm = {
   maxMessagesPerRun: 0, maxCharsPerMessage: 4500, maxTotalCharsPerRun: 0, messageIntervalMs: 700,
   replyMode: 'mention_only',
   storeMessages: true,
+  allowProactive: false,
   allowHistoryRead: false,
   allowMemoryRead: false,
   allowMemoryWrite: false,
@@ -158,6 +159,8 @@ export function toScopePolicy(raw: unknown): ScopePolicy {
     storeMessages: true,
     allowMemoryWrite: readBoolean(record, 'AllowMemoryWrite', SCOPE_ENDPOINT),
     allowMemoryRead: readBoolean(record, 'AllowMemoryRead', SCOPE_ENDPOINT),
+    allowProactive: scopeType === 'group' && scopeId > 0 && record.Source !== 'default' &&
+      readBoolean(record, 'AllowProactive', SCOPE_ENDPOINT, false),
     allowHistoryRead: readBoolean(record, 'AllowHistoryRead', SCOPE_ENDPOINT),
     minReplyIntervalMs: policyNumber('MinReplyIntervalMS',DEFAULT_MIN_REPLY_INTERVAL_MS),
     maxRepliesPerHour: policyNumber('MaxRepliesPerHour',DEFAULT_MAX_REPLIES_PER_HOUR),
@@ -178,6 +181,7 @@ export function toScopeForm(policy: ScopePolicy): ScopeForm {
     enabled: policy.enabled,
     replyMode: policy.replyMode,
     storeMessages: true,
+    allowProactive: policy.allowProactive,
     allowHistoryRead: policy.allowHistoryRead,
     allowMemoryRead: policy.allowMemoryRead,
     allowMemoryWrite: policy.allowMemoryWrite,
@@ -199,6 +203,7 @@ export function toScopePutBody(form: ScopeForm): Record<string, unknown> {
     // Storage is always submitted as on; the switch was removed from the UI.
     // 存储恒为开启提交；该开关已从界面移除。
     store_messages: true,
+    allow_proactive: form.allowProactive,
     allow_history_read: form.allowHistoryRead,
     allow_memory_read: form.allowMemoryRead,
     allow_memory_write: form.allowMemoryWrite,
@@ -222,6 +227,7 @@ export function isScopeEqual(left: ScopeForm, right: ScopeForm): boolean {
     left.enabled === right.enabled &&
     left.replyMode === right.replyMode &&
     left.storeMessages === right.storeMessages &&
+    left.allowProactive === right.allowProactive &&
     left.allowHistoryRead === right.allowHistoryRead &&
     left.allowMemoryRead === right.allowMemoryRead &&
     left.allowMemoryWrite === right.allowMemoryWrite &&

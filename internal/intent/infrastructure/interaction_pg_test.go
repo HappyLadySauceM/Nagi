@@ -5,6 +5,7 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -31,6 +32,8 @@ import (
 	pluginapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	plugin "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/plugins/infrastructure/builtin"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
@@ -512,7 +515,8 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		for _, q := range []string{
 			`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`,
 			`DELETE FROM messages WHERE bot_id=$1`, `DELETE FROM conversations WHERE bot_id=$1`,
-			`DELETE FROM scope_policies WHERE bot_id=$1`, `DELETE FROM bot_accounts WHERE bot_id=$1`,
+			`DELETE FROM scope_policies WHERE bot_id=$1`, `DELETE FROM scope_memory_authorization_events WHERE bot_id=$1`,
+			`DELETE FROM send_scope_selections WHERE bot_id=$1`, `DELETE FROM bot_accounts WHERE bot_id=$1`,
 		} {
 			if _, err := pool.Exec(context.Background(), q, bot); err != nil {
 				t.Error(err)
@@ -540,15 +544,23 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("start decision: %v %v", ok, err)
 		}
-		p.Status, p.Addressee, p.MessageState, p.DialogueVersion = "complete", "bot", domain.MessageStateComplete, domain.DialogueVersion
+		p.Status, p.MessageState, p.DialogueVersion = "complete", domain.MessageStateComplete, domain.DialogueVersion
+		if p.Addressee == "" {
+			p.Addressee = "bot"
+		}
+		var policyVersion, proactiveVersion int64
+		var allowProactive bool
+		must(pool.QueryRow(ctx, `SELECT version,proactive_version,allow_proactive FROM scope_policies WHERE bot_id=$1 AND scope_type=$2 AND scope_id IN ($3,0) ORDER BY scope_id DESC LIMIT 1`,
+			task.BotID, task.Kind, task.TargetID).Scan(&policyVersion, &proactiveVersion, &allowProactive))
 		must(journal.RecordDecisionRun(ctx, task.JobID, domain.FinalDecision{RunID: run, Decision: action, ReasonCode: reason,
 			Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, RunID: run,
-				Input:          domain.SnapshotInput{Task: task, GroupParticipation: true, IntentAsked: true, GenerationEligible: action == domain.DecisionReply},
+				Input: domain.SnapshotInput{Task: task, GroupParticipation: true, IntentAsked: true, GenerationEligible: action == domain.DecisionReply,
+					Policy: scope.Policy{Version: policyVersion, TemplateVersion: policyVersion, AllowProactive: allowProactive, ProactiveVersion: proactiveVersion}, Engine: domain.EngineConfig{AllowProactive: true}},
 				Classification: domain.Classification{Available: true, Control: domain.ControlNone, GroupParticipation: &p},
 			}}, task.ClaimToken))
 		return task, run
 	}
-	deliver := func(task domain.Task, slot, body string, status outbound.Status, focus ...outboundcontracts.InteractionFocus) (string, int64) {
+	reserve := func(task domain.Task, slot, body string, focus ...outboundcontracts.InteractionFocus) string {
 		t.Helper()
 		segments := []ob.Segment{ob.Text(body)}
 		if task.Kind == "group" {
@@ -564,14 +576,19 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 			JobID: task.JobID, ClaimToken: task.ClaimToken, ToolCallID: slot, Text: body, Payload: string(wire),
 			Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000}})
 		must(err)
-		must(coordinator.MarkSending(ctx, o.ID, task.ClaimToken))
+		return o.ID
+	}
+	deliver := func(task domain.Task, slot, body string, status outbound.Status, focus ...outboundcontracts.InteractionFocus) (string, int64) {
+		t.Helper()
+		id := reserve(task, slot, body, focus...)
+		must(coordinator.MarkSending(ctx, id, task.ClaimToken))
 		receipt := int64(0)
 		if status == outbound.StatusSent {
 			platform--
 			receipt = platform
 		}
-		must(coordinator.Settle(ctx, o.ID, outboundapp.Outcome{Status: status, PlatformMessageID: receipt}, task.ClaimToken))
-		return o.ID, receipt
+		must(coordinator.Settle(ctx, id, outboundapp.Outcome{Status: status, PlatformMessageID: receipt}, task.ClaimToken))
+		return id, receipt
 	}
 	read := func(task domain.Task) []contracts.InteractionSnapshot {
 		t.Helper()
@@ -595,6 +612,112 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		}
 		return task
 	}
+
+	t.Run("optional send rechecks intervening events and live limits", func(t *testing.T) {
+		const optionalGroup = group + 10
+		scopes, err := scopeinfra.NewRepo(pool)
+		must(err)
+		policy := scope.Default(scope.ScopeGroup, optionalGroup)
+		policy.Enabled, policy.AllowHistoryRead, policy.AllowProactive = true, true, true
+		policy.ReplyMode, policy.MessageIntervalMS, policy.MinReplyIntervalMS = scope.ModeIntentBased, 0, 0
+		must(scopes.Upsert(ctx, bot, policy))
+		mute, err := NewSilencesRepo(pool)
+		must(err)
+		for _, tc := range []struct {
+			name   string
+			change func(domain.Task)
+			want   string
+		}{
+			{name: "no competing answer"},
+			{name: "human answers while generating", change: func(task domain.Task) {
+				ingest("group", optionalGroup, peer, "报修表在宿管室，进去签字就好。")
+			}, want: outbound.GateStale},
+			{name: "speaker adds a correction", change: func(task domain.Task) {
+				ingest("group", optionalGroup, owner, "我已经问到地址了，先不用帮我。")
+			}, want: outbound.GateStale},
+			{name: "speaker mutes agent", change: func(task domain.Task) {
+				must(mute.Silence(ctx, bot, "group", optionalGroup, owner, time.Minute))
+			}, want: outbound.GateStale},
+			{name: "history authority withdrawn", change: func(task domain.Task) {
+				exec(`UPDATE scope_policies SET allow_history_read=false,version=version+1 WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, optionalGroup)
+			}, want: outbound.GateStale},
+			{name: "proactive disabled during generation", change: func(task domain.Task) {
+				disabled := policy
+				disabled.AllowProactive = false
+				must(scopes.Upsert(ctx, bot, disabled))
+			}, want: outbound.GateStale},
+			{name: "proactive disabled and reenabled during generation", change: func(task domain.Task) {
+				disabled := policy
+				disabled.AllowProactive = false
+				must(scopes.Upsert(ctx, bot, disabled))
+				must(scopes.Upsert(ctx, bot, policy))
+			}, want: outbound.GateStale},
+			{name: "cooldown changed during generation", change: func(task domain.Task) {
+				exec(`UPDATE scope_policies SET min_reply_interval_ms=600000 WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, optionalGroup)
+			}, want: outbound.GateStale},
+			{name: "hourly limit reached", change: func(task domain.Task) {
+				exec(`UPDATE scope_policies SET max_replies_per_hour=1 WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, optionalGroup)
+			}, want: "hourly_messages"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				task, run := decision(ingest("group", optionalGroup, owner, "报修表在哪拿？"), domain.GroupParticipationResult{
+					Action: "to_group", Relation: domain.GroupRelationOpen, Addressee: "group", Participation: domain.ParticipationOptional,
+				}, domain.DecisionReply, domain.ReasonOpenGroupReply)
+				ok, err := journal.BeginDecisionReply(ctx, task, run)
+				must(err)
+				if !ok {
+					t.Fatal("optional reply did not start")
+				}
+				id := reserve(task, "final", "先到宿管室找值班人员。")
+				if tc.change != nil {
+					tc.change(task)
+				}
+				err = coordinator.MarkSending(ctx, id, task.ClaimToken)
+				if tc.want == "" {
+					must(err)
+					platform--
+					must(coordinator.Settle(ctx, id, outboundapp.Outcome{Status: outbound.StatusSent, PlatformMessageID: platform}, task.ClaimToken))
+					must(jobs.CompleteJob(ctx, task.JobID, task.ClaimToken))
+				} else {
+					var gate *outbound.GateError
+					var budget *outbound.BudgetError
+					if !(errors.As(err, &gate) && gate.Reason == tc.want || errors.As(err, &budget) && string(budget.Dimension) == tc.want) {
+						t.Fatalf("send gate=%v; want %s", err, tc.want)
+					}
+					must(jobs.FailJob(ctx, task.JobID, tc.want, 0, 1, task.ClaimToken))
+					var status string
+					must(pool.QueryRow(ctx, `SELECT status FROM agent_outbound_messages WHERE id=$1`, id).Scan(&status))
+					if status != string(outbound.StatusCancelled) {
+						t.Fatalf("stale draft reached outbound state %q", status)
+					}
+				}
+				must(mute.Lift(ctx, bot, "group", optionalGroup, owner))
+				exec(`UPDATE scope_policies SET allow_history_read=true,allow_proactive=true,min_reply_interval_ms=0,max_replies_per_hour=0
+				 WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, optionalGroup)
+			})
+		}
+	})
+
+	t.Run("listening proof starts at confirmed delivery", func(t *testing.T) {
+		const sender int64 = 217
+		p := domain.GroupParticipationResult{Action: "direct_social", Relation: domain.GroupRelationDirected,
+			TaskScope: "new_request", SocialIntent: domain.SocialListening}
+		first := start(ingest("group", group, sender, "听我讲几句。"), p)
+		_, _ = deliver(first, "final", "我听着。", outbound.StatusFailed)
+		must(jobs.FailJob(ctx, first.JobID, "send_failed", 0, 1, first.ClaimToken))
+		second := ingest("group", group, sender, "我还没说。")
+		if window := read(second); len(window) != 0 {
+			t.Fatalf("failed delivery created listening proof: %+v", window)
+		}
+		second = start(second, p)
+		_, _ = deliver(second, "final", "我听着。", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, second.JobID, second.ClaimToken))
+		window := read(ingest("group", group, sender, "然后他们都走了。"))
+		if len(window) != 1 || len(window[0].PendingObligations) != 0 || len(window[0].CompletedTurns) != 1 ||
+			window[0].CompletedTurns[0].Kind != "social" || !slices.Equal(window[0].CompletedTurns[0].ExpectedSlots, []string{domain.SocialListening}) {
+			t.Fatalf("confirmed listening proof must be social: %+v", window)
+		}
+	})
 
 	t.Run("a confirmed explicit restart replaces the conversation head without consuming its task", func(t *testing.T) {
 		first := start(ingest("group", group, peer, "Nagi，能帮我核对资料吗？"),

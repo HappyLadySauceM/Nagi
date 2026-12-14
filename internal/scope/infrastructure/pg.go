@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"reflect"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -47,7 +49,7 @@ func (r *Repo) WithPolicyRead(ctx context.Context, botID int64, kind string, use
 }
 
 const policyColumns = `enabled, reply_mode, store_messages, allow_memory_write, allow_memory_read, allow_history_read,
-	min_reply_interval_ms, max_replies_per_hour, tool_permissions, version, max_messages_per_run, max_chars_per_message, max_total_chars_per_run, message_interval_ms`
+	allow_proactive, proactive_version, min_reply_interval_ms, max_replies_per_hour, tool_permissions, version, max_messages_per_run, max_chars_per_message, max_total_chars_per_run, message_interval_ms`
 
 // Get loads one stored policy; found is false when the scope has no row.
 // Get 读取单条已存储策略；作用域无行时 found 为 false。
@@ -94,7 +96,7 @@ func scanPolicy(scan rowScanner) (domain.Policy, error) {
 	var replyMode string
 	var rawPermissions []byte
 	dest := []any{&p.Enabled, &replyMode, &p.StoreMessages, &p.AllowMemoryWrite, &p.AllowMemoryRead, &p.AllowHistoryRead,
-		&p.MinReplyIntervalMS, &p.MaxRepliesPerHour, &rawPermissions, &p.Version, &p.MaxMessagesPerRun, &p.MaxCharsPerMessage, &p.MaxTotalCharsPerRun, &p.MessageIntervalMS}
+		&p.AllowProactive, &p.ProactiveVersion, &p.MinReplyIntervalMS, &p.MaxRepliesPerHour, &rawPermissions, &p.Version, &p.MaxMessagesPerRun, &p.MaxCharsPerMessage, &p.MaxTotalCharsPerRun, &p.MessageIntervalMS}
 	if err := scan(dest...); err != nil {
 		return domain.Policy{}, err
 	}
@@ -183,7 +185,21 @@ func (r *Repo) Upsert(ctx context.Context, botID int64, policy domain.Policy) er
 		}
 	}
 	var generations map[string]string
+	var proactiveVersion int64
+	proactiveOnly := false
+	if previous == nil && policy.AllowProactive {
+		proactiveVersion = 1
+	}
 	if previous != nil {
+		proactiveVersion = previous.ProactiveVersion
+		if previous.AllowProactive != policy.AllowProactive {
+			proactiveVersion++
+			old, err := policyModel(previous)
+			if err != nil {
+				return err
+			}
+			proactiveOnly = sameNonProactivePolicy(old, policy)
+		}
 		previousOverrides, err := decodeToolPermissions(previous.ToolPermissions)
 		if err != nil {
 			return err
@@ -218,7 +234,7 @@ func (r *Repo) Upsert(ctx context.Context, botID int64, policy domain.Policy) er
 			return err
 		}
 	}
-	create := client.ScopePolicy.Create().SetBotID(botID).SetScopeType(string(policy.ScopeType)).SetScopeID(policy.ScopeID).SetEnabled(policy.Enabled).SetReplyMode(string(policy.ReplyMode)).SetStoreMessages(policy.StoreMessages).SetAllowMemoryWrite(policy.AllowMemoryWrite).SetAllowMemoryRead(policy.AllowMemoryRead).SetAllowHistoryRead(policy.AllowHistoryRead).SetMinReplyIntervalMs(policy.MinReplyIntervalMS).SetMaxRepliesPerHour(policy.MaxRepliesPerHour).SetMaxMessagesPerRun(policy.MaxMessagesPerRun).SetMaxCharsPerMessage(policy.MaxCharsPerMessage).SetMaxTotalCharsPerRun(policy.MaxTotalCharsPerRun).SetMessageIntervalMs(policy.MessageIntervalMS).SetToolPermissions(permissions).SetUpdatedAt(time.Now())
+	create := client.ScopePolicy.Create().SetBotID(botID).SetScopeType(string(policy.ScopeType)).SetScopeID(policy.ScopeID).SetEnabled(policy.Enabled).SetReplyMode(string(policy.ReplyMode)).SetStoreMessages(policy.StoreMessages).SetAllowMemoryWrite(policy.AllowMemoryWrite).SetAllowMemoryRead(policy.AllowMemoryRead).SetAllowHistoryRead(policy.AllowHistoryRead).SetAllowProactive(policy.AllowProactive).SetProactiveVersion(proactiveVersion).SetMinReplyIntervalMs(policy.MinReplyIntervalMS).SetMaxRepliesPerHour(policy.MaxRepliesPerHour).SetMaxMessagesPerRun(policy.MaxMessagesPerRun).SetMaxCharsPerMessage(policy.MaxCharsPerMessage).SetMaxTotalCharsPerRun(policy.MaxTotalCharsPerRun).SetMessageIntervalMs(policy.MessageIntervalMS).SetToolPermissions(permissions).SetUpdatedAt(time.Now())
 	if eventID > 0 {
 		create.SetMemoryAuthorizationEventID(eventID)
 	}
@@ -229,6 +245,8 @@ func (r *Repo) Upsert(ctx context.Context, botID int64, policy domain.Policy) er
 		u.UpdateAllowMemoryWrite()
 		u.UpdateAllowMemoryRead()
 		u.UpdateAllowHistoryRead()
+		u.UpdateAllowProactive()
+		u.UpdateProactiveVersion()
 		u.UpdateMinReplyIntervalMs()
 		u.UpdateMaxRepliesPerHour()
 		u.UpdateMaxMessagesPerRun()
@@ -239,8 +257,10 @@ func (r *Repo) Upsert(ctx context.Context, botID int64, policy domain.Policy) er
 		if previous != nil {
 			u.SetSendPermitGenerations(generations)
 		}
-		u.UpdateUpdatedAt()
-		u.AddVersion(1)
+		if !proactiveOnly {
+			u.UpdateUpdatedAt()
+			u.AddVersion(1)
+		}
 		if relevantChanged {
 			u.UpdateMemoryAuthorizationEventID()
 		}
@@ -252,6 +272,19 @@ func (r *Repo) Upsert(ctx context.Context, botID int64, policy domain.Policy) er
 		return err
 	}
 	return tx.Commit()
+}
+
+// sameNonProactivePolicy keeps a standalone switch change from invalidating directed replies.
+// sameNonProactivePolicy 使单独切换主动参与开关时，仍可继续已定向的回复。
+func sameNonProactivePolicy(stored, next domain.Policy) bool {
+	if !maps.Equal(stored.ToolPermissions, next.ToolPermissions) {
+		return false
+	}
+	stored.ToolPermissions, next.ToolPermissions = nil, nil
+	next.ExpectedTemplateVersion, next.Source, next.Version, next.TemplateVersion = nil, stored.Source, stored.Version, stored.TemplateVersion
+	next.AllowProactive, next.ProactiveVersion = stored.AllowProactive, stored.ProactiveVersion
+	next.PermissionDefaults, next.EffectiveToolPermissions = nil, nil
+	return reflect.DeepEqual(stored, next)
 }
 
 // Delete removes one stored policy and reports whether a row was deleted.
@@ -323,7 +356,7 @@ func advanceSendSelection(ctx context.Context, client *ent.Client, botID int64, 
 }
 
 func policyModel(v *ent.ScopePolicy) (domain.Policy, error) {
-	p := domain.Policy{ScopeType: domain.ScopeType(v.ScopeType), ScopeID: v.ScopeID, Version: v.Version, Enabled: v.Enabled, ReplyMode: domain.ReplyMode(v.ReplyMode), StoreMessages: v.StoreMessages, AllowMemoryWrite: v.AllowMemoryWrite, AllowMemoryRead: v.AllowMemoryRead, AllowHistoryRead: v.AllowHistoryRead, MinReplyIntervalMS: v.MinReplyIntervalMs, MaxRepliesPerHour: v.MaxRepliesPerHour, MaxMessagesPerRun: v.MaxMessagesPerRun, MaxCharsPerMessage: v.MaxCharsPerMessage, MaxTotalCharsPerRun: v.MaxTotalCharsPerRun, MessageIntervalMS: v.MessageIntervalMs}
+	p := domain.Policy{ScopeType: domain.ScopeType(v.ScopeType), ScopeID: v.ScopeID, Version: v.Version, Enabled: v.Enabled, ReplyMode: domain.ReplyMode(v.ReplyMode), StoreMessages: v.StoreMessages, AllowMemoryWrite: v.AllowMemoryWrite, AllowMemoryRead: v.AllowMemoryRead, AllowHistoryRead: v.AllowHistoryRead, AllowProactive: v.AllowProactive, ProactiveVersion: v.ProactiveVersion, MinReplyIntervalMS: v.MinReplyIntervalMs, MaxRepliesPerHour: v.MaxRepliesPerHour, MaxMessagesPerRun: v.MaxMessagesPerRun, MaxCharsPerMessage: v.MaxCharsPerMessage, MaxTotalCharsPerRun: v.MaxTotalCharsPerRun, MessageIntervalMS: v.MessageIntervalMs}
 	permissions, err := decodeToolPermissions(v.ToolPermissions)
 	p.ToolPermissions = permissions
 	return p, err

@@ -32,8 +32,8 @@ func (r *SilencesRepo) Silence(ctx context.Context, botID int64, kind string, sc
 		ttl = 4 * time.Hour
 	}
 	_, err := r.pool.Client.ExecContext(ctx, `INSERT INTO intent_silences
-	 (bot_id, conversation_id, scope_type, scope_id, user_id, state, expires_at, source_message_id)
-	 SELECT $1, c.id, $2, $3, $4, 'active', clock_timestamp() + make_interval(secs => $5), 0
+	 (id, bot_id, conversation_id, scope_type, scope_id, user_id, state, expires_at, source_message_id)
+	 SELECT gen_random_uuid(), $1, c.id, $2, $3, $4, 'active', clock_timestamp() + make_interval(secs => $5), 0
 	 FROM conversations c WHERE c.bot_id=$1 AND c.kind=$2 AND c.target_id=$3
 	 ON CONFLICT (bot_id, scope_type, scope_id, user_id) WHERE state='active'
 	 DO UPDATE SET expires_at = EXCLUDED.expires_at, updated_at = now()`, botID, kind, scopeID, userID, int64(ttl.Seconds()))
