@@ -163,7 +163,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		var usage intentdomain.SemanticUsage
 		var sourceReadErr error
 		requestDeadline := time.Now().Add(dialogueFirstTimeout + dialogueReviewTimeout)
-		send := func(stage int, req intentcontracts.GroupParticipationRequest, timeout time.Duration, expected *intentdomain.ParticipationCall) ([]byte, error) {
+		send := func(stage int, req intentcontracts.GroupParticipationRequest, modelWindow intentapp.RelationShadowInput, timeout time.Duration, expected *intentdomain.ParticipationCall) ([]byte, error) {
 			captured := captureParticipationCall(req, dest.Fingerprint, protocol, modelName)
 			if frozen != nil && !sameParticipationCall(expected, captured) {
 				return nil, errParticipationReplayChanged
@@ -184,7 +184,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			usage.Responses += observed.Responses
 			usage.InputResponses += observed.InputResponses
 			usage.OutputResponses += observed.OutputResponses
-			captureParticipationResponse(&captured, req, raw)
+			captureParticipationResponse(&captured, modelWindow, raw)
 			if stage == 0 {
 				freeze.First = captured
 			} else {
@@ -206,13 +206,13 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				if frozen != nil {
 					expected = frozen.Review
 				}
-				raw, err := send(1, req, dialogueReviewTimeout, expected)
+				raw, err := send(1, req, plan.Window, dialogueReviewTimeout, expected)
 				replayChanged = errors.Is(err, errParticipationReplayChanged)
 				return raw, err
 			}
 		}
 		answer, audit, err := intentapp.RunDialogueParticipation(window, func() ([]byte, error) {
-			return send(0, participationCallRequest(window, in.Background.Participant, frozen), dialogueFirstTimeout, expectedFirst)
+			return send(0, participationCallRequest(window, in.Background.Participant, frozen), window, dialogueFirstTimeout, expectedFirst)
 		}, review)
 		answer.Usage = usage
 		freeze.Dialogue = &audit
@@ -302,37 +302,18 @@ func captureParticipationCall(req intentcontracts.GroupParticipationRequest, des
 // captureParticipationResponse keeps exact bounded classification fields along
 // with the digest of responses that cannot safely be recorded as model evidence.
 // captureParticipationResponse 保存有界的原始分类字段，无法安全记录的响应只保留摘要。
-func captureParticipationResponse(call *intentdomain.ParticipationCall, req intentcontracts.GroupParticipationRequest, raw []byte) {
+func captureParticipationResponse(call *intentdomain.ParticipationCall, window intentapp.RelationShadowInput, raw []byte) {
 	if len(raw) == 0 {
 		return
 	}
 	sum := sha256.Sum256(raw)
 	call.ResponseHash = hex.EncodeToString(sum[:])
-	var fields map[string]json.RawMessage
-	if len(raw) > 4096 || json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
+	if len(raw) > 4096 {
 		return
 	}
-	for key, field := range fields {
-		if key == "refs" {
-			var refs []string
-			if json.Unmarshal(field, &refs) != nil || len(refs) > 4 ||
-				slices.ContainsFunc(refs, func(ref string) bool { return !slices.Contains(req.Refs, ref) }) {
-				return
-			}
-			continue
-		}
-		var value string
-		if json.Unmarshal(field, &value) != nil {
-			return
-		}
-		if key == "reply_path" && value == "" {
-			continue
-		}
-		if !slices.Contains(req.Choices[key], value) {
-			return
-		}
+	if _, valid := intentapp.DecodeGroupParticipation(window, raw); valid {
+		call.Response = string(raw)
 	}
-	call.Response = string(raw)
 }
 
 func sameParticipationCall(expected *intentdomain.ParticipationCall, current intentdomain.ParticipationCall) bool {

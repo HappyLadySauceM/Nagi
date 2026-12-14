@@ -159,28 +159,23 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			State     intentapp.RelationShadowInput
 			Questions map[string]json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Questions) != 6 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Questions) != 14 {
 			t.Error("invalid participation request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		addressee, need, refs := "directed_to_other_person", "none", req.State.TriggerID
+		action, refs := "to_other", req.State.TriggerID
 		for _, message := range req.State.Messages {
 			if message.ID == req.State.TriggerID && strings.Contains(message.Text, "网吧") {
-				addressee, need = "directed_to_this_robot", "needed"
+				action = "new_to_bot"
 			}
 		}
 		if req.State.PendingRequestID != "" {
 			refs += "," + req.State.PendingRequestID
 		}
-		answers := map[string]map[string]string{}
-		for key, choice := range map[string]string{
-			"addressee": addressee, "relation": "new", "response_need": need,
-			"reply_path": "ordinary", "control": "none", "refs": refs,
-		} {
-			answers[key] = map[string]string{"choice": choice}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+		choices := fixtureParticipationOptions(req.State.TriggerID, action)
+		choices["refs"] = refs
+		writeFixtureParticipation(w, choices)
 	}))
 	defer modelServer.Close()
 	profile := models.Profile{ID: "fixture", Version: 1, Protocol: "systemone", Model: "fixture",

@@ -33,6 +33,7 @@ import {
   SCENE_CLASS_TEXT,
   SCENE_TARGET_TEXT,
   SCORE_V2_TEXT,
+  dialogueActionRows,
   reasonText,
 } from './reason-text'
 
@@ -123,11 +124,17 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">核实依据</dt>
           <dd>{ADDRESS_REASONS[participation.addressReason] ?? participation.addressReason}</dd>
         </>}
-        {participation.semanticRelation && <>
+        {dialogueActionRows(participation.dialogueAction).map(([label, value]) => (
+          <div className="contents" key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        {!participation.dialogueAction && participation.semanticRelation && <>
           <dt className="text-muted-foreground">回合关系</dt>
           <dd>{PARTICIPATION_RELATIONS[participation.semanticRelation] ?? participation.semanticRelation}</dd>
         </>}
-        {participation.responseNeed && <>
+        {!participation.dialogueAction && participation.responseNeed && <>
           <dt className="text-muted-foreground">当前回复需求</dt>
           <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed] ?? participation.responseNeed}</dd>
         </>}

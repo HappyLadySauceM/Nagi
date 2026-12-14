@@ -252,18 +252,14 @@ func EvaluateParticipationRules(in Input, cls Classification, meta MetadataSigna
 	}
 	if p := cls.GroupParticipation; cls.Available && p != nil && p.Status == "complete" {
 		switch {
-		case p.Closure != nil && in.Policy.AllowHistoryRead:
+		case p.Closure != nil && p.Participation == ParticipationSilent && in.Policy.AllowHistoryRead:
 			return silent(ReasonTurnClosed)
-		case p.Relation == GroupRelationOther && p.AddressReason == AddressRedirect:
+		case p.Relation == GroupRelationOther:
 			return silent(ReasonFocusOther)
-		case p.Resolution == "resolved" && p.ResponseNeed == "none",
-			p.SemanticRelation == "closure" && p.ResponseNeed == "none" && !meta.PrivateQuestion,
-			p.SemanticControl != "" && p.SemanticControl != ControlNone:
+		case p.Participation != ParticipationRequired:
 			return silent(ReasonPrivateClosing)
 		case p.Relation == GroupRelationContinuation && p.CandidateBound && in.Policy.AllowHistoryRead:
 			return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: ReasonFocusFollowup}
-		case !meta.PrivateQuestion && privateClosing(in.Task, true):
-			return silent(ReasonPrivateClosing)
 		default:
 			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonPrivateNormal}
 		}

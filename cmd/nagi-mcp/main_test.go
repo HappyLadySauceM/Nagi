@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +51,7 @@ func (m *testIntentModel) GroupParticipation(ctx context.Context, r intent.Group
 		close(m.canceled)
 		return nil, domain.SemanticUsage{}, ctx.Err()
 	}
-	return []byte(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["` + r.TriggerID + `"]}`), domain.SemanticUsage{}, nil
+	return fmt.Appendf(nil, `{"action":"new_to_bot","previous_task_effect":{"effect":"keep"},"task_effect_evidence":"none","previous_task_progress":"none","information_needs":[],"capability_needs":[],"social_intent":"none","memory_action":"none","control":"none","refs":[%q]}`, r.TriggerID), domain.SemanticUsage{}, nil
 }
 
 func TestStdioBridgeListsAndCallsRemoteTools(t *testing.T) {
@@ -110,7 +111,9 @@ func TestStdioBridgeListsAndCallsRemoteTools(t *testing.T) {
 	if err := json.Unmarshal(data, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Status != "generated" || reply.Text != "可以，来聊聊栗子南瓜汤吧。" || model.calls.Load() != 1 || generationCalls.Load() != 1 {
+	action := reply.Decision.DialogueAction
+	if reply.Status != "generated" || reply.Text != "可以，来聊聊栗子南瓜汤吧。" || model.calls.Load() != 1 || generationCalls.Load() != 1 ||
+		action == nil || action.Action != "new_to_bot" || action.Participation != "required" || action.TaskEffectTargetBound {
 		t.Fatalf("unexpected synthetic reply: %+v", reply)
 	}
 	if err := session.Close(); err != nil {

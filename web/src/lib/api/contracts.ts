@@ -594,6 +594,17 @@ export interface InteractionChangeEntry {
   at?: string
 }
 
+export interface DialogueAction {
+  action: string
+  participation?: string
+  previousTaskEffect?: string
+  taskEffectTargetBound: boolean
+  informationNeeds: string[]
+  capabilityNeeds: string[]
+  socialIntent?: string
+  memoryAction?: string
+}
+
 export interface DecisionDetailEntry extends DecisionEntry {
   firstQQReceiptMs?: number
   interactionChanges?: InteractionChangeEntry[]
@@ -608,6 +619,7 @@ export interface DecisionDetailEntry extends DecisionEntry {
   hardRule?: string
   controlTask?: string
   groupParticipation?: {
+    dialogueAction?: DialogueAction
     expiredCandidateId?: string
     addressee?: string
     modelAddressee?: string

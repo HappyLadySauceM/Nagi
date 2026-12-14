@@ -81,19 +81,14 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if _, participated := wire.Questions["addressee"]; participated {
-				if len(wire.Questions) != 6 || wire.State.TriggerID == "" {
-					t.Error("image description must feed one six-field participation decision")
+			if _, participated := wire.Questions["action"]; participated {
+				if len(wire.Questions) != 14 || wire.State.TriggerID == "" {
+					t.Error("image description must feed one V4 participation decision")
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				answers = make(map[string]any)
-				for key, choice := range map[string]string{
-					"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
-					"control": "none", "refs": wire.State.TriggerID, "reply_path": "ordinary",
-				} {
-					answers[key] = map[string]string{"choice": choice}
-				}
+				writeFixtureParticipation(w, fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot"))
+				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 		default:

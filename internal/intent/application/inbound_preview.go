@@ -245,6 +245,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	result.DecisionSource, result.ResponseObligation, result.ObligationBlock = audit.DecisionSource, audit.ResponseObligation, audit.ObligationBlock
 	result.ObligationRefs = audit.ObligationRefs
 	if p := answer.GroupParticipation; p != nil {
+		result.DialogueAction = contracts.ProjectDialogueAction(p)
 		result.Target, result.ResponseNeed, result.Relation, result.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 	}
 	return check, nil

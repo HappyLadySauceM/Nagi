@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "dialogue.2"
+	GroupParticipationVersion   = "dialogue.4"
 	GroupParticipationFreshness = 90 * time.Second
-	DialogueVersion             = 2
+	DialogueVersion             = 4
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -52,7 +52,22 @@ type GroupNameAddress struct {
 	Weak          bool   `json:"weak,omitempty"`
 }
 
+const (
+	ParticipationRequired = "required"
+	ParticipationOptional = "optional"
+	ParticipationSilent   = "silent"
+)
+
 type GroupParticipationResult struct {
+	Action             string             `json:"action,omitempty"`
+	PreviousTaskEffect PreviousTaskEffect `json:"previous_task_effect,omitzero"`
+	TaskEffectTarget   *GroupTurnBinding  `json:"task_effect_target,omitempty"`
+	InformationNeeds   []string           `json:"information_needs,omitempty"`
+	CapabilityNeeds    []string           `json:"capability_needs,omitempty"`
+	SocialIntent       string             `json:"social_intent,omitempty"`
+	MemoryAction       string             `json:"memory_action,omitempty"`
+	Participation      string             `json:"participation,omitempty"`
+
 	Closure              *GroupTurnBinding `json:"closure,omitempty"`
 	Binding              *GroupTurnBinding `json:"binding,omitempty"`
 	ConversationBinding  *GroupTurnBinding `json:"conversation_binding,omitempty"`
@@ -127,7 +142,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonClassifierDown)
 	}
 	switch {
-	case p.Closure != nil && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
+	case p.Closure != nil && p.Participation == ParticipationSilent && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		return silent(ReasonTurnClosed)
 	case p.Relation == GroupRelationOther:
 		return silent(ReasonFocusOther)
@@ -140,7 +155,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	}
 	rule, reason := "R08", ""
 	switch {
-	case direct:
+	case direct && (p.Relation == GroupRelationDirected || p.Relation == GroupRelationContinuation):
 		reason = ReasonExplicitMention
 	case p.Relation == GroupRelationContinuation && p.CandidateBound && p.CandidateID != "" && in.Policy.StoreMessages && in.Policy.AllowHistoryRead:
 		rule, reason = "R09", ReasonFocusFollowup

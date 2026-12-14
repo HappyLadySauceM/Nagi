@@ -93,10 +93,8 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			choices := map[string]string{
-				"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
-				"reply_path": "history_or_memory", "control": "none", "refs": wire.State.TriggerID,
-			}
+			choices := fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot")
+			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
 			if strings.Contains(text, controlText) {
 				choices["control"] = "mute_request"
 			} else {
@@ -105,14 +103,10 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 					t.Error("semantic model missing authorized historical evidence")
 				}
 				if count == 1 {
-					choices["addressee"], choices["response_need"] = "directed_to_other_person", "none"
+					choices["action"] = "to_other"
 				}
 			}
-			answers := make(map[string]map[string]string, len(choices))
-			for key, choice := range choices {
-				answers[key] = map[string]string{"choice": choice}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+			writeFixtureParticipation(w, choices)
 		case "/v1/chat/completions":
 			generationCalls.Add(1)
 			var wire struct {
@@ -262,8 +256,8 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	}
 	var out intent.InboundEvaluation
 	decodeMCPPreview(t, result.StructuredContent, &out)
-	if out.Outcome != "reply" || out.Reply != finalReply || out.ReplyPath != "history_or_memory" || out.ConversationState != "active" ||
-		out.TurnKind != "general" || out.MemoryHits < 1 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
+	if out.Outcome != "reply" || out.Reply != finalReply || out.ReplyPath != "history_or_memory" || out.ConversationState != "verified_candidates" ||
+		out.DialogueAction == nil || out.DialogueAction.Action != "new_to_bot" || out.MemoryHits < 1 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
 		out.Generation.InputTokens == nil || *out.Generation.InputTokens != 17 || semanticCalls.Load() != 2 || generationCalls.Load() != 1 {
 		t.Fatalf("unexpected full preview: %+v, %d semantic calls / %d generation calls", out, semanticCalls.Load(), generationCalls.Load())
 	}

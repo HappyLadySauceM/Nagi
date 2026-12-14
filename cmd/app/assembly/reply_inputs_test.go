@@ -137,7 +137,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 			return
 		}
 		window := request.State
-		if len(request.Questions) != 6 {
+		if len(request.Questions) != 14 {
 			t.Errorf("passed %d fields to the standard model", len(request.Questions))
 		}
 		addressee, relation, responseNeed, path, control, refs := "directed_to_this_robot", "new", "needed", "ordinary", "none", window.TriggerID
@@ -180,14 +180,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			var relationQuestion struct {
-				Criteria map[string]string
-			}
-			_ = json.Unmarshal(request.Questions["relation"], &relationQuestion)
-			boundRelation := relation + "@" + window.PendingRequestID
-			if _, allowed := relationQuestion.Criteria[boundRelation]; allowed {
-				relation = boundRelation
-			}
+
 			if mode == "picture" {
 				path = "tool_or_media"
 				refs = window.TriggerID
@@ -204,11 +197,36 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				}
 			}
 		}
-		answers := map[string]map[string]string{}
-		for key, value := range map[string]string{"addressee": addressee, "relation": relation, "response_need": responseNeed, "reply_path": path, "control": control, "refs": refs} {
-			answers[key] = map[string]string{"choice": value}
+		action := "new_to_bot"
+		if responseNeed == "none" {
+			action = "ack"
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+		if addressee == "directed_to_other_person" {
+			action = "to_other"
+		} else if addressee == "address_unclear" {
+			action = "uncertain"
+		}
+		options := fixtureParticipationOptions(refs, action)
+		options["control"] = control
+		if path == "tool_or_media" {
+			options["capability_needs.media"] = "yes"
+		}
+		if window.PendingRequestID != "" {
+			switch relation {
+			case "supplement":
+				options["action"] = "answer@pending"
+				options["previous_task_progress"] = "awaiting_input@pending"
+			case "correction":
+				if addressee == "directed_to_other_person" {
+					options["previous_task_effect"], options["task_effect_evidence"] = "transfer@pending", window.TriggerID
+				} else {
+					options["action"] = "revise@pending"
+				}
+			case "closure":
+				options["previous_task_effect"], options["task_effect_evidence"] = "cancel@pending", window.TriggerID
+			}
+		}
+		writeFixtureParticipation(w, options)
 	}))
 	defer systemOne.Close()
 	vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -134,7 +134,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		t.Fatalf("stale trigger %v", err)
 	}
 	p.OwnerSenderID = 103
-	proof(conv, group, p.OwnerSenderID, 400, now.Add(-91*time.Second))
+	proof(conv, group, p.OwnerSenderID, 400, now.Add(-5*time.Minute-time.Second))
 	p.CurrentMessageRowID = row(conv, p.OwnerSenderID, 402, "incoming", "expired proof", `[]`, "", "", now.Add(-2*time.Second))
 	if err := read(p); !errors.Is(err, ErrRelationShadowStale) {
 		t.Fatalf("expired since trigger %v", err)
@@ -213,24 +213,28 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		}
 	})
 
-	t.Run("participation reads expired receipts as owner history only", func(t *testing.T) {
+	t.Run("participation pauses tasks for thirty minutes without retaining expired invitations", func(t *testing.T) {
 		const member, stranger = int64(601), int64(602)
-		expiredReply := proof(conv, group, member, 9000, now.Add(-111*time.Second))
-		hardReply := proof(conv, group, member, 9010, now.Add(-25*time.Second))
+		pausedReply := proof(conv, group, member, 9000, now.Add(-11*time.Minute))
+		currentReply := proof(conv, group, member, 9010, now.Add(-25*time.Second))
+		invitation := proof(conv, group, member, 9040, now.Add(-6*time.Minute))
+		exec(`UPDATE intent_interaction_turns SET kind='invitation' WHERE reply_message_id=$1`, invitation)
+		proof(conv, group, member, 9050, now.Add(-31*time.Minute))
 		exec(`UPDATE intent_interaction_turns SET opened_at=$2,expires_at=$3 WHERE reply_message_id=$1`,
-			hardReply, now.Add(-10*time.Minute-5*time.Second), now.Add(-5*time.Second))
+			currentReply, now.Add(-10*time.Minute-5*time.Second), now.Add(-5*time.Second))
 		proof(conv, group, stranger, 9020, now.Add(-121*time.Second))
 		ask := row(conv, member, 9030, "incoming", "延续同一收话人", `[]`, "", "", now)
 		query := RelationShadowSource{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv, OwnerSenderID: member, CurrentMessageRowID: ask}
 		input, turns, err := repo.ReadGroupParticipationSource(ctx, query, 10*time.Minute, 25)
-		if err != nil || len(turns) != 2 || !turns[0].Expired || !turns[1].Expired ||
-			turns[0].CompletedTurns[0].ReplyMessageRowID != hardReply || turns[1].CompletedTurns[0].ReplyMessageRowID != expiredReply {
-			t.Fatalf("expected recent expired owner receipts only: %+v / %v", turns, err)
+		if err != nil || len(turns) != 2 || turns[0].Paused || !turns[1].Paused ||
+			turns[0].CompletedTurns[0].ReplyMessageRowID != currentReply || turns[1].CompletedTurns[0].ReplyMessageRowID != pausedReply {
+			t.Fatalf("expected only the current and paused owner receipts: %+v / %v", turns, err)
 		}
 		input.GroupParticipation = true
 		window, err := app.BuildRelationShadowInput(input, turns)
-		if err != nil || len(window.Interactions) != 0 || len(window.RecentExpired) != 2 {
-			t.Fatalf("expired proof became an active candidate: %+v / %v", window, err)
+		if err != nil || len(window.Interactions) != 2 || len(window.RecentExpired) != 0 ||
+			!window.Interactions[1].Paused || window.Interactions[1].TaskState != "delivered" {
+			t.Fatalf("paused task lost its confirmed evidence: %+v / %v", window, err)
 		}
 	})
 

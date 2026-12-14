@@ -70,17 +70,18 @@ type DecisionDetail struct {
 }
 
 type GroupParticipationDetail struct {
-	ExpiredCandidateID string `json:",omitempty"`
-	Addressee          string `json:",omitempty"`
-	ModelAddressee     string `json:",omitempty"`
-	MatchedName        string `json:",omitempty"`
-	NamePosition       string `json:",omitempty"`
-	AddressReason      string `json:",omitempty"`
-	BotName            string `json:",omitempty"`
-	ResponseNeed       string `json:",omitempty"`
-	SemanticRelation   string `json:",omitempty"`
-	ReplyPath          string `json:",omitempty"`
-	Control            string `json:",omitempty"`
+	DialogueAction     *intentcontracts.DialogueAction `json:",omitempty"`
+	ExpiredCandidateID string                          `json:",omitempty"`
+	Addressee          string                          `json:",omitempty"`
+	ModelAddressee     string                          `json:",omitempty"`
+	MatchedName        string                          `json:",omitempty"`
+	NamePosition       string                          `json:",omitempty"`
+	AddressReason      string                          `json:",omitempty"`
+	BotName            string                          `json:",omitempty"`
+	ResponseNeed       string                          `json:",omitempty"`
+	SemanticRelation   string                          `json:",omitempty"`
+	ReplyPath          string                          `json:",omitempty"`
+	Control            string                          `json:",omitempty"`
 
 	Status         string
 	Relation       string

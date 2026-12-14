@@ -455,6 +455,10 @@ func dialogueStepRefs(detail map[string]any) []string {
 	if judgment, ok := detail["Judgment"].(map[string]any); ok {
 		refs = append(refs, dialogueRefs(judgment["refs"])...)
 		delete(judgment, "refs")
+		if evidence, ok := judgment["task_effect_evidence"].(string); ok && evidence != "" && evidence != "none" && !slices.Contains(refs, evidence) {
+			refs = append(refs, evidence)
+		}
+		delete(judgment, "task_effect_evidence")
 	}
 	return refs
 }
@@ -484,6 +488,7 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 		return &v1.GroupParticipationDetail{Status: "unavailable"}
 	}
 	out := &v1.GroupParticipationDetail{
+		DialogueAction:     intentcontracts.ProjectDialogueAction(result),
 		ExpiredCandidateID: result.ExpiredCandidateID,
 		Addressee:          result.Addressee,
 		ModelAddressee:     result.ModelAddressee,

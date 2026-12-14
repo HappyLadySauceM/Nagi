@@ -708,8 +708,8 @@ func TestStandaloneV3RequestRequiresTrigger(t *testing.T) {
 	}
 }
 
-func TestGroupParticipationSystemOneCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
-	const triggerText = "蓝鹭，你觉得这个答案对吗？"
+func TestV4SystemOneCarriesCandidatesAndIndependentNeeds(t *testing.T) {
+	const triggerText = "再加一项，把我的偏好也拿来和图片里这份比较。"
 	requests := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -720,60 +720,100 @@ func TestGroupParticipationSystemOneCarriesSpecificQuotedRedirectEvidence(t *tes
 				Legacy       json.RawMessage                      `json:"current_participant"`
 				CurrentImage map[string]string                    `json:"current_image_evidence_untrusted"`
 				Messages     []struct{ ID, Text string }
+				Candidates   []struct{ ID string } `json:"action_candidates"`
 			}
 			Image json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil ||
-			len(wire.Questions) != 6 || wire.Questions["refs"].Type != "choice" ||
-			wire.Questions["refs"].Criteria["m4,m2,m3"] == "" ||
-			!strings.Contains(wire.Questions["addressee"].Instructions, contracts.ParticipantRecipientInstructions) ||
-			!strings.Contains(wire.Questions["addressee"].Instructions, triggerText) ||
-			!strings.Contains(wire.Questions["response_need"].Instructions, triggerText) ||
-			!strings.Contains(wire.Questions["refs"].Instructions, domain.IntentImageInstruction) ||
-			len(wire.State.Messages) != 4 || wire.State.Messages[3].ID != "m4" || wire.State.Messages[3].Text != triggerText ||
-			wire.State.CurrentImage["description"] != "合成图示" ||
-			len(wire.State.Speakers) != 1 || len(wire.State.Legacy) != 0 ||
-			wire.State.Speakers["member"].Alias != "member" || wire.State.Speakers["member"].QQID != "990001" ||
-			!slices.Equal(wire.State.Speakers["member"].Memories, []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}) ||
-			len(wire.Image) != 0 {
-			t.Errorf("missing six-choice quote and redirect evidence contract: %v", err)
-			http.Error(w, "invalid request", http.StatusBadRequest)
+		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+			t.Error(err)
 			return
 		}
-		for label := range wire.Questions["addressee"].Criteria {
-			if !strings.Contains(wire.Questions["addressee"].Instructions, label) {
-				t.Errorf("addressee instructions do not name the actual choice %q", label)
+		answers := map[string]map[string]string{}
+		for key, question := range wire.Questions {
+			if question.Type != "choice" {
+				t.Errorf("SystemOne question %q is %q", key, question.Type)
 			}
+			choice := map[string]string{"action": "revise@t2", "previous_task_effect": "keep", "task_effect_evidence": "none",
+				"previous_task_progress": "awaiting_input@t2", "information_needs.task_context": "yes", "information_needs.history": "no",
+				"information_needs.personal_memory": "yes", "information_needs.group_memory": "no", "capability_needs.tool": "no",
+				"capability_needs.media": "yes", "social_intent": "none", "control": "none", "memory_action": "recall", "refs": "m4,m3"}[key]
+			if _, ok := question.Criteria[choice]; !ok {
+				t.Errorf("question %q lacks choice %q", key, choice)
+			}
+			answers[key] = map[string]string{"choice": choice}
 		}
-		_, _ = w.Write([]byte(`{"answers":{"addressee":{"choice":"directed_to_other_person"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m4,m2,m3"}}}`))
+		if len(wire.Questions) != 14 || len(wire.State.Candidates) != 1 || wire.State.Candidates[0].ID != "t2" ||
+			len(wire.State.Messages) != 4 || wire.State.Messages[3].Text != triggerText ||
+			!strings.Contains(wire.Questions["action"].Instructions, domain.IntentImageInstruction) ||
+			!strings.Contains(wire.Questions["action"].Instructions, "speaker_background_untrusted") ||
+			wire.State.CurrentImage["description"] != "合成图示" || len(wire.State.Speakers) != 1 ||
+			len(wire.State.Legacy) != 0 || wire.State.Speakers["member"].QQID != "990001" || len(wire.Image) != 0 {
+			t.Errorf("unexpected model wire: %+v", wire)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
 	defer upstream.Close()
 	client, err := NewSystemOneClient(SystemOneConfig{Endpoint: upstream.URL, Model: "decision-model"}, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := contracts.GroupParticipationRequest{
-		Instructions:             domain.IntentImageInstruction,
-		UsesParticipantContext:   true,
-		SpeakerBackgroundByAlias: true,
-		Participant:              &domain.ParticipantContext{Alias: "member", QQID: "990001", Memories: []domain.ParticipantMemory{{Kind: "address", Value: "SYNTH_SELF"}}},
-		State:                    json.RawMessage(`{"self_sender":"agent","trigger_id":"m4","current_image_evidence_untrusted":{"description":"合成图示"},"messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","text":"` + triggerText + `","qq":{"replies":["m2"]}}]}`),
-		TriggerID:                "m4", Turns: map[string]string{"m2": "m1"}, Refs: []string{"m1", "m2", "m3", "m4"},
-		Choices: map[string][]string{
-			"addressee": {"bot", "other", "group", "unknown"}, "relation": {"new"}, "response_need": {"needed"},
-			"reply_path": {"ordinary"}, "control": {"none"},
-		},
-	}
+	req := v4ParticipationProtocolFixture(triggerText)
 	raw, _, err := client.GroupParticipation(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var answer struct {
-		Addressee string
-		Refs      []string
+	var answer domain.ParticipationDecision
+	if requests != 1 || json.Unmarshal(raw, &answer) != nil || answer.Action != "revise@t2" ||
+		answer.PreviousTaskEffect.Effect != "keep" || answer.MemoryAction != "recall" ||
+		!slices.Equal(answer.InformationNeeds, []string{"personal_memory", "task_context"}) ||
+		!slices.Equal(answer.CapabilityNeeds, []string{"media"}) || !slices.Equal(answer.Refs, []string{"m4", "m3"}) {
+		t.Fatalf("unexpected V4 response: requests=%d answer=%s", requests, raw)
 	}
-	if requests != 1 || json.Unmarshal(raw, &answer) != nil || answer.Addressee != "other" ||
-		!slices.Equal(answer.Refs, []string{"m4", "m2", "m3"}) {
-		t.Fatalf("unexpected quote evidence: requests=%d answer=%s", requests, raw)
+}
+
+func v4ParticipationProtocolFixture(triggerText string) contracts.GroupParticipationRequest {
+	return contracts.GroupParticipationRequest{
+		Instructions: domain.IntentImageInstruction, UsesParticipantContext: true, SpeakerBackgroundByAlias: true,
+		Participant: &domain.ParticipantContext{Alias: "member", QQID: "990001"},
+		State:       json.RawMessage(`{"decision_version":4,"action_candidates":[{"id":"t2","source_id":"m1","delivered_reply_id":"m2"}],"self_sender":"agent","trigger_id":"m4","current_image_evidence_untrusted":{"description":"合成图示"},"messages":[{"id":"m1","sender":"member"},{"id":"m2","sender":"agent"},{"id":"m3","sender":"other_member"},{"id":"m4","sender":"member","text":"` + triggerText + `","qq":{"replies":["m2"]}}]}`),
+		TriggerID:   "m4", Turns: map[string]string{"m2": "m1"}, Refs: []string{"m1", "m2", "m3", "m4"},
+		Choices: map[string][]string{
+			"action": {"revise@t2", "to_other"}, "previous_task_effect": {"keep", "transfer@t2"},
+			"task_effect_evidence": {"none", "m4"}, "previous_task_progress": {"none", "awaiting_input@t2"},
+			"information_needs": {"task_context", "history", "personal_memory", "group_memory"},
+			"capability_needs":  {"tool", "media"}, "control": {"none"}, "social_intent": {"none"}, "memory_action": {"none", "recall"},
+		},
+	}
+}
+
+func TestV4OpenAIProjectsTheSameDecisionContract(t *testing.T) {
+	const trigger = "请按我的偏好修改。"
+	fixture := v4ParticipationProtocolFixture(trigger)
+	const modelReply = `{"action":"revise@t2","previous_task_effect":{"effect":"keep"},"task_effect_evidence":"none","previous_task_progress":"awaiting_input@t2","information_needs":["task_context","personal_memory"],"capability_needs":["media"],"social_intent":"none","memory_action":"recall","control":"none","refs":["m4"]}`
+	requests := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(request.Messages) != 2 || request.Messages[0].Content != GroupParticipationPrompt(fixture, "openai") ||
+			strings.Contains(request.Messages[0].Content, `"response_need"`) || !strings.Contains(request.Messages[0].Content, `"revise@t2"`) {
+			t.Fatalf("missing compound action or openai prompt: %+v", request.Messages)
+		}
+		modelState, err := fixture.ModelState()
+		if err != nil || request.Messages[1].Content != string(modelState) {
+			t.Fatalf("received state differs from the prepared state: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": modelReply}}}})
+	}))
+	defer upstream.Close()
+	client := LocalClient{Client: upstream.Client(), Config: SystemOneConfig{Model: "fixture", Endpoint: upstream.URL}}
+	raw, _, err := client.GroupParticipation(t.Context(), fixture)
+	if err != nil || requests != 1 || string(raw) != modelReply {
+		t.Fatalf("OpenAI response requests=%d payload=%s error=%v", requests, raw, err)
 	}
 }

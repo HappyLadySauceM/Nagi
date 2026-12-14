@@ -264,7 +264,12 @@ func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) 
 		ConflictReasons: []string{"response_obligation"}, ResponseObligation: "direct_name", ObligationRefs: []string{"m3"},
 		DecisionSource: "evidence", ReviewVeto: "unverified_no_response",
 	}
-	cls := domain.Classification{Available: true, ParticipationFreeze: freeze}
+	participation := &domain.GroupParticipationResult{
+		Action: "new_to_bot", Participation: "required", InformationNeeds: []string{"history"},
+		TaskEffectTarget: &domain.GroupTurnBinding{InteractionID: "internal-binding", SourceRowID: 1, ReplyRowID: 2},
+	}
+	participation.PreviousTaskEffect.Effect = "pause"
+	cls := domain.Classification{Available: true, ParticipationFreeze: freeze, GroupParticipation: participation}
 	decision := domain.FinalDecision{Decision: domain.DecisionReply, FlowVersion: domain.FlowVersion}
 	decision.Steps = dialogueSteps(domain.Input{}, cls, domain.MetadataSignals{}, domain.HardRule{}, decision, true)
 	run := BuildRunFromDecision(decision, contracts.Delivery{})
@@ -278,6 +283,12 @@ func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) 
 		}
 	}
 	review, result := run.Nodes[3], run.Nodes[5]
+	action, ok := result.Detail["DialogueAction"].(*contracts.DialogueAction)
+	if !ok || action.Action != "new_to_bot" || action.Participation != "required" ||
+		action.PreviousTaskEffect != "pause" || !action.TaskEffectTargetBound ||
+		len(action.InformationNeeds) != 1 || action.InformationNeeds[0] != "history" {
+		t.Fatalf("public dialogue action = %+v", action)
+	}
 	if review.Status != domain.NodeStatusExecuted || review.Detail["ReviewVeto"] != "unverified_no_response" ||
 		result.Detail["DecisionSource"] != "evidence" || result.Detail["ResponseObligation"] != "direct_name" ||
 		result.Detail["ObligationRefs"] != nil {

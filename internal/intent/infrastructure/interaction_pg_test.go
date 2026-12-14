@@ -185,7 +185,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 		t.Fatalf("ordinary completed turn: %+v", got)
 	}
 	id := got[0].ID
-	if id == first.outbound || id == conv || id == "" || !got[0].OpenedAt.Equal(got[0].LastActivityAt) || got[0].ExpiresAt.Sub(got[0].LastActivityAt) != 90*time.Second {
+	if id == first.outbound || id == conv || id == "" || !got[0].OpenedAt.Equal(got[0].LastActivityAt) || got[0].ExpiresAt.Sub(got[0].LastActivityAt) != contracts.InteractionActiveWindow {
 		t.Fatalf("independent interaction identity/window: %+v", got[0])
 	}
 	other := directed(peer)
@@ -458,11 +458,11 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 
 	expired := directed(peer)
 	project(expired, true)
-	exec(`UPDATE intent_interactions SET hard_deadline=clock_timestamp()-interval '1 second' WHERE current_source_message_id=$1`, expired.input.MessageID)
+	exec(`UPDATE intent_interactions SET last_activity_at=clock_timestamp()-interval '31 minutes' WHERE current_source_message_id=$1`, expired.input.MessageID)
 	must(restarted.RecoverInteractions(ctx))
 	must(pool.QueryRow(ctx, `SELECT i.state FROM intent_interactions i WHERE i.current_source_message_id=$1`, expired.input.MessageID).Scan(&state))
 	if state != "expired" {
-		t.Fatalf("hard deadline left interaction %s", state)
+		t.Fatalf("inactive task left interaction %s", state)
 	}
 	stopInput := ingest(owner, ob.At(ob.UserID(bot)), ob.Text("停止"))
 	stopClaim := dbtest.Claim(t, pool, stopInput.JobID)
@@ -628,14 +628,14 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		after := read(ingest("group", group, peer, "你知道我喜欢吃什么嘛？"))
 		if len(after) != 2 || after[0].ID == firstID || after[0].ConversationSuperseded ||
 			after[0].CompletedTurns[0].Kind != "general" || !after[0].ConversationValidUntil.After(firstDeadline) ||
-			after[0].ConversationValidUntil.Sub(after[0].OpenedAt) != 10*time.Minute ||
-			after[1].ID != firstID || !after[1].ConversationSuperseded || after[1].State != "open" ||
+			after[0].ConversationValidUntil.Sub(after[0].OpenedAt) != contracts.InteractionActiveWindow ||
+			after[1].ID != firstID || !after[1].Paused || after[1].TaskState != contracts.InteractionAwaitingInput || after[1].State != "open" ||
 			!after[1].ConversationValidUntil.Equal(firstDeadline) ||
 			!slices.Equal(after[1].PendingObligations, []string{"日志"}) {
 			t.Fatalf("confirmed restart should leave one conversation head and both independent tasks: %+v", after)
 		}
 		followup := start(ingest("group", group, peer, "这是先前说的日志。"), domain.GroupParticipationResult{
-			Relation: domain.GroupRelationContinuation, TaskScope: "same_request", CandidateBound: true,
+			Relation: domain.GroupRelationContinuation, TaskScope: "same_request", CandidateBound: true, Action: "answer@i2",
 			Binding: bind(after[1]), BoundSourceMessageID: first.Message.MessageID, BoundReplyMessageID: receipt,
 		})
 		_, _ = deliver(followup, "final", "我收到了。", outbound.StatusSent)
@@ -648,19 +648,135 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		}
 	})
 
+	t.Run("a transferred task can close while a different request is sent", func(t *testing.T) {
+		const sender = int64(203)
+		old := start(ingest("group", group, sender, "帮我看看服务为什么报错"),
+			domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, _ = deliver(old, "final", "请发一下错误日志。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "material", Anchor: "错误日志", ExpectedSlots: []string{"错误日志"}})
+		must(jobs.CompleteJob(ctx, old.JobID, old.ClaimToken))
+
+		next := ingest("group", group, sender, "排障交给小林。Nagi，帮我写一条通知")
+		window := read(next)
+		if len(window) != 1 {
+			t.Fatalf("expected the first task: %+v", window)
+		}
+		target := bind(window[0])
+		next = start(next, domain.GroupParticipationResult{Action: "new_to_bot", Relation: domain.GroupRelationDirected,
+			TaskScope: "new_request", PreviousTaskEffect: domain.PreviousTaskEffect{Effect: "transfer", CandidateID: "t1"},
+			TaskEffectTarget: target})
+		_, _ = deliver(next, "final", "请大家今天下午统一更新。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "material", Anchor: "实际未发送的追问", ExpectedSlots: []string{"追问"}})
+		must(jobs.CompleteJob(ctx, next.JobID, next.ClaimToken))
+		window = read(ingest("group", group, sender, "我来补一条"))
+		if len(window) != 2 || window[0].CurrentSourceMessageRowID != next.Message.RowID || window[0].State != "open" ||
+			window[0].CompletedTurns[0].Kind != "general" ||
+			window[1].ID != target.InteractionID || !window[1].Expired || window[1].TaskState != contracts.InteractionTransferred {
+			t.Fatalf("unexpected scope of transfer: %+v", window)
+		}
+	})
+
+	t.Run("a paused task can resume past ten minutes after a versioned decision", func(t *testing.T) {
+		const sender = int64(205)
+		old := start(ingest("group", group, sender, "帮我排查备份任务"),
+			domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, reply := deliver(old, "final", "把失败时间发给我。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "material", Anchor: "失败时间", ExpectedSlots: []string{"失败时间"}})
+		must(jobs.CompleteJob(ctx, old.JobID, old.ClaimToken))
+		exec(`UPDATE messages SET created_at=created_at-interval '11 minutes'
+		 WHERE id=$1 OR (conversation_id=$2 AND platform_message_id=$3)`, old.Message.RowID, old.ConversationID, reply)
+		exec(`UPDATE intent_interaction_turns SET opened_at=opened_at-interval '11 minutes',replied_at=replied_at-interval '11 minutes'
+		 WHERE source_message_id=$1`, old.Message.RowID)
+		exec(`UPDATE intent_interactions SET last_activity_at=last_activity_at-interval '11 minutes'
+		 WHERE current_source_message_id=$1`, old.Message.RowID)
+
+		next := ingest("group", group, sender, "刚才备份失败的时间是凌晨三点")
+		window := read(next)
+		if len(window) != 1 || !window[0].Paused {
+			t.Fatalf("unfinished task did not survive in the paused window: %+v", window)
+		}
+		next = start(next, domain.GroupParticipationResult{Action: "answer@t1", Relation: domain.GroupRelationContinuation,
+			TaskScope: "same_request", CandidateBound: true, Binding: bind(window[0]),
+			BoundSourceMessageID: old.Message.MessageID, BoundReplyMessageID: reply})
+		_, _ = deliver(next, "final", "我来看看三点的日志。", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, next.JobID, next.ClaimToken))
+		then := read(ingest("group", group, sender, "接下来呢？"))
+		if len(then) != 1 || then[0].ID != window[0].ID || then[0].Paused || then[0].Version <= window[0].Version ||
+			then[0].CurrentSourceMessageRowID != next.Message.RowID || then[0].ConversationValidUntil.Sub(then[0].LastActivityAt) != contracts.InteractionActiveWindow {
+			t.Fatalf("confirmed continuation did not refresh the same task: %+v", then)
+		}
+	})
+
+	t.Run("preserves two paused tasks even when there is no active task", func(t *testing.T) {
+		const sender = int64(206)
+		for _, question := range []string{"先看看备份", "另外看看归档", "最后看看服务重试"} {
+			old := start(ingest("group", group, sender, question),
+				domain.GroupParticipationResult{Action: "new_to_bot", Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+			_, reply := deliver(old, "final", "请发一下对应日志。", outbound.StatusSent,
+				outboundcontracts.InteractionFocus{Kind: "material", Anchor: "对应日志", ExpectedSlots: []string{"日志"}})
+			must(jobs.CompleteJob(ctx, old.JobID, old.ClaimToken))
+			exec(`UPDATE messages SET created_at=created_at-interval '6 minutes'
+			 WHERE id=$1 OR (conversation_id=$2 AND platform_message_id=$3)`, old.Message.RowID, old.ConversationID, reply)
+			exec(`UPDATE intent_interaction_turns SET opened_at=opened_at-interval '6 minutes',replied_at=replied_at-interval '6 minutes'
+			 WHERE source_message_id=$1`, old.Message.RowID)
+			exec(`UPDATE intent_interactions SET last_activity_at=last_activity_at-interval '6 minutes'
+			 WHERE current_source_message_id=$1`, old.Message.RowID)
+		}
+
+		window := read(ingest("group", group, sender, "我晚点补上"))
+		if len(window) != 2 || !window[0].Paused || !window[1].Paused {
+			t.Fatalf("the paused candidate limit changed when there was no active task: %+v", window)
+		}
+	})
+
+	t.Run("social reply consumes its invitation and preserves the waiting task", func(t *testing.T) {
+		const sender = int64(204)
+		old := start(ingest("group", group, sender, "能帮我核对一下发票吗？"),
+			domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, _ = deliver(old, "final", "把发票号码发给我。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "material", Anchor: "发票号码", ExpectedSlots: []string{"发票号码"}})
+		must(jobs.CompleteJob(ctx, old.JobID, old.ClaimToken))
+
+		invite := start(ingest("group", group, sender, "Nagi，我明天要面试了"),
+			domain.GroupParticipationResult{Action: "direct_social", Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, receipt := deliver(invite, "final", "有结果了告诉我。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "invitation", Anchor: "有结果了告诉我", ExpectedSlots: []string{"结果"}, TopicSwitchAllowed: true})
+		must(jobs.CompleteJob(ctx, invite.JobID, invite.ClaimToken))
+		update := ingest("group", group, sender, "我面试通过啦")
+		window := read(update)
+		invitation := slices.IndexFunc(window, func(turn contracts.InteractionSnapshot) bool {
+			return turn.CurrentSourceMessageRowID == invite.Message.RowID
+		})
+		if len(window) != 2 || invitation < 0 || window[1-invitation].Paused ||
+			window[invitation].CompletedTurns[0].Kind != "invitation" {
+			t.Fatalf("social invitation displaced the waiting task: %+v", window)
+		}
+		update = start(update, domain.GroupParticipationResult{Action: "social_return@t1", Relation: domain.GroupRelationContinuation,
+			TaskScope: "same_request", CandidateBound: true, Binding: bind(window[invitation]),
+			BoundSourceMessageID: invite.Message.MessageID, BoundReplyMessageID: receipt})
+		_, _ = deliver(update, "final", "恭喜呀！", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, update.JobID, update.ClaimToken))
+		window = read(ingest("group", group, sender, "发票号码是 4321"))
+		if len(window) != 2 || window[0].CompletedTurns[len(window[0].CompletedTurns)-1].Kind != "social" ||
+			window[1].CurrentSourceMessageRowID != old.Message.RowID || window[1].Paused ||
+			window[1].TaskState != contracts.InteractionAwaitingInput {
+			t.Fatalf("social reply created or consumed the wrong task: %+v", window)
+		}
+	})
+
 	opened := start(ingest("group", group, owner, "nagi 在不在？"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
 	_, firstQQ := deliver(opened, "final", "在，怎么啦？", outbound.StatusSent)
 	must(jobs.CompleteJob(ctx, opened.JobID, opened.ClaimToken))
 	second := ingest("group", group, owner, "你知道我喜欢吃什么嘛？")
 	active := read(second)
 	if len(active) != 1 || active[0].ConversationSuperseded || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].Kind != "general" ||
-		active[0].ExpiresAt.Sub(active[0].LastActivityAt) != 90*time.Second {
+		active[0].ExpiresAt.Sub(active[0].LastActivityAt) != contracts.InteractionResumeWindow {
 		t.Fatalf("ordinary delivered evidence: %+v", active)
 	}
 	firstID := active[0].ID
 	firstDeadline := active[0].ConversationValidUntil
-	if firstDeadline.Sub(active[0].OpenedAt) != 10*time.Minute {
-		t.Fatalf("conversation hard deadline was not set from the first receipt: %+v", active[0])
+	if firstDeadline.Sub(active[0].OpenedAt) != contracts.InteractionActiveWindow {
+		t.Fatalf("conversation activity window was not set from the first receipt: %+v", active[0])
 	}
 	second = start(second, domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request", ConversationBinding: bind(active[0])})
 	_, secondQQ := deliver(second, "final", "你上次说过喜欢面条。", outbound.StatusSent)
@@ -674,7 +790,7 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 	}
 	secondID := active[0].ID
 	third = start(third, domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request", ConversationBinding: bind(active[0])})
-	_, _ = deliver(third, "final:part:1", "如果想去周边，先告诉我你能接受的路程。", outbound.StatusSent)
+	_, thirdFirstQQ := deliver(third, "final:part:1", "如果想去周边，先告诉我你能接受的路程。", outbound.StatusSent)
 	must(coordinator.AttachStreamedFocus(ctx, third.JobID, third.ClaimToken, outboundcontracts.InteractionFocus{
 		Kind: "clarification", Anchor: "你能接受的路程", ExpectedSlots: []string{"路程"},
 	}))
@@ -685,15 +801,29 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 	if len(active) != 3 || active[0].ID == firstID || active[0].ID == secondID || active[0].ConversationSuperseded ||
 		!active[1].ConversationSuperseded || !active[2].ConversationSuperseded || len(active[0].CompletedTurns) != 2 ||
 		active[0].CompletedTurns[0].Kind != "clarification" || active[0].CompletedTurns[1].Kind != "general" ||
-		!active[0].ConversationValidUntil.Equal(firstDeadline) ||
-		active[0].ExpiresAt.Sub(active[0].CompletedTurns[0].RepliedAt) < 5*time.Minute {
+		!active[0].ConversationValidUntil.After(firstDeadline) ||
+		active[0].ConversationValidUntil.Sub(active[0].LastActivityAt) != contracts.InteractionActiveWindow ||
+		active[0].ExpiresAt.Sub(active[0].LastActivityAt) != contracts.InteractionResumeWindow {
 		t.Fatalf("conversation did not advance to one verified current head: %+v", active)
 	}
 	thirdID := active[0].ID
 	var boundary time.Time
 	must(pool.QueryRow(ctx, `SELECT created_at FROM messages WHERE id=$1`, fourth.Message.RowID).Scan(&boundary))
-	exec(`UPDATE intent_interaction_turns SET transitions=jsonb_set(transitions,'{0,ConversationDeadline}',to_jsonb($2::timestamptz))
- WHERE source_message_id=$1`, third.Message.RowID, boundary)
+	probeSource, oldActivity := third.Message.RowID, active[0].LastActivityAt
+	exec(`UPDATE intent_interactions SET last_activity_at=$2::timestamptz-interval '5 minutes'
+	 WHERE current_source_message_id=$1`, probeSource, boundary)
+	exec(`UPDATE messages m SET created_at=$2::timestamptz-interval '5 minutes' FROM (
+	 SELECT reply_message_id FROM intent_interaction_turns WHERE source_message_id=$1
+	 UNION SELECT reply_message_id FROM intent_interaction_receipts WHERE source_message_id=$1
+	 ) receipt WHERE m.id=receipt.reply_message_id`, probeSource, boundary)
+	exec(`UPDATE intent_interaction_turns SET opened_at=$2::timestamptz-interval '5 minutes',replied_at=$2::timestamptz-interval '5 minutes'
+	 WHERE source_message_id=$1`, probeSource, boundary)
+	exec(`UPDATE intent_interaction_receipts SET replied_at=$2::timestamptz-interval '5 minutes'
+	 WHERE source_message_id=$1`, probeSource, boundary)
+	exec(`UPDATE messages SET created_at=$2::timestamptz-interval '5 minutes 1 second' WHERE id=$1`, probeSource, boundary)
+	exec(`UPDATE messages SET segments=segments||jsonb_build_array(
+	  jsonb_build_object('type','reply','data',jsonb_build_object('id',$2::bigint::text))) WHERE id=$1`,
+		fourth.Message.RowID, thirdFirstQQ)
 	query := contracts.InteractionQuery{Kind: fourth.Kind, TargetID: fourth.TargetID, BotID: fourth.BotID,
 		ConversationID: fourth.ConversationID, OwnerSenderID: fourth.Message.SenderID, CurrentMessageRowID: fourth.Message.RowID}
 	window, atBoundary, err := journal.ReadGroupParticipationSource(ctx, query, 10*time.Minute, 25)
@@ -704,15 +834,16 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 	if !slices.ContainsFunc(atBoundary, func(i contracts.InteractionSnapshot) bool {
 		return i.ID == thirdID && i.State == "open" && i.ConversationValidUntil.Equal(boundary) && i.ExpiresAt.After(boundary)
 	}) || !slices.ContainsFunc(projected.Interactions, func(i intentapp.RelationShadowInteraction) bool {
-		return !i.ConversationSuperseded && i.ConversationExpired && i.ValidUntilMS > 0
+		return i.Paused && i.ConversationExpired && i.ValidUntilMS > 0
 	}) {
 		t.Fatalf("exact conversation deadline should close inference only: %+v", projected.Interactions)
 	}
+	exec(`UPDATE intent_interactions SET last_activity_at=$2 WHERE current_source_message_id=$1`, probeSource, oldActivity)
 	explicit := start(ingest("group", group, owner, "Nagi，再问你一个新问题"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
 	_, _ = deliver(explicit, "final", "你说。", outbound.StatusSent)
 	must(jobs.CompleteJob(ctx, explicit.JobID, explicit.ClaimToken))
 	reopened := read(ingest("group", group, owner, "今天会下雨吗？"))
-	if len(reopened) == 0 || reopened[0].ConversationSuperseded || reopened[0].ConversationValidUntil.Sub(reopened[0].OpenedAt) != 10*time.Minute ||
+	if len(reopened) == 0 || reopened[0].ConversationSuperseded || reopened[0].ConversationValidUntil.Sub(reopened[0].OpenedAt) != contracts.InteractionActiveWindow ||
 		!reopened[0].ConversationValidUntil.After(boundary) {
 		t.Fatalf("a new explicit contact did not start its own conversation deadline: %+v", reopened)
 	}
@@ -724,6 +855,12 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		old = active[1]
 	}
 	continuation := ingest("group", group, owner, "我来回答你刚才那个问题")
+	exec(`UPDATE messages SET segments=jsonb_build_array(jsonb_build_object('type','reply','data',jsonb_build_object('id',$2::bigint)))
+	 ||segments WHERE id=$1`, continuation.Message.RowID, firstQQ)
+	selected := read(continuation)
+	if len(selected) != 3 || !slices.ContainsFunc(selected, func(i contracts.InteractionSnapshot) bool { return i.ID == firstID && i.Paused }) {
+		t.Fatalf("explicit quote should preserve the old task within the bounded window: %+v", selected)
+	}
 	continuation = start(continuation, domain.GroupParticipationResult{Relation: domain.GroupRelationContinuation, TaskScope: "same_request",
 		CandidateBound: true, Binding: bind(old), BoundSourceMessageID: opened.Message.MessageID, BoundReplyMessageID: firstQQ})
 	_, _ = deliver(continuation, "final", "好的，接着说。", outbound.StatusSent)
@@ -770,8 +907,8 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		BoundSourceMessageID: private.Message.MessageID}
 	must(pool.QueryRow(ctx, `SELECT platform_message_id FROM messages WHERE id=$1`, active[0].CompletedTurns[0].ReplyMessageRowID).Scan(&closed.BoundReplyMessageID))
 	_, _ = decision(probe, closed, domain.DecisionSilent, domain.ReasonTurnClosed)
-	if active = read(ingest("private", owner, owner, "再问一件事")); len(active) != 0 {
-		t.Fatalf("closed private request reopened: %+v", active)
+	if active = read(ingest("private", owner, owner, "再问一件事")); len(active) != 1 || !active[0].Expired {
+		t.Fatalf("closed private request must only be historical evidence: %+v", active)
 	}
 	if active = read(ingest("private", peer, peer, "我来补材料")); len(active) != 0 {
 		t.Fatalf("another private peer can see the interaction: %+v", active)

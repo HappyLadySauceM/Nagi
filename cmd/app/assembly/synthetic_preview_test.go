@@ -50,12 +50,9 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			choices := map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed", "reply_path": "history_or_memory", "control": "none", "refs": req.State.TriggerID}
-			answers := make(map[string]map[string]string, len(choices))
-			for key, choice := range choices {
-				answers[key] = map[string]string{"choice": choice}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+			choices := fixtureParticipationOptions(req.State.TriggerID, "new_to_bot")
+			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
+			writeFixtureParticipation(w, choices)
 		case "/v1/chat/completions":
 			generations.Add(1)
 			var req struct {
@@ -163,13 +160,7 @@ func TestSyntheticDispatchAuthorization(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		choices := map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
-			"reply_path": "ordinary", "control": "none", "refs": req.State.TriggerID}
-		answers := make(map[string]map[string]string, len(choices))
-		for key, choice := range choices {
-			answers[key] = map[string]string{"choice": choice}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+		writeFixtureParticipation(w, fixtureParticipationOptions(req.State.TriggerID, "new_to_bot"))
 	}))
 	defer upstream.Close()
 	cfg := &config.Config{

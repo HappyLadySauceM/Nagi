@@ -1,3 +1,4 @@
+import type { DialogueAction } from '../../../lib/api/contracts'
 export const REPLY_MODE_TEXT: Record<string, { label: string; hint: string }> = {
   mention_only: { label: '仅响应 @ 与引用', hint: '只有被 @ 或引用时才参与对话。' },
   intent_based: { label: '由意图判定是否插话', hint: '没有被点名时，由语义判定决定要不要插话。' },
@@ -310,4 +311,43 @@ export const PARTICIPATION_REPLY_PATHS: Record<string, string> = {
 export const PARTICIPATION_CONTROLS: Record<string, string> = {
   none: '无控制意图',
   mute_request: '静默请求', unmute_request: '解除静默请求', stop_task: '停止任务', overreach_request: '越权请求',
+}
+
+
+const DIALOGUE_ACTIONS: Record<string, string> = {
+  answer: '回答追问', revise: '订正当前任务', follow_up: '继续同一任务', social_return: '接续交谈',
+  new_to_bot: '向机器人提出新请求', direct_social: '向机器人打招呼或闲聊',
+  to_other: '转向其他人', to_group: '面向全群', ack: '确认或收尾', uncertain: '语义不明确',
+}
+const DIALOGUE_PARTICIPATION: Record<string, string> = {
+  required: '应当回应', optional: '可以回应', silent: '保持安静',
+}
+const DIALOGUE_EFFECTS: Record<string, string> = {
+  keep: '保留旧任务', pause: '暂停旧任务', complete: '完成旧任务', cancel: '取消旧任务', transfer: '转交旧任务',
+}
+const DIALOGUE_NEEDS: Record<string, string> = {
+  task_context: '当前任务材料', history: '聊天历史', personal_memory: '个人记忆',
+  group_memory: '群聊记忆', tool: '工具', media: '多媒体',
+}
+const DIALOGUE_SOCIAL_INTENTS: Record<string, string> = {
+  greeting: '问候', listen: '倾听', celebrate: '庆祝', comfort: '安慰', playful: '玩笑',
+  invitation: '邀请', open_help: '公开求助',
+}
+const DIALOGUE_MEMORY_ACTIONS: Record<string, string> = {
+  recall: '查找记忆', remember: '记住信息', correct: '更正记忆',
+}
+
+export function dialogueActionRows(action?: DialogueAction): [string, string][] {
+  if (!action) return []
+  const rows: [string, string | undefined][] = [
+    ['对话动作', DIALOGUE_ACTIONS[action.action]],
+    ['参与方式', DIALOGUE_PARTICIPATION[action.participation ?? '']],
+    ['对旧任务的影响', DIALOGUE_EFFECTS[action.previousTaskEffect ?? '']],
+    ['旧任务定位', action.taskEffectTargetBound ? '已核对' : undefined],
+    ['所需信息', action.informationNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、')],
+    ['所需能力', action.capabilityNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、')],
+    ['社交意图', DIALOGUE_SOCIAL_INTENTS[action.socialIntent ?? '']],
+    ['记忆操作', DIALOGUE_MEMORY_ACTIONS[action.memoryAction ?? '']],
+  ]
+  return rows.filter((row): row is [string, string] => Boolean(row[1]))
 }

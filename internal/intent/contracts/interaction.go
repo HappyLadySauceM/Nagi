@@ -29,7 +29,21 @@ type InteractionSnapshot struct {
 	CompletedTurns                      []InteractionTurn
 	PendingObligations                  []string
 	Expired, ConversationSuperseded     bool
+	Paused                              bool
+	TaskState                           string
 }
+
+const (
+	InteractionActiveWindow = 5 * time.Minute
+	InteractionResumeWindow = 30 * time.Minute
+
+	InteractionAwaitingInput = "awaiting_input"
+	InteractionDelivered     = "delivered"
+	InteractionReady         = "ready"
+	InteractionGenerating    = "generating"
+	InteractionCancelled     = "cancelled"
+	InteractionTransferred   = "transferred"
+)
 
 type InteractionTurn struct {
 	SourceMessageRowID, ReplyMessageRowID int64
@@ -92,7 +106,7 @@ func (r GroupParticipationRequest) NameAddressEvidence() string {
 	}
 	switch r.AddressReason {
 	case domain.AddressDirectName:
-		return "服务端在当前正文" + position + "核对到了机器人完整称呼及直接发话结构。向机器人问问题时将机器人选为收话人；同时 @ 或引用的人可只是讨论对象。只叫称呼、分享或致谢时仍按实际需求选择 response_need。若同一条消息明确转述、改问别人或另有真实呼语，按真正收话人判断。"
+		return "服务端在当前正文" + position + "核对到了机器人完整称呼及直接发话结构。向机器人问问题时将机器人选为收话人；同时 @ 或引用的人可只是讨论对象。称呼后实际开始闲聊时选择 direct_social；单纯致谢或收尾选择 ack。若同一条消息明确转述、改问别人或另有真实呼语，按真正收话人判断。"
 	case domain.AddressReference:
 		return "服务端在当前正文" + position + "核对到了机器人完整称呼，这里是讨论或转述。被谈论的人不等于收话人；结合当前句式、实际 QQ 寻址及已确认回执判断。"
 	case domain.AddressRedirect:
@@ -121,7 +135,7 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 	if r.UsesParticipantContext {
 		instructions += "\n" + r.SpeakerInstructions()
 	}
-	return instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。refs 字段是证据消息的别名数组。"
+	return instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。information_needs 和 capability_needs 是数组，可以为空或多选，不要重复。previous_task_effect 是对象，例如 {\"effect\":\"keep\"} 或 {\"effect\":\"cancel\",\"candidate_id\":\"t1\"}，对象必须对应一个可选项。refs 是证据消息的别名数组。 "
 }
 
 // ModelState adds authorized identity and memory to the outbound state only.

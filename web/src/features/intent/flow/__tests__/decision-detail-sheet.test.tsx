@@ -499,3 +499,45 @@ it.each([
   }
   client.clear()
 })
+
+it('shows the applied dialogue action in the decision and the recorded run', async () => {
+  const action = {
+    action: 'new_to_bot', participation: 'required', previous_task_effect: 'pause',
+    information_needs: ['history'], capability_needs: ['tool'], task_effect_target_bound: true,
+  }
+  const finalNode = {
+    ...run.Nodes[1],
+    Detail: { Decision: 'reply', DialogueAction: action, Judgment: { addressee: 'bot' } },
+  }
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/intent/decisions/42') return Promise.resolve(response({
+      ...detail,
+      GroupParticipation: {
+        Status: 'complete', Relation: 'directed_to_nagi', Evidence: [],
+        SemanticRelation: 'new', ResponseNeed: 'needed', DialogueAction: action,
+      },
+      Run: { ...run, FlowVersion: 'intent-flow-v3', Nodes: [finalNode], Edges: [] },
+    }))
+    if (path === '/api/v1/intent/flow') return Promise.resolve(response({
+      FlowVersion: 'intent-flow-v3', Edges: [], Nodes: [flow.Nodes[1]],
+    }))
+    return Promise.resolve(response({ Items: [], Limit: 20 }))
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
+
+  const card = within(await screen.findByLabelText('群聊参与归属'))
+  expect(card.getByText('对话动作').nextElementSibling).toHaveTextContent('向机器人提出新请求')
+  expect(card.getByText('对旧任务的影响').nextElementSibling).toHaveTextContent('暂停旧任务')
+  expect(card.getByText('旧任务定位').nextElementSibling).toHaveTextContent('已核对')
+  expect(card.queryByText('回合关系')).toBeNull()
+
+  fireEvent.click(await screen.findByRole('button', { name: '最终决策 实际执行' }))
+  const drawer = within((await screen.findAllByRole('dialog', { hidden: true })).at(-1)!)
+  expect(drawer.getByText('对话动作').nextElementSibling).toHaveTextContent('向机器人提出新请求')
+  expect(drawer.getByText('参与方式').nextElementSibling).toHaveTextContent('应当回应')
+  expect(drawer.getByText('所需信息').nextElementSibling).toHaveTextContent('聊天历史')
+  expect(drawer.getByText('所需能力').nextElementSibling).toHaveTextContent('工具')
+  client.clear()
+})

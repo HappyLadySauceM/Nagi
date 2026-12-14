@@ -51,33 +51,19 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 	}
 	wire, valid := frozenParticipationAnswer(freeze, window)
 	answer := snapshot.Classification
-	if answer.Available && valid && answer.GroupParticipation != nil && answer.GroupParticipation.PendingRequestBound &&
-		slices.Contains(wire.Refs, window.PendingRequestID) && slices.Contains(wire.Refs, window.TriggerID) {
-		addressee := wire.Addressee
-		confirmedRedirect := wire.Addressee == "other"
-		if p := answer.GroupParticipation; p != nil && p.Addressee != "" {
-			addressee = p.Addressee
-			confirmedRedirect = confirmedRedirect || p.AddressReason == intentdomain.AddressRedirect
-		}
+	if p := answer.GroupParticipation; answer.Available && valid && p != nil {
 		update := task.Message
 		update.Segments = task.Segments
+		effect := wire.PreviousTaskEffect
+		pendingBound := p.PendingRequestBound && slices.Contains(wire.Refs, window.PendingRequestID) && slices.Contains(wire.Refs, window.TriggerID)
 		switch {
-		case addressee == "bot" && wire.Control == string(intentdomain.ControlStopTask) && decision.ReasonCode == intentdomain.ReasonStopRequested &&
-			answer.GroupParticipation != nil && answer.GroupParticipation.PendingRequestBound:
+		case pendingBound && wire.Control == string(intentdomain.ControlStopTask) && decision.ReasonCode == intentdomain.ReasonStopRequested:
 			result.Action = intentcontracts.ReplyInputCancel
-		case wire.Control == string(intentdomain.ControlNone) && wire.Relation == "closure" && wire.ResponseNeed == "none" &&
-			(addressee == "bot" || addressee == "other" && confirmedRedirect && len(wire.Refs) == 2):
+		case wire.Control != string(intentdomain.ControlNone):
+		case pendingBound && effect.CandidateID == "pending" && (effect.Effect == "cancel" || effect.Effect == "complete" || effect.Effect == "transfer"):
 			result.Action = intentcontracts.ReplyInputCancel
-		case wire.Control == string(intentdomain.ControlNone) &&
-			addressee == "other" && (wire.Relation == "correction" && confirmedRedirect || protocolReplyInputRedirect(origin, update)):
-			result.Action = intentcontracts.ReplyInputCancel
-		case (addressee == "bot" || addressee == "group" && wire.Relation == "supplement") && wire.Control == "none" &&
-			(wire.Relation == "supplement" || wire.Relation == "correction") && supportedReplyInput(origin, update):
-			result.Action = intentcontracts.ReplyInputAdd
-			switch wire.ReplyPath {
-			case intentdomain.ReplyPathOrdinary, intentdomain.ReplyPathHistory, intentdomain.ReplyPathToolMedia:
-				result.Path = wire.ReplyPath
-			}
+		case pendingBound && (wire.Action == "answer@pending" || wire.Action == "revise@pending") && supportedReplyInput(origin, update):
+			result.Action, result.Path = intentcontracts.ReplyInputAdd, wire.ReplyPath
 			if slices.ContainsFunc(update.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
 				result.Path = intentdomain.ReplyPathToolMedia
 			}
@@ -224,38 +210,6 @@ func (e ReplyInputMerger) checkReplyInputs(ctx context.Context, task intentdomai
 
 func replyInputText(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 512
-}
-
-// protocolReplyInputRedirect recognizes a direct quote of the original request addressed only to another recipient.
-// protocolReplyInputRedirect 识别仅引用原请求并明确改投另一名收话人的协议消息。
-func protocolReplyInputRedirect(origin intentdomain.Task, update intentdomain.Message) bool {
-	if origin.Message.MessageID == 0 || strings.TrimSpace(update.Text) != "" {
-		return false
-	}
-	quoted, addressed := false, false
-	for _, segment := range update.Segments {
-		switch segment.Type {
-		case ob.SegReply:
-			if quoted || segment.Data["id"] != strconv.FormatInt(origin.Message.MessageID, 10) {
-				return false
-			}
-			quoted = true
-		case ob.SegAt:
-			recipient, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
-			if addressed || err != nil || recipient <= 0 || recipient == origin.BotID || recipient == origin.Message.SenderID ||
-				segment.Data["qq"] != strconv.FormatInt(recipient, 10) {
-				return false
-			}
-			addressed = true
-		case ob.SegText:
-			if strings.TrimSpace(segment.Data["text"]) != "" {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return quoted && addressed
 }
 
 func supportedReplyInput(task intentdomain.Task, update intentdomain.Message) bool {

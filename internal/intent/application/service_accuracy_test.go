@@ -5,7 +5,6 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -22,12 +21,14 @@ func nameCallAnswer(t *testing.T, addressee string) SemanticDecider {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := json.Marshal(GroupParticipationWire{Addressee: addressee, Relation: "new",
-			ResponseNeed: "needed", ReplyPath: domain.ReplyPathOrdinary, Control: "none", Refs: []string{window.TriggerID}})
+		action := map[string]string{"bot": "new_to_bot", "group": "to_group", "other": "to_other", "unknown": "uncertain"}[addressee]
+		answer, _, err := RunDialogueParticipation(window, func() ([]byte, error) {
+			return v4Answer(window.TriggerID, action, nil), nil
+		}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ParseGroupParticipation(window, raw)
+		return answer
 	})
 }
 
@@ -90,26 +91,26 @@ func TestEngineNameInsideTextNotNameCall(t *testing.T) {
 
 func TestPrivateParticipationThroughProcess(t *testing.T) {
 	for _, tc := range []struct {
-		name, text, relation, addressee, need string
-		mode                                  scope.ReplyMode
-		control                               domain.ControlIntent
-		silent, invalid, mentions, disabled   bool
-		unavailable, unconfigured             bool
-		backgroundFailure                     string
-		want                                  string
-		calls                                 int
+		name, text, action                  string
+		mode                                scope.ReplyMode
+		control                             domain.ControlIntent
+		silent, invalid, mentions, disabled bool
+		unavailable, unconfigured           bool
+		backgroundFailure                   string
+		want                                string
+		calls                               int
 	}{
-		{name: "普通聊天", text: "今天好累啊", relation: "unrelated", addressee: "other", need: "none", want: domain.ReasonPrivateNormal, calls: 1},
-		{name: "普通分享", text: "我刚到家", relation: "unrelated", addressee: "unknown", need: "none", want: domain.ReasonPrivateNormal, calls: 1},
-		{name: "没有问号的请求", text: "帮我查一下资料", relation: "new", addressee: "bot", need: "needed", want: domain.ReasonPrivateNormal, calls: 1},
-		{name: "问号保护", text: "在吗？", relation: "closure", addressee: "bot", need: "none", want: domain.ReasonPrivateNormal, calls: 1},
-		{name: "普通收尾", text: "嗯嗯", relation: "closure", addressee: "bot", need: "none", want: domain.ReasonPrivateClosing, silent: true, calls: 1},
+		{name: "普通聊天", text: "今天好累啊", action: "direct_social", want: domain.ReasonPrivateNormal, calls: 1},
+		{name: "普通分享", text: "我刚到家", action: "direct_social", want: domain.ReasonPrivateNormal, calls: 1},
+		{name: "没有问号的请求", text: "帮我查一下资料", action: "new_to_bot", want: domain.ReasonPrivateNormal, calls: 1},
+		{name: "问号保护", text: "在吗？", action: "uncertain", want: domain.ReasonPrivateNormal, calls: 1},
+		{name: "普通收尾", text: "嗯嗯", action: "ack", want: domain.ReasonPrivateClosing, silent: true, calls: 1},
 		{name: "未配置仍回应普通消息", text: "今天好累啊", unconfigured: true, want: domain.ReasonPrivateNoAnswer},
 		{name: "服务不可用仍回应问题", text: "这个怎么处理", unavailable: true, want: domain.ReasonPrivateNoAnswer, calls: 1},
 		{name: "未配置明确静默", text: "不用回复！", unconfigured: true, silent: true, want: domain.ReasonPrivateClosing},
 		{name: "服务不可用纯收尾", text: "谢谢你。", unavailable: true, silent: true, want: domain.ReasonPrivateClosing, calls: 1},
-		{name: "控制静默", text: "请不要回复我", relation: "new", addressee: "bot", need: "none", control: domain.ControlMuteRequest, silent: true, want: domain.ReasonMuteRequested, calls: 1},
-		{name: "控制解除", text: "可以回复我了", relation: "new", addressee: "bot", need: "none", control: domain.ControlUnmuteRequest, silent: true, want: domain.ReasonUnmuteRequested, calls: 1},
+		{name: "控制静默", text: "请不要回复我", action: "new_to_bot", control: domain.ControlMuteRequest, silent: true, want: domain.ReasonMuteRequested, calls: 1},
+		{name: "控制解除", text: "可以回复我了", action: "new_to_bot", control: domain.ControlUnmuteRequest, silent: true, want: domain.ReasonUnmuteRequested, calls: 1},
 		{name: "存储授权撤销", text: "继续刚才的话题", backgroundFailure: "background_history_denied", silent: true, want: "background_history_denied", calls: 1},
 		{name: "投递状态未知", text: "继续刚才的话题", backgroundFailure: "semantic_dispatch_unknown", silent: true, want: "semantic_dispatch_unknown", calls: 1},
 		{name: "非法私聊目标", text: "今天好累啊", invalid: true, silent: true, want: domain.ReasonInvalidEvent},
@@ -137,10 +138,6 @@ func TestPrivateParticipationThroughProcess(t *testing.T) {
 			if tc.mentions {
 				task.Segments = append(atSegment(task.BotID), task.Segments...)
 			}
-			answer := domain.Classification{Available: true, Control: tc.control, GroupParticipation: &domain.GroupParticipationResult{
-				Status: "complete", Relation: domain.GroupRelationNoResponse, SemanticRelation: tc.relation, Addressee: tc.addressee,
-				ResponseNeed: tc.need, ReplyPath: domain.ReplyPathOrdinary, SemanticControl: tc.control,
-			}}
 			switch {
 			case tc.unconfigured:
 				h.decider.semantic = nil
@@ -148,9 +145,26 @@ func TestPrivateParticipationThroughProcess(t *testing.T) {
 				h.classifier.errs = []error{errors.New("offline model")}
 			case tc.backgroundFailure != "":
 				h.classifier.answer = []domain.Classification{{BackgroundFailure: tc.backgroundFailure}}
-			default:
+			case tc.action != "":
+				task.Message.CreatedAt = time.Now()
+				window, err := BuildRelationShadowInput(domain.Input{Task: task, GroupParticipation: true,
+					Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: mode}}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fields := map[string]any{}
+				if tc.control != "" {
+					fields["control"] = string(tc.control)
+				}
+				answer, _, err := RunDialogueParticipation(window, func() ([]byte, error) {
+					return v4Answer(window.TriggerID, tc.action, fields), nil
+				}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
 				h.classifier.answer = []domain.Classification{answer}
 			}
+
 			if err := h.decider.ProcessTask(t.Context(), task); err != nil {
 				t.Fatal(err)
 			}

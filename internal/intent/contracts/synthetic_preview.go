@@ -53,11 +53,14 @@ type SyntheticMessage struct {
 }
 
 type SyntheticTurn struct {
-	ID              string   `json:"id"`
-	SourceID        string   `json:"source_id"`
-	ReplyID         string   `json:"reply_id"`
-	InteractionKind string   `json:"interaction_kind,omitempty"`
-	ExpectedSlots   []string `json:"expected_slots,omitempty"`
+	ID               string   `json:"id"`
+	SourceID         string   `json:"source_id"`
+	ReplyID          string   `json:"reply_id"`
+	InteractionKind  string   `json:"interaction_kind,omitempty"`
+	ExpectedSlots    []string `json:"expected_slots,omitempty"`
+	Paused           bool     `json:"paused,omitempty"`
+	TaskState        string   `json:"task_state,omitempty"`
+	LastActivityAtMS int64    `json:"last_activity_at_ms,omitempty"`
 }
 
 type SyntheticParticipant struct {
@@ -89,6 +92,7 @@ type SyntheticModelCall struct {
 }
 
 type SyntheticDecision struct {
+	DialogueAction     *DialogueAction     `json:"dialogue_action,omitempty"`
 	First              *SyntheticJudgment  `json:"first,omitempty"`
 	Review             *SyntheticJudgment  `json:"review,omitempty"`
 	Final              *SyntheticJudgment  `json:"final,omitempty"`

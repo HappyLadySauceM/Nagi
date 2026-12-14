@@ -163,7 +163,7 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 			BotID: s.BotID, Kind: s.Kind, TargetID: s.TargetID, OwnerSenderID: s.SenderID,
 			ConversationID: in.Task.ConversationID, CurrentMessageRowID: rowID,
 		}
-		out.Turns, err = readInteractionSnapshots(ctx, tx, query, in.Now, false, true, cutoff)
+		out.Turns, err = readInteractionSnapshots(ctx, tx, query, in.Now, true, true, cutoff)
 		if err != nil {
 			return out, err
 		}
