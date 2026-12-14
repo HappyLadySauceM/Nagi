@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -63,9 +64,20 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 		case pendingBound && effect.CandidateID == "pending" && (effect.Effect == "cancel" || effect.Effect == "complete" || effect.Effect == "transfer"):
 			result.Action = intentcontracts.ReplyInputCancel
 		case pendingBound && (wire.Action == "answer@pending" || wire.Action == "revise@pending") && supportedReplyInput(origin, update):
-			result.Action, result.Path = intentcontracts.ReplyInputAdd, wire.ReplyPath
+			result.Action = intentcontracts.ReplyInputAdd
+			result.Needs = intentdomain.ReplyNeeds{InformationNeeds: wire.InformationNeeds, CapabilityNeeds: wire.CapabilityNeeds}
+			if slices.Contains(wire.InformationNeeds, "history") {
+				for _, source := range slices.Concat(snapshot.Input.Recent, snapshot.Input.GroupParticipationEvidence) {
+					if source.RowID > 0 && source.RowID < result.OriginRowID && source.SenderID == task.Message.SenderID &&
+						slices.Contains(answer.GroupParticipation.EvidenceMessageIDs, source.MessageID) {
+						result.HistoryRows = append(result.HistoryRows, source.RowID)
+					}
+				}
+			}
 			if slices.ContainsFunc(update.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
-				result.Path = intentdomain.ReplyPathToolMedia
+				if !slices.Contains(result.Needs.CapabilityNeeds, "media") {
+					result.Needs.CapabilityNeeds = append(slices.Clone(result.Needs.CapabilityNeeds), "media")
+				}
 			}
 		}
 	}
@@ -116,14 +128,14 @@ func (e ReplyInputMerger) ExecuteReply(ctx context.Context, task intentdomain.Ta
 		ctx = e.WithSearchReuse(ctx)
 	}
 	for {
-		members, path, err := e.Store.ReplyInputState(ctx, task)
+		members, needs, err := e.Store.ReplyInputState(ctx, task)
 		if err != nil {
 			return err
 		}
 		revision := len(members)
 		err = e.checkReplyInputs(ctx, task, revision)
 		if err == nil {
-			err = e.generate(ctx, task, history, members, path)
+			err = e.generate(ctx, task, history, members, needs)
 		}
 		if errors.Is(err, outbounddomain.ErrReplyInputsPending) {
 			deferred, err := e.Store.DeferReplyInputs(ctx, task)
@@ -150,24 +162,68 @@ func (e ReplyInputMerger) ExecuteReply(ctx context.Context, task intentdomain.Ta
 	}
 }
 
-func (e ReplyInputMerger) generate(ctx context.Context, task intentdomain.Task, history, members []intentdomain.Message, path intentdomain.ReplyPath) error {
+func (e ReplyInputMerger) generate(ctx context.Context, task intentdomain.Task, history, members []intentdomain.Message, needs intentdomain.ReplyNeeds) error {
 	revision := len(members)
 	generation := outboundcontracts.WithReplyInputRevision(ctx, revision)
 	generation = outboundcontracts.WithFirstSendReview(generation, func(run context.Context) error {
+		if err := intentcontracts.CheckReplyPlan(run); err != nil {
+			return err
+		}
 		return e.checkReplyInputs(run, task, revision)
 	})
 	generation = outboundcontracts.WithBeforeOtherWrite(generation, func(run context.Context) error {
+		if err := intentcontracts.CheckReplyPlan(run); err != nil {
+			return err
+		}
 		return e.Store.FenceReplyWrite(run, task, revision)
 	})
 	current := task
 	if revision > 0 {
-		generation = intentcontracts.WithReplyInputDisclosure(generation, func(run context.Context, write func() error) error {
-			return e.Store.WithReplyInputDisclosure(run, task, write)
-		})
-		if path != "" {
-			current.ReplyPath = path
+
+		plan := intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+		if task.ReplyPlan != nil {
+			*plan = *task.ReplyPlan
 		}
-		current.IndependentQuestion = task.IndependentQuestion && current.ReplyPath != intentdomain.ReplyPathHistory
+		plan.InformationNeeds = slices.Clone(plan.InformationNeeds)
+		for _, need := range needs.InformationNeeds {
+			if !slices.Contains(plan.InformationNeeds, need) {
+				plan.InformationNeeds = append(plan.InformationNeeds, need)
+			}
+		}
+		plan.CapabilityNeeds = slices.Clone(plan.CapabilityNeeds)
+		for _, need := range needs.CapabilityNeeds {
+			if !slices.Contains(plan.CapabilityNeeds, need) {
+				plan.CapabilityNeeds = append(plan.CapabilityNeeds, need)
+			}
+		}
+		if slices.Contains(needs.InformationNeeds, "history") {
+			extra, err := e.Store.ReplyInputHistory(ctx, task)
+			if err != nil {
+				return err
+			}
+			plan.HistoryMaterials = slices.Clone(plan.HistoryMaterials)
+			history = slices.Clone(history)
+			for _, source := range extra {
+				if !slices.ContainsFunc(history, func(existing intentdomain.Message) bool { return existing.RowID == source.RowID }) {
+					history = append(history, source)
+					plan.HistoryMaterials = append(plan.HistoryMaterials, intentdomain.ReplyMaterial{RowID: source.RowID, MessageID: source.MessageID, SenderID: source.SenderID, Role: "history"})
+				}
+			}
+			slices.SortStableFunc(history, func(a, b intentdomain.Message) int {
+				return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
+			})
+		}
+		plan.Supplements = nil
+		for _, member := range members {
+			plan.Supplements = append(plan.Supplements, intentdomain.ReplyMaterial{RowID: member.RowID, MessageID: member.MessageID, SenderID: member.SenderID, Role: "supplement"})
+		}
+		current.ReplyPlan, current.ReplyPath = plan, plan.Path()
+		generation = intentcontracts.WithReplyInputDisclosure(generation, func(run context.Context, write func() error) error {
+			return e.Store.WithReplyInputDisclosure(run, current, write)
+		})
+		generation = intentcontracts.WithReplyPlanReview(generation, func(run context.Context) error {
+			return e.Store.WithReplyInputDisclosure(run, current, func() error { return nil })
+		})
 		current.Segments = slices.Clone(task.Segments)
 		if len(current.Segments) == 0 {
 			current.Segments = slices.Clone(task.Message.Segments)

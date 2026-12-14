@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiRequest } from '../../lib/api/client'
-import { asArray, asRecord, readNumber, readOptionalString, readString } from '../../lib/api/adapters/guard'
+import { asArray, asRecord, isRecord, readNumber, readOptionalString, readString } from '../../lib/api/adapters/guard'
 import { formatDateTime } from '../../lib/format'
 import { FeedbackState } from '../../components/feedback-state'
 
@@ -14,6 +14,15 @@ const stages: Record<string, string> = {
   'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
   'tool.execute': '调用工具', 'outbound.deliver': '尝试投递到 QQ',
   'media.voice.transcribe': '转写语音', 'media.voice.synthesize': '合成语音',
+}
+
+const memoryOutcomes: Record<string, string> = {
+  authorization_denied: '未获授权', unavailable: '不可用', subject_unresolved: '未确认查询主体',
+  lookup_failed: '查询失败', no_usable_evidence: '没有可用资料', matched: '找到可用资料',
+}
+
+const evidenceKinds: Record<string, string> = {
+  fact: '事实', self_report: '本人陈述', observation: '观察', inference: '推测', unspecified: '未标明种类',
 }
 
 type Artifact = { id: string; kind: string; status: string; contentType: string }
@@ -31,7 +40,36 @@ function eventMetadata(raw: unknown): Record<string, unknown> {
   }
 }
 
-export function AuditTimeline({ botId, jobId, decisionRunId }: { botId: number; jobId: number; decisionRunId?: string }) {
+type EvidenceEvent = {
+  historyRequested: boolean
+  historyAllowed: boolean
+  evidenceRetained: boolean
+  memoryReads: Record<string, unknown>[]
+  answerEvidenceSupport: boolean
+}
+
+function renderEvidence(event: EvidenceEvent) {
+  return <>
+      {event.historyRequested && <p>聊天历史查询 · {event.historyAllowed ? '获准读取' : '当前不可查看'}</p>}
+      {event.memoryReads.map(read => {
+          const label = read.need === 'personal_memory' ? '个人记忆' : '群聊记忆'
+          const outcome = typeof read.outcome === 'string' ? memoryOutcomes[read.outcome] : undefined
+          const strengths = Array.isArray(read.evidence_strength)
+            ? read.evidence_strength.flatMap(value => typeof value === 'string' && evidenceKinds[value] ? [evidenceKinds[value]] : []) : []
+          return <p key={label}>{label} · {read.allowed === true ? '获准读取' : '未获授权'} · {read.queried ? '已查询' : '未查询'}
+          {outcome && ` · ${outcome}`}
+          {read.queried === true && event.evidenceRetained && ` · 命中 ${typeof read.hits === 'number' ? read.hits : 0} 条，匹配主体 ${typeof read.subject_hits === 'number' ? read.subject_hits : 0} 条，送入生成 ${typeof read.usable === 'number' ? read.usable : 0} 条`}
+          {read.queried === true && !event.evidenceRetained && ' · 依据已脱敏'}
+            {strengths.length > 0 && ` · 依据类型 ${strengths.join('、')}`}
+          </p>
+        })}
+      {event.answerEvidenceSupport && <p>回复是否受到证据支持 · 未核验</p>}
+  </>
+}
+
+export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = false }: {
+  botId: number; jobId: number; decisionRunId?: string; evidenceOnly?: boolean
+}) {
   const query = useQuery({
     queryKey: ['audit', 'runs', botId, jobId],
     queryFn: async ({ signal }) => {
@@ -57,6 +95,11 @@ export function AuditTimeline({ botId, jobId, decisionRunId }: { botId: number; 
               startedAt, durationMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
               decisionRunId: typeof output.decision === 'object' && output.decision !== null && 'RunID' in output.decision && typeof output.decision.RunID === 'string' ? output.decision.RunID : '',
               historyIds: Array.isArray(output.history_message_ids) ? output.history_message_ids.filter((id): id is number => typeof id === 'number') : [],
+              historyRequested: output.history_requested === true,
+              historyAllowed: output.history_allowed === true,
+              evidenceRetained: output.evidence_retained !== false,
+              memoryReads: Array.isArray(output.memory_reads) ? output.memory_reads.filter(isRecord) : [],
+              answerEvidenceSupport: output.answer_evidence_support === 'not_evaluated',
               model: typeof output.model === 'string' ? output.model : '',
               tool: typeof input.tool === 'string' ? input.tool : '',
               inputUsage: typeof output.input_usage === 'number' ? output.input_usage : undefined,
@@ -76,6 +119,17 @@ export function AuditTimeline({ botId, jobId, decisionRunId }: { botId: number; 
   })
   if (query.isError) return <FeedbackState variant="error" title="读取运行审计失败" error={query.error} onRetry={() => void query.refetch()} />
   if (query.isLoading) return <p role="status">正在读取运行审计…</p>
+  if (evidenceOnly) {
+    const events = (query.data ?? [])
+      .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
+      .flatMap(run => run.events)
+      .filter(event => event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport)
+    return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
+      <h3 className="font-semibold">回复取材记录</h3>
+      {events.length === 0 ? <p className="text-muted-foreground">此决策暂无可查看的取材记录。</p>
+        : events.map(event => <div key={event.id}>{renderEvidence(event)}</div>)}
+    </section>
+  }
   return <section className="mt-5 space-y-3" aria-label="回复执行记录">
     <h3 className="font-semibold">回复执行记录</h3>
     <p className="text-sm text-muted-foreground">同一入站消息可以有多次执行。QQ 回执汇总于下方的任务投递记录。</p>
@@ -95,6 +149,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId }: { botId: number; 
         {event.stage === 'agent.generation' && (event.model || event.inputUsage !== undefined || event.outputUsage !== undefined) &&
           <p>{[event.model, event.inputUsage === undefined ? '' : `输入 ${event.inputUsage} token`, event.outputUsage === undefined ? '' : `输出 ${event.outputUsage} token`].filter(Boolean).join(' · ')}</p>}
         {event.stage === 'agent.context' && event.historyIds.length > 0 && <p>历史消息 ID {event.historyIds.join('、')}</p>}
+        {renderEvidence(event)}
         {event.stage === 'tool.execute'  && event.tool && <p>{event.tool}</p>}
       </li>)}</ol>
       {run.artifacts.length > 0 ? <section className="space-y-2 border-t pt-3" aria-label="审计媒体回放">

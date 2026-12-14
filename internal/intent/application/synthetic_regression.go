@@ -41,7 +41,7 @@ func (s *syntheticPreview) Regression(ctx context.Context, request contracts.Syn
 
 	result := contracts.SyntheticRegression{Dataset: request.Dataset, Results: make([]contracts.SyntheticDecision, 0, len(prepared))}
 	for i, in := range prepared {
-		row, err := s.evaluate(ctx, requestCases[i].ID, in)
+		row, err := s.evaluate(ctx, requestCases[i].ID, in, nil)
 		result.Results = append(result.Results, row)
 		if err != nil {
 			return result, err

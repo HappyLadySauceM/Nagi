@@ -541,6 +541,15 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 			}
 			p.BoundSourceMessageID = participationMessageByID(in.Messages[:index], bound.SourceID).PlatformMessageID
 			p.BoundReplyMessageID = participationMessageByID(in.Messages[:index], bound.ReplyID).PlatformMessageID
+			p.TaskMaterials = replyTaskMaterials(in, *bound)
+			for _, material := range p.TaskMaterials {
+				for _, message := range in.Messages[:index] {
+					if message.rowID == material.RowID {
+						addRef(message.ID)
+						break
+					}
+				}
+			}
 		}
 		if !slices.Contains(p.InformationNeeds, "task_context") {
 			p.InformationNeeds = append(p.InformationNeeds, "task_context")
@@ -560,6 +569,49 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		}
 	}
 	return out
+}
+
+func replyTaskMaterials(in RelationShadowInput, bound participationCandidate) []domain.ReplyMaterial {
+	boundSource := participationMessageByID(in.Messages, bound.SourceID)
+	for _, interaction := range slices.Concat(in.Interactions, in.RecentExpired) {
+		if !slices.ContainsFunc(interaction.Turns, func(turn RelationShadowTurn) bool {
+			return turn.SourceID == bound.SourceID && turn.ReplyID == bound.ReplyID
+		}) {
+			continue
+		}
+		var materials []domain.ReplyMaterial
+		seenSources := map[int64]bool{}
+		for _, turn := range interaction.Turns {
+			source := participationMessageByID(in.Messages, turn.SourceID)
+			reply := participationMessageByID(in.Messages, turn.ReplyID)
+			if source.rowID > boundSource.rowID || source.PlatformMessageID == 0 ||
+				reply.PlatformMessageID == 0 || turn.EvidenceIncomplete {
+				continue
+			}
+			role := "supplement"
+			if turn.Root {
+				role = "original_request"
+			}
+			if !seenSources[source.rowID] {
+				seenSources[source.rowID] = true
+				materials = append(materials, domain.ReplyMaterial{RowID: source.rowID, MessageID: source.PlatformMessageID, SenderID: source.senderID, Role: role})
+			}
+			for _, id := range turn.Supplements {
+				item := participationMessageByID(in.Messages, id)
+				if item.rowID > source.rowID && item.rowID < reply.rowID && item.senderID == source.senderID &&
+					item.PlatformMessageID != 0 && !seenSources[item.rowID] {
+					seenSources[item.rowID] = true
+					materials = append(materials, domain.ReplyMaterial{RowID: item.rowID, MessageID: item.PlatformMessageID, SenderID: item.senderID, Role: "supplement"})
+				}
+			}
+			if turn.ReplyID == bound.ReplyID {
+				materials = append(materials, domain.ReplyMaterial{RowID: reply.rowID, MessageID: reply.PlatformMessageID, SenderID: reply.senderID, Role: "delivered_reply"})
+				break
+			}
+		}
+		return materials
+	}
+	return nil
 }
 
 func recentParticipation(candidates []participationCandidate) bool {

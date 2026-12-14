@@ -51,6 +51,7 @@ type Task struct {
 	// ReplyParticipation 在分发时取自已提交的决策。
 	ReplyParticipation        bool                  `json:"-"`
 	ReplyMode                 scopedomain.ReplyMode `json:"-"`
+	ReplyPlan                 *ReplyPlan            `json:"-"`
 	ReplyPath                 ReplyPath             `json:"-"`
 	MergeBeforeSend           bool                  `json:"-"`
 	ProvisionalReplyRecipient bool                  `json:"-"`

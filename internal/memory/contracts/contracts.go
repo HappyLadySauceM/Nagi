@@ -44,7 +44,10 @@ type RecallRequest struct {
 	ConversationID string
 	Query          string
 	AllowRewrite   bool
-	Limit          int
+	// LocalOnly prevents lookup of facts from another group.
+	// LocalOnly 禁止查找其他群的事实。
+	LocalOnly bool
+	Limit     int
 	// SpeakerType/SpeakerID identify the current message sender. They are
 	// separate from the subject being asked about and never imply the subject.
 	// SpeakerType/SpeakerID 标识当前消息发送者，与查询主体分离，不能据此推断主体。

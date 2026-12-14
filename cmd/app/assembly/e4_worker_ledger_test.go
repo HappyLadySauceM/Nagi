@@ -485,6 +485,9 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			break
 		}
 		choices := fixtureParticipationOptions(strings.Join(refs, ","), action)
+		if sendTool && action == "new_to_bot" {
+			choices["capability_needs.tool"] = "yes"
+		}
 		writeFixtureParticipation(w, choices)
 	}))
 	defer upstream.Close()

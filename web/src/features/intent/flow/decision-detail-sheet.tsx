@@ -5,6 +5,7 @@ import { FeedbackState } from '../../../components/feedback-state'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../../../components/ui/sheet'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { cn } from '../../../lib/utils'
+import { AuditTimeline } from '../audit-timeline'
 import { OutboundTimeline } from '../outbound-timeline'
 import { useDecision, useInboundMessage } from '../queries'
 import { DecisionConclusion } from './decision-conclusion'
@@ -34,6 +35,7 @@ import {
   SCENE_TARGET_TEXT,
   SCORE_V2_TEXT,
   dialogueActionRows,
+  replyPlanRows,
   reasonText,
 } from './reason-text'
 
@@ -124,7 +126,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">核实依据</dt>
           <dd>{ADDRESS_REASONS[participation.addressReason] ?? participation.addressReason}</dd>
         </>}
-        {dialogueActionRows(participation.dialogueAction).map(([label, value]) => (
+        {[...dialogueActionRows(participation.dialogueAction, !participation.replyPlan), ...(participation.replyPlan ? replyPlanRows(participation.replyPlan) : [])].map(([label, value]) => (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
             <dd>{value}</dd>
@@ -138,7 +140,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">当前回复需求</dt>
           <dd>{PARTICIPATION_RESPONSE_NEEDS[participation.responseNeed] ?? participation.responseNeed}</dd>
         </>}
-        {participation.replyPath && <>
+        {!participation.replyPlan && participation.replyPath && <>
           <dt className="text-muted-foreground">回复路径</dt>
           <dd>{PARTICIPATION_REPLY_PATHS[participation.replyPath] ?? participation.replyPath}</dd>
         </>}
@@ -319,6 +321,8 @@ export function DecisionDetailSheet({
           {formal && <GroupParticipationSummary detail={formal} />}
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
+          {formal && (formal.groupParticipation?.replyPlan || run?.nodes.some(node => node.nodeId === 'decision' && node.detail.ReplyPlan)) &&
+            <AuditTimeline botId={formal.botId} jobId={formal.jobId} decisionRunId={run?.runId} evidenceOnly />}
           {formal && <>
             {run && isSceneEngineRun(run) && (!formal.groupParticipation || formal.groupParticipation.shadowDecision) && <SceneSummary detail={formal} />}
             {run?.snapshotStatus === 'legacy' && <DecisionConclusion run={run} />}

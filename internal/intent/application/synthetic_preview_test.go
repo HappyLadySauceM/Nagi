@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,36 +46,142 @@ func TestSyntheticRegressionUsesFictionalCasesWithoutLabels(t *testing.T) {
 	}
 }
 
-func TestSyntheticPreviewDisablesGenerationForSilentAndToolPaths(t *testing.T) {
+func TestSyntheticPreviewKeepsToolNeedWithoutExecutingTools(t *testing.T) {
+	for _, mention := range []bool{false, true} {
+		model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+			return v4Answer(r.TriggerID, "new_to_bot", map[string]any{"capability_needs": []string{"tool"}}), domain.SemanticUsage{}, nil
+		})
+		generated := false
+		preview := NewSyntheticPreview(model, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+			generated = true
+			if !in.Task.ReplyPlan.NeedsCapability("tool") {
+				t.Fatal("preview dropped tool requirement")
+			}
+			return contracts.SyntheticGenerated{Text: "我还没有核实这条信息。"}, nil
+		}, domain.CallIdentity{}, domain.EngineConfig{})
+		msg := contracts.SyntheticMessage{ID: "synthetic-trigger", Sender: "speaker", Text: "帮我看看？", AtMS: 1}
+		mode := "mention_only"
+		if mention {
+			msg.Mentions = []string{"bot"}
+			mode = "intent_based"
+		}
+		sample := contracts.SyntheticCase{ID: mode, State: contracts.SyntheticDialogueState{Messages: []contracts.SyntheticMessage{msg}, TriggerID: msg.ID, SelfSender: "bot", DecisionAtMS: 1, ReplyMode: mode}}
+		reply, err := preview.ReplyPreview(t.Context(), sample)
+		if err != nil || generated != mention || (reply.Generation != nil) != mention || reply.ToolLimit != syntheticToolLimit {
+			t.Fatalf("reply %+v, err %v", reply, err)
+		}
+	}
+}
+
+func TestSyntheticGenerationUsesSelectedTaskAndPersonalEvidenceIndependently(t *testing.T) {
 	for _, tc := range []struct {
-		name, mode, replyPath, want string
-		mention                     bool
+		name                                string
+		continuation, memoryAllowed, recall bool
+		memory                              []contracts.SyntheticMemory
+		wantMessages                        []int64
+		wantMemory                          int
 	}{
-		{"silent", "mention_only", "ordinary", "silent", false},
-		{"tool", "intent_based", "tool_or_media", "tool_limited", true},
+		{name: "ordinary continuation", continuation: true, memoryAllowed: true, wantMessages: []int64{1, 2}},
+		{name: "same listener asks new question", memoryAllowed: true},
+		{name: "personal evidence exists", memoryAllowed: true, recall: true, memory: []contracts.SyntheticMemory{{Kind: "preference", Value: "带刻度的玻璃杯"}, {Kind: "group", Value: "不同的群体习惯"}}, wantMemory: 1},
+		{name: "personal evidence unavailable", memoryAllowed: true, recall: true, memory: []contracts.SyntheticMemory{{Kind: "group", Value: "不同的群体习惯"}}},
+		{name: "memory not authorized", recall: true, memory: []contracts.SyntheticMemory{{Kind: "preference", Value: "带刻度的玻璃杯"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-				fields := map[string]any{}
-				if tc.replyPath == string(domain.ReplyPathToolMedia) {
-					fields["capability_needs"] = []string{"tool"}
+				var fields map[string]any
+				action := "new_to_bot"
+				if tc.continuation {
+					for _, choice := range r.Choices["action"] {
+						if strings.HasPrefix(choice, "answer@") {
+							action = choice
+							break
+						}
+					}
+					if action == "new_to_bot" {
+						t.Fatal("delivered question missing from semantic candidates")
+					}
 				}
-				return v4Answer(r.TriggerID, "new_to_bot", fields), domain.SemanticUsage{}, nil
+				if tc.recall {
+					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "recall"}
+				}
+				return v4Answer(r.TriggerID, action, fields), domain.SemanticUsage{}, nil
 			})
-			preview := NewSyntheticPreview(model, func(context.Context, contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
-				t.Error("unexpected generation")
-				return contracts.SyntheticGenerated{}, nil
+			preview := NewSyntheticPreview(model, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+				var history []int64
+				for _, message := range in.History {
+					history = append(history, message.MessageID)
+				}
+				if !slices.Equal(history, tc.wantMessages) {
+					t.Fatalf("generation history IDs=%v want %v", history, tc.wantMessages)
+				}
+				plan := in.Task.ReplyPlan
+				if plan.NeedsInformation("personal_memory") != tc.recall || plan.NeedsInformation("task_context") != tc.continuation ||
+					plan.Addressee != "bot" || (len(plan.TaskMaterials) > 0) != tc.continuation {
+					t.Fatalf("unexpected generation plan: %+v", plan)
+				}
+				if tc.continuation && (plan.Path() != domain.ReplyPathOrdinary || in.History[0].Text != "画一张两层书架的草图，限宽六十厘米" ||
+					in.History[1].Text != "确定横隔板材料后我发给你") {
+					t.Fatalf("generation lost original request or delivered question: %+v", in.History)
+				}
+				var memories []contracts.SyntheticMemory
+				if in.Participant != nil {
+					memories = in.Participant.Memories
+				}
+				if len(memories) != tc.wantMemory || len(memories) > 0 && memories[0].Value != "带刻度的玻璃杯" {
+					t.Fatalf("unexpected generation memory %v", memories)
+				}
+				return contracts.SyntheticGenerated{Text: "测试回复"}, nil
 			}, domain.CallIdentity{}, domain.EngineConfig{})
-			msg := contracts.SyntheticMessage{ID: "synthetic-trigger", Sender: "speaker", Text: "帮我看看？", AtMS: 1}
-			if tc.mention {
-				msg.Mentions = []string{"bot"}
+			trigger := "改用金属隔板。"
+			if tc.recall {
+				trigger = "我以前说过自己喜欢什么杯子吗？"
+			} else if !tc.continuation {
+				trigger = "帮我把这句话改写一下：今天见。"
 			}
-			sample := contracts.SyntheticCase{ID: tc.name, State: contracts.SyntheticDialogueState{Messages: []contracts.SyntheticMessage{msg}, TriggerID: msg.ID, SelfSender: "bot", DecisionAtMS: 1, ReplyMode: tc.mode}}
-			reply, err := preview.ReplyPreview(context.Background(), sample)
-			if err != nil || reply.Status != tc.want || reply.Generation != nil || strings.TrimSpace(reply.Text) != "" || reply.ToolLimit != syntheticToolLimit {
-				t.Fatalf("reply %+v, err %v", reply, err)
+			sample := contracts.SyntheticCase{ID: tc.name, State: contracts.SyntheticDialogueState{
+				SelfSender: "nagi", TriggerID: "trigger", DecisionAtMS: 4, AllowMemoryRead: &tc.memoryAllowed,
+				SyntheticParticipant: &contracts.SyntheticParticipant{Memories: tc.memory},
+				Messages: []contracts.SyntheticMessage{
+					{ID: "task", Sender: "speaker", Text: "画一张两层书架的草图，限宽六十厘米", AtMS: 1},
+					{ID: "question", Sender: "nagi", Text: "确定横隔板材料后我发给你", AtMS: 2},
+					{ID: "interjection", Sender: "peer", Text: "我的书架是绿色", AtMS: 3},
+					{ID: "trigger", Sender: "speaker", Text: trigger, AtMS: 4},
+				},
+				Candidates: []contracts.SyntheticTurn{{ID: "task", SourceID: "task", ReplyID: "question", InteractionKind: "material"}},
+			}}
+			reply, err := preview.ReplyPreview(t.Context(), sample)
+			if err != nil || reply.Status != "generated" || reply.ReplyEvidence == nil || reply.ReplyEvidence.MemoryHits != tc.wantMemory {
+				t.Fatalf("reply=%+v err=%v", reply, err)
 			}
 		})
+	}
+}
+
+func TestSyntheticNewRequestKeepsOnlyExplicitQuote(t *testing.T) {
+	model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+		return v4Answer(r.TriggerID, "new_to_bot", nil), domain.SemanticUsage{}, nil
+	})
+	preview := NewSyntheticPreview(model, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+		if len(in.History) != 1 || in.History[0].MessageID != 3 || in.Task.ReplyPlan.NeedsInformation("history") ||
+			len(in.Task.ReplyPlan.HistoryMaterials) != 1 || in.Task.ReplyPlan.HistoryMaterials[0].Role != "quoted_message" {
+			t.Fatalf("current quote was dropped or previous task leaked: %+v", in)
+		}
+		return contracts.SyntheticGenerated{Text: "测试回复"}, nil
+	}, domain.CallIdentity{}, domain.EngineConfig{})
+	sample := contracts.SyntheticCase{ID: "quote", State: contracts.SyntheticDialogueState{
+		SelfSender: "nagi", TriggerID: "trigger", DecisionAtMS: 4,
+		Messages: []contracts.SyntheticMessage{
+			{ID: "old", Sender: "speaker", AtMS: 1, Text: "帮我查列车时间"},
+			{ID: "answer", Sender: "nagi", AtMS: 2, Text: "需要补充车站名称"},
+			{ID: "quote", Sender: "peer", AtMS: 3, Text: "周五的分享活动改在九点"},
+			{ID: "trigger", Sender: "speaker", AtMS: 4, Text: "Nagi，把这条消息改写为通知", ReplyTo: "quote"},
+		},
+		Candidates: []contracts.SyntheticTurn{{ID: "old", SourceID: "old", ReplyID: "answer", InteractionKind: "clarification"}},
+	}}
+	reply, err := preview.ReplyPreview(t.Context(), sample)
+	if err != nil || reply.Status != "generated" || !slices.Equal(reply.ReplyEvidence.MessageAliases, []string{"quote"}) {
+		t.Fatalf("reply=%+v err=%v", reply, err)
 	}
 }
 

@@ -353,6 +353,10 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 		step.Detail["Messages"] = messages
 	}
 	participation := groupParticipationDetail(snapshot, filter)
+	if participation != nil && snapshot.Classification.GroupParticipation != nil &&
+		snapshot.Classification.GroupParticipation.DialogueVersion == intentdomain.DialogueVersion {
+		participation.ReplyPlan = intentcontracts.ProjectReplyPlan(intentdomain.PlanReply(intentdomain.Decision(record.Decision), snapshot.Classification.GroupParticipation))
+	}
 	if participation != nil && participation.MatchedName != "" && !slices.ContainsFunc(messages, func(message map[string]any) bool {
 		return message["Current"] == true
 	}) {

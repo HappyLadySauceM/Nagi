@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
@@ -147,5 +148,30 @@ func TestGetArtifactIncludesFreshReplayURL(t *testing.T) {
 	}
 	if envelope.Data.URL != "https://media.example/nagi/audio.mp3?temporary=1" {
 		t.Fatalf("url = %q", envelope.Data.URL)
+	}
+}
+
+func TestReplyContextAuditProjectsMemoryCountsWithoutSourceContent(t *testing.T) {
+	input := map[string]json.RawMessage{"history_allowed": []byte(`true`)}
+	output := map[string]json.RawMessage{
+		"history_requested": []byte(`true`),
+		"memory_reads": []byte(`[{"need":"personal_memory","subject_type":"user","allowed":true,"queried":true,
+          "hits":2,"subject_hits":1,"usable":1,"outcome":"matched","evidence_strength":["self_report","private material"],
+          "subject_id":"hidden sender","source_text":"private material"}]`),
+	}
+	for _, retained := range []bool{false, true} {
+		projection := replyContextMetadata(input, output, retained)
+		reads, ok := projection["memory_reads"].([]replyMemoryAudit)
+		if !ok || len(reads) != 1 || reads[0].Allowed != true || reads[0].Queried != true {
+			t.Fatalf("missing authorized read audit: %+v", projection)
+		}
+		if retained && (reads[0].Usable != 1 || len(reads[0].EvidenceStrength) != 1 || reads[0].EvidenceStrength[0] != "self_report") ||
+			!retained && (reads[0].Usable != 0 || len(reads[0].EvidenceStrength) != 0 || reads[0].Outcome == "matched") {
+			t.Fatalf("unexpected memory audit for retained=%t: %+v", retained, reads)
+		}
+		raw, err := json.Marshal(projection)
+		if err != nil || strings.Contains(string(raw), "private material") || strings.Contains(string(raw), "hidden sender") {
+			t.Fatalf("sensitive evidence metadata leaked: %s, %v", raw, err)
+		}
 	}
 }

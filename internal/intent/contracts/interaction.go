@@ -46,14 +46,15 @@ const (
 )
 
 type InteractionTurn struct {
-	SourceMessageRowID, ReplyMessageRowID int64
-	OutboundID                            string
-	Kind                                  string
-	ExpectedSlots                         []string
-	TopicSwitchAllowed, Interrupted       bool
-	InterruptionCount                     int
-	TopicID                               *int64
-	SourceAt, RepliedAt                   time.Time
+	SourceMessageRowID, ReplyMessageRowID, RootMessageRowID int64
+	SupplementMessageRowIDs                                 []int64
+	OutboundID                                              string
+	Kind                                                    string
+	ExpectedSlots                                           []string
+	TopicSwitchAllowed, Interrupted                         bool
+	InterruptionCount                                       int
+	TopicID                                                 *int64
+	SourceAt, RepliedAt                                     time.Time
 }
 
 type InteractionChange struct {
@@ -67,8 +68,8 @@ type InteractionChangeReader interface {
 	InteractionChanges(context.Context, int64) ([]InteractionChange, error)
 }
 
-// InteractionReader returns owner-scoped candidates newest first, with up to four turns per candidate in chronological order.
-// InteractionReader 按交互最新活动时间返回用户归属候选，每个候选最多包含四条按时间正序排列的回合。
+// InteractionReader returns owner-scoped candidates with four recent turns and any original or explicitly quoted turns in chronological order.
+// InteractionReader 返回当前发言人的候选，每个候选按时间正序给出最近四轮，以及原始回合和明确引用的回合。
 type InteractionReader interface {
 	ActiveInteractions(context.Context, InteractionQuery) ([]InteractionSnapshot, error)
 }

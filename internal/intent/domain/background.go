@@ -53,8 +53,9 @@ type ParticipantContext struct {
 }
 
 type ParticipantMemory struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
+	Kind         string `json:"kind"`
+	Value        string `json:"value"`
+	EvidenceKind string `json:"evidence_kind,omitempty"`
 }
 
 func (u SemanticUsage) InputValue() *int64 {

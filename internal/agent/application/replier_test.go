@@ -30,6 +30,7 @@ import (
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
@@ -37,6 +38,7 @@ import (
 	obcontracts "github.com/HappyLadySauceM/Nagi/internal/onebot/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pluginscontracts "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
@@ -1528,6 +1530,7 @@ func TestRecallSubjectUsesFirstPersonAndRejectsConflicts(t *testing.T) {
 type replyMediaFixture struct {
 	imageFiles []string
 	onImage    func(string) error
+	result     []media.Part
 }
 
 func (f *replyMediaFixture) Parts(_ context.Context, _ int64, _ string, parts []obdomain.Segment, _ string) ([]media.Part, error) {
@@ -1541,7 +1544,7 @@ func (f *replyMediaFixture) Parts(_ context.Context, _ int64, _ string, parts []
 			}
 		}
 	}
-	return nil, nil
+	return f.result, nil
 }
 
 func TestReplierLoadsAuthorizedHistoryImages(t *testing.T) {
@@ -2149,5 +2152,223 @@ func TestReplierBoundsCurrentGroupDisplayData(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReplyPlanFiltersActualGenerationAndPreviews(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "空着也行"
+	first := intentdomain.Message{RowID: 10, MessageID: 20, SenderID: 200, Text: "给我一个表头和数据分开的例子"}
+	delivered := intentdomain.Message{RowID: 11, MessageID: 21, SenderID: 100, Text: "备注也要填吗？"}
+	other := intentdomain.Message{RowID: 12, MessageID: 22, SenderID: 300, Text: "另一个人的请求与限制"}
+	history := []intentdomain.Message{first, other, delivered, task.Message,
+		{RowID: 10, MessageID: 20, SenderID: 300, Text: "冒用相同编号的其他发言"}}
+	task.ReplyPlan = &intentdomain.ReplyPlan{
+		ReplyStyle: intentdomain.ReplyStyleCompleteTask, Action: "answer",
+		Binding: &intentdomain.GroupTurnBinding{InteractionID: "example", Version: 1},
+		TaskMaterials: []intentdomain.ReplyMaterial{
+			{RowID: first.RowID, MessageID: first.MessageID, SenderID: first.SenderID, Role: "original_request"},
+			{RowID: delivered.RowID, MessageID: delivered.MessageID, SenderID: delivered.SenderID, Role: "delivered_reply"},
+		},
+	}
+	runtime := &fakeRuntime{text: "这是示例。"}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	audit := &fakeRunAudit{}
+	ctx := auditcontracts.WithRun(t.Context(), audit, "example")
+	if err := r.ExecuteReply(ctx, task, history); err != nil {
+		t.Fatal(err)
+	}
+	for name, messages := range map[string][]agentcontracts.Message{
+		"production": runtime.req.Messages,
+		"synthetic":  SyntheticReplyMessages(t.Context(), intentcontracts.SyntheticReplyInput{Task: task, History: history}),
+		"inbound":    InboundReplyMessages(t.Context(), intentcontracts.InboundReplyInput{Task: task, History: history}, intentdomain.Prompt{}),
+	} {
+		if len(messages) != 4 || !strings.Contains(messages[0].Content, "保留仍适用的条件") ||
+			!strings.Contains(messages[1].Content, first.Text) || messages[2].Role != "assistant" ||
+			!strings.Contains(messages[2].Content, delivered.Text) || !messages[3].CurrentInbound ||
+			!strings.Contains(messages[3].Content, task.Message.Text) {
+			t.Errorf("%s generation got %+v", name, messages)
+		}
+	}
+	if !runtime.req.PlainReply || runtime.req.OnText != nil {
+		t.Fatal("bound ordinary reply must complete before it can be sent")
+	}
+	var contextOutput struct {
+		IDs []int64 `json:"history_message_ids"`
+	}
+	if err := json.Unmarshal(audit.finished[0].Output, &contextOutput); err != nil || !slices.Equal(contextOutput.IDs, []int64{20, 21}) {
+		t.Fatalf("generation context ids = %v, error = %v", contextOutput.IDs, err)
+	}
+
+	task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleAnswerQuestion, Action: "new"}
+	task.Message.Text = "你能帮我改写下面这句吗：明天门口见"
+	if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.req.Messages) != 2 || !strings.Contains(runtime.req.Messages[1].Content, task.Message.Text) {
+		t.Fatalf("new topic inherited earlier conversation turns: %+v", runtime.req.Messages)
+	}
+}
+
+type planMemoryReader struct {
+	fakeMemoryReader
+	replierMemoryDetailReader
+}
+
+func TestReplyPlanMemoryQueriesAreIndependentOfRouteAndMerge(t *testing.T) {
+	const personal = "C 门右边路灯下"
+	const otherPerson = "A 门"
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                 string
+		allowed, need, hit   bool
+		tool, merged, revoke bool
+	}{
+		{name: "personal and tool", allowed: true, need: true, hit: true, tool: true},
+		{name: "merged personal", allowed: true, need: true, hit: true, merged: true},
+		{name: "wrong subject only", allowed: true, need: true},
+		{name: "permission denied", need: true},
+		{name: "complete rewrite needs no extra evidence", allowed: true},
+		{name: "grant revoked after recall", allowed: true, need: true, hit: true, revoke: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.IndependentQuestion = true
+			task.Message.Text = "我那会儿在哪等人的？"
+			task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleAnswerQuestion, Action: "new"}
+			if tc.need {
+				task.ReplyPlan.InformationNeeds = []string{"personal_memory"}
+			} else {
+				task.Message.Text = "帮我把上回这句改短：明天早上在 C 门右边路灯下见"
+			}
+			if tc.tool {
+				task.ReplyPlan.CapabilityNeeds = []string{"tool"}
+			}
+			own := memorycontracts.Memory{ID: "own", SubjectType: "user", SubjectID: "200", Content: personal, UpdatedAt: now}
+			peer := memorycontracts.Memory{ID: "peer", SubjectType: "user", SubjectID: "300", Content: otherPerson, UpdatedAt: now}
+			reader := &planMemoryReader{
+				fakeMemoryReader:          fakeMemoryReader{items: []memorycontracts.Memory{peer}},
+				replierMemoryDetailReader: replierMemoryDetailReader{item: own},
+			}
+			if tc.hit {
+				reader.items = append(reader.items, own)
+			}
+			policies := enabledGroupPolicy()
+			key := scopeKey(100, "group", 700)
+			policy := policies[key]
+			policy.AllowMemoryRead = tc.allowed
+			policies[key] = policy
+			if tc.revoke {
+				reader.onRecall = func() {
+					revoked := policy
+					revoked.AllowMemoryRead = false
+					policies[key] = revoked
+				}
+			}
+			runtime, sender := &fakeRuntime{text: "我这次没有找到当时的位置。"}, &fakeSender{}
+			r := newReplier(t, runtime, sender, &fakeRecorder{}, policies)
+			r.memory = reader
+			audit := &fakeRunAudit{}
+			ctx := auditcontracts.WithRun(t.Context(), audit, "example")
+			if tc.merged {
+				ctx = outboundcontracts.WithReplyInputRevision(ctx, 1)
+			}
+			err := r.ExecuteReply(ctx, task, nil)
+			if tc.revoke {
+				if !errors.Is(err, memorycontracts.ErrReadChanged) || runtime.calls != 0 || len(sender.group) != 0 {
+					t.Fatalf("revoked evidence reached generation or send: %v, %d, %v", err, runtime.calls, sender.group)
+				}
+				return
+			}
+			if err != nil || runtime.calls != 1 {
+				t.Fatalf("reply generation calls = %d, err = %v", runtime.calls, err)
+			}
+			if queried := reader.calls == 1; queried != (tc.need && tc.allowed) ||
+				queried && (reader.req.SubjectID != "200" || reader.req.SubjectType != "user" || reader.req.LocalOnly != tc.merged) {
+				t.Fatalf("recall requests = %d, last = %+v", reader.calls, reader.req)
+			}
+			prompt := runtime.req.Messages[0].Content
+			if strings.Contains(prompt, otherPerson) || strings.Contains(prompt, personal) != tc.hit ||
+				strings.Contains(prompt, "证据缺失") != tc.need || runtime.req.DisableTools == tc.tool {
+				t.Fatalf("unexpected generation request: %+v", runtime.req)
+			}
+			var output struct {
+				MemoryReads []replyMemoryEvidence `json:"memory_reads"`
+			}
+			if err := json.Unmarshal(audit.finished[0].Output, &output); err != nil {
+				t.Fatal(err)
+			}
+			if tc.need {
+				if len(output.MemoryReads) != 1 {
+					t.Fatalf("missing requested memory audit: %+v", output)
+				}
+				evidence := output.MemoryReads[0]
+				if evidence.Allowed != tc.allowed || evidence.Queried != tc.allowed ||
+					(evidence.Usable == 1) != tc.hit || (evidence.SubjectHits == 1) != tc.hit {
+					t.Fatalf("incorrect evidence audit: %+v", evidence)
+				}
+			} else if len(output.MemoryReads) != 0 {
+				t.Fatalf("unrequested memory audit: %+v", output)
+			}
+		})
+	}
+}
+
+func TestReplyPlanRevokedVersionSkipsGenerationOrDelivery(t *testing.T) {
+	for _, duringGeneration := range []bool{false, true} {
+		task := groupTaskForAgent()
+		task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleCompleteTask, Action: "answer"}
+		runtime, sender := &fakeRuntime{text: "这是旧稿。"}, &fakeSender{}
+		r := newReplier(t, runtime, sender, &fakeRecorder{}, enabledGroupPolicy())
+		current, wantCalls := duringGeneration, 0
+		if duringGeneration {
+			wantCalls = 1
+			runtime.onRun = func(agentcontracts.Request) { current = false }
+		}
+		ctx := intentcontracts.WithReplyPlanReview(t.Context(), func(context.Context) error {
+			if !current {
+				return outbounddomain.ErrReplyInputsChanged
+			}
+			return nil
+		})
+		if err := r.ExecuteReply(ctx, task, nil); !errors.Is(err, outbounddomain.ErrReplyInputsChanged) ||
+			runtime.calls != wantCalls || len(sender.group) != 0 {
+			t.Fatalf("stale task reached generation or delivery: err = %v, generation = %d, sends = %d", err, runtime.calls, len(sender.group))
+		}
+	}
+}
+
+func TestReplyPlanShortTextStillIncludesCurrentImage(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Segments = []obdomain.Segment{obdomain.Text("一句话就行"), obdomain.Image("fictional-current")}
+	task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleAnswerQuestion}
+	runtime := &fakeRuntime{text: "图里是三把伞。"}
+	adapter := &replyMediaFixture{result: []media.Part{{Text: "虚构图片描述"}}}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	r.media = adapter
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(adapter.imageFiles, []string{"fictional-current"}) ||
+		runtime.req.PlainReply || !runtime.req.DisableTools || len(runtime.req.Messages[1].Parts) == 0 {
+		t.Fatalf("short image answer lost submitted media or exposed tools: images=%v request=%+v", adapter.imageFiles, runtime.req)
+	}
+}
+
+func TestSyntheticReplyPlanLabelsSuppliedGroupEvidence(t *testing.T) {
+	task := groupTaskForAgent()
+	task.ReplyPlan = &intentdomain.ReplyPlan{
+		InformationNeeds: []string{"group_memory"}, CapabilityNeeds: []string{"tool"},
+	}
+	messages := SyntheticReplyMessages(t.Context(), intentcontracts.SyntheticReplyInput{
+		Task: task,
+		Participant: &intentcontracts.SyntheticParticipant{Memories: []intentcontracts.SyntheticMemory{
+			{Kind: "group_memory", Value: "虚构群里的排练从周日开始"},
+		}},
+	})
+	system := messages[0].Content
+	if !strings.Contains(system, "以下资料属于当前群") || !strings.Contains(system, "虚构群里的排练从周日开始") ||
+		!strings.Contains(system, "当前没有工具") || strings.Contains(system, "以下是当前发言人的档案数据") {
+		t.Fatalf("group evidence attributed to the wrong subject or tools falsely enabled: %s", system)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -276,6 +277,9 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 		switch event.Stage {
 		case "agent.generation":
 			event.Output = auditMetadata(output, "model", "input_usage", "output_usage")
+			if string(output["answer_evidence_support"]) == `"not_evaluated"` {
+				event.Output = auditMetadata(output, "model", "input_usage", "output_usage", "answer_evidence_support")
+			}
 		case "intent.decision":
 			var decision map[string]json.RawMessage
 			if json.Unmarshal(output["decision"], &decision) == nil {
@@ -284,24 +288,23 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 				}
 			}
 		case "agent.context":
-			if !retained {
-				continue
-			}
+			fields := replyContextMetadata(input, output, retained)
 			var ids []int64
-			if json.Unmarshal(output["history_message_ids"], &ids) != nil || len(ids) == 0 {
-				continue
-			}
-			allowed, err := repo.DecisionHistorySources(ctx, run.BotID, run.ConversationID, ids)
-			if err != nil {
-				continue
-			}
-			filtered := make([]int64, 0, len(ids))
-			for _, id := range ids {
-				if allowed[id] {
-					filtered = append(filtered, id)
+			if retained && json.Unmarshal(output["history_message_ids"], &ids) == nil && len(ids) > 0 {
+				allowed, err := repo.DecisionHistorySources(ctx, run.BotID, run.ConversationID, ids)
+				if err == nil {
+					filtered := make([]int64, 0, len(ids))
+					for _, id := range ids {
+						if allowed[id] {
+							filtered = append(filtered, id)
+						}
+					}
+					fields["history_message_ids"] = filtered
 				}
 			}
-			event.Output, _ = json.Marshal(map[string][]int64{"history_message_ids": filtered})
+			if len(fields) > 0 {
+				event.Output, _ = json.Marshal(fields)
+			}
 		case "tool.execute":
 			event.Input = auditMetadata(input, "tool")
 		}
@@ -313,6 +316,63 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 		}
 		artifact.ObjectKey, artifact.Bucket, artifact.SHA256 = "", "", ""
 	}
+}
+
+type replyMemoryAudit struct {
+	Need             string   `json:"need"`
+	SubjectType      string   `json:"subject_type"`
+	Allowed          bool     `json:"allowed"`
+	Queried          bool     `json:"queried"`
+	Hits             int      `json:"hits"`
+	SubjectHits      int      `json:"subject_hits"`
+	Usable           int      `json:"usable"`
+	EvidenceStrength []string `json:"evidence_strength,omitempty"`
+	Outcome          string   `json:"outcome"`
+}
+
+func replyContextMetadata(input, output map[string]json.RawMessage, retained bool) map[string]any {
+	fields := map[string]any{}
+	if output["history_requested"] != nil {
+		var requested, allowed bool
+		if json.Unmarshal(output["history_requested"], &requested) == nil && json.Unmarshal(input["history_allowed"], &allowed) == nil {
+			fields["history_requested"], fields["history_allowed"] = requested, allowed && retained
+		}
+	}
+	var reads []replyMemoryAudit
+	if json.Unmarshal(output["memory_reads"], &reads) != nil {
+		return fields
+	}
+	reads = slices.DeleteFunc(reads, func(read replyMemoryAudit) bool {
+		return read.Need != "personal_memory" && read.Need != "group_memory" ||
+			(read.Queried || read.SubjectType != "") && read.SubjectType != "user" && read.SubjectType != "group" ||
+			read.Hits < 0 || read.SubjectHits < 0 || read.Usable < 0
+	})
+	for i := range reads {
+		read := &reads[i]
+		switch read.Outcome {
+		case "authorization_denied", "unavailable", "subject_unresolved", "lookup_failed", "no_usable_evidence", "matched":
+		default:
+			read.Outcome = "unavailable"
+		}
+		read.EvidenceStrength = slices.DeleteFunc(read.EvidenceStrength, func(value string) bool {
+			switch value {
+			case "fact", "self_report", "observation", "inference", "unspecified":
+				return false
+			}
+			return true
+		})
+		if !retained {
+			read.Hits, read.SubjectHits, read.Usable, read.EvidenceStrength = 0, 0, 0, nil
+			if read.Outcome == "matched" {
+				read.Outcome = "unavailable"
+			}
+		}
+	}
+	if len(reads) > 0 {
+		fields["memory_reads"] = reads
+		fields["evidence_retained"] = retained
+	}
+	return fields
 }
 
 func auditMetadata(values map[string]json.RawMessage, keys ...string) []byte {

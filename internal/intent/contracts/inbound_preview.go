@@ -51,6 +51,8 @@ type InboundModelCall struct {
 }
 
 type InboundEvaluation struct {
+	ReplyPlan            *ReplyPlanSummary             `json:"reply_plan,omitempty"`
+	ReplyEvidence        *ReplyEvidence                `json:"reply_evidence,omitempty"`
 	DialogueAction       *DialogueAction               `json:"dialogue_action,omitempty"`
 	DecisionSource       string                        `json:"decision_source,omitempty"`
 	ResponseObligation   string                        `json:"response_obligation,omitempty"`

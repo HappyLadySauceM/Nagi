@@ -1,6 +1,7 @@
 import type {
   DecisionDetailEntry,
   DialogueAction,
+  ReplyPlan,
   DecisionEntry,
   DecisionStepEntry,
   IntentDecisionKind,
@@ -29,6 +30,21 @@ export function toDialogueAction(raw: unknown): DialogueAction | undefined {
     capabilityNeeds: needs('capability_needs'),
     socialIntent: readOptionalString(record, 'social_intent', DECISIONS_ENDPOINT),
     memoryAction: readOptionalString(record, 'memory_action', DECISIONS_ENDPOINT),
+  }
+}
+
+export function toReplyPlan(raw: unknown): ReplyPlan | undefined {
+  if (raw == null) return undefined
+  const record = asRecord(raw, DECISIONS_ENDPOINT, 'ReplyPlan')
+  const needs = (key: string) =>
+    asArray(record[key] ?? [], DECISIONS_ENDPOINT, key).filter((value): value is string => typeof value === 'string')
+  return {
+    participation: readOptionalString(record, 'participation', DECISIONS_ENDPOINT),
+    replyStyle: readOptionalString(record, 'reply_style', DECISIONS_ENDPOINT),
+    informationNeeds: needs('information_needs'),
+    capabilityNeeds: needs('capability_needs'),
+    taskBound: record.task_bound === true,
+    taskMaterialCount: readNumber(record, 'task_material_count', DECISIONS_ENDPOINT, 0),
   }
 }
 
@@ -114,6 +130,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
     }),
     groupParticipation: participation && {
       dialogueAction: toDialogueAction(participation.DialogueAction),
+      replyPlan: toReplyPlan(participation.ReplyPlan),
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
       modelAddressee: readOptionalString(participation, 'ModelAddressee', DECISIONS_ENDPOINT),

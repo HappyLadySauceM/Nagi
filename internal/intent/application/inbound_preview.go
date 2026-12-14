@@ -43,7 +43,7 @@ type InboundSemanticDisclosure struct {
 type InboundPreviewOptions struct {
 	Source                 contracts.InboundPreviewSource
 	Models                 func(context.Context, access.Scope) (InboundPreviewModels, error)
-	ReplyMemory            func(context.Context, memory.ProfileRequest, int64) (memory.CoreSnapshot, error)
+	ReplyMemory            func(context.Context, memory.ProfileRequest, int64, bool, bool) (memory.CoreSnapshot, error)
 	Background             IntentBackground
 	WithSemanticDisclosure func(context.Context, InboundSemanticDisclosure, func() error) error
 }
@@ -126,13 +126,22 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	}
 	in.BotName = models.BotName
 	in.CallIdentity = &domain.CallIdentity{BotID: tuple.BotID, CallName: models.BotName}
+	var participation *domain.GroupParticipationResult
 	if in.Policy.ReplyMode == scope.ModeIntentBased {
-		recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed)
+		recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed, &participation)
 		if err != nil {
 			return result, nil, err
 		}
 	}
+	plan := domain.PlanReply(domain.Decision(result.Outcome), participation)
+	result.ReplyPlan = contracts.ProjectReplyPlan(plan)
 	if previewReply && result.Outcome == string(domain.DecisionReply) {
+		in.Task.ReplyPlan, in.Task.ReplyPath = plan, plan.Path()
+		if in.Policy.AllowHistoryRead {
+			in.Recent = plannedReplyHistory(in.Task, in.Recent, participation, plan)
+		} else {
+			in.Recent = nil
+		}
 		recheck, err = s.generateInboundReply(ctx, &result, in, models, recheck, checkCall, memoryAllowed)
 		if err != nil {
 			return result, nil, err
@@ -144,7 +153,7 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	return result, recheck, recheck(ctx)
 }
 
-func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck contracts.InboundRecheck, memory bool) (contracts.InboundRecheck, error) {
+func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck contracts.InboundRecheck, memory bool, participation **domain.GroupParticipationResult) (contracts.InboundRecheck, error) {
 	fence, ok := s.Background.Grants.(settings.IntentDisclosureFence)
 	if models.Decide == nil || !ok || s.WithSemanticDisclosure == nil {
 		return nil, access.ErrUnavailable
@@ -244,6 +253,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	result.ReviewStatus, result.FinalStage = audit.ReviewStatus, audit.FinalStage
 	result.DecisionSource, result.ResponseObligation, result.ObligationBlock = audit.DecisionSource, audit.ResponseObligation, audit.ObligationBlock
 	result.ObligationRefs = audit.ObligationRefs
+	*participation = answer.GroupParticipation
 	if p := answer.GroupParticipation; p != nil {
 		result.DialogueAction = contracts.ProjectDialogueAction(p)
 		result.Target, result.ResponseNeed, result.Relation, result.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
@@ -292,12 +302,12 @@ func (s *inboundPreview) checkSemanticMemorySources(ctx context.Context, task do
 	return nil
 }
 
-func (s *inboundPreview) generationParticipant(ctx context.Context, task domain.Task) (domain.ParticipantContext, memory.CoreSnapshot, error) {
+func (s *inboundPreview) generationParticipant(ctx context.Context, task domain.Task, plan *domain.ReplyPlan) (domain.ParticipantContext, memory.CoreSnapshot, error) {
 	req := participantProfileRequest(task)
 	participant := domain.ParticipantContext{Alias: "member_1", QQID: strconv.FormatInt(req.UserID, 10)}
 	ctx, cancel := context.WithTimeout(ctx, backgroundReadTimeout)
 	defer cancel()
-	snapshot, err := s.ReplyMemory(ctx, req, task.Message.RowID)
+	snapshot, err := s.ReplyMemory(ctx, req, task.Message.RowID, plan.NeedsInformation("personal_memory"), plan.NeedsInformation("group_memory"))
 	if err != nil {
 		return participant, memory.CoreSnapshot{}, err
 	}
@@ -313,16 +323,22 @@ func (s *inboundPreview) generationParticipant(ctx context.Context, task domain.
 		return participant, memory.CoreSnapshot{}, err
 	}
 	snapshot.Personal = slices.DeleteFunc(snapshot.Personal, func(item memory.ProfileItem) bool {
-		return !valid[item.SourceMessageID] || item.Portable
+		return !plan.NeedsInformation("personal_memory") || !valid[item.SourceMessageID] || item.Portable
 	})
 	snapshot.Memories = slices.DeleteFunc(snapshot.Memories, func(item memory.RecallItem) bool {
-		return !valid[item.SourceMessageID] || item.ConsentIdentity != "" || item.Memory.SourceConversationID != task.ConversationID
+		requested := item.SubjectType == "user" && item.SubjectID == strconv.FormatInt(task.Message.SenderID, 10) && plan.NeedsInformation("personal_memory") ||
+			item.SubjectType == "group" && task.Kind == "group" && item.SubjectID == strconv.FormatInt(task.TargetID, 10) && plan.NeedsInformation("group_memory")
+		return !requested || !valid[item.SourceMessageID] || item.ConsentIdentity != "" || item.Memory.SourceConversationID != task.ConversationID
 	})
 	for _, item := range snapshot.Personal {
-		participant.Memories = append(participant.Memories, participantMemory(item.Predicate, item.Value))
+		evidence := participantMemory(item.Predicate, item.Value)
+		evidence.EvidenceKind = item.EvidenceKind
+		participant.Memories = append(participant.Memories, evidence)
 	}
 	for _, item := range snapshot.Memories {
-		participant.Memories = append(participant.Memories, participantMemory(item.SubjectType, item.Content))
+		evidence := participantMemory(item.SubjectType, item.Content)
+		evidence.EvidenceKind = string(item.Memory.EvidenceKind)
+		participant.Memories = append(participant.Memories, evidence)
 	}
 	if task.Kind == "group" {
 		participant.DisplayName = s.Background.participantDisplayName(ctx, req)
@@ -331,19 +347,18 @@ func (s *inboundPreview) generationParticipant(ctx context.Context, task domain.
 }
 
 func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, models InboundPreviewModels, recheck, checkCall contracts.InboundRecheck, memoryAllowed bool) (contracts.InboundRecheck, error) {
-	if result.ReplyPath == string(domain.ReplyPathToolMedia) {
-		result.PreviewStatus = "tool_limited"
-		return recheck, nil
-	}
 	if models.Generate == nil || models.CheckGenerationRoute == nil {
 		return nil, access.ErrUnavailable
 	}
 	var participant domain.ParticipantContext
 	var data memory.CoreSnapshot
-	useMemory := memoryAllowed && in.Policy.AllowMemoryRead && s.ReplyMemory != nil
+	plan := in.Task.ReplyPlan
+	useMemory := memoryAllowed && in.Policy.AllowMemoryRead && s.ReplyMemory != nil &&
+		(plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory"))
+	result.ReplyEvidence = &contracts.ReplyEvidence{HistoryAllowed: in.Policy.AllowHistoryRead, HistoryMessages: len(in.Recent), MemoryAllowed: memoryAllowed && in.Policy.AllowMemoryRead, MemoryQueried: useMemory}
 	if useMemory {
 		var err error
-		participant, data, err = s.generationParticipant(ctx, in.Task)
+		participant, data, err = s.generationParticipant(ctx, in.Task, plan)
 		if err != nil {
 			return nil, err
 		}
@@ -353,7 +368,7 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 			return err
 		}
 		if useMemory {
-			current, evidence, err := s.generationParticipant(ctx, in.Task)
+			current, evidence, err := s.generationParticipant(ctx, in.Task, plan)
 			if err != nil {
 				return err
 			}
@@ -376,9 +391,24 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 		return nil, err
 	}
 	input := prepareInboundReply(in)
+	for _, message := range input.History {
+		if message.MessageID != 0 {
+			result.ReplyEvidence.MessageAliases = append(result.ReplyEvidence.MessageAliases, "m"+strconv.FormatInt(message.MessageID, 10))
+		}
+	}
 	if useMemory {
 		input.Participant = &participant
+		result.ReplyEvidence.MemoryBasis = "scope_lookup"
+		result.ReplyEvidence.PersonalMemoryHits = len(data.Personal)
+		for _, item := range data.Memories {
+			if item.SubjectType == "group" {
+				result.ReplyEvidence.GroupMemoryHits++
+			} else {
+				result.ReplyEvidence.PersonalMemoryHits++
+			}
+		}
 		result.GenerationMemoryHits = len(participant.Memories)
+		result.ReplyEvidence.MemoryHits = result.GenerationMemoryHits
 	}
 	started := time.Now()
 	text, usage, err := models.Generate(ctx, input, guard)
@@ -390,6 +420,8 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	result.Reply, result.PreviewStatus = strings.TrimSpace(text), "generated"
 	if result.Reply == "" {
 		result.PreviewStatus = "generation_failed"
+	} else {
+		result.ReplyEvidence.AnswerEvidenceSupport = "not_evaluated"
 	}
 	return check, nil
 }
@@ -426,6 +458,25 @@ func prepareInboundReply(in domain.Input) contracts.InboundReplyInput {
 	}
 	for _, msg := range in.Recent {
 		input.History = append(input.History, project(msg))
+	}
+	if plan := input.Task.ReplyPlan; plan != nil {
+		projected := *plan
+		projected.Binding = nil
+		projected.TaskMaterials = nil
+		projected.HistoryMaterials = nil
+		for _, msg := range in.Recent {
+			if id := messageAliases[msg.MessageID]; id != 0 {
+				projected.HistoryMaterials = append(projected.HistoryMaterials, domain.ReplyMaterial{MessageID: id, SenderID: aliases[msg.SenderID], Role: replyEvidenceRole(in.Task, msg)})
+			}
+		}
+		for _, ref := range plan.TaskMaterials {
+			if id := messageAliases[ref.MessageID]; id != 0 {
+				projected.TaskMaterials = append(projected.TaskMaterials, domain.ReplyMaterial{
+					MessageID: id, SenderID: aliases[ref.SenderID], Role: ref.Role,
+				})
+			}
+		}
+		input.Task.ReplyPlan = &projected
 	}
 	input.Task.BotID, input.Task.TargetID, input.Task.ConversationID = 1, 2, ""
 	input.Task.Message = project(in.Task.Message)

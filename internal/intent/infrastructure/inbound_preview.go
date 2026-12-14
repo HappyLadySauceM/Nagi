@@ -181,6 +181,7 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
 	for _, interaction := range snapshot.Turns {
 		for _, turn := range interaction.CompletedTurns {
 			turnRows = append(turnRows, turn.SourceMessageRowID, turn.ReplyMessageRowID)
+			turnRows = append(turnRows, turn.SupplementMessageRowIDs...)
 		}
 	}
 	ids, err := json.Marshal(turnRows)

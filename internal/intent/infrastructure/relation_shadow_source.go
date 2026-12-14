@@ -144,6 +144,9 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 		for _, interaction := range active {
 			for _, receipt := range interaction.CompletedTurns {
 				anchors[receipt.ReplyMessageRowID] = receipt.SourceMessageRowID
+				for _, row := range receipt.SupplementMessageRowIDs {
+					anchors[row] = row
+				}
 			}
 		}
 	}

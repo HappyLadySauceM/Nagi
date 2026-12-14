@@ -79,7 +79,7 @@ func TestInboundPreviewAuthorizationAndProjection(t *testing.T) {
 	var dispatched bool
 	preview := NewInboundPreview(InboundPreviewOptions{
 		Source: source,
-		ReplyMemory: func(context.Context, memory.ProfileRequest, int64) (memory.CoreSnapshot, error) {
+		ReplyMemory: func(context.Context, memory.ProfileRequest, int64, bool, bool) (memory.CoreSnapshot, error) {
 			t.Fatal("model requested ungranted memory")
 			return memory.CoreSnapshot{}, nil
 		},

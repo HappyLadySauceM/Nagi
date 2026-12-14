@@ -1,4 +1,4 @@
-import type { DialogueAction } from '../../../lib/api/contracts'
+import type { DialogueAction, ReplyPlan } from '../../../lib/api/contracts'
 export const REPLY_MODE_TEXT: Record<string, { label: string; hint: string }> = {
   mention_only: { label: '仅响应 @ 与引用', hint: '只有被 @ 或引用时才参与对话。' },
   intent_based: { label: '由意图判定是否插话', hint: '没有被点名时，由语义判定决定要不要插话。' },
@@ -337,15 +337,30 @@ const DIALOGUE_MEMORY_ACTIONS: Record<string, string> = {
   recall: '查找记忆', remember: '记住信息', correct: '更正记忆',
 }
 
-export function dialogueActionRows(action?: DialogueAction): [string, string][] {
+const REPLY_STYLES: Record<string, string> = {
+  complete_task: '完成任务', clarify: '询问关键条件', answer_question: '回答问题', acknowledge: '简短确认',
+  listen: '倾听', empathize: '安慰', casual_chat: '闲聊', admit_unknown: '说明缺少依据',
+}
+
+export function replyPlanRows(plan: ReplyPlan): [string, string][] {
+  return [
+    ['参与方式', DIALOGUE_PARTICIPATION[plan.participation ?? ''] ?? '未记录'],
+    ['回复方式', REPLY_STYLES[plan.replyStyle ?? ''] ?? '未记录'],
+    ['所需信息', plan.informationNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、') || '无额外取材需求'],
+    ['所需能力', plan.capabilityNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、') || '无额外能力需求'],
+    ['任务材料', plan.taskBound ? `已核对 ${plan.taskMaterialCount} 条` : '无已绑定材料'],
+  ]
+}
+
+export function dialogueActionRows(action?: DialogueAction, includeReplyNeeds = true): [string, string][] {
   if (!action) return []
   const rows: [string, string | undefined][] = [
     ['对话动作', DIALOGUE_ACTIONS[action.action]],
-    ['参与方式', DIALOGUE_PARTICIPATION[action.participation ?? '']],
+    ['参与方式', includeReplyNeeds ? DIALOGUE_PARTICIPATION[action.participation ?? ''] : undefined],
     ['对旧任务的影响', DIALOGUE_EFFECTS[action.previousTaskEffect ?? '']],
     ['旧任务定位', action.taskEffectTargetBound ? '已核对' : undefined],
-    ['所需信息', action.informationNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、')],
-    ['所需能力', action.capabilityNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、')],
+    ['所需信息', includeReplyNeeds ? action.informationNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、') : undefined],
+    ['所需能力', includeReplyNeeds ? action.capabilityNeeds.map(need => DIALOGUE_NEEDS[need]).filter(Boolean).join('、') : undefined],
     ['社交意图', DIALOGUE_SOCIAL_INTENTS[action.socialIntent ?? '']],
     ['记忆操作', DIALOGUE_MEMORY_ACTIONS[action.memoryAction ?? '']],
   ]
