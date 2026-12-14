@@ -51,6 +51,11 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	const question, oldSource, oldReply = "你知道我喜欢吃什么嘛？", "nagi 在不在？", "在，小岚。"
 	const bystanderText, futureText, controlText = "不公开的其他人消息", "未来的消息", "请停止回复"
 	const finalReply = "你最喜欢栗子南瓜汤。"
+	const crossQuestion = "nagi，你记得被引用的人喜欢玩什么吗？"
+	const crossMemory = "星球探险"
+	const crossResult = "我查过相关的游戏偏好。"
+	var crossEnabled, crossAllowed, revokeAfter atomic.Bool
+	var sharedMemoryID string
 	ctx := t.Context()
 	pool := isolatedE4WorkerPool(t, ctx)
 	pool.DB.SetMaxOpenConns(1)
@@ -97,6 +102,24 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
 			choices["subject_resolution"] = "resolved"
 			choices["memory_subjects."+wire.State.Messages[len(wire.State.Messages)-1].Sender] = "yes"
+			if crossEnabled.Load() {
+				choices = fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot")
+				selected := ""
+				for field := range fixtureQuestionSet(raw) {
+					if alias, ok := strings.CutPrefix(field, "mention_roles."); ok {
+						selected = alias
+						choices[field] = "referent"
+						break
+					}
+				}
+				choices["information_needs.personal_memory"], choices["memory_action"], choices["memory_category"] = "yes", "recall", "game"
+				choices["subject_resolution"] = "ambiguous"
+				if selected != "" {
+					choices["subject_resolution"], choices["memory_subjects."+selected] = "resolved", "yes"
+				}
+				writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
+				return
+			}
 			if strings.Contains(text, controlText) {
 				choices["control"] = "mute_request"
 			} else {
@@ -111,18 +134,33 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 			writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
 		case "/v1/chat/completions":
 			generationCalls.Add(1)
+			if crossEnabled.Load() {
+				if !strings.Contains(text, crossQuestion) || strings.Contains(text, crossMemory) != crossAllowed.Load() ||
+					strings.Contains(text, ownMemory) || strings.Contains(text, bystanderText) || strings.Contains(text, sharedMemoryID) {
+					t.Error("shared preview dispatched denied material, a raw identifier, or omitted an authorized preference")
+				}
+				if revokeAfter.Load() {
+					if _, err := pool.Exec(r.Context(), `UPDATE memory_shared_preferences SET disabled=true WHERE memory_id=$1`, sharedMemoryID); err != nil {
+						t.Error(err)
+					}
+				}
+			}
 			var wire struct {
 				Tools    []json.RawMessage
 				Messages []struct{ Role, Content string }
 			}
-			if json.Unmarshal(raw, &wire) != nil || len(wire.Tools) != 0 || len(wire.Messages) != 2 ||
+			if !crossEnabled.Load() && (json.Unmarshal(raw, &wire) != nil || len(wire.Tools) != 0 || len(wire.Messages) != 2 ||
 				wire.Messages[1].Role != "user" || !strings.Contains(wire.Messages[0].Content, role) ||
-				!strings.Contains(text, ownMemory) || !strings.Contains(text, strconv.FormatInt(speaker, 10)) ||
-				strings.Contains(text, oldSource) || strings.Contains(text, oldReply) || !strings.Contains(text, question) {
+				!strings.Contains(text, ownMemory) || strings.Contains(text, strconv.FormatInt(speaker, 10)) ||
+				strings.Contains(text, oldSource) || strings.Contains(text, oldReply) || !strings.Contains(text, question)) {
 				t.Error("generation input must contain the new question and authorized individual memory without the previous task")
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", finalReply)
+			output := finalReply
+			if crossEnabled.Load() {
+				output = crossResult
+			}
+			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", output)
 			fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
 			fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[],\"usage\":{\"prompt_tokens\":17,\"completion_tokens\":3,\"total_tokens\":20}}\n\n")
 			fmt.Fprint(w, "data: [DONE]\n\n")
@@ -339,4 +377,72 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	if result := call(triggerRow, true); !result.IsError || generationCalls.Load() != beforeControl {
 		t.Fatal("a recalled historical inbound remained evaluable")
 	}
+	t.Run("shared quote authorization and revocation", func(t *testing.T) {
+		authorBody := bystanderText + "，我喜欢玩" + crossMemory
+		author := row(bystander, 4110, "incoming", authorBody, fmt.Sprintf(`[{"type":"text","data":{"text":%q}}]`, authorBody), at.Add(-time.Minute))
+		crossRow := row(speaker, 4111, "incoming", crossQuestion, fmt.Sprintf(`[{"type":"reply","data":{"id":"4110"}},{"type":"at","data":{"qq":"%d"}},{"type":"text","data":{"text":%q}}]`, bot, crossQuestion), at.Add(3*time.Second))
+		var err error
+		sharedMemoryID, err = memoryRepo.Insert(ctx, memorydomain.Memory{
+			BotID: bot, Visibility: memorydomain.VisibilityConversation, OwnerKey: conv, SourceConversationID: conv,
+			SourceMessageID: author, SourceSenderID: bystander, SubjectType: memorydomain.SubjectUser, SubjectID: strconv.FormatInt(bystander, 10),
+			Content: crossMemory, Category: "游戏", Status: memorydomain.StatusActive, Origin: memorydomain.OriginExtraction, EvidenceKind: memorydomain.EvidenceSelfReport,
+			StructuredContent: map[string]any{"profile": true, "explicit": true, "value": crossMemory},
+		})
+		must(err)
+		exec(`INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id) VALUES(gen_random_uuid(),$1,$2,$3)`, sharedMemoryID, author, authEvent)
+		exec(`INSERT INTO memory_shared_preferences(id,memory_id,fact_version,source_message_id,authorization_event_id,verification_version,category,value,source_digest)
+     SELECT gen_random_uuid(),memory_id,authorization_version,$2,$3,$4,'game',$5,encode(sha256(convert_to($6,'UTF8')),'hex')
+     FROM memories WHERE memory_id=$1`, sharedMemoryID, author, authEvent, memorydomain.SharedPreferenceVerificationVersion, crossMemory, authorBody)
+		crossEnabled.Store(true)
+		defer crossEnabled.Store(false)
+		crossDenied := call(crossRow, true)
+		var denied intent.InboundEvaluation
+		decodeMCPPreview(t, crossDenied.StructuredContent, &denied)
+		if crossDenied.IsError || denied.SubjectResolution != intentdomain.SubjectAmbiguous || denied.ReplyEvidence == nil || denied.ReplyEvidence.MemoryHits != 0 {
+			t.Fatalf("quote subject should not be established without its exact scope: %+v", denied)
+		}
+		mentionRow := row(speaker, 4112, "incoming", crossQuestion, fmt.Sprintf(`[{"type":"at","data":{"qq":"%d"}},{"type":"at","data":{"qq":"%d"}},{"type":"text","data":{"text":%q}}]`, bot, bystander, crossQuestion), at.Add(3500*time.Millisecond))
+		mentioned := call(mentionRow, true)
+		var noShare intent.InboundEvaluation
+		decodeMCPPreview(t, mentioned.StructuredContent, &noShare)
+		if mentioned.IsError || noShare.SubjectResolution != intentdomain.SubjectResolved || noShare.ReplyEvidence == nil ||
+			noShare.ReplyEvidence.MemoryHits != 0 || len(noShare.ReplyEvidence.SubjectMaterials) != 1 ||
+			noShare.ReplyEvidence.SubjectMaterials[0].Outcome != "authorization_denied" {
+			t.Fatalf("verified @ received memory without the subject's exact scope: %+v", noShare)
+		}
+		other := tuple
+		other.SenderID = bystander
+		authorization, err := auth.Create(ctx, access.ClientSettings{Name: "fixture cross", Scopes: []access.Scope{tuple, other},
+			Permissions: []access.Permission{access.RealInbound, access.RealHistory, access.RealMemory, access.GenerateReply, access.RealContextReply}})
+		must(err)
+		full, err := mcp.NewClient(&mcp.Implementation{Name: "authorized-cross", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: server.URL + nagimcp.Path, DisableStandaloneSSE: true, MaxRetries: -1,
+			HTTPClient: modelhttp.Client(server.Client(), map[string]string{"Authorization": "Bearer " + authorization.Token}),
+		}, nil)
+		must(err)
+		defer full.Close()
+		run := func() *mcp.CallToolResult {
+			out, err := full.CallTool(ctx, &mcp.CallToolParams{Name: string(access.InboundEvaluate), Arguments: map[string]any{"row_id": strconv.FormatInt(crossRow, 10), "preview_reply": true}})
+			must(err)
+			return out
+		}
+		crossAllowed.Store(true)
+		success := run()
+		var allowed intent.InboundEvaluation
+		decodeMCPPreview(t, success.StructuredContent, &allowed)
+		if success.IsError || allowed.SubjectResolution != intentdomain.SubjectResolved || allowed.ReplyEvidence == nil || allowed.ReplyEvidence.MemoryHits != 1 ||
+			len(allowed.ReplyEvidence.SubjectMaterials) != 1 || len(allowed.ReplyEvidence.SelectedMemoryIDs) != 0 {
+			t.Fatalf("authorized shared preview missing safe material metadata: %+v", allowed)
+		}
+		raw, err := json.Marshal(allowed)
+		must(err)
+		if strings.Contains(string(raw), crossMemory) || strings.Contains(string(raw), sharedMemoryID) || strings.Contains(string(raw), strconv.FormatInt(bystander, 10)) {
+			t.Fatalf("structured preview disclosed a private identifier or raw preference")
+		}
+		revokeAfter.Store(true)
+		if stale := run(); !stale.IsError || stale.StructuredContent != nil {
+			t.Fatalf("revocation during generation released a stale result: %+v", stale)
+		}
+	})
+
 }

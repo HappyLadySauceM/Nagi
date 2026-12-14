@@ -248,3 +248,110 @@ func TestSyntheticStructuredMentionsPreservePlacementAndLongAliases(t *testing.T
 		t.Fatalf("structured mentions moved, collided with a longer alias, or assigned identity to text alone: %+v", segs)
 	}
 }
+
+func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
+	sample := contracts.SyntheticCase{ID: "shared-subjects", State: contracts.SyntheticDialogueState{
+		SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 20,
+		Messages: []contracts.SyntheticMessage{{ID: "ask", Sender: "sender", Text: "Nagi，你知道 @peer 和我喜欢什么游戏吗？", AtMS: 20, Mentions: []string{"peer"}}},
+		SyntheticMemories: []contracts.SyntheticSubjectMemory{
+			{ID: "own", Subject: "sender", Kind: "game", Value: "推理游戏", Visibility: "self"},
+			{ID: "peer-visible", Subject: "peer", Kind: "game", Value: "轻策略游戏", Visibility: "conversation"},
+			{ID: "other-category", Subject: "peer", Kind: "food", Value: "海盐曲奇", Visibility: "conversation"},
+			{ID: "denied", Subject: "peer", Kind: "game", Value: "冒险游戏", Visibility: "denied"},
+			{ID: "private", Subject: "peer", Kind: "game", Value: "竞速游戏", Visibility: "private"},
+			{ID: "self-only", Subject: "peer", Kind: "game", Value: "运动游戏", Visibility: "self"},
+		},
+	}}
+	provider := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+		for _, fact := range sample.State.SyntheticMemories {
+			if strings.Contains(string(req.State), fact.Value) {
+				t.Fatalf("preference was sent before subject and visibility verification: %s", fact.ID)
+			}
+		}
+		if len(req.Choices["memory_subjects"]) != 2 {
+			t.Fatalf("unexpected aliases: %v", req.Choices)
+		}
+		peer := req.Choices["memory_subjects"][0]
+		return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
+			"memory_action": "recall", "information_needs": []string{"personal_memory"},
+			"memory_subjects": req.Choices["memory_subjects"], "memory_category": "game", "subject_resolution": "resolved",
+			"mention_roles": map[string]string{peer: "referent"},
+		}), domain.SemanticUsage{}, nil
+	})
+	preview := NewSyntheticPreview(provider, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+		prompt := in.Materials.Prompt()
+		if !strings.Contains(prompt, "推理游戏") || !strings.Contains(prompt, "轻策略游戏") {
+			t.Fatalf("lookup lost grouped memory: %s", prompt)
+		}
+		for _, fact := range sample.State.SyntheticMemories[2:] {
+			if strings.Contains(prompt, fact.Value) {
+				t.Fatalf("disallowed preference reached generation: %s", fact.ID)
+			}
+		}
+		return contracts.SyntheticGenerated{Text: "你喜欢推理游戏，peer 喜欢轻策略游戏。"}, nil
+	}, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+	result, err := preview.ReplyPreview(t.Context(), sample)
+	if err != nil || result.Status != "generated" || result.Decision.SubjectResolution != "resolved" ||
+		!slices.Equal(result.Decision.MemorySubjects, []string{"peer", "sender"}) || result.Decision.MentionRoles["peer"] != domain.MentionReferent ||
+		!slices.Equal(result.ReplyEvidence.SelectedMemoryIDs, []string{"peer-visible", "own"}) || result.ReplyEvidence.MemoryHits != 2 {
+		t.Fatalf("reply=%+v err=%v", result, err)
+	}
+}
+
+func TestSyntheticMemoryReviewAndOrdinaryPreviewKeepIndependentEvidence(t *testing.T) {
+	const speaker = "speaker"
+	const peer = "peer"
+	for _, ordinary := range []bool{false, true} {
+		calls := 0
+		trigger := contracts.SyntheticMessage{ID: "ask", Sender: speaker, AtMS: 20, Text: "你知道 @peer 平常玩什么吗？", Mentions: []string{peer}}
+		if ordinary {
+			trigger.Text, trigger.Mentions = "Nagi，把这个问题写得更清楚。", nil
+		}
+		sample := contracts.SyntheticCase{ID: "evidence", State: contracts.SyntheticDialogueState{
+			SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 20,
+			Messages: []contracts.SyntheticMessage{
+				{ID: "hello", Sender: speaker, Text: "Nagi，在吗？", AtMS: 1},
+				{ID: "ready", Sender: "bot", Text: "在的，需要我做什么？", AtMS: 2},
+				trigger,
+			},
+			Candidates:        []contracts.SyntheticTurn{{ID: "presence", SourceID: "hello", ReplyID: "ready"}},
+			SyntheticMemories: []contracts.SyntheticSubjectMemory{{ID: "peer-game", Subject: peer, Kind: "game", Value: "沙盒建造", Visibility: "conversation"}},
+		}}
+		if ordinary {
+			sample.State.Messages[0].Mentions = []string{peer}
+		}
+		model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+			calls++
+			fields := map[string]any{"mention_roles": map[string]string{}, "memory_subjects": []string{}, "memory_category": "general", "subject_resolution": "none"}
+			action := "new_to_bot"
+			if !ordinary {
+				alias := req.Choices["memory_subjects"][0]
+				fields["mention_roles"], fields["memory_subjects"] = map[string]string{alias: "referent"}, []string{alias}
+				fields["memory_category"], fields["subject_resolution"], fields["memory_action"] = "game", "resolved", "recall"
+				fields["information_needs"] = []string{"personal_memory"}
+				if calls == 1 {
+					action = "to_other"
+				}
+			}
+			return v4Answer(req.TriggerID, action, fields), domain.SemanticUsage{}, nil
+		})
+		preview := NewSyntheticPreview(model, func(_ context.Context, input contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+			if strings.Contains(input.Materials.Prompt(), "沙盒建造") == ordinary {
+				t.Fatalf("material disclosure disagrees with the accepted action: %+v", input.Materials)
+			}
+			return contracts.SyntheticGenerated{Text: "预览测试"}, nil
+		}, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+		out, err := preview.ReplyPreview(t.Context(), sample)
+		if err != nil || out.Status != "generated" {
+			t.Fatalf("ordinary=%v reply=%+v err=%v", ordinary, out, err)
+		}
+		if ordinary {
+			if calls != 1 || out.Decision.Review != nil || out.ReplyEvidence.MemoryQueried || len(out.ReplyEvidence.SelectedMemoryIDs) != 0 {
+				t.Fatalf("ordinary action used memory or review: %+v", out)
+			}
+		} else if calls != 2 || out.Decision.First.Addressee != "other" || out.Decision.Review.Addressee != "bot" ||
+			!slices.Equal(out.Decision.Review.MemorySubjects, []string{peer}) || !slices.Equal(out.ReplyEvidence.SelectedMemoryIDs, []string{"peer-game"}) {
+			t.Fatalf("review or final evidence was lost: %+v", out)
+		}
+	}
+}

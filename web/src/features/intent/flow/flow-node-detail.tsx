@@ -38,6 +38,7 @@ import {
   dialogueActionRows,
   replyPlanRows,
   reasonText,
+  subjectDiagnosticRows,
 } from './reason-text'
 
 const STATUS_META: Record<
@@ -715,6 +716,7 @@ const DIALOGUE_TURNS: Record<string, string> = {
 }
 
 const DIALOGUE_CONFLICTS: Record<string, string> = {
+  subject_conflict: '查询主体与可核验的提及、引用或任务依据不一致',
   unredirected_active_turn: '当前发言者仍在交谈，首判指向他人',
   unanswered_invitation: '当前发言可能回应已送达的邀请或补充请求',
   confirmed_bot_quote: 'QQ 引用已核实为机器人的回复',
@@ -784,7 +786,7 @@ function DialogueEvidence({ node }: { node: IntentRunNode }) {
   )
 }
 
-function DialogueJudgment({ value, title }: { value: unknown; title: string }) {
+function DialogueJudgment({ value, title, sources }: { value: unknown; title: string; sources?: unknown }) {
   if (!isRecord(value)) return null
   const previous = isRecord(value.previous_task_effect) ? value.previous_task_effect : undefined
   const action = typeof value.action === 'string' ? toDialogueAction({
@@ -795,7 +797,7 @@ function DialogueJudgment({ value, title }: { value: unknown; title: string }) {
   return (
     <Section title={title}>
       <FieldGrid rows={[
-        ['收话人', sceneLabel(PARTICIPATION_ADDRESSEES, value.addressee) ?? value.addressee],
+        ...subjectDiagnosticRows(value, sources),
         ...(action ? dialogueActionRows(action) : [
           ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, value.relation) ?? value.relation],
           ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, value.response_need) ?? value.response_need],
@@ -881,11 +883,11 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           {action ? (
             <Section title="最终采用的语义结论">
               <FieldGrid rows={[
-                ['收话人', isRecord(detail.Judgment) ? sceneLabel(PARTICIPATION_ADDRESSEES, detail.Judgment.addressee) : undefined],
+                ...subjectDiagnosticRows(detail.Judgment, detail.SubjectSources),
                 ...dialogueActionRows(action, !plan),
               ]} />
             </Section>
-          ) : <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" />}
+          ) : <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" sources={detail.SubjectSources} />}
           {plan && <Section title="回复计划">
             <FieldGrid rows={replyPlanRows(plan)} />
           </Section>}

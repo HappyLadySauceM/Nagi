@@ -318,6 +318,17 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	if p := cls.GroupParticipation; p != nil && audit.Final != nil {
 		final.Detail["TaskScope"], final.Detail["AddressReason"] = p.TaskScope, p.AddressReason
 		final.Detail["ParticipationRelation"] = p.Relation
+		if p.SubjectResolution == domain.SubjectResolved && len(p.MemorySubjects) > 0 {
+			sources := make(map[string]map[string]string, len(p.MemorySubjects))
+			for _, subject := range p.MemorySubjects {
+				source := map[string]string{"kind": string(subject.EvidenceKind), "category": subject.Category}
+				if subject.EvidenceKind == domain.SubjectContinuation {
+					source["original_kind"] = string(subject.OriginalEvidenceKind)
+				}
+				sources[subject.Alias] = source
+			}
+			final.Detail["SubjectSources"] = sources
+		}
 		if action := contracts.ProjectDialogueAction(p); action != nil {
 			final.Detail["DialogueAction"] = action
 			final.Detail["ReplyPlan"] = contracts.ProjectReplyPlan(domain.PlanReply(decision.Decision, p))

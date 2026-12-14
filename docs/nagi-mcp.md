@@ -31,6 +31,10 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 
 虚构对话请使用虚构身份、聊天和记忆。单条输入采用 `id` 和 `state`，与对话一致性样本共享字段。使用 `reply_to` 表示引用，`mentions` 表示 @，`candidates` 表示已送达的候选回合，`synthetic_participant` 提供虚构身份与记忆。触发消息可附加 `image_description`。通过 MCP 的 `tools/list` 可查看完整输入结构。工具成功时通过 `structuredContent` 返回 JSON。
 
+使用 `state.synthetic_memories` 测试按主体取材，每条包含 `id`、`subject`、`kind`、`value`、`visibility`。其中 `subject` 使用消息或结构化提及中的虚构别名，`kind` 为 `game`、`hobby`、`food` 或 `drink`。`conversation` 可供当前群使用，`self` 仅用于当轮发言人本人，`private` 仅用于本人私聊，`denied` 始终不可用。可在已送达的 `candidates` 中通过 `memory_subjects` 指定原回合已核验主体。须有该回合本人的真实提及、引用或自指证据，另起新题不会沿用。
+
+`subject_resolution` 表示 `resolved`、`ambiguous` 或 `none`。`memory_subjects` 和 `mention_roles` 使用输入中的原别名。虚构回复预览的 `reply_evidence.selected_memory_ids` 仅列实际交给生成模型的虚构条目 ID。`reply_evidence.subject_materials` 只展示分类、核验来源、查询结果和采用数量。
+
 端点接受最多 4 个并发请求，单次评估或回复预览最多 45 秒，回归最多 6 分钟。客户端如需这段运行时间，应相应设置自己的超时。取消调用或断开连接会取消在途模型请求。
 
 ## 调用示例
@@ -82,6 +86,6 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 {"row_id":"93","preview_reply":false}
 ```
 
-将 `preview_reply` 设为 `true` 需要同时拥有「生成回复」和「真实上下文完整回复」权限。评估返回首判、复核、终判及模型调用指标，证据以本次调用内的别名表示。只有通过回复预览授权及来源复核的结果才会附带文本。评估结果不包含原始历史、记忆内容或 QQ 账号标识。
+将 `preview_reply` 设为 `true` 需要同时拥有「生成回复」和「真实上下文完整回复」权限。评估返回首判、复核、终判及模型调用指标，证据以本次调用内的别名表示。只有通过回复预览授权及来源复核的结果才会附带文本。评估结果不包含原始历史、记忆材料、记忆 ID 或 QQ 账号标识。查询真实群友偏好时，客户端需同时拥有发言人和每名被查询群友的当前会话四元组，并具备真实记忆和回复预览权限。授权按人核验。实际采用的共享材料在模型请求写出前及工具返回前再次核验。
 
 控制台的 MCP 审计按客户端记录工具、授权范围、结果、时延和可知的模型请求及令牌用量。审计记录不包含客户端凭据、聊天正文、记忆正文或回复预览正文。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 )
@@ -19,12 +20,13 @@ type InboundPage struct {
 }
 
 type InboundContext struct {
-	Scope       access.Scope
-	Input       domain.Input
-	Turns       []InteractionSnapshot
-	WithHistory bool
-	Silenced    bool
-	PolicyKey   string
+	Scope        access.Scope
+	Input        domain.Input
+	Turns        []InteractionSnapshot
+	WithHistory  bool
+	QuoteAuthors []int64
+	Silenced     bool
+	PolicyKey    string
 }
 
 // InboundPreviewSource reads metadata and authorized content. ResolveInbound
@@ -36,6 +38,10 @@ type InboundPreviewSource interface {
 	ReadInbound(context.Context, access.Scope, int64, bool) (InboundContext, error)
 	RecheckInbound(context.Context, InboundContext) error
 	MemorySourcesCurrent(context.Context, domain.Task, []int64) (map[int64]bool, error)
+}
+
+type InboundQuoteAuthorSource interface {
+	ReadInboundQuoteAuthors(context.Context, access.Scope, int64, bool, []int64) (InboundContext, error)
 }
 
 // InboundRecheck validates the model output's dependencies before transport returns it.
@@ -52,6 +58,9 @@ type InboundModelCall struct {
 }
 
 type InboundEvaluation struct {
+	SubjectResolution    domain.SubjectResolution      `json:"subject_resolution,omitempty"`
+	MemorySubjects       []string                      `json:"memory_subjects,omitempty"`
+	MentionRoles         map[string]domain.MentionRole `json:"mention_roles,omitempty"`
 	ReplyPlan            *ReplyPlanSummary             `json:"reply_plan,omitempty"`
 	ReplyEvidence        *ReplyEvidence                `json:"reply_evidence,omitempty"`
 	DialogueAction       *DialogueAction               `json:"dialogue_action,omitempty"`
@@ -93,10 +102,12 @@ type InboundPreview interface {
 }
 
 type InboundReplyInput struct {
-	Task        domain.Task
-	History     []domain.Message
-	BotName     string
-	Participant *domain.ParticipantContext
+	Materials    agent.ReplyMaterials
+	MentionNames map[int64]string
+	Task         domain.Task
+	History      []domain.Message
+	BotName      string
+	Participant  *domain.ParticipantContext
 }
 
 type InboundDispatchGuard func(context.Context, func() error) error

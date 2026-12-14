@@ -48,6 +48,7 @@ const (
 )
 
 type InteractionTurn struct {
+	WithheldSharedReply                                     bool
 	MemorySubjects                                          []domain.MemorySubject
 	SourceMessageRowID, ReplyMessageRowID, RootMessageRowID int64
 	SupplementMessageRowIDs                                 []int64

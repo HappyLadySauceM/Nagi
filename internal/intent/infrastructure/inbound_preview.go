@@ -103,20 +103,24 @@ func (r *InboundPreviewRepo) ListInbound(ctx context.Context, s access.Scope, be
 }
 
 func (r *InboundPreviewRepo) ReadInbound(ctx context.Context, s access.Scope, rowID int64, withHistory bool) (contracts.InboundContext, error) {
+	return r.ReadInboundQuoteAuthors(ctx, s, rowID, withHistory, nil)
+}
+
+func (r *InboundPreviewRepo) ReadInboundQuoteAuthors(ctx context.Context, s access.Scope, rowID int64, withHistory bool, quoteAuthors []int64) (contracts.InboundContext, error) {
 	tx, err := r.pool.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return contracts.InboundContext{}, err
 	}
 	defer tx.Rollback()
-	out, err := r.readInbound(ctx, tx, s, rowID, withHistory)
+	out, err := r.readInbound(ctx, tx, s, rowID, withHistory, quoteAuthors)
 	if err != nil {
 		return out, err
 	}
 	return out, tx.Commit()
 }
 
-func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s access.Scope, rowID int64, withHistory bool) (out contracts.InboundContext, err error) {
-	out.Scope, out.WithHistory = s, withHistory
+func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s access.Scope, rowID int64, withHistory bool, quoteAuthors []int64) (out contracts.InboundContext, err error) {
+	out.Scope, out.WithHistory, out.QuoteAuthors = s, withHistory, quoteAuthors
 	in := &out.Input
 	in.Task = domain.Task{BotID: s.BotID, Kind: s.Kind, TargetID: s.TargetID}
 	trigger := &in.Task.Message
@@ -195,11 +199,23 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contracts.InboundContext, cutoff any) ([]domain.Message, error) {
 	task := snapshot.Input.Task
 	turnRows := make([]int64, 0, 24)
+	var withheld []int64
 	for _, interaction := range snapshot.Turns {
 		for _, turn := range interaction.CompletedTurns {
 			turnRows = append(turnRows, turn.SourceMessageRowID, turn.ReplyMessageRowID)
+			if turn.WithheldSharedReply {
+				withheld = append(withheld, turn.ReplyMessageRowID)
+			}
 			turnRows = append(turnRows, turn.SupplementMessageRowIDs...)
 		}
+	}
+	quoteAuthors, err := json.Marshal(snapshot.QuoteAuthors)
+	if err != nil {
+		return nil, err
+	}
+	withheldIDs, err := json.Marshal(withheld)
+	if err != nil {
+		return nil, err
 	}
 	ids, err := json.Marshal(turnRows)
 	if err != nil {
@@ -208,16 +224,33 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
 	rows, err := tx.QueryContext(ctx, `WITH selected AS (
  SELECT value::bigint AS id FROM jsonb_array_elements_text($1::jsonb)
  UNION (
+  SELECT DISTINCT m.id FROM messages trigger
+  JOIN LATERAL jsonb_array_elements(trigger.segments) seg ON seg->>'type'='reply'
+  JOIN messages m ON m.conversation_id=trigger.conversation_id AND m.bot_id=trigger.bot_id
+    AND m.platform_message_id::text=seg#>>'{data,id}'
+  JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
+  WHERE trigger.id=$5 AND m.id<$5 AND m.created_at<=$6 AND m.direction='incoming' AND m.control_kind=''
+   AND m.sender_id IN (SELECT value::bigint FROM jsonb_array_elements_text(COALESCE(NULLIF($8::jsonb,'null'),'[]'::jsonb)))
+   AND ($7::timestamptz IS NULL OR m.created_at>=$7) AND `+previewUnrecalledSQL+`
+   AND NOT EXISTS(SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=m.conversation_id AND duplicate.bot_id=m.bot_id
+      AND duplicate.platform_message_id=m.platform_message_id AND duplicate.id<>m.id)
+  LIMIT 8
+ )
+ UNION (
   SELECT m.id FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
   WHERE c.id=$2 AND c.bot_id=$3 AND m.sender_id=$4 AND m.id<$5 AND m.created_at BETWEEN $6::timestamptz-interval '10 minutes' AND $6
   AND m.direction='incoming' AND m.control_kind='' AND `+previewUnrecalledSQL+`
   AND ($7::timestamptz IS NULL OR m.created_at>=$7)
   ORDER BY m.id DESC LIMIT 16)
- ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,m.text_content,`+relationShadowSegmentsSQL+`
+ ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,
+ CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL THEN m.text_content ELSE '' END,
+ CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL THEN `+relationShadowSegmentsSQL+` ELSE '[]'::jsonb END
  FROM selected JOIN messages m USING(id)
+ LEFT JOIN LATERAL (SELECT value::bigint id FROM jsonb_array_elements_text(COALESCE(NULLIF($9::jsonb,'null'),'[]'::jsonb))
+  WHERE value=m.id::text LIMIT 1) withheld ON true
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND m.id<$5 AND m.created_at<=$6
  AND ($7::timestamptz IS NULL OR m.created_at>=$7)
- ORDER BY m.created_at,m.id`, ids, task.ConversationID, task.BotID, task.Message.SenderID, task.Message.RowID, task.Message.CreatedAt, cutoff)
+ ORDER BY m.created_at,m.id`, ids, task.ConversationID, task.BotID, task.Message.SenderID, task.Message.RowID, task.Message.CreatedAt, cutoff, string(quoteAuthors), string(withheldIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -239,14 +272,14 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
 }
 
 func (r *InboundPreviewRepo) RecheckInbound(ctx context.Context, original contracts.InboundContext) error {
-	current, err := r.ReadInbound(ctx, original.Scope, original.Input.Task.Message.RowID, original.WithHistory)
+	current, err := r.ReadInboundQuoteAuthors(ctx, original.Scope, original.Input.Task.Message.RowID, original.WithHistory, original.QuoteAuthors)
 	return verifyInboundSnapshot(current, original, err)
 }
 
 // RecheckDisclosure reads the source and all selected memory proofs on the locked settings transaction.
 // RecheckDisclosure 在设置行已锁定的同一事务内读取来源和所选记忆的证据。
 func (r *InboundPreviewRepo) RecheckDisclosure(ctx context.Context, tx *sql.Tx, original contracts.InboundContext, ids []int64) error {
-	current, err := r.readInbound(ctx, tx, original.Scope, original.Input.Task.Message.RowID, original.WithHistory)
+	current, err := r.readInbound(ctx, tx, original.Scope, original.Input.Task.Message.RowID, original.WithHistory, original.QuoteAuthors)
 	if err := verifyInboundSnapshot(current, original, err); err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
@@ -165,16 +166,18 @@ type ReplyPlanSummary struct {
 }
 
 type ReplyEvidence struct {
-	HistoryAllowed        bool     `json:"history_allowed"`
-	HistoryMessages       int      `json:"history_messages"`
-	MemoryAllowed         bool     `json:"memory_allowed"`
-	MemoryQueried         bool     `json:"memory_queried"`
-	MemoryHits            int      `json:"memory_hits"`
-	PersonalMemoryHits    int      `json:"personal_memory_hits"`
-	GroupMemoryHits       int      `json:"group_memory_hits"`
-	MemoryBasis           string   `json:"memory_basis,omitempty"`
-	MessageAliases        []string `json:"message_aliases,omitempty"`
-	AnswerEvidenceSupport string   `json:"answer_evidence_support,omitempty"`
+	SelectedMemoryIDs     []string                  `json:"selected_memory_ids,omitempty"`
+	SubjectMaterials      []agent.ReplySubjectAudit `json:"subject_materials,omitempty"`
+	HistoryAllowed        bool                      `json:"history_allowed"`
+	HistoryMessages       int                       `json:"history_messages"`
+	MemoryAllowed         bool                      `json:"memory_allowed"`
+	MemoryQueried         bool                      `json:"memory_queried"`
+	MemoryHits            int                       `json:"memory_hits"`
+	PersonalMemoryHits    int                       `json:"personal_memory_hits"`
+	GroupMemoryHits       int                       `json:"group_memory_hits"`
+	MemoryBasis           string                    `json:"memory_basis,omitempty"`
+	MessageAliases        []string                  `json:"message_aliases,omitempty"`
+	AnswerEvidenceSupport string                    `json:"answer_evidence_support,omitempty"`
 }
 
 func ProjectReplyPlan(plan *domain.ReplyPlan) *ReplyPlanSummary {
