@@ -79,7 +79,7 @@ func (p *backgroundProbe) Resolve(context.Context, int64, scopedomain.ScopeType,
 }
 
 func TestSemanticBackgroundPhysicalRequests(t *testing.T) {
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		for _, history := range []bool{false, true} {
 			for _, memory := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/history=%v/memory=%v", protocol, history, memory), func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestSemanticBackgroundPhysicalRequests(t *testing.T) {
 						if !strings.Contains(s, "SYNTH_ROLE") || strings.Contains(s, "SYNTH_FACT") != memory || strings.Contains(s, "SYNTH_HISTORY") != history {
 							t.Errorf("projection history=%v memory=%v: %s", history, memory, s)
 						}
-						if protocol == "jev" {
+						if protocol == "systemone" {
 							_, _ = io.WriteString(w, `{"answers":{},"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
 							return
 						}
@@ -170,7 +170,7 @@ func newBackgroundFixture(protocol, endpoint string) (*semanticRouter, *backgrou
 }
 
 func TestIntentMemoryRevokedDuringConnect(t *testing.T) {
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			var requests, leaked atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +179,7 @@ func TestIntentMemoryRevokedDuringConnect(t *testing.T) {
 				if strings.Contains(string(body), "SYNTH_FACT") {
 					leaked.Add(1)
 				}
-				if protocol == "jev" {
+				if protocol == "systemone" {
 					_, _ = io.WriteString(w, `{"answers":{}}`)
 					return
 				}
@@ -358,7 +358,7 @@ func TestLiveIntentRemainingQuestionsUseCurrentRoute(t *testing.T) {
 }
 
 func TestIntentAdaptersDoNotProjectPrivateBackground(t *testing.T) {
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			var count atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +367,7 @@ func TestIntentAdaptersDoNotProjectPrivateBackground(t *testing.T) {
 				if strings.Contains(string(body), "SYNTH_ROLE") || strings.Contains(string(body), "SYNTH_FACT") {
 					t.Error("private request disclosed group-only background")
 				}
-				if protocol == "jev" {
+				if protocol == "systemone" {
 					_, _ = io.WriteString(w, `{"answers":{}}`)
 					return
 				}
@@ -431,7 +431,7 @@ func TestFixedIntentMalformedProbabilityStopsDispatch(t *testing.T) {
 	}
 }
 func TestIntentBackgroundRedirectLeavesTargetUntouched(t *testing.T) {
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			var source, target atomic.Int32
 			receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { target.Add(1) }))
@@ -503,7 +503,7 @@ func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			var received atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { received.Add(1); w.WriteHeader(http.StatusNoContent) }))

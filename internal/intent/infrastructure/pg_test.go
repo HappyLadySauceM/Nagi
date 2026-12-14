@@ -62,8 +62,8 @@ func TestRecordPersistsStepsAndReadModel(t *testing.T) {
 	decision := domain.FinalDecision{
 		Decision:   domain.DecisionReply,
 		ReasonCode: "explicit_mention",
-		Provider:   "jev",
-		Model:      "jev-latest",
+		Provider:   "systemone",
+		Model:      "fixture-systemone",
 		Scores:     map[string]float64{"total": 85},
 		LatencyMS:  12,
 		SceneID:    "A01",
@@ -76,7 +76,7 @@ func TestRecordPersistsStepsAndReadModel(t *testing.T) {
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: "run-integration-1",
 			Input:          domain.SnapshotInput{Task: domain.Task{JobID: jobID, BotID: botID}, Now: time.Now().UTC()},
 			Classification: domain.Classification{Available: true, PrimaryScene: "A01", Target: domain.TargetSelfAgent},
-			Prompt:         domain.BuiltinPrompt(domain.PromptProviderJev),
+			Prompt:         domain.BuiltinPrompt(domain.PromptProviderSystemOne),
 			HardRule:       domain.HardRule{RuleID: "R08", Action: domain.DecisionReply, ReasonCode: "scene_directed"},
 		},
 	}
@@ -199,39 +199,39 @@ func TestPromptsRepoPublishAndRollback(t *testing.T) {
 	}
 	ctx := context.Background()
 	promptID := domain.BuiltinPromptID + ".test." + time.Now().Format("150405.000000000")
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	first, err := repo.CreateDraft(ctx, promptID, "本地 Prompt", domain.PromptProviderJev, content, "v1", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	first, err := repo.CreateDraft(ctx, promptID, "本地 Prompt", domain.PromptProviderSystemOne, content, "v1", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create draft: %v", err)
 	}
 	if first.Version != 1 || first.Status != domain.PromptStatusDraft {
 		t.Fatalf("first draft = %+v", first)
 	}
-	if _, found, err := repo.Active(ctx, promptID, domain.PromptProviderJev); err != nil || found {
+	if _, found, err := repo.Active(ctx, promptID, domain.PromptProviderSystemOne); err != nil || found {
 		t.Fatalf("unexpected active before publish: found=%v err=%v", found, err)
 	}
 	if err := repo.Publish(ctx, first.ID); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderJev)
+	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != 1 || active.Status != domain.PromptStatusPublished {
 		t.Fatalf("active after publish = %+v found=%v err=%v", active, found, err)
 	}
-	second, err := repo.CreateDraft(ctx, promptID, "本地 Prompt", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	second, err := repo.CreateDraft(ctx, promptID, "本地 Prompt", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil || second.Version != 2 {
 		t.Fatalf("second draft = %+v err=%v", second, err)
 	}
 	if err := repo.Publish(ctx, second.ID); err != nil {
 		t.Fatalf("publish second: %v", err)
 	}
-	active, found, err = repo.Active(ctx, promptID, domain.PromptProviderJev)
+	active, found, err = repo.Active(ctx, promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != 2 {
 		t.Fatalf("active after second = %+v found=%v err=%v", active, found, err)
 	}
 	if err := repo.Rollback(ctx, promptID, 1); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
-	active, found, err = repo.Active(ctx, promptID, domain.PromptProviderJev)
+	active, found, err = repo.Active(ctx, promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != 1 {
 		t.Fatalf("active after rollback = %+v found=%v err=%v", active, found, err)
 	}
@@ -244,8 +244,8 @@ func promptFixture(t *testing.T, repo *PromptsRepo) (string, domain.PromptRecord
 	t.Helper()
 	ctx := context.Background()
 	promptID := domain.BuiltinPromptID + ".rollback." + time.Now().Format("150405.000000000")
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v1, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderJev, content, "v1", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v1, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderSystemOne, content, "v1", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v1: %v", err)
 	}
@@ -263,15 +263,15 @@ func TestPromptsRepoRollbackRejectsDraftAndKeepsActive(t *testing.T) {
 	}
 	ctx := context.Background()
 	promptID, v1 := promptFixture(t, repo)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v2: %v", err)
 	}
 	if err := repo.Rollback(ctx, promptID, v2.Version); !errors.Is(err, ErrPromptNotArchived) {
 		t.Fatalf("draft rollback err = %v, want ErrPromptNotArchived", err)
 	}
-	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderJev)
+	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != v1.Version {
 		t.Fatalf("active after rejected rollback = %+v found=%v err=%v", active, found, err)
 	}
@@ -285,8 +285,8 @@ func TestPromptsRepoRollbackArchivedPublishedVersion(t *testing.T) {
 	}
 	ctx := context.Background()
 	promptID, v1 := promptFixture(t, repo)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v2: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestPromptsRepoRollbackArchivedPublishedVersion(t *testing.T) {
 	if err := repo.Rollback(ctx, promptID, v1.Version); err != nil {
 		t.Fatalf("rollback archived: %v", err)
 	}
-	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderJev)
+	active, found, err := repo.Active(ctx, promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != v1.Version {
 		t.Fatalf("active after rollback = %+v found=%v err=%v", active, found, err)
 	}
@@ -314,9 +314,9 @@ func TestPromptsRepoRollbackRejectsCrossPromptVersion(t *testing.T) {
 	}
 	ctx := context.Background()
 	promptA, _ := promptFixture(t, repo)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
 	promptB := domain.BuiltinPromptID + ".rollback.other." + time.Now().Format("150405.000000000")
-	if _, err := repo.CreateDraft(ctx, promptB, "other", domain.PromptProviderJev, content, "v1", domain.PromptSourceLocal, ""); err != nil {
+	if _, err := repo.CreateDraft(ctx, promptB, "other", domain.PromptProviderSystemOne, content, "v1", domain.PromptSourceLocal, ""); err != nil {
 		t.Fatalf("create other v1: %v", err)
 	}
 	if err := repo.Rollback(ctx, promptA, 2); !errors.Is(err, ErrPromptNotFound) {
@@ -332,15 +332,15 @@ func TestPromptsRepoPublishRollbackConcurrent(t *testing.T) {
 	}
 	ctx := context.Background()
 	promptID, v1 := promptFixture(t, repo)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v2, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v2: %v", err)
 	}
 	if err := repo.Publish(ctx, v2.ID); err != nil {
 		t.Fatalf("publish v2: %v", err)
 	}
-	v3, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderJev, content, "v3", domain.PromptSourceLocal, "")
+	v3, err := repo.CreateDraft(ctx, promptID, "rollback fixture", domain.PromptProviderSystemOne, content, "v3", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v3: %v", err)
 	}

@@ -110,7 +110,7 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   （Ent schema），只记录与默认基线不同的项，调整默认值不会改写已存行。
 - `internal/conversation`：`AIIngress` Handler（`bot/contracts.Handler`）只做作用域检查与
   事务入库（消息 + `message_jobs` 同事务、平台事件去重）即返回，绝不在 Dispatcher 内等待
-  LLM/Jev；有界 worker 以 `FOR UPDATE SKIP LOCKED` 原子认领任务（`processing` 状态），
+  LLM/SystemOne；有界 worker 以 `FOR UPDATE SKIP LOCKED` 原子认领任务（`processing` 状态），
   以会话行锁保证跨进程同会话串行，任务持有 2 分钟租约，每 30 秒续租；只恢复过期
   processing 任务。发送落定与消息历史写入在同一事务完成，携带平台消息 ID 与投递记录 ID。失败重试与重启恢复都先看投递台账：
   已有 `sent`/`unknown`（或仍在 `sending`）记录的任务不再重排，直接 `failed` +

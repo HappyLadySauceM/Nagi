@@ -545,8 +545,8 @@ func (s Settings) validateIntent(problems *ValidationError) {
 	if s.Intent.TopicIdleSeconds != 0 && !inRange(s.Intent.TopicIdleSeconds, 30, 3600) {
 		problems.Add("Intent.TopicIdleSeconds", rangeHint(30, 3600))
 	}
-	if s.Intent.Provider != "jev" && s.Intent.Provider != "openai" {
-		problems.Add("Intent.Provider", "仅支持 jev 或 openai")
+	if s.Intent.Provider != "systemone" && s.Intent.Provider != "openai" {
+		problems.Add("Intent.Provider", "仅支持 SystemOne 或 OpenAI")
 	}
 	if !s.Intent.Enabled {
 		return

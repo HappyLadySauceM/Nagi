@@ -60,7 +60,7 @@ func TestIntentImageRoutes(t *testing.T) {
 		{name: "image route revoked", kind: "private", outcome: intentdomain.IntentImageRequestFailed, configured: true, withImage: true, revoked: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var visionCalls, jevCalls, imageReads atomic.Int32
+			var visionCalls, systemOneCalls, imageReads atomic.Int32
 			policy := scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}
 			visionAccess := &backgroundProbe{policy: policy}
 			vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -81,21 +81,21 @@ func TestIntentImageRoutes(t *testing.T) {
 				_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"合成图片说明"}}],"usage":{"prompt_tokens":10,"completion_tokens":3}}`)
 			}))
 			defer vision.Close()
-			jev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				jevCalls.Add(1)
+			systemOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				systemOneCalls.Add(1)
 				body, err := io.ReadAll(req.Body)
 				got := string(body)
 				if err != nil || strings.Contains(got, "base64,") || !strings.Contains(got, "SYNTH_PRIVATE_TEXT") ||
 					strings.Contains(got, "合成图片说明") != (test.outcome == intentdomain.IntentImageDescribed) ||
 					test.outcome != "" && !strings.Contains(got, test.outcome) {
-					t.Error("Jev request did not contain just the expected text evidence")
+					t.Error("SystemOne request did not contain just the expected text evidence")
 				}
 				_, _ = io.WriteString(w, `{"answers":{},"usage":{"prompt_tokens":7}}`)
 			}))
-			defer jev.Close()
-			jevProfile := models.Profile{ID: "jev", Usage: "intent", Protocol: "jev", Model: "fixture", BaseURL: jev.URL, Version: 1, TimeoutSeconds: 1}
-			catalog := models.Catalog{Defaults: map[string]string{"intent": jevProfile.ID}, Profiles: []models.Profile{jevProfile}}
-			resolver := intentImageFixtureModels{"intent": {Profile: jevProfile}}
+			defer systemOne.Close()
+			systemOneProfile := models.Profile{ID: "systemone", Usage: "intent", Protocol: "systemone", Model: "fixture", BaseURL: systemOne.URL, Version: 1, TimeoutSeconds: 1}
+			catalog := models.Catalog{Defaults: map[string]string{"intent": systemOneProfile.ID}, Profiles: []models.Profile{systemOneProfile}}
+			resolver := intentImageFixtureModels{"intent": {Profile: systemOneProfile}}
 			if test.configured {
 				resolver[models.IntentImageDefault] = models.Resolved{Profile: models.Profile{ID: "vision", Usage: "generation",
 					Protocol: "openai", Model: "fixture-vision", BaseURL: vision.URL, Images: true,
@@ -127,8 +127,8 @@ func TestIntentImageRoutes(t *testing.T) {
 			if test.withImage && test.configured {
 				expectedVision = 1
 			}
-			if visionCalls.Load() != expectedVision || imageReads.Load() != expectedVision || jevCalls.Load() != 1 {
-				t.Fatalf("unexpected call counts: image=%d read=%d Jev=%d", visionCalls.Load(), imageReads.Load(), jevCalls.Load())
+			if visionCalls.Load() != expectedVision || imageReads.Load() != expectedVision || systemOneCalls.Load() != 1 {
+				t.Fatalf("unexpected call counts: image=%d read=%d SystemOne=%d", visionCalls.Load(), imageReads.Load(), systemOneCalls.Load())
 			}
 			if test.outcome == "" {
 				if answer.IntentImage != nil {

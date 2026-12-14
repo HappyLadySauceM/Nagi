@@ -1,5 +1,5 @@
-// Jev (TypeSafe SystemOne) HTTP adapter for scene classification.
-// 用于场景分类的 Jev（TypeSafe SystemOne）HTTP 适配器。
+// SystemOne HTTP adapter for scene classification.
+// 用于场景分类的 SystemOneHTTP 适配器。
 package infrastructure
 
 import (
@@ -27,8 +27,8 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
-// JevConfig configures the Jev HTTP adapter.
-// JevConfig 配置 Jev HTTP 适配器。
+// SystemOneConfig configures the SystemOne HTTP adapter.
+// SystemOneConfig 配置 SystemOne HTTP 适配器。
 // ErrDecisionModelUnavailable identifies a server that has no usable native decision model.
 // ErrDecisionModelUnavailable 表示服务端没有可用的原生决策模型。
 var ErrDecisionModelUnavailable = errors.New("SystemOne服务端未找到指定决策模型，请下载并加载支持决策接口的模型")
@@ -44,7 +44,7 @@ const (
 	ClassificationInvalidNoul    = "classification_invalid_noul"
 )
 
-type JevConfig struct {
+type SystemOneConfig struct {
 	CurrentImageReader media.MessageReader
 	HTTPHeaders        map[string]string
 	Transport          http.RoundTripper
@@ -59,31 +59,31 @@ type JevConfig struct {
 	Timeout            time.Duration
 }
 
-// JevClient calls the Jev SystemOne API; any malformed or out-of-range response
+// SystemOneClient calls the SystemOne API; any malformed or out-of-range response
 // is an error so the pipeline can degrade to rules-only.
-// JevClient 调用 Jev SystemOne API；任何畸形或越界响应都视为错误，
+// SystemOneClient 调用 SystemOne API；任何畸形或越界响应都视为错误，
 // 让流水线降级为仅规则决策。
-type JevClient struct {
-	cfg    JevConfig
+type SystemOneClient struct {
+	cfg    SystemOneConfig
 	client *http.Client
 	logger *slog.Logger
 }
 
-// NewJevClient builds the client.
-// NewJevClient 构建客户端。
-func NewJevClient(cfg JevConfig, logger *slog.Logger) (*JevClient, error) {
+// NewSystemOneClient builds the client.
+// NewSystemOneClient 构建客户端。
+func NewSystemOneClient(cfg SystemOneConfig, logger *slog.Logger) (*SystemOneClient, error) {
 	if cfg.Endpoint == "" || cfg.Model == "" || logger == nil {
-		return nil, fmt.Errorf("intent: jev endpoint and model are required")
+		return nil, fmt.Errorf("intent: systemone endpoint and model are required")
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 3 * time.Second
 	}
-	return &JevClient{cfg: cfg, client: &http.Client{Timeout: cfg.Timeout, Transport: cfg.Transport}, logger: logger}, nil
+	return &SystemOneClient{cfg: cfg, client: &http.Client{Timeout: cfg.Timeout, Transport: cfg.Transport}, logger: logger}, nil
 }
 
-// jevQuestion is one question entry of the SystemOne contract.
-// jevQuestion 是 SystemOne 契约中的一个提问。
-type jevQuestion struct {
+// systemOneQuestion is one question entry of the SystemOne contract.
+// systemOneQuestion 是 SystemOne 契约中的一个提问。
+type systemOneQuestion struct {
 	Type         string            `json:"type"`
 	Instructions string            `json:"instructions"`
 	Criteria     map[string]string `json:"criteria,omitempty"`
@@ -104,10 +104,10 @@ func classificationSpecs(in domain.Input) map[string]domain.PromptQuestion {
 // questionsFromSpecs maps the effective question configuration to the SystemOne
 // wire payload.
 // questionsFromSpecs 把生效的问题配置映射为 SystemOne 请求载荷。
-func questionsFromSpecs(specs map[string]domain.PromptQuestion) map[string]jevQuestion {
-	out := make(map[string]jevQuestion, len(specs))
+func questionsFromSpecs(specs map[string]domain.PromptQuestion) map[string]systemOneQuestion {
+	out := make(map[string]systemOneQuestion, len(specs))
 	for name, q := range specs {
-		out[name] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
+		out[name] = systemOneQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
 	}
 	return out
 }
@@ -115,7 +115,7 @@ func questionsFromSpecs(specs map[string]domain.PromptQuestion) map[string]jevQu
 // recordSystemOneQuestions records the actual request order and question hash
 // without exporting rendered instructions or the state containing chat content.
 // recordSystemOneQuestions 记录实际请求顺序与问题哈希，不导出渲染后的问题文案或聊天状态。
-func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuestion) {
+func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]systemOneQuestion) {
 	keys := make([]string, 0, len(wireQuestions))
 	for key := range wireQuestions {
 		keys = append(keys, key)
@@ -129,7 +129,7 @@ func recordSystemOneQuestions(span trace.Span, wireQuestions map[string]jevQuest
 
 // Decide builds the state payload, calls the API and parses answers defensively.
 // Decide 构建状态负载、调用 API 并防御性地解析回答。
-func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
+func (c *SystemOneClient) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
 	if in.SemanticV3 {
 		return classifyV3(ctx, in, c.cfg.CurrentImageReader, c.DecideV3)
 	}
@@ -144,7 +144,7 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 	}
 	if in.ActiveFocus() {
 		q := domain.FocusRelationQuestion()
-		wireQuestions[domain.QuestionFocusRelationKey] = jevQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
+		wireQuestions[domain.QuestionFocusRelationKey] = systemOneQuestion{Type: q.Type, Instructions: q.Instructions, Criteria: q.Criteria}
 		target := wireQuestions[domain.QuestionTargetKey]
 		target.Instructions += " 群聊是消息的发送渠道。请结合 focus_dialogue 判断最后发言者在跟谁说话。承接机器人上一条提问或邀请时，接收者为 self_agent；明确向大家发问时，接收者为 group；明确向其他人发问时为 human。"
 		target.Criteria = map[string]string{"self_agent": "向上一轮发言的机器人提问、回答或继续对话（隐含的你也是机器人）", "human": "当前发言主动点名或转向本机器人之外的具体用户", "group": "当前发言明确面向整个群寻求回应", "none": "当前发言是自言自语", "unknown": "无法从对话判断收件人"}
@@ -156,7 +156,7 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		prompt := in.Prompt
 		if prompt.SystemOne == nil {
-			prompt = domain.BuiltinPrompt(domain.PromptProviderJev)
+			prompt = domain.BuiltinPrompt(domain.PromptProviderSystemOne)
 		}
 		templateHash := prompt.FinalHash
 		if templateHash == "" {
@@ -189,7 +189,7 @@ func (c *JevClient) Decide(ctx context.Context, in domain.Input) (domain.Classif
 	return answer, err
 }
 
-func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string]jevQuestion, shape media.ModelMediaAttempt, strict bool, images ...map[string]string) (map[string]json.RawMessage, domain.Classification, error) {
+func (c *SystemOneClient) ask(ctx context.Context, state any, wireQuestions map[string]systemOneQuestion, shape media.ModelMediaAttempt, strict bool, images ...map[string]string) (map[string]json.RawMessage, domain.Classification, error) {
 	payload := map[string]any{
 		"model":     c.cfg.Model,
 		"state":     state,
@@ -202,11 +202,11 @@ func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, domain.Classification{}, fmt.Errorf("jev: encode request: %w", err)
+		return nil, domain.Classification{}, fmt.Errorf("systemone: encode request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, domain.Classification{}, fmt.Errorf("jev: build request: %w", err)
+		return nil, domain.Classification{}, fmt.Errorf("systemone: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.cfg.APIKey != "" {
@@ -219,7 +219,7 @@ func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string
 	}
 	attempt := domain.Classification{ExternalRequests: 1}
 	if err != nil {
-		return nil, attempt, fmt.Errorf("jev: call: %w", err)
+		return nil, attempt, fmt.Errorf("systemone: call: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -232,15 +232,15 @@ func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string
 		if failure.Error.Code == "invalidModelIdentifier" {
 			return nil, attempt, ErrDecisionModelUnavailable
 		}
-		c.logger.Warn("jev request failed", "status", resp.StatusCode)
-		return nil, attempt, fmt.Errorf("jev: unexpected status %d", resp.StatusCode)
+		c.logger.Warn("systemone request failed", "status", resp.StatusCode)
+		return nil, attempt, fmt.Errorf("systemone: unexpected status %d", resp.StatusCode)
 	}
 	var parsed struct {
 		Answers map[string]json.RawMessage `json:"answers"`
 		Usage   json.RawMessage            `json:"usage"`
 	}
 	if err := decodeSemanticResponse(resp.Body, &parsed, strict); err != nil {
-		return nil, attempt, fmt.Errorf("jev: decode response: %w", err)
+		return nil, attempt, fmt.Errorf("systemone: decode response: %w", err)
 	}
 	attempt.Usage = parseSemanticUsage(parsed.Usage)
 	return parsed.Answers, attempt, nil
@@ -248,7 +248,7 @@ func (c *JevClient) ask(ctx context.Context, state any, wireQuestions map[string
 
 // buildState maps the decision input into the documented state shape.
 // buildState 将决策输入映射为文档定义的状态形态。
-func (c *JevClient) buildState(in domain.Input) (map[string]any, media.ModelMediaAttempt) {
+func (c *SystemOneClient) buildState(in domain.Input) (map[string]any, media.ModelMediaAttempt) {
 	history, currentTime := in.HistoryBeforeCurrent()
 	if currentTime.IsZero() {
 		currentTime = in.Now
@@ -381,7 +381,7 @@ func intentMediaClient(client *http.Client, headers map[string]string) *http.Cli
 	return modelhttp.Client(&observed, headers)
 }
 
-func renderIntentMessage(task domain.Task, jev bool) (string, media.ModelMediaAttempt) {
+func renderIntentMessage(task domain.Task, systemOne bool) (string, media.ModelMediaAttempt) {
 	shape := media.ModelMediaAttempt{Shape: media.MediaTextOnly}
 	text := task.Message.Text
 	if len(task.Segments) > 0 && ob.PlainText(task.Segments) == "" {
@@ -403,7 +403,7 @@ func renderIntentMessage(task domain.Task, jev bool) (string, media.ModelMediaAt
 			}
 		}
 	}
-	if jev {
+	if systemOne {
 		text = semanticText(text)
 	}
 	return text, shape
@@ -424,12 +424,12 @@ func allImages(segments []ob.Segment) bool {
 func parseClassification(answers map[string]json.RawMessage, requireFocus bool) (domain.Classification, error) {
 	out := domain.Unavailable(ClassificationInvalidAnswer, 0, 0)
 	if len(answers) == 0 {
-		return out, fmt.Errorf("jev: empty answers")
+		return out, fmt.Errorf("systemone: empty answers")
 	}
 	choice := func(name string, valid func(string) bool, failure string) (string, error) {
 		raw, ok := answers[name]
 		if !ok {
-			return "", fmt.Errorf("jev: answer %s missing", name)
+			return "", fmt.Errorf("systemone: answer %s missing", name)
 		}
 		var v struct {
 			Choice   string `json:"choice"`
@@ -437,31 +437,31 @@ func parseClassification(answers map[string]json.RawMessage, requireFocus bool) 
 			Category string `json:"category"`
 		}
 		if err := json.Unmarshal(raw, &v); err != nil {
-			return "", fmt.Errorf("jev: answer %s is not a choice value", name)
+			return "", fmt.Errorf("systemone: answer %s is not a choice value", name)
 		}
 		for _, value := range []string{v.Choice, v.Label, v.Category} {
 			if value != "" {
 				if !valid(value) {
-					return "", fmt.Errorf("jev: answer %s out of range: %s", name, value)
+					return "", fmt.Errorf("systemone: answer %s out of range: %s", name, value)
 				}
 				return value, nil
 			}
 		}
-		return "", fmt.Errorf("jev: answer %s has no category", name)
+		return "", fmt.Errorf("systemone: answer %s has no category", name)
 	}
 	noul := func(name string) (float64, error) {
 		raw, ok := answers[name]
 		if !ok {
-			return 0, fmt.Errorf("jev: answer %s missing", name)
+			return 0, fmt.Errorf("systemone: answer %s missing", name)
 		}
 		var v struct {
 			Noul *float64 `json:"noul"`
 		}
 		if err := json.Unmarshal(raw, &v); err != nil || v.Noul == nil {
-			return 0, fmt.Errorf("jev: answer %s is not a noul value", name)
+			return 0, fmt.Errorf("systemone: answer %s is not a noul value", name)
 		}
 		if math.IsNaN(*v.Noul) || *v.Noul < 0 || *v.Noul > 1 {
-			return 0, fmt.Errorf("jev: answer %s out of range: %v", name, *v.Noul)
+			return 0, fmt.Errorf("systemone: answer %s out of range: %v", name, *v.Noul)
 		}
 		return *v.Noul, nil
 	}

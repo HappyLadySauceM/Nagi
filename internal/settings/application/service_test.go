@@ -59,8 +59,8 @@ func testSettings() settingsdomain.Settings {
 			MaxOutputTokens: 400, GenerationTimeoutSeconds: 25,
 		},
 		Intent: settingsdomain.Intent{
-			Enabled: true, Provider: "jev", Endpoint: "https://api.example/v1/systemone",
-			Model: "jev", TimeoutSeconds: 3,
+			Enabled: true, Provider: "systemone", Endpoint: "https://api.example/v1/systemone",
+			Model: "fixture", TimeoutSeconds: 3,
 		},
 		Agent: settingsdomain.Agent{
 			MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30,

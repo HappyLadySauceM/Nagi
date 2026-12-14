@@ -3,7 +3,7 @@
 > 版本：v1.0（实施设计稿）  
 > 编制日期：2026-10-29  
 > 代码参考：`HappyLadySauceM/Nagi` 的 `main` 分支（由原 `HappyLadySauceM/QQBot` 重定向；开始实施前必须重新锁定 HEAD SHA）  
-> 目标技术栈：Go 1.26、Eino ADK、Jev、SnowLuma / OneBot 11、PostgreSQL、Langfuse / OpenTelemetry、React + Vite / shadcn/ui  
+> 目标技术栈：Go 1.26、Eino ADK、SystemOne、SnowLuma / OneBot 11、PostgreSQL、Langfuse / OpenTelemetry、React + Vite / shadcn/ui\
 > 交付范围：**只覆盖工具能力体系、可配置意图识别、Agent 自主多消息发送及其观测与管理 UI**。**暂不重构长期记忆，不接入 DSH 插件，不引入 NATS**。
 
 ---
@@ -15,7 +15,7 @@
 三个重点目标：
 
 1. **能力目录与授权**：按 OneBot 11 定义完整的“潜在动作目录”，按当前插件注册状态区分已实现、已启用、不可用；每个工具有会话适用性、风险等级和独立授权。单聊不显示可开启的群管理能力；群聊工具也不能凭模型参数越界读取或跨群发送。
-2. **意图识别中心**：保留硬规则 + Jev + 最终回复策略的三段式架构；前端可看到每一步的输入摘要、规则命中、Jev 多维分数、阈值、最终原因、耗时和 Trace；规则支持草稿、模拟、发布、回滚，不直接允许管理员注入 Go/JS 任意代码。
+2. **意图识别中心**：保留硬规则 + SystemOne + 最终回复策略的三段式架构；前端可看到每一步的输入摘要、规则命中、SystemOne 多维分数、阈值、最终原因、耗时和 Trace；规则支持草稿、模拟、发布、回滚，不直接允许管理员注入 Go/JS 任意代码。
 3. **Agent 自主连发**：通过 Eino 注册 `qq.send_current` 受限工具，让 Agent 在**一个回合内**连续决定是否发第 1、2、3 条消息，再主动结束；保留普通最终回复的兼容模式，增加同会话串行投递、消息预算、幂等台账和部分成功语义，杜绝失败后重复发送。
 
 **关键实现顺序：先清理工具描述和授权模型 → 再交付自主连发的可靠投递 → 再完成意图管理与动态规则 → 最后完善全链路可观测与灰度验收。** 可以并行制作前端骨架，但不能用“虚假的可用工具”或伪造决策数据填充界面。
@@ -41,17 +41,17 @@
 | 已注册工具 | `system.current_time`、`qq.get_group_info` | 真实可用工具少；仅后者声明 `qq.group.read`，前端只展示 `catalog.permissions` | `internal/plugins/infrastructure/builtin/`、`web/src/features/scopes/` |
 | 权限守卫 | 读/写分级、`PermissionOverrides`、`AllowSideEffects` | 缺“会话类型适配”和“本轮回复专用副作用”粒度 | `internal/plugins/application/guard.go` |
 | 私聊/群聊适配 | `qq.get_group_info` 在执行阶段拒绝非群聊 | 在工具曝光及前端目录阶段尚未过滤；单聊会误看到 `qq.group.read` | `internal/plugins/infrastructure/builtin/qq_info.go` |
-| 意图判断 | 规则入口、Jev 多维语义、最终回复策略；Langfuse Span；最终决策入库 | 无逐规则步骤历史、规则版本、在线微调/回放管理 API | `internal/intent/application/`、`internal/intent/infrastructure/` |
-| 私聊智能模式 | 现有 `private_direct` 路径 | `intent_based` 私聊跳过 Jev，与“智能回复”表述不一致 | `internal/intent/application/rules.go`、`rules_test.go` |
+| 意图判断 | 规则入口、SystemOne 多维语义、最终回复策略；Langfuse Span；最终决策入库 | 无逐规则步骤历史、规则版本、在线微调/回放管理 API | `internal/intent/application/`、`internal/intent/infrastructure/` |
+| 私聊智能模式 | 现有 `private_direct` 路径 | `intent_based` 私聊跳过 SystemOne，与“智能回复”表述不一致 | `internal/intent/application/rules.go`、`rules_test.go` |
 | 消息调度 | PostgreSQL Job、按 `conversation_id` 串行 Worker，Trace 上下文跨 Worker 传播 | 有“一回合单结果”假设；部分已发后运行失败的重试语义需要重新定义 | `internal/conversation/infrastructure/worker.go`、`pg.go` |
 | 投递记录 | 最终消息落库、OneBot 发送状态 `sent/failed/unknown` | 缺“一回合多条”的独立发送台账与原子发送预算 | `internal/agent/application/replier.go` |
 | 前端 | 联系人与作用域策略编辑、工具目录入口 | 需要完整工具目录、意图识别中心、连续发言策略与执行轨迹 | `web/src/features/` |
 
 ### 1.1 必须保留的稳定边界
 
-- **OneBot**：负责协议动作，不吸收 Agent 规则、Jev、工具授权或 UI 逻辑。
+- **OneBot**：负责协议动作，不吸收 Agent 规则、SystemOne、工具授权或 UI 逻辑。
 - **Conversation Worker**：负责持久化消息与按会话排队，不直接决定模型如何发送；多条输出归属于同一个 Job/Agent Run。
-- **Intent**：负责是否启动 Agent；不负责在 Agent Run 中重复触发每一条气泡的 Jev 判断。
+- **Intent**：负责是否启动 Agent；不负责在 Agent Run 中重复触发每一条气泡的 SystemOne 判断。
 - **Eino Runtime**：负责模型循环与 Tool Calling；通过接口依赖 QQBot OutboundCoordinator，不直接拿裸 OneBot Client。
 - **Plugin Registry/Guard**：负责注册、曝光与执行前授权，区分普通数据工具和本轮回复动作。
 - **Langfuse**：观察完整生命周期；数据正确性以 PostgreSQL 投递表为准。
@@ -85,7 +85,7 @@ flowchart TD
     A[SnowLuma / OneBot 11 多账号消息] --> B[消息入库 + PostgreSQL Job]
     B --> C[Scope 硬约束与消息去重]
     C --> D[可配置意图规则 Pre]
-    D -->|需要语义| E[Jev 多维判断]
+    D -->|需要语义| E[SystemOne 多维判断]
     D -->|直接确定| F[最终决策]
     E --> G[可配置意图规则 Post]
     G --> F
@@ -105,7 +105,7 @@ flowchart TD
 
 ### 3.1 三个不同的“权限问题”
 
-- **意图是否允许**：当前消息是否需要回复（Scope + Rules + Jev）。
+- **意图是否允许**：当前消息是否需要回复（Scope + Rules + SystemOne）。
 - **当前 Agent 可使用什么能力**：工具已注册、Provider 可用、会话类型适用、对应权限允许。
 - **本次副作用是否允许**：工具实际执行时，还要检查 Agent Run 的已授权回复上下文、发送预算、当前会话、账号在线状态与速率。
 
@@ -212,11 +212,11 @@ hard_gate(禁用/隐私/风控/自身消息)
 → decision_steps + trace
 ```
 
-硬约束必须由 Go 代码保证，可配置规则不能绕过。Jev 请求失败或数据无效时采取保守降级，默认不主动插话；明确 @、管理员命令等仍要受既有硬策略约束。
+硬约束必须由 Go 代码保证，可配置规则不能绕过。SystemOne 请求失败或数据无效时采取保守降级，默认不主动插话；明确 @、管理员命令等仍要受既有硬策略约束。
 
 ### 5.2 修正私聊 `intent_based` 行为
 
-当前私聊实际触发 `private_direct`，不调用 Jev。目标：
+当前私聊实际触发 `private_direct`，不调用 SystemOne。目标：
 
 - `always_reply`：通过硬约束就进入 Agent。
 - `intent_based`：也可以不回复，例如礼貌结束、无回应期待、重复轻量消息；需要一套**私聊适用的**判断问题与阈值，不能照抄群聊的 `appropriate_to_join`。
@@ -230,7 +230,7 @@ hard_gate(禁用/隐私/风控/自身消息)
 1. 这是哪个 QQ 账号、哪个群/私聊、哪条消息？
 2. 当时作用域和规则集是什么版本？
 3. 哪些硬规则/自定义规则被执行、命中、跳过？为什么？
-4. Jev 是否调用？返回哪些分数与类别？哪套 Prompt/问题模板？
+4. SystemOne 是否调用？返回哪些分数与类别？哪套 Prompt/问题模板？
 5. 最终阈值是多少，哪个判据决定了 `reply/silent/defer`？
 6. 因为哪个 `reason_code` 结束？耗时、异常与 Langfuse Trace 链接是什么？
 
@@ -240,8 +240,8 @@ hard_gate(禁用/隐私/风控/自身消息)
 
 规则建议支持两类执行阶段：
 
-- **pre_semantic**：不依赖 Jev，例如账号、会话类型、是否 @、是否引用、用户类型、时间段、消息长度、重复频率、固定指令前缀。
-- **post_semantic**：依赖 Jev，例如 `continues_bot_thread >= 0.8`、`addressed_to_other >= 0.6`、意图分类为 `closing`，并可在群级覆盖插话阈值。
+- **pre_semantic**：不依赖 SystemOne，例如账号、会话类型、是否 @、是否引用、用户类型、时间段、消息长度、重复频率、固定指令前缀。
+- **post_semantic**：依赖 SystemOne，例如 `continues_bot_thread >= 0.8`、`addressed_to_other >= 0.6`、意图分类为 `closing`，并可在群级覆盖插话阈值。
 
 规则动作允许：`silent`、`reply_candidate`、`require_jev`、`set_threshold`、`set_priority`（仅在编译发布时）、`tag_decision`；禁止普通规则直接绕过硬权限或执行 QQ 工具。
 
@@ -272,7 +272,7 @@ hard_gate(禁用/隐私/风控/自身消息)
 - **持久化版本**：不可原地修改已发布版本；每次发布创建新版本快照。
 - **优先级冲突**：硬拒绝绝对优先；普通规则冲突采取固定次序（显式优先级 + 稳定规则 ID），并记录冲突原因。
 - **作用域覆盖**：全局模板 + bot 账号级 + 指定会话覆盖；高风险“强制回复”不得覆盖禁用 Scope。
-- **模拟模式**：不发送 QQ、不执行 Eino 工具、不写生产决策；Jev 实时模式须注明产生外部调用成本，并可使用已存分数复算。
+- **模拟模式**：不发送 QQ、不执行 Eino 工具、不写生产决策；SystemOne 实时模式须注明产生外部调用成本，并可使用已存分数复算。
 - **发布审计**：记录管理员、变更摘要、规则差异、影响范围、发布时间、回滚版本。
 
 ### 5.6 前端信息架构
@@ -281,7 +281,7 @@ hard_gate(禁用/隐私/风控/自身消息)
 
 1. **决策记录**：账号/会话/时间/回复状态/原因码筛选，支持一键打开详情；链接到 Langfuse Trace。
 2. **规则管理**：规则列表、启停状态、优先级、阶段、适用范围、编辑器、版本 Diff、发布与回滚。
-3. **Jev 配置**：按私聊/群聊区分问题模板、模型、阈值、故障降级策略；版本化生效。
+3. **SystemOne 配置**：按私聊/群聊区分问题模板、模型、阈值、故障降级策略；版本化生效。
 4. **模拟与评估**：输入或选择历史消息，查看每一步判断与最终结果；A/B 对比新旧规则、导出误判样本。
 
 页面必须显示**实际决策结果**，不要把 Langfuse 的链路图直接当作规则管理 UI。PostgreSQL 是业务判定记录来源，Langfuse 用于深度排查模型与工具调用。
@@ -501,14 +501,14 @@ GET  /api/v1/intent/decisions/{id}
 GET  /api/v1/intent/rulesets
 POST /api/v1/intent/rulesets              # 新建草稿
 PATCH /api/v1/intent/rulesets/{id}        # 修改草稿
-POST /api/v1/intent/simulate             # 只读模拟 / 可选 Jev 实时调用
+POST /api/v1/intent/simulate             # 只读模拟 / 可选 SystemOne 实时调用
 POST /api/v1/intent/rulesets/{id}/publish
 POST /api/v1/intent/rulesets/{id}/rollback
 GET  /api/v1/intent/config?bot_id={botId}
 PATCH /api/v1/intent/config/draft
 ```
 
-决策列表需要分页和时间窗口限制，详情返回 `steps[]`、Jev 分数、实际版本及 `trace_id`；未经 Scope 授权的原始消息正文不可通过管理员搜索接口泄漏。
+决策列表需要分页和时间窗口限制，详情返回 `steps[]`、SystemOne 分数、实际版本及 `trace_id`；未经 Scope 授权的原始消息正文不可通过管理员搜索接口泄漏。
 
 ### 8.3 连续发送与回合 API
 
@@ -549,7 +549,7 @@ POST  /api/v1/agent/sending-policy/simulate
 建议增加两处顶层入口：
 
 - **Agent → 工具与能力**：工具总览、Provider 状态、Scope 适用性与执行记录。
-- **Agent → 意图识别**：决策记录、规则管理、Jev 配置、模拟与评估。
+- **Agent → 意图识别**：决策记录、规则管理、SystemOne 配置、模拟与评估。
 
 另在 **Agent → 发送策略** 或 Agent 设置增加“单条/自动分句/自主发送”、单轮最多发送数、节奏与异常终止策略配置。
 
@@ -566,7 +566,7 @@ POST  /api/v1/agent/sending-policy/simulate
 
 ### 9.3 意图识别可视化
 
-决策详情 UI 要按时间线列出：Scope → pre-rules → Jev（如果执行）→ post-rules → final policy；每步显示命中状态、原因、耗时。Jev 多维分数用简洁条形图，阈值以参考线/文字表示。支持按钮“用当前/草稿规则复算此决策”，并高亮新旧结果差异。
+决策详情 UI 要按时间线列出：Scope → pre-rules → SystemOne（如果执行）→ post-rules → final policy；每步显示命中状态、原因、耗时。SystemOne 多维分数用简洁条形图，阈值以参考线/文字表示。支持按钮“用当前/草稿规则复算此决策”，并高亮新旧结果差异。
 
 ### 9.4 Agent 发送执行时间线
 
@@ -625,7 +625,7 @@ nagi.worker.process [session.id = conversation UUID]
 
 ### 10.3 监控面板和告警
 
-指标建议：平均每轮气泡数、分布、单轮超过预算次数、工具调用失败率、OneBot `unknown` 比率、重复发送疑似率、未授权发送阻止次数、Jev 误回复/漏回复人工反馈、新旧规则版本差异。日志/追踪遵守正文脱敏与留存期限，不把 QQ 消息和凭据默认全部推送到外部观测平台。
+指标建议：平均每轮气泡数、分布、单轮超过预算次数、工具调用失败率、OneBot `unknown` 比率、重复发送疑似率、未授权发送阻止次数、SystemOne 误回复/漏回复人工反馈、新旧规则版本差异。日志/追踪遵守正文脱敏与留存期限，不把 QQ 消息和凭据默认全部推送到外部观测平台。
 
 ---
 
@@ -661,7 +661,7 @@ cmd/app/
     └── agent/                            # 发送策略、回合详情 API
 web/src/features/
 ├── tools/                                # 工具目录与状态
-├── intent/                               # 决策、规则、Jev、回放
+├── intent/                               # 决策、规则、SystemOne、回放
 ├── agent/                                # 发送策略与执行记录
 └── scopes/                               # 作用域权限 UI 改造
 migrations/                               # 新增迁移，不改历史迁移
@@ -708,19 +708,19 @@ migrations/                               # 新增迁移，不改历史迁移
 
 ### P4 — 意图决策可解释与查询（独立 PR）
 
-- [ ] 扩充 `intent_decision_steps`，记录规则判断、Jev 分数、阈值和版本。
+- [ ] 扩充 `intent_decision_steps`，记录规则判断、SystemOne 分数、阈值和版本。
 - [ ] 建立决策详情查询 API，关联 Langfuse Trace。
 - [ ] 私聊 `intent_based` 的语义重构先用兼容开关与离线样本验证。
 - [ ] 前端“意图识别 / 决策记录”页面，逐步时间线和过滤器。
-- **验收**：任意保留的决策能解释为何回复/沉默；对跳过 Jev 的记录显示明确原因。
+- **验收**：任意保留的决策能解释为何回复/沉默；对跳过 SystemOne 的记录显示明确原因。
 
 ### P5 — 规则配置、模拟与版本发布（独立 PR）
 
 - [ ] 规则 DSL 的 schema/校验器；硬/软规则边界。
 - [ ] 草稿、测试、发布、回滚、灰度生效及变更审计。
-- [ ] `simulate` 可重用历史 Jev 分数进行无副作用回放。
-- [ ] Jev 配置支持群聊/私聊区分阈值与问题模板，版本化生效。
-- [ ] 前端规则管理、Jev 配置、回放对比页面。
+- [ ] `simulate` 可重用历史 SystemOne 分数进行无副作用回放。
+- [ ] SystemOne 配置支持群聊/私聊区分阈值与问题模板，版本化生效。
+- [ ] 前端规则管理、SystemOne 配置、回放对比页面。
 - **验收**：无需重启即可调整软规则；旧版本一键回滚；任何模拟都不会发 QQ 消息。
 
 ### P6 — 前端发送策略、Langfuse 与联调（独立 PR）
@@ -759,7 +759,7 @@ migrations/                               # 新增迁移，不改历史迁移
 | 两个 QQ 账号 | 同群/同好友 ID 不串账号，不共享不该共享的预算 |
 | 小时限制临界值 | 多条输出逐条原子扣减，不能一轮突破上限 |
 | `intent_based` 私聊 | 灰度开启后可调用私聊语义判定而非 `private_direct` |
-| Jev 超时 | 记录降级原因，不在群聊中贸然主动插话 |
+| SystemOne 超时 | 记录降级原因，不在群聊中贸然主动插话 |
 | 动态规则冲突 | 确定性优先级，硬限制绝不可被覆盖 |
 | 规则模拟/回放 | 零 QQ 发送、零有副作用工具调用 |
 | Langfuse | 每个气泡各有 Tool/OneBot 子 Span，同一个 Session/Trace 下关联 |
@@ -846,7 +846,7 @@ tools:
 - Agent Runtime Contract：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/agent/contracts/runtime.go
 - Plugin Guard：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/plugins/application/guard.go
 - Eino Tool Adapter：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/plugins/infrastructure/eino/tools.go
-- Jev Client：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/intent/infrastructure/jev.go
+- SystemOne Client：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/intent/infrastructure/systemone.go
 - Intent Rules：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/intent/application/rules.go
 - Worker：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/conversation/infrastructure/worker.go
 - OneBot Contracts：https://github.com/HappyLadySauceM/Nagi/blob/main/internal/onebot/contracts/contracts.go

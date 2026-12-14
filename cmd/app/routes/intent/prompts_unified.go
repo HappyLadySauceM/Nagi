@@ -149,13 +149,13 @@ func (h *Handler) ListUnifiedPrompts(w http.ResponseWriter, r *http.Request) {
 		providers := []string{defaultPromptProvider(promptID)}
 		if promptID == intentdomain.PromptIDIntentParticipation {
 			if providerFilter != "" {
-				if providerFilter != intentdomain.PromptProviderJev && providerFilter != intentdomain.PromptProviderOpenAI {
-					common.WriteFailure(w, http.StatusBadRequest, "provider 必须为 jev 或 openai")
+				if providerFilter != intentdomain.PromptProviderSystemOne && providerFilter != intentdomain.PromptProviderOpenAI {
+					common.WriteFailure(w, http.StatusBadRequest, "provider 必须为 systemone 或 openai")
 					return
 				}
 				providers = []string{providerFilter}
 			} else {
-				providers = []string{intentdomain.PromptProviderJev, intentdomain.PromptProviderOpenAI}
+				providers = []string{intentdomain.PromptProviderSystemOne, intentdomain.PromptProviderOpenAI}
 			}
 		} else if providerFilter != "" && providerFilter != providers[0] {
 			continue
@@ -962,8 +962,8 @@ func validatePromptProvider(promptID, provider string) error {
 			return errors.New("该 Prompt 仅支持 openai provider")
 		}
 	case intentdomain.PromptIDIntentParticipation:
-		if provider != intentdomain.PromptProviderJev && provider != intentdomain.PromptProviderOpenAI {
-			return errors.New("provider 必须为 jev 或 openai")
+		if provider != intentdomain.PromptProviderSystemOne && provider != intentdomain.PromptProviderOpenAI {
+			return errors.New("provider 必须为 systemone 或 openai")
 		}
 	default:
 		return errors.New("Prompt 不存在")
@@ -973,7 +973,7 @@ func validatePromptProvider(promptID, provider string) error {
 
 func defaultPromptProvider(promptID string) string {
 	if promptID == intentdomain.PromptIDIntentParticipation {
-		return intentdomain.PromptProviderJev
+		return intentdomain.PromptProviderSystemOne
 	}
 	return intentdomain.PromptProviderOpenAI
 }

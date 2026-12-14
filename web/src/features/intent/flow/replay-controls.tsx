@@ -6,6 +6,7 @@ import { Badge } from '../../../components/ui/badge'
 import { Card } from '../../../components/ui/card'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { describeError } from '../../../lib/errors'
+import { formatModelProvider } from '../../../lib/format'
 import type { IntentCost, IntentRun, ReplayEstimate } from '../../../lib/api/contracts'
 import { ReplaySourcePanel, ReplayUsagePanel } from './replay-source-panel'
 import { ReplayEvaluationsPanel } from './replay-evaluations-panel'
@@ -41,7 +42,7 @@ function costText(cost?: IntentCost): string {
 
 function estimateDetails(estimate: ReplayEstimate): string[] {
   const details = [
-    `模型：${estimate.provider} / ${estimate.model}`,
+    `模型：${formatModelProvider(estimate.provider)} / ${estimate.model}`,
     `样本数：${estimate.sampleCount}`,
     `预计外部请求：${estimate.estimatedExternalRequests} 次`,
   ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../../../.."
-dir=testdata/interaction-jevrelation-pilot/speaker-symmetry/holdback
+dir=testdata/interaction-systemone-relation-pilot/speaker-symmetry/holdback
 scratch=$(mktemp -d)
 trap 'rm -f -- "$scratch/holdback_test.go" "$scratch/helpers_test.go" "$scratch/overlay.json"; rmdir -- "$scratch"' EXIT
 python3 - "$dir" "$scratch" <<'PY'
@@ -9,7 +9,7 @@ import json, pathlib, sys
 
 dir, scratch = map(pathlib.Path, sys.argv[1:])
 package = pathlib.Path('internal/intent/infrastructure')
-source = (package / 'interaction_jev_pilot_test.go').read_text()
+source = (package / 'interaction_systemone_pilot_test.go').read_text()
 
 # Use the preregistered helper bodies. Separate wire construction from
 # four-row-only gold assertions and adapt only fixture shape/QQ facts.
@@ -40,9 +40,9 @@ fence = source[source.index('func pilotAssertSpeakerWire'):source.index('func pi
 overlay = {str((package / 'speaker_holdback_test.go').resolve()): str((dir / 'holdback_test.go').resolve()), str((package / 'speaker_holdback_helpers_test.go').resolve()): str(scratch / 'helpers_test.go')}
 (scratch / 'overlay.json').write_text(json.dumps({'Replace': overlay}))
 PY
-if [[ ${NAGI_JEV_SPEAKER_LIVE:-} == 1 ]]; then
+if [[ ${NAGI_SYSTEMONE_SPEAKER_LIVE:-} == 1 ]]; then
     test -z "$(git status --porcelain)"
-    export NAGI_JEV_HOLDBACK_SEAL=$(git rev-parse HEAD)
+    export NAGI_SYSTEMONE_HOLDBACK_SEAL=$(git rev-parse HEAD)
     git ls-files --error-unmatch "$dir/freeze.json" "$dir/payloads.jsonl" >/dev/null
 fi
-"${GO:-go}" test -overlay "$scratch/overlay.json" ./internal/intent/infrastructure -run '^TestInteractionJevSpeakerHoldback$' -count=1
+"${GO:-go}" test -overlay "$scratch/overlay.json" ./internal/intent/infrastructure -run '^TestInteractionSystemOneSpeakerHoldback$' -count=1

@@ -12,16 +12,16 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
-func v3Questions(in domain.SemanticV3Input) map[string]jevQuestion {
+func v3Questions(in domain.SemanticV3Input) map[string]systemOneQuestion {
 	questions := questionsFromSpecs(domain.ClassificationQuestions())
 	target := questions[domain.QuestionTargetKey]
 	target.Instructions += v3IdentityInstructions
 	questions[domain.QuestionTargetKey] = target
 	delete(questions, domain.QuestionResolvedKey)
 	relation := domain.FocusRelationQuestion()
-	questions["focus_relation"] = jevQuestion{Type: relation.Type, Instructions: relation.Instructions, Criteria: relation.Criteria}
-	choice := func(instructions, options string) jevQuestion {
-		q := jevQuestion{Type: "choice", Instructions: instructions, Criteria: map[string]string{}}
+	questions["focus_relation"] = systemOneQuestion{Type: relation.Type, Instructions: relation.Instructions, Criteria: relation.Criteria}
+	choice := func(instructions, options string) systemOneQuestion {
+		q := systemOneQuestion{Type: "choice", Instructions: instructions, Criteria: map[string]string{}}
 		for _, opt := range strings.Fields(options) {
 			q.Criteria[opt] = opt
 		}
@@ -48,20 +48,20 @@ func v3Questions(in domain.SemanticV3Input) map[string]jevQuestion {
 	return questions
 }
 
-// SemanticV3JevPromptHash hashes the effective SystemOne questions for this window.
-// SemanticV3JevPromptHash 计算当前证据窗口实际使用的 SystemOne 问题哈希。
-func SemanticV3JevPromptHash(in domain.SemanticV3Input) string {
+// SemanticV3SystemOnePromptHash hashes the effective SystemOne questions for this window.
+// SemanticV3SystemOnePromptHash 计算当前证据窗口实际使用的 SystemOne 问题哈希。
+func SemanticV3SystemOnePromptHash(in domain.SemanticV3Input) string {
 	return systemOneQuestionHash(v3Questions(in))
 }
 
-func systemOneQuestionHash(questions map[string]jevQuestion) string {
+func systemOneQuestionHash(questions map[string]systemOneQuestion) string {
 	b, _ := json.Marshal(questions)
 	return domain.PromptTextHash(string(b))
 }
 
 // DecideV3 asks all SystemOne questions for one evidence window in one request.
 // DecideV3 用一次 SystemOne 请求询问一个证据窗口的全部问题。
-func (c *JevClient) DecideV3(ctx context.Context, in domain.SemanticV3Input) (domain.SemanticV3Result, error) {
+func (c *SystemOneClient) DecideV3(ctx context.Context, in domain.SemanticV3Input) (domain.SemanticV3Result, error) {
 	if !validV3Input(in) || len(in.Messages) > 254 {
 		return domain.SemanticV3Result{Status: "skipped", Issues: []string{"invalid_input"}}, errors.New("semantic v3: invalid input")
 	}

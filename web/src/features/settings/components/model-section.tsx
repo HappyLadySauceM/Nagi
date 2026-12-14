@@ -263,7 +263,7 @@ export function ModelSection(_props: SectionProps) {
                     语音合成
                   </span>
                 )}
-                {p.Protocol === 'jev' && (
+                {p.Protocol === 'systemone' && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-violet-500">
                     <Brain size={14} className="text-violet-400" />
                     SystemOne
@@ -386,7 +386,7 @@ export function ModelSection(_props: SectionProps) {
                       usages[(usages.indexOf(editing.Usage) + 3) % 4]
                     patch({
                       Usage: usage,
-                      Protocol: usage === 'intent' ? 'jev' : 'openai',
+                      Protocol: usage === 'intent' ? 'systemone' : 'openai',
                     })
                   }}
                 >
@@ -404,7 +404,7 @@ export function ModelSection(_props: SectionProps) {
                       usages[(usages.indexOf(editing.Usage) + 1) % 4]
                     patch({
                       Usage: usage,
-                      Protocol: usage === 'intent' ? 'jev' : 'openai',
+                      Protocol: usage === 'intent' ? 'systemone' : 'openai',
                     })
                   }}
                 >
@@ -511,7 +511,7 @@ export function ModelSection(_props: SectionProps) {
                     >
                       <option value="openai">OpenAI 兼容接口</option>
                       {editing.Usage === 'intent' ? (
-                        <option value="jev">SystemOne</option>
+                        <option value="systemone">SystemOne</option>
                       ) : (
                         <option value="ark-plan">
                           火山 Agent Plan 语音协议

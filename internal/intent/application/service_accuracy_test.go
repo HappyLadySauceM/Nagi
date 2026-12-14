@@ -27,7 +27,7 @@ func TestEngineDirectNameCallReplies(t *testing.T) {
 	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall {
 		t.Fatalf("decision = %+v", last)
 	}
-	if last.Provider != "jev" || last.Model != "fixture" {
+	if last.Provider != "systemone" || last.Model != "fixture" {
 		t.Fatalf("attribution = %s/%s", last.Provider, last.Model)
 	}
 }
@@ -107,8 +107,8 @@ func TestEnginePrivateClosingStillSilent(t *testing.T) {
 	}
 }
 
-// Degrade with a name call replies via direct_name_call instead of jev_unavailable.
-// 分类器不可用时名称召唤经 direct_name_call 回复，而不是 jev_unavailable。
+// Degrade with a name call replies via direct_name_call instead of systemone_unavailable.
+// 分类器不可用时名称召唤经 direct_name_call 回复，而不是 systemone_unavailable。
 func TestEngineDegradeNameCallReplies(t *testing.T) {
 	h := newEngineHarness(t)
 	h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "config" }

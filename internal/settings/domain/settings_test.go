@@ -20,8 +20,8 @@ func validSettings() Settings {
 			MaxOutputTokens: 400, GenerationTimeoutSeconds: 25,
 		},
 		Intent: Intent{
-			Enabled: true, Provider: "jev", Endpoint: "https://api.typesafe.ai/v1/systemone",
-			Model: "jev-latest", TimeoutSeconds: 3,
+			Enabled: true, Provider: "systemone", Endpoint: "https://api.typesafe.ai/v1/systemone",
+			Model: "fixture-systemone", TimeoutSeconds: 3,
 		},
 		Agent: Agent{
 			MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30,
@@ -186,7 +186,7 @@ func TestValidateRejectsInvalidContextHistory(t *testing.T) {
 
 func TestIntentUnmarshalReadsLegacyFieldsWithoutSerializingThem(t *testing.T) {
 	// 旧数据库 payload 的 Intent.BotName/HistoryLimit 可被读取，但公开 JSON 不再输出。
-	raw := []byte(`{"Intent":{"Enabled":true,"Provider":"jev","Endpoint":"https://api.example/v1/systemone","Model":"jev","TimeoutSeconds":3,"ContinuationThreshold":0.8,"InterjectionThreshold":0.95,"AddressedOtherMax":0.6,"BotName":"LegacyBot","HistoryLimit":42}}`)
+	raw := []byte(`{"Intent":{"Enabled":true,"Provider":"systemone","Endpoint":"https://api.example/v1/systemone","Model":"fixture","TimeoutSeconds":3,"ContinuationThreshold":0.8,"InterjectionThreshold":0.95,"AddressedOtherMax":0.6,"BotName":"LegacyBot","HistoryLimit":42}}`)
 	var settings Settings
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		t.Fatalf("unmarshal: %v", err)

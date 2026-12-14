@@ -252,7 +252,8 @@ func ValidatePromptForKindWithVariables(kind, provider string, p *Prompt, extra 
 			return errInvalidPrompt("memory.extraction does not support ResponseShape")
 		}
 	case PromptKindIntentParticipation:
-		if provider == PromptProviderOpenAI {
+		switch provider {
+		case PromptProviderOpenAI:
 			if p.SystemOne != nil {
 				return errInvalidPrompt("intent.participation OpenAI prompt cannot contain SystemOne")
 			}
@@ -262,13 +263,15 @@ func ValidatePromptForKindWithVariables(kind, provider string, p *Prompt, extra 
 			if p.OpenAI.ResponseShape != "single-letter" {
 				return errInvalidPrompt("intent.participation ResponseShape must be single-letter")
 			}
-		} else {
+		case PromptProviderSystemOne:
 			if p.OpenAI != nil {
-				return errInvalidPrompt("intent.participation Jev prompt cannot contain OpenAI")
+				return errInvalidPrompt("intent.participation SystemOne prompt cannot contain OpenAI")
 			}
 			if err := ValidateSystemOnePrompt(p.SystemOne); err != nil {
 				return err
 			}
+		default:
+			return errInvalidPrompt("unsupported prompt provider")
 		}
 	default:
 		return errInvalidPrompt("unsupported prompt kind")
@@ -327,7 +330,7 @@ func ValidatePromptSupplementWithVariables(kind, provider string, p *Prompt, ext
 			return errInvalidPrompt("supplement cannot override UserTemplate or ResponseShape")
 		}
 	case PromptKindIntentParticipation:
-		if provider == PromptProviderJev {
+		if provider == PromptProviderSystemOne {
 			// The classification contract is server-owned; supplements only
 			// carry identity context, never questions.
 			// 分类契约由服务端持有；补充层只携带身份上下文，不携带问题。
@@ -521,7 +524,7 @@ func MergePromptContentWithVariables(kind, provider string, account, supplement 
 			out.OpenAI = &OpenAIPrompt{SystemPrompt: appendPromptText(account.OpenAI.SystemPrompt, supplement.OpenAI.SystemPrompt), ReplyStyle: account.OpenAI.ReplyStyle, UserTemplate: account.OpenAI.UserTemplate, ResponseShape: account.OpenAI.ResponseShape}
 		}
 	case PromptKindIntentParticipation:
-		if provider == PromptProviderJev {
+		if provider == PromptProviderSystemOne {
 			// The classification contract is fixed: merging copies the account
 			// questions untouched; supplements never contribute questions.
 			// 分类契约固定：合并原样复制账号问题；补充层不贡献问题。

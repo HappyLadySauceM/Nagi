@@ -540,7 +540,7 @@ func emptySupplement(kind, provider string) domain.Prompt {
 	case domain.PromptKindChatReply, domain.PromptKindMemoryExtraction, domain.PromptKindMemoryRecall:
 		p.OpenAI = &domain.OpenAIPrompt{SystemPrompt: ""}
 	case domain.PromptKindIntentParticipation:
-		if provider == domain.PromptProviderJev {
+		if provider == domain.PromptProviderSystemOne {
 			p.SystemOne = &domain.SystemOnePrompt{Questions: map[string]domain.PromptQuestion{}}
 		} else {
 			p.OpenAI = &domain.OpenAIPrompt{SystemPrompt: ""}

@@ -5,7 +5,7 @@ import type { PromptSyncStatus } from '../../../../lib/api/contracts'
 
 const base: PromptSyncStatus = {
   promptId: 'intent.participation',
-  provider: 'jev',
+  provider: 'systemone',
   configured: false,
   status: 'not_configured',
   reasonCode: 'langfuse_not_configured',

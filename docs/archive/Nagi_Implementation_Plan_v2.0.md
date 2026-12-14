@@ -468,7 +468,7 @@ Agent Workspace
 
 系统健康状态
 
-OneBot · PostgreSQL · Jev · LLM · Langfuse
+OneBot · PostgreSQL · SystemOne · LLM · Langfuse
 
 点击对应服务查看状态和错误原因
 
@@ -485,7 +485,7 @@ OneBot · PostgreSQL · Jev · LLM · Langfuse
 | 会话    | 会话列表、历史、上下文窗口            |
 | Agent | 模型、人格、工具能力及 Skills       |
 | 知识与记忆 | 全局记忆、候选审批、学习历史           |
-| 运行监控  | Jev、Agent 执行、错误、Langfuse |
+| 运行监控  | SystemOne、Agent 执行、错误、Langfuse |
 | 设置    | 多账号连接、系统配置、安全            |
 
 当前“作用域策略”可以继续保留内部路由，但普通用户最常用的策略入口应该是联系人详情页，而不是先进入策略列表，再通过 QQ 号查找。
@@ -494,7 +494,7 @@ OneBot · PostgreSQL · Jev · LLM · Langfuse
 
 我建议继续保留现在的暗色 + 蓝紫色设计语言，不需要推倒重写。
 
-优先增加有价值的内容元素：QQ 头像、群头像、成员缩略图、会话标签、带时间的动态记录、Jev 决策说明、Agent 操作状态等。
+优先增加有价值的内容元素：QQ 头像、群头像、成员缩略图、会话标签、带时间的动态记录、SystemOne 决策说明、Agent 操作状态等。
 
 Magic UI 的动效可以保留在主统计卡片和连接状态，Motion 用在页面过渡、详情展开等位置。不要让所有表格行、边框和按钮持续发光。
 
@@ -519,7 +519,7 @@ Magic UI 的动效可以保留在主统计卡片和连接状态，Motion 用在�
 **实施原则：**
 
 - 保留现有 SnowLuma / OneBot 11 通信能力。
-- 不重写已有 Jev 意图判断与消息持久化流水线。
+- 不重写已有 SystemOne 意图判断与消息持久化流水线。
 - 所有账号及会话操作必须显式绑定身份。
 - 只在必要时改动对应模块，不能附带无关重构。
 - 数据库迁移必须遵守仓库 `AGENTS.md` 及数据库迁移规范。
@@ -654,7 +654,7 @@ GET   /api/v1/conversations/{id}/profile/history
 
 ### 实施任务
 
-- 保留 Jev + 规则的外部回复决策层。
+- 保留 SystemOne + 规则的外部回复决策层。
 - 将现有 `ReplyExecutor` 作为 Agent 接入边界，避免重写消息调度器。
 - 引入 Eino ChatModelAgent 或与当前需求相符的 Agent 运行组件。
 - 通过 Eino Tool / ToolsNode 注册基础能力。

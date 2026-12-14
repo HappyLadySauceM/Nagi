@@ -125,7 +125,7 @@ function toIntent(raw: unknown): SettingsIntent {
   const provider = readString(record, 'Provider', SETTINGS_ENDPOINT, '')
   return {
     enabled: readBoolean(record, 'Enabled', SETTINGS_ENDPOINT),
-    provider: provider === 'jev' || provider === 'openai' ? provider : '',
+    provider: provider === 'systemone' || provider === 'openai' ? provider : '',
     endpoint: readString(record, 'Endpoint', SETTINGS_ENDPOINT, ''),
     model: readString(record, 'Model', SETTINGS_ENDPOINT, ''),
     timeoutSeconds: readNumber(record, 'TimeoutSeconds', SETTINGS_ENDPOINT),

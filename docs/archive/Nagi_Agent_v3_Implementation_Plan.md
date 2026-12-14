@@ -12,12 +12,12 @@
 
 ## 1. 执行摘要与完成定义
 
-本轮建设是 **Agent 子系统重构**，不是 Nagi 全仓库重构。目标是使机器人在既有 `OneBot → Scope → PostgreSQL Job → Rules/Jev` 流程之后，由 **Eino ADK** 驱动生成与工具调用；插件系统向 Eino 暴露可授权能力；业务观测与 Eino Callback 通过**同一个 OpenTelemetry TracerProvider 和 Trace Context**形成 Langfuse 可检索的完整调用树。
+本轮建设是 **Agent 子系统重构**，不是 Nagi 全仓库重构。目标是使机器人在既有 `OneBot → Scope → PostgreSQL Job → Rules/SystemOne` 流程之后，由 **Eino ADK** 驱动生成与工具调用；插件系统向 Eino 暴露可授权能力；业务观测与 Eino Callback 通过**同一个 OpenTelemetry TracerProvider 和 Trace Context**形成 Langfuse 可检索的完整调用树。
 
 最终单条 QQ 消息应做到：
 
 1. 可以定位它属于哪个 QQ 账号、群/私聊、发送者、平台消息、数据库 Job、Langfuse Session 与 Trace。
-2. 可以知道规则及 Jev **为什么回复/不回复**，而不是只有一条 `intent.decide` 的耗时。
+2. 可以知道规则及 SystemOne **为什么回复/不回复**，而不是只有一条 `intent.decide` 的耗时。
 3. 如果需要回复，可以展示 Agent、每轮模型调用、工具参数摘要、执行结果、Token 与费用（可获取时）、OneBot 发送结果。
 4. MCP/工具断开、权限拒绝、超时和模型失败均有明确状态；不会使其他群、其他 QQ 账号串号。
 5. 普通一次聊天只产生**一棵业务逻辑关联的 Trace 树**，不重复导出同一次模型调用。
@@ -33,7 +33,7 @@ flowchart TB
     OB --> SC[Scope 授权与 Ingress]
     SC --> PG[(PostgreSQL: messages + message_jobs)]
     PG --> W[现有 Worker: 按会话串行]
-    W --> R[Rules + Jev: reply/silent/defer]
+    W --> R[Rules + SystemOne: reply/silent/defer]
     R -->|silent| DONE[记录决策并结束]
     R -->|reply| EX[ReplyExecutor 业务端口]
     EX --> CR[Context Builder: 短期上下文]
@@ -47,7 +47,7 @@ flowchart TB
     W -.可选：达到扩容门槛时.-> NATS[NATS JetStream 通知/分布式消费]
 ```
 
-**边界**：Jev 是回复前置决策服务，不是 Eino 的一个自由调用工具；Eino 只在决策为 `reply` 后运行。回复的最终发送仍由业务层控制，不将“发送当前回复”开放给 Agent 任意多次调用。
+**边界**：SystemOne 是回复前置决策服务，不是 Eino 的一个自由调用工具；Eino 只在决策为 `reply` 后运行。回复的最终发送仍由业务层控制，不将“发送当前回复”开放给 Agent 任意多次调用。
 
 ---
 
@@ -59,7 +59,7 @@ flowchart TB
 | `internal/conversation/infrastructure/handler.go` | Scope 默认拒绝、授权后入库 | **保留**；扩展 Trace Context 的传递 |
 | `internal/conversation/infrastructure/pg.go` | 消息与 Job 同事务、事件去重、`FOR UPDATE SKIP LOCKED` | **保留**；必要时为 Job 添加追踪字段 |
 | `internal/conversation/infrastructure/worker.go` | 有界队列、按会话串行、跨会话并发、重试 | **保留**；只加 Trace 恢复，扩容前单独改租约 |
-| `internal/intent/application/service.go` | 规则、Jev、决策记录、触发 `ReplyExecutor` | **保留**；补精细的子 Span、决策属性 |
+| `internal/intent/application/service.go` | 规则、SystemOne、决策记录、触发 `ReplyExecutor` | **保留**；补精细的子 Span、决策属性 |
 | `internal/agent/application/replier.go` | 自组 Prompt、单次 HTTP 模型生成、出站净化与回写 | **替换模型执行部分**，保留发送与安全行为 |
 | `internal/agent/infrastructure/openai.go` | 手写 Chat Completions Adapter | 改为 Eino Model Adapter；验证完成后移除失效实现 |
 | `internal/observability/observability.go` | OTel OTLP/HTTP + Langfuse、内容导出开关 | 统一提供 `TracerProvider`，给 Eino Callback 共享 |
@@ -75,7 +75,7 @@ flowchart TB
 - 回复前重新获取 Scope，已禁用的会话不能发送旧排队回复。
 - 出站内容经原有净化器校验，`@全体`、不允许的链接或空消息继续按旧规则拒绝。
 - OneBot 发送超时属于结果**未知**，不可简单重试发送，否则可能产生重复消息。
-- 外部服务（Jev、LLM、MCP、Langfuse）错误不得扩大权限。
+- 外部服务（SystemOne、LLM、MCP、Langfuse）错误不得扩大权限。
 - 数据库 `up/down` 成对迁移；不得重写旧迁移版本；全部在独立 `_test` 数据库验证。
 
 ---
@@ -162,7 +162,7 @@ type Runtime interface {
 ```mermaid
 sequenceDiagram
   participant W as PostgreSQL Worker
-  participant I as Intent Rules/Jev
+  participant I as Intent Rules/SystemOne
   participant E as ReplyExecutor
   participant A as Eino Runner
   participant T as Tool Registry
@@ -304,7 +304,7 @@ agent:
 
 - Ingress 在 `Handle` 内建立 `nagi.ingress` span，然后将消息与 job 写入数据库；但没有把 span 的 W3C Trace Context 持久化。
 - Worker 使用 `context.WithoutCancel(ctx)` 处理从数据库重新读出的 Job，没有原消息的 Trace Parent。
-- `intent.decide` 在 Jev HTTP 请求**之后**才创建 span，因此 Jev 调用耗时虽然作为属性存在，却看不到该网络请求的子 Span。
+- `intent.decide` 在 SystemOne HTTP 请求**之后**才创建 span，因此 SystemOne 调用耗时虽然作为属性存在，却看不到该网络请求的子 Span。
 - 旧 Replier 只记录 `agent.reply` 与 `onebot.send`，但没有 `session.id`、`user.id` 和完整 Eino 模型/工具树。
 - OTel 已有 OTLP 导出器，但旧 Agent 没有 Eino Callback。
 
@@ -316,7 +316,7 @@ agent:
 
 - `internal/observability` 创建 OTel SDK Provider、Exporter、Batch Processor，负责业务 Span 及初始化/关闭。
 - Eino Langfuse Callback v2 使用 **调用方提供的同一个 `TracerProvider`**；禁止自己再建一套导出器并重复上报。
-- Eino Callback 自动观测 Agent / Model / Tool，Nagi 手写 Scope、Queue、Jev、Send 等业务 Span。
+- Eino Callback 自动观测 Agent / Model / Tool，Nagi 手写 Scope、Queue、SystemOne、Send 等业务 Span。
 - `TracerProvider` 生命周期由 Nagi Host 管理；Callback 关闭与 Provider Flush/Shutdown 顺序需按锁定版本文档验证。
 - 所有 Span 通过标准 Context 传递；不生成平行的“伪子 Span”。
 
@@ -340,7 +340,7 @@ Trace: nagi.message.process                 [ingress/entry]
     └── nagi.message.finalize              [job final status]
 ```
 
-这是**目标逻辑树**：不回复时没有 `agent`/`send`；规则直接拒绝时没有 Jev；工具未调用时没有 Tool Span。`nagi.message.process` 这个 root span 可以在 ingress 结束，后续 Worker 仍共享 Trace ID、保留 ParentSpanID 指向已经完成的 span；不要为等待异步队列无限延长一个活跃 Span。
+这是**目标逻辑树**：不回复时没有 `agent`/`send`；规则直接拒绝时没有 SystemOne；工具未调用时没有 Tool Span。`nagi.message.process` 这个 root span 可以在 ingress 结束，后续 Worker 仍共享 Trace ID、保留 ParentSpanID 指向已经完成的 span；不要为等待异步队列无限延长一个活跃 Span。
 
 ### 7.4 关联字段与隐私
 
@@ -352,7 +352,7 @@ Trace: nagi.message.process                 [ingress/entry]
 | Account | `nagi.bot_id_hash` | QQ Bot ID 的稳定假名或内部不敏感 ID |
 | Run | `nagi.job_id`、`nagi.message_id` | 数据库 Job 与消息 ID |
 | Scope | `nagi.scope_type` | `group`/`private` |
-| Intent | `nagi.decision`、`nagi.reason_code` | 规则与 Jev 最终决策 |
+| Intent | `nagi.decision`、`nagi.reason_code` | 规则与 SystemOne 最终决策 |
 | Agent | `gen_ai.request.model`/token usage 等 | Eino Model Callback |
 | Tool | `nagi.tool_id`、`nagi.tool_status` | Tool Execution Guard |
 | Delivery | `nagi.sent_status` | `sent`/`failed`/`unknown` |
@@ -384,15 +384,15 @@ Ingress 在当前已授权的事务中通过 `propagation.TraceContext` Inject�
 
 若采用“消息入库失败则不处理”，不能仅成功发布 Trace 而误报消息已处理。历史任务没有 Trace Context 时创建独立新 Trace 并标注 `legacy_task=true`。
 
-### 7.6 Jev 应被独立详细观测
+### 7.6 SystemOne 应被独立详细观测
 
-原有 Jev 网络请求应置于 `nagi.intent.jev` Span 内：
+原有 SystemOne 网络请求应置于 `nagi.intent.jev` Span 内：
 
 - `provider=jev`、`model`、接口状态码类别、耗时、是否超时/降级。
 - `directed_to_bot`、`continuation`、`interjection`、`addressed_other` 等实际返回分数，**仅记录已定义维度**。
 - `decision=reply/silent/defer`、`reason_code` 和阈值版本。
-- `rule_only=true` 时跳过 Jev 并明确归因，不产生虚假 Jev Span。
-- Jev 请求失败降级为规则路径，不得由于埋点造成二次 Jev 调用。
+- `rule_only=true` 时跳过 SystemOne 并明确归因，不产生虚假 SystemOne Span。
+- SystemOne 请求失败降级为规则路径，不得由于埋点造成二次 SystemOne 调用。
 
 ### 7.7 Eino Langfuse Callback v2 接入原则
 
@@ -414,7 +414,7 @@ Ingress 在当前已授权的事务中通过 `propagation.TraceContext` Inject�
 
 最少需要能回答：
 
-1. 某个群中这条消息为什么不回复？`policy`、Jev 分数和 `reason_code` 是什么？
+1. 某个群中这条消息为什么不回复？`policy`、SystemOne 分数和 `reason_code` 是什么？
 2. 一个 Session 连续发生多少次 Trace？每次实际发言者是谁？
 3. Eino 每次回复发起多少个模型请求、多少次工具调用？
 4. 哪个模型或工具耗时最高？Token 使用量和成本能否统计？
@@ -464,7 +464,7 @@ internal/
       worker.go                  # trace Extract + worker span
   intent/
     application/service.go       # 决策业务 Span
-    infrastructure/jev.go       # Jev HTTP 子 Span
+    infrastructure/jev.go       # SystemOne HTTP 子 Span
 cmd/app/assembly/
   work.go                        # 只做装配
   intent.go                      # 替换原 NewReplier(Model) 的依赖绑定
@@ -503,7 +503,7 @@ migrations/
 - [ ] `observability.Setup` 返回可复用的 SDK Provider/Tracer，而不只写全局状态。
 - [ ] 新增 `0006` 迁移保存 Job 的 Trace Context，调整事务内写入与查询扫描。
 - [ ] Ingress Inject、Worker Extract；保留 PostgreSQL Job 去重与状态边界。
-- [ ] Jev HTTP 生成真正网络子 Span，决策结果记录关联字段。
+- [ ] SystemOne HTTP 生成真正网络子 Span，决策结果记录关联字段。
 - [ ] 为授权消息设置 Session ID 和 HMAC User ID，禁用默认原始内容上报。
 - [ ] 给发送的 `sent/failed/unknown` 建立明确 Span 属性与独立指标。
 - [ ] 实际在 Langfuse 验证同一消息的 Ingress + Worker + Intent 归属同一 Trace。
@@ -519,7 +519,7 @@ migrations/
 - [ ] 将 Eino Agent 与 ChatModel Span 接入共享 Langfuse Trace。
 - [ ] 对比旧/新在相同回归输入上的行为，确认不会重复发言。
 
-**验收**：无工具时完整走通 `Scope → Jev → Eino → OneBot`；`silent` 消息不调用 Eino；消息净化、断线、超时行为符合现有合同。
+**验收**：无工具时完整走通 `Scope → SystemOne → Eino → OneBot`；`silent` 消息不调用 Eino；消息净化、断线、超时行为符合现有合同。
 
 ### R3 — Go 原生 Tool Registry 与工具调用（3–5 人日）
 
@@ -579,8 +579,8 @@ migrations/
 
 | 场景 | 输入或故障 | 期望结果 |
 |---|---|---|
-| 不授权群 | 群未启用 | 不入库正文、不调用 Jev/LLM/Tool |
-| 默认沉默 | Jev 判定不回复 | Job 结束，无 Agent 调用，有决策原因 |
+| 不授权群 | 群未启用 | 不入库正文、不调用 SystemOne/LLM/Tool |
+| 默认沉默 | SystemOne 判定不回复 | Job 结束，无 Agent 调用，有决策原因 |
 | @机器人 | 授权群显式 @ | Agent 一次执行，最多一次标准回复发送 |
 | 双 QQ 账号 | 同时收到消息 | Session/数据/发件连接正确隔离 |
 | 不同会话并发 | 群 A、群 B 同时发消息 | 可并行；同一会话顺序不乱 |
@@ -652,7 +652,7 @@ just verify
 
 ## 12. NATS JetStream：条件启用的扩容方案
 
-**结论**：现阶段不立刻替换 PostgreSQL Worker。核心瓶颈通常可能在 LLM、Jev、MCP 或单会话串行约束，不一定是 PostgreSQL Polling。JetStream 在消息扩散、跨进程消费者和负载缓冲方面有价值，但它是 **at-least-once**，不能天然保证“QQ 回复不重复”或全局同会话顺序。
+**结论**：现阶段不立刻替换 PostgreSQL Worker。核心瓶颈通常可能在 LLM、SystemOne、MCP 或单会话串行约束，不一定是 PostgreSQL Polling。JetStream 在消息扩散、跨进程消费者和负载缓冲方面有价值，但它是 **at-least-once**，不能天然保证“QQ 回复不重复”或全局同会话顺序。
 
 ### 12.1 启用门槛
 
@@ -731,7 +731,7 @@ queue:
 |---|---|---|
 | ADR-001 | Go 1.26 系列最新版补丁构建 | 用户明确允许升级；消除 Eino/Callback 兼容顾虑 |
 | ADR-002 | Eino ADK 为唯一 Agent 推理 Runtime | 替换手写生成流程并原生支持工具循环 |
-| ADR-003 | Jev/规则在 Eino 外部 | 节省无效 Agent 调用，保留独立意图评估 |
+| ADR-003 | SystemOne/规则在 Eino 外部 | 节省无效 Agent 调用，保留独立意图评估 |
 | ADR-004 | Go Registry + MCP，不使用 Go `.so` 动态插件 | 跨平台、可测试、可管理的插件能力 |
 | ADR-005 | 一个共享 OTel Provider | 防止双重导出和孤立 Trace |
 | ADR-006 | PostgreSQL 为业务和任务状态权威存储 | 复用现有可靠链路与会话隔离 |
@@ -747,7 +747,7 @@ queue:
 本轮最终交付前必须满足：
 
 - [ ] Nagi 在 Go 1.26 构建并通过仓库要求的 `just verify`。
-- [ ] 原有多账号、Scope、Jev、Worker、OneBot 无明显行为回归。
+- [ ] 原有多账号、Scope、SystemOne、Worker、OneBot 无明显行为回归。
 - [ ] Eino Agent 运行成功，支持至少两个内置工具及一个可信 MCP Server。
 - [ ] Tool Registry 有真实服务端授权，不是仅有配置字段。
 - [ ] Langfuse Sessions、Users、Tracing 能查询到相关业务信息，单消息 Trace 可完整追踪。

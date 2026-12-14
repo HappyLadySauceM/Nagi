@@ -477,11 +477,11 @@ func copyVariables(variables map[string]string) map[string]string {
 func intentProvider(svcCtx *svc.ServiceContext) string {
 	if svcCtx != nil && svcCtx.SettingsProvider != nil {
 		provider := strings.TrimSpace(svcCtx.SettingsProvider.Settings().Intent.Provider)
-		if provider == intentdomain.PromptProviderJev || provider == intentdomain.PromptProviderOpenAI {
+		if provider == intentdomain.PromptProviderSystemOne || provider == intentdomain.PromptProviderOpenAI {
 			return provider
 		}
 	}
-	return intentdomain.PromptProviderJev
+	return intentdomain.PromptProviderSystemOne
 }
 
 func settingsBotName(svcCtx *svc.ServiceContext) string {

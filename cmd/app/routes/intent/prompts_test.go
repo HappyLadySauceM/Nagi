@@ -28,8 +28,8 @@ func promptHTTPFixture(t *testing.T) (*http.ServeMux, *intentinfra.PromptsRepo, 
 		t.Fatalf("new prompt repo: %v", err)
 	}
 	promptID := domain.BuiltinPromptID + ".http.rollback." + time.Now().Format("150405.000000000")
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v1, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderJev, content, "v1", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v1, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderSystemOne, content, "v1", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v1: %v", err)
 	}
@@ -52,8 +52,8 @@ func rollbackRequest(mux *http.ServeMux, promptID string, version int) *httptest
 
 func TestPromptRollbackHTTPRejectsDraftAndKeepsActive(t *testing.T) {
 	mux, repo, promptID := promptHTTPFixture(t)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v2, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v2, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v2: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestPromptRollbackHTTPRejectsDraftAndKeepsActive(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("draft rollback status = %d, want 409: %s", rec.Code, rec.Body.String())
 	}
-	active, found, err := repo.Active(context.Background(), promptID, domain.PromptProviderJev)
+	active, found, err := repo.Active(context.Background(), promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != 1 {
 		t.Fatalf("active after rejected rollback = %+v found=%v err=%v", active, found, err)
 	}
@@ -69,8 +69,8 @@ func TestPromptRollbackHTTPRejectsDraftAndKeepsActive(t *testing.T) {
 
 func TestPromptRollbackHTTPAcceptsArchivedPublishedVersion(t *testing.T) {
 	mux, repo, promptID := promptHTTPFixture(t)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
-	v2, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	v2, err := repo.CreateDraft(context.Background(), promptID, "http fixture", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create v2: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestPromptRollbackHTTPAcceptsArchivedPublishedVersion(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("archived rollback status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	active, found, err := repo.Active(context.Background(), promptID, domain.PromptProviderJev)
+	active, found, err := repo.Active(context.Background(), promptID, domain.PromptProviderSystemOne)
 	if err != nil || !found || active.Version != 1 {
 		t.Fatalf("active after rollback = %+v found=%v err=%v", active, found, err)
 	}
@@ -89,16 +89,16 @@ func TestPromptRollbackHTTPAcceptsArchivedPublishedVersion(t *testing.T) {
 
 func TestPromptRollbackHTTPRejectsCrossPromptVersion(t *testing.T) {
 	mux, repo, promptID := promptHTTPFixture(t)
-	content := domain.BuiltinPrompt(domain.PromptProviderJev)
+	content := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
 	otherID := domain.BuiltinPromptID + ".http.other." + time.Now().Format("150405.000000000")
-	otherV1, err := repo.CreateDraft(context.Background(), otherID, "other", domain.PromptProviderJev, content, "v1", domain.PromptSourceLocal, "")
+	otherV1, err := repo.CreateDraft(context.Background(), otherID, "other", domain.PromptProviderSystemOne, content, "v1", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create other v1: %v", err)
 	}
 	if err := repo.Publish(context.Background(), otherV1.ID); err != nil {
 		t.Fatalf("publish other v1: %v", err)
 	}
-	otherV2, err := repo.CreateDraft(context.Background(), otherID, "other", domain.PromptProviderJev, content, "v2", domain.PromptSourceLocal, "")
+	otherV2, err := repo.CreateDraft(context.Background(), otherID, "other", domain.PromptProviderSystemOne, content, "v2", domain.PromptSourceLocal, "")
 	if err != nil {
 		t.Fatalf("create other v2: %v", err)
 	}
@@ -137,7 +137,7 @@ func promptMuxWithRemote(t *testing.T, remote *fakePromptRemote) (*http.ServeMux
 func TestPromptSyncStatusHTTPWithoutConfiguration(t *testing.T) {
 	mux, _, promptID := promptMuxWithRemote(t, &fakePromptRemote{configured: false})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/intent/prompts/sync-status?prompt_id="+promptID+"&provider=jev", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/intent/prompts/sync-status?prompt_id="+promptID+"&provider=systemone", nil)
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
@@ -161,13 +161,13 @@ func TestPromptSyncStatusHTTPWithoutConfiguration(t *testing.T) {
 }
 
 func TestPromptSyncHTTPCreatesLocalCandidate(t *testing.T) {
-	content := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderJev))
+	content := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderSystemOne))
 	remote := &fakePromptRemote{configured: true, remote: domain.RemotePrompt{
 		Name: domain.BuiltinPromptID + ".http.sync", Version: 4, Type: "text", Prompt: content,
 	}}
 	mux, _, promptID := promptMuxWithRemote(t, remote)
 	remote.remote.Name = promptID
-	body, _ := json.Marshal(map[string]any{"Provider": "jev", "Version": 4})
+	body, _ := json.Marshal(map[string]any{"Provider": "systemone", "Version": 4})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/intent/prompts/"+promptID+"/sync", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -193,7 +193,7 @@ func TestPromptSyncHTTPCreatesLocalCandidate(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/intent/prompts/sync-status?prompt_id="+promptID+"&provider=jev", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/intent/prompts/sync-status?prompt_id="+promptID+"&provider=systemone", nil))
 	var status struct {
 		Data struct {
 			Status     string
@@ -210,7 +210,7 @@ func TestPromptSyncHTTPCreatesLocalCandidate(t *testing.T) {
 
 func TestPromptSyncHTTPNotConfiguredIsConflict(t *testing.T) {
 	mux, _, promptID := promptMuxWithRemote(t, &fakePromptRemote{configured: false})
-	body, _ := json.Marshal(map[string]any{"Provider": "jev", "Version": 1})
+	body, _ := json.Marshal(map[string]any{"Provider": "systemone", "Version": 1})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/intent/prompts/"+promptID+"/sync", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

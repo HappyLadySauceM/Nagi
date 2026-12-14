@@ -265,6 +265,8 @@ type Intent struct {
 	Timeout  Duration `yaml:"timeout"`
 }
 
+const defaultIntentProvider = "systemone"
+
 // Role holds the bot identity shared by intent judgment and reply generation.
 // Role 保存意图判断与回复生成共用的机器人身份。
 type Role struct {
@@ -488,7 +490,7 @@ func defaults() Config {
 		Role:    Role{},
 		Context: Context{HistoryLimit: 30},
 		Intent: Intent{
-			Provider: "jev",
+			Provider: defaultIntentProvider,
 			Endpoint: "https://api.typesafe.ai/v1/systemone",
 			Model:    "jev-latest",
 			Timeout:  Duration(3 * time.Second),
@@ -742,10 +744,13 @@ func (c *Config) Validate() error {
 	if c.Context.HistoryLimit < 1 || c.Context.HistoryLimit > 200 {
 		return fmt.Errorf("config: context.history-limit 必须在 1-200 之间")
 	}
+	if !c.Intent.Enabled && c.Intent.Provider == "" {
+		c.Intent.Provider = defaultIntentProvider
+	}
+	if c.Intent.Provider != defaultIntentProvider && c.Intent.Provider != "openai" {
+		return fmt.Errorf("config: intent.provider must be systemone or openai")
+	}
 	if c.Intent.Enabled {
-		if c.Intent.Provider != "jev" && c.Intent.Provider != "openai" {
-			return fmt.Errorf("config: intent.provider must be jev or openai")
-		}
 		if strings.TrimSpace(c.Intent.Endpoint) == "" || strings.TrimSpace(c.Intent.Model) == "" {
 			return fmt.Errorf("config: intent.enabled 时 endpoint 与 model 不能为空")
 		}

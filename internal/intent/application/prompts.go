@@ -251,7 +251,7 @@ func (s *PromptService) SyncStatus(ctx context.Context, promptID, provider strin
 		promptID = domain.BuiltinPromptID
 	}
 	if provider == "" {
-		provider = domain.PromptProviderJev
+		provider = domain.PromptProviderSystemOne
 	}
 	configured := s != nil && s.remote != nil && s.remote.Configured()
 	status := domain.PromptSyncStatus{
@@ -311,12 +311,12 @@ func (s *PromptService) SyncRemote(ctx context.Context, promptID, provider strin
 		promptID = domain.BuiltinPromptID
 	}
 	if provider == "" {
-		provider = domain.PromptProviderJev
+		provider = domain.PromptProviderSystemOne
 	}
 	if s == nil || s.repo == nil {
 		return domain.PromptSyncResult{}, fmt.Errorf("intent: prompt store unavailable")
 	}
-	if provider != domain.PromptProviderJev && provider != domain.PromptProviderOpenAI {
+	if provider != domain.PromptProviderSystemOne && provider != domain.PromptProviderOpenAI {
 		return domain.PromptSyncResult{}, fmt.Errorf("intent: unsupported prompt provider")
 	}
 	if s.remote == nil || !s.remote.Configured() {
@@ -472,7 +472,7 @@ func validatePromptForProvider(provider string, content domain.Prompt) error {
 	switch provider {
 	case domain.PromptProviderOpenAI:
 		return domain.ValidateOpenAIPrompt(content.OpenAI)
-	case domain.PromptProviderJev:
+	case domain.PromptProviderSystemOne:
 		return domain.ValidateSystemOnePrompt(content.SystemOne)
 	default:
 		return fmt.Errorf("intent: unsupported prompt provider")

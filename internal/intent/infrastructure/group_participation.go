@@ -96,7 +96,7 @@ func participationRefChoices(req contracts.GroupParticipationRequest, messages m
 	return criteria
 }
 
-func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map[string]jevQuestion {
+func systemOneGroupParticipationQuestions(req contracts.GroupParticipationRequest) map[string]systemOneQuestion {
 	var window struct {
 		Messages         []participationMessage
 		SelfNames        map[string]string `json:"self_names"`
@@ -108,7 +108,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 	for _, m := range window.Messages {
 		messages[m.ID] = m
 	}
-	questions := make(map[string]jevQuestion, len(req.Choices)+1)
+	questions := make(map[string]systemOneQuestion, len(req.Choices)+1)
 	trigger, _ := json.Marshal(messages[req.TriggerID].Text)
 	botNames, _ := json.Marshal(window.SelfNames)
 	pendingID := window.PendingRequestID
@@ -181,7 +181,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 			}
 		}
 
-		questions[key] = jevQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
+		questions[key] = systemOneQuestion{Type: "choice", Instructions: instructions, Criteria: criteria}
 	}
 	criteria := participationRefChoices(req, messages, pendingID)
 	refsInstructions := req.Instructions + "\n" + req.EvidenceInstructions
@@ -189,7 +189,7 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 		refsInstructions = pendingEvidence + "\n如果当前正在补材料、改要求、转交或结束原请求，选 " + req.TriggerID + "," + pendingID +
 			"。若当前可独立成立且与原请求无关，则只选 " + req.TriggerID + "。\n" + req.EvidenceInstructions
 	}
-	questions["refs"] = jevQuestion{Type: "choice", Instructions: refsInstructions, Criteria: criteria}
+	questions["refs"] = systemOneQuestion{Type: "choice", Instructions: refsInstructions, Criteria: criteria}
 	if req.UsesParticipantContext {
 		for key, question := range questions {
 			if key != "addressee" || !req.SpeakerBackgroundByAlias {
@@ -204,15 +204,15 @@ func jevGroupParticipationQuestions(req contracts.GroupParticipationRequest) map
 // GroupParticipationPrompt renders the instructions actually sent by each protocol.
 // GroupParticipationPrompt 生成各协议实际发送的提示内容。
 func GroupParticipationPrompt(req contracts.GroupParticipationRequest, protocol string) string {
-	if protocol != "jev" {
+	if protocol != "systemone" {
 		return req.SystemPrompt()
 	}
-	raw, _ := json.Marshal(jevGroupParticipationQuestions(req))
+	raw, _ := json.Marshal(systemOneGroupParticipationQuestions(req))
 	return string(raw)
 }
 
-func (c *JevClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-	questions := jevGroupParticipationQuestions(req)
+func (c *SystemOneClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+	questions := systemOneGroupParticipationQuestions(req)
 	state, err := req.ModelState()
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err

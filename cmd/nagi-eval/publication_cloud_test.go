@@ -29,7 +29,7 @@ func TestPublishCloudCommand(t *testing.T) {
 	id := "abcdef"
 	hash := pubDigest(pilotInputs)
 	rid := "bf380e17-1ec5-475a-94ca-63f000b00750"
-	row := map[string]any{"id": id, "runId": rid, "startedAt": "2026-12-03T14:34:26Z", "revision": strings.Repeat("b", 40), "dirty": "true", "datasetSHA256": hash, "destinationSHA256": hash, "source": "synthetic", "split": "regression", "mode": "model", "model": "fixture", "provider": "jev", "policy": "test", "prompt": "test", "variant": "E0", "maxRequests": 1, "status": "complete", "requests": 1, "payloadSHA256": hash}
+	row := map[string]any{"id": id, "runId": rid, "startedAt": "2026-12-03T14:34:26Z", "revision": strings.Repeat("b", 40), "dirty": "true", "datasetSHA256": hash, "destinationSHA256": hash, "source": "synthetic", "split": "regression", "mode": "model", "model": "fixture", "provider": "systemone", "policy": "test", "prompt": "test", "variant": "E0", "maxRequests": 1, "status": "complete", "requests": 1, "payloadSHA256": hash}
 	pred := write("pred", row)
 	b, _ := os.ReadFile(pred)
 	metrics := write("metrics", map[string]any{"schemaVersion": 1, "predictionsSHA256": pubDigest(b), "goldSHA256": hash, "rows": []any{map[string]any{"id": id, "scores": map[string]int{"target_correct": 1}}}})

@@ -138,10 +138,10 @@ func TestIntentMediaRender(t *testing.T) {
 		{"current voice transcription", domain.Task{Message: domain.Message{Text: "fixture transcription"}, Segments: []ob.Segment{{Type: ob.SegRecord}, {Type: ob.SegImage}}}, "fixture transcription", media.MediaTextOnly},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			for _, jev := range []bool{false, true} {
-				text, got := renderIntentMessage(c.task, jev)
+			for _, systemOne := range []bool{false, true} {
+				text, got := renderIntentMessage(c.task, systemOne)
 				if text != c.wantText || got.Shape != c.wantShape || len(got.Images) != 0 || len(got.Hints) != 0 {
-					t.Fatalf("jev=%t text=%q shape=%+v want=%q/%s", jev, text, got, c.wantText, c.wantShape)
+					t.Fatalf("systemone=%t text=%q shape=%+v want=%q/%s", systemOne, text, got, c.wantText, c.wantShape)
 				}
 			}
 		})
@@ -172,11 +172,11 @@ func (r *intentMediaRecorder) FinishEvent(_ context.Context, _, _, _ string, out
 
 func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 	for _, c := range []struct {
-		name, template          string
-		jev, identity, wantHint bool
-		requestCount            int
+		name, template                string
+		systemOne, identity, wantHint bool
+		requestCount                  int
 	}{
-		{"Jev image", "", true, false, true, 1},
+		{"SystemOne image", "", true, false, true, 1},
 		{"OpenAI image", "{{state}}\n{{question}}", false, false, true, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -190,8 +190,8 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 				}
 				requests.Add(1)
 				w.Header().Set("Content-Type", "application/json")
-				if c.jev {
-					_, _ = io.WriteString(w, validJevAnswers)
+				if c.systemOne {
+					_, _ = io.WriteString(w, validSystemOneAnswers)
 					return
 				}
 				_, _ = io.WriteString(w, validChatAnswers)
@@ -208,12 +208,12 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 			recorder := &intentMediaRecorder{}
 			ctx := audit.WithRun(context.Background(), recorder, "fixture")
 			var err error
-			if c.jev {
+			if c.systemOne {
 				client := testClient(t, server.URL)
 				client.client = server.Client()
 				_, err = client.Decide(ctx, in)
 			} else {
-				client := &LocalClient{Client: server.Client(), Config: JevConfig{Endpoint: server.URL, Model: "fixture", Timeout: 3 * time.Second}}
+				client := &LocalClient{Client: server.Client(), Config: SystemOneConfig{Endpoint: server.URL, Model: "fixture", Timeout: 3 * time.Second}}
 				_, err = client.Decide(ctx, in)
 			}
 			if err != nil || requests.Load() != int32(c.requestCount) || len(recorder.calls) != c.requestCount {
@@ -228,7 +228,7 @@ func TestIntentMediaEvidenceMatchesWirePrompt(t *testing.T) {
 					t.Fatalf("report=%+v want=%s", call, wantShape)
 				}
 			}
-			t.Logf("provider_jev=%t state_contains_hint=%t physical_requests=%d shape=%s", c.jev, c.wantHint, c.requestCount, wantShape)
+			t.Logf("provider_systemone=%t state_contains_hint=%t physical_requests=%d shape=%s", c.systemOne, c.wantHint, c.requestCount, wantShape)
 		})
 	}
 }
@@ -301,7 +301,7 @@ func TestLocalMediaResponseStatesPreserveAdapterResult(t *testing.T) {
 			recorder := &intentMediaRecorder{}
 			ctx, cancel := context.WithTimeout(audit.WithRun(context.Background(), recorder, "fixture"), time.Second)
 			defer cancel()
-			client := &LocalClient{Client: server.Client(), Config: JevConfig{Endpoint: server.URL, Model: "fixture", Timeout: 2 * time.Second}}
+			client := &LocalClient{Client: server.Client(), Config: SystemOneConfig{Endpoint: server.URL, Model: "fixture", Timeout: 2 * time.Second}}
 			answer, err := client.Decide(ctx, classificationFixture())
 			requests := answer.ExternalRequests
 			if (err != nil) != c.wantError || err == nil && !answer.Available || served.Load() != 1 || requests != 1 || len(recorder.calls) != 1 {
@@ -453,18 +453,18 @@ func TestMediaProjectionUsesOriginalWorkerLease(t *testing.T) {
 	check(media.MediaCompleted, media.MediaSucceeded, media.MediaBodyComplete)
 }
 
-// validJevAnswers 是 Jev 协议的合式分类回答；validChatAnswers 是
+// validSystemOneAnswers 是 SystemOne 协议的合式分类回答；validChatAnswers 是
 // OpenAI 兼容协议的等价载荷。
 var (
-	validJevAnswers  = `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
-	validChatAnswers = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}]}`
+	validSystemOneAnswers = `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
+	validChatAnswers      = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}]}`
 )
 
-// testClient builds a Jev client against a fixture endpoint.
-// testClient 构建指向夹具端点的 Jev 客户端。
-func testClient(t *testing.T, endpoint string) *JevClient {
+// testClient builds a SystemOne client against a fixture endpoint.
+// testClient 构建指向夹具端点的 SystemOne 客户端。
+func testClient(t *testing.T, endpoint string) *SystemOneClient {
 	t.Helper()
-	client, err := NewJevClient(JevConfig{Endpoint: endpoint, Model: "fixture", Timeout: 5 * time.Second}, testLogger(t))
+	client, err := NewSystemOneClient(SystemOneConfig{Endpoint: endpoint, Model: "fixture", Timeout: 5 * time.Second}, testLogger(t))
 	if err != nil {
 		t.Fatal(err)
 	}

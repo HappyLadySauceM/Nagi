@@ -71,7 +71,7 @@ func (r *semanticRouter) describeIntentImages(ctx context.Context, in intentdoma
 		return r.imageSource(call, in, func([]ob.Segment) error { return write() })
 	})
 	client := intentinfra.LocalClient{
-		Config: intentinfra.JevConfig{
+		Config: intentinfra.SystemOneConfig{
 			Endpoint: dest.Endpoint, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders,
 			Model: profile.Model, MaxOutputTokens: 240, Timeout: timeout,
 		},

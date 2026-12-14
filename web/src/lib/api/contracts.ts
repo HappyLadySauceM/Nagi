@@ -247,7 +247,7 @@ export interface SettingsContext {
 /** Intent pipeline section of the system settings. Connection fields mirror the model catalogue. */
 export interface SettingsIntent {
   enabled: boolean
-  provider: 'jev' | 'openai' | ''
+  provider: 'systemone' | 'openai' | ''
   endpoint: string
   model: string
   timeoutSeconds: number
@@ -376,7 +376,7 @@ export const REPLY_MODE_LABELS: Record<ReplyMode, string> = {
 
 export const REPLY_MODE_HINTS: Record<ReplyMode, string> = {
   mention_only: '最可控：只有被 @ 或引用时才参与对话。',
-  intent_based: 'Jev 判断是否值得插话，未命中则不回复。',
+  intent_based: 'SystemOne 判断是否值得插话，未命中则不回复。',
   observe_only: '只写入消息与记忆，不主动发言。',
 }
 
@@ -954,7 +954,7 @@ export interface ReplayComparison {
 
 export type ManagedPromptKind = 'chat_reply' | 'intent_participation' | 'memory_extraction' | 'memory_recall_rewrite'
 export type ManagedPromptScope = 'account' | 'group' | 'private'
-export type ManagedPromptProvider = 'openai' | 'jev'
+export type ManagedPromptProvider = 'openai' | 'systemone'
 export type ManagedPromptStatus = 'draft' | 'published' | 'archived'
 export type ManagedPromptSource = 'builtin' | 'local' | 'langfuse'
 

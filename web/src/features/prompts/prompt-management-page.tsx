@@ -81,7 +81,7 @@ export function PromptManagementPage({
   const { selectedBotId } = useAccountContext()
   const [kind, setKind] = useState<ManagedPromptKind>(initialKind)
   const [scope, setScope] = useState<ManagedPromptScope>('account')
-  const provider: ManagedPromptProvider = kind === 'intent_participation' ? 'jev' : 'openai'
+  const provider: ManagedPromptProvider = kind === 'intent_participation' ? 'systemone' : 'openai'
 
   const catalog = usePromptCatalog(selectedBotId)
   const item = catalog.data?.find((entry) => entry.kind === kind && entry.provider === provider)

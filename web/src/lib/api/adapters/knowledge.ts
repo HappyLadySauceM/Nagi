@@ -43,7 +43,7 @@ const PROMPT_KINDS: readonly ManagedPromptKind[] = [
   'intent_participation',
   'memory_extraction',
 ]
-const PROMPT_PROVIDERS: readonly ManagedPromptProvider[] = ['openai', 'jev']
+const PROMPT_PROVIDERS: readonly ManagedPromptProvider[] = ['openai', 'systemone']
 function readEnum<T extends string>(
   record: Record<string, unknown>,
   key: string,

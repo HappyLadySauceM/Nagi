@@ -14,7 +14,7 @@ const run = {
   JobID: 9,
   RunID: 'run-1',
   FlowVersion: 'intent-flow-v1',
-  Provider: 'jev',
+  Provider: 'systemone',
   Model: 'decision-model',
   RulesetVersion: 'scope:1@1',
   SnapshotStatus: 'partial',
@@ -54,7 +54,7 @@ describe('P1 prompt and replay adapters', () => {
   it('parses prompt sync status and candidates', () => {
     const parsed = toPromptSyncStatus({
       PromptID: 'intent.participation',
-      Provider: 'jev',
+      Provider: 'systemone',
       Configured: true,
       Status: 'ok',
       ReasonCode: '',
@@ -81,7 +81,7 @@ describe('P1 prompt and replay adapters', () => {
   it('parses a sync result candidate as a prompt version', () => {
     const parsed = toPromptSyncResult({
       PromptID: 'intent.participation',
-      Provider: 'jev',
+      Provider: 'systemone',
       RemoteName: '远端候选',
       RemoteVersion: 3,
       Status: 'candidate_created',
@@ -89,7 +89,7 @@ describe('P1 prompt and replay adapters', () => {
         ID: 9,
         PromptID: 'intent.participation',
         Name: '远端候选',
-        Provider: 'jev',
+        Provider: 'systemone',
         Version: 3,
         Status: 'draft',
         Source: 'langfuse',
@@ -107,7 +107,7 @@ describe('P1 prompt and replay adapters', () => {
   it('parses a replay estimate with unknown cost', () => {
     const parsed = toReplayEstimate({
       DecisionID: 7,
-      Provider: 'jev',
+      Provider: 'systemone',
       Model: 'decision-model',
       SampleCount: 1,
       EstimatedExternalRequests: 1,
@@ -139,7 +139,7 @@ describe('P1 prompt and replay adapters', () => {
       Before: run,
       After: { ...run, Summary: { ...run.Summary, Decision: 'silent' } },
       Parameters: {
-        Provider: 'jev', Model: 'decision-model', PromptID: 'intent.participation',
+        Provider: 'systemone', Model: 'decision-model', PromptID: 'intent.participation',
         PromptVersion: 2, PromptHash: 'sha256:abc', RulesetVersion: 'scope:1@1',
         SampleCount: 1, EstimatedExternalRequests: 0,
         TokenEstimate: { InputTokens: 20, OutputTokens: 0, TotalTokens: 20, Method: 'test' },

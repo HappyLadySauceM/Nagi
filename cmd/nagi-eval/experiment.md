@@ -4,7 +4,7 @@
 
 ## 运行
 
-用单独获准的实验端点与模型设置 `NAGI_EVAL_ENDPOINT`、`NAGI_EVAL_MODEL`。端点需要密钥时，通过环境设置 `NAGI_EVAL_MODEL_API_KEY`。阿里云 SystemOne 原生端点使用 `--provider jev`，OpenAI 兼容服务使用默认 provider。外部端点使用 HTTPS。本地模型可用回环 HTTP。生产账号、业务配置、数据库、QQ 发送和工具执行均在本实验范围之外。
+用单独获准的实验端点与模型设置 `NAGI_EVAL_ENDPOINT`、`NAGI_EVAL_MODEL`。端点需要密钥时，通过环境设置 `NAGI_EVAL_MODEL_API_KEY`。阿里云 SystemOne 原生端点使用 `--provider systemone`，OpenAI 兼容服务使用默认 provider。外部端点使用 HTTPS。本地模型可用回环 HTTP。生产账号、业务配置、数据库、QQ 发送和工具执行均在本实验范围之外。
 
 ```sh
 set -eu
@@ -18,7 +18,7 @@ python3 cmd/nagi-eval/testdata/semantic-pilot/compare.py \
 
 使用回环 HTTP 替身时选 `--mode stub`，该模式只接受回环端点，发送请求时省略 Authorization。`mode` 记录操作者选择的执行环境。可直接运行 `go test -count=1 -run 'TestExperiment|TestPilotInput' ./cmd/nagi-eval` 核验本机 HTTP 边界和预算。
 
-内嵌批次按输入顺序最多请求 12 次。所有批次都受 `--max-requests` 的硬上限约束。每次请求超时 30 秒。OpenAI 兼容客户端默认请求最多 512 个输出 token。Jev 使用原生问题集。费用取决于实验端点的输入和输出单价，使用付费端点前需另行取得金额预算。网络超时仍计一次客户端分发，端点是否已计费需查供应商账单。
+内嵌批次按输入顺序最多请求 12 次。所有批次都受 `--max-requests` 的硬上限约束。每次请求超时 30 秒。OpenAI 兼容客户端默认请求最多 512 个输出 token。SystemOne 使用原生问题集。费用取决于实验端点的输入和输出单价，使用付费端点前需另行取得金额预算。网络超时仍计一次客户端分发，端点是否已计费需查供应商账单。
 
 ## 读结果
 
@@ -66,10 +66,10 @@ HY4 Flash 图片诊断可以加 `--hy4-no-think`，在请求中设置 `chat_temp
 
 ## E3 群聊参与判定
 
-E3 调用与生产相同的有界群聊窗口构建、JEV 或 OpenAI 兼容适配器、引用与回合校验及动作策略。输入可用内置 12 条、既有带 manifest 的合成数据，或使用 `--turn-inputs` 加已批准 SHA-256 的历史合成回合文件。后者保留协议引用、@、候选的来源和前序已送达回复。回放根据窗口内的冻结消息构造合成交互，产出的前序回合不视为本次测试的 QQ 回执。带真实来源的 E3 样本暂跳过，当前回放缺少完整的历史决策窗口。
+E3 调用与生产相同的有界群聊窗口构建、SystemOne 或 OpenAI 兼容适配器、引用与回合校验及动作策略。输入可用内置 12 条、既有带 manifest 的合成数据，或使用 `--turn-inputs` 加已批准 SHA-256 的历史合成回合文件。后者保留协议引用、@、候选的来源和前序已送达回复。回放根据窗口内的冻结消息构造合成交互，产出的前序回合不视为本次测试的 QQ 回执。带真实来源的 E3 样本暂跳过，当前回放缺少完整的历史决策窗口。
 
 ```sh
-nagi-eval experiment --variant E3 --mode model --provider jev \
+nagi-eval experiment --variant E3 --mode model --provider systemone \
   --endpoint "$NAGI_EVAL_ENDPOINT" --model "$NAGI_EVAL_MODEL" \
   --settings-revision 15 --max-requests 12 > E3.jsonl
 dir=cmd/nagi-eval/testdata/semantic-pilot

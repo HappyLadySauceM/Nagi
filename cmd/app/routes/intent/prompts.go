@@ -41,7 +41,7 @@ func (h *Handler) ListPrompts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(records) == 0 {
-		builtin := intentdomain.BuiltinPrompt(intentdomain.PromptProviderJev)
+		builtin := intentdomain.BuiltinPrompt(intentdomain.PromptProviderSystemOne)
 		common.WriteSuccess(w, map[string]any{"Items": []v1.PromptSummary{{
 			PromptID: builtin.ID, Name: builtin.Name, ActiveVersion: builtin.Version,
 			Status: intentdomain.PromptStatusPublished, Source: intentdomain.PromptSourceBuiltin,
@@ -62,7 +62,7 @@ func (h *Handler) ListPrompts(w http.ResponseWriter, r *http.Request) {
 		byID[rec.PromptID] = append(byID[rec.PromptID], rec)
 	}
 	if len(order) == 0 {
-		builtin := intentdomain.BuiltinPrompt(intentdomain.PromptProviderJev)
+		builtin := intentdomain.BuiltinPrompt(intentdomain.PromptProviderSystemOne)
 		common.WriteSuccess(w, map[string]any{"Items": []v1.PromptSummary{{
 			PromptID: builtin.ID, Name: builtin.Name, ActiveVersion: builtin.Version,
 			Status: intentdomain.PromptStatusPublished, Source: intentdomain.PromptSourceBuiltin,
@@ -96,7 +96,11 @@ func (h *Handler) GetPrompt(w http.ResponseWriter, r *http.Request) {
 	promptID := r.PathValue("prompt_id")
 	provider := r.URL.Query().Get("provider")
 	if provider == "" {
-		provider = intentdomain.PromptProviderJev
+		provider = intentdomain.PromptProviderSystemOne
+	}
+	if err := validatePromptProvider(intentdomain.BuiltinPromptID, provider); err != nil {
+		common.WriteFailure(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	records, err := h.svcCtx.Prompts.Versions(r.Context(), promptID)
 	if err != nil {
@@ -284,6 +288,12 @@ func (h *Handler) PromptSyncStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	promptID := r.URL.Query().Get("prompt_id")
 	provider := r.URL.Query().Get("provider")
+	if provider != "" {
+		if err := validatePromptProvider(intentdomain.BuiltinPromptID, provider); err != nil {
+			common.WriteFailure(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	status, err := h.svcCtx.Prompts.SyncStatus(r.Context(), promptID, provider)
 	if err != nil {
 		common.WriteFailure(w, http.StatusInternalServerError, "读取 Prompt 同步状态失败")
@@ -311,7 +321,11 @@ func (h *Handler) SyncPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Provider == "" {
-		body.Provider = intentdomain.PromptProviderJev
+		body.Provider = intentdomain.PromptProviderSystemOne
+	}
+	if err := validatePromptProvider(intentdomain.BuiltinPromptID, body.Provider); err != nil {
+		common.WriteFailure(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if body.Version < 0 {
 		common.WriteFailure(w, http.StatusBadRequest, "version 必须为正整数或留空")

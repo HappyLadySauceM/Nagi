@@ -47,7 +47,7 @@ import (
 )
 
 func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			testGroupParticipationSpeakerContext(t, protocol)
 		})
@@ -81,9 +81,9 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			return
 		}
 		switch protocol {
-		case "jev":
+		case "systemone":
 			if len(wire.Questions) != 6 {
-				t.Error("Jev must receive exactly six questions")
+				t.Error("SystemOne must receive exactly six questions")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -418,7 +418,7 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 	for i, tc := range []struct {
 		protocol string
 		https    bool
-	}{{"jev", false}, {"openai", false}, {"jev", true}, {"openai", true}} {
+	}{{"systemone", false}, {"openai", false}, {"systemone", true}, {"openai", true}} {
 		protocol := tc.protocol
 		t.Run(fmt.Sprintf("%s/https=%t", protocol, tc.https), func(t *testing.T) {
 			var requests, leaked atomic.Int32
@@ -428,7 +428,7 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 				if strings.Contains(string(body), "SYNTH_FACT") {
 					leaked.Add(1)
 				}
-				if protocol == "jev" {
+				if protocol == "systemone" {
 					_, _ = io.WriteString(w, `{"answers":{}}`)
 					return
 				}
@@ -589,14 +589,14 @@ func TestFixedIntentRejectsWholeResponseViolations(t *testing.T) {
 	// classification answer and fail closed; no later dispatch may run.
 	// 附加在原始协议响应尾部的噪声必须破坏分类回答并关闭式失败；
 	// 之后不得再派发任何请求。
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		for _, failure := range []string{"tail-value", "tail-garbage"} {
 			t.Run(protocol+"/"+failure, func(t *testing.T) {
 				var requests atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					requests.Add(1)
 					response := backgroundOpenAIAnswer
-					if protocol == "jev" {
+					if protocol == "systemone" {
 						response = `{"answers":{},"usage":{"input_tokens":20}}`
 					}
 					response = strings.Replace(response, "A01", "A0!", 1)
@@ -642,7 +642,7 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 		revoke                           bool
 	}{
 		{name: "request-only", confirmed: 1, target: 1, held: 1},
-		{name: "jev-one", protocol: "jev", confirmed: 1, target: 1, held: 1},
+		{name: "systemone-one", protocol: "systemone", confirmed: 1, target: 1, held: 1},
 		{name: "revoke", confirmed: 1, target: 1, held: 1},
 		{name: "amount-unverified", cap: 10, wantReason: "semantic_replay_price_unverified"},
 		{name: "blocked", cap: 10, perRequest: 4, wantAmount: 10, wantReason: "background_disclosure_denied"},
@@ -666,7 +666,7 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 					case <-req.Context().Done():
 					}
 				}
-				if protocol == "jev" {
+				if protocol == "systemone" {
 					var request struct {
 						Questions map[string]struct {
 							Type     string
@@ -722,7 +722,7 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 			in.Policy = probe.policy
 			role, _, _ := probe.IntentRoleBackground(ctx, in)
 			evidence := intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: router.ReplayDestination(ctx), RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}
-			snapshot := intentdomain.DecisionSnapshot{Version: intentdomain.SnapshotVersion, Input: intentdomain.SnapshotInput{Task: in.Task, BotName: "Fixture", Policy: in.Policy, Now: time.Now(), IntentAsked: true}, Classification: intentdomain.Classification{Available: true, PrimaryScene: "A01", Target: intentdomain.TargetSelfAgent, BackgroundEvidence: &evidence}, Prompt: intentdomain.BuiltinPrompt(map[string]string{"openai": intentdomain.PromptProviderOpenAI, "jev": intentdomain.PromptProviderJev}[protocol]), HardRule: intentdomain.HardRule{RuleID: "R08", Action: intentdomain.DecisionReply}}
+			snapshot := intentdomain.DecisionSnapshot{Version: intentdomain.SnapshotVersion, Input: intentdomain.SnapshotInput{Task: in.Task, BotName: "Fixture", Policy: in.Policy, Now: time.Now(), IntentAsked: true}, Classification: intentdomain.Classification{Available: true, PrimaryScene: "A01", Target: intentdomain.TargetSelfAgent, BackgroundEvidence: &evidence}, Prompt: intentdomain.BuiltinPrompt(map[string]string{"openai": intentdomain.PromptProviderOpenAI, "systemone": intentdomain.PromptProviderSystemOne}[protocol]), HardRule: intentdomain.HardRule{RuleID: "R08", Action: intentdomain.DecisionReply}}
 			if err := decisions.Record(ctx, inserted.JobID, intentdomain.FinalDecision{Decision: intentdomain.DecisionSilent, Provider: protocol, Model: "fixture", Snapshot: &snapshot}, dbtest.Claim(t, pool, inserted.JobID)); err != nil {
 				t.Fatal(err)
 			}
@@ -873,7 +873,7 @@ func entered2(server *httptest.Server) <-chan struct{} {
 	return ch
 }
 
-func backgroundJevAnswers() string {
+func backgroundSystemOneAnswers() string {
 	return `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
 }
 
@@ -947,7 +947,7 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, protocol := range []string{"jev", "openai"} {
+	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
 			var requests, hit atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -956,8 +956,8 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 				if strings.Contains(string(wire), "SYNTH_TOPIC_FACT") {
 					hit.Add(1)
 				}
-				if protocol == "jev" {
-					_, _ = io.WriteString(w, backgroundJevAnswers())
+				if protocol == "systemone" {
+					_, _ = io.WriteString(w, backgroundSystemOneAnswers())
 					return
 				}
 				_, _ = io.WriteString(w, backgroundOpenAIAnswer)

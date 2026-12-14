@@ -51,7 +51,7 @@
 ```
 `OpenAI.SystemPrompt` 的 `account_default` 可编辑；`scope_supplement` 只能追加文本。不得通过 Prompt 修改工具权限或发送权限。
 
-**intent.participation（Jev）**
+**intent.participation（SystemOne）**
 ```json
 {
   "Provider": "jev",
@@ -121,7 +121,7 @@
    未识别变量、缺少必需变量、重复必需占位符或补充层使用 `{{state}}`/`{{question}}`/`{{messages_json}}`，一律 422。合成完成后只渲染一次；预览与实际调用共用同一渲染器，必须在真实请求中消费这些变量，不能用硬编码“群聊 Nagi”替代。
 6. `PromptVersion.Hash` 基于**未渲染的完整 `PromptContent` 对象**（自身含 `Provider`）规范化 JSON；`PromptSnapshot.FinalHash` 基于各层 Hash、合成后的模板和 `server_constraints` 模板，不含运行时变量。实际运行另记录 `RenderedHash`（渲染后的最终文本）；`PreviewHash` 基于 `RenderedHash` + `preview_mode` + 样例/上下文摘要。运行时变量、真实消息和授权历史不参与 `FinalHash`。
 
-**合成示例（Jev）**
+**合成示例（SystemOne）**
 ```json
 {
   "account_default": {"Provider": "jev", "SystemOne": {"Questions": {"directed_to_bot": {"Type": "noul", "Instructions": "当前发言是否明确是在向机器人说话？"}}}},
@@ -257,7 +257,7 @@ draft ──publish──> published ──publish(new)──> archived
 - `auto`（默认）：`account` 取同层 Active，否则取内置；`group|private` 取同层 Active，否则取空补充。
 - `builtin`：仅 `account` 可用，使用可见内置版本内容；不会伪造数据库 ID。
 - `active`：使用同层当前 Active；不存在返回 422。
-- `empty`：仅 `group|private` 补充层可用，创建合法的空补充内容：OpenAI 类为 `{"Provider":"openai","OpenAI":{"SystemPrompt":""}}`，Jev 类为 `{"Provider":"jev","SystemOne":{"Questions":{}}}`；空补充不包含 `UserTemplate`、`ResponseShape` 或 `Criteria`。
+- `empty`：仅 `group|private` 补充层可用，创建合法的空补充内容：OpenAI 类为 `{"Provider":"openai","OpenAI":{"SystemPrompt":""}}`，SystemOne 类为 `{"Provider":"jev","SystemOne":{"Questions":{}}}`；空补充不包含 `UserTemplate`、`ResponseShape` 或 `Criteria`。
 - `version`：复制同层指定 `base_version_id` 版本；`base_version_id` 必须是该层版本行 ID。
 响应为 `PromptVersion`；无 Active 的首次创建必须可用 `base=auto` 或 `base=builtin` 成功，不允许因无 Active 直接 422。
 
@@ -332,7 +332,7 @@ draft ──publish──> published ──publish(new)──> archived
   "Hash": "..."
 }
 ```
-`Final.Content` 始终使用 1.3 对应 `Kind/Provider` 分支：`chat.reply` 与 `memory.extraction` 使用 `OpenAI` 对象，`intent.participation` 使用 Jev `SystemOne` 或 OpenAI `OpenAI` 对象。
+`Final.Content` 始终使用 1.3 对应 `Kind/Provider` 分支：`chat.reply` 与 `memory.extraction` 使用 `OpenAI` 对象，`intent.participation` 使用 SystemOne `SystemOne` 或 OpenAI `OpenAI` 对象。
 
 **预览请求/响应** `POST /api/v1/prompts/{prompt_id}/preview`
 ```json

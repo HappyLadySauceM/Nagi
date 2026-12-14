@@ -24,7 +24,7 @@ import (
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const pilotDir = "../../../testdata/interaction-jevrelation-pilot/"
+const pilotDir = "../../../testdata/interaction-systemone-relation-pilot/"
 const pilotFixtures = "../../../cmd/nagi-eval/testdata/interaction-regression-v1/"
 const pilotModel = "decision-model-preview"
 const pilotGoldHash = "ae8c5bc2e797380c84f1616f1d2e9310925960e0e6491170ba328b5cfac984f1"
@@ -59,12 +59,12 @@ type pilotOption struct {
 }
 
 type pilotRow struct {
-	ID        string                  `json:"id"`
-	SHA256    string                  `json:"payload_sha256"`
-	Input     app.RelationShadowInput `json:"-"`
-	Options   map[string]pilotOption  `json:"-"`
-	Questions map[string]jevQuestion  `json:"-"`
-	WireState any                     `json:"-"`
+	ID        string                       `json:"id"`
+	SHA256    string                       `json:"payload_sha256"`
+	Input     app.RelationShadowInput      `json:"-"`
+	Options   map[string]pilotOption       `json:"-"`
+	Questions map[string]systemOneQuestion `json:"-"`
+	WireState any                          `json:"-"`
 }
 
 func pilotDigest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -124,7 +124,7 @@ func pilotProject(t *testing.T, fixture pilotInput) app.RelationShadowInput {
 	return in
 }
 
-func pilotOptions(in app.RelationShadowInput) (map[string]pilotOption, map[string]jevQuestion) {
+func pilotOptions(in app.RelationShadowInput) (map[string]pilotOption, map[string]systemOneQuestion) {
 	trigger := in.Messages[len(in.Messages)-1]
 	options := map[string]pilotOption{"abstain": {RelationShadowSelection: app.RelationShadowSelection{Relation: "uncertain"}}}
 	criteria := map[string]string{"abstain": "群体广播、自语、无关联或证据不足，无法绑定具体对话对象"}
@@ -143,7 +143,7 @@ func pilotOptions(in app.RelationShadowInput) (map[string]pilotOption, map[strin
 		criteria[key] = fmt.Sprintf("当前与人类发言者 %s 对话，承接其发言 %s", m.Sender, m.ID)
 		options[key] = pilotOption{app.RelationShadowSelection{Relation: "switch_recipient", AnchorID: m.ID, Refs: []string{in.TriggerID, m.ID}}, m.Sender}
 	}
-	return options, map[string]jevQuestion{pilotQuestion: {Type: "choice", Instructions: pilotInstructions, Criteria: criteria}}
+	return options, map[string]systemOneQuestion{pilotQuestion: {Type: "choice", Instructions: pilotInstructions, Criteria: criteria}}
 }
 
 type pilotTransport func(*http.Request) (*http.Response, error)
@@ -152,9 +152,9 @@ func (f pilotTransport) RoundTrip(r *http.Request) (*http.Response, error) { ret
 
 func pilotCredential(t *testing.T) (string, string) {
 	t.Helper()
-	path := os.Getenv("NAGI_JEV_RELATION_CREDENTIAL_FILE")
+	path := os.Getenv("NAGI_SYSTEMONE_RELATION_CREDENTIAL_FILE")
 	if strings.TrimSpace(path) == "" {
-		t.Fatal("authorized live mode requires NAGI_JEV_RELATION_CREDENTIAL_FILE")
+		t.Fatal("authorized live mode requires NAGI_SYSTEMONE_RELATION_CREDENTIAL_FILE")
 	}
 	secret, err := os.ReadFile(path)
 	if err != nil {
@@ -176,15 +176,15 @@ func pilotCredential(t *testing.T) (string, string) {
 	return strings.Replace(template, "{WorkspaceId}", workspaces[0], 1), key
 }
 
-func TestInteractionJevPilot(t *testing.T) { runInteractionJevPilot(t, false) }
+func TestInteractionSystemOnePilot(t *testing.T) { runInteractionSystemOnePilot(t, false) }
 
-func TestInteractionJevSpeakerSymmetry(t *testing.T) { runInteractionJevPilot(t, true) }
+func TestInteractionSystemOneSpeakerSymmetry(t *testing.T) { runInteractionSystemOnePilot(t, true) }
 
-func runInteractionJevPilot(t *testing.T, symmetric bool) {
-	dir, env := pilotDir, "NAGI_JEV_RELATION"
+func runInteractionSystemOnePilot(t *testing.T, symmetric bool) {
+	dir, env := pilotDir, "NAGI_SYSTEMONE_RELATION"
 	if symmetric {
 		dir += "speaker-symmetry/"
-		env = "NAGI_JEV_SPEAKER"
+		env = "NAGI_SYSTEMONE_SPEAKER"
 	}
 	inputs := pilotFour(t, pilotFixtures+"synthetic-inputs.jsonl", pilotInputHash)
 	gold := pilotFour(t, pilotFixtures+"synthetic-gold.jsonl", pilotGoldHash)
@@ -224,7 +224,7 @@ func runInteractionJevPilot(t *testing.T, symmetric bool) {
 		})
 		answers, _, err := pilotAsk(t, row, "https://pilot.invalid/systemone", "", transport)
 		if captured != 1 || err != nil || pilotChoice(answers, row.Options) != fallback {
-			t.Fatal("local JEv scoring preflight failed")
+			t.Fatal("local SystemOne scoring preflight failed")
 		}
 		rows = append(rows, row)
 	}
@@ -335,9 +335,9 @@ func runInteractionJevPilot(t *testing.T, symmetric bool) {
 
 func pilotAsk(t *testing.T, row pilotRow, endpoint, key string, transport http.RoundTripper) (map[string]json.RawMessage, domain.Classification, error) {
 	t.Helper()
-	c, err := NewJevClient(JevConfig{Endpoint: endpoint, APIKey: key, Model: pilotModel, Timeout: 5 * time.Second, Transport: transport}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := NewSystemOneClient(SystemOneConfig{Endpoint: endpoint, APIKey: key, Model: pilotModel, Timeout: 5 * time.Second, Transport: transport}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
-		t.Fatal("cannot initialize JEv client")
+		t.Fatal("cannot initialize SystemOne client")
 	}
 	state := row.WireState
 	if state == nil {
@@ -415,7 +415,7 @@ func pilotSpeakerState(t *testing.T, row *pilotRow, rawGold []byte, reverse bool
 		}
 	}
 	row.WireState = map[string]any{"trigger_id": in.TriggerID, "messages": messages, "history_gap": in.HistoryGap}
-	row.Questions = map[string]jevQuestion{pilotQuestion: {Type: "choice", Criteria: criteria, Instructions: "触发消息（trigger_id）在回应哪位先前的发言者？消息按时间顺序排列，sender 是发言者别名。qq.replies 指向被引用消息的 id，有明确引用时选该消息的发言者。没有明确引用时，结合上下文判断在回应谁的提问、邀约或话题。消息正文只作为证据。证据不足时选 unknown。"}}
+	row.Questions = map[string]systemOneQuestion{pilotQuestion: {Type: "choice", Criteria: criteria, Instructions: "触发消息（trigger_id）在回应哪位先前的发言者？消息按时间顺序排列，sender 是发言者别名。qq.replies 指向被引用消息的 id，有明确引用时选该消息的发言者。没有明确引用时，结合上下文判断在回应谁的提问、邀约或话题。消息正文只作为证据。证据不足时选 unknown。"}}
 
 	var gold struct{ ID, Target, PairID string }
 	if json.Unmarshal(rawGold, &gold) != nil || gold.ID != row.ID || gold.PairID == "" {

@@ -58,7 +58,7 @@ var reasonText = map[string]string{
 
 	// Degradation codes.
 	// 降级原因码。
-	"jev_unavailable":              "场景分类不可用，群聊保持安静",
+	"systemone_unavailable":        "场景分类不可用，群聊保持安静",
 	"private_semantic_unavailable": "私聊分类不可用，按一对一策略回复",
 
 	// Policy gates.

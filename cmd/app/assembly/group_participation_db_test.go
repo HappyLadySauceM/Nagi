@@ -149,9 +149,9 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	live := cfg.Settings{}
 	live.Intent.Enabled, live.AI.Enabled, live.Role.CallNames = true, true, map[int64]string{bot: "Nagi"}
 	live.Role.BotName = "Nagi"
-	live.Intent.Provider, live.Intent.Model = "jev", "fixture"
+	live.Intent.Provider, live.Intent.Model = "systemone", "fixture"
 	live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
-		{ID: "fixture-intent", Usage: "intent", Protocol: "jev", Model: "fixture", BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
+		{ID: "fixture-intent", Usage: "intent", Protocol: "systemone", Model: "fixture", BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
 	}, Defaults: map[string]string{"intent": "fixture-intent"}}
 	settingsRepo, err := settingsinfra.NewRepo(pool)
 	must(err)

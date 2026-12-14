@@ -10,6 +10,7 @@ import { Skeleton } from '../../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table'
 import type { PromptSummary, PromptSyncCandidate, PromptVersion } from '../../../lib/api/contracts'
 import { describeError } from '../../../lib/errors'
+import { formatModelProvider } from '../../../lib/format'
 import { cn } from '../../../lib/utils'
 import {
   usePromptDetail,
@@ -65,7 +66,7 @@ export function PromptVersionPanel() {
   }, [detail.data, selectedVersionId])
 
   const selectedVersion = detail.data?.versions.find((version) => version.id === selectedVersionId)
-  const provider = selectedVersion?.provider || detail.data?.versions[0]?.provider || 'jev'
+  const provider = selectedVersion?.provider || detail.data?.versions[0]?.provider || 'systemone'
   const syncStatus = usePromptSyncStatus(selectedPromptId, provider)
   const syncPrompt = useSyncPrompt()
 
@@ -176,7 +177,7 @@ export function PromptVersionPanel() {
                     <Badge variant={selectedVersion.status === 'published' ? 'success' : 'secondary'}>{PROMPT_STATUS_LABELS[selectedVersion.status]}</Badge>
                   </div>
                   <p className="mt-2 text-meta text-muted-foreground">
-                    Provider：{selectedVersion.provider || '—'} · Hash：<span className="font-mono">{selectedVersion.hash || '—'}</span>
+                    Provider：{formatModelProvider(selectedVersion.provider) || '—'} · Hash：<span className="font-mono">{selectedVersion.hash || '—'}</span>
                     {selectedVersion.sourceRef ? ` · 来源：${selectedVersion.sourceRef}` : ''}
                   </p>
                   <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3 text-xs leading-relaxed">{contentText(selectedVersion.content)}</pre>

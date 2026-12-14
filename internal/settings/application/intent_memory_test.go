@@ -112,10 +112,14 @@ func TestIntentMemoryGrantViewAfterDefaultModelChanges(t *testing.T) {
 }
 
 func TestIntentDestinationSeparatesEffectiveRoute(t *testing.T) {
-	profile := models.Profile{ID: "fixture", Version: 1, Model: "model", Protocol: "jev", BaseURL: "https://example.invalid/first"}
+	profile := models.Profile{ID: "fixture", Version: 1, Model: "model", Protocol: "systemone", BaseURL: "https://example.invalid/first"}
 	baseline, err := IntentModelDestination(profile)
 	if err != nil {
 		t.Fatal(err)
+	}
+	const existingFingerprint = "dc6e61a1ec90edc3acdcc479a4dd1bcd5ec3da2e106c0b7fc7789793bcce8384"
+	if baseline.Fingerprint != existingFingerprint {
+		t.Fatalf("stored grant or replay no longer matches the SystemOne route: %+v", baseline)
 	}
 	for _, mutate := range []func(*models.Profile){
 		func(p *models.Profile) { p.BaseURL = "https://example.invalid/second" },
@@ -136,5 +140,9 @@ func TestIntentDestinationSeparatesEffectiveRoute(t *testing.T) {
 	profile.HTTPHeaders = map[string]string{"Authorization": "new-sensitive-value"}
 	if after, err := IntentModelDestination(profile); err != nil || after != baseline {
 		t.Fatalf("credentials changed fingerprint: %+v %v", after, err)
+	}
+	profile.Protocol = "jev"
+	if dest, err := IntentModelDestination(profile); err == nil || dest.Fingerprint != "" {
+		t.Fatalf("retired protocol produced a destination: %+v %v", dest, err)
 	}
 }

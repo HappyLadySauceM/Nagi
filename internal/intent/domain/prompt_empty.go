@@ -7,7 +7,7 @@ func EmptyPromptSupplement(kind, provider string) Prompt {
 	case PromptKindChatReply, PromptKindMemoryExtraction, PromptKindMemoryRecall:
 		p.OpenAI = &OpenAIPrompt{SystemPrompt: ""}
 	case PromptKindIntentParticipation:
-		if provider == PromptProviderJev {
+		if provider == PromptProviderSystemOne {
 			p.SystemOne = &SystemOnePrompt{Questions: map[string]PromptQuestion{}}
 		} else {
 			p.OpenAI = &OpenAIPrompt{SystemPrompt: ""}

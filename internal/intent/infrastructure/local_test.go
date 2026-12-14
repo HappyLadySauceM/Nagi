@@ -98,7 +98,7 @@ func TestLocalClassifiesScene(t *testing.T) {
 		_, _ = w.Write([]byte(payload))
 	}))
 	defer server.Close()
-	client := &LocalClient{Config: JevConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
+	client := &LocalClient{Config: SystemOneConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
 	answer, err := client.Decide(context.Background(), classificationFixture())
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestLocalRejectsMalformedAnswers(t *testing.T) {
 				_, _ = w.Write([]byte(payload))
 			}))
 			defer server.Close()
-			client := &LocalClient{Config: JevConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
+			client := &LocalClient{Config: SystemOneConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
 			answer, err := client.Decide(context.Background(), classificationFixture())
 			if err == nil && answer.Available {
 				t.Fatalf("malformed answer accepted: %+v", answer)
@@ -156,7 +156,7 @@ func TestLocalClientSharesConcurrencyAcrossDecisions(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"primary_scene\":\"C01\",\"target\":\"group\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.5}"}}]}`))
 	}))
 	defer server.Close()
-	client := &LocalClient{Config: JevConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
+	client := &LocalClient{Config: SystemOneConfig{Endpoint: server.URL + "/chat/completions", Model: "test", Timeout: time.Second}, Client: server.Client()}
 	var wg sync.WaitGroup
 	for i := 0; i < 6; i++ {
 		wg.Add(1)
@@ -174,7 +174,7 @@ func TestLocalClientSharesConcurrencyAcrossDecisions(t *testing.T) {
 }
 
 func TestSemanticFocusWire(t *testing.T) {
-	for _, provider := range []string{"jev", "openai"} {
+	for _, provider := range []string{"systemone", "openai"} {
 		for _, tc := range []struct {
 			name, relation  string
 			active, invalid bool
@@ -207,7 +207,7 @@ func TestSemanticFocusWire(t *testing.T) {
 					requests.Add(1)
 					var request struct {
 						State     json.RawMessage
-						Questions map[string]jevQuestion
+						Questions map[string]systemOneQuestion
 						Messages  []struct{ Content string }
 					}
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -267,13 +267,13 @@ func TestSemanticFocusWire(t *testing.T) {
 					_, _ = io.WriteString(w, answers+`}}`)
 				}))
 				defer server.Close()
-				cfg := JevConfig{Endpoint: server.URL, Model: "test"}
+				cfg := SystemOneConfig{Endpoint: server.URL, Model: "test"}
 				var answer domain.Classification
 				var err error
 				if provider == "openai" {
 					answer, err = (&LocalClient{Config: cfg, Client: server.Client()}).Decide(context.Background(), in)
 				} else {
-					answer, err = (&JevClient{cfg: cfg, client: server.Client()}).Decide(context.Background(), in)
+					answer, err = (&SystemOneClient{cfg: cfg, client: server.Client()}).Decide(context.Background(), in)
 				}
 				wantRelation := domain.FocusRelation("")
 				if tc.active && !tc.invalid {
@@ -293,7 +293,7 @@ func TestSemanticFocusWire(t *testing.T) {
 func TestLocalCallErrorEvidence(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 	defer server.Close()
-	client := LocalClient{Config: JevConfig{Endpoint: server.URL}, Client: server.Client()}
+	client := LocalClient{Config: SystemOneConfig{Endpoint: server.URL}, Client: server.Client()}
 	answer, err := client.Decide(context.Background(), classificationFixture())
 	if err == nil || answer.Available || answer.FailureCode != ClassificationInvalidAnswer || answer.ModelEvidence != (domain.ClassificationEvidence{CallFailed: true}) {
 		t.Fatalf("answer=%+v err=%v", answer, err)
