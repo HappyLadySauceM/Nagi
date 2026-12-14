@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -147,6 +148,9 @@ type ExtractionRequest struct {
 	Scope    ExtractionScope
 	Messages []ExtractionSourceMessage
 	BotName  string
+	// RefreshSources revalidates Messages and refreshes their author context before another model call.
+	// RefreshSources 在再次调用模型前重新校验 Messages 并更新同一作者的上下文。
+	RefreshSources func(context.Context) error
 	// Prompt is the pre-resolved immutable prompt for this extraction call.
 	// Prompt 是本次抽取调用预先解析的不可变 Prompt。
 	Prompt *ExtractionPrompt

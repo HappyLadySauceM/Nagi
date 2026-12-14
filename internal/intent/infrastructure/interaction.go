@@ -36,7 +36,7 @@ func (r *DecisionsRepo) ProjectConfirmedInteraction(ctx context.Context, outboun
 	// A conversation-scoped projector lock also serializes sibling replies to one anchor.
 	// 同一会话的投影锁同时串行处理引用同一锚点的回复。
 	var conversationID string
-	err = tx.QueryRow(ctx, `SELECT c.id FROM agent_outbound_messages o JOIN conversations c ON c.id=o.conversation_id WHERE o.id=$1 FOR KEY SHARE OF c`, outboundID).Scan(&conversationID)
+	err = tx.QueryRow(ctx, `SELECT c.id FROM agent_outbound_messages o JOIN conversations c ON c.id=o.conversation_id WHERE o.id=$1 AND o.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261214190000) FOR KEY SHARE OF c`, outboundID).Scan(&conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
