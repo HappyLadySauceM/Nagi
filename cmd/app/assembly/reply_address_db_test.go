@@ -159,7 +159,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			State     intentapp.RelationShadowInput
 			Questions map[string]json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Questions) != 14 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !hasFixtureSubjectQuestions(req.Questions) {
 			t.Error("invalid participation request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -175,7 +175,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 		}
 		choices := fixtureParticipationOptions(req.State.TriggerID, action)
 		choices["refs"] = refs
-		writeFixtureParticipation(w, choices)
+		writeFixtureParticipation(t, w, choices, req.Questions)
 	}))
 	defer modelServer.Close()
 	profile := models.Profile{ID: "fixture", Version: 1, Protocol: "systemone", Model: "fixture",

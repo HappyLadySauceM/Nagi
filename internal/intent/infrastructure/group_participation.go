@@ -55,7 +55,7 @@ var participationCriteria = map[string]string{
 	"transfer":            "发言人明确把同一任务交给其他人",
 	"task_context":        "需要原任务及其已送达回复",
 	"history":             "需要当前窗口以外的先前对话",
-	"personal_memory":     "需要当前发言人的个人事实或偏好",
+	"personal_memory":     "需要当前问题明确所指人物的个人事实或偏好",
 	"group_memory":        "需要获授权的当前群公共事实或约定",
 	"tool":                "需要检索、核实实时信息或执行任务",
 	"media":               "需要读取、处理或生成媒体",
@@ -92,6 +92,11 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 			}
 			questions[key] = systemOneQuestion{Type: "choice", Instructions: instructions + "\n" + contracts.HumanRecipientEvidencePrompt + req.HumanEvidenceReviewInstructions(),
 				Criteria: criteria}
+		case "memory_subjects":
+			for _, alias := range options {
+				questions[key+"."+alias] = systemOneQuestion{Type: "choice", Instructions: instructions + "\n" + req.SubjectInstructions + "\n本次所需个人记忆主体是否包含 " + alias + "？",
+					Criteria: map[string]string{"yes": "明确需要此人的个人记忆", "no": "此人不是明确所需的个人记忆主体"}}
+			}
 		case "information_needs", "capability_needs":
 			for _, option := range options {
 				questions[key+"."+option] = systemOneQuestion{Type: "choice",
@@ -111,7 +116,15 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 				}
 				criteria[option] = description
 			}
-			questions[key] = systemOneQuestion{Type: "choice", Instructions: instructions + "\n" + fieldInstructions[key],
+			field, _, _ := strings.Cut(key, ".")
+			instruction := instructions + "\n" + fieldInstructions[key]
+			if key == "action" || key == "subject_resolution" || key == "memory_category" || field == "mention_roles" {
+				instruction += "\n" + req.SubjectInstructions
+			}
+			if field == "mention_roles" {
+				instruction += "\n当前需要判断的别名是 " + strings.TrimPrefix(key, "mention_roles.") + "。"
+			}
+			questions[key] = systemOneQuestion{Type: "choice", Instructions: instruction,
 				Criteria: criteria}
 		}
 	}
@@ -190,9 +203,16 @@ func (c *SystemOneClient) GroupParticipation(ctx context.Context, req contracts.
 func encodeParticipationChoices(choices map[string]string) ([]byte, error) {
 	fields := make(map[string]any, len(choices))
 	needs := map[string][]string{"information_needs": {}, "capability_needs": {}}
+	roles := map[string]string{}
+	if _, ok := choices["subject_resolution"]; ok {
+		needs["memory_subjects"] = []string{}
+		fields["mention_roles"] = roles
+	}
 	for key, selected := range choices {
 		switch field, option, _ := strings.Cut(key, "."); field {
-		case "information_needs", "capability_needs":
+		case "mention_roles":
+			roles[option] = selected
+		case "information_needs", "capability_needs", "memory_subjects":
 			if selected == "yes" {
 				needs[field] = append(needs[field], option)
 			}

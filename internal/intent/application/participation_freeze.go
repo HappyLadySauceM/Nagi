@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
@@ -11,7 +13,7 @@ import (
 func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticipationFreeze {
 	freeze := &domain.GroupParticipationFreeze{
 		Version:     domain.GroupParticipationFreezeVersion,
-		NameAddress: window.NameAddress,
+		NameAddress: window.NameAddress, SubjectUsers: maps.Clone(window.subjectUsers),
 	}
 	freeze.Window, _ = json.Marshal(window)
 	rows := make(map[string]int64, len(window.Messages))
@@ -26,7 +28,7 @@ func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticip
 			for _, turn := range candidate.Turns {
 				freeze.Turns = append(freeze.Turns, domain.ParticipationTurn{
 					CandidateAlias: candidate.ID, SourceAlias: turn.SourceID, ReplyAlias: turn.ReplyID,
-					InteractionID: candidate.interactionID, Version: candidate.version,
+					MemorySubjects: slices.Clone(turn.memorySubjects), InteractionID: candidate.interactionID, Version: candidate.version,
 					SourceRowID: rows[turn.SourceID], ReplyRowID: rows[turn.ReplyID],
 				})
 			}
@@ -57,6 +59,7 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 		return window, false
 	}
 	window.NameAddress = freeze.NameAddress
+	window.subjectUsers = maps.Clone(freeze.SubjectUsers)
 	index := 0
 	for _, list := range [][]RelationShadowInteraction{window.Interactions, window.RecentExpired} {
 		for i := range list {
@@ -76,6 +79,7 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 				}
 				c.interactionID, c.version = b.InteractionID, b.Version
 				t.sourceRowID, t.replyRowID = b.SourceRowID, b.ReplyRowID
+				t.memorySubjects = slices.Clone(b.MemorySubjects)
 			}
 		}
 	}

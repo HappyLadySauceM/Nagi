@@ -30,7 +30,7 @@ func participationTestWindow() RelationShadowInput {
 			{ID: "m1", Sender: "member_1", PlatformMessageID: 101, Text: "火星有多大？"},
 			{ID: "m2", Sender: "agent", PlatformMessageID: 102, Text: "大约 6779 公里。"},
 			{ID: "m3", Sender: "member_2", PlatformMessageID: 103, Text: "这个游戏我玩过。"},
-			{ID: "m4", Sender: "member_1", PlatformMessageID: 104, Text: "你知道文明6嘛？"},
+			{ID: "m4", Sender: "member_1", PlatformMessageID: 104, rowID: 4, senderID: 1, Text: "你知道文明6嘛？"},
 		}, Interactions: []RelationShadowInteraction{{ID: "i1", interactionID: "first", version: 2, Turns: []RelationShadowTurn{{SourceID: "m1", ReplyID: "m2", Current: true, sourceRowID: 1, replyRowID: 2}}}}}
 }
 
@@ -216,7 +216,11 @@ func TestV4CandidateActionRestoresDeliveredIDs(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(&window)
 			}
-			p := ParseGroupParticipation(window, v4Answer("m4", tc.action, nil))
+			var fields map[string]any
+			if slices.Contains(window.Messages[3].QQ.Mentions, "member_2") {
+				fields = map[string]any{"mention_roles": map[string]string{"member_2": "addressee"}, "subject_resolution": "none", "memory_category": "general", "memory_subjects": []string{}}
+			}
+			p := ParseGroupParticipation(window, v4Answer("m4", tc.action, fields))
 			if p.Available != tc.available || p.GroupParticipation.Participation != tc.participation || p.GroupParticipation.CandidateBound != tc.bound {
 				t.Fatalf("classification %+v", p.GroupParticipation)
 			}
@@ -246,12 +250,17 @@ func TestV4OldTaskEffectAndNewActionAreIndependent(t *testing.T) {
 		t.Run(tc.action+"/"+tc.effect+"/"+tc.evidence, func(t *testing.T) {
 			window := participationTestWindow()
 			window.Messages[3].Text = "旧题不用继续了，顺便问新问题。"
+			roles := map[string]string{}
+			if tc.action == "to_other" {
+				window.Messages[3].QQ.Mentions = []string{"member_2"}
+				roles["member_2"] = "addressee"
+			}
 			refs := []string{"m4"}
 			if tc.evidence == "m1" {
 				refs = append(refs, "m1")
 			}
 			raw := v4Answer("m4", tc.action, map[string]any{"previous_task_effect": domain.PreviousTaskEffect{Effect: tc.effect, CandidateID: "t2"},
-				"task_effect_evidence": tc.evidence, "refs": refs})
+				"task_effect_evidence": tc.evidence, "refs": refs, "mention_roles": roles, "subject_resolution": "none", "memory_category": "general", "memory_subjects": []string{}})
 			cls := ParseGroupParticipation(window, raw)
 			p := cls.GroupParticipation
 			if !cls.Available || p.Relation != tc.relation || (p.TaskEffectTarget != nil) != tc.closed || p.Binding != nil ||
@@ -300,7 +309,8 @@ func TestV4HumanRecipientEvidenceCompetesWithDeliveredTask(t *testing.T) {
 			reviews := 0
 			cls, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
 				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "recall",
-					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2"}), nil
+					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2",
+					"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": []string{"member_1"}}), nil
 			}, func(plan ParticipationReview) ([]byte, error) {
 				reviews++
 				req := plan.Request()
@@ -384,7 +394,8 @@ func TestV4IndependentInformationAndCapabilityNeeds(t *testing.T) {
 			t.Fatalf("missing information conflict: %+v", review)
 		}
 		return v4Answer("m14", "new_to_bot", map[string]any{"memory_action": "recall",
-			"information_needs": []string{"personal_memory", "group_memory"}, "capability_needs": []string{"tool", "media"}}), nil
+			"information_needs": []string{"personal_memory", "group_memory"}, "capability_needs": []string{"tool", "media"},
+			"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "food", "memory_subjects": []string{"member_1"}}), nil
 	})
 	p := got.GroupParticipation
 	if err != nil || audit.ReviewStatus != "applied" || p.Binding != nil || p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 ||
@@ -453,7 +464,8 @@ func TestV4PersonalRecallUsesRecentListenerWithoutOldTaskBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			window := dialogue85Window()
 			window.Messages[1].Text = tc.priorReply
-			overrides := map[string]any{"memory_action": "recall", "information_needs": []string{"personal_memory"}}
+			overrides := map[string]any{"memory_action": "recall", "information_needs": []string{"personal_memory"},
+				"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "food", "memory_subjects": []string{"member_1"}}
 			got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
 				return v4Answer("m14", "to_other", overrides), nil
 			}, func(review ParticipationReview) ([]byte, error) {
@@ -578,7 +590,8 @@ func TestV4OptionalParticipationNeedsAnOpeningAndAuthority(t *testing.T) {
 		{name: "needs unavailable history", social: "open_help", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"information_needs": []string{"history"}}},
 		{name: "given to another person", social: "open_help", reason: domain.ReasonFocusOther, prepare: func(w *RelationShadowInput, _ *domain.Input) {
 			w.Messages[3].QQ.Replies = []string{"m3"}
-		}},
+		}, overrides: map[string]any{"mention_roles": map[string]string{"member_2": "addressee"}, "subject_resolution": "none",
+			"memory_category": "general", "memory_subjects": []string{}}},
 		{name: "cooldown", social: "open_help", reason: domain.ReasonRateLimited, prepare: func(_ *RelationShadowInput, in *domain.Input) {
 			in.Engine.ProactiveMinIntervalMS = 30000
 			in.Activity.LastReplyAt = in.Now.Add(-time.Second)
@@ -641,7 +654,9 @@ func TestV4SocialInvitationAndListeningKeepTasksSeparate(t *testing.T) {
 	}
 	requireAction(window, invitation, domain.ParticipationRequired, true)
 	window.Messages[3].QQ.Replies = []string{"m3"}
-	requireAction(window, invitation, domain.ParticipationSilent, true)
+	requireAction(window, v4Answer("m4", "social_return@t2", map[string]any{"social_intent": "celebrate",
+		"mention_roles": map[string]string{"member_2": "addressee"}, "subject_resolution": "none",
+		"memory_category": "general", "memory_subjects": []string{}}), domain.ParticipationSilent, true)
 	window.Messages[3].QQ.Replies = nil
 	window.Messages[3].AtMS = (5 * time.Minute).Milliseconds()
 	requireAction(window, invitation, "", false)
@@ -670,7 +685,7 @@ func TestV4KeepsVerifiedHumanAddressBeforeReview(t *testing.T) {
 		wantReview   bool
 	}{
 		{name: "same speaker quoted a human after the bot reply"},
-		{name: "same speaker mentioned a visible human", alter: func(in *RelationShadowInput) {
+		{name: "ambiguous mention cannot establish the previous listener", wantReview: true, alter: func(in *RelationShadowInput) {
 			in.Messages[3].QQ = RelationShadowQQFacts{Mentions: []string{"member_2"}}
 		}},
 		{name: "third person's later address does not change the speaker's recipient", alter: func(in *RelationShadowInput) {
@@ -742,5 +757,93 @@ func TestV4KeepsVerifiedHumanAddressBeforeReview(t *testing.T) {
 				t.Fatalf("verified human address did not preserve the no-reply decision: %+v", answer.GroupParticipation)
 			}
 		})
+	}
+}
+
+func TestDialogueV5SeparatesThirdPersonFromTheListener(t *testing.T) {
+	in := dialogue85Window()
+	in.subjectUsers = map[string]int64{"member_1": 1, "member_2": 55, "agent": 9}
+	trigger := &in.Messages[2]
+	trigger.Text = "你知道 @member_2 平常玩什么吗"
+	trigger.QQ.Mentions = []string{"member_2"}
+	raw := func(action string, role domain.MentionRole) []byte {
+		return v4Answer(in.TriggerID, action, map[string]any{
+			"subject_resolution": "resolved", "memory_subjects": []string{"member_2"}, "memory_category": "game",
+			"mention_roles":     map[string]domain.MentionRole{"member_2": role},
+			"information_needs": []string{"personal_memory"}, "memory_action": "recall",
+		})
+	}
+	initial := raw("to_other", domain.MentionReferent)
+	attempts := 0
+	classification, audit, err := RunDialogueParticipation(in, func() ([]byte, error) { return initial, nil },
+		func(review ParticipationReview) ([]byte, error) {
+			attempts++
+			if !slices.Contains(review.Reasons, DialogueConflictAddress) || review.Window.Messages[0].ID != "m12" {
+				t.Fatalf("expected delivered turn and recipient conflict: %+v", review)
+			}
+			return raw("new_to_bot", domain.MentionReferent), nil
+		})
+	if err != nil || attempts != 1 || audit.FinalStage != "review" {
+		t.Fatalf("review = %+v (%v)", audit, err)
+	}
+	rule := domain.EvaluateParticipationRules(domain.Input{Task: domain.Task{Kind: "group", BotID: 9, Segments: []ob.Segment{ob.At(55)}},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}}, classification, domain.MetadataSignals{})
+	p := classification.GroupParticipation
+	plan := domain.PlanReply(rule.Action, p)
+	if rule.Action != domain.DecisionReply || plan.Binding != nil || plan.SubjectResolution != domain.SubjectResolved || len(plan.MemorySubjects) != 1 {
+		t.Fatalf("unexpected plan: %+v, rule=%+v", plan, rule)
+	}
+	if subject := plan.MemorySubjects[0]; subject.UserID != 55 || subject.Role != domain.MentionReferent ||
+		subject.EvidenceRowID != trigger.rowID || subject.EvidenceMessageID != trigger.PlatformMessageID || subject.Category != "game" {
+		t.Fatalf("invalid verified subject: %+v", subject)
+	}
+
+	unavailable, audit, err := RunDialogueParticipation(in, func() ([]byte, error) { return initial, nil },
+		func(ParticipationReview) ([]byte, error) { return nil, context.DeadlineExceeded })
+	if err != nil || audit.ReviewStatus != "timeout" || unavailable.GroupParticipation.Participation != domain.ParticipationSilent ||
+		unavailable.GroupParticipation.Closure != nil {
+		t.Fatalf("failed review changed participation or released the turn: %+v (%+v, %v)", unavailable.GroupParticipation, audit, err)
+	}
+}
+
+func TestDialogueV5SubjectLimitAndContinuation(t *testing.T) {
+	in := dialogue85Window()
+	in.subjectUsers = map[string]int64{"member_1": 1, "member_2": 55, "member_3": 56, "member_4": 57}
+	trigger := &in.Messages[2]
+	trigger.QQ.Mentions = []string{"member_2", "member_3", "member_4"}
+	roles := map[string]domain.MentionRole{"member_2": domain.MentionReferent, "member_3": domain.MentionReferent, "member_4": domain.MentionReferent}
+	answer := func(action string, subjects []string, roles map[string]domain.MentionRole) *domain.GroupParticipationResult {
+		t.Helper()
+		return ParseGroupParticipation(in, v4Answer(in.TriggerID, action, map[string]any{
+			"mention_roles": roles, "subject_resolution": "resolved", "memory_subjects": subjects,
+			"memory_category": "game", "memory_action": "recall", "information_needs": []string{"personal_memory"},
+		})).GroupParticipation
+	}
+	for _, aliases := range [][]string{{"member_2", "member_3", "member_4"}, {"member_1", "member_2", "member_3"}} {
+		p := answer("new_to_bot", aliases, roles)
+		if p.SubjectResolution != domain.SubjectResolved || len(p.MemorySubjects) != 3 {
+			t.Fatalf("could not resolve three selected people: %+v", p)
+		}
+	}
+	p := answer("new_to_bot", []string{"member_1", "member_2", "member_3", "member_4"}, roles)
+	if p.SubjectResolution != domain.SubjectAmbiguous || len(p.MemorySubjects) != 0 {
+		t.Fatalf("over-limit subjects should be clarified together: %+v", p)
+	}
+	first := answer("new_to_bot", []string{"member_2"}, roles)
+	in.Interactions[0].Turns[0].memorySubjects = first.MemorySubjects
+	trigger.QQ.Mentions = nil
+	roles = map[string]domain.MentionRole{}
+	p = answer("follow_up@t13", []string{"member_2"}, roles)
+	if p.SubjectResolution != domain.SubjectResolved || len(p.MemorySubjects) != 1 || p.MemorySubjects[0].EvidenceKind != domain.SubjectContinuation ||
+		p.MemorySubjects[0].OriginalEvidenceKind != domain.SubjectMention {
+		t.Fatalf("completed task did not retain original proof: %+v", p)
+	}
+	p = answer("new_to_bot", []string{"member_2"}, roles)
+	if p.SubjectResolution != domain.SubjectAmbiguous || len(p.MemorySubjects) != 0 {
+		t.Fatalf("new request inherited an old subject: %+v", p)
+	}
+	in.Messages[0].Sender = "different_speaker"
+	if choices := GroupParticipationRequest(in).Choices["memory_subjects"]; slices.Contains(choices, "member_2") {
+		t.Fatalf("another speaker's subject became a candidate: %v", choices)
 	}
 }

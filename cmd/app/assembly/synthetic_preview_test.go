@@ -55,7 +55,8 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 			}
 			choices := fixtureParticipationOptions(req.State.TriggerID, "new_to_bot")
 			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
-			writeFixtureParticipation(w, choices)
+			choices["subject_resolution"], choices["memory_subjects.member_1"] = "resolved", "yes"
+			writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
 		case "/v1/chat/completions":
 			generations.Add(1)
 			var req struct {
@@ -154,7 +155,8 @@ func TestSyntheticDispatchAuthorization(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dispatched.Add(1)
 		var req struct {
-			State struct {
+			Questions map[string]json.RawMessage
+			State     struct {
 				TriggerID string `json:"trigger_id"`
 			}
 		}
@@ -163,7 +165,7 @@ func TestSyntheticDispatchAuthorization(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		writeFixtureParticipation(w, fixtureParticipationOptions(req.State.TriggerID, "new_to_bot"))
+		writeFixtureParticipation(t, w, fixtureParticipationOptions(req.State.TriggerID, "new_to_bot"), req.Questions)
 	}))
 	defer upstream.Close()
 	cfg := &config.Config{
@@ -215,7 +217,7 @@ func writeFixtureOpenAIDecisions(t *testing.T, w http.ResponseWriter, data json.
 	}
 	answers := make([]map[string]string, 0, len(questions))
 	for _, question := range questions {
-		value := selected[question.Name]
+		value := fixtureParticipationChoice(question.Name, selected)
 		if question.Type != "choice" || len(question.Choices) < 2 ||
 			!slices.ContainsFunc(question.Choices, func(c struct{ Value string }) bool { return c.Value == value }) {
 			t.Errorf("question %q did not offer fixture choice %q", question.Name, value)

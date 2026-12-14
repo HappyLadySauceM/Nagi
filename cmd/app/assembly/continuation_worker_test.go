@@ -225,7 +225,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 						case tc.review || tc.ambiguous && tc.reply:
 							choices["memory_action"] = "recall"
 							if strings.Contains(req.Questions["action"].Instructions, "独立核对") {
-								choices["information_needs.personal_memory"] = "yes"
+								choices["information_needs.personal_memory"], choices["subject_resolution"] = "yes", "resolved"
+								choices["memory_subjects."+state.Messages[len(state.Messages)-1].Sender] = "yes"
 							}
 						case tc.ambiguous || tc.otherOwner:
 							choices["action"] = "uncertain"
@@ -234,8 +235,15 @@ func TestContinuationIngressWorker(t *testing.T) {
 						}
 					}
 					answers := map[string]any{}
-					for key, answer := range choices {
-						if _, ok := req.Questions[key].Criteria[answer]; !ok {
+					for key, question := range req.Questions {
+						answer := fixtureParticipationChoice(key, choices)
+						if key == "human_recipient_evidence" {
+							answer = "none"
+						}
+						if tc.foreign && strings.HasPrefix(key, "mention_roles.") {
+							answer = "addressee"
+						}
+						if _, ok := question.Criteria[answer]; !ok {
 							t.Errorf("SystemOne field %s lacks expected choice %s", key, answer)
 						}
 						field := "choice"
@@ -409,7 +417,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					must(err)
 					expected, err := json.Marshal(recorded.Questions)
 					must(err)
-					if !bytes.Equal(actual, expected) || len(got.Questions) != 14 {
+					if !bytes.Equal(actual, expected) || !hasFixtureSubjectQuestions(got.Questions) {
 						t.Fatal("HTTP questions differ from the frozen options")
 					}
 				default:

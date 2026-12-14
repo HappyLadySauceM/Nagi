@@ -82,12 +82,12 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				return
 			}
 			if _, participated := wire.Questions["action"]; participated {
-				if len(wire.Questions) != 14 || wire.State.TriggerID == "" {
+				if !hasFixtureSubjectQuestions(wire.Questions) || wire.State.TriggerID == "" {
 					t.Error("image description must feed one V4 participation decision")
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				writeFixtureParticipation(w, fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot"))
+				writeFixtureParticipation(t, w, fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot"), wire.Questions)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})

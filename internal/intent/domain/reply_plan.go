@@ -21,12 +21,51 @@ type ReplyMaterial struct {
 	Role                       string
 }
 
+type SubjectResolution string
+type SubjectEvidenceKind string
+type MentionRole string
+
+const (
+	SubjectResolved  SubjectResolution = "resolved"
+	SubjectAmbiguous SubjectResolution = "ambiguous"
+	SubjectNone      SubjectResolution = "none"
+
+	SubjectMention      SubjectEvidenceKind = "mention"
+	SubjectQuote        SubjectEvidenceKind = "quote"
+	SubjectContinuation SubjectEvidenceKind = "continuation"
+	SubjectSelf         SubjectEvidenceKind = "self"
+
+	MentionAddressee MentionRole = "addressee"
+	MentionReferent  MentionRole = "referent"
+	MentionBoth      MentionRole = "both"
+	MentionUncertain MentionRole = "uncertain"
+)
+
+// MemorySubject identifies a person through verified source evidence. A continuation retains the original evidence.
+// MemorySubject 由核验过的消息证据确定人物。延续同一任务时保留原证据。
+type MemorySubject struct {
+	UserID                   int64
+	Alias                    string
+	EvidenceRowID            int64
+	EvidenceMessageID        int64
+	EvidenceTriggerRowID     int64
+	EvidenceTriggerMessageID int64
+	EvidenceKind             SubjectEvidenceKind
+	OriginalEvidenceKind     SubjectEvidenceKind
+	Role                     MentionRole
+	Category                 string
+}
+
 type ReplyNeeds struct {
-	InformationNeeds []string `json:"information_needs,omitempty"`
-	CapabilityNeeds  []string `json:"capability_needs,omitempty"`
+	SubjectResolution SubjectResolution `json:"subject_resolution,omitempty"`
+	MemorySubjects    []MemorySubject   `json:"memory_subjects,omitempty"`
+	InformationNeeds  []string          `json:"information_needs,omitempty"`
+	CapabilityNeeds   []string          `json:"capability_needs,omitempty"`
 }
 
 type ReplyPlan struct {
+	SubjectResolution                            SubjectResolution
+	MemorySubjects                               []MemorySubject
 	Participation, ReplyStyle, Action, Addressee string
 	SocialIntent                                 string
 	Binding                                      *GroupTurnBinding
@@ -69,6 +108,10 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 	}
 	plan.Action, _, _ = strings.Cut(result.Action, "@")
 	plan.Addressee, plan.SocialIntent = result.Addressee, result.SocialIntent
+	plan.SubjectResolution = result.SubjectResolution
+	if result.SubjectResolution == SubjectResolved {
+		plan.MemorySubjects = slices.Clone(result.MemorySubjects)
+	}
 	plan.InformationNeeds = slices.Clone(result.InformationNeeds)
 	plan.CapabilityNeeds = slices.Clone(result.CapabilityNeeds)
 	if result.CandidateBound && result.TaskScope != "new_request" {
@@ -81,7 +124,7 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 		plan.TaskMaterials = slices.Clone(result.TaskMaterials)
 	}
 	switch {
-	case result.MessageState == MessageStateIncomplete:
+	case result.SubjectResolution == SubjectAmbiguous || result.MessageState == MessageStateIncomplete:
 		plan.ReplyStyle = ReplyStyleClarify
 	case plan.Action == "direct_social" && result.SocialIntent == SocialListening:
 		plan.ReplyStyle = ReplyStyleListen

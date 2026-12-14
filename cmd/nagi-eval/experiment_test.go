@@ -262,7 +262,7 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("answer@t2")) {
 			t.Errorf("missing production window or reply path: %v", err)
 		}
-		writeSystemOneParticipation(t, w, "answer@t2", "ordinary", "", "m3", false)
+		writeSystemOneParticipation(t, w, "answer@t2", "ordinary", "", "m3", false, nil, body)
 	}))
 	defer server.Close()
 	var out bytes.Buffer
@@ -295,8 +295,9 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				writeSystemOneParticipation(t, w, "to_group", "ordinary", "open_help", "m1", false)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				writeSystemOneParticipation(t, w, "to_group", "ordinary", "open_help", "m1", false, nil, body)
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -323,7 +324,7 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 	}
 }
 
-func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, path, social, refs string, hasHumanRecipientQuestion bool) {
+func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, path, social, refs string, hasHumanRecipientQuestion bool, subjectChoices map[string]string, request []byte) {
 	t.Helper()
 	if social == "" {
 		social = "none"
@@ -334,6 +335,25 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, pa
 		"information_needs.personal_memory": "no", "information_needs.group_memory": "no",
 		"capability_needs.tool": "no", "capability_needs.media": "no",
 		"social_intent": social, "memory_action": "none", "control": "none", "refs": refs,
+	}
+	options["subject_resolution"], options["memory_category"] = "none", "general"
+	var model struct{ Questions map[string]json.RawMessage }
+	if json.Unmarshal(request, &model) != nil {
+		t.Error("invalid systemone request")
+	}
+	for field := range model.Questions {
+		if strings.HasPrefix(field, "memory_subjects.") {
+			options[field] = "no"
+		}
+		if strings.HasPrefix(field, "mention_roles.") {
+			options[field] = "uncertain"
+			if action == "to_other" {
+				options[field] = "addressee"
+			}
+		}
+	}
+	for field, value := range subjectChoices {
+		options[field] = value
 	}
 	if hasHumanRecipientQuestion {
 		options["human_recipient_evidence"] = "none"
@@ -407,7 +427,7 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 				if requests.Add(1) == 2 {
 					path = "history_or_memory"
 				}
-				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3", false)
+				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3", false, nil, raw)
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -459,7 +479,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 		{false, "rejected", "reply", "reply", "ordinary", 2, true},
 		{true, "applied", "reply", "reply", "ordinary", 2, true},
 		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
-		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{false, "applied", "silent", "silent", "ordinary", 2, true},
 		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
@@ -521,7 +541,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 			return
 		}
 		action, route := "to_other", "ordinary"
-		if !isReview && (tc.calls == 2 || tc.reviewStatus == "budget_skipped") {
+		if !isReview && tc.first == "reply" {
 			action, route = "new_to_bot", "recall_without_need"
 		}
 		if isReview && tc.reviewBot {
@@ -531,7 +551,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 			route = "invalid_control"
 		}
 		_, hasHumanRecipientQuestion := wire.Questions["human_recipient_evidence"]
-		writeSystemOneParticipation(t, w, action, route, "", wire.State.TriggerID, hasHumanRecipientQuestion)
+		writeSystemOneParticipation(t, w, action, route, "", wire.State.TriggerID, hasHumanRecipientQuestion, nil, raw)
 	}))
 	defer server.Close()
 	budget := 0
@@ -595,7 +615,7 @@ func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
 		}
 		payloads <- string(raw)
 		_, hasHumanRecipientQuestion := req.Questions["human_recipient_evidence"]
-		writeSystemOneParticipation(t, w, "to_other", "ordinary", "", req.State.Trigger, hasHumanRecipientQuestion)
+		writeSystemOneParticipation(t, w, "to_other", "ordinary", "", req.State.Trigger, hasHumanRecipientQuestion, nil, raw)
 	}))
 	defer server.Close()
 	collect := func() []string {
@@ -708,8 +728,19 @@ func TestV41PreferenceDiagnosticProjectsConversationEvidence(t *testing.T) {
 				!slices.Equal(expected.MemorySubjects, []string{wantSubject}) {
 				t.Fatalf("lost distinction between speaker, bot, and queried subject: %+v", window.Messages)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				writeSystemOneParticipation(t, w, "new_to_bot", "history_or_memory", "", "m3", false)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				alias := window.Messages[2].Sender
+				category := "food"
+				options := map[string]string{"subject_resolution": "resolved", "information_needs.personal_memory": "yes", "memory_action": "recall"}
+				if wantMentions > 0 {
+					alias = window.Messages[2].QQ.Mentions[0]
+					options["mention_roles."+alias] = "referent"
+					category = "game"
+				}
+				options["memory_subjects."+alias] = "yes"
+				options["memory_category"] = category
+				writeSystemOneParticipation(t, w, "new_to_bot", "ordinary", "", "m3", false, options, raw)
 			}))
 			defer server.Close()
 			model, err := infra.NewSystemOneClient(infra.SystemOneConfig{Endpoint: server.URL, Model: "fixture"}, slog.New(slog.DiscardHandler))
@@ -722,11 +753,9 @@ func TestV41PreferenceDiagnosticProjectsConversationEvidence(t *testing.T) {
 				t.Fatalf("invalid diagnostic result or carried the presence check into the new task: %+v, %v", result, err)
 			}
 			if !slices.Contains(expected.AcceptableActions, result.Outcome) || !slices.Contains(expected.AcceptableAddressees, result.Target) ||
-				!slices.Contains(expected.AcceptableReplyPaths, result.ReplyPath) {
-				if id != "general-107" {
-					t.Fatalf("explicit bot address lost: %+v", result)
-				}
-				t.Logf("baseline routing gap: action=%s addressee=%s path=%s reason=%s", result.Outcome, result.Target, result.ReplyPath, result.Reason)
+				!slices.Contains(expected.AcceptableReplyPaths, result.ReplyPath) || result.SubjectResolution != "resolved" ||
+				!slices.Equal(expected.MemorySubjects, result.MemorySubjects) {
+				t.Fatalf("routing or subject lost: %+v", result)
 			}
 		})
 	}

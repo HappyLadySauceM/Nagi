@@ -18,7 +18,11 @@ func TestNameReferenceDoesNotForceReply(t *testing.T) {
 			h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "test" }
 			task := groupTask(404)
 			task.Message.Text, task.Message.CreatedAt = tc.text, time.Now()
-			h.decider.semantic = nameCallAnswer(t, "bot")
+			replyTo := "bot"
+			if tc.text == "Nagi，谢谢啦！" {
+				replyTo = "ack"
+			}
+			h.decider.semantic = nameCallAnswer(t, replyTo)
 			if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 				t.Fatal(err)
 			}

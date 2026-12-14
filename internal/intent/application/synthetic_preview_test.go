@@ -9,6 +9,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
 type syntheticModelStub func(context.Context, contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error)
@@ -103,7 +104,8 @@ func TestSyntheticGenerationUsesSelectedTaskAndPersonalEvidenceIndependently(t *
 					}
 				}
 				if tc.recall {
-					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "recall"}
+					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "recall",
+						"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": r.Choices["memory_subjects"]}
 				}
 				return v4Answer(r.TriggerID, action, fields), domain.SemanticUsage{}, nil
 			})
@@ -160,7 +162,13 @@ func TestSyntheticGenerationUsesSelectedTaskAndPersonalEvidenceIndependently(t *
 
 func TestSyntheticNewRequestKeepsOnlyExplicitQuote(t *testing.T) {
 	model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-		return v4Answer(r.TriggerID, "new_to_bot", nil), domain.SemanticUsage{}, nil
+		roles := map[string]string{}
+		for field := range r.Choices {
+			if alias, ok := strings.CutPrefix(field, "mention_roles."); ok {
+				roles[alias] = "referent"
+			}
+		}
+		return v4Answer(r.TriggerID, "new_to_bot", map[string]any{"mention_roles": roles, "subject_resolution": "none", "memory_category": "general", "memory_subjects": []string{}}), domain.SemanticUsage{}, nil
 	})
 	preview := NewSyntheticPreview(model, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
 		if len(in.History) != 1 || in.History[0].MessageID != 3 || in.Task.ReplyPlan.NeedsInformation("history") ||
@@ -219,5 +227,24 @@ func TestSyntheticParticipationProjectsPausedTaskAndSeparateInvitation(t *testin
 		frozen.Interactions[1].TaskState != contracts.InteractionAwaitingInput ||
 		frozen.Interactions[1].Turns[0].Kind != "material" {
 		t.Fatalf("lost task or invitation state during replay: %+v (restored=%t)", frozen.Interactions, ok)
+	}
+}
+
+func TestSyntheticStructuredMentionsPreservePlacementAndLongAliases(t *testing.T) {
+	sample := contracts.SyntheticCase{ID: "mention-placement", State: contracts.SyntheticDialogueState{
+		SelfSender: "bot", TriggerID: "question", DecisionAtMS: 1,
+		Messages: []contracts.SyntheticMessage{{ID: "question", Sender: "speaker", AtMS: 1,
+			Text:     "你听过 @阿梨 和 @阿梨子 的演出吗？@阿梨子同学 @未核实",
+			Mentions: []string{"阿梨", "阿梨子", "另一人"}}},
+	}}
+	in, err := PrepareSyntheticParticipation(sample, domain.CallIdentity{}, domain.EngineConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	segs := in.Task.Segments
+	if len(segs) != 6 || segs[0].Type != ob.SegAt || segs[1].Data["text"] != "你听过 " ||
+		segs[2].Type != ob.SegAt || segs[3].Data["text"] != " 和 " || segs[4].Type != ob.SegAt ||
+		segs[5].Data["text"] != " 的演出吗？@阿梨子同学 @未核实" || segs[2].Data["qq"] == segs[4].Data["qq"] {
+		t.Fatalf("structured mentions moved, collided with a longer alias, or assigned identity to text alone: %+v", segs)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 6
+const GroupParticipationFreezeVersion = 7
 
 const RetiredIntentPolicy = "retired_intent_policy"
 
@@ -24,6 +24,7 @@ type GroupParticipationFreeze struct {
 	Version                int                    `json:"version"`
 	Window                 json.RawMessage        `json:"window"`
 	Messages               []ParticipationMessage `json:"messages"`
+	SubjectUsers           map[string]int64       `json:"subject_users,omitempty"`
 	Turns                  []ParticipationTurn    `json:"turns,omitempty"`
 	Images                 []ParticipationImage   `json:"images,omitempty"`
 	First                  ParticipationCall      `json:"first"`
@@ -41,21 +42,25 @@ type PreviousTaskEffect struct {
 }
 
 type ParticipationDecision struct {
-	HumanRecipientEvidence string             `json:"human_recipient_evidence,omitempty"`
-	TaskEffectEvidence     string             `json:"task_effect_evidence,omitempty"`
-	PreviousTaskProgress   string             `json:"previous_task_progress,omitempty"`
-	Action                 string             `json:"action,omitempty"`
-	PreviousTaskEffect     PreviousTaskEffect `json:"previous_task_effect,omitzero"`
-	InformationNeeds       []string           `json:"information_needs"`
-	CapabilityNeeds        []string           `json:"capability_needs"`
-	SocialIntent           string             `json:"social_intent,omitempty"`
-	MemoryAction           string             `json:"memory_action,omitempty"`
-	Addressee              string             `json:"addressee"`
-	Relation               string             `json:"relation"`
-	ResponseNeed           string             `json:"response_need"`
-	ReplyPath              ReplyPath          `json:"reply_path"`
-	Control                string             `json:"control"`
-	Refs                   []string           `json:"refs"`
+	SubjectResolution      SubjectResolution      `json:"subject_resolution,omitempty"`
+	MemorySubjects         []string               `json:"memory_subjects,omitempty"`
+	MentionRoles           map[string]MentionRole `json:"mention_roles,omitempty"`
+	MemoryCategory         string                 `json:"memory_category,omitempty"`
+	HumanRecipientEvidence string                 `json:"human_recipient_evidence,omitempty"`
+	TaskEffectEvidence     string                 `json:"task_effect_evidence,omitempty"`
+	PreviousTaskProgress   string                 `json:"previous_task_progress,omitempty"`
+	Action                 string                 `json:"action,omitempty"`
+	PreviousTaskEffect     PreviousTaskEffect     `json:"previous_task_effect,omitzero"`
+	InformationNeeds       []string               `json:"information_needs"`
+	CapabilityNeeds        []string               `json:"capability_needs"`
+	SocialIntent           string                 `json:"social_intent,omitempty"`
+	MemoryAction           string                 `json:"memory_action,omitempty"`
+	Addressee              string                 `json:"addressee"`
+	Relation               string                 `json:"relation"`
+	ResponseNeed           string                 `json:"response_need"`
+	ReplyPath              ReplyPath              `json:"reply_path"`
+	Control                string                 `json:"control"`
+	Refs                   []string               `json:"refs"`
 }
 
 type DialogueAudit struct {
@@ -97,6 +102,7 @@ type ParticipationMessage struct {
 }
 
 type ParticipationTurn struct {
+	MemorySubjects                          []MemorySubject `json:",omitempty"`
 	CandidateAlias, SourceAlias, ReplyAlias string
 	InteractionID                           string
 	Version, SourceRowID, ReplyRowID        int64

@@ -465,7 +465,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			return
 		}
 		state := req.State
-		if state.TriggerID == "" || len(req.Questions) != 14 {
+		if state.TriggerID == "" || !hasFixtureSubjectQuestions(req.Questions) {
 			http.Error(w, "missing trigger or questions", http.StatusBadRequest)
 			return
 		}
@@ -488,7 +488,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 		if sendTool && action == "new_to_bot" {
 			choices["capability_needs.tool"] = "yes"
 		}
-		writeFixtureParticipation(w, choices)
+		writeFixtureParticipation(t, w, choices, req.Questions)
 	}))
 	defer upstream.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

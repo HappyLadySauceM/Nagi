@@ -65,7 +65,8 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 			result.Action = intentcontracts.ReplyInputCancel
 		case pendingBound && (wire.Action == "answer@pending" || wire.Action == "revise@pending") && supportedReplyInput(origin, update):
 			result.Action = intentcontracts.ReplyInputAdd
-			result.Needs = intentdomain.ReplyNeeds{InformationNeeds: wire.InformationNeeds, CapabilityNeeds: wire.CapabilityNeeds}
+			result.Needs = intentdomain.ReplyNeeds{InformationNeeds: p.InformationNeeds, CapabilityNeeds: p.CapabilityNeeds,
+				SubjectResolution: p.SubjectResolution, MemorySubjects: p.MemorySubjects}
 			if slices.Contains(wire.InformationNeeds, "history") {
 				for _, source := range slices.Concat(snapshot.Input.Recent, snapshot.Input.GroupParticipationEvidence) {
 					if source.RowID > 0 && source.RowID < result.OriginRowID && source.SenderID == task.Message.SenderID &&
@@ -212,6 +213,13 @@ func (e ReplyInputMerger) generate(ctx context.Context, task intentdomain.Task, 
 			slices.SortStableFunc(history, func(a, b intentdomain.Message) int {
 				return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
 			})
+		}
+		if needs.SubjectResolution == intentdomain.SubjectResolved || needs.SubjectResolution == intentdomain.SubjectAmbiguous {
+			plan.SubjectResolution, plan.MemorySubjects = needs.SubjectResolution, slices.Clone(needs.MemorySubjects)
+			if needs.SubjectResolution == intentdomain.SubjectAmbiguous {
+				plan.ReplyStyle = intentdomain.ReplyStyleClarify
+				plan.InformationNeeds = slices.DeleteFunc(plan.InformationNeeds, func(need string) bool { return need == "personal_memory" })
+			}
 		}
 		plan.Supplements = nil
 		for _, member := range members {

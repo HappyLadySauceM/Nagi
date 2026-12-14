@@ -21,7 +21,7 @@ func nameCallAnswer(t *testing.T, addressee string) SemanticDecider {
 		if err != nil {
 			t.Fatal(err)
 		}
-		action := map[string]string{"bot": "new_to_bot", "group": "to_group", "other": "to_other", "unknown": "uncertain"}[addressee]
+		action := map[string]string{"bot": "new_to_bot", "group": "to_group", "other": "to_other", "unknown": "uncertain", "ack": "ack"}[addressee]
 		answer, _, err := RunDialogueParticipation(window, func() ([]byte, error) {
 			return v4Answer(window.TriggerID, action, nil), nil
 		}, nil)

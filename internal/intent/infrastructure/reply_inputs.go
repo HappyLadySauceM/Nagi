@@ -300,6 +300,10 @@ func (r *DecisionsRepo) ApplyReplyInputDecision(ctx context.Context, task domain
  'needs',CASE WHEN $3 THEN jsonb_build_object(
     'information_needs',COALESCE(reply_input_state#>'{needs,information_needs}','[]'::jsonb)||COALESCE($4::jsonb->'information_needs','[]'::jsonb),
     'capability_needs',COALESCE(reply_input_state#>'{needs,capability_needs}','[]'::jsonb)||COALESCE($4::jsonb->'capability_needs','[]'::jsonb))
+    || CASE WHEN $4::jsonb->>'subject_resolution' IN ('resolved','ambiguous')
+       THEN jsonb_build_object('subject_resolution',$4::jsonb->'subject_resolution','memory_subjects',$4::jsonb->'memory_subjects')
+       ELSE jsonb_strip_nulls(jsonb_build_object('subject_resolution',reply_input_state#>'{needs,subject_resolution}',
+                                           'memory_subjects',reply_input_state#>'{needs,memory_subjects}')) END
    ELSE COALESCE(reply_input_state->'needs','{}'::jsonb) END,
  'history_rows',CASE WHEN $3 THEN COALESCE(reply_input_state->'history_rows','[]'::jsonb)||COALESCE(NULLIF($6::jsonb,'null'::jsonb),'[]'::jsonb)
    ELSE COALESCE(reply_input_state->'history_rows','[]'::jsonb) END,
@@ -437,11 +441,19 @@ func (r *DecisionsRepo) WithReplyPlanDisclosure(ctx context.Context, task domain
 
 func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) error {
 	plan := task.ReplyPlan
-	if plan == nil || (plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials) == 0) {
+	if plan == nil || (plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) == 0) {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
 		return err
+	}
+	if len(plan.MemorySubjects) > 0 {
+		if err := checkReplySubjects(ctx, tx, task); err != nil {
+			return err
+		}
+	}
+	if plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials) == 0 {
+		return nil
 	}
 	if plan.Binding != nil {
 		var valid bool
@@ -501,6 +513,69 @@ func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) e
 		return err
 	}
 	if !allowed {
+		return contracts.ErrReplyInputPolicyChanged
+	}
+	return nil
+}
+
+func checkReplySubjects(ctx context.Context, tx *db.Tx, task domain.Task) error {
+	plan := task.ReplyPlan
+	subjects, err := json.Marshal(plan.MemorySubjects)
+	if err != nil {
+		return err
+	}
+	var valid bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(
+  SELECT 1 FROM conversations c
+  JOIN message_jobs j ON j.id=$1 AND j.claim_token=$2 AND j.status='processing'
+    AND NOT j.source_recalled AND j.lease_expires_at>clock_timestamp()
+  JOIN messages current ON current.id=j.incoming_message_id AND current.conversation_id=c.id AND current.bot_id=c.bot_id
+  JOIN LATERAL (SELECT enabled,store_messages,allow_history_read,reply_mode,version,scope_id
+    FROM scope_policies WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id)
+    ORDER BY scope_id DESC LIMIT 1) p ON p.enabled AND p.store_messages AND p.reply_mode='intent_based'
+  WHERE c.id=$3 AND c.bot_id=$4 AND c.kind=$5 AND c.target_id=$6
+   AND current.id=$7 AND current.sender_id=$8 AND p.version=$9 AND (p.scope_id<>0 OR p.version=$10)
+   AND NOT EXISTS(
+    SELECT 1 FROM jsonb_to_recordset($11::jsonb) proof("UserID" bigint,"EvidenceRowID" bigint,"EvidenceMessageID" bigint,
+      "EvidenceTriggerRowID" bigint,"EvidenceTriggerMessageID" bigint,"EvidenceKind" text,"OriginalEvidenceKind" text)
+    WHERE NOT EXISTS(
+      SELECT 1 FROM messages source JOIN messages evidence ON evidence.id=proof."EvidenceRowID"
+      WHERE source.id=proof."EvidenceTriggerRowID" AND source.platform_message_id=proof."EvidenceTriggerMessageID"
+       AND evidence.platform_message_id=proof."EvidenceMessageID" AND source.sender_id=current.sender_id
+       AND source.bot_id=c.bot_id AND evidence.bot_id=c.bot_id AND source.conversation_id=c.id AND evidence.conversation_id=c.id
+       AND source.control_kind='' AND evidence.control_kind='' AND source.direction='incoming' AND evidence.direction='incoming'
+       AND ((source.id=current.id AND proof."EvidenceKind"<>'continuation')
+         OR (p.allow_history_read AND (source.id<current.id AND proof."EvidenceKind"='continuation'
+            OR source.id>current.id AND EXISTS(SELECT 1 FROM message_jobs member
+              WHERE member.incoming_message_id=source.id AND NOT member.source_recalled
+                AND member.reply_input_state @> jsonb_build_object('merged_into',j.id)))))
+       AND (proof."OriginalEvidenceKind"='self' AND evidence.id=source.id AND proof."UserID"=current.sender_id
+        OR proof."OriginalEvidenceKind"='mention' AND evidence.id=source.id AND EXISTS(
+          SELECT 1 FROM jsonb_array_elements(source.segments) seg
+          WHERE seg->>'type'='at' AND seg#>>'{data,qq}'=proof."UserID"::text)
+        OR proof."OriginalEvidenceKind"='quote' AND p.allow_history_read AND evidence.id<source.id
+          AND evidence.created_at<=source.created_at AND evidence.sender_id=proof."UserID" AND EXISTS(
+          SELECT 1 FROM jsonb_array_elements(source.segments) seg
+          WHERE seg->>'type'='reply' AND seg#>>'{data,id}'=evidence.platform_message_id::text))
+       AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=c.id AND duplicate.bot_id=c.bot_id
+         AND duplicate.platform_message_id IN (source.platform_message_id,evidence.platform_message_id)
+         AND duplicate.id NOT IN (source.id,evidence.id))
+       AND NOT EXISTS (SELECT 1 FROM message_jobs recalled WHERE recalled.incoming_message_id IN (source.id,evidence.id) AND recalled.source_recalled)
+       AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recalled
+         WHERE recalled.bot_id=c.bot_id AND recalled.group_id=c.target_id
+         AND ((recalled.platform_message_id=source.platform_message_id AND recalled.sender_id=source.sender_id)
+           OR (recalled.platform_message_id=evidence.platform_message_id AND recalled.sender_id=evidence.sender_id))))
+       AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM private_source_recalls recalled
+         WHERE recalled.bot_id=c.bot_id AND recalled.peer_id=c.target_id
+         AND recalled.platform_message_id IN (source.platform_message_id,evidence.platform_message_id)))
+    )
+   )
+ )`, task.JobID, task.ClaimToken, task.ConversationID, task.BotID, task.Kind, task.TargetID, task.Message.RowID,
+		task.Message.SenderID, plan.PolicyVersion, plan.TemplateVersion, string(subjects)).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
 		return contracts.ErrReplyInputPolicyChanged
 	}
 	return nil

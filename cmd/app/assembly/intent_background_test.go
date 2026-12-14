@@ -48,7 +48,8 @@ func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedAddress(t *testing.T) {
 			answer := fixtureParticipationOptions("m1", "to_other")
 			answer["information_needs.personal_memory"] = "yes"
 			answer["memory_action"] = "recall"
-			writeFixtureParticipation(w, answer)
+			answer["subject_resolution"], answer["memory_subjects.member_1"] = "resolved", "yes"
+			writeFixtureParticipation(t, w, answer, fixtureQuestionSet(raw))
 		case 2:
 			if !strings.Contains(string(raw), "独立核对") {
 				t.Error("the second request did not carry review instructions")
@@ -195,7 +196,7 @@ func TestPrivateParticipationModelReceivesOnlyAuthorizedHistory(t *testing.T) {
 					if history {
 						triggerID = "m2"
 					}
-					writeParticipationFixture(w, protocol, triggerID)
+					writeParticipationFixture(t, w, protocol, triggerID, body)
 				}))
 				defer server.Close()
 				router, probe, in := newBackgroundFixture(protocol, server.URL)
@@ -232,9 +233,9 @@ func (backgroundResolver) BilibiliCredential(context.Context) (string, error) { 
 
 const backgroundOpenAIAnswer = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}],"usage":{"prompt_tokens":0,"completion_tokens":"unknown"}}`
 
-func writeParticipationFixture(w io.Writer, protocol, triggerID string) {
+func writeParticipationFixture(t testing.TB, w io.Writer, protocol, triggerID string, raw ...[]byte) {
 	if protocol == "systemone" {
-		writeFixtureParticipation(w, fixtureParticipationOptions(triggerID, "new_to_bot"))
+		writeFixtureParticipation(t, w, fixtureParticipationOptions(triggerID, "new_to_bot"), fixtureQuestionSet(raw[0]))
 		return
 	}
 	content, _ := json.Marshal(fixtureParticipationJSON(triggerID, "new_to_bot"))
@@ -307,7 +308,7 @@ func TestLiveIntentRevocationDiscardsInFlightDecisions(t *testing.T) {
 				if partial && n == 1 {
 					select {
 					case <-respond:
-						writeParticipationFixture(w, "openai", "m1")
+						writeParticipationFixture(t, w, "openai", "m1")
 					case <-r.Context().Done():
 					}
 					return
@@ -418,7 +419,7 @@ func TestLiveIntentRejectsAnswerFromChangedRoute(t *testing.T) {
 		changed, _ := settingsapp.IntentModelDestination(current)
 		route.current.Store(&current)
 		probe.route.Store(&changed)
-		writeParticipationFixture(w, "openai", "m1")
+		writeParticipationFixture(t, w, "openai", "m1")
 	}))
 	defer oldServer.Close()
 	router, p, in := newBackgroundFixture("openai", oldServer.URL)

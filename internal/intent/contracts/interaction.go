@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -46,6 +48,7 @@ const (
 )
 
 type InteractionTurn struct {
+	MemorySubjects                                          []domain.MemorySubject
 	SourceMessageRowID, ReplyMessageRowID, RootMessageRowID int64
 	SupplementMessageRowIDs                                 []int64
 	OutboundID                                              string
@@ -76,6 +79,7 @@ type InteractionReader interface {
 
 // GroupParticipationRequest carries the same bounded evidence and choices across model protocols.
 type GroupParticipationRequest struct {
+	SubjectInstructions      string
 	State                    json.RawMessage
 	Instructions             string
 	EvidenceInstructions     string
@@ -135,7 +139,19 @@ func (r GroupParticipationRequest) SpeakerInstructions() string {
 }
 
 func (r GroupParticipationRequest) SystemPrompt() string {
-	choices, _ := json.Marshal(r.Choices)
+	choiceFields := maps.Clone(r.Choices)
+	roles := map[string][]string{}
+	for field, options := range choiceFields {
+		if alias, ok := strings.CutPrefix(field, "mention_roles."); ok {
+			roles[alias] = options
+			delete(choiceFields, field)
+		}
+	}
+	choices, _ := json.Marshal(choiceFields)
+	if r.SubjectInstructions != "" {
+		roleChoices, _ := json.Marshal(roles)
+		choices = append(choices, []byte("。mention_roles 是对象（键是别名，值是角色），每项都必填，选项为 "+string(roleChoices)+"。memory_subjects 是别名数组，未明确主体时为空")...)
+	}
 	instructions := r.Instructions + r.HumanEvidenceReviewInstructions()
 	if r.LeadingNameCall {
 		instructions += "\n" + LeadingNameCallEvidence

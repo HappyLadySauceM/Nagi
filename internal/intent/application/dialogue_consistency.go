@@ -15,6 +15,7 @@ const (
 	DialogueConflictTaskEffect     = "task_effect_conflict"
 	DialogueConflictHistoryPath    = "history_reply_path"
 	DialogueConflictHumanRecipient = "human_recipient_conflict"
+	DialogueConflictSubject        = "subject_conflict"
 )
 
 type ParticipationReview struct {
@@ -33,6 +34,11 @@ func (review ParticipationReview) Request() contracts.GroupParticipationRequest 
 	req := GroupParticipationRequest(review.Window)
 	req.ReviewReasons = review.Reasons
 	req.ReviewHumanEvidence = review.HumanRecipientEvidence
+	if slices.Contains(review.Reasons, DialogueConflictAddress) {
+		const addressReview = "\n复核时检验改向是否真的发生。请定位明确叫住另一个人的结构，或找出当前发言具体承接的真人原话。如果同一发言者延续与机器人的问答，且 @ / 引用出现在描述某个人的分句里，应保留机器人为收话人。仅靠出现真人别名不够。"
+		req.SubjectInstructions += addressReview
+		req.Instructions += addressReview
+	}
 	req.Instructions += "\n只复核当前发言与窗口内的竞争解释。找出当前最后一个实际需要行动的分句。核对发言是在回答待补内容、明确结束或转交、另起问题，还是短暂和其他群友说话。若去掉先前的事实无法可靠回答，在同一次判断中选择所需资料。没有唯一依据时选择 uncertain。"
 	return req
 }
@@ -45,22 +51,24 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	if index < 0 || first.Control != "none" {
 		return plan
 	}
-	address := verifiedParticipationAddress(in, index)
+	address := verifiedParticipationAddress(in, index, first)
 	_, id, _ := strings.Cut(first.Action, "@")
 	effect := first.PreviousTaskEffect
 	candidates := participationCandidates(in)
 	bound := participationCandidateByID(candidates, id)
 	humanRef := first.HumanRecipientEvidence
 	humanEvidence := slices.Contains(humanRecipientCandidates(in, index, candidates), humanRef)
-	concreteOther := first.Action == "to_other" && (humanEvidence ||
+	concreteOther := first.Action == "to_other" && (address.other || humanEvidence ||
 		!address.self && !address.group && hasRecentHumanAddress(in, index, candidates))
 	if first.Addressee == "bot" && humanEvidence && !address.self && !address.other && !address.group {
 		plan.Reasons = append(plan.Reasons, DialogueConflictHumanRecipient)
 		plan.HumanRecipientEvidence = humanRef
 	}
-	recallAddressConflict := first.Action == "to_other" && !concreteOther && !address.other && !address.group && recentParticipation(candidates) &&
-		(first.MemoryAction == "recall" || slices.Contains(first.InformationNeeds, "personal_memory") || slices.Contains(first.InformationNeeds, "group_memory") || slices.Contains(first.InformationNeeds, "history"))
-	if recallAddressConflict || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
+	unprovenRedirect := first.Action == "to_other" && !concreteOther && !address.group && recentParticipation(candidates)
+	if dialogueSubjectsConflict(in, index, first, bound) {
+		plan.Reasons = append(plan.Reasons, DialogueConflictSubject)
+	}
+	if unprovenRedirect || (address.other || address.foreignUnknown && !address.self) && first.Addressee == "bot" || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
 		bound != nil && address.quote != "" && !address.other && bound.ReplyID != address.quote && bound.SourceID != address.quote {
 		plan.Reasons = append(plan.Reasons, DialogueConflictAddress)
 	}
@@ -98,6 +106,9 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		for _, ref := range message.QQ.Replies {
 			keep[ref] = true
 		}
+	}
+	for _, item := range dialogueSubjectCandidates(in, index) {
+		keep[item.Evidence] = true
 	}
 	for _, id := range in.Messages[index].QQ.Replies {
 		keep[id] = true
@@ -171,9 +182,7 @@ func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []parti
 		if observed.Source == "reply" {
 			return participationMessageByID(in.Messages[:i], observed.Refs[1]).PlatformMessageID != 0
 		}
-		return slices.ContainsFunc(in.Messages[:i], func(previous RelationShadowMessage) bool {
-			return previous.Sender == observed.Recipient && previous.PlatformMessageID != 0 && previous.AtMS <= message.AtMS
-		})
+		return strings.TrimSpace(message.Text) == observed.Recipient
 	}
 	return false
 }

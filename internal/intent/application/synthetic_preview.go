@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -47,6 +49,7 @@ type SyntheticParticipationInput struct {
 	participant      *contracts.SyntheticParticipant
 	imageDescription string
 	mentionNames     map[int64]string
+	subjectNames     map[int64]string
 }
 
 // PrepareSyntheticParticipation binds fictional aliases, messages and turns to request-local identifiers.
@@ -85,7 +88,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		Now: time.UnixMilli(st.DecisionAtMS).UTC(), HistoryWindowSkipped: st.Truncated,
 		Activity: domain.BotActivity{Known: true},
 		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, AllowMemoryRead: memoryAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
-	}, participant: st.SyntheticParticipant, mentionNames: map[int64]string{1: role.CallName}}
+	}, participant: st.SyntheticParticipant, mentionNames: map[int64]string{1: role.CallName}, subjectNames: map[int64]string{}}
 	in.Engine.AllowProactive, in.Policy.AllowProactive = st.AllowProactive, st.AllowProactive
 	ids := make(map[string]int64, len(st.Messages))
 	senders := map[string]int64{st.SelfSender: 1}
@@ -93,6 +96,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		if senders[sender] == 0 {
 			senders[sender] = int64(len(senders) + 1)
 			in.mentionNames[senders[sender]] = sender
+			in.subjectNames[senders[sender]] = sender
 		}
 		return senders[sender]
 	}
@@ -114,6 +118,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 			}
 			segments = append(segments, ob.Segment{Type: ob.SegReply, Data: map[string]string{"id": strconv.FormatInt(quoteID, 10)}})
 		}
+		mentions := make(map[string]string, len(m.Mentions))
 		for _, mention := range m.Mentions {
 			if strings.TrimSpace(mention) == "" {
 				return SyntheticParticipationInput{}, invalid
@@ -122,12 +127,13 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 			if mention != "all" {
 				target = strconv.FormatInt(senderID(mention), 10)
 			}
-			segments = append(segments, ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": target}})
+			mentions[mention] = target
 		}
+		segments = append(segments, syntheticMentionSegments(m.Text, m.Mentions, mentions)...)
+
 		id := int64(len(messages) + 1)
 		ids[m.ID] = id
 		in.aliases = append(in.aliases, m.ID)
-		segments = append(segments, ob.Text(m.Text))
 		messages = append(messages, domain.Message{RowID: id, MessageID: id, SenderID: senderID(m.Sender), IsBot: m.Bot || m.Sender == st.SelfSender, Text: m.Text, CreatedAt: time.UnixMilli(m.AtMS).UTC(), Segments: segments})
 	}
 	trigger := messages[len(messages)-1]
@@ -183,13 +189,47 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 			continue
 		}
 		closed := taskState == contracts.InteractionCancelled || taskState == contracts.InteractionTransferred
+		if len(c.MemorySubjects) > 3 {
+			return SyntheticParticipationInput{}, invalid
+		}
+		var subjects []domain.MemorySubject
+		for _, alias := range c.MemorySubjects {
+			user := senders[alias]
+			if user <= 1 || slices.ContainsFunc(subjects, func(subject domain.MemorySubject) bool { return subject.UserID == user }) {
+				return SyntheticParticipationInput{}, invalid
+			}
+			subject := domain.MemorySubject{UserID: user, Alias: alias, Role: domain.MentionReferent, Category: "general",
+				EvidenceTriggerRowID: source.RowID, EvidenceTriggerMessageID: source.MessageID}
+			switch {
+			case user == source.SenderID:
+				subject.EvidenceKind, subject.EvidenceRowID, subject.EvidenceMessageID = domain.SubjectSelf, source.RowID, source.MessageID
+			case slices.ContainsFunc(source.Segments, func(segment ob.Segment) bool {
+				return segment.Type == ob.SegAt && segment.Data["qq"] == strconv.FormatInt(user, 10)
+			}):
+				subject.EvidenceKind, subject.EvidenceRowID, subject.EvidenceMessageID = domain.SubjectMention, source.RowID, source.MessageID
+			default:
+				for _, message := range messages[:from-1] {
+					if message.SenderID == user && slices.ContainsFunc(source.Segments, func(segment ob.Segment) bool {
+						return segment.Type == ob.SegReply && segment.Data["id"] == strconv.FormatInt(message.MessageID, 10)
+					}) {
+						subject.EvidenceKind, subject.EvidenceRowID, subject.EvidenceMessageID = domain.SubjectQuote, message.RowID, message.MessageID
+						break
+					}
+				}
+			}
+			if subject.EvidenceKind == "" {
+				return SyntheticParticipationInput{}, invalid
+			}
+			subject.OriginalEvidenceKind = subject.EvidenceKind
+			subjects = append(subjects, subject)
+		}
 		in.turns = append(in.turns, contracts.InteractionSnapshot{
 			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, Kind: kind, TargetID: target,
 			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1, OpenedAt: source.CreatedAt,
 			LastActivityAt: activity, ExpiresAt: expiry, Expired: closed, TaskState: taskState,
 			Paused:                 c.InteractionKind != "invitation" && c.InteractionKind != "social" && !closed && (c.Paused || !trigger.CreatedAt.Before(activeUntil)),
 			ConversationValidUntil: activeUntil, PendingObligations: c.ExpectedSlots,
-			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID, RootMessageRowID: source.RowID,
+			CompletedTurns: []contracts.InteractionTurn{{MemorySubjects: subjects, SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID, RootMessageRowID: source.RowID,
 				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID, Kind: c.InteractionKind, ExpectedSlots: c.ExpectedSlots}},
 		})
 	}
@@ -323,6 +363,12 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if p := answer.GroupParticipation; p != nil {
 		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 		out.DialogueAction = contracts.ProjectDialogueAction(p)
+		out.SubjectResolution = string(p.SubjectResolution)
+		for _, subject := range p.MemorySubjects {
+			if alias := in.subjectNames[subject.UserID]; alias != "" {
+				out.MemorySubjects = append(out.MemorySubjects, alias)
+			}
+		}
 		out.BoundSourceID, out.BoundReplyID = in.alias(p.BoundSourceMessageID), in.alias(p.BoundReplyMessageID)
 		if p.CandidateBound {
 			for _, c := range in.turns {
@@ -385,6 +431,59 @@ func (in SyntheticParticipationInput) Window() (RelationShadowInput, error) {
 		window.CurrentImage = (&domain.IntentImageEvidence{Status: domain.IntentImageDescribed, Description: in.imageDescription}).ModelEvidence()
 	}
 	return window, nil
+}
+
+func syntheticMentionSegments(text string, ordered []string, mentions map[string]string) []ob.Segment {
+	if len(ordered) == 0 {
+		return []ob.Segment{ob.Text(text)}
+	}
+	remaining := make(map[string]int, len(ordered))
+	for _, alias := range ordered {
+		remaining[alias]++
+	}
+	var body []ob.Segment
+	offset := 0
+	for start := range len(text) {
+		if text[start] != '@' || start < offset {
+			continue
+		}
+		left, _ := utf8.DecodeLastRuneInString(text[:start])
+		if left < utf8.RuneSelf && (unicode.IsLetter(left) || unicode.IsDigit(left) || left == '_' || left == '@') {
+			continue
+		}
+		match := ""
+		for alias := range remaining {
+			if len(alias) <= len(match) || !strings.HasPrefix(text[start+1:], alias) {
+				continue
+			}
+			end := start + 1 + len(alias)
+			next, _ := utf8.DecodeRuneInString(text[end:])
+			if end < len(text) && (unicode.IsLetter(next) || unicode.IsNumber(next) || unicode.IsMark(next) || next == '_') {
+				continue
+			}
+			match = alias
+		}
+		if match == "" || remaining[match] == 0 {
+			continue
+		}
+		if start > offset {
+			body = append(body, ob.Text(text[offset:start]))
+		}
+		body = append(body, ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": mentions[match]}})
+		remaining[match]--
+		offset = start + 1 + len(match)
+	}
+	var segments []ob.Segment
+	for _, alias := range ordered {
+		if remaining[alias] > 0 {
+			segments = append(segments, ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": mentions[alias]}})
+			remaining[alias]--
+		}
+	}
+	if offset < len(text) {
+		body = append(body, ob.Text(text[offset:]))
+	}
+	return append(segments, body...)
 }
 
 // WithParticipant attaches fictional background to the triggering speaker's projected alias.

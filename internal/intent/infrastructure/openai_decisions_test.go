@@ -122,3 +122,56 @@ func TestOpenAIDecisionsRejectsRedirect(t *testing.T) {
 		t.Fatalf("redirect produced %d calls and error %v", requests, err)
 	}
 }
+
+func TestOpenAIDecisionsProjectsSubjectRolesAndMultipleChoices(t *testing.T) {
+	req := contracts.GroupParticipationRequest{
+		State:     []byte(`{"trigger_id":"m1","subject_candidates":[{"alias":"member_1"},{"alias":"member_2"}]}`),
+		TriggerID: "m1", Refs: []string{"m1"}, SubjectInstructions: "分别核对角色与记忆主体",
+		Choices: map[string][]string{
+			"action":                 {"new_to_bot", "to_other"},
+			"memory_subjects":        {"member_1", "member_2"},
+			"mention_roles.member_2": {"addressee", "referent", "both", "uncertain"},
+			"subject_resolution":     {"none", "ambiguous", "resolved"},
+			"memory_category":        {"game", "general"},
+		},
+	}
+	wanted := map[string]string{"action": "new_to_bot", "memory_subjects.member_1": "yes", "memory_subjects.member_2": "yes",
+		"mention_roles.member_2": "referent", "subject_resolution": "resolved", "memory_category": "game"}
+	client, err := NewOpenAIDecisionsClient(modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel, "fixture-key", time.Second,
+		decisionsTransport(func(r *http.Request) (*http.Response, error) {
+			var wire struct{ Questions []decisionsQuestion }
+			if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+				t.Fatal(err)
+			}
+			if len(wire.Questions) != len(wanted) {
+				t.Fatalf("questions = %+v", wire.Questions)
+			}
+			var answers []map[string]string
+			for _, q := range wire.Questions {
+				choice := wanted[q.Name]
+				if len(q.Choices) < 2 || !slices.ContainsFunc(q.Choices, func(item decisionsChoice) bool { return item.Value == choice }) {
+					t.Fatalf("invalid choices for %s: %v", q.Name, q.Choices)
+				}
+				answers = append(answers, map[string]string{"type": "choice", "name": q.Name, "choice": choice})
+			}
+			raw, err := json.Marshal(map[string]any{"answers": answers})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+		}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := client.GroupParticipation(t.Context(), req)
+	var got struct {
+		Subjects   []string          `json:"memory_subjects"`
+		Roles      map[string]string `json:"mention_roles"`
+		Resolution string            `json:"subject_resolution"`
+		Category   string            `json:"memory_category"`
+	}
+	if err != nil || json.Unmarshal(raw, &got) != nil || !slices.Equal(got.Subjects, []string{"member_1", "member_2"}) ||
+		got.Roles["member_2"] != "referent" || got.Resolution != "resolved" || got.Category != "game" {
+		t.Fatalf("combined response %s: %v", raw, err)
+	}
+}

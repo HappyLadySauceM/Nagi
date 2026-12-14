@@ -86,15 +86,15 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		switch protocol {
 		case "systemone":
 			var questions map[string]json.RawMessage
-			if json.Unmarshal(wire.Questions, &questions) != nil || len(questions) != 14 {
-				t.Error("SystemOne must receive the V4 questions")
+			if json.Unmarshal(wire.Questions, &questions) != nil || !hasFixtureSubjectQuestions(questions) {
+				t.Error("SystemOne must receive the V5 questions")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		case "openai":
 			if r.URL.Path != "/chat/completions" || len(wire.Messages) != 2 || wire.Messages[0].Role != "system" || wire.Messages[1].Role != "user" ||
 				!strings.Contains(wire.Messages[0].Content, "previous_task_effect") || !strings.Contains(wire.Messages[0].Content, "refs") {
-				t.Error("OpenAI-compatible provider must receive the V4 classification prompt")
+				t.Error("OpenAI-compatible provider must receive the V5 classification prompt")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -124,7 +124,9 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			writeFixtureOpenAIDecisions(t, w, wire.Questions, choices)
 			return
 		}
-		writeFixtureParticipation(w, choices)
+		var questions map[string]json.RawMessage
+		_ = json.Unmarshal(wire.Questions, &questions)
+		writeFixtureParticipation(t, w, choices, questions)
 	})
 	var server *httptest.Server
 	if protocol == modelhttp.OpenAIDecisionsProtocol {
@@ -582,7 +584,7 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 					changed.ReplyMode = scopedomain.ModeMentionOnly
 					probe.currentPolicy.Store(&changed)
 				}
-				writeParticipationFixture(w, "openai", "m2")
+				writeParticipationFixture(t, w, "openai", "m2")
 			}))
 			defer server.Close()
 			router, fixture, in := newBackgroundFixture("openai", server.URL)
@@ -623,7 +625,8 @@ func TestParticipationRejectsWholeResponseViolations(t *testing.T) {
 				var requests atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					requests.Add(1)
-					writeParticipationFixture(w, protocol, "m1")
+					body, _ := io.ReadAll(r.Body)
+					writeParticipationFixture(t, w, protocol, "m1", body)
 					_, _ = io.WriteString(w, noise)
 				}))
 				defer server.Close()
@@ -696,7 +699,7 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 					if strings.Contains(string(body), "独立核对") {
 						choices["information_needs.history"] = "yes"
 					}
-					writeFixtureParticipation(w, choices)
+					writeFixtureParticipation(t, w, choices, fixtureQuestionSet(body))
 					return
 				}
 				answer, _ := json.Marshal(fixtureParticipationJSON("m1", "new_to_bot"))
