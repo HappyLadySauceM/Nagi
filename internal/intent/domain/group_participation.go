@@ -4,11 +4,12 @@ import (
 	"slices"
 	"time"
 
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.5"
+	GroupParticipationVersion   = "participation-group.6"
 	GroupParticipationFreshness = 90 * time.Second
 
 	GroupRelationContinuation = "same_speaker_continuation"
@@ -21,6 +22,10 @@ const (
 	ReasonOpenGroupReply            = "open_group_reply"
 	ReasonParticipationUncertain    = "participation_ambiguous"
 	ReasonParticipationTriggerStale = "participation_trigger_stale"
+
+	AddressDirectName = "direct_name"
+	AddressReference  = "reference"
+	AddressRedirect   = "redirect"
 )
 
 type ReplyPath string
@@ -34,6 +39,14 @@ const (
 type GroupTurnClosure struct {
 	InteractionID                    string
 	Version, SourceRowID, ReplyRowID int64
+}
+
+type GroupNameAddress struct {
+	Name          string `json:"name,omitempty"`
+	Position      string `json:"position,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	GroupQuestion bool   `json:"group_question,omitempty"`
+	Weak          bool   `json:"weak,omitempty"`
 }
 
 type GroupParticipationResult struct {
@@ -59,6 +72,10 @@ type GroupParticipationResult struct {
 
 	ForeignMentionsAreReferents bool          `json:"foreign_mentions_are_referents,omitempty"`
 	Addressee                   string        `json:"addressee,omitempty"`
+	ModelAddressee              string        `json:"model_addressee,omitempty"`
+	NamePosition                string        `json:"name_position,omitempty"`
+	AddressReason               string        `json:"address_reason,omitempty"`
+	MatchedName                 string        `json:"matched_name,omitempty"`
 	ResponseNeed                string        `json:"response_need,omitempty"`
 	SemanticRelation            string        `json:"semantic_relation,omitempty"`
 	SemanticControl             ControlIntent `json:"semantic_control,omitempty"`
@@ -76,9 +93,14 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		in.Recent = slices.Concat(in.Recent, cls.GroupParticipationHistory)
 	}
 	p := cls.GroupParticipation
-	referents := cls.Available && p != nil && p.Status == "complete" && p.ForeignMentionsAreReferents &&
+	referents := in.Policy.ReplyMode == scope.ModeIntentBased && cls.Available && p != nil && p.Status == "complete" && p.ForeignMentionsAreReferents &&
 		(p.Relation == GroupRelationDirected || p.Relation == GroupRelationContinuation && p.CandidateBound)
 	direct, foreign := protocolAddress(in, referents)
+	if cls.Available && p != nil && p.Status == "complete" && p.AddressReason == AddressDirectName &&
+		p.Addressee == "bot" && in.Policy.ReplyMode == scope.ModeIntentBased &&
+		!slices.ContainsFunc(in.Task.Segments, func(s ob.Segment) bool { return s.Type == ob.SegAt && s.Data["qq"] == "all" }) {
+		foreign = false
+	}
 	switch {
 	case foreign:
 		return silent(ReasonFocusOther)

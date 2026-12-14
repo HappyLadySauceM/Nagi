@@ -2,6 +2,7 @@ package assembly
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -29,6 +30,51 @@ import (
 )
 
 type backgroundResolver struct{ profile models.Profile }
+
+func TestParticipationNameCaptureKeepsOriginalModelAnswerAndOldPrompt(t *testing.T) {
+	const raw = `{"addressee":"other","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m1"]}`
+	in := intentdomain.Input{GroupParticipation: true,
+		CallIdentity: &intentdomain.CallIdentity{BotID: 21, CallName: "nagi"},
+		Task: intentdomain.Task{BotID: 21, TargetID: 45, Kind: "group", ConversationID: "group-test",
+			Message: intentdomain.Message{RowID: 1, SenderID: 42, MessageID: 501, CreatedAt: time.Now(), Text: "nagi 在不在？"}},
+		Policy: scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased},
+	}
+	window, err := intentapp.BuildRelationShadowInput(in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeze := intentapp.FreezeParticipationWindow(window)
+	for _, protocol := range []string{"systemone", "openai"} {
+		t.Run(protocol, func(t *testing.T) {
+			request := participationCallRequest(window, nil, nil)
+			original := captureParticipationCall(request, "test-fingerprint", protocol, "test-model")
+			captureParticipationResponse(&original, request, []byte(raw))
+			answer := intentapp.ParseGroupParticipation(window, []byte(original.Response))
+			if original.Response != raw || original.ResponseHash != fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) ||
+				answer.GroupParticipation.Addressee != "bot" || answer.GroupParticipation.ModelAddressee != "other" {
+				t.Fatalf("冻结响应或最终收话人错误: %+v / %+v", original, answer.GroupParticipation)
+			}
+			current := *freeze
+			current.First = original
+			restored, ok := intentapp.RestoreParticipationWindow(&current)
+			if !ok || !sameParticipationCall(&original, captureParticipationCall(participationCallRequest(restored, nil, &current), "test-fingerprint", protocol, "test-model")) {
+				t.Fatal("冻结的正文点名未复现相同请求")
+			}
+
+			legacy := current
+			legacy.NameAddress = nil
+			request.NamePosition, request.AddressReason, request.LeadingNameCall = "", "", true
+			legacy.First = captureParticipationCall(request, "test-fingerprint", protocol, "test-model")
+			oldWindow, ok := intentapp.RestoreParticipationWindow(&legacy)
+			if !ok || !sameParticipationCall(&legacy.First, captureParticipationCall(participationCallRequest(oldWindow, nil, &legacy), "test-fingerprint", protocol, "test-model")) {
+				t.Fatal("旧快照未复现既有的句首称呼请求")
+			}
+			if strings.Contains(string(request.State), "name_address") || strings.Contains(string(request.State), `"weak"`) {
+				t.Fatal("服务端私有点名证据进入了模型状态")
+			}
+		})
+	}
+}
 
 func (m backgroundResolver) ResolveModel(context.Context, string, int64, string, int64) (models.Resolved, error) {
 	return models.Resolved{Profile: m.profile}, nil

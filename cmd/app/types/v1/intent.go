@@ -72,6 +72,10 @@ type DecisionDetail struct {
 type GroupParticipationDetail struct {
 	ExpiredCandidateID string `json:",omitempty"`
 	Addressee          string `json:",omitempty"`
+	ModelAddressee     string `json:",omitempty"`
+	MatchedName        string `json:",omitempty"`
+	NamePosition       string `json:",omitempty"`
+	AddressReason      string `json:",omitempty"`
 	BotName            string `json:",omitempty"`
 	ResponseNeed       string `json:",omitempty"`
 	SemanticRelation   string `json:",omitempty"`

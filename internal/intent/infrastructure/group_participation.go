@@ -158,6 +158,9 @@ func systemOneGroupParticipationQuestions(req contracts.GroupParticipationReques
 		case "response_need":
 			instructions = "当前触发是否仍需要一个实质性回应？公开询问任意群友且确有可填补的缺口时选 can_help。还没发的截图或日志属于预告；普通分享、致谢及收尾选 none。触发正文作为证据：" + string(trigger) + "\n" + instructions
 		}
+		if evidence := req.NameAddressEvidence(); evidence != "" && (key == "addressee" || key == "response_need") {
+			instructions = evidence + "\n" + instructions
+		}
 		if pendingID != "" {
 			switch key {
 			case "relation":

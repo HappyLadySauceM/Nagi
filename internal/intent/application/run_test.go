@@ -159,3 +159,24 @@ func TestFixedFlowOrderMatchesEngineSteps(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupClassificationFlowProjectsSnapshotFields(t *testing.T) {
+	in := domain.Input{GroupParticipation: true}
+	cls := domain.Classification{Available: true, PrimaryScene: domain.UnknownSceneID, Target: domain.TargetUnknown,
+		GroupParticipation: &domain.GroupParticipationResult{
+			Status: "complete", Relation: domain.GroupRelationNoResponse, Addressee: "bot", ResponseNeed: "none",
+			SemanticRelation: "new", MessageState: domain.MessageStateComplete, MatchedName: "小折",
+		},
+	}
+	steps := engineSteps(in, cls, domain.MetadataSignals{}, domain.HardRule{}, domain.FinalDecision{}, 10, true)
+	step := steps[2]
+	stored := step.Detail
+	if stored["GroupParticipation"] != true || stored["Scene"] != nil || stored["Confidence"] != nil || stored["Addressee"] != nil {
+		t.Fatalf("stored step = %+v", stored)
+	}
+	detail := GroupClassificationDetail(cls, stored)
+	if step.NodeID != domain.NodeClassify || detail["Addressee"] != "bot" || detail["ResponseNeed"] != "none" ||
+		detail["MatchedName"] != nil || step.Summary != "群聊收话人：本机器人 · 无需回应" {
+		t.Fatalf("summary = %q, projected detail = %+v", step.Summary, detail)
+	}
+}

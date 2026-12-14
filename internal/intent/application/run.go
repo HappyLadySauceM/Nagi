@@ -3,6 +3,7 @@
 package application
 
 import (
+	"maps"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -68,6 +69,29 @@ func BuildRunFromDecision(final domain.FinalDecision, delivery contracts.Deliver
 	}
 	run.Edges = deriveEdges(run.Nodes)
 	return run
+}
+
+// GroupClassificationDetail projects the group semantics held in the decision snapshot.
+// GroupClassificationDetail 投影决策快照中的群聊语义。
+func GroupClassificationDetail(cls domain.Classification, stored map[string]any) map[string]any {
+	detail := make(map[string]any, len(stored))
+	maps.Copy(detail, stored)
+	detail["GroupParticipation"] = true
+	for _, key := range []string{"Scene", "Target", "AlreadyResolved", "Confidence", "MessageState", "Control"} {
+		delete(detail, key)
+	}
+	if p := cls.GroupParticipation; p != nil {
+		for key, value := range map[string]string{
+			"ParticipationStatus": p.Status, "ParticipationRelation": p.Relation,
+			"Addressee": p.Addressee, "ResponseNeed": p.ResponseNeed, "SemanticRelation": p.SemanticRelation,
+			"MessageState": p.MessageState, "Control": string(cls.Control),
+		} {
+			if value != "" {
+				detail[key] = value
+			}
+		}
+	}
+	return detail
 }
 
 func firstFlowVersion(version string) string {

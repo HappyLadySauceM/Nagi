@@ -97,6 +97,10 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
     groupParticipation: participation && {
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
+      modelAddressee: readOptionalString(participation, 'ModelAddressee', DECISIONS_ENDPOINT),
+      matchedName: readOptionalString(participation, 'MatchedName', DECISIONS_ENDPOINT),
+      namePosition: readOptionalString(participation, 'NamePosition', DECISIONS_ENDPOINT),
+      addressReason: readOptionalString(participation, 'AddressReason', DECISIONS_ENDPOINT),
       botName: readOptionalString(participation, 'BotName', DECISIONS_ENDPOINT),
       responseNeed: readOptionalString(participation, 'ResponseNeed', DECISIONS_ENDPOINT),
       semanticRelation: readOptionalString(participation, 'SemanticRelation', DECISIONS_ENDPOINT),

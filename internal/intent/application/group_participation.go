@@ -40,9 +40,13 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}
 	for _, message := range in.Messages {
 		req.Refs = append(req.Refs, message.ID)
-		if message.ID == in.TriggerID && len(message.QQ.Mentions) == 0 && len(message.QQ.Replies) == 0 {
-			called, reference := domain.NameCall(message.Text, in.SelfNames)
-			req.LeadingNameCall = called && !reference
+		if message.ID == in.TriggerID {
+			if in.legacyNameAddress && len(message.QQ.Mentions) == 0 && len(message.QQ.Replies) == 0 {
+				called, reference := domain.NameCall(message.Text, in.SelfNames)
+				req.LeadingNameCall = called && !reference
+			}
+			name := participationNameAddress(in, message)
+			req.NamePosition, req.AddressReason = name.Position, name.Reason
 		}
 	}
 	req.Instructions = GroupParticipationPrompt
@@ -61,6 +65,17 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 		}
 	}
 	return req
+}
+
+func participationNameAddress(in RelationShadowInput, trigger RelationShadowMessage) domain.GroupNameAddress {
+	if in.NameAddress != nil {
+		return *in.NameAddress
+	}
+	if in.legacyNameAddress || trigger.QQ.Incomplete {
+		called, reference := domain.NameCall(trigger.Text, in.SelfNames)
+		return domain.GroupNameAddress{Weak: !reference && (called || trailingNameCall(trigger.Text, in.SelfNames))}
+	}
+	return inspectParticipationName(trigger.Text, in.SelfNames)
 }
 
 // DecodeGroupParticipation checks the model fields and request-local references.
@@ -117,26 +132,58 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	foreignAt := slices.ContainsFunc(trigger.QQ.Mentions, func(alias string) bool {
 		return alias != in.SelfSender && alias != "all"
 	})
-	nameCall, referenceOnly := domain.NameCall(trigger.Text, in.SelfNames)
-	meaningfulName := !referenceOnly && (nameCall || trailingNameCall(trigger.Text, in.SelfNames))
+	name := participationNameAddress(in, trigger)
+	meaningfulName := name.Weak && name.Reason != domain.AddressReference && name.Reason != domain.AddressRedirect
+	directName := !groupAt && !trigger.QQ.Incomplete && name.Reason == domain.AddressDirectName
 	ownMention := slices.Contains(trigger.QQ.Mentions, in.SelfSender) && !groupAt && !foreignAt
-	referents := foreignAt && !groupAt && meaningfulName && wire.Addressee == "bot"
-	if referents {
-		in = withoutParticipationReferentMentions(in, index)
+	legacyReferents := foreignAt && !groupAt && meaningfulName && wire.Addressee == "bot"
+	protocol := in
+	if legacyReferents || foreignAt && directName {
+		protocol = withoutParticipationReferentMentions(protocol, index)
 	}
-	address := observeProtocolAddressee(in)
+	address := observeProtocolAddressee(protocol)
 	self := address != nil && address.Recipient == in.SelfSender
 	quote := len(trigger.QQ.Replies) > 0
 	quotedEvidence := self && address.Source == "reply" && slices.Contains(wire.Refs, address.Refs[1])
-	foreign := foreignAt && !referents || address != nil && !self
-	binding, expired := participationBinding(in, index, wire.Refs)
+	foreign := foreignAt && !legacyReferents || address != nil && !self
+	binding, expired := participationBinding(protocol, index, wire.Refs)
 
 	p := &domain.GroupParticipationResult{
 		Status: "complete", Relation: domain.GroupRelationNoResponse, Refs: wire.Refs,
 		ReplyPath: wire.ReplyPath, Addressee: wire.Addressee, ResponseNeed: wire.ResponseNeed,
 		SemanticRelation: wire.Relation, SemanticControl: domain.ControlIntent(wire.Control),
-		MessageState: domain.MessageStateComplete, ForeignMentionsAreReferents: referents,
+		MessageState: domain.MessageStateComplete, ForeignMentionsAreReferents: legacyReferents || foreignAt && directName,
+		NamePosition: name.Position, AddressReason: name.Reason, MatchedName: name.Name,
 		TaskScope: "same_request",
+	}
+	if name.Reason != "" || !in.legacyNameAddress {
+		p.ModelAddressee = wire.Addressee
+	}
+	if !groupAt {
+		switch {
+		case name.Reason == domain.AddressRedirect:
+			p.Addressee = "other"
+		case directName:
+			p.Addressee = "bot"
+		case foreign:
+			p.Addressee = "other"
+			if p.AddressReason == "" && p.Addressee != wire.Addressee {
+				p.AddressReason = "mention"
+				if address != nil && address.Source == "reply" {
+					p.AddressReason = "quote"
+				}
+			}
+		case wire.Addressee == "unknown" && ownMention:
+			p.Addressee = "bot"
+			if p.AddressReason == "" {
+				p.AddressReason = "mention"
+			}
+		case name.Reason == domain.AddressReference && wire.Addressee == "bot" && !ownMention && !quotedEvidence && binding == nil:
+			p.Addressee = "unknown"
+			if name.GroupQuestion {
+				p.Addressee = "group"
+			}
+		}
 	}
 	p.PendingRequestBound = in.PendingRequestID != "" && slices.Contains(wire.Refs, in.PendingRequestID) &&
 		slices.ContainsFunc(in.Messages[:index], func(message RelationShadowMessage) bool {
@@ -147,7 +194,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	}
 	out.Available, out.FailureCode, out.GroupParticipation = true, "", p
 	out.MessageState, out.Control = p.MessageState, domain.ControlNone
-	if wire.Addressee == "bot" && !foreign && !groupAt && (ownMention || meaningfulName || quotedEvidence || binding != nil) {
+	if wire.Addressee == "bot" && p.Addressee == "bot" && !foreign && !groupAt && (ownMention || meaningfulName || quotedEvidence || binding != nil) {
 		out.Control = domain.ControlIntent(wire.Control)
 	}
 	for _, ref := range wire.Refs {
@@ -165,7 +212,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	}
 
 	switch {
-	case foreign || wire.Addressee == "other":
+	case p.Addressee == "other":
 		p.Relation = domain.GroupRelationOther
 	case wire.Relation == "closure":
 		if wire.Addressee == "bot" && wire.ResponseNeed == "none" && out.Control == domain.ControlNone &&
@@ -175,15 +222,15 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 				p.CandidateBound, p.CandidateID = true, binding.InteractionID
 			}
 		}
-	case out.Control != domain.ControlNone:
-	case (wire.Addressee == "bot" || wire.Addressee == "unknown" && ownMention) && !groupAt:
+	case out.Control != domain.ControlNone || directName && wire.Control != string(domain.ControlNone):
+	case p.Addressee == "bot" && !groupAt:
 		switch {
 		case wire.ResponseNeed != "needed":
 		case trigger.QQ.Incomplete && !ownMention && !meaningfulName:
 			out.FailureCode = domain.ReasonParticipationUncertain
-		case !ownMention && quote && !quotedEvidence:
+		case !ownMention && quote && !quotedEvidence && !directName:
 			out.FailureCode = domain.ReasonParticipationUncertain
-		case !ownMention && !quotedEvidence && !meaningfulName && binding == nil:
+		case !ownMention && !quotedEvidence && !directName && !meaningfulName && binding == nil:
 			out.FailureCode = domain.ReasonParticipationUncertain
 		default:
 			p.Relation = domain.GroupRelationDirected
@@ -198,7 +245,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 				p.BoundReplyMessageID, p.BoundSourceMessageID = 0, 0
 			}
 		}
-	case wire.Addressee == "group" && !ownMention && !quote && (wire.ResponseNeed == "can_help" || wire.ResponseNeed == "needed"):
+	case p.Addressee == "group" && !ownMention && !quote && (wire.ResponseNeed == "can_help" || wire.ResponseNeed == "needed"):
 		p.Relation, p.Resolution, p.IncrementalValue = domain.GroupRelationOpen, "unresolved", "useful"
 		if trigger.QQ.Incomplete {
 			p.MessageState, out.MessageState = domain.MessageStateIncomplete, domain.MessageStateIncomplete
@@ -212,11 +259,11 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 }
 
 func trailingNameCall(text string, names map[string]string) bool {
-	text = strings.TrimRightFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
+	text = strings.ToLower(strings.TrimRightFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }))
 	for _, name := range names {
-		name = strings.TrimSpace(name)
-		before, matched := strings.CutSuffix(strings.ToLower(text), strings.ToLower(name))
-		if !matched || name == "" || before == "" {
+		name = strings.ToLower(strings.TrimSpace(name))
+		before, matched := strings.CutSuffix(text, name)
+		if !matched || name == "" || before == "" || !nameBoundaries(text, len(before), len(text)) {
 			continue
 		}
 		before = strings.TrimRightFunc(before, unicode.IsSpace)

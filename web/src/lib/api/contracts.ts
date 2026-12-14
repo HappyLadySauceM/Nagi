@@ -612,6 +612,10 @@ export interface DecisionDetailEntry extends DecisionEntry {
   groupParticipation?: {
     expiredCandidateId?: string
     addressee?: string
+    modelAddressee?: string
+    matchedName?: string
+    namePosition?: string
+    addressReason?: string
     botName?: string
     responseNeed?: string
     semanticRelation?: string

@@ -210,6 +210,34 @@ export const SCENE_TARGET_TEXT: Record<string, string> = {
   none: '无明确接收者',
 }
 
+export const GROUP_RELATIONS: Record<string, string> = {
+  same_speaker_continuation: '同一发言者接续与智能体的对话',
+  directed_to_nagi: '本轮发言指向机器人',
+  directed_to_other: '本轮发言指向其他群友',
+  open_group: '对全群开放',
+  no_response: '无需参与',
+  unknown: '归属待确认',
+}
+
+export const GROUP_STATUSES: Record<string, string> = {
+  complete: '判定完成',
+  failed: '判定失败',
+  skipped: '跳过判定',
+  unavailable: '归属未确认',
+}
+
+export const PARTICIPATION_ADDRESSEES: Record<string, string> = {
+  bot: '本机器人', nagi: '本机器人', other: '其他群友', group: '全群', unknown: '待确认',
+}
+
+export const PARTICIPATION_RELATIONS: Record<string, string> = {
+  new: '新发言', continuation: '接续', supplement: '补充', correction: '更正', closure: '收尾',
+}
+
+export const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
+  needed: '需要回应', can_help: '可以提供帮助', none: '无需回应',
+}
+
 export const SCENE_STATE_TEXT: Record<string, string> = {
   complete: '表达完整',
   incomplete: '尚未说完',

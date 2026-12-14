@@ -10,7 +10,8 @@ import (
 
 func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticipationFreeze {
 	freeze := &domain.GroupParticipationFreeze{
-		Version: domain.GroupParticipationFreezeVersion,
+		Version:     domain.GroupParticipationFreezeVersion,
+		NameAddress: window.NameAddress,
 	}
 	freeze.Window, _ = json.Marshal(window)
 	rows := make(map[string]int64, len(window.Messages))
@@ -55,6 +56,8 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 	if rows[window.TriggerID] == 0 {
 		return window, false
 	}
+	window.NameAddress = freeze.NameAddress
+	window.legacyNameAddress = freeze.NameAddress == nil
 	index := 0
 	for _, list := range [][]RelationShadowInteraction{window.Interactions, window.RecentExpired} {
 		for i := range list {
