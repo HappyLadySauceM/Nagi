@@ -55,7 +55,6 @@ func (r *Repo) CoreVersion(ctx context.Context, in contracts.ProfileRequest) (st
    )
  )
  SELECT md5(jsonb_build_array(c.policy_id,c.version,c.memory_authorization_event_id,retention.days,
-   `+profileAdmission("$2", "$5", "$3", "$1")+`,
    (SELECT max(id) FROM scope_memory_authorization_events e WHERE e.bot_id=c.bot_id AND e.scope_type=c.kind AND e.scope_id=c.target_id AND e.event_kind='removed'),
    (SELECT jsonb_agg(g.id ORDER BY g.id) FROM group_source_recalls g
     JOIN messages source ON source.conversation_id=c.id AND source.bot_id=c.bot_id
@@ -68,6 +67,7 @@ func (r *Repo) CoreVersion(ctx context.Context, in contracts.ProfileRequest) (st
       retention.days=0 OR s.created_at>statement_timestamp()-make_interval(days=>retention.days)) ORDER BY m.memory_id)
     FROM relevant m LEFT JOIN messages s ON s.id=m.source_message_id),
    (SELECT jsonb_agg(jsonb_build_array(e.id,e.authorization_event_id,e.expires_at IS NULL OR e.expires_at>statement_timestamp(),
+      c.kind='private' AND EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=s.id AND j.source_recalled),
       retention.days=0 OR s.created_at>statement_timestamp()-make_interval(days=>retention.days)) ORDER BY e.id)
     FROM relevant m JOIN memory_fact_sources e ON e.memory_id=m.memory_id JOIN messages s ON s.id=e.message_id)
  )::text)
@@ -164,6 +164,9 @@ func (r *Repo) QueueCurrentLearning(ctx context.Context, in contracts.LearningRe
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if allowed, err := lockExtractionSettings(ctx, tx, in.SettingsRevision); err != nil || !allowed {
+		return false, err
+	}
 	var seen string
 	err = tx.QueryRow(ctx, `SELECT id::text FROM conversations WHERE id=$1 AND bot_id=$2 AND kind=$3 AND target_id=$4 FOR KEY SHARE`,
 		conversation, in.BotID, in.Kind, in.TargetID).Scan(&seen)
@@ -191,12 +194,16 @@ func (r *Repo) QueueCurrentLearning(ctx context.Context, in contracts.LearningRe
   AND s.direction='incoming' AND s.control_kind='' AND s.sender_id=$7 AND s.memory_authorization_event_id=$8
   AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls g
     WHERE g.bot_id=c.bot_id AND g.group_id=c.target_id AND g.platform_message_id=s.platform_message_id AND g.sender_id=s.sender_id))
+  AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM private_source_recalls g
+    WHERE g.bot_id=c.bot_id AND g.peer_id=c.target_id AND g.platform_message_id=s.platform_message_id))
   FOR SHARE OF j,s
  ), queued AS (
-  INSERT INTO memory_extraction_jobs(id,bot_id,conversation_id,scope_type,scope_id,message_id,authorization_event_id,next_run_at)
-  SELECT gen_random_uuid(),bot_id,conversation_id,kind,target_id,id,generation,clock_timestamp() FROM source
-  ON CONFLICT(message_id) WHERE message_id IS NOT NULL DO UPDATE SET next_run_at=clock_timestamp(),updated_at=clock_timestamp()
-  WHERE memory_extraction_jobs.status='pending' AND memory_extraction_jobs.attempts=0
+  INSERT INTO memory_extraction_jobs(id,bot_id,conversation_id,scope_type,scope_id,message_id,authorization_event_id,next_run_at,expedited)
+  SELECT gen_random_uuid(),bot_id,conversation_id,kind,target_id,id,generation,clock_timestamp(),true FROM source
+  ON CONFLICT(message_id) WHERE message_id IS NOT NULL DO UPDATE SET
+    expedited=true, next_run_at=CASE WHEN memory_extraction_jobs.attempts=0 THEN clock_timestamp() ELSE memory_extraction_jobs.next_run_at END,
+    updated_at=clock_timestamp()
+  WHERE memory_extraction_jobs.status='pending' AND NOT memory_extraction_jobs.expedited
   AND memory_extraction_jobs.authorization_event_id=EXCLUDED.authorization_event_id
   RETURNING id
  )

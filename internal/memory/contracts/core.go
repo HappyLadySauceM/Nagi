@@ -13,11 +13,12 @@ type CoreReader interface {
 }
 
 type LearningRequest struct {
-	BotID          int64
-	TargetID       int64
-	UserID         int64
-	JobID          int64
-	Kind           string
-	ConversationID string
-	ClaimToken     string
+	BotID            int64
+	TargetID         int64
+	UserID           int64
+	JobID            int64
+	SettingsRevision int64
+	Kind             string
+	ConversationID   string
+	ClaimToken       string
 }

@@ -64,7 +64,7 @@ var primaryLearningEvidence = `COALESCE((SELECT left(m.structured_content->>'evi
  ` + learningSupportFrom("m", factSourceConditions, " AND f.message_id=COALESCE((m.structured_content->>'learning_display_source')::bigint,m.source_message_id) AND COALESCE(direct.allow_history_read,template.allow_history_read,false)") + `),'')`
 
 func learnedStrong(alias string) string {
-	return `(` + alias + `.origin='extraction' AND ` + alias + `.structured_content ? 'admissible' AND ` +
+	return `(` + alias + `.origin='extraction' AND ` + alias + `.structured_content ? 'evidence' AND ` +
 		strings.ReplaceAll(learnedStrongKind, "m.", alias+".") + `)`
 }
 
@@ -111,7 +111,7 @@ func comparisonValue(item domain.Memory) (string, bool) {
 	if p == nil || p.Action != "remember" && p.Action != "correct" || item.Confidence < 0.8 || item.ReviewReason != "" {
 		return "", false
 	}
-	if p.Action == "correct" && (p.Kind != domain.EvidenceSelfReport || strings.TrimSpace(p.Previous) == "") {
+	if p.Action == "correct" && (p.Kind != domain.EvidenceSelfReport || !p.PreviousQuoted || strings.TrimSpace(p.Previous) == "") {
 		return "", false
 	}
 	switch {
@@ -339,8 +339,10 @@ var errLearningComparisonChanged = errors.New("memory: learning comparison chang
 
 func LearningMatchAllowed(action string, relation domain.LearningRelation) bool {
 	switch relation {
-	case domain.LearningSame, domain.LearningRefinement, domain.LearningConflict:
+	case domain.LearningSame, domain.LearningRefinement:
 		return action == "remember"
+	case domain.LearningConflict:
+		return action == "remember" || action == "correct"
 	case domain.LearningChange:
 		return action == "correct"
 	default:

@@ -153,7 +153,7 @@ func TestExtractionClaimSeparatesSnapshotAndFreshJobs(t *testing.T) {
 	messageIDs := make([]int64, 0, 2)
 	for index, text := range []string{"first", "second"} {
 		var messageID int64
-		if err := pool.QueryRow(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id) VALUES ($1,$2,'incoming',$3,997513,$4,'[]'::jsonb,$5) RETURNING id`, conversationID, botID, 9975100+int64(index), text, eventID).Scan(&messageID); err != nil {
+		if err := pool.QueryRow(ctx, `INSERT INTO messages (conversation_id, bot_id, direction, platform_message_id, sender_id, text_content, segments, memory_authorization_event_id, created_at) VALUES ($1,$2,'incoming',$3,997513,$4,'[]'::jsonb,$5,clock_timestamp()-interval '10 minutes') RETURNING id`, conversationID, botID, 9975100+int64(index), text, eventID).Scan(&messageID); err != nil {
 			t.Fatalf("seed message %d: %v", index, err)
 		}
 		messageIDs = append(messageIDs, messageID)
@@ -194,9 +194,9 @@ func TestExtractionClaimSeparatesSnapshotAndFreshJobs(t *testing.T) {
 	if retried, err := repo.RetryExtractionJob(ctx, batch.Jobs[0].ID, 1); err != nil || !retried {
 		t.Fatalf("retry first job: retried=%v err=%v", retried, err)
 	}
-	// Pin the retried snapshot job ahead of the fresh job so the regression is
-	// deterministic: previously both landed in one claim and hit "mixed prompt
-	// snapshots in batch" on every worker tick.
+	// The sources have equal scheduling priority. Pin the retry first to verify
+	// that its snapshot chooses a homogeneous batch.
+	// 两条来源的调度优先级相同。让重试任务先到期，验证本批只使用其对应快照。
 	if _, err := pool.Exec(ctx, `UPDATE memory_extraction_jobs SET next_run_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, batch.Jobs[0].ID); err != nil {
 		t.Fatalf("pin retry next_run_at: %v", err)
 	}

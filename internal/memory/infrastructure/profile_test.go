@@ -155,6 +155,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 		id := seed(scope, sender, body, time.Now().UTC(), false)
 		memory := candidate(scope, id, body, category, value, evidence, action, true)
 		memory.Learning.Previous = previous
+		memory.Learning.PreviousQuoted = previous != ""
 		if err := learn(scope, memory); err != nil {
 			t.Fatal(err)
 		}
@@ -176,6 +177,8 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	if _, err := repo.FinalizeExtractionBatch(ctx, batch, []domain.Memory{candidate(a, stableSource, stableFact, "interest", "收藏地图", stableFact, "remember", false)}); err != nil {
 		t.Fatal(err)
 	}
+	check(a, speaker, "收藏地图")
+	check(a, otherSpeaker)
 	seed(a, speaker, "早上好", now.Add(-48*time.Hour), true)
 	seed(a, speaker, "可以解释吗", now, true)
 	seed(a, speaker, "普通群消息", now, false)
@@ -204,7 +207,8 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	learnIncoming(b, speaker, "只在本群请叫我小桥", "address", "小桥", "只在本群请叫我小桥", "remember", "")
 	check(a, speaker, "海棠")
 	check(b, speaker, "小桥")
-	source := learnIncoming(a, speaker, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "correct", "海棠")
+	correctionText := "以后不要叫我海棠，请改叫松柏"
+	source := learnIncoming(a, speaker, correctionText, "address", "松柏", correctionText, "correct", "海棠")
 	check(a, speaker, "松柏")
 	check(b, speaker, "小桥")
 	check(private, speaker, "私聊名")
@@ -213,7 +217,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	results := make(chan error, 2)
 	for range cap(results) {
 		wg.Go(func() {
-			results <- learn(a, candidate(a, source, "请记住以后叫我松柏", "address", "松柏", "以后叫我松柏", "remember", true))
+			results <- learn(a, candidate(a, source, correctionText, "address", "松柏", correctionText, "remember", false))
 		})
 	}
 	wg.Wait()
@@ -410,9 +414,9 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	remember := domain.LearningProposal{Category: "对话舒适度", Kind: domain.EvidenceSelfReport, Action: "remember", Verified: true,
 		Evidence: "讨论书时别插话，我一直希望保留一点思考空档", Protected: true}
 	if created, _ := learn(remember.Evidence, "留出思考空档", domain.SubjectUser, remember); !created {
-		t.Fatal("an eligible self-report should be kept as an observation until admission")
+		t.Fatal("a verified self-report should be learned on the first message")
 	}
-	status("留出思考空档", domain.StatusCandidate)
+	status("留出思考空档", domain.StatusActive)
 	read := func(want ...string) {
 		t.Helper()
 		items, err := repo.PersonalProfile(f.ctx, contracts.ProfileRequest{BotID: f.bot, UserID: f.user, TargetID: f.group,
@@ -428,7 +432,7 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 			t.Fatalf("visible profile=%v want=%v", got, want)
 		}
 	}
-	read()
+	read("留出思考空档")
 
 	explicit := remember
 	explicit.Evidence = "麻烦你也把讨论书留有问答时间记在心上"
@@ -438,11 +442,12 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	}
 	status("留有问答时间", domain.StatusActive)
 	firstPreferenceSource := lastSource
-	read("留有问答时间")
+	read("留有问答时间", "留出思考空档")
 
 	correction := explicit
 	correction.Action, correction.Previous = "correct", "留有问答时间"
-	correction.Evidence = "我改了主意，讨论完书后先让我整理自己的想法"
+	correction.PreviousQuoted = true
+	correction.Evidence = "讨论书不用留有问答时间了，讨论完先让我整理自己的想法"
 	if created, _ := learn(correction.Evidence, "先整理自己的想法", domain.SubjectUser, correction); !created {
 		t.Fatal("a correction supported by its own message should be learned")
 	}
@@ -455,7 +460,7 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	if err != nil || !correctionLinked {
 		t.Fatalf("correction did not preserve its evolution: %v", err)
 	}
-	read("先整理自己的想法")
+	read("先整理自己的想法", "留出思考空档")
 	replaySource = firstPreferenceSource
 	if created, duplicate := learn(explicit.Evidence, "留有问答时间", domain.SubjectUser, explicit); created || duplicate {
 		t.Fatal("replayed evidence revived a corrected preference")
@@ -572,6 +577,7 @@ func TestLearningConsolidatesSourcesWithinAnAuthorization(t *testing.T) {
 	}
 	correction := item("新口味", "桂花糕", "现在喜欢桂花糕", "我不再喜欢吃芋头糕了，现在喜欢桂花糕，请记住。")
 	correction.Learning.Action, correction.Learning.Previous = "correct", "芋头糕"
+	correction.Learning.PreviousQuoted = true
 	review, err = repo.LearningComparisons(f.ctx, scope, correction)
 	if err != nil || review == nil || len(review.Facts) != 1 || review.Facts[0].ID != target {
 		t.Fatalf("correction candidates=%+v: %v", review, err)

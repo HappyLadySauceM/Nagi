@@ -26,6 +26,7 @@ func (MemoryExtractionJob) Fields() []ent.Field {
 		field.String("status").SchemaType(map[string]string{"postgres": "text"}).Annotations(entsql.DefaultExpr("'pending'::text")).Default("pending"),
 		field.Int("attempts").SchemaType(map[string]string{"postgres": "integer"}).Annotations(entsql.DefaultExpr("0")).Default(0),
 		field.Int("round_attempts").SchemaType(map[string]string{"postgres": "integer"}).Annotations(entsql.DefaultExpr("0")).Default(0),
+		field.Bool("expedited").Default(false),
 		field.Time("next_run_at").Annotations(entsql.DefaultExpr("now()")).Default(time.Now),
 		field.UUID("claim_token", uuid.UUID{}).Optional().Nillable(),
 		field.Time("lease_expires_at").Optional().Nillable(),

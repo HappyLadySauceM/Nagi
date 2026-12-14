@@ -114,6 +114,20 @@ func (_c *MemoryExtractionJobCreate) SetNillableRoundAttempts(v *int) *MemoryExt
 	return _c
 }
 
+// SetExpedited sets the "expedited" field.
+func (_c *MemoryExtractionJobCreate) SetExpedited(v bool) *MemoryExtractionJobCreate {
+	_c.mutation.SetExpedited(v)
+	return _c
+}
+
+// SetNillableExpedited sets the "expedited" field if the given value is not nil.
+func (_c *MemoryExtractionJobCreate) SetNillableExpedited(v *bool) *MemoryExtractionJobCreate {
+	if v != nil {
+		_c.SetExpedited(*v)
+	}
+	return _c
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_c *MemoryExtractionJobCreate) SetNextRunAt(v time.Time) *MemoryExtractionJobCreate {
 	_c.mutation.SetNextRunAt(v)
@@ -320,6 +334,10 @@ func (_c *MemoryExtractionJobCreate) defaults() {
 		v := memoryextractionjob.DefaultRoundAttempts
 		_c.mutation.SetRoundAttempts(v)
 	}
+	if _, ok := _c.mutation.Expedited(); !ok {
+		v := memoryextractionjob.DefaultExpedited
+		_c.mutation.SetExpedited(v)
+	}
 	if _, ok := _c.mutation.NextRunAt(); !ok {
 		v := memoryextractionjob.DefaultNextRunAt()
 		_c.mutation.SetNextRunAt(v)
@@ -358,6 +376,9 @@ func (_c *MemoryExtractionJobCreate) check() error {
 	}
 	if _, ok := _c.mutation.AuthorizationEventID(); !ok {
 		return &ValidationError{Name: "authorization_event_id", err: errors.New(`ent: missing required field "MemoryExtractionJob.authorization_event_id"`)}
+	}
+	if _, ok := _c.mutation.Expedited(); !ok {
+		return &ValidationError{Name: "expedited", err: errors.New(`ent: missing required field "MemoryExtractionJob.expedited"`)}
 	}
 	if len(_c.mutation.BotIDRefIDs()) == 0 {
 		return &ValidationError{Name: "bot_id_ref", err: errors.New(`ent: missing required edge "MemoryExtractionJob.bot_id_ref"`)}
@@ -424,6 +445,10 @@ func (_c *MemoryExtractionJobCreate) createSpec() (*MemoryExtractionJob, *sqlgra
 	if value, ok := _c.mutation.RoundAttempts(); ok {
 		_spec.SetField(memoryextractionjob.FieldRoundAttempts, field.TypeInt, value)
 		_node.RoundAttempts = value
+	}
+	if value, ok := _c.mutation.Expedited(); ok {
+		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
+		_node.Expedited = value
 	}
 	if value, ok := _c.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)
@@ -695,6 +720,18 @@ func (u *MemoryExtractionJobUpsert) UpdateRoundAttempts() *MemoryExtractionJobUp
 // AddRoundAttempts adds v to the "round_attempts" field.
 func (u *MemoryExtractionJobUpsert) AddRoundAttempts(v int) *MemoryExtractionJobUpsert {
 	u.Add(memoryextractionjob.FieldRoundAttempts, v)
+	return u
+}
+
+// SetExpedited sets the "expedited" field.
+func (u *MemoryExtractionJobUpsert) SetExpedited(v bool) *MemoryExtractionJobUpsert {
+	u.Set(memoryextractionjob.FieldExpedited, v)
+	return u
+}
+
+// UpdateExpedited sets the "expedited" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsert) UpdateExpedited() *MemoryExtractionJobUpsert {
+	u.SetExcluded(memoryextractionjob.FieldExpedited)
 	return u
 }
 
@@ -1030,6 +1067,20 @@ func (u *MemoryExtractionJobUpsertOne) AddRoundAttempts(v int) *MemoryExtraction
 func (u *MemoryExtractionJobUpsertOne) UpdateRoundAttempts() *MemoryExtractionJobUpsertOne {
 	return u.Update(func(s *MemoryExtractionJobUpsert) {
 		s.UpdateRoundAttempts()
+	})
+}
+
+// SetExpedited sets the "expedited" field.
+func (u *MemoryExtractionJobUpsertOne) SetExpedited(v bool) *MemoryExtractionJobUpsertOne {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.SetExpedited(v)
+	})
+}
+
+// UpdateExpedited sets the "expedited" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsertOne) UpdateExpedited() *MemoryExtractionJobUpsertOne {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.UpdateExpedited()
 	})
 }
 
@@ -1553,6 +1604,20 @@ func (u *MemoryExtractionJobUpsertBulk) AddRoundAttempts(v int) *MemoryExtractio
 func (u *MemoryExtractionJobUpsertBulk) UpdateRoundAttempts() *MemoryExtractionJobUpsertBulk {
 	return u.Update(func(s *MemoryExtractionJobUpsert) {
 		s.UpdateRoundAttempts()
+	})
+}
+
+// SetExpedited sets the "expedited" field.
+func (u *MemoryExtractionJobUpsertBulk) SetExpedited(v bool) *MemoryExtractionJobUpsertBulk {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.SetExpedited(v)
+	})
+}
+
+// UpdateExpedited sets the "expedited" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsertBulk) UpdateExpedited() *MemoryExtractionJobUpsertBulk {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.UpdateExpedited()
 	})
 }
 

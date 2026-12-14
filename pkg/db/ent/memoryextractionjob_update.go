@@ -194,6 +194,20 @@ func (_u *MemoryExtractionJobUpdate) AddRoundAttempts(v int) *MemoryExtractionJo
 	return _u
 }
 
+// SetExpedited sets the "expedited" field.
+func (_u *MemoryExtractionJobUpdate) SetExpedited(v bool) *MemoryExtractionJobUpdate {
+	_u.mutation.SetExpedited(v)
+	return _u
+}
+
+// SetNillableExpedited sets the "expedited" field if the given value is not nil.
+func (_u *MemoryExtractionJobUpdate) SetNillableExpedited(v *bool) *MemoryExtractionJobUpdate {
+	if v != nil {
+		_u.SetExpedited(*v)
+	}
+	return _u
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_u *MemoryExtractionJobUpdate) SetNextRunAt(v time.Time) *MemoryExtractionJobUpdate {
 	_u.mutation.SetNextRunAt(v)
@@ -478,6 +492,9 @@ func (_u *MemoryExtractionJobUpdate) sqlSave(ctx context.Context) (_node int, er
 	}
 	if value, ok := _u.mutation.AddedRoundAttempts(); ok {
 		_spec.AddField(memoryextractionjob.FieldRoundAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Expedited(); ok {
+		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)
@@ -787,6 +804,20 @@ func (_u *MemoryExtractionJobUpdateOne) SetNillableRoundAttempts(v *int) *Memory
 // AddRoundAttempts adds value to the "round_attempts" field.
 func (_u *MemoryExtractionJobUpdateOne) AddRoundAttempts(v int) *MemoryExtractionJobUpdateOne {
 	_u.mutation.AddRoundAttempts(v)
+	return _u
+}
+
+// SetExpedited sets the "expedited" field.
+func (_u *MemoryExtractionJobUpdateOne) SetExpedited(v bool) *MemoryExtractionJobUpdateOne {
+	_u.mutation.SetExpedited(v)
+	return _u
+}
+
+// SetNillableExpedited sets the "expedited" field if the given value is not nil.
+func (_u *MemoryExtractionJobUpdateOne) SetNillableExpedited(v *bool) *MemoryExtractionJobUpdateOne {
+	if v != nil {
+		_u.SetExpedited(*v)
+	}
 	return _u
 }
 
@@ -1104,6 +1135,9 @@ func (_u *MemoryExtractionJobUpdateOne) sqlSave(ctx context.Context) (_node *Mem
 	}
 	if value, ok := _u.mutation.AddedRoundAttempts(); ok {
 		_spec.AddField(memoryextractionjob.FieldRoundAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Expedited(); ok {
+		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)

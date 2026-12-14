@@ -555,11 +555,20 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	}
 	decider, err := intentapp.NewDecider(intentapp.Options{
 		Media: mediaService, Transcripts: transcripts, Semantic: semantic,
-		History:      historyReader{svc: conv},
-		Activity:     activityReader{svc: conv},
-		Scopes:       scope,
-		Recorder:     decisionsRepo,
-		Executor:     executor,
+		History:  historyReader{svc: conv},
+		Activity: activityReader{svc: conv},
+		Scopes:   scope,
+		Recorder: decisionsRepo,
+		Executor: executor,
+		QueueLearning: func(ctx context.Context, request memorycontracts.LearningRequest) error {
+			snapshot := settings.Current()
+			if !settingsapp.EffectiveExtraction(snapshot.Settings, cfg.Memory.Extraction).Enabled {
+				return nil
+			}
+			request.SettingsRevision = snapshot.Version
+			_, err := facts.QueueCurrentLearning(ctx, request)
+			return err
+		},
 		Silences:     silencesRepo,
 		Engine:       engineConfig(live),
 		HistoryLimit: live.Context.HistoryLimit,

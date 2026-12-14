@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,12 +16,15 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
 
+var credentialEvidence = regexp.MustCompile(`(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----|\bbearer +[a-z0-9._~+/=-]{12,}|\b(?:api[_ -]?key|(?:access|refresh)[_ -]?token|password|passwd|client[_ -]?secret)\s*[:=：]\s*\S+|(?:密码|口令|验证码|访问令牌)\s*(?:是|为|[:=：])\s*\S+`)
+
 func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, source domain.ExtractionSourceMessage, item domain.Memory) (created bool, duplicate bool, id string, err error) {
 	proposal := *item.Learning
 	proposal.Previous = strings.TrimSpace(proposal.Previous)
 	category := strings.TrimSpace(proposal.Category)
 	evidence := strings.TrimSpace(proposal.Evidence)
-	if category == "" || utf8.RuneCountInString(category) > 60 || evidence == "" || !proposal.Kind.Valid() {
+	if category == "" || utf8.RuneCountInString(category) > 60 || evidence == "" || !proposal.Kind.Valid() ||
+		credentialEvidence.MatchString(strings.Join([]string{item.Content, evidence, proposal.Value}, "\n")) {
 		return false, false, "", nil
 	}
 	switch proposal.Action {
@@ -53,7 +57,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	selfReport := canLearnPersonal && direct && proposal.Kind == domain.EvidenceSelfReport && proposal.Verified
 	if (personal || relationship) && !canLearnPersonal ||
 		proposal.Kind == domain.EvidenceSelfReport && !selfReport ||
-		proposal.Action == "correct" && (!selfReport || proposal.Previous == "" || proposal.PreviousQuoted && !strings.Contains(text, proposal.Previous)) {
+		proposal.Action == "correct" && (!selfReport || proposal.Previous == "" || !proposal.PreviousQuoted || !strings.Contains(evidence, proposal.Previous)) {
 		return false, false, "", nil
 	}
 	groupFact := group && direct && proposal.Kind == domain.EvidenceFact
@@ -75,21 +79,9 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 		}
 	}
 	status := domain.StatusCandidate
-	var qualified bool
-	if selfReport {
-		if proposal.Explicit || proposal.Action == "correct" {
-			qualified = true
-		} else if err = tx.QueryRow(ctx, `SELECT `+profileAdmission("$1", "$2", "$3", "$4::uuid"),
-			item.BotID, sender, scope.ScopeType, scope.ConversationID).Scan(&qualified); err != nil {
-			return false, false, "", err
-		}
-	}
 	review := item.LearningReview
-	if review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict {
-		status = domain.StatusCandidate
-		qualified = false
-	}
-	if (qualified || groupFact) && (review == nil || review.Match == nil || review.Match.Relation != domain.LearningConflict) {
+	conflict := review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict
+	if (selfReport || groupFact) && !conflict && proposal.Action != "correct" {
 		status = domain.StatusActive
 	}
 	if personal || relationship {
@@ -115,8 +107,10 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
  WHERE m.bot_id=$1 AND m.source_conversation_id=$2::uuid AND m.subject_type=$3 AND m.subject_id=$4 AND m.category=$5
  AND m.evidence_kind=$8 AND lower(btrim(`+learningValue+`))=lower(btrim($6))
  AND m.status='superseded' AND source.created_at<=m.updated_at
+ AND (lower(btrim(m.content))=lower(btrim($9)) OR EXISTS(
+   SELECT 1 FROM memory_fact_sources f WHERE f.memory_id=m.memory_id AND f.message_id=source.id))
  ORDER BY m.updated_at DESC,m.memory_id LIMIT 1`,
-			item.BotID, scope.ConversationID, item.SubjectType, item.SubjectID, category, lookupValue, source.ID, proposal.Kind).Scan(&id, &existingStatus)
+			item.BotID, scope.ConversationID, item.SubjectType, item.SubjectID, category, lookupValue, source.ID, proposal.Kind, item.Content).Scan(&id, &existingStatus)
 	}
 	duplicate = err == nil
 	if !duplicate && !errors.Is(err, sql.ErrNoRows) {
@@ -153,32 +147,32 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 		id = uuid.NewString()
-		structured := `jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text)`
-		if item.LearningReview != nil && item.LearningReview.Match != nil && item.LearningReview.Match.Relation == domain.LearningConflict {
-			structured = `jsonb_build_object('profile',$16::boolean,'explicit',$17::boolean,'protected',$18::boolean,'admissible',$19::boolean,'evidence',$20::text,'value',$21::text,'confirmation','pending')`
-		}
 		_, err = tx.Exec(ctx, `INSERT INTO memories(memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,
  source,source_message_id,source_sender_id,origin,subject_type,subject_id,confidence,status,source_conversation_id,structured_content,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'extraction',$11,$12,$13,$14,$15::uuid,
- `+structured+`,$22)`,
+ jsonb_build_object('profile',$16::boolean,'explicit_request_sources',CASE WHEN $17::boolean THEN jsonb_build_array($9::bigint) ELSE '[]'::jsonb END,
+ 'protected',$18::boolean,'evidence',$19::text,'value',$20::text) ||
+ CASE WHEN $21::boolean THEN '{"confirmation":"pending"}'::jsonb ELSE '{}'::jsonb END,$22)`,
 			id, item.BotID, item.Visibility, item.OwnerKey, item.Content, category, proposal.Kind,
 			item.Source, source.ID, sender, item.SubjectType, item.SubjectID, item.Confidence, status, scope.ConversationID,
-			personal, qualified, selfReport && proposal.Protected, selfReport, evidence, proposal.Value, memoryNullableTime(expires))
+			personal, selfReport && proposal.Explicit, selfReport && proposal.Protected, evidence, proposal.Value,
+			conflict || proposal.Action == "correct", memoryNullableTime(expires))
 		if err != nil {
 			return false, false, "", err
 		}
-	} else if status == domain.StatusActive {
-		if _, err = tx.Exec(ctx, `UPDATE memories SET status=CASE WHEN structured_content->>'confirmation'='pending' THEN status ELSE 'active' END,updated_at=clock_timestamp(),
- authorization_version=authorization_version+1,structured_content=structured_content || jsonb_build_object(
- 'explicit_sources',CASE WHEN $2::boolean AND NOT (source_message_id=$5::bigint AND COALESCE((structured_content->>'explicit')::boolean,false)) AND
- NOT COALESCE(structured_content->'explicit_sources' @> jsonb_build_array($5::bigint),false)
- THEN COALESCE(structured_content->'explicit_sources','[]'::jsonb) || jsonb_build_array($5::bigint)
- ELSE COALESCE(structured_content->'explicit_sources','[]'::jsonb) END,
- 'protected',COALESCE((structured_content->>'protected')::boolean,false) OR $3::boolean,
- 'admissible',COALESCE((structured_content->>'admissible')::boolean,false) OR $4::boolean)
- WHERE memory_id=$1 AND ((status='candidate' AND COALESCE(structured_content->>'confirmation','')<>'pending') OR ($3 AND NOT COALESCE((structured_content->>'protected')::boolean,false))
- OR ($2 AND NOT (source_message_id=$5 AND COALESCE((structured_content->>'explicit')::boolean,false)) AND NOT COALESCE(structured_content->'explicit_sources' @> jsonb_build_array($5::bigint),false)))`,
-			id, qualified, selfReport && proposal.Protected, selfReport, source.ID); err != nil {
+	} else if selfReport || groupFact {
+		if _, err = tx.Exec(ctx, `UPDATE memories SET
+ status=CASE WHEN $4::boolean AND COALESCE(structured_content->>'confirmation','')<>'pending' THEN 'active' ELSE status END,
+ updated_at=clock_timestamp(),authorization_version=authorization_version+1,
+ structured_content=structured_content || jsonb_build_object(
+ 'explicit_request_sources',CASE WHEN $2::boolean AND NOT COALESCE(structured_content->'explicit_request_sources' @> jsonb_build_array($5::bigint),false)
+ THEN COALESCE(structured_content->'explicit_request_sources','[]'::jsonb) || jsonb_build_array($5::bigint)
+ ELSE COALESCE(structured_content->'explicit_request_sources','[]'::jsonb) END,
+ 'protected',COALESCE((structured_content->>'protected')::boolean,false) OR $3::boolean)
+ WHERE memory_id=$1 AND (($4 AND status='candidate' AND COALESCE(structured_content->>'confirmation','')<>'pending')
+ OR ($3 AND NOT COALESCE((structured_content->>'protected')::boolean,false))
+ OR ($2 AND NOT COALESCE(structured_content->'explicit_request_sources' @> jsonb_build_array($5::bigint),false)))`,
+			id, selfReport && proposal.Explicit, selfReport && proposal.Protected, status == domain.StatusActive, source.ID); err != nil {
 			return false, false, "", err
 		}
 	}
@@ -215,7 +209,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 	}
-	if proposal.Action == "correct" {
+	if proposal.Action == "correct" && !conflict {
 		correction := domain.ProfileObservation{Predicate: category, Value: proposal.Previous}
 		if !strings.EqualFold(strings.TrimSpace(correction.Value), strings.TrimSpace(lookupValue)) {
 			var changedID string

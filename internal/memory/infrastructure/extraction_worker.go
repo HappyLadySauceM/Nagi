@@ -67,7 +67,8 @@ func (r *Repo) ListAuthorizedScopes(ctx context.Context, limit int) ([]domain.Ex
 					AND m.memory_authorization_event_id=e.id
 					AND NOT EXISTS (SELECT 1 FROM memory_extraction_jobs j WHERE j.message_id=m.id)
 			)
-		ORDER BY resolved.last_message_at NULLS LAST, resolved.conversation_id
+		ORDER BY COALESCE(resolved.last_message_at>=statement_timestamp()-interval '5 minutes',false) DESC,
+			resolved.last_message_at NULLS LAST, resolved.conversation_id
 		LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -194,17 +195,21 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	err := r.pool.QueryRow(ctx, `
 		SELECT c.id::text, c.bot_id, c.kind, c.target_id
 		FROM conversations c
-		WHERE EXISTS (
-			SELECT 1 FROM memory_extraction_jobs j
+		JOIN LATERAL (
+			SELECT j.expedited, m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0 AS recent,
+				j.next_run_at
+			FROM memory_extraction_jobs j
 			JOIN messages m ON m.id=j.message_id
 			WHERE j.conversation_id=c.id AND j.status='pending' AND j.next_run_at<=clock_timestamp()
 				AND ($1<=0 OR j.attempts<$1 OR (j.manual_retries>0 AND j.round_attempts=0))
-		)
-		AND NOT EXISTS (
+			ORDER BY j.expedited DESC, recent DESC, j.next_run_at, j.id
+			LIMIT 1
+		) ready ON true
+		WHERE NOT EXISTS (
 			SELECT 1 FROM memory_extraction_jobs busy
 			WHERE busy.conversation_id=c.id AND busy.status='processing'
 		)
-		ORDER BY c.last_message_at NULLS LAST, c.id
+		ORDER BY ready.expedited DESC, ready.recent DESC, ready.next_run_at, c.id
 		LIMIT 1`, options.MaxAttempts).Scan(&conversationID, &botID, &scopeType, &targetID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ExtractionBatch{}, false, nil
@@ -275,10 +280,20 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	// Keep one claimed batch homogeneous: jobs with a stored prompt snapshot and
 	// newly created jobs without one must never be mixed, otherwise a retried
 	// job and a fresh job in the same conversation would block each other on
-	// every claim. The earliest ready job by (next_run_at, id) defines the group.
+	// every claim. The highest-priority ready job defines the batch.
 	// 同一批任务必须保持快照同质：已固定快照的重试任务与新建无快照任务不能混批，
-	// 否则同一会话中的两者会反复互相卡住；由最早到期的任务决定本批快照。
+	// 否则同一会话中的两者会反复互相卡住；由优先级最高的就绪任务确定本批。
 	rows, err := tx.Query(ctx, `
+		WITH head AS (
+			SELECT j.expedited,j.extraction_payload
+			FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id AND m.memory_authorization_event_id=$2
+			WHERE j.conversation_id=$1::uuid AND j.authorization_event_id=$2 AND j.status='pending'
+				AND j.next_run_at<=clock_timestamp()
+				AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
+			ORDER BY j.expedited DESC, (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC,
+				j.next_run_at,j.id
+			LIMIT 1
+		)
 		SELECT j.id::text, j.bot_id, j.conversation_id::text, j.scope_type, j.scope_id,
 			j.message_id, j.authorization_event_id, j.status, j.attempts, j.round_attempts,
 			j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
@@ -296,6 +311,8 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 				AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE j.scope_type='group'
 					AND recall.bot_id=j.bot_id AND recall.group_id=j.scope_id AND recall.platform_message_id=prior.platform_message_id
 					AND recall.sender_id=prior.sender_id)
+				AND NOT EXISTS(SELECT 1 FROM private_source_recalls recall WHERE j.scope_type='private'
+					AND recall.bot_id=j.bot_id AND recall.peer_id=j.scope_id AND recall.platform_message_id=prior.platform_message_id)
 				AND (COALESCE((SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)=0
 					OR prior.created_at>statement_timestamp()-make_interval(days=>COALESCE(
 						(SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)))
@@ -303,22 +320,13 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			))
 		FROM memory_extraction_jobs j
 		JOIN messages m ON m.id=j.message_id
+		JOIN head ON head.expedited=j.expedited AND head.extraction_payload IS NOT DISTINCT FROM j.extraction_payload
 		WHERE j.conversation_id=$1::uuid
 			AND j.authorization_event_id=$2
 			AND j.status='pending' AND j.next_run_at<=clock_timestamp()
 			AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
 			AND m.memory_authorization_event_id=$2
-			AND j.extraction_payload IS NOT DISTINCT FROM (
-				SELECT j2.extraction_payload
-				FROM memory_extraction_jobs j2
-				WHERE j2.conversation_id=$1::uuid
-					AND j2.authorization_event_id=$2
-					AND j2.status='pending' AND j2.next_run_at<=clock_timestamp()
-					AND ($4<=0 OR j2.attempts<$4 OR (j2.manual_retries>0 AND j2.round_attempts=0))
-				ORDER BY j2.next_run_at, j2.id
-				LIMIT 1
-			)
-		ORDER BY j.next_run_at, j.id
+		ORDER BY (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC, j.next_run_at, j.id
 		LIMIT $3
 		FOR UPDATE OF j`, conversationID, currentEventID, options.MaxMessages, options.MaxAttempts)
 	if err != nil {

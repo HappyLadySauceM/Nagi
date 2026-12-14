@@ -33,6 +33,8 @@ const (
 	FieldAttempts = "attempts"
 	// FieldRoundAttempts holds the string denoting the round_attempts field in the database.
 	FieldRoundAttempts = "round_attempts"
+	// FieldExpedited holds the string denoting the expedited field in the database.
+	FieldExpedited = "expedited"
 	// FieldNextRunAt holds the string denoting the next_run_at field in the database.
 	FieldNextRunAt = "next_run_at"
 	// FieldClaimToken holds the string denoting the claim_token field in the database.
@@ -94,6 +96,7 @@ var Columns = []string{
 	FieldStatus,
 	FieldAttempts,
 	FieldRoundAttempts,
+	FieldExpedited,
 	FieldNextRunAt,
 	FieldClaimToken,
 	FieldLeaseExpiresAt,
@@ -121,6 +124,8 @@ var (
 	DefaultAttempts int
 	// DefaultRoundAttempts holds the default value on creation for the "round_attempts" field.
 	DefaultRoundAttempts int
+	// DefaultExpedited holds the default value on creation for the "expedited" field.
+	DefaultExpedited bool
 	// DefaultNextRunAt holds the default value on creation for the "next_run_at" field.
 	DefaultNextRunAt func() time.Time
 	// DefaultManualRetries holds the default value on creation for the "manual_retries" field.
@@ -184,6 +189,11 @@ func ByAttempts(opts ...sql.OrderTermOption) OrderOption {
 // ByRoundAttempts orders the results by the round_attempts field.
 func ByRoundAttempts(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRoundAttempts, opts...).ToFunc()
+}
+
+// ByExpedited orders the results by the expedited field.
+func ByExpedited(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExpedited, opts...).ToFunc()
 }
 
 // ByNextRunAt orders the results by the next_run_at field.

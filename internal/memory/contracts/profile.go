@@ -17,6 +17,7 @@ type ProfileItem struct {
 	Predicate       string    `json:"predicate"`
 	EvidenceKind    string    `json:"evidence_kind,omitempty"`
 	Value           string    `json:"value"`
+	Content         string    `json:"content,omitempty"`
 	Portable        bool      `json:"portable"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`

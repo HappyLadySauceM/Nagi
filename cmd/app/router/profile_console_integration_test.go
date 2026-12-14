@@ -104,7 +104,8 @@ func TestMemoryProfileConsole(t *testing.T) {
 			INSERT INTO memories(memory_id,bot_id,visibility,owner_key,source_message_id,source_conversation_id,source_sender_id,
 				subject_type,subject_id,category,content,evidence_kind,structured_content,status,origin,created_at,updated_at)
 			SELECT gen_random_uuid(),$2,'conversation',$1::uuid::text,id,$1,$4,'user',$4::bigint::text,'interest',$5,'self_report',
-				jsonb_build_object('profile',true,'portable',$7::boolean,'explicit',$8::boolean),'active','extraction',created_at,created_at FROM source
+				jsonb_build_object('profile',true,'portable',$7::boolean,'explicit',$8::boolean),
+                CASE WHEN $8 THEN 'active' ELSE 'candidate' END,'extraction',created_at,created_at FROM source
 			RETURNING memory_id,source_message_id
 		)
 		INSERT INTO memory_fact_sources(id,memory_id,message_id,authorization_event_id)
@@ -170,8 +171,26 @@ func TestMemoryProfileConsole(t *testing.T) {
 	}
 	raw := request(http.MethodGet, base+account+"&kind=personal", token, nil, http.StatusOK)
 	var profiles domain.ProfileConsolePage[domain.ProfileConsoleRecord]
-	if err := json.Unmarshal(raw, &profiles); err != nil || profiles.Total != 1 || len(profiles.Items) != 1 || profiles.Items[0].ID != strconv.Itoa(user) || profiles.Items[0].Active != 2 {
+	if err := json.Unmarshal(raw, &profiles); err != nil || profiles.Total != 2 || len(profiles.Items) != 2 {
 		t.Fatalf("profiles=%+v err=%v", profiles, err)
+	}
+	for _, item := range profiles.Items {
+		switch item.ID {
+		case strconv.Itoa(user):
+			if item.Active != 2 || item.Candidate != 0 {
+				t.Fatalf("active profile=%+v", item)
+			}
+		case strconv.Itoa(user + 1):
+			if item.Active != 0 || item.Candidate != 1 {
+				t.Fatalf("candidate profile=%+v", item)
+			}
+		default:
+			t.Fatalf("unexpected profile=%+v", item)
+		}
+	}
+	raw = request(http.MethodGet, fmt.Sprintf("%s/personal/%d", base, user+1)+account, token, nil, http.StatusOK)
+	if strings.Contains(string(raw), "待入档兴趣") || !strings.Contains(string(raw), `"state":"candidate"`) {
+		t.Fatalf("candidate content was disclosed or state was lost: %s", raw)
 	}
 	raw = request(http.MethodGet, base+account+"&kind=personal&q=徒步", token, nil, http.StatusOK)
 	if err := json.Unmarshal(raw, &profiles); err != nil || profiles.Total != 1 || len(profiles.Items) != 1 {

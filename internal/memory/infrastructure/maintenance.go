@@ -448,6 +448,7 @@ func supersedeDreamMemory(ctx context.Context, tx *db.Tx, batch domain.Maintenan
 	if err := tx.QueryRow(ctx, `SELECT old.source_conversation_id IS NOT NULL AND old.source_conversation_id=next.source_conversation_id
    AND old.bot_id=next.bot_id AND old.visibility=next.visibility AND old.owner_key=next.owner_key
    AND old.subject_type=next.subject_type AND old.subject_id=next.subject_id
+   AND ($3<>'UPDATE' OR old.subject_type NOT IN ('user','relationship'))
    AND old.evidence_kind IS NOT DISTINCT FROM next.evidence_kind
    AND old.fact_key IS NOT DISTINCT FROM next.fact_key
    AND COALESCE(old.structured_content @> '{"profile":true}',false)=COALESCE(next.structured_content @> '{"profile":true}',false)
@@ -488,8 +489,7 @@ func mergeDreamEvidence(ctx context.Context, tx *db.Tx, id, target string) error
 	err := tx.QueryRow(ctx, `
  WITH next_sources AS MATERIALIZED (
    SELECT f.message_id,f.authorization_event_id,f.expires_at,
-     COALESCE((old.structured_content->>'explicit')::boolean,false) AND f.message_id=old.source_message_id
-        OR COALESCE(old.structured_content->'explicit_sources' @> jsonb_build_array(f.message_id),false) AS explicit
+     COALESCE(old.structured_content->'explicit_request_sources' @> jsonb_build_array(f.message_id),false) AS explicit
    FROM memories old JOIN memories next ON next.memory_id=$2
    JOIN LATERAL (
      SELECT link.message_id,link.authorization_event_id,link.expires_at FROM memory_fact_sources link WHERE link.memory_id=old.memory_id
@@ -511,9 +511,9 @@ func mergeDreamEvidence(ctx context.Context, tx *db.Tx, id, target string) error
    UPDATE memories m SET updated_at=clock_timestamp(),authorization_version=authorization_version+1,
      expires_at=CASE WHEN m.expires_at IS NULL OR EXISTS(SELECT 1 FROM next_sources WHERE expires_at IS NULL)
                     THEN NULL ELSE GREATEST(m.expires_at,(SELECT MAX(expires_at) FROM next_sources)) END,
-     structured_content=COALESCE(m.structured_content,'{}'::jsonb) || jsonb_build_object('explicit_sources',
+     structured_content=COALESCE(m.structured_content,'{}'::jsonb) || jsonb_build_object('explicit_request_sources',
        (SELECT COALESCE(jsonb_agg(DISTINCT message_id),'[]'::jsonb) FROM (
-          SELECT jsonb_array_elements(COALESCE(m.structured_content->'explicit_sources','[]'::jsonb)) AS message_id
+          SELECT jsonb_array_elements(COALESCE(m.structured_content->'explicit_request_sources','[]'::jsonb)) AS message_id
           UNION ALL SELECT to_jsonb(message_id) FROM next_sources WHERE explicit
         ) sources))
    WHERE m.memory_id=$2 AND EXISTS(SELECT 1 FROM next_sources)

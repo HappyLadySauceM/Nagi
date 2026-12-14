@@ -1570,6 +1570,7 @@ var (
 		{Name: "status", Type: field.TypeString, Default: schema.Expr("'pending'::text"), SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "attempts", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "round_attempts", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
+		{Name: "expedited", Type: field.TypeBool, Default: false},
 		{Name: "next_run_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "claim_token", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_expires_at", Type: field.TypeTime, Nullable: true},
@@ -1590,19 +1591,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memory_extraction_jobs_bot_accounts_memory_extraction_jobs_bot_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[15]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[16]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "memory_extraction_jobs_conversations_memory_extraction_jobs_conversation_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[16]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[17]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "memory_extraction_jobs_messages_memory_extraction_jobs_message_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[17]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[18]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1611,17 +1612,17 @@ var (
 			{
 				Name:    "memory_extraction_jobs_due",
 				Unique:  false,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[4], MemoryExtractionJobsColumns[7], MemoryExtractionJobsColumns[0]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[4], MemoryExtractionJobsColumns[8], MemoryExtractionJobsColumns[0]},
 			},
 			{
 				Name:    "memory_extraction_jobs_conversation",
 				Unique:  false,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[15], MemoryExtractionJobsColumns[16]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[16], MemoryExtractionJobsColumns[17]},
 			},
 			{
 				Name:    "memory_extraction_jobs_message_key",
 				Unique:  true,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[17]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[18]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(message_id IS NOT NULL)",
 				},

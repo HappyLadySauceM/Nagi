@@ -75,13 +75,14 @@ func (r *Replier) replyCore(ctx context.Context, task intentdomain.Task, policy 
 type profilePromptItem struct {
 	Kind         string `json:"kind"`
 	Value        string `json:"value"`
+	Content      string `json:"content,omitempty"`
 	EvidenceKind string `json:"evidence_kind,omitempty"`
 }
 
 func profilePromptItems(items []memory.ProfileItem) []profilePromptItem {
 	result := make([]profilePromptItem, 0, len(items))
 	for _, item := range items {
-		result = append(result, profilePromptItem{Kind: item.Predicate, Value: item.Value, EvidenceKind: item.EvidenceKind})
+		result = append(result, profilePromptItem{Kind: item.Predicate, Value: item.Value, Content: item.Content, EvidenceKind: item.EvidenceKind})
 	}
 	return result
 }
