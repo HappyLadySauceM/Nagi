@@ -648,3 +648,86 @@ func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
 		t.Fatal("unexpected extra E3 rows")
 	}
 }
+
+func TestV41PreferenceDiagnosticProjectsConversationEvidence(t *testing.T) {
+	inputFile, err := os.Open("testdata/dialogue-85/v41-inputs.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inputFile.Close()
+	goldFile, err := os.Open("testdata/dialogue-85/v41-gold.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer goldFile.Close()
+	inputs, gold := json.NewDecoder(inputFile), json.NewDecoder(goldFile)
+	for _, id := range []string{"general-107", "general-108", "general-110"} {
+		var sample contracts.SyntheticCase
+		var label struct {
+			ID             string
+			ExpectedOutput struct {
+				AcceptableActions, AcceptableAddressees, AcceptableReplyPaths []string
+				MemorySubjects                                                []string
+				Quality                                                       struct{ Required, Forbidden []string }
+			}
+		}
+		if err := inputs.Decode(&sample); err != nil {
+			t.Fatal(err)
+		}
+		if err := gold.Decode(&label); err != nil {
+			t.Fatal(err)
+		}
+		if sample.ID != id || label.ID != id {
+			t.Fatalf("unexpected diagnostic inputs or labels: %s %s", sample.ID, label.ID)
+		}
+		t.Run(id, func(t *testing.T) {
+			prepared, err := app.PrepareSyntheticParticipation(sample, domain.CallIdentity{CallName: "aa"}, domain.EngineConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			window, err := prepared.Window()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(window.Messages) != 3 || window.Messages[0].Sender != window.Messages[2].Sender ||
+				window.Messages[1].Sender != window.SelfSender || window.Messages[1].Text != "在呀怎么啦" ||
+				!slices.Equal(window.Messages[1].QQ.Replies, []string{"m1"}) ||
+				len(window.Interactions) != 1 || len(window.Interactions[0].Turns) != 1 ||
+				window.Interactions[0].Turns[0].SourceID != "m1" || window.Interactions[0].Turns[0].ReplyID != "m2" {
+				t.Fatalf("missing listener evidence: %+v", window)
+			}
+			expected := label.ExpectedOutput
+			trigger := sample.State.Messages[2]
+			wantMentions := 0
+			wantSubject := trigger.Sender
+			if len(trigger.Mentions) > 0 {
+				wantMentions, wantSubject = 1, trigger.Mentions[0]
+			}
+			if len(window.Messages[2].QQ.Mentions) != wantMentions ||
+				wantMentions > 0 && (window.Messages[2].QQ.Mentions[0] == window.SelfSender || window.Messages[2].QQ.Mentions[0] == window.Messages[2].Sender) ||
+				!slices.Equal(expected.MemorySubjects, []string{wantSubject}) {
+				t.Fatalf("lost distinction between speaker, bot, and queried subject: %+v", window.Messages)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeSystemOneParticipation(t, w, "new_to_bot", "history_or_memory", "", "m3", false)
+			}))
+			defer server.Close()
+			model, err := infra.NewSystemOneClient(infra.SystemOneConfig{Endpoint: server.URL, Model: "fixture"}, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := app.NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "aa"}, domain.EngineConfig{})
+			result, err := preview.Evaluate(t.Context(), sample)
+			if err != nil || result.Status != "complete" || result.BoundSourceID != "" || result.BoundReplyID != "" {
+				t.Fatalf("invalid diagnostic result or carried the presence check into the new task: %+v, %v", result, err)
+			}
+			if !slices.Contains(expected.AcceptableActions, result.Outcome) || !slices.Contains(expected.AcceptableAddressees, result.Target) ||
+				!slices.Contains(expected.AcceptableReplyPaths, result.ReplyPath) {
+				if id != "general-107" {
+					t.Fatalf("explicit bot address lost: %+v", result)
+				}
+				t.Logf("baseline routing gap: action=%s addressee=%s path=%s reason=%s", result.Outcome, result.Target, result.ReplyPath, result.Reason)
+			}
+		})
+	}
+}

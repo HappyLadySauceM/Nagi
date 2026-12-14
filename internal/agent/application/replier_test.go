@@ -2411,3 +2411,67 @@ func TestSocialReplyGuidanceAndReceiptFocus(t *testing.T) {
 		t.Fatal("topic switch invitation could displace a bound task")
 	}
 }
+
+type plannedPreferenceMemoryReader struct {
+	*fakeMemoryReader
+	replierMemoryDetailReader
+}
+
+func TestV41PreferenceDiagnosticUsesOnlyResolvedSubject(t *testing.T) {
+	for _, tc := range []struct {
+		name, question, subject, wanted, extraneous string
+		mention                                     obdomain.UserID
+	}{
+		{"general-107", "你知道 @甲 喜欢玩什么嘛？", "201", "纸桥竞速", "雪夜采灯", 201},
+		{"general-108", "aa 你知道 @甲 喜欢玩什么嘛？", "201", "纸桥竞速", "雪夜采灯", 201},
+		{"general-110", "aa 你知道我喜欢吃什么嘛？", "200", "紫苏糯米团", "蜂蜜脆藕", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.Text = tc.question
+			if tc.mention > 0 {
+				task.Segments = []obdomain.Segment{obdomain.At(tc.mention), obdomain.Text(tc.question)}
+			}
+			task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, &intentdomain.GroupParticipationResult{
+				Status: "complete", Action: "new_to_bot", Addressee: "bot", InformationNeeds: []string{"personal_memory"},
+			})
+			task.ReplyPath = task.ReplyPlan.Path()
+			runtime := &fakeRuntime{text: "我暂时没有可用的记录。"}
+			runtime.onRun = func(req agentcontracts.Request) {
+				if strings.Contains(req.Messages[0].Content, tc.wanted) {
+					runtime.text = "我记得是" + tc.wanted + "。"
+				}
+			}
+			sender := &fakeSender{}
+			approved := memorycontracts.Memory{
+				ID: "approved", Content: tc.wanted, Visibility: "group", SubjectType: "user", SubjectID: tc.subject,
+				UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			}
+			other := approved
+			other.ID, other.Content, other.SubjectID = "other-person", tc.extraneous, "202"
+			memory := &plannedPreferenceMemoryReader{
+				fakeMemoryReader:          &fakeMemoryReader{items: []memorycontracts.Memory{other, approved}},
+				replierMemoryDetailReader: replierMemoryDetailReader{item: approved},
+			}
+			replier := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+			replier.memory = memory
+			if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(sender.texts) != 1 || len(runtime.req.Messages) == 0 {
+				t.Fatalf("planned response did not reach the generator and sender: sent=%v", sender.texts)
+			}
+			prompt := runtime.req.Messages[0].Content
+			if strings.Contains(prompt, tc.extraneous) || strings.Contains(sender.texts[0], tc.extraneous) ||
+				memory.calls > 0 && (memory.req.SpeakerID != "200" || memory.req.SubjectID != tc.subject) {
+				t.Fatalf("another person's preference used: recall=%+v", memory.req)
+			}
+			if memory.calls != 1 || !strings.Contains(prompt, tc.wanted) || !strings.Contains(sender.texts[0], tc.wanted) {
+				if tc.name == "general-110" {
+					t.Fatalf("approved self preference missing after planned recall: %+v", memory.req)
+				}
+				t.Logf("baseline recall gap: calls=%d source=%s subject=%s", memory.calls, memory.req.SubjectSource, memory.req.SubjectID)
+			}
+		})
+	}
+}
