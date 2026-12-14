@@ -256,7 +256,8 @@ func EvaluateParticipationRules(in Input, cls Classification, meta MetadataSigna
 			return silent(ReasonTurnClosed)
 		case p.Relation == GroupRelationOther && p.AddressReason == AddressRedirect:
 			return silent(ReasonFocusOther)
-		case p.SemanticRelation == "closure" && p.ResponseNeed == "none" && !meta.PrivateQuestion,
+		case p.Resolution == "resolved" && p.ResponseNeed == "none",
+			p.SemanticRelation == "closure" && p.ResponseNeed == "none" && !meta.PrivateQuestion,
 			p.SemanticControl != "" && p.SemanticControl != ControlNone:
 			return silent(ReasonPrivateClosing)
 		case p.Relation == GroupRelationContinuation && p.CandidateBound && in.Policy.AllowHistoryRead:
@@ -293,13 +294,22 @@ func privateClosing(task Task, allowAcknowledgment bool) bool {
 	}) {
 		return false
 	}
-	switch text {
-	case "谢谢", "谢谢你", "谢了", "多谢", "再见", "拜拜", "晚安":
-		return true
-	case "好的", "好", "嗯", "嗯嗯", "收到", "了解", "明白", "明白了", "知道了", "ok":
-		return allowAcknowledgment
+	closed := false
+	clauses := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("，,。！!；;\n", r) })
+	for _, clause := range clauses {
+		clause = strings.TrimRightFunc(clause, func(r rune) bool {
+			return unicode.IsSpace(r) || strings.ContainsRune("啊呀啦哦喔哈呐呢", r)
+		})
+		clause = strings.TrimSpace(clause)
+		switch strings.TrimSuffix(strings.TrimRight(clause, "你您"), "了") {
+		case "谢谢", "谢", "多谢", "再见", "拜拜", "晚安":
+			closed = true
+		case "好的", "好", "嗯", "嗯嗯", "收到", "了解", "明白", "懂", "知道", "ok":
+		default:
+			return false
+		}
 	}
-	return false
+	return closed || allowAcknowledgment && len(clauses) > 0
 }
 
 func controlRule(in Input, cls Classification) HardRule {

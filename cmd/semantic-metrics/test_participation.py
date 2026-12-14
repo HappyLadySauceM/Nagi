@@ -33,32 +33,36 @@ class ParticipationEvaluationTests(unittest.TestCase):
         keys = ('corrected', 'regressed', 'budget', 'unknown', 'legacy')
         inputs = {key: {'source': 'synthetic'} for key in keys}
         gold = {key: {'expectedAction': 'silent' if key == 'regressed' else 'reply',
+                      'scenarioGroup': 'synthetic group',
+                      'acceptableAddressees': ['other' if key == 'regressed' else 'bot'],
                       'acceptableReplyPaths': ['history_or_memory']} for key in keys}
-        base = dict(runId='run', variant='E3', status='complete', policy='dialogue.1', action='reply', firstAction='silent',
-                    firstReplyPath='ordinary', replyPath='history_or_memory',
-                    firstRequest={'requests': 1, 'status': 'responded'},
-                    reviewRequest={'requests': 1, 'status': 'responded'},
+        base = dict(runId='run', variant='E3', status='complete', policy='dialogue.2', action='reply', firstAction='silent',
+                    firstAddressee='other', addressee='bot', firstReplyPath='ordinary', replyPath='history_or_memory',
+                    firstRequest={'requests': 1, 'status': 'responded', 'inputTokens': 10},
+                    reviewRequest={'requests': 1, 'status': 'responded', 'inputTokens': 7},
+                    inputTokens=17,
                     firstDecisionLatencyMs=10, reviewDecisionLatencyMs=30, decisionLatencyMs=45,
-                    dialogue={'first': {}, 'conflict_reasons': ['example'], 'review_status': 'applied'})
+                    dialogue={'first': {}, 'conflict_reasons': ['example'], 'review_status': 'applied', 'decision_source': 'review'})
         predictions = {
             'corrected': base,
             'regressed': {**base, 'replyPath': 'ordinary', 'firstReplyPath': 'history_or_memory'},
             'budget': {**base, 'action': 'silent', 'reviewDecisionLatencyMs': None,
                        'reviewRequest': {'requests': 0, 'status': 'budget_skipped'},
                        'dialogue': {**base['dialogue'], 'review_status': 'budget_skipped'}},
-            'unknown': {**base, 'firstAction': 'unavailable', 'action': 'unavailable',
+            'unknown': {**base, 'firstAction': 'unavailable', 'action': 'unavailable', 'inputTokens': None,
                         'firstRequest': {'requests': 1, 'status': 'unknown'}, 'firstDecisionLatencyMs': None,
                         'reviewRequest': {'requests': 0, 'status': 'not_called'}, 'reviewDecisionLatencyMs': None,
                         'dialogue': {'review_status': 'not_needed'}},
-            'legacy': {'runId': 'run', 'variant': 'E3', 'status': 'complete', 'action': 'reply'},
+            'legacy': {'runId': 'run', 'variant': 'E3', 'status': 'complete', 'policy': 'dialogue.1', 'action': 'reply'},
         }
-        dialogue = evaluate(inputs, gold, predictions, {})['overall']['dialogue']
+        report = evaluate(inputs, gold, predictions, {})
+        dialogue = report['overall']['dialogue']
         self.assertEqual(dialogue['coverage'], {'current': 4, 'legacyNotComparable': 1})
         self.assertEqual(dialogue['routing']['final']['missedReply']['numerator'], 1)
         self.assertEqual(dialogue['routing']['final']['missedReply']['denominator'], 3)
         self.assertEqual(dialogue['routing']['final']['unknownMustReply'], 1)
         self.assertEqual(dialogue['routing']['final']['falseReply']['numerator'], 1)
-        for name in ('action', 'replyPath'):
+        for name in ('action', 'addressee', 'replyPath'):
             self.assertEqual(dialogue['review']['changes'][name]['corrected']['value'], 1)
             self.assertEqual(dialogue['review']['changes'][name]['regressed']['value'], 1)
         self.assertEqual(dialogue['review']['dispatched']['denominator'], 3)
@@ -68,6 +72,12 @@ class ParticipationEvaluationTests(unittest.TestCase):
         self.assertEqual(dialogue['latencies']['firstDecisionMs']['missing'], 1)
         self.assertEqual(dialogue['latencies']['reviewDecisionMs']['notCalled'], 2)
         self.assertEqual(dialogue['latencies']['reviewDecisionMs']['p95'], 30)
+        self.assertEqual(dialogue['requests']['tokens']['first']['inputTokens'], {'total': 30, 'observed': 3, 'missing': 1})
+        self.assertEqual(dialogue['requests']['tokens']['review']['inputTokens'], {'total': 14, 'observed': 2, 'missing': 0})
+        self.assertEqual(dialogue['review']['changesByDecisionSource']['review']['action']['corrected']['numerator'], 1)
+        self.assertEqual(dialogue['jointAccuracy']['final']['numerator'], 1)
+        self.assertEqual(dialogue['jointAccuracy']['final']['denominator'], 4)
+        self.assertEqual(report['scenarioGroups'][0]['name'], 'synthetic group')
 
     def test_natural_gate_requires_labeled_real_holdout_and_complete_decisions(self):
         inputs, gold, predictions = {}, {}, {}

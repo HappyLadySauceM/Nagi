@@ -28,12 +28,12 @@ func TestDialogueParticipationDeliveredTurnConflicts(t *testing.T) {
 		status    string
 	}{
 		{name: "decision 85 new personal topic", reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
-		{name: "same question binds the verified turn", reviewed: strings.Replace(reviewedNew, `"new"`, `"continuation"`, 1), want: domain.DecisionReply, bound: true, calls: 1, status: "applied"},
+		{name: "same question binds the verified turn", change: func(in *RelationShadowInput) { in.Messages[2].Text = "你说的那个是什么意思？" }, reviewed: strings.Replace(reviewedNew, `"new"`, `"continuation"`, 1), want: domain.DecisionReply, bound: true, calls: 1, status: "applied"},
 		{name: "request without punctuation", change: func(in *RelationShadowInput) { in.Messages[2].Text = "帮我查天气" },
 			reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
-		{name: "an independently determined other recipient stays silent", reviewed: first, want: domain.DecisionSilent, calls: 1, status: "applied"},
-		{name: "invalid review preserves the first answer", reviewed: `{}`, want: domain.DecisionSilent, calls: 1, status: "invalid_answer"},
-		{name: "review timeout preserves the first answer", reviewErr: context.DeadlineExceeded, want: domain.DecisionSilent, calls: 1, status: "timeout"},
+		{name: "repeated other and none do not outweigh a genuine question", reviewed: first, want: domain.DecisionReply, calls: 1, status: "rejected"},
+		{name: "invalid review preserves the obligation", reviewed: `{}`, want: domain.DecisionReply, calls: 1, status: "invalid_answer"},
+		{name: "review timeout preserves the obligation", reviewErr: context.DeadlineExceeded, want: domain.DecisionReply, calls: 1, status: "timeout"},
 		{name: "acknowledgment remains silent", change: func(in *RelationShadowInput) { in.Messages[2].Text = "谢谢你啦" }, want: domain.DecisionSilent, status: "not_needed"},
 		{name: "unrelated interruption remains reviewable", change: func(in *RelationShadowInput) {
 			in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "b1", Sender: "member_2", PlatformMessageID: 105, AtMS: -1900, Text: "刚想起来，明天放假"})
@@ -93,19 +93,19 @@ func TestDialogueReviewUsesOnlyTheDisputedEvidence(t *testing.T) {
 		reason, text, addressee, need string
 		change                        func(*RelationShadowInput)
 	}{
-		{DialogueConflictInvitation, "你觉得呢", "bot", "none", func(in *RelationShadowInput) {
+		{DialogueConflictObligation, "你觉得呢", "bot", "none", func(in *RelationShadowInput) {
 			in.Interactions[0].Turns[0].Kind = "invitation"
 		}},
-		{DialogueConflictQuote, "这怎么解释？", "unknown", "needed", func(in *RelationShadowInput) {
+		{DialogueConflictObligation, "这怎么解释？", "unknown", "needed", func(in *RelationShadowInput) {
 			in.Messages[1].PlatformMessageID = -113
 			in.Messages[2].QQ.Replies = []string{"m13"}
 			in.Interactions = nil
 		}},
-		{DialogueConflictPreference, "nagi 你知道我喜欢什么嘛", "bot", "needed", func(in *RelationShadowInput) {
+		{DialogueConflictHistoryPath, "nagi 你知道我喜欢什么嘛", "bot", "needed", func(in *RelationShadowInput) {
 			in.Interactions = nil
 		}},
 	} {
-		t.Run(tc.reason, func(t *testing.T) {
+		t.Run(tc.text, func(t *testing.T) {
 			window := dialogue85Window()
 			window.Messages[2].Text = tc.text
 			tc.change(&window)
@@ -498,4 +498,168 @@ func participationTestWindow() RelationShadowInput {
 			{ID: "m3", Sender: "member_2", PlatformMessageID: 103, Text: "这个游戏我玩过。"},
 			{ID: "m4", Sender: "member_1", PlatformMessageID: 104, Text: "你知道文明6嘛？"},
 		}, Interactions: []RelationShadowInteraction{{ID: "i1", Turns: []RelationShadowTurn{{SourceID: "m1", ReplyID: "m2"}}}}}
+}
+
+func TestDialogueConsistencyUsesCurrentRequestEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, obligation, block string
+		source, veto                  string
+		initialPath, path             domain.ReplyPath
+		addressee                     string
+		mentions                      []string
+		change                        func(*RelationShadowInput)
+	}{
+		{name: "general turn and trigger-only first refs", text: "你知道我平时喜欢哪种运动吗", obligation: "delivered_turn",
+			source: "evidence", veto: "unverified_no_response", initialPath: domain.ReplyPathHistory, path: domain.ReplyPathHistory, addressee: "bot",
+			change: func(in *RelationShadowInput) { in.Messages[0].AtMS, in.Messages[1].AtMS = -49_000, -47_637 }},
+		{name: "same speaker asks for a previous personal fact", text: "你记得我之前住在哪里吗？", obligation: "delivered_turn",
+			source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathHistory},
+		{name: "body addresses the robot while mentioning the subject", text: "Nagi，方便跟她聊聊这个吗？", mentions: []string{"member_2"},
+			obligation: "direct_name", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "modal question addressed by name", text: "Nagi，方便聊聊？",
+			obligation: "direct_name", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "closure applies to earlier topic", text: "已经解决了。再帮我看看第二题？",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "personal possessive in generic troubleshooting", text: "我的电脑怎么重启？",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "verified current request can still use tools", text: "帮我查一下今天的天气", mentions: []string{"agent"},
+			obligation: "protocol", source: "evidence", veto: "unverified_recipient", initialPath: domain.ReplyPathToolMedia, path: domain.ReplyPathToolMedia},
+		{name: "asking by spoken intonation with a modal", text: "今晚还排练？",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "bare verb with a quantitative modifier", text: "举两个简单例子",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "bare object-first request", text: "把标题改得简洁一点",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "recall a personal fact followed by a modifier", text: "你想得起来我之前约的是几点吗",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathHistory},
+		{name: "same speaker sends a second message", text: "明天还上课？",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary,
+			change: func(in *RelationShadowInput) {
+				in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "aside", Sender: "member_1", Text: "对了"})
+			}},
+		{name: "another speaker asks an unrelated question", text: "你觉得先学古典还是流行？",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary,
+			change: func(in *RelationShadowInput) {
+				in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "aside", Sender: "member_2", Text: "有人去图书馆吗？"})
+				in.Interactions[0].Turns[0].Interrupted = true
+			}},
+		{name: "reported speech with an unquoted question", text: "她刚刚问：几点开门？", block: "reported_speech", source: "first"},
+		{name: "courtesy introduces a new task", text: "劳驾替这张海报想一个标题",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathOrdinary},
+		{name: "polite colloquial recap of a known exchange", text: "把你上次答应的约定重说一遍吧",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathHistory},
+		{name: "past conversation and first-person fact", text: "上回我提到的乐队叫什么",
+			obligation: "delivered_turn", source: "evidence", veto: "unverified_recipient", path: domain.ReplyPathHistory},
+		{name: "past personal experience without a request", text: "我上次去了博物馆", source: "first"},
+		{name: "courtesy alone", text: "拜托你啦", source: "first"},
+		{name: "thinking aloud", text: "我在想明天吃什么", source: "first"},
+		{name: "expressing uncertainty", text: "我还不知道怎么做", source: "first"},
+		{name: "confirmed ending after a question", text: "你知道结果吗？已经解决了。", block: "closed_or_rhetorical", source: "first"},
+		{name: "line asks another member", text: "小黎，这个你怎么看？", block: "recipient_redirect", source: "first"},
+		{name: "request for anyone", text: "各位，你们怎么看？", block: "recipient_redirect", source: "first"},
+		{name: "broadcast without a vocative separator", text: "各位明早在哪儿集合？", block: "recipient_redirect", source: "evidence", addressee: "bot"},
+		{name: "rhetorical question", text: "难道这还用问吗？", block: "rhetorical", source: "evidence"},
+		{name: "repeated question from the adjacent human exchange", text: "周末你会来吗？", block: "competing_exchange", source: "first",
+			change: func(in *RelationShadowInput) {
+				in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "aside", Sender: "member_2", Text: "我周五有空，你周末会来吗？"})
+				in.Interactions[0].Turns[0].Interrupted = true
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := dialogue85Window()
+			window.Messages[2].Text, window.Messages[2].QQ.Mentions = tc.text, tc.mentions
+			if tc.change != nil {
+				tc.change(&window)
+			}
+			if tc.initialPath == "" {
+				tc.initialPath = domain.ReplyPathOrdinary
+			}
+			if tc.addressee == "" {
+				tc.addressee = "other"
+			}
+			raw, err := json.Marshal(GroupParticipationWire{Addressee: tc.addressee, Relation: "new", ResponseNeed: "none",
+				ReplyPath: tc.initialPath, Control: "none", Refs: []string{window.TriggerID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reviews := 0
+			classification, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil },
+				func(ParticipationReview) ([]byte, error) { reviews++; return raw, nil })
+			p := classification.GroupParticipation
+			if err != nil || audit.ResponseObligation != tc.obligation || audit.ObligationBlock != tc.block ||
+				audit.DecisionSource != tc.source || audit.ReviewVeto != tc.veto {
+				t.Fatalf("participation=%+v audit=%+v err=%v", p, audit, err)
+			}
+			if tc.obligation == "" {
+				if reviews != 0 || p.Relation == domain.GroupRelationDirected {
+					t.Fatalf("silent evidence caused review or reply: reviews=%d participation=%+v", reviews, p)
+				}
+				return
+			}
+			if reviews != 1 || p.Relation != domain.GroupRelationDirected || p.ReplyPath != tc.path || p.TaskScope != "new_request" ||
+				p.Binding != nil || !slices.Equal(p.EvidenceMessageIDs, []int64{114}) || classification.Control != domain.ControlNone {
+				t.Fatalf("obligation did not yield an independent reply: reviews=%d participation=%+v", reviews, p)
+			}
+		})
+	}
+}
+
+func TestFrozenEvidenceReplyDoesNotMergeWithPendingRequest(t *testing.T) {
+	window := dialogue85Window()
+	window.PendingRequestID = "m12"
+	initial := []byte(`{"addressee":"bot","relation":"new","response_need":"none","reply_path":"history_or_memory","control":"none","refs":["m14"]}`)
+	_, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return initial, nil },
+		func(ParticipationReview) ([]byte, error) {
+			return []byte(`{"addressee":"bot","relation":"closure","response_need":"none","reply_path":"ordinary","control":"none","refs":["m14","m12","m13"]}`), nil
+		})
+	if err != nil || audit.DecisionSource != "evidence" || audit.ReviewVeto != "unverified_no_response" {
+		t.Fatalf("unexpected audit: %+v / %v", audit, err)
+	}
+	freeze := FreezeParticipationWindow(window)
+	freeze.Dialogue = &audit
+	restored, ok := RestoreParticipationWindow(freeze)
+	if !ok {
+		t.Fatal("failed to restore frozen evidence")
+	}
+	final, valid := frozenParticipationAnswer(freeze, restored)
+	if !valid || final.Relation != "new" || final.ResponseNeed != "needed" || final.ReplyPath != domain.ReplyPathHistory {
+		t.Fatalf("frozen resolution could be read as a pending-request update: %+v", final)
+	}
+}
+
+func TestDialogueRhetoricalQuestionDoesNotCloseTheTurn(t *testing.T) {
+	window := dialogue85Window()
+	window.Messages[2].Text = "这还用问吗？"
+	raw := []byte(`{"addressee":"bot","relation":"closure","response_need":"none","reply_path":"ordinary","control":"none","refs":["m14","m12","m13"]}`)
+	classification, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil }, nil)
+	p := classification.GroupParticipation
+	if err != nil || audit.ObligationBlock != "rhetorical" || audit.DecisionSource != "evidence" ||
+		p.Relation != domain.GroupRelationNoResponse || p.Closure != nil || p.ConversationExit != nil {
+		t.Fatalf("rhetorical response closed a live turn: participation=%+v audit=%+v err=%v", p, audit, err)
+	}
+}
+
+func TestDialoguePrivateCompoundAcknowledgmentStaysSilent(t *testing.T) {
+	for _, tc := range []struct {
+		text, block string
+		want        domain.Decision
+	}{
+		{text: "懂了呀，谢啦", block: "closed_or_rhetorical", want: domain.DecisionSilent},
+		{text: "好哦，多谢您啊", block: "closed_or_rhetorical", want: domain.DecisionSilent},
+		{text: "了解啦，多谢。再告诉我怎么登记？", want: domain.DecisionReply},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			window := dialogue85Window()
+			window.ConversationKind = "private"
+			window.Messages[2].Text = tc.text
+			raw := []byte(`{"addressee":"bot","relation":"new","response_need":"none","reply_path":"ordinary","control":"none","refs":["m14"]}`)
+			classification, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil }, nil)
+			in := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "private", BotID: 9, TargetID: 1, Message: domain.Message{SenderID: 1, Text: window.Messages[2].Text}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased, AllowHistoryRead: true}}
+			rule := domain.EvaluateHardRules(in, classification, domain.MetadataSignals{})
+			if err != nil || audit.ObligationBlock != tc.block || rule.Action != tc.want {
+				t.Fatalf("private rule=%+v want=%s audit=%+v err=%v", rule, tc.want, audit, err)
+			}
+		})
+	}
 }

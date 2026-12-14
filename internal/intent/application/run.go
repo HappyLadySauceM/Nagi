@@ -67,9 +67,21 @@ func BuildRunFromDecision(final domain.FinalDecision, delivery contracts.Deliver
 		run.Prompt = promptInfoFromDomain(final.Snapshot.Prompt)
 	}
 	for _, step := range final.Steps {
+		detail := step.Detail
+		if run.FlowVersion == domain.FlowVersion {
+			detail = maps.Clone(detail)
+			for _, key := range []string{"TurnRefs", "EvidenceRefs", "ObligationRefs"} {
+				delete(detail, key)
+			}
+			if judgment, ok := detail["Judgment"].(*domain.ParticipationDecision); ok && judgment != nil {
+				judgment := *judgment
+				judgment.Refs = nil
+				detail["Judgment"] = &judgment
+			}
+		}
 		run.Nodes = append(run.Nodes, contracts.RunNode{
 			NodeID: step.NodeID, Version: step.NodeVersion, Status: firstStatus(step.Status), Branch: step.Branch, ReasonCode: step.ReasonCode,
-			Summary: step.Summary, Detail: step.Detail, Evidence: evidenceToContract(step.Evidence), DurationMS: step.DurationMS,
+			Summary: step.Summary, Detail: detail, Evidence: evidenceToContract(step.Evidence), DurationMS: step.DurationMS,
 		})
 	}
 	run.Edges = deriveEdges(run.FlowVersion, run.Nodes)
@@ -215,7 +227,7 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 			Detail: map[string]any{"Explicit": meta.Explicit, "SelfMessage": meta.SelfMessage, "Silenced": meta.Silenced, "Duplicate": meta.Duplicate}},
 		{Index: 1, Phase: domain.StepContext, NodeID: domain.NodeContext, NodeVersion: 2,
 			Status: domain.NodeStatusExecuted, Branch: contextBranch(in), Summary: "交谈上下文已装配",
-			Detail: map[string]any{"ConversationKind": in.Task.Kind, "HistoryCount": len(in.Recent), "HistoryAllowed": in.Policy.AllowHistoryRead, "ActivityKnown": in.Activity.Known}},
+			Detail: map[string]any{"ConversationKind": in.Task.Kind, "HistoryAllowed": in.Policy.AllowHistoryRead, "ActivityKnown": in.Activity.Known}},
 		{Index: 2, Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 2,
 			Status: domain.NodeStatusSkipped, Branch: "skipped", ReasonCode: in.ClassificationSkip, Summary: "跳过语义首判"},
 		{Index: 3, Phase: domain.NodeReview, NodeID: domain.NodeReview, NodeVersion: 1,
@@ -225,7 +237,7 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 			Summary: domain.ReasonText(hard.ReasonCode), Detail: map[string]any{"RuleID": hard.RuleID, "TaskAction": hard.TaskAction}},
 		{Index: 5, Phase: domain.StepFinal, NodeID: domain.NodeDecision, NodeVersion: 2,
 			Status: domain.NodeStatusExecuted, Branch: string(decision.Decision), ReasonCode: decision.ReasonCode,
-			Summary: domain.ReasonText(decision.ReasonCode), Detail: map[string]any{"Decision": string(decision.Decision), "ReasonCode": decision.ReasonCode, "ControlTask": decision.ControlTask}},
+			Summary: domain.ReasonText(decision.ReasonCode), Detail: map[string]any{"Decision": string(decision.Decision), "ReasonCode": decision.ReasonCode, "ControlTask": decision.ControlTask, "RuleID": hard.RuleID}},
 	}
 	first, review, final := &steps[2], &steps[3], &steps[5]
 	final.Detail["SemanticRequests"], final.Detail["SemanticUnknown"] = cls.ExternalRequests, cls.UnknownRequests
@@ -251,6 +263,9 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	}
 	audit := freeze.Dialogue
 	context := steps[1].Detail
+	if window, ok := RestoreParticipationWindow(freeze); ok && window.HistoryAllowed {
+		context["DialogueHistoryCount"] = len(window.Messages) - 1
+	}
 	context["ConversationState"], context["TurnKind"], context["TurnRefs"] = audit.ConversationState, audit.TurnKind, audit.TurnRefs
 	if audit.ConversationState == "active" {
 		context["Interrupted"], context["TopicSwitchAllowed"] = audit.Interrupted, audit.TopicSwitchAllowed
@@ -268,8 +283,16 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	switch audit.ReviewStatus {
 	case "applied":
 		review.Status, review.Summary = domain.NodeStatusExecuted, "复核通过，采用复核结论"
+		if audit.DecisionSource == "evidence" {
+			review.Summary = "复核已返回，服务端依据证据裁决"
+		}
+	case "rejected":
+		review.Status, review.Summary = domain.NodeStatusExecuted, "复核结论未通过一致性校验"
 	case "unavailable", "timeout", "invalid_answer":
 		review.Status, review.Summary = domain.NodeStatusFailed, "复核异常，沿用首判"
+		if audit.DecisionSource == "evidence" {
+			review.Summary = "复核异常，服务端依据证据裁决"
+		}
 	case "not_needed":
 		review.Summary = "未发现需要复核的冲突"
 	case "not_supported":
@@ -280,6 +303,15 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 		review.Summary = "未执行复核"
 	}
 	final.Detail["Judgment"], final.Detail["FinalStage"], final.Detail["FailureReason"] = audit.Final, audit.FinalStage, audit.FailureReason
+	if audit.DecisionSource != "" {
+		review.Detail["ConsistencyChecked"] = audit.First != nil
+		review.Detail["ReviewVeto"] = audit.ReviewVeto
+		final.Detail["ConsistencyChecked"] = audit.First != nil
+		final.Detail["DecisionSource"] = audit.DecisionSource
+		final.Detail["ResponseObligation"] = audit.ResponseObligation
+		final.Detail["ObligationBlock"] = audit.ObligationBlock
+		final.Detail["ObligationRefs"] = audit.ObligationRefs
+	}
 	final.Detail["SemanticRequests"], final.Detail["SemanticUnknown"], final.Detail["SemanticLimit"] = audit.SemanticRequests, audit.SemanticUnknown, audit.SemanticLimit
 	final.Detail["ImageRequests"], final.Detail["ImageUnknown"] = audit.ImageRequests, audit.ImageUnknown
 	if p := cls.GroupParticipation; p != nil && audit.Final != nil {

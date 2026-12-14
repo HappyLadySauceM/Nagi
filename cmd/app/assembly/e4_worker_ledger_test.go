@@ -293,11 +293,12 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	JOIN message_jobs j ON j.id=r.job_id
 	JOIN ai_audit_runs a ON a.id=$1 AND a.job_id=r.job_id AND a.bot_id=r.bot_id AND a.conversation_id=r.conversation_id
 	WHERE r.id=$2 AND r.state='completed' AND s.input->>'WorkerAuditRunID'=a.id::text
-	  AND s.semantic @> '{"group_participation":{"dialogue_version":1,"status":"complete"}}'
+	  AND s.semantic#>>'{group_participation,dialogue_version}'=$3::integer::text
+	  AND s.semantic#>>'{group_participation,status}'='complete'
 	  AND EXISTS(SELECT 1 FROM ai_audit_events e WHERE e.run_id=a.id AND e.stage='intent.decision' AND e.status='succeeded'
 	    AND e.output#>>'{decision,RunID}'=r.id::text AND e.output#>>'{decision,Decision}'=d.decision)`
 	var raw []byte
-	if err := pool.QueryRow(ctx, q, auditID, runID).Scan(&raw); err != nil {
+	if err := pool.QueryRow(ctx, q, auditID, runID, id.DialogueVersion).Scan(&raw); err != nil {
 		var reason, classification string
 		var auditMatched bool
 		must(pool.QueryRow(ctx, `SELECT d.reason_code,s.semantic::text,s.input->>'WorkerAuditRunID'=$2
@@ -324,7 +325,7 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	if o.Slot != "final" || o.Status != "sent" || o.PlatformID != -101 || o.TargetID != group || o.Run != fmt.Sprintf("job-%d", job) || o.Claim != row.DecisionClaim {
 		t.Fatal(o)
 	}
-	if err := pool.QueryRow(ctx, q, runID, runID).Scan(&raw); !errors.Is(err, sql.ErrNoRows) {
+	if err := pool.QueryRow(ctx, q, runID, runID, id.DialogueVersion).Scan(&raw); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("wrong audit matched", err)
 	}
 	var anchored bool

@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "dialogue.1"
+	GroupParticipationVersion   = "dialogue.2"
 	GroupParticipationFreshness = 90 * time.Second
-	DialogueVersion             = 1
+	DialogueVersion             = 2
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"

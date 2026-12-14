@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -119,10 +120,11 @@ const independentQuoteProofSQL = ` FROM messages anchor
   AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=p.conversation_id
     AND duplicate.bot_id=p.bot_id AND duplicate.platform_message_id=anchor.platform_message_id AND duplicate.id<>anchor.id)`
 
-const dialogueDecisionSQL = `COALESCE(s.input @> '{"GroupParticipation":true}'::jsonb
- AND s.semantic @> '{"group_participation":{"dialogue_version":1}}'::jsonb,false)`
+// 投影和发送恢复沿用已确认回执的绑定格式；决策回放另行要求当前策略版本。
+var dialogueDecisionSQL = `COALESCE(s.input @> '{"GroupParticipation":true}'::jsonb
+ AND s.semantic#>'{group_participation,dialogue_version}' IN ('1'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb),false)`
 
-const projectInteractionSQL = `WITH proof AS (
+var projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
         h.id AS reply_id, h.created_at AS replied_at, o.id AS outbound_id, j.id AS job_id, d.id AS decision_id, d.reason_code,
         c.target_id,c.kind AS conversation_kind, ` + independentParticipationSQL + ` AS independent_request,
@@ -130,7 +132,8 @@ const projectInteractionSQL = `WITH proof AS (
         s.semantic#>'{group_participation,binding}' AS binding,
         s.semantic#>'{group_participation,conversation_binding}' AS conversation_binding,
         COALESCE(s.semantic#>'{group_participation,conversation_restart}'='true'::jsonb,false) AS conversation_restart,
-        (s.semantic @> '{"Available":true,"group_participation":{"dialogue_version":1,"status":"complete","addressee":"bot","message_state":"complete"}}'::jsonb
+        (` + dialogueDecisionSQL + `
+         AND s.semantic @> '{"Available":true,"group_participation":{"status":"complete","addressee":"bot","message_state":"complete"}}'::jsonb
          AND s.input->'Task' @> jsonb_build_object('BotID',c.bot_id,'Kind',c.kind,'TargetID',c.target_id,'ConversationID',c.id,
              'JobID',j.id,'Message',jsonb_build_object('RowID',src.id,'SenderID',src.sender_id,'MessageID',src.platform_message_id))
          AND (s.semantic#>>'{group_participation,task_scope}'='new_request' OR s.semantic#>'{group_participation,binding}' IS NULL)

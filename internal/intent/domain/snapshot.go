@@ -13,7 +13,7 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 4
+const GroupParticipationFreezeVersion = 5
 
 const RetiredIntentPolicy = "retired_intent_policy"
 
@@ -45,6 +45,11 @@ type ParticipationDecision struct {
 }
 
 type DialogueAudit struct {
+	ResponseObligation string                 `json:"response_obligation,omitempty"`
+	ObligationRefs     []string               `json:"obligation_refs,omitempty"`
+	ObligationBlock    string                 `json:"obligation_block,omitempty"`
+	ReviewVeto         string                 `json:"review_veto,omitempty"`
+	DecisionSource     string                 `json:"decision_source,omitempty"`
 	ConversationState  string                 `json:"conversation_state,omitempty"`
 	TurnKind           string                 `json:"turn_kind,omitempty"`
 	TurnRefs           []string               `json:"turn_refs,omitempty"`

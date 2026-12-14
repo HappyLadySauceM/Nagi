@@ -36,6 +36,7 @@ type experimentCase struct {
 	semantic      domain.SemanticV3Input
 	proactive     *bool
 	historyGap    bool
+	participant   *domain.ParticipantContext
 	source, split string
 }
 
@@ -212,6 +213,7 @@ type pilotTransport struct {
 	shape                string
 	diagnostics          map[string]any
 	noThink              bool
+	base                 http.RoundTripper
 }
 
 func (t *pilotTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -247,7 +249,11 @@ func (t *pilotTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.shape = "systemone_image"
 	}
 	t.calls++
-	resp, err := http.DefaultTransport.RoundTrip(req)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
 	if resp != nil {
 		t.status = resp.StatusCode
 		if t.shape == "openai_image_url" && resp.StatusCode == 200 {
@@ -282,6 +288,10 @@ func (t *pilotTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func runExperiment(ctx context.Context, args []string, out io.Writer) error {
+	return runExperimentWithSystemOne(ctx, args, out, nil)
+}
+
+func runExperimentWithSystemOne(ctx context.Context, args []string, out io.Writer, verified *infra.SystemOneConfig) error {
 	flags := flag.NewFlagSet("experiment", flag.ContinueOnError)
 	outputLimit := flags.Int("max-output-tokens", 512, "OpenAI compatible output token budget per request (1..4096)")
 	noThink := flags.Bool("hy4-no-think", false, "request HY4 flash direct responses for the frozen image experiment")
@@ -383,6 +393,13 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	var client experimentModel = &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if *provider == "systemone" {
+		if verified != nil {
+			if *mode != "model" || *variant != "E3" || verified.Endpoint != cfg.Endpoint || verified.Model != cfg.Model {
+				return errors.New("experiment does not match verified SystemOne settings")
+			}
+			cfg = *verified
+			transport.base = cfg.Transport
+		}
 		cfg.Transport = transport
 		client, err = infra.NewSystemOneClient(cfg, logger)
 		if err != nil {

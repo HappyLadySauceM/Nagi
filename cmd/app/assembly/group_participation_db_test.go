@@ -98,6 +98,22 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 					}
 				}
 			}
+		case 9, 10, 12, 13:
+			if n == 9 || n == 10 {
+				fields["addressee"], fields["reply_path"] = "directed_to_other_person", "ordinary"
+			} else {
+				fields["reply_path"] = "history_or_memory"
+			}
+			fields["response_need"] = "none"
+			if n == 9 {
+				for _, candidate := range window.Interactions {
+					for _, turn := range candidate.Turns {
+						if turn.Current {
+							fields["refs"] = strings.Join([]string{window.TriggerID, turn.SourceID, turn.ReplyID}, ",")
+						}
+					}
+				}
+			}
 		case 7:
 			fields["addressee"], fields["response_need"] = "address_unclear", "none"
 			if len(window.Interactions) != 0 {
@@ -141,8 +157,20 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	must(err)
 	ledger, err := out.NewCoordinator(outbound)
 	must(err)
-	replier, err := agent.NewReplier(agent.Options{Runtime: interactionFixtureRuntime(func(context.Context, ac.Request) (ac.Result, error) {
-		return ac.Result{Text: fmt.Sprintf("这是第 %d 条完整回答。", requests.Load()), Model: "fixture"}, nil
+	replier, err := agent.NewReplier(agent.Options{Runtime: interactionFixtureRuntime(func(_ context.Context, req ac.Request) (ac.Result, error) {
+		n := requests.Load()
+		if n == 10 || n == 13 {
+			for _, m := range req.Messages {
+				if strings.Contains(m.Content, "旧任务材料") || strings.Contains(m.Content, "已送达的上一条答复") {
+					t.Error("new request inherited the preceding turn's generation context")
+				}
+			}
+			return ac.Result{Text: "我还没有能确认这项个人事实的记录。", Model: "fixture"}, nil
+		}
+		if n == 8 || n == 11 {
+			return ac.Result{Text: "已送达的上一条答复。", Model: "fixture"}, nil
+		}
+		return ac.Result{Text: fmt.Sprintf("这是第 %d 条完整回答。", n), Model: "fixture"}, nil
 	}), Scopes: scopes, Senders: accounts, Recorder: conv, Outbound: ledger, Logger: logger})
 	must(err)
 
@@ -241,6 +269,40 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+1, 7513, []ob.Segment{ob.Text("原来如此。")}, 0)
 	if hasTurn(job) || requests.Load() != 7 || len(wire.actions) != 4 {
 		t.Fatalf("unsupported turn produced a delivery or extra request: job=%d requests=%d deliveries=%d", job, requests.Load(), len(wire.actions))
+	}
+
+	for i, scenario := range []struct{ topic, question, addressee string }{
+		{"金属的热膨胀", "你知道我平时喜欢哪种运动吗？", "other"},
+		{"木材的纹理", "你还知道我的家乡在哪里吗？", "bot"},
+	} {
+		sender := owner + 2
+		startID := int64(7520 + 2*i)
+		_, priorTopic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, startID,
+			[]ob.Segment{ob.Text("Nagi，解释一下" + scenario.topic + "，这是旧任务材料。")}, 0, hasTurn)
+		job, topic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, startID+1,
+			[]ob.Segment{ob.Text(scenario.question)}, 0)
+		if priorTopic == topic {
+			t.Fatal("independent personal question inherited the prior topic")
+		}
+		var decision, status string
+		var snapshot, semantic []byte
+		must(pool.QueryRow(ctx, `SELECT d.decision, COALESCE(o.status,''), s.input->'group_participation_freeze', s.semantic->'group_participation'
+		  FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id LEFT JOIN agent_outbound_messages o ON o.job_id=d.job_id
+		  WHERE d.job_id=$1`, job).Scan(&decision, &status, &snapshot, &semantic))
+		var freeze id.GroupParticipationFreeze
+		var participation id.GroupParticipationResult
+		must(json.Unmarshal(snapshot, &freeze))
+		must(json.Unmarshal(semantic, &participation))
+		audit := freeze.Dialogue
+		if decision != "reply" || status != "sent" || audit == nil || audit.TurnKind != "general" ||
+			audit.ResponseObligation != "delivered_turn" || audit.DecisionSource != "evidence" || audit.ReviewStatus != "rejected" ||
+			audit.First == nil || audit.First.Addressee != scenario.addressee || audit.First.ResponseNeed != "none" ||
+			audit.Final == nil || audit.Final.ResponseNeed != "needed" || audit.SemanticRequests != 2 ||
+			participation.ReplyPath != id.ReplyPathHistory || participation.TaskScope != "new_request" ||
+			participation.Binding != nil || participation.ConversationBinding == nil ||
+			!slices.Equal(participation.EvidenceMessageIDs, []int64{startID + 1}) {
+			t.Fatalf("independent personal question: decision=%s status=%s audit=%+v participation=%+v", decision, status, audit, participation)
+		}
 	}
 
 	// All three tasks have valid decisions referring to the same outbound receipt.
