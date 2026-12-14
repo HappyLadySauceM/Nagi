@@ -1,16 +1,16 @@
 # Nagi MCP
 
-Nagi MCP 用于检查虚构对话的意图、回归结果和回复。模型类工具会把本次输入交给 Nagi 配置的模型服务，产生模型调用。请使用虚构身份、聊天和记忆。图片只接受已有的文字说明。
+Nagi MCP 支持虚构对话评估、回归和回复预览，也支持评估经授权的已有入站消息。模型类工具会把当前权限允许的输入交给 Nagi 配置的模型服务，产生模型调用。工具只返回评估结果或文本预览。
 
 ## 启用和连接
 
-后端启用 HTTP 服务时，在后端进程环境中设置 `NAGI_MCP_TOKEN`，重启后即可访问 `/mcp`。留空时端点关闭。使用 `openssl rand -hex 32` 生成独立凭据，并通过受控的环境变量传递给后端和客户端。该凭据与管理 API 和研究接口的凭据分别配置。
+后端启用 HTTP 服务和数据库后，在控制台的设置页打开 **MCP 客户端**，为每个客户端建立独立授权。密钥只在创建或轮换时显示一次。客户端使用控制台签发的 `nagi_mcp_` 凭据，管理令牌或研究令牌无权访问 `/mcp`。禁用、撤销或修改授权后，新调用立即按当前权限处理，在途调用也会在外发和返回前复核。
 
 MCP 客户端可直接使用 Streamable HTTP，端点默认为 `http://127.0.0.1:5080/mcp`。每个 HTTP 请求都带上 `Authorization: Bearer <MCP 凭据>`。远程客户端须使用 HTTPS。TLS 终止代理可将公共 HTTPS 的 `/mcp` 单独转发给回环地址上的后端，保留 MCP 协议头，并把上游 Host 重写为后端的回环地址。代理需要为回归请求留出至少 6 分钟，并且支持 256 KiB 的请求体。无需开放管理 API。
 
 默认允许不发送 `Origin` 的原生客户端。浏览器在同一来源下使用时，可在后端设置一个完整、精确匹配的 `NAGI_MCP_ORIGIN`，例如 `https://preview.example`。带有其他 Origin 的请求会收到 HTTP 403。
 
-本机 stdio 客户端可启动以下命令，进程环境同样提供 `NAGI_MCP_TOKEN`。将 `NAGI_MCP_URL` 指向其他 HTTPS 端点或回环 HTTP 端点时，路径必须为 `/mcp`。
+本机 stdio 客户端可启动以下命令，在本机桥接进程环境中设置 `NAGI_MCP_TOKEN`，值为该客户端的凭据。将 `NAGI_MCP_URL` 指向其他 HTTPS 端点或回环 HTTP 端点时，路径必须为 `/mcp`。
 
 ```sh
 go install ./cmd/nagi-mcp
@@ -22,12 +22,14 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 
 | 工具 | 用途 |
 | --- | --- |
-| `nagi_capabilities` | 查看虚构对话工具及能力 |
+| `nagi_capabilities` | 查看当前客户端可用的工具 |
 | `nagi_intent_evaluate` | 对单条虚构会话调用配置的意图模型，返回判定与证据 |
 | `nagi_intent_regression` | 给出 `cases` 批次或已注册的 `dataset` 名称，运行判定并返回汇总 |
 | `nagi_reply_preview` | 调用配置的模型对虚构会话生成回复预览 |
+| `nagi_inbound_list` | 按已授权的账号、会话和发言人列出入站行 ID 与时间 |
+| `nagi_inbound_evaluate` | 按行 ID 重新评估已授权的入站消息，可另外申请生成文本预览 |
 
-单条输入采用 `id` 和 `state`，与对话一致性样本共享字段。使用 `reply_to` 表示引用，`mentions` 表示 @，`candidates` 表示已送达的候选回合，`synthetic_participant` 提供虚构身份与记忆。触发消息可附加 `image_description`。通过 MCP 的 `tools/list` 可查看完整输入结构。工具成功时通过 `structuredContent` 返回 JSON。
+虚构对话请使用虚构身份、聊天和记忆。单条输入采用 `id` 和 `state`，与对话一致性样本共享字段。使用 `reply_to` 表示引用，`mentions` 表示 @，`candidates` 表示已送达的候选回合，`synthetic_participant` 提供虚构身份与记忆。触发消息可附加 `image_description`。通过 MCP 的 `tools/list` 可查看完整输入结构。工具成功时通过 `structuredContent` 返回 JSON。
 
 端点接受最多 4 个并发请求，单次评估或回复预览最多 45 秒，回归最多 6 分钟。客户端如需这段运行时间，应相应设置自己的超时。取消调用或断开连接会取消在途模型请求。
 
@@ -62,4 +64,24 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 
 将 `{"dataset":"dialogue-consistency"}` 传给 `nagi_intent_regression`，可运行内置 32 条虚构场景，包含 85 和 93 两个样本。输出包含各样本的判定、成功和失败计数、首判经复核后的结论变化计数，以及按内置标注计算的汇总。自备的样本可用 `{"cases":[...]}` 提交，一次最多 32 条。令牌用量由模型服务提供，未知值会省略。
 
-回复预览的 `status` 可为 `generated`、`silent`、`tool_limited`、`decision_failed` 或 `generation_failed`。只有 `generated` 含预览文本。工具或媒体路径会止于 `tool_limited`。预览不发消息、不运行 QQ 或外部工具、不检索真实会话与记忆，也不输出私有遥测正文。
+回复预览的 `status` 可为 `generated`、`silent`、`tool_limited`、`decision_failed` 或 `generation_failed`。只有 `generated` 含预览文本。工具或媒体路径会止于 `tool_limited`。虚构预览不会读取真实会话与记忆。所有预览禁止发送消息、运行 QQ 操作和外部工具，也不会输出私有遥测正文。
+
+## 已授权的入站消息
+
+控制台为每个客户端单独授权「真实入站消息」及一个或多个四元组，分别指定账号 ID、会话类型（`group` 或 `private`）、目标会话 ID 与发言人 ID。私聊的目标会话与发言人填写同一个对端 ID。真实入站授权仅允许读取客户端所选四元组内仍受当前会话策略允许的入站内容。历史和记忆各自需要额外授权，并仍受 Nagi 的会话策略及来源状态约束。
+
+`nagi_inbound_list` 一次接受一个四元组。所有 ID 均为十进制字符串。响应仅包含行 ID 和时间；继续翻页时把 `next_before_row_id` 作为请求的 `before_row_id`。
+
+```json
+{"bot_id":"41","kind":"group","target_id":"51","sender_id":"61","before_row_id":"94"}
+```
+
+把返回的行 ID 交给 `nagi_inbound_evaluate`。额外的字段（包括文本、会话、模型和端点）会被拒绝。不可访问与不存在的行返回同一种权限错误。
+
+```json
+{"row_id":"93","preview_reply":false}
+```
+
+将 `preview_reply` 设为 `true` 需要同时拥有「生成回复」和「真实上下文完整回复」权限。评估返回首判、复核、终判及模型调用指标，证据以本次调用内的别名表示。只有通过回复预览授权及来源复核的结果才会附带文本。评估结果不包含原始历史、记忆内容或 QQ 账号标识。
+
+控制台的 MCP 审计按客户端记录工具、授权范围、结果、时延和可知的模型请求及令牌用量。审计记录不包含客户端凭据、聊天正文、记忆正文或回复预览正文。

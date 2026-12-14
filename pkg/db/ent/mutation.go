@@ -46,6 +46,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrunevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcpclient"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcptoolaudit"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
@@ -115,6 +117,8 @@ const (
 	TypeIntentRunEvent                = "IntentRunEvent"
 	TypeIntentSilence                 = "IntentSilence"
 	TypeIntentStreamHead              = "IntentStreamHead"
+	TypeMCPClient                     = "MCPClient"
+	TypeMCPToolAudit                  = "MCPToolAudit"
 	TypeMemory                        = "Memory"
 	TypeMemoryConsentEvent            = "MemoryConsentEvent"
 	TypeMemoryConsentGrant            = "MemoryConsentGrant"
@@ -32923,6 +32927,2072 @@ func (m *IntentStreamHeadMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *IntentStreamHeadMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown IntentStreamHead edge %s", name)
+}
+
+// MCPClientMutation represents an operation that mutates the MCPClient nodes in the graph.
+type MCPClientMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *int64
+	name               *string
+	token_digest       *[]byte
+	token_prefix       *string
+	status             *string
+	version            *int64
+	addversion         *int64
+	permissions        *jsontext.Value
+	appendpermissions  jsontext.Value
+	scopes             *jsontext.Value
+	appendscopes       jsontext.Value
+	created_at         *time.Time
+	updated_at         *time.Time
+	clearedFields      map[string]struct{}
+	tool_audits        map[int64]struct{}
+	removedtool_audits map[int64]struct{}
+	clearedtool_audits bool
+	done               bool
+	oldValue           func(context.Context) (*MCPClient, error)
+	predicates         []predicate.MCPClient
+}
+
+var _ ent.Mutation = (*MCPClientMutation)(nil)
+
+// mcpclientOption allows management of the mutation configuration using functional options.
+type mcpclientOption func(*MCPClientMutation)
+
+// newMCPClientMutation creates new mutation for the MCPClient entity.
+func newMCPClientMutation(c config, op Op, opts ...mcpclientOption) *MCPClientMutation {
+	m := &MCPClientMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMCPClient,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMCPClientID sets the ID field of the mutation.
+func withMCPClientID(id int64) mcpclientOption {
+	return func(m *MCPClientMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MCPClient
+		)
+		m.oldValue = func(ctx context.Context) (*MCPClient, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MCPClient.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMCPClient sets the old MCPClient of the mutation.
+func withMCPClient(node *MCPClient) mcpclientOption {
+	return func(m *MCPClientMutation) {
+		m.oldValue = func(context.Context) (*MCPClient, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MCPClientMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MCPClientMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MCPClient entities.
+func (m *MCPClientMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MCPClientMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MCPClientMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MCPClient.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetName sets the "name" field.
+func (m *MCPClientMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *MCPClientMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *MCPClientMutation) ResetName() {
+	m.name = nil
+}
+
+// SetTokenDigest sets the "token_digest" field.
+func (m *MCPClientMutation) SetTokenDigest(b []byte) {
+	m.token_digest = &b
+}
+
+// TokenDigest returns the value of the "token_digest" field in the mutation.
+func (m *MCPClientMutation) TokenDigest() (r []byte, exists bool) {
+	v := m.token_digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenDigest returns the old "token_digest" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldTokenDigest(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenDigest: %w", err)
+	}
+	return oldValue.TokenDigest, nil
+}
+
+// ClearTokenDigest clears the value of the "token_digest" field.
+func (m *MCPClientMutation) ClearTokenDigest() {
+	m.token_digest = nil
+	m.clearedFields[mcpclient.FieldTokenDigest] = struct{}{}
+}
+
+// TokenDigestCleared returns if the "token_digest" field was cleared in this mutation.
+func (m *MCPClientMutation) TokenDigestCleared() bool {
+	_, ok := m.clearedFields[mcpclient.FieldTokenDigest]
+	return ok
+}
+
+// ResetTokenDigest resets all changes to the "token_digest" field.
+func (m *MCPClientMutation) ResetTokenDigest() {
+	m.token_digest = nil
+	delete(m.clearedFields, mcpclient.FieldTokenDigest)
+}
+
+// SetTokenPrefix sets the "token_prefix" field.
+func (m *MCPClientMutation) SetTokenPrefix(s string) {
+	m.token_prefix = &s
+}
+
+// TokenPrefix returns the value of the "token_prefix" field in the mutation.
+func (m *MCPClientMutation) TokenPrefix() (r string, exists bool) {
+	v := m.token_prefix
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenPrefix returns the old "token_prefix" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldTokenPrefix(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenPrefix is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenPrefix requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenPrefix: %w", err)
+	}
+	return oldValue.TokenPrefix, nil
+}
+
+// ResetTokenPrefix resets all changes to the "token_prefix" field.
+func (m *MCPClientMutation) ResetTokenPrefix() {
+	m.token_prefix = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *MCPClientMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *MCPClientMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *MCPClientMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *MCPClientMutation) SetVersion(i int64) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *MCPClientMutation) Version() (r int64, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *MCPClientMutation) AddVersion(i int64) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *MCPClientMutation) AddedVersion() (r int64, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *MCPClientMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetPermissions sets the "permissions" field.
+func (m *MCPClientMutation) SetPermissions(j jsontext.Value) {
+	m.permissions = &j
+	m.appendpermissions = nil
+}
+
+// Permissions returns the value of the "permissions" field in the mutation.
+func (m *MCPClientMutation) Permissions() (r jsontext.Value, exists bool) {
+	v := m.permissions
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPermissions returns the old "permissions" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldPermissions(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPermissions is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPermissions requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPermissions: %w", err)
+	}
+	return oldValue.Permissions, nil
+}
+
+// AppendPermissions adds j to the "permissions" field.
+func (m *MCPClientMutation) AppendPermissions(j jsontext.Value) {
+	m.appendpermissions = append(m.appendpermissions, j...)
+}
+
+// AppendedPermissions returns the list of values that were appended to the "permissions" field in this mutation.
+func (m *MCPClientMutation) AppendedPermissions() (jsontext.Value, bool) {
+	if len(m.appendpermissions) == 0 {
+		return nil, false
+	}
+	return m.appendpermissions, true
+}
+
+// ResetPermissions resets all changes to the "permissions" field.
+func (m *MCPClientMutation) ResetPermissions() {
+	m.permissions = nil
+	m.appendpermissions = nil
+}
+
+// SetScopes sets the "scopes" field.
+func (m *MCPClientMutation) SetScopes(j jsontext.Value) {
+	m.scopes = &j
+	m.appendscopes = nil
+}
+
+// Scopes returns the value of the "scopes" field in the mutation.
+func (m *MCPClientMutation) Scopes() (r jsontext.Value, exists bool) {
+	v := m.scopes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopes returns the old "scopes" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldScopes(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopes: %w", err)
+	}
+	return oldValue.Scopes, nil
+}
+
+// AppendScopes adds j to the "scopes" field.
+func (m *MCPClientMutation) AppendScopes(j jsontext.Value) {
+	m.appendscopes = append(m.appendscopes, j...)
+}
+
+// AppendedScopes returns the list of values that were appended to the "scopes" field in this mutation.
+func (m *MCPClientMutation) AppendedScopes() (jsontext.Value, bool) {
+	if len(m.appendscopes) == 0 {
+		return nil, false
+	}
+	return m.appendscopes, true
+}
+
+// ResetScopes resets all changes to the "scopes" field.
+func (m *MCPClientMutation) ResetScopes() {
+	m.scopes = nil
+	m.appendscopes = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *MCPClientMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *MCPClientMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *MCPClientMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *MCPClientMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *MCPClientMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *MCPClientMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// AddToolAuditIDs adds the "tool_audits" edge to the MCPToolAudit entity by ids.
+func (m *MCPClientMutation) AddToolAuditIDs(ids ...int64) {
+	if m.tool_audits == nil {
+		m.tool_audits = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.tool_audits[ids[i]] = struct{}{}
+	}
+}
+
+// ClearToolAudits clears the "tool_audits" edge to the MCPToolAudit entity.
+func (m *MCPClientMutation) ClearToolAudits() {
+	m.clearedtool_audits = true
+}
+
+// ToolAuditsCleared reports if the "tool_audits" edge to the MCPToolAudit entity was cleared.
+func (m *MCPClientMutation) ToolAuditsCleared() bool {
+	return m.clearedtool_audits
+}
+
+// RemoveToolAuditIDs removes the "tool_audits" edge to the MCPToolAudit entity by IDs.
+func (m *MCPClientMutation) RemoveToolAuditIDs(ids ...int64) {
+	if m.removedtool_audits == nil {
+		m.removedtool_audits = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.tool_audits, ids[i])
+		m.removedtool_audits[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedToolAudits returns the removed IDs of the "tool_audits" edge to the MCPToolAudit entity.
+func (m *MCPClientMutation) RemovedToolAuditsIDs() (ids []int64) {
+	for id := range m.removedtool_audits {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ToolAuditsIDs returns the "tool_audits" edge IDs in the mutation.
+func (m *MCPClientMutation) ToolAuditsIDs() (ids []int64) {
+	for id := range m.tool_audits {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetToolAudits resets all changes to the "tool_audits" edge.
+func (m *MCPClientMutation) ResetToolAudits() {
+	m.tool_audits = nil
+	m.clearedtool_audits = false
+	m.removedtool_audits = nil
+}
+
+// Where appends a list predicates to the MCPClientMutation builder.
+func (m *MCPClientMutation) Where(ps ...predicate.MCPClient) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MCPClientMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MCPClientMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MCPClient, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MCPClientMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MCPClientMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MCPClient).
+func (m *MCPClientMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MCPClientMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.name != nil {
+		fields = append(fields, mcpclient.FieldName)
+	}
+	if m.token_digest != nil {
+		fields = append(fields, mcpclient.FieldTokenDigest)
+	}
+	if m.token_prefix != nil {
+		fields = append(fields, mcpclient.FieldTokenPrefix)
+	}
+	if m.status != nil {
+		fields = append(fields, mcpclient.FieldStatus)
+	}
+	if m.version != nil {
+		fields = append(fields, mcpclient.FieldVersion)
+	}
+	if m.permissions != nil {
+		fields = append(fields, mcpclient.FieldPermissions)
+	}
+	if m.scopes != nil {
+		fields = append(fields, mcpclient.FieldScopes)
+	}
+	if m.created_at != nil {
+		fields = append(fields, mcpclient.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, mcpclient.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MCPClientMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case mcpclient.FieldName:
+		return m.Name()
+	case mcpclient.FieldTokenDigest:
+		return m.TokenDigest()
+	case mcpclient.FieldTokenPrefix:
+		return m.TokenPrefix()
+	case mcpclient.FieldStatus:
+		return m.Status()
+	case mcpclient.FieldVersion:
+		return m.Version()
+	case mcpclient.FieldPermissions:
+		return m.Permissions()
+	case mcpclient.FieldScopes:
+		return m.Scopes()
+	case mcpclient.FieldCreatedAt:
+		return m.CreatedAt()
+	case mcpclient.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MCPClientMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case mcpclient.FieldName:
+		return m.OldName(ctx)
+	case mcpclient.FieldTokenDigest:
+		return m.OldTokenDigest(ctx)
+	case mcpclient.FieldTokenPrefix:
+		return m.OldTokenPrefix(ctx)
+	case mcpclient.FieldStatus:
+		return m.OldStatus(ctx)
+	case mcpclient.FieldVersion:
+		return m.OldVersion(ctx)
+	case mcpclient.FieldPermissions:
+		return m.OldPermissions(ctx)
+	case mcpclient.FieldScopes:
+		return m.OldScopes(ctx)
+	case mcpclient.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case mcpclient.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown MCPClient field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPClientMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case mcpclient.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case mcpclient.FieldTokenDigest:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenDigest(v)
+		return nil
+	case mcpclient.FieldTokenPrefix:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenPrefix(v)
+		return nil
+	case mcpclient.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case mcpclient.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case mcpclient.FieldPermissions:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPermissions(v)
+		return nil
+	case mcpclient.FieldScopes:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopes(v)
+		return nil
+	case mcpclient.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case mcpclient.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPClient field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MCPClientMutation) AddedFields() []string {
+	var fields []string
+	if m.addversion != nil {
+		fields = append(fields, mcpclient.FieldVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MCPClientMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case mcpclient.FieldVersion:
+		return m.AddedVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPClientMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case mcpclient.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPClient numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MCPClientMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(mcpclient.FieldTokenDigest) {
+		fields = append(fields, mcpclient.FieldTokenDigest)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MCPClientMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MCPClientMutation) ClearField(name string) error {
+	switch name {
+	case mcpclient.FieldTokenDigest:
+		m.ClearTokenDigest()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPClient nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MCPClientMutation) ResetField(name string) error {
+	switch name {
+	case mcpclient.FieldName:
+		m.ResetName()
+		return nil
+	case mcpclient.FieldTokenDigest:
+		m.ResetTokenDigest()
+		return nil
+	case mcpclient.FieldTokenPrefix:
+		m.ResetTokenPrefix()
+		return nil
+	case mcpclient.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case mcpclient.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case mcpclient.FieldPermissions:
+		m.ResetPermissions()
+		return nil
+	case mcpclient.FieldScopes:
+		m.ResetScopes()
+		return nil
+	case mcpclient.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case mcpclient.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPClient field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MCPClientMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.tool_audits != nil {
+		edges = append(edges, mcpclient.EdgeToolAudits)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MCPClientMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case mcpclient.EdgeToolAudits:
+		ids := make([]ent.Value, 0, len(m.tool_audits))
+		for id := range m.tool_audits {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MCPClientMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.removedtool_audits != nil {
+		edges = append(edges, mcpclient.EdgeToolAudits)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MCPClientMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case mcpclient.EdgeToolAudits:
+		ids := make([]ent.Value, 0, len(m.removedtool_audits))
+		for id := range m.removedtool_audits {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MCPClientMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedtool_audits {
+		edges = append(edges, mcpclient.EdgeToolAudits)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MCPClientMutation) EdgeCleared(name string) bool {
+	switch name {
+	case mcpclient.EdgeToolAudits:
+		return m.clearedtool_audits
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MCPClientMutation) ClearEdge(name string) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown MCPClient unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MCPClientMutation) ResetEdge(name string) error {
+	switch name {
+	case mcpclient.EdgeToolAudits:
+		m.ResetToolAudits()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPClient edge %s", name)
+}
+
+// MCPToolAuditMutation represents an operation that mutates the MCPToolAudit nodes in the graph.
+type MCPToolAuditMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *int64
+	client_version    *int64
+	addclient_version *int64
+	tool              *string
+	scope             *jsontext.Value
+	appendscope       jsontext.Value
+	outcome           *string
+	started_at        *time.Time
+	duration_ms       *int64
+	addduration_ms    *int64
+	requests          *int64
+	addrequests       *int64
+	input_tokens      *int64
+	addinput_tokens   *int64
+	output_tokens     *int64
+	addoutput_tokens  *int64
+	clearedFields     map[string]struct{}
+	client            *int64
+	clearedclient     bool
+	done              bool
+	oldValue          func(context.Context) (*MCPToolAudit, error)
+	predicates        []predicate.MCPToolAudit
+}
+
+var _ ent.Mutation = (*MCPToolAuditMutation)(nil)
+
+// mcptoolauditOption allows management of the mutation configuration using functional options.
+type mcptoolauditOption func(*MCPToolAuditMutation)
+
+// newMCPToolAuditMutation creates new mutation for the MCPToolAudit entity.
+func newMCPToolAuditMutation(c config, op Op, opts ...mcptoolauditOption) *MCPToolAuditMutation {
+	m := &MCPToolAuditMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMCPToolAudit,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMCPToolAuditID sets the ID field of the mutation.
+func withMCPToolAuditID(id int64) mcptoolauditOption {
+	return func(m *MCPToolAuditMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MCPToolAudit
+		)
+		m.oldValue = func(ctx context.Context) (*MCPToolAudit, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MCPToolAudit.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMCPToolAudit sets the old MCPToolAudit of the mutation.
+func withMCPToolAudit(node *MCPToolAudit) mcptoolauditOption {
+	return func(m *MCPToolAuditMutation) {
+		m.oldValue = func(context.Context) (*MCPToolAudit, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MCPToolAuditMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MCPToolAuditMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MCPToolAudit entities.
+func (m *MCPToolAuditMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MCPToolAuditMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MCPToolAuditMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MCPToolAudit.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetClientID sets the "client_id" field.
+func (m *MCPToolAuditMutation) SetClientID(i int64) {
+	m.client = &i
+}
+
+// ClientID returns the value of the "client_id" field in the mutation.
+func (m *MCPToolAuditMutation) ClientID() (r int64, exists bool) {
+	v := m.client
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientID returns the old "client_id" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldClientID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientID: %w", err)
+	}
+	return oldValue.ClientID, nil
+}
+
+// ResetClientID resets all changes to the "client_id" field.
+func (m *MCPToolAuditMutation) ResetClientID() {
+	m.client = nil
+}
+
+// SetClientVersion sets the "client_version" field.
+func (m *MCPToolAuditMutation) SetClientVersion(i int64) {
+	m.client_version = &i
+	m.addclient_version = nil
+}
+
+// ClientVersion returns the value of the "client_version" field in the mutation.
+func (m *MCPToolAuditMutation) ClientVersion() (r int64, exists bool) {
+	v := m.client_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientVersion returns the old "client_version" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldClientVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientVersion: %w", err)
+	}
+	return oldValue.ClientVersion, nil
+}
+
+// AddClientVersion adds i to the "client_version" field.
+func (m *MCPToolAuditMutation) AddClientVersion(i int64) {
+	if m.addclient_version != nil {
+		*m.addclient_version += i
+	} else {
+		m.addclient_version = &i
+	}
+}
+
+// AddedClientVersion returns the value that was added to the "client_version" field in this mutation.
+func (m *MCPToolAuditMutation) AddedClientVersion() (r int64, exists bool) {
+	v := m.addclient_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetClientVersion resets all changes to the "client_version" field.
+func (m *MCPToolAuditMutation) ResetClientVersion() {
+	m.client_version = nil
+	m.addclient_version = nil
+}
+
+// SetTool sets the "tool" field.
+func (m *MCPToolAuditMutation) SetTool(s string) {
+	m.tool = &s
+}
+
+// Tool returns the value of the "tool" field in the mutation.
+func (m *MCPToolAuditMutation) Tool() (r string, exists bool) {
+	v := m.tool
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTool returns the old "tool" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldTool(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTool is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTool requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTool: %w", err)
+	}
+	return oldValue.Tool, nil
+}
+
+// ResetTool resets all changes to the "tool" field.
+func (m *MCPToolAuditMutation) ResetTool() {
+	m.tool = nil
+}
+
+// SetScope sets the "scope" field.
+func (m *MCPToolAuditMutation) SetScope(j jsontext.Value) {
+	m.scope = &j
+	m.appendscope = nil
+}
+
+// Scope returns the value of the "scope" field in the mutation.
+func (m *MCPToolAuditMutation) Scope() (r jsontext.Value, exists bool) {
+	v := m.scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScope returns the old "scope" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldScope(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScope: %w", err)
+	}
+	return oldValue.Scope, nil
+}
+
+// AppendScope adds j to the "scope" field.
+func (m *MCPToolAuditMutation) AppendScope(j jsontext.Value) {
+	m.appendscope = append(m.appendscope, j...)
+}
+
+// AppendedScope returns the list of values that were appended to the "scope" field in this mutation.
+func (m *MCPToolAuditMutation) AppendedScope() (jsontext.Value, bool) {
+	if len(m.appendscope) == 0 {
+		return nil, false
+	}
+	return m.appendscope, true
+}
+
+// ClearScope clears the value of the "scope" field.
+func (m *MCPToolAuditMutation) ClearScope() {
+	m.scope = nil
+	m.appendscope = nil
+	m.clearedFields[mcptoolaudit.FieldScope] = struct{}{}
+}
+
+// ScopeCleared returns if the "scope" field was cleared in this mutation.
+func (m *MCPToolAuditMutation) ScopeCleared() bool {
+	_, ok := m.clearedFields[mcptoolaudit.FieldScope]
+	return ok
+}
+
+// ResetScope resets all changes to the "scope" field.
+func (m *MCPToolAuditMutation) ResetScope() {
+	m.scope = nil
+	m.appendscope = nil
+	delete(m.clearedFields, mcptoolaudit.FieldScope)
+}
+
+// SetOutcome sets the "outcome" field.
+func (m *MCPToolAuditMutation) SetOutcome(s string) {
+	m.outcome = &s
+}
+
+// Outcome returns the value of the "outcome" field in the mutation.
+func (m *MCPToolAuditMutation) Outcome() (r string, exists bool) {
+	v := m.outcome
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutcome returns the old "outcome" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldOutcome(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutcome is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutcome requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutcome: %w", err)
+	}
+	return oldValue.Outcome, nil
+}
+
+// ResetOutcome resets all changes to the "outcome" field.
+func (m *MCPToolAuditMutation) ResetOutcome() {
+	m.outcome = nil
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *MCPToolAuditMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *MCPToolAuditMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldStartedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *MCPToolAuditMutation) ResetStartedAt() {
+	m.started_at = nil
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (m *MCPToolAuditMutation) SetDurationMs(i int64) {
+	m.duration_ms = &i
+	m.addduration_ms = nil
+}
+
+// DurationMs returns the value of the "duration_ms" field in the mutation.
+func (m *MCPToolAuditMutation) DurationMs() (r int64, exists bool) {
+	v := m.duration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDurationMs returns the old "duration_ms" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldDurationMs(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDurationMs is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDurationMs requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDurationMs: %w", err)
+	}
+	return oldValue.DurationMs, nil
+}
+
+// AddDurationMs adds i to the "duration_ms" field.
+func (m *MCPToolAuditMutation) AddDurationMs(i int64) {
+	if m.addduration_ms != nil {
+		*m.addduration_ms += i
+	} else {
+		m.addduration_ms = &i
+	}
+}
+
+// AddedDurationMs returns the value that was added to the "duration_ms" field in this mutation.
+func (m *MCPToolAuditMutation) AddedDurationMs() (r int64, exists bool) {
+	v := m.addduration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDurationMs resets all changes to the "duration_ms" field.
+func (m *MCPToolAuditMutation) ResetDurationMs() {
+	m.duration_ms = nil
+	m.addduration_ms = nil
+}
+
+// SetRequests sets the "requests" field.
+func (m *MCPToolAuditMutation) SetRequests(i int64) {
+	m.requests = &i
+	m.addrequests = nil
+}
+
+// Requests returns the value of the "requests" field in the mutation.
+func (m *MCPToolAuditMutation) Requests() (r int64, exists bool) {
+	v := m.requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequests returns the old "requests" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldRequests(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequests is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequests requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequests: %w", err)
+	}
+	return oldValue.Requests, nil
+}
+
+// AddRequests adds i to the "requests" field.
+func (m *MCPToolAuditMutation) AddRequests(i int64) {
+	if m.addrequests != nil {
+		*m.addrequests += i
+	} else {
+		m.addrequests = &i
+	}
+}
+
+// AddedRequests returns the value that was added to the "requests" field in this mutation.
+func (m *MCPToolAuditMutation) AddedRequests() (r int64, exists bool) {
+	v := m.addrequests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRequests resets all changes to the "requests" field.
+func (m *MCPToolAuditMutation) ResetRequests() {
+	m.requests = nil
+	m.addrequests = nil
+}
+
+// SetInputTokens sets the "input_tokens" field.
+func (m *MCPToolAuditMutation) SetInputTokens(i int64) {
+	m.input_tokens = &i
+	m.addinput_tokens = nil
+}
+
+// InputTokens returns the value of the "input_tokens" field in the mutation.
+func (m *MCPToolAuditMutation) InputTokens() (r int64, exists bool) {
+	v := m.input_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInputTokens returns the old "input_tokens" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldInputTokens(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInputTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInputTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInputTokens: %w", err)
+	}
+	return oldValue.InputTokens, nil
+}
+
+// AddInputTokens adds i to the "input_tokens" field.
+func (m *MCPToolAuditMutation) AddInputTokens(i int64) {
+	if m.addinput_tokens != nil {
+		*m.addinput_tokens += i
+	} else {
+		m.addinput_tokens = &i
+	}
+}
+
+// AddedInputTokens returns the value that was added to the "input_tokens" field in this mutation.
+func (m *MCPToolAuditMutation) AddedInputTokens() (r int64, exists bool) {
+	v := m.addinput_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearInputTokens clears the value of the "input_tokens" field.
+func (m *MCPToolAuditMutation) ClearInputTokens() {
+	m.input_tokens = nil
+	m.addinput_tokens = nil
+	m.clearedFields[mcptoolaudit.FieldInputTokens] = struct{}{}
+}
+
+// InputTokensCleared returns if the "input_tokens" field was cleared in this mutation.
+func (m *MCPToolAuditMutation) InputTokensCleared() bool {
+	_, ok := m.clearedFields[mcptoolaudit.FieldInputTokens]
+	return ok
+}
+
+// ResetInputTokens resets all changes to the "input_tokens" field.
+func (m *MCPToolAuditMutation) ResetInputTokens() {
+	m.input_tokens = nil
+	m.addinput_tokens = nil
+	delete(m.clearedFields, mcptoolaudit.FieldInputTokens)
+}
+
+// SetOutputTokens sets the "output_tokens" field.
+func (m *MCPToolAuditMutation) SetOutputTokens(i int64) {
+	m.output_tokens = &i
+	m.addoutput_tokens = nil
+}
+
+// OutputTokens returns the value of the "output_tokens" field in the mutation.
+func (m *MCPToolAuditMutation) OutputTokens() (r int64, exists bool) {
+	v := m.output_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutputTokens returns the old "output_tokens" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldOutputTokens(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutputTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutputTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutputTokens: %w", err)
+	}
+	return oldValue.OutputTokens, nil
+}
+
+// AddOutputTokens adds i to the "output_tokens" field.
+func (m *MCPToolAuditMutation) AddOutputTokens(i int64) {
+	if m.addoutput_tokens != nil {
+		*m.addoutput_tokens += i
+	} else {
+		m.addoutput_tokens = &i
+	}
+}
+
+// AddedOutputTokens returns the value that was added to the "output_tokens" field in this mutation.
+func (m *MCPToolAuditMutation) AddedOutputTokens() (r int64, exists bool) {
+	v := m.addoutput_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearOutputTokens clears the value of the "output_tokens" field.
+func (m *MCPToolAuditMutation) ClearOutputTokens() {
+	m.output_tokens = nil
+	m.addoutput_tokens = nil
+	m.clearedFields[mcptoolaudit.FieldOutputTokens] = struct{}{}
+}
+
+// OutputTokensCleared returns if the "output_tokens" field was cleared in this mutation.
+func (m *MCPToolAuditMutation) OutputTokensCleared() bool {
+	_, ok := m.clearedFields[mcptoolaudit.FieldOutputTokens]
+	return ok
+}
+
+// ResetOutputTokens resets all changes to the "output_tokens" field.
+func (m *MCPToolAuditMutation) ResetOutputTokens() {
+	m.output_tokens = nil
+	m.addoutput_tokens = nil
+	delete(m.clearedFields, mcptoolaudit.FieldOutputTokens)
+}
+
+// ClearClient clears the "client" edge to the MCPClient entity.
+func (m *MCPToolAuditMutation) ClearClient() {
+	m.clearedclient = true
+	m.clearedFields[mcptoolaudit.FieldClientID] = struct{}{}
+}
+
+// ClientCleared reports if the "client" edge to the MCPClient entity was cleared.
+func (m *MCPToolAuditMutation) ClientCleared() bool {
+	return m.clearedclient
+}
+
+// ClientIDs returns the "client" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ClientID instead. It exists only for internal usage by the builders.
+func (m *MCPToolAuditMutation) ClientIDs() (ids []int64) {
+	if id := m.client; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetClient resets all changes to the "client" edge.
+func (m *MCPToolAuditMutation) ResetClient() {
+	m.client = nil
+	m.clearedclient = false
+}
+
+// Where appends a list predicates to the MCPToolAuditMutation builder.
+func (m *MCPToolAuditMutation) Where(ps ...predicate.MCPToolAudit) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MCPToolAuditMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MCPToolAuditMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MCPToolAudit, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MCPToolAuditMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MCPToolAuditMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MCPToolAudit).
+func (m *MCPToolAuditMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MCPToolAuditMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.client != nil {
+		fields = append(fields, mcptoolaudit.FieldClientID)
+	}
+	if m.client_version != nil {
+		fields = append(fields, mcptoolaudit.FieldClientVersion)
+	}
+	if m.tool != nil {
+		fields = append(fields, mcptoolaudit.FieldTool)
+	}
+	if m.scope != nil {
+		fields = append(fields, mcptoolaudit.FieldScope)
+	}
+	if m.outcome != nil {
+		fields = append(fields, mcptoolaudit.FieldOutcome)
+	}
+	if m.started_at != nil {
+		fields = append(fields, mcptoolaudit.FieldStartedAt)
+	}
+	if m.duration_ms != nil {
+		fields = append(fields, mcptoolaudit.FieldDurationMs)
+	}
+	if m.requests != nil {
+		fields = append(fields, mcptoolaudit.FieldRequests)
+	}
+	if m.input_tokens != nil {
+		fields = append(fields, mcptoolaudit.FieldInputTokens)
+	}
+	if m.output_tokens != nil {
+		fields = append(fields, mcptoolaudit.FieldOutputTokens)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MCPToolAuditMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case mcptoolaudit.FieldClientID:
+		return m.ClientID()
+	case mcptoolaudit.FieldClientVersion:
+		return m.ClientVersion()
+	case mcptoolaudit.FieldTool:
+		return m.Tool()
+	case mcptoolaudit.FieldScope:
+		return m.Scope()
+	case mcptoolaudit.FieldOutcome:
+		return m.Outcome()
+	case mcptoolaudit.FieldStartedAt:
+		return m.StartedAt()
+	case mcptoolaudit.FieldDurationMs:
+		return m.DurationMs()
+	case mcptoolaudit.FieldRequests:
+		return m.Requests()
+	case mcptoolaudit.FieldInputTokens:
+		return m.InputTokens()
+	case mcptoolaudit.FieldOutputTokens:
+		return m.OutputTokens()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MCPToolAuditMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case mcptoolaudit.FieldClientID:
+		return m.OldClientID(ctx)
+	case mcptoolaudit.FieldClientVersion:
+		return m.OldClientVersion(ctx)
+	case mcptoolaudit.FieldTool:
+		return m.OldTool(ctx)
+	case mcptoolaudit.FieldScope:
+		return m.OldScope(ctx)
+	case mcptoolaudit.FieldOutcome:
+		return m.OldOutcome(ctx)
+	case mcptoolaudit.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case mcptoolaudit.FieldDurationMs:
+		return m.OldDurationMs(ctx)
+	case mcptoolaudit.FieldRequests:
+		return m.OldRequests(ctx)
+	case mcptoolaudit.FieldInputTokens:
+		return m.OldInputTokens(ctx)
+	case mcptoolaudit.FieldOutputTokens:
+		return m.OldOutputTokens(ctx)
+	}
+	return nil, fmt.Errorf("unknown MCPToolAudit field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPToolAuditMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case mcptoolaudit.FieldClientID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientID(v)
+		return nil
+	case mcptoolaudit.FieldClientVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientVersion(v)
+		return nil
+	case mcptoolaudit.FieldTool:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTool(v)
+		return nil
+	case mcptoolaudit.FieldScope:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScope(v)
+		return nil
+	case mcptoolaudit.FieldOutcome:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutcome(v)
+		return nil
+	case mcptoolaudit.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case mcptoolaudit.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDurationMs(v)
+		return nil
+	case mcptoolaudit.FieldRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequests(v)
+		return nil
+	case mcptoolaudit.FieldInputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInputTokens(v)
+		return nil
+	case mcptoolaudit.FieldOutputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutputTokens(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MCPToolAuditMutation) AddedFields() []string {
+	var fields []string
+	if m.addclient_version != nil {
+		fields = append(fields, mcptoolaudit.FieldClientVersion)
+	}
+	if m.addduration_ms != nil {
+		fields = append(fields, mcptoolaudit.FieldDurationMs)
+	}
+	if m.addrequests != nil {
+		fields = append(fields, mcptoolaudit.FieldRequests)
+	}
+	if m.addinput_tokens != nil {
+		fields = append(fields, mcptoolaudit.FieldInputTokens)
+	}
+	if m.addoutput_tokens != nil {
+		fields = append(fields, mcptoolaudit.FieldOutputTokens)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MCPToolAuditMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case mcptoolaudit.FieldClientVersion:
+		return m.AddedClientVersion()
+	case mcptoolaudit.FieldDurationMs:
+		return m.AddedDurationMs()
+	case mcptoolaudit.FieldRequests:
+		return m.AddedRequests()
+	case mcptoolaudit.FieldInputTokens:
+		return m.AddedInputTokens()
+	case mcptoolaudit.FieldOutputTokens:
+		return m.AddedOutputTokens()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPToolAuditMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case mcptoolaudit.FieldClientVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddClientVersion(v)
+		return nil
+	case mcptoolaudit.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDurationMs(v)
+		return nil
+	case mcptoolaudit.FieldRequests:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRequests(v)
+		return nil
+	case mcptoolaudit.FieldInputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddInputTokens(v)
+		return nil
+	case mcptoolaudit.FieldOutputTokens:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOutputTokens(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MCPToolAuditMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(mcptoolaudit.FieldScope) {
+		fields = append(fields, mcptoolaudit.FieldScope)
+	}
+	if m.FieldCleared(mcptoolaudit.FieldInputTokens) {
+		fields = append(fields, mcptoolaudit.FieldInputTokens)
+	}
+	if m.FieldCleared(mcptoolaudit.FieldOutputTokens) {
+		fields = append(fields, mcptoolaudit.FieldOutputTokens)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MCPToolAuditMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MCPToolAuditMutation) ClearField(name string) error {
+	switch name {
+	case mcptoolaudit.FieldScope:
+		m.ClearScope()
+		return nil
+	case mcptoolaudit.FieldInputTokens:
+		m.ClearInputTokens()
+		return nil
+	case mcptoolaudit.FieldOutputTokens:
+		m.ClearOutputTokens()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MCPToolAuditMutation) ResetField(name string) error {
+	switch name {
+	case mcptoolaudit.FieldClientID:
+		m.ResetClientID()
+		return nil
+	case mcptoolaudit.FieldClientVersion:
+		m.ResetClientVersion()
+		return nil
+	case mcptoolaudit.FieldTool:
+		m.ResetTool()
+		return nil
+	case mcptoolaudit.FieldScope:
+		m.ResetScope()
+		return nil
+	case mcptoolaudit.FieldOutcome:
+		m.ResetOutcome()
+		return nil
+	case mcptoolaudit.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case mcptoolaudit.FieldDurationMs:
+		m.ResetDurationMs()
+		return nil
+	case mcptoolaudit.FieldRequests:
+		m.ResetRequests()
+		return nil
+	case mcptoolaudit.FieldInputTokens:
+		m.ResetInputTokens()
+		return nil
+	case mcptoolaudit.FieldOutputTokens:
+		m.ResetOutputTokens()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MCPToolAuditMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.client != nil {
+		edges = append(edges, mcptoolaudit.EdgeClient)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MCPToolAuditMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case mcptoolaudit.EdgeClient:
+		if id := m.client; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MCPToolAuditMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MCPToolAuditMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MCPToolAuditMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedclient {
+		edges = append(edges, mcptoolaudit.EdgeClient)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MCPToolAuditMutation) EdgeCleared(name string) bool {
+	switch name {
+	case mcptoolaudit.EdgeClient:
+		return m.clearedclient
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MCPToolAuditMutation) ClearEdge(name string) error {
+	switch name {
+	case mcptoolaudit.EdgeClient:
+		m.ClearClient()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MCPToolAuditMutation) ResetEdge(name string) error {
+	switch name {
+	case mcptoolaudit.EdgeClient:
+		m.ResetClient()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPToolAudit edge %s", name)
 }
 
 // MemoryMutation represents an operation that mutates the Memory nodes in the graph.

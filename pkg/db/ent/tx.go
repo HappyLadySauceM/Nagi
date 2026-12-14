@@ -82,6 +82,10 @@ type Tx struct {
 	IntentSilence *IntentSilenceClient
 	// IntentStreamHead is the client for interacting with the IntentStreamHead builders.
 	IntentStreamHead *IntentStreamHeadClient
+	// MCPClient is the client for interacting with the MCPClient builders.
+	MCPClient *MCPClientClient
+	// MCPToolAudit is the client for interacting with the MCPToolAudit builders.
+	MCPToolAudit *MCPToolAuditClient
 	// Memory is the client for interacting with the Memory builders.
 	Memory *MemoryClient
 	// MemoryConsentEvent is the client for interacting with the MemoryConsentEvent builders.
@@ -291,6 +295,8 @@ func (tx *Tx) init() {
 	tx.IntentRunEvent = NewIntentRunEventClient(tx.config)
 	tx.IntentSilence = NewIntentSilenceClient(tx.config)
 	tx.IntentStreamHead = NewIntentStreamHeadClient(tx.config)
+	tx.MCPClient = NewMCPClientClient(tx.config)
+	tx.MCPToolAudit = NewMCPToolAuditClient(tx.config)
 	tx.Memory = NewMemoryClient(tx.config)
 	tx.MemoryConsentEvent = NewMemoryConsentEventClient(tx.config)
 	tx.MemoryConsentGrant = NewMemoryConsentGrantClient(tx.config)

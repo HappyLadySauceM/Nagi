@@ -1,0 +1,156 @@
+package assembly
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"reflect"
+	"strings"
+	"time"
+
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
+	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
+	accessinfra "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/infrastructure"
+	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
+	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
+	settingsinfra "github.com/HappyLadySauceM/Nagi/internal/settings/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/db"
+)
+
+func buildInboundPreview(pool *db.Pool, rt *Runtime, prompts *intentapp.PromptService, memoryRepo *memoryinfra.Repo) (intent.InboundPreviewSource, intent.InboundPreview) {
+	source := intentinfra.NewInboundPreviewRepo(pool, func() int {
+		return rt.SettingsProvider.Settings().Messages.RetentionDays
+	})
+	preview := intentapp.NewInboundPreview(intentapp.InboundPreviewOptions{
+		Source: source,
+		Background: intentapp.IntentBackground{
+			Grants: rt.Settings, Scopes: rt.Scope, Profiles: memoryRepo, Core: memoryRepo, Facts: memoryRepo,
+			MemberNames: rt.Directory.GroupMemberNames,
+		},
+		ReplyMemory: memoryRepo.PreviewCoreSnapshot,
+		WithSemanticDisclosure: func(ctx context.Context, disclosure intentapp.InboundSemanticDisclosure, send func() error) error {
+			tuple := disclosure.Snapshot.Scope
+			return settingsinfra.WithLockedIntentRead(ctx, pool, func(tx *sql.Tx, settings settingsdomain.Settings) error {
+				if settingsapp.CheckLockedIntentDisclosure(ctx, settings, tuple.BotID, tuple.TargetID, disclosure.Destination,
+					disclosure.WithMemory, disclosure.GrantRevision) != "" {
+					return access.ErrDenied
+				}
+				if err := source.RecheckDisclosure(ctx, tx, disclosure.Snapshot, disclosure.MemorySources); err != nil {
+					return err
+				}
+				if err := accessinfra.LockCurrentClient(ctx, tx, disclosure.Principal); err != nil {
+					return err
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return send()
+			})
+		},
+		Models: func(ctx context.Context, tuple access.Scope) (intentapp.InboundPreviewModels, error) {
+			return inboundPreviewModels(previewContext{ctx}, rt, prompts, tuple)
+		},
+	})
+	return source, preview
+}
+
+func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.PromptService, tuple access.Scope) (intentapp.InboundPreviewModels, error) {
+	live := rt.SettingsProvider.Settings()
+	botName := previewBotName(live.Role, tuple.BotID)
+	out := intentapp.InboundPreviewModels{BotName: botName, CheckRole: func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if previewBotName(rt.SettingsProvider.Settings().Role, tuple.BotID) != botName {
+			return access.ErrDenied
+		}
+		return nil
+	}}
+	semantic, err := rt.Settings.ResolveCurrentIntent(ctx)
+	if err == nil && semantic.Profile.Protocol == "systemone" {
+		dest, err := settingsapp.IntentModelDestination(semantic.Profile)
+		if err == nil {
+			model, err := newPreviewSemantic(semantic, nil)
+			if err == nil {
+				out.IntentModel, out.Destination = semantic.Profile.Model, dest
+				out.Decide = func(call context.Context, request intent.GroupParticipationRequest, check intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
+					invocation := *model
+					invocation.guard = check
+					raw, usage, count, err := invocation.GroupParticipationObserved(call, request)
+					return raw, access.Usage{Requests: int64(count), InputTokens: usage.InputValue(), OutputTokens: usage.OutputValue()}, inboundModelError(call, err)
+				}
+			}
+		}
+	}
+	resolve := func(ctx context.Context) (models.Resolved, error) {
+		return rt.Settings.ResolveLiveModel(ctx, "generation", tuple.BotID, tuple.Kind, tuple.TargetID)
+	}
+	generation, err := resolve(ctx)
+	if err != nil || generation.Profile.Protocol != "openai" {
+		return out, nil
+	}
+	profile := generation.Profile
+	resolvePrompt := func(ctx context.Context) intentdomain.Prompt {
+		variables := map[string]string{"bot_name": botName, "scope_type": tuple.Kind, "bot_id": "1", "target_id": "2", "sender_id": "2"}
+		if prompts != nil {
+			return prompts.ResolveFor(ctx, intentdomain.PromptIDChatReply, intentdomain.PromptKindChatReply, intentdomain.PromptProviderOpenAI, tuple.BotID, tuple.Kind, tuple.TargetID, variables)
+		}
+		prompt := intentdomain.BuiltinPromptFor(intentdomain.PromptKindChatReply, intentdomain.PromptProviderOpenAI)
+		return intentdomain.RenderPromptVariables(prompt, variables)
+	}
+	prompt := resolvePrompt(ctx)
+	if !inboundReplyPromptAvailable(prompt) {
+		return out, nil
+	}
+	out.GenerationModel = profile.Model
+	out.CheckGenerationRoute = func(ctx context.Context) error {
+		current, err := resolve(ctx)
+		currentPrompt := resolvePrompt(ctx)
+		if err != nil || !reflect.DeepEqual(current, generation) || !inboundReplyPromptAvailable(currentPrompt) ||
+			!reflect.DeepEqual(prompt.OpenAI, currentPrompt.OpenAI) {
+			return access.ErrDenied
+		}
+		return nil
+	}
+	out.Generate = func(call context.Context, input intent.InboundReplyInput, check intent.InboundDispatchGuard) (string, access.Usage, error) {
+		generated, err := generatePreview(call, generation, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second,
+			agentapp.InboundReplyMessages(previewContext{call}, input, prompt), check)
+		usage := access.Usage{Requests: int64(generated.Call.Requests), InputTokens: generated.Call.InputTokens, OutputTokens: generated.Call.OutputTokens}
+		return generated.Text, usage, inboundModelError(call, err)
+	}
+	return out, nil
+}
+
+func inboundModelError(ctx context.Context, err error) error {
+	if err == nil || errors.Is(err, access.ErrDenied) || errors.Is(err, intent.ErrParticipationInvalidAnswer) {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return access.ErrUnavailable
+}
+
+func inboundReplyPromptAvailable(prompt intentdomain.Prompt) bool {
+	switch prompt.FallbackReason {
+	case "prompt_store_error", "scope_supplement_error", "invalid_local_prompt", "invalid_scope_supplement", "layered_prompt_store_unavailable":
+		return false
+	}
+	return prompt.OpenAI != nil && strings.TrimSpace(prompt.OpenAI.SystemPrompt) != ""
+}
+
+func previewBotName(role settingsdomain.Role, botID int64) string {
+	if name := strings.TrimSpace(role.CallNames[botID]); name != "" {
+		return name
+	}
+	if name := strings.TrimSpace(role.BotName); name != "" {
+		return name
+	}
+	return "助手"
+}

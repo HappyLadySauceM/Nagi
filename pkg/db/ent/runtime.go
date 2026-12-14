@@ -37,6 +37,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentruleset"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcpclient"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcptoolaudit"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
@@ -675,6 +677,48 @@ func init() {
 	intentstreamheadDescRetentionRevision := intentstreamheadFields[3].Descriptor()
 	// intentstreamhead.DefaultRetentionRevision holds the default value on creation for the retention_revision field.
 	intentstreamhead.DefaultRetentionRevision = intentstreamheadDescRetentionRevision.Default.(int64)
+	mcpclientFields := nagi.MCPClient{}.Fields()
+	_ = mcpclientFields
+	// mcpclientDescName is the schema descriptor for name field.
+	mcpclientDescName := mcpclientFields[1].Descriptor()
+	// mcpclient.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	mcpclient.NameValidator = mcpclientDescName.Validators[0].(func(string) error)
+	// mcpclientDescTokenPrefix is the schema descriptor for token_prefix field.
+	mcpclientDescTokenPrefix := mcpclientFields[3].Descriptor()
+	// mcpclient.TokenPrefixValidator is a validator for the "token_prefix" field. It is called by the builders before save.
+	mcpclient.TokenPrefixValidator = mcpclientDescTokenPrefix.Validators[0].(func(string) error)
+	// mcpclientDescStatus is the schema descriptor for status field.
+	mcpclientDescStatus := mcpclientFields[4].Descriptor()
+	// mcpclient.DefaultStatus holds the default value on creation for the status field.
+	mcpclient.DefaultStatus = mcpclientDescStatus.Default.(string)
+	// mcpclientDescVersion is the schema descriptor for version field.
+	mcpclientDescVersion := mcpclientFields[5].Descriptor()
+	// mcpclient.DefaultVersion holds the default value on creation for the version field.
+	mcpclient.DefaultVersion = mcpclientDescVersion.Default.(int64)
+	// mcpclientDescCreatedAt is the schema descriptor for created_at field.
+	mcpclientDescCreatedAt := mcpclientFields[8].Descriptor()
+	// mcpclient.DefaultCreatedAt holds the default value on creation for the created_at field.
+	mcpclient.DefaultCreatedAt = mcpclientDescCreatedAt.Default.(func() time.Time)
+	// mcpclientDescUpdatedAt is the schema descriptor for updated_at field.
+	mcpclientDescUpdatedAt := mcpclientFields[9].Descriptor()
+	// mcpclient.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	mcpclient.DefaultUpdatedAt = mcpclientDescUpdatedAt.Default.(func() time.Time)
+	// mcpclient.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	mcpclient.UpdateDefaultUpdatedAt = mcpclientDescUpdatedAt.UpdateDefault.(func() time.Time)
+	mcptoolauditFields := nagi.MCPToolAudit{}.Fields()
+	_ = mcptoolauditFields
+	// mcptoolauditDescStartedAt is the schema descriptor for started_at field.
+	mcptoolauditDescStartedAt := mcptoolauditFields[6].Descriptor()
+	// mcptoolaudit.DefaultStartedAt holds the default value on creation for the started_at field.
+	mcptoolaudit.DefaultStartedAt = mcptoolauditDescStartedAt.Default.(func() time.Time)
+	// mcptoolauditDescDurationMs is the schema descriptor for duration_ms field.
+	mcptoolauditDescDurationMs := mcptoolauditFields[7].Descriptor()
+	// mcptoolaudit.DefaultDurationMs holds the default value on creation for the duration_ms field.
+	mcptoolaudit.DefaultDurationMs = mcptoolauditDescDurationMs.Default.(int64)
+	// mcptoolauditDescRequests is the schema descriptor for requests field.
+	mcptoolauditDescRequests := mcptoolauditFields[8].Descriptor()
+	// mcptoolaudit.DefaultRequests holds the default value on creation for the requests field.
+	mcptoolaudit.DefaultRequests = mcptoolauditDescRequests.Default.(int64)
 	memoryFields := nagi.Memory{}.Fields()
 	_ = memoryFields
 	// memoryDescOwnerKey is the schema descriptor for owner_key field.

@@ -1,0 +1,301 @@
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+	settings "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
+)
+
+type inboundSourceFixture struct {
+	intent.InboundPreviewSource
+	snapshot       intent.InboundContext
+	historyAllowed bool
+	revoked        bool
+	memoryRevoked  bool
+}
+
+func (s *inboundSourceFixture) ReadInbound(_ context.Context, _ access.Scope, _ int64, history bool) (intent.InboundContext, error) {
+	s.historyAllowed = history
+	return s.snapshot, nil
+}
+
+func (s *inboundSourceFixture) RecheckInbound(context.Context, intent.InboundContext) error {
+	if s.revoked {
+		return access.ErrDenied
+	}
+	return nil
+}
+
+func (s *inboundSourceFixture) MemorySourcesCurrent(context.Context, domain.Task, []int64) (map[int64]bool, error) {
+	return map[int64]bool{41: !s.memoryRevoked}, nil
+}
+
+type inboundCallFixture struct {
+	grants  access.Principal
+	revoked *bool
+}
+
+func (c inboundCallFixture) Check(_ context.Context, permissions ...access.Permission) error {
+	if c.revoked != nil && *c.revoked {
+		return access.ErrDenied
+	}
+	for _, permission := range permissions {
+		if !c.grants.Has(permission) {
+			return access.ErrDenied
+		}
+	}
+	return nil
+}
+
+func (c inboundCallFixture) Finish(context.Context, access.Outcome, access.Usage) error { return nil }
+func (c inboundCallFixture) Discard(context.Context, access.Outcome) error              { return nil }
+
+func TestInboundPreviewAuthorizationAndProjection(t *testing.T) {
+	const bot, sender, group = 10001, 20001, 30001
+	tuple := access.Scope{BotID: bot, Kind: "group", TargetID: group, SenderID: sender}
+	trigger := domain.Message{RowID: 42, SenderID: sender, MessageID: -114, Text: "来说明一下", CreatedAt: time.Now()}
+	trigger.Segments = []ob.Segment{
+		{Type: ob.SegAt, Data: map[string]string{"qq": "10001"}},
+		{Type: ob.SegImage, Data: map[string]string{"url": "https://private.invalid/hidden"}},
+		ob.Text(trigger.Text),
+	}
+	source := &inboundSourceFixture{snapshot: intent.InboundContext{Scope: tuple, Input: domain.Input{
+		Task:   domain.Task{Message: trigger, BotID: bot, TargetID: group, Kind: tuple.Kind, Segments: trigger.Segments, ConversationID: "protected"},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowMemoryRead: true, ReplyMode: scope.ModeMentionOnly},
+	}}}
+	principal := access.Principal{Permissions: []access.Permission{access.RealInbound, access.GenerateReply}}
+	var dispatched bool
+	preview := NewInboundPreview(InboundPreviewOptions{
+		Source: source,
+		ReplyMemory: func(context.Context, memory.ProfileRequest, int64) (memory.CoreSnapshot, error) {
+			t.Fatal("model requested ungranted memory")
+			return memory.CoreSnapshot{}, nil
+		},
+		Models: func(_ context.Context, got access.Scope) (InboundPreviewModels, error) {
+			if got != tuple {
+				t.Fatalf("model route scope = %+v", got)
+			}
+			return InboundPreviewModels{
+				BotName:              "助手",
+				CheckGenerationRoute: func(context.Context) error { return nil },
+				Generate: func(ctx context.Context, args intent.InboundReplyInput, guard intent.InboundDispatchGuard) (string, access.Usage, error) {
+					raw, err := json.Marshal(args)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s := string(raw)
+					for _, sensitive := range []string{"10001", "20001", "30001", "protected", "private.invalid", "-114"} {
+						if strings.Contains(s, sensitive) {
+							t.Fatalf("generation projection disclosed %q: %s", sensitive, s)
+						}
+					}
+					err = guard(ctx, func() error {
+						dispatched = true
+						return nil
+					})
+					return "完整回复", access.Usage{Requests: 1}, err
+				},
+			}, nil
+		},
+	})
+	ctx := t.Context()
+	if _, _, err := preview.EvaluateInbound(ctx, principal, inboundCallFixture{grants: principal}, tuple, trigger.RowID, true); !errors.Is(err, access.ErrDenied) || dispatched {
+		t.Fatalf("missing real context reply permission: %v, dispatched=%v", err, dispatched)
+	}
+	principal.Permissions = append(principal.Permissions, access.RealContextReply)
+	result, recheck, err := preview.EvaluateInbound(ctx, principal, inboundCallFixture{grants: principal}, tuple, trigger.RowID, true)
+	if err != nil || !dispatched || result.Reply != "完整回复" || result.Usage.Requests != 1 || source.historyAllowed || recheck == nil {
+		t.Fatalf("authorized preview: %+v %v", result, err)
+	}
+	source.revoked = true
+	if err := recheck(ctx); !errors.Is(err, access.ErrDenied) {
+		t.Fatalf("revoked context after generation: %v", err)
+	}
+}
+
+type inboundDisclosureFixture struct {
+	t           *testing.T
+	entered     bool
+	inside      bool
+	beforeWrite func()
+}
+
+func (f *inboundDisclosureFixture) Resolve(context.Context, int64, scope.ScopeType, int64) (scope.Policy, error) {
+	return scope.Policy{Enabled: true, AllowMemoryRead: true}, nil
+}
+
+func (f *inboundDisclosureFixture) IntentMemoryRouteCurrent(context.Context, settings.IntentDestination) bool {
+	return true
+}
+
+func (f *inboundDisclosureFixture) MayDiscloseIntentMemory(context.Context, int64, int64, settings.IntentDestination, string) bool {
+	return true
+}
+
+func (f *inboundDisclosureFixture) IntentDisclosureRevision(_ context.Context, _, _ int64, _ settings.IntentDestination, memory bool) (int64, string) {
+	if f.inside {
+		f.t.Fatal("read settings while already holding the disclosure fence")
+	}
+	if memory {
+		return 1, ""
+	}
+	return 0, ""
+}
+
+func (f *inboundDisclosureFixture) WithIntentDisclosure(_ context.Context, _, _ int64, _ settings.IntentDestination, withMemory bool, version int64, write func() error) (string, error) {
+	if !withMemory || version != 1 {
+		f.t.Fatal("disclosure fence did not bind the authorized memory grant")
+	}
+	f.entered, f.inside = true, true
+	defer func() { f.inside = false }()
+	f.beforeWrite()
+	return "", write()
+}
+
+func (f *inboundDisclosureFixture) PersonalProfile(context.Context, memory.ProfileRequest) ([]memory.ProfileItem, error) {
+	return []memory.ProfileItem{{ID: "preference", SourceMessageID: 41, Predicate: "food", Value: "南瓜汤"}}, nil
+}
+
+func TestInboundSemanticRechecksInsideDisclosureFence(t *testing.T) {
+	for _, change := range []string{"call", "source", "memory"} {
+		t.Run(change, func(t *testing.T) {
+			tuple := access.Scope{BotID: 1, Kind: "group", TargetID: 2, SenderID: 3}
+			in := domain.Input{
+				Task: domain.Task{BotID: tuple.BotID, TargetID: tuple.TargetID, Kind: "group", ConversationID: "fixture",
+					Message: domain.Message{RowID: 42, MessageID: 314, SenderID: tuple.SenderID, CreatedAt: time.Now(), Text: "你知道我喜欢什么吗？"}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased, AllowMemoryRead: true},
+			}
+			source := &inboundSourceFixture{snapshot: intent.InboundContext{Scope: tuple, Input: in}}
+			var revoked, dispatched bool
+			disclosure := &inboundDisclosureFixture{t: t, beforeWrite: func() {
+				switch change {
+				case "call":
+					revoked = true
+				case "source":
+					source.revoked = true
+				case "memory":
+					source.memoryRevoked = true
+				}
+			}}
+			principal := access.Principal{Permissions: []access.Permission{access.RealInbound, access.RealMemory}}
+			call := inboundCallFixture{grants: principal, revoked: &revoked}
+			preview := NewInboundPreview(InboundPreviewOptions{
+				Source:     source,
+				Background: IntentBackground{Grants: disclosure, Scopes: disclosure, Profiles: disclosure},
+				WithSemanticDisclosure: func(ctx context.Context, input InboundSemanticDisclosure, send func() error) error {
+					_, err := disclosure.WithIntentDisclosure(ctx, tuple.BotID, tuple.TargetID, input.Destination,
+						input.WithMemory, input.GrantRevision, func() error {
+							if err := source.RecheckInbound(ctx, input.Snapshot); err != nil {
+								return err
+							}
+							valid, err := source.MemorySourcesCurrent(ctx, input.Snapshot.Input.Task, input.MemorySources)
+							if err != nil {
+								return err
+							}
+							for _, id := range input.MemorySources {
+								if !valid[id] {
+									return access.ErrDenied
+								}
+							}
+							if err := call.Check(ctx, access.RealInbound, access.RealMemory); err != nil {
+								return err
+							}
+							return send()
+						})
+					return err
+				},
+				Models: func(context.Context, access.Scope) (InboundPreviewModels, error) {
+					return InboundPreviewModels{
+						Destination: settings.IntentDestination{Endpoint: "https://fixture.invalid/", Fingerprint: "fixture"},
+						Decide: func(ctx context.Context, req intent.GroupParticipationRequest, guard intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
+							if req.Participant == nil || len(req.Participant.Memories) != 1 {
+								t.Fatal("fixture did not authorize a memory")
+							}
+							err := guard(ctx, func() error { dispatched = true; return nil })
+							return nil, access.Usage{}, err
+						},
+					}, nil
+				},
+			})
+			_, _, err := preview.EvaluateInbound(t.Context(), principal, call, tuple, 42, false)
+			if !errors.Is(err, access.ErrDenied) || !disclosure.entered || dispatched {
+				t.Fatalf("revoked disclosure: error=%v, entered=%v, dispatched=%v", err, disclosure.entered, dispatched)
+			}
+		})
+	}
+}
+
+func TestInboundGenerationRechecksPermissionAfterContent(t *testing.T) {
+	tuple := access.Scope{BotID: 1, Kind: "group", TargetID: 2, SenderID: 3}
+	trigger := domain.Message{RowID: 42, MessageID: 314, SenderID: 3, CreatedAt: time.Now(), Text: "请回答"}
+	trigger.Segments = []ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": "1"}}, ob.Text(trigger.Text)}
+	source := &inboundSourceFixture{snapshot: intent.InboundContext{Scope: tuple, Input: domain.Input{
+		Task:   domain.Task{BotID: 1, TargetID: 2, Kind: "group", ConversationID: "fixture", Message: trigger, Segments: trigger.Segments},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeMentionOnly},
+	}}}
+	var revoked, dispatched, preparingWrite bool
+	preview := NewInboundPreview(InboundPreviewOptions{
+		Source: source,
+		Models: func(context.Context, access.Scope) (InboundPreviewModels, error) {
+			return InboundPreviewModels{
+				CheckGenerationRoute: func(context.Context) error {
+					if preparingWrite {
+						revoked = true
+					}
+					return nil
+				},
+				Generate: func(ctx context.Context, _ intent.InboundReplyInput, guard intent.InboundDispatchGuard) (string, access.Usage, error) {
+					preparingWrite = true
+					err := guard(ctx, func() error { dispatched = true; return nil })
+					return "", access.Usage{}, err
+				},
+			}, nil
+		},
+	})
+	principal := access.Principal{Permissions: []access.Permission{access.RealInbound, access.GenerateReply, access.RealContextReply}}
+	out, _, err := preview.EvaluateInbound(t.Context(), principal, inboundCallFixture{grants: principal, revoked: &revoked}, tuple, 42, true)
+	if !errors.Is(err, access.ErrDenied) || !preparingWrite || dispatched || out.Reply != "" {
+		t.Fatalf("revoked generation: error=%v, prepared=%v, dispatched=%v", err, preparingWrite, dispatched)
+	}
+}
+
+func TestAddInboundUsageReportsDirectionalUnknown(t *testing.T) {
+	in, out := int64(4), int64(7)
+	known := access.Usage{Requests: 1, InputTokens: &in, OutputTokens: &out}
+	for _, tc := range []struct {
+		name            string
+		calls           []access.Usage
+		wantIn, wantOut *int64
+	}{
+		{name: "all known", calls: []access.Usage{known, known}, wantIn: new(int64(8)), wantOut: new(int64(14))},
+		{name: "unknown first input", calls: []access.Usage{{Requests: 1, OutputTokens: &out}, known}, wantOut: new(int64(14))},
+		{name: "unknown later output", calls: []access.Usage{known, {Requests: 1, InputTokens: &in}}, wantIn: new(int64(8))},
+		{name: "unknown in both directions", calls: []access.Usage{{Requests: 1, InputTokens: &in}, {Requests: 1, OutputTokens: &out}, known}},
+		{name: "skipped dispatch", calls: []access.Usage{{}, known, {}}, wantIn: &in, wantOut: &out},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got access.Usage
+			var requests int64
+			for _, call := range tc.calls {
+				requests += call.Requests
+				addInboundUsage(&got, call)
+			}
+			want := access.Usage{Requests: requests, InputTokens: tc.wantIn, OutputTokens: tc.wantOut}
+			if !reflect.DeepEqual(got, want) || in != 4 || out != 7 {
+				t.Fatalf("got %+v, want %+v; input counters %d/%d", got, want, in, out)
+			}
+		})
+	}
+}

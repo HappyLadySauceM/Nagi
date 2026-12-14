@@ -203,3 +203,25 @@ func (r *Repo) QueueCurrentLearning(ctx context.Context, in contracts.LearningRe
 	}
 	return valid, tx.Commit(ctx)
 }
+
+// PreviewCoreSnapshot reads current scoped memory without a job lease, cache or usage updates.
+// PreviewCoreSnapshot 读取当前作用域可用的记忆，不需要任务租约、缓存或用量写入。
+func (r *Repo) PreviewCoreSnapshot(ctx context.Context, in contracts.ProfileRequest, triggerID int64) (contracts.CoreSnapshot, error) {
+	personal, err := r.PersonalProfile(ctx, in)
+	if err != nil {
+		return contracts.CoreSnapshot{}, err
+	}
+	records, err := r.coreMemories(ctx, in, triggerID)
+	if err != nil {
+		return contracts.CoreSnapshot{}, err
+	}
+	out := contracts.CoreSnapshot{Personal: personal}
+	for _, item := range records {
+		out.Memories = append(out.Memories, contracts.RecallItem{
+			MemoryID: item.ID, Content: item.Content, SubjectType: string(item.SubjectType),
+			SourceMessageID: item.SourceMessageID, SourceSenderID: item.SourceSenderID,
+			UpdatedAt: item.UpdatedAt, AuthorizationVersion: item.AuthorizationVersion, Memory: item,
+		})
+	}
+	return out, nil
+}

@@ -120,6 +120,7 @@ func Run(ctx context.Context, opts options.Options) error {
 		return err
 	}
 	svcCtx.Stats = rt.Stats
+	svcCtx.MCPAccess = rt.MCPAccess
 	svcCtx.Conversation = rt.Conversation
 	svcCtx.AIAudit = rt.AIAudit
 	svcCtx.MediaArchive = rt.MediaArchive
@@ -173,12 +174,15 @@ func Run(ctx context.Context, opts options.Options) error {
 	apiErrs := make(chan error, 1)
 	if cfg.Server.Enabled {
 		handler := router.New(svcCtx, logger)
-		if token := os.Getenv(nagimcp.TokenEnv); token != "" {
-			handler, err = nagimcp.Mount(handler, nagimcp.NewServer(assembly.BuildSyntheticPreview(cfg, rt.SettingsProvider)),
-				token, os.Getenv(nagimcp.OriginEnv), cfg.Server.AdminToken, cfg.Memory.ResearchToken)
-			if err != nil {
-				return err
-			}
+		if rt.MCPAccess == nil {
+			handler, err = nagimcp.Mount(handler, nil, nil, "")
+		} else {
+			preview := assembly.BuildSyntheticPreview(cfg, rt.SettingsProvider)
+			mcpServer := nagimcp.NewServer(preview, rt.MCPAccess, rt.InboundPreviewSource, rt.InboundPreview)
+			handler, err = nagimcp.Mount(handler, mcpServer, rt.MCPAccess, os.Getenv(nagimcp.OriginEnv))
+		}
+		if err != nil {
+			return err
 		}
 		server := NewAPIServer(cfg.Server.Listen, handler, logger)
 		go func() {

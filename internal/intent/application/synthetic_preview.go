@@ -10,6 +10,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
@@ -252,10 +253,13 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	}, func(review ParticipationReview) ([]byte, error) {
 		raw, info, err := call(review.Request(), SyntheticReviewTimeout)
 		out.ReviewCall = info
-		return raw, err
+		return raw, previewReviewError(err)
 	})
 	if ctx.Err() != nil {
-		return contracts.SyntheticDecision{}, ctx.Err()
+		return out, ctx.Err()
+	}
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrUnavailable) {
+		return out, err
 	}
 	if err != nil || !answer.Available && audit.First == nil {
 		out.Status, out.Failure = "failed", answer.FailureCode
@@ -372,10 +376,10 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 		return contracts.SyntheticReply{}, err
 	}
 	decision, err := s.evaluate(ctx, sample.ID, in)
-	if err != nil {
-		return contracts.SyntheticReply{}, err
-	}
 	out := contracts.SyntheticReply{Decision: decision, Status: "silent", ToolLimit: syntheticToolLimit}
+	if err != nil {
+		return out, err
+	}
 	if decision.Status == "failed" {
 		out.Status = "decision_failed"
 		return out, nil
@@ -400,10 +404,13 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 		}
 	}
 	generated, err := s.generate(ctx, reply)
-	if ctx.Err() != nil {
-		return contracts.SyntheticReply{}, ctx.Err()
-	}
 	out.Generation = &generated.Call
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrUnavailable) {
+		return out, err
+	}
 	if err != nil || strings.TrimSpace(generated.Text) == "" {
 		out.Status = "generation_failed"
 		if out.Generation.Failure == "" {
@@ -430,4 +437,13 @@ func applySyntheticAudit(out *contracts.SyntheticDecision, audit domain.Dialogue
 	if out.ReviewCall != nil && audit.ReviewStatus == "invalid_answer" && out.ReviewCall.Failure == "" {
 		out.ReviewCall.Failure = "invalid_answer"
 	}
+}
+
+// previewReviewError preserves permission failures through the optional review stage.
+// previewReviewError 确保可选复核阶段的权限失败能继续返回调用方。
+func previewReviewError(err error) error {
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrUnavailable) {
+		return errors.Join(ErrIntentBackgroundDenied, err)
+	}
+	return err
 }

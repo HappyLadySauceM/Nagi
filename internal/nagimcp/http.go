@@ -2,8 +2,6 @@ package nagimcp
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,6 +12,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 )
 
 const (
@@ -29,31 +29,16 @@ const (
 )
 
 type httpRequestContextKey struct{}
+type principalContextKey struct{}
 
 // Mount adds the MCP endpoint outside the management handler's authentication and logging.
 // Mount 将 MCP 端点接在管理处理器的鉴权与日志链之外。
-func Mount(management http.Handler, server *mcp.Server, token, origin, adminToken, researchToken string) (http.Handler, error) {
-	if token == "" {
-		return management, nil
-	}
-	if !validToken(token) || token == adminToken || token == researchToken {
-		return nil, errors.New("NAGI_MCP_TOKEN must be a separate bearer credential of at least 32 characters")
-	}
+func Mount(management http.Handler, server *mcp.Server, authorization access.Access, origin string) (http.Handler, error) {
 	if origin != "" {
 		u, err := parseTrustedURL(origin)
 		if err != nil || u.Path != "" || u.RawPath != "" || u.String() != origin {
 			return nil, errors.New("invalid NAGI_MCP_ORIGIN")
 		}
-	}
-
-	digest := sha256.Sum256([]byte(token))
-	isMCPToken := func(auth string) bool {
-		scheme, credential, ok := strings.Cut(auth, " ")
-		if !ok || !strings.EqualFold(scheme, "Bearer") {
-			return false
-		}
-		got := sha256.Sum256([]byte(credential))
-		return subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 	}
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Logger:                       slog.New(slog.DiscardHandler),
@@ -67,12 +52,16 @@ func Mount(management http.Handler, server *mcp.Server, token, origin, adminToke
 		auth := r.Header.Values("Authorization")
 		if r.URL.EscapedPath() != Path {
 			for _, value := range auth {
-				if isMCPToken(value) {
+				if strings.HasPrefix(bearer(value), access.TokenPrefix) {
 					http.Error(w, "Unauthorized", http.StatusUnauthorized)
 					return
 				}
 			}
 			management.ServeHTTP(w, r)
+			return
+		}
+		if authorization == nil || server == nil {
+			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -91,9 +80,13 @@ func Mount(management http.Handler, server *mcp.Server, token, origin, adminToke
 			http.Error(w, "Forbidden origin", http.StatusForbidden)
 			return
 		}
-		if len(auth) != 1 || !isMCPToken(auth[0]) {
+		if len(auth) != 1 || !strings.HasPrefix(bearer(auth[0]), access.TokenPrefix) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			http.Error(w, "Invalid MCP request", http.StatusBadRequest)
 			return
 		}
 		if r.ContentLength > maxRequestBytes {
@@ -110,7 +103,20 @@ func Mount(management http.Handler, server *mcp.Server, token, origin, adminToke
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transportTimeout))
 		ctx, cancel := context.WithTimeout(r.Context(), toolTimeout)
 		defer cancel()
-		request := r.Clone(context.WithValue(ctx, httpRequestContextKey{}, ctx))
+		authCtx, stopAuth := context.WithTimeout(ctx, 5*time.Second)
+		principal, err := authorization.Authenticate(authCtx, bearer(auth[0]))
+		stopAuth()
+		if err != nil {
+			if errors.Is(err, access.ErrUnauthorized) {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			} else {
+				http.Error(w, "MCP authentication unavailable", http.StatusServiceUnavailable)
+			}
+			return
+		}
+		requestCtx := context.WithValue(ctx, httpRequestContextKey{}, ctx)
+		request := r.Clone(context.WithValue(requestCtx, principalContextKey{}, principal))
 		request.Header = make(http.Header)
 		for _, name := range []string{"Accept", "Content-Type", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name"} {
 			for _, value := range r.Header.Values(name) {
@@ -151,14 +157,10 @@ func parseTrustedURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func validToken(token string) bool {
-	if len(token) < 32 || len(token) > 256 {
-		return false
+func bearer(header string) string {
+	scheme, credential, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
 	}
-	for _, c := range token {
-		if !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=", c) {
-			return false
-		}
-	}
-	return true
+	return credential
 }

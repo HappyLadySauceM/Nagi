@@ -366,7 +366,13 @@ func validInteractionQuery(turn contracts.InteractionQuery) bool {
 func readActiveInteractions(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, turn contracts.InteractionQuery, asOf any, includeExpired bool) ([]contracts.InteractionSnapshot, error) {
-	rows, err := db.QueryContext(ctx, activeInteractionsSQL, turn.ConversationID, turn.BotID, turn.TargetID, turn.OwnerSenderID, turn.CurrentMessageRowID, asOf, includeExpired, turn.Kind)
+	return readInteractionSnapshots(ctx, db, turn, asOf, includeExpired, false, nil)
+}
+
+func readInteractionSnapshots(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, turn contracts.InteractionQuery, asOf any, includeExpired, currentRetention bool, cutoff any) ([]contracts.InteractionSnapshot, error) {
+	rows, err := db.QueryContext(ctx, activeInteractionsSQL, turn.ConversationID, turn.BotID, turn.TargetID, turn.OwnerSenderID, turn.CurrentMessageRowID, asOf, includeExpired, turn.Kind, currentRetention, cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +414,7 @@ const activeInteractionsSQL = `WITH eligible AS (
              AND strpos(seg#>>'{data,text}',o.payload#>>'{interaction_focus,anchor}')>0)
              THEN o.payload->'interaction_focus' END AS focus,
         h.text_content AS body,
-        CASE WHEN c.kind='group' THEN (
+        CASE WHEN c.kind='group' AND NOT $9 THEN (
          SELECT count(*) FROM messages aside WHERE aside.conversation_id=c.id AND aside.bot_id=c.bot_id
           AND aside.direction='incoming' AND aside.control_kind='' AND aside.sender_id NOT IN (cur.sender_id,c.bot_id)
           AND aside.id>h.id AND aside.id<cur.id AND aside.created_at BETWEEN h.created_at AND cur.created_at
@@ -425,13 +431,20 @@ const activeInteractionsSQL = `WITH eligible AS (
          WHERE next_source.conversation_id=c.id AND next_source.bot_id=c.bot_id AND next_source.sender_id=cur.sender_id
            AND next_source.id<cur.id AND next_turn.reply_message_id<cur.id AND next_turn.replied_at<=cur.created_at
            AND next_turn.policy_instance=t.policy_instance AND next_turn.policy_version=t.policy_version
+           AND (NOT $9 OR 2=(
+             SELECT count(*) FROM messages m WHERE m.id IN (next_source.id,next_turn.reply_message_id)
+               AND m.bot_id=c.bot_id AND m.conversation_id=c.id AND m.control_kind=''
+               AND m.platform_message_id<>0 AND m.created_at<=cur.created_at
+               AND ($10::timestamptz IS NULL OR m.created_at>=$10)
+               AND ` + previewUnrecalledSQL + `
+           ))
         )) AS conversation_superseded,
-        ($6::timestamptz IS NULL AND EXISTS (
+        (($6::timestamptz IS NULL OR $9) AND EXISTS (
           SELECT 1 FROM jsonb_array_elements(cur.segments) seg
           WHERE seg->>'type'='reply' AND seg#>>'{data,id}'=h.platform_message_id::text
         )) AS quoted,
         receipt.reply_message_id AS segment_id,receipt.replied_at AS segment_at,
-        CASE WHEN i.current_source_message_id=t.source_message_id AND i.last_activity_at<=COALESCE($6::timestamptz,cur.created_at)
+        CASE WHEN NOT $9 AND i.current_source_message_id=t.source_message_id AND i.last_activity_at<=COALESCE($6::timestamptz,cur.created_at)
              THEN GREATEST(receipt.replied_at,i.last_activity_at) ELSE receipt.replied_at END AS activity_at,
         CASE WHEN $6::timestamptz IS NOT NULL OR (t.state='consumed' AND i.current_source_message_id>=cur.id)
              THEN COALESCE(past.state,'open') ELSE t.state END AS visible_state
@@ -463,7 +476,17 @@ const activeInteractionsSQL = `WITH eligible AS (
      OR ($7 AND h.created_at>cur.created_at-interval '10 minutes'))
    AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
      AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id
-     AND ($6::timestamptz IS NULL OR recall.received_at<=$6)))
+     AND ($9 OR $6::timestamptz IS NULL OR recall.received_at<=$6)))
+   AND (NOT $9 OR (
+    NOT source_job.source_recalled AND src.created_at<=cur.created_at
+    AND ($10::timestamptz IS NULL OR LEAST(src.created_at,h.created_at)>=$10)
+    AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM private_source_recalls recall
+     WHERE recall.bot_id=c.bot_id AND recall.peer_id=c.target_id
+       AND recall.platform_message_id IN(src.platform_message_id,h.platform_message_id)))
+    AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recall
+     WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
+       AND recall.platform_message_id=h.platform_message_id AND recall.sender_id=h.sender_id))
+   ))
    AND ($6::timestamptz IS NOT NULL OR (p.reply_mode='intent_based' AND (i.state IS NULL OR i.state='open' OR ($7 AND i.state='expired'))
      AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM messages current_source JOIN group_source_recalls recall ON recall.bot_id=c.bot_id
        AND recall.group_id=c.target_id AND recall.platform_message_id=current_source.platform_message_id AND recall.sender_id=current_source.sender_id
@@ -491,7 +514,9 @@ const activeInteractionsSQL = `WITH eligible AS (
  ORDER BY quoted DESC,last_at DESC,interaction_id LIMIT 3) historical
 )
 SELECT r.interaction_id,r.opened_at,a.last_at,a.expires_at,r.source_message_id,r.segment_id,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
-       a.state,COALESCE(r.current_source_message_id,0),COALESCE(r.version,0),a.expired,a.conversation_superseded,a.conversation_deadline,r.interruption_count,r.focus,r.body
+       a.state,CASE WHEN $9 THEN max(r.source_message_id) OVER (PARTITION BY r.interaction_id)
+            ELSE COALESCE(r.current_source_message_id,0) END,
+       CASE WHEN $9 THEN 0 ELSE COALESCE(r.version,0) END,a.expired,a.conversation_superseded,a.conversation_deadline,r.interruption_count,r.focus,r.body
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted
 ORDER BY a.expired,a.quoted DESC,NOT a.expired AND (a.conversation_superseded OR a.conversation_deadline<=a.arrived_at),
  a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

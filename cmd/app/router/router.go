@@ -14,6 +14,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/routes/directory"
 	intentroutes "github.com/HappyLadySauceM/Nagi/cmd/app/routes/intent"
 	knowledgeroutes "github.com/HappyLadySauceM/Nagi/cmd/app/routes/knowledge"
+	mcpaccessroutes "github.com/HappyLadySauceM/Nagi/cmd/app/routes/mcpaccess"
 	memoryroutes "github.com/HappyLadySauceM/Nagi/cmd/app/routes/memory"
 	metricsroutes "github.com/HappyLadySauceM/Nagi/cmd/app/routes/metrics"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/routes/scope"
@@ -59,6 +60,9 @@ func New(svcCtx *svc.ServiceContext, logger *slog.Logger) http.Handler {
 	}
 	if svcCtx.Outbound != nil {
 		agentroutes.NewHandler(svcCtx).Register(mux)
+	}
+	if svcCtx.MCPAccess != nil {
+		mcpaccessroutes.Register(mux, svcCtx.MCPAccess)
 	}
 	if svcCtx.AIAudit != nil {
 		auditroutes.NewHandler(svcCtx).Register(mux)

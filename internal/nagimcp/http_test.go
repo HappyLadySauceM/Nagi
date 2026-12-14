@@ -12,13 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/testsupport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 )
 
 const (
-	fixtureToken = "fictional-mcp-token-for-isolated-tests"
+	fixtureToken = "nagi_mcp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	fixtureAdmin = "fictional-management-token-for-tests"
 	modelError   = "upstream internal endpoint and credential"
 )
@@ -41,17 +43,18 @@ func (s previewStub) Regression(ctx context.Context, input intent.SyntheticRegre
 	return intent.SyntheticRegression{Results: []intent.SyntheticDecision{d}}, err
 }
 
-func serveTestHTTP(t *testing.T, preview intent.SyntheticPreview, origin string) *httptest.Server {
+func serveTestHTTP(t *testing.T, preview intent.SyntheticPreview, origin string) (*httptest.Server, *testsupport.MCPAccessFake) {
 	t.Helper()
+	auth := testsupport.NewSyntheticMCPAccess(fixtureToken)
 	handler, err := Mount(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
-	}), NewServer(preview), fixtureToken, origin, fixtureAdmin, "")
+	}), NewServer(preview, auth, nil, nil), auth, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return server
+	return server, auth
 }
 
 func connectTestMCP(t *testing.T, server *httptest.Server, protocol string) *mcp.ClientSession {
@@ -72,7 +75,7 @@ func connectTestMCP(t *testing.T, server *httptest.Server, protocol string) *mcp
 
 func TestHTTPToolsAndErrorRedaction(t *testing.T) {
 	hit := make(chan intent.SyntheticCase, 3)
-	server := serveTestHTTP(t, previewStub{evaluate: func(_ context.Context, c intent.SyntheticCase) (intent.SyntheticDecision, error) {
+	server, _ := serveTestHTTP(t, previewStub{evaluate: func(_ context.Context, c intent.SyntheticCase) (intent.SyntheticDecision, error) {
 		hit <- c
 		if c.ID == "failure" {
 			return intent.SyntheticDecision{}, errors.New(modelError + fixtureToken)
@@ -136,9 +139,10 @@ func TestHTTPToolsAndErrorRedaction(t *testing.T) {
 
 func TestHTTPTransportGuards(t *testing.T) {
 	const allowedOrigin = "https://preview.example"
+	auth := testsupport.NewSyntheticMCPAccess(fixtureToken)
 	handler, err := Mount(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	}), NewServer(nil), fixtureToken, allowedOrigin, fixtureAdmin, "fictional-research-token")
+	}), NewServer(nil, auth, nil, nil), auth, allowedOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +151,7 @@ func TestHTTPTransportGuards(t *testing.T) {
 		want                                     int
 	}{
 		{"unauthorized", Path, "", "", "", "{}", 401},
+		{"unknown MCP client", Path, "nagi_mcp_unknown", "", "", "{}", 401},
 		{"admin blocked", Path, fixtureAdmin, "", "", "{}", 401},
 		{"research blocked", Path, "fictional-research-token", "", "", "{}", 401},
 		{"cross-site blocked", Path, fixtureToken, "https://other.example", "", "{}", 403},
@@ -177,9 +182,7 @@ func TestHTTPTransportGuards(t *testing.T) {
 			}
 		})
 	}
-	if _, err := Mount(nil, NewServer(nil), fixtureToken, "", fixtureToken, ""); err == nil {
-		t.Fatal("shared credential was accepted")
-	}
+
 }
 
 func TestHTTPCancelsPreviewOnAbortedPOST(t *testing.T) {
@@ -187,7 +190,8 @@ func TestHTTPCancelsPreviewOnAbortedPOST(t *testing.T) {
 		t.Run(protocol, func(t *testing.T) {
 			started := make(chan struct{})
 			stopped := make(chan struct{})
-			server := serveTestHTTP(t, previewStub{evaluate: func(ctx context.Context, _ intent.SyntheticCase) (intent.SyntheticDecision, error) {
+			audited := make(chan struct{})
+			server, auth := serveTestHTTP(t, previewStub{evaluate: func(ctx context.Context, _ intent.SyntheticCase) (intent.SyntheticDecision, error) {
 				close(started)
 				select {
 				case <-ctx.Done():
@@ -197,6 +201,9 @@ func TestHTTPCancelsPreviewOnAbortedPOST(t *testing.T) {
 					return intent.SyntheticDecision{}, errors.New("missing cancellation")
 				}
 			}}, "")
+			auth.Mutex.Lock()
+			auth.OnFinish = func() { close(audited) }
+			auth.Mutex.Unlock()
 			session := connectTestMCP(t, server, protocol)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -210,6 +217,10 @@ func TestHTTPCancelsPreviewOnAbortedPOST(t *testing.T) {
 			waitSignal(t, started)
 			cancel()
 			waitSignal(t, stopped)
+			waitSignal(t, audited)
+			if entries := auth.Audits(); len(entries) != 1 || entries[0].Outcome != access.Canceled {
+				t.Fatalf("expected one canceled audit, got %+v", entries)
+			}
 			select {
 			case err := <-done:
 				if err == nil {
@@ -223,7 +234,7 @@ func TestHTTPCancelsPreviewOnAbortedPOST(t *testing.T) {
 }
 
 func TestHTTPChunkedBodyLimit(t *testing.T) {
-	server := serveTestHTTP(t, nil, "")
+	server, _ := serveTestHTTP(t, nil, "")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+Path,
@@ -256,7 +267,7 @@ func waitSignal(t *testing.T, signal <-chan struct{}) {
 func TestHTTPConcurrencyLimit(t *testing.T) {
 	started := make(chan struct{}, maxConcurrent)
 	release := make(chan struct{})
-	server := serveTestHTTP(t, previewStub{evaluate: func(ctx context.Context, c intent.SyntheticCase) (intent.SyntheticDecision, error) {
+	server, _ := serveTestHTTP(t, previewStub{evaluate: func(ctx context.Context, c intent.SyntheticCase) (intent.SyntheticDecision, error) {
 		started <- struct{}{}
 		select {
 		case <-release:
@@ -297,7 +308,8 @@ func TestHTTPConcurrencyLimit(t *testing.T) {
 }
 
 func TestHTTPForwardsOnlyProtocolHeaders(t *testing.T) {
-	server := NewServer(nil)
+	auth := testsupport.NewSyntheticMCPAccess(fixtureToken)
+	server := NewServer(nil, auth, nil, nil)
 	headers := make(chan http.Header, 1)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -307,7 +319,7 @@ func TestHTTPForwardsOnlyProtocolHeaders(t *testing.T) {
 			return next(ctx, method, req)
 		}
 	})
-	handler, err := Mount(http.NotFoundHandler(), server, fixtureToken, "", "", "")
+	handler, err := Mount(http.NotFoundHandler(), server, auth, "")
 	if err != nil {
 		t.Fatal(err)
 	}
