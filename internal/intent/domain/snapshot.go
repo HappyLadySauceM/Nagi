@@ -45,6 +45,9 @@ type ParticipationDecision struct {
 }
 
 type DialogueAudit struct {
+	CandidateCount     int                    `json:"candidate_count"`
+	TruncatedMessages  int                    `json:"truncated_messages"`
+	BindingKind        string                 `json:"binding_kind,omitempty"`
 	ResponseObligation string                 `json:"response_obligation,omitempty"`
 	ObligationRefs     []string               `json:"obligation_refs,omitempty"`
 	ObligationBlock    string                 `json:"obligation_block,omitempty"`

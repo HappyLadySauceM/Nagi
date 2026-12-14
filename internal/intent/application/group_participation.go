@@ -349,6 +349,12 @@ func participationClosureTarget(in RelationShadowInput, binding RelationShadowTu
 // RunDialogueParticipation 最多调用两次语义模型，选定结果后以已授权证据校验。
 func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, error), review func(ParticipationReview) ([]byte, error)) (domain.Classification, domain.DialogueAudit, error) {
 	audit := domain.DialogueAudit{ReviewStatus: "not_needed", FinalStage: "first", DecisionSource: "first", SemanticLimit: 1}
+	audit.CandidateCount = len(in.Interactions) + len(in.RecentExpired)
+	for _, message := range in.Messages {
+		if message.TextTruncated {
+			audit.TruncatedMessages++
+		}
+	}
 	index := slices.IndexFunc(in.Messages, func(message RelationShadowMessage) bool { return message.ID == in.TriggerID })
 	audit.ConversationState = "no_verified_turn"
 	switch {
@@ -427,6 +433,18 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 			}
 			if (plan.block == "closed_or_rhetorical" || plan.block == "rhetorical") && selected.Control == string(domain.ControlNone) {
 				p.Resolution = "resolved"
+			}
+		}
+		if p := answer.GroupParticipation; answer.Available && p != nil {
+			switch {
+			case p.Closure != nil:
+				audit.BindingKind = "closure"
+			case p.Binding != nil:
+				audit.BindingKind = "task"
+			case p.ConversationBinding != nil:
+				audit.BindingKind = "address_only"
+			default:
+				audit.BindingKind = "none"
 			}
 		}
 		audit.Final = appliedDialogueAnswer(selected, answer)
