@@ -16,8 +16,13 @@ import {
   BRANCH_TEXT,
   CONTROL_INTENT_TEXT,
   CONTROL_TASK_TEXT,
+  GROUP_RELATIONS,
+  GROUP_STATUSES,
   HARD_RULE_TEXT,
   INTENT_CATEGORY_TEXT,
+  PARTICIPATION_ADDRESSEES,
+  PARTICIPATION_RELATIONS,
+  PARTICIPATION_RESPONSE_NEEDS,
   REPLY_MODE_TEXT,
   RULE_ACTION_TEXT,
   SCENE_CLASS_TEXT,
@@ -537,6 +542,21 @@ function PreprocessDetail({ detail }: { detail: Record<string, unknown> }) {
 }
 
 function ClassifyDetail({ detail }: { detail: Record<string, unknown> }) {
+  if (detail.GroupParticipation === true) {
+    return (
+      <Section title="群聊语义判定">
+        <FieldGrid rows={[
+          ['判定状态', sceneLabel(GROUP_STATUSES, detail.ParticipationStatus) ?? (detail.Available === false ? GROUP_STATUSES.unavailable : undefined)],
+          ['当前发言归属', sceneLabel(GROUP_RELATIONS, detail.ParticipationRelation) ?? detail.ParticipationRelation],
+          ['当前收话人', sceneLabel(PARTICIPATION_ADDRESSEES, detail.Addressee) ?? detail.Addressee],
+          ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, detail.ResponseNeed) ?? detail.ResponseNeed],
+          ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, detail.SemanticRelation) ?? detail.SemanticRelation],
+          ['消息状态', sceneLabel(SCENE_STATE_TEXT, detail.MessageState) ?? detail.MessageState],
+          ['控制意图', sceneLabel(CONTROL_INTENT_TEXT, detail.Control) ?? detail.Control],
+        ]} />
+      </Section>
+    )
+  }
   const scene = typeof detail.Scene === 'string' && detail.Scene ? detail.Scene : undefined
   const confidence = typeof detail.Confidence === 'number' && Number.isFinite(detail.Confidence) ? detail.Confidence : undefined
   return (

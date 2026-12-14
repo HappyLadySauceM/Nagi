@@ -310,5 +310,16 @@ func (c Classification) SceneSummary() string {
 	if !c.Available {
 		return fmt.Sprintf("分类不可用：%s", c.FailureCode)
 	}
+	if p := c.GroupParticipation; p != nil && p.ShadowDecision == "" {
+		addressee := map[string]string{"bot": "本机器人", "other": "其他群友", "group": "全群", "unknown": "待确认"}[p.Addressee]
+		need := map[string]string{"needed": "需要回应", "can_help": "可以提供帮助", "none": "无需回应"}[p.ResponseNeed]
+		if addressee != "" && need != "" {
+			return fmt.Sprintf("群聊收话人：%s · %s", addressee, need)
+		}
+		if addressee != "" {
+			return "群聊收话人：" + addressee
+		}
+		return "已判定群聊参与归属"
+	}
 	return fmt.Sprintf("场景=%s 目标=%s 状态=%s 控制=%s 置信度=%.2f", c.PrimaryScene, c.Target, c.MessageState, c.Control, c.Confidence)
 }

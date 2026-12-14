@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
+	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
@@ -239,6 +241,54 @@ func TestGetAttachesSnapshotContext(t *testing.T) {
 	}
 	if len(messages) != 2 || messages[0].Text != "上一句" || !messages[1].Current || messages[1].Text != "当前这句话" {
 		t.Fatalf("messages = %+v", messages)
+	}
+}
+
+func TestGetProjectsGroupClassification(t *testing.T) {
+	for _, historical := range []bool{false, true} {
+		result := &intentdomain.GroupParticipationResult{
+			Status: "complete", Relation: intentdomain.GroupRelationDirected,
+			Addressee: "bot", ResponseNeed: "needed", SemanticRelation: "new",
+		}
+		if !historical {
+			result.ModelAddressee, result.MatchedName = "other", "小折"
+			result.NamePosition, result.AddressReason = "middle", "direct_name"
+		}
+		reader := &snapshotReader{fakeReader: fakeReader{detail: intentcontracts.DecisionRecord{
+			ID: 5, Decision: "reply", Steps: []intentcontracts.DecisionStep{{
+				Index: 2, Phase: "classify", NodeID: "classify", Status: "executed",
+				Summary: "场景=U00 目标=unknown 置信度=0.00",
+				Detail:  map[string]any{"Scene": "U00", "Target": "unknown", "Confidence": 0},
+			}},
+		}}, snapshot: intentdomain.DecisionSnapshot{
+			Input: intentdomain.SnapshotInput{
+				GroupParticipation: true,
+				Task:               intentdomain.Task{Kind: "group", Message: intentdomain.Message{MessageID: 8}},
+			},
+			Classification: intentdomain.Classification{Available: true, GroupParticipation: result},
+		}}
+		rec := httptest.NewRecorder()
+		newServer(reader).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/intent/decisions/5", nil))
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "U00") {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var env envelope
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatal(err)
+		}
+		var got v1.DecisionDetail
+		if err := json.Unmarshal(env.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.GroupParticipation == nil || got.GroupParticipation.ModelAddressee != result.ModelAddressee ||
+			got.GroupParticipation.Addressee != "bot" || got.GroupParticipation.MatchedName != result.MatchedName ||
+			got.GroupParticipation.NamePosition != result.NamePosition || got.GroupParticipation.AddressReason != result.AddressReason {
+			t.Fatalf("group participation = %+v", got.GroupParticipation)
+		}
+		if len(got.Run.Nodes) != 1 || got.Run.Nodes[0].Detail["ResponseNeed"] != "needed" ||
+			!strings.Contains(got.Run.Nodes[0].Summary, "需要回应") || got.Run.Nodes[0].Detail["Confidence"] != nil {
+			t.Fatalf("nodes = %+v", got.Run.Nodes)
+		}
 	}
 }
 

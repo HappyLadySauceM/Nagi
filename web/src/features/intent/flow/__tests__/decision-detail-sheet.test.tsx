@@ -160,6 +160,9 @@ it.each([false, true])('shows verified group participation and the stored final 
   expect(screen.queryByText('focus_other_recipient')).toBeNull()
   expect(screen.getByText('语义判定耗时').nextElementSibling).toHaveTextContent('460 ms')
   expect(screen.getByText('入站至首条 QQ 回执').nextElementSibling).toHaveTextContent('7250 ms')
+  expect(card.queryByText('命中称呼')).toBeNull()
+  expect(card.queryByText('模型判断的收话人')).toBeNull()
+  expect(card.queryByText('核实依据')).toBeNull()
   if (!shadow) {
     expect(card.getByText('过期候选').nextElementSibling).toHaveTextContent('h1 · 已到期')
     expect(card.getByText('当前收话人').nextElementSibling).toHaveTextContent('小雪')
@@ -176,6 +179,57 @@ it.each([false, true])('shows verified group participation and the stored final 
     expect(screen.queryByRole('button', { name: '按当前策略重算' })).toBeNull()
     expect(screen.getByText('已保存的回放评估')).toBeVisible()
   }
+  client.clear()
+})
+
+it('explains the verified group recipient and displays the group result on the flow node', async () => {
+  const classify = {
+    GroupParticipation: true, ParticipationStatus: 'complete', ParticipationRelation: 'directed_to_nagi',
+    Addressee: 'bot', ResponseNeed: 'needed', SemanticRelation: 'new',
+  }
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/intent/decisions/42') return Promise.resolve(response({
+      ...detail,
+      GroupParticipation: {
+        BotName: '群名片', MatchedName: '小折', NamePosition: 'middle', ModelAddressee: 'other',
+        Addressee: 'bot', AddressReason: 'direct_name', ResponseNeed: 'needed',
+        Status: 'complete', Relation: 'directed_to_nagi', Evidence: [],
+      },
+      Steps: [{ Index: 2, Phase: 'classify', Detail: classify }],
+      Run: {
+        ...run, FlowVersion: 'intent-flow-v2', Nodes: [{
+          NodeID: 'classify', Version: 1, Status: 'executed', Branch: 'executed', ReasonCode: '',
+          Summary: '群聊收话人：本机器人 · 需要回应', Detail: classify, DurationMS: 15,
+        }],
+      },
+    }))
+    if (path === '/api/v1/intent/flow') return Promise.resolve(response({
+      FlowVersion: 'intent-flow-v2', Edges: [], Nodes: [{
+        NodeID: 'classify', Kind: 'classify', Title: '场景分类', Description: '语义判定', StageIndex: 0, Version: 1,
+      }],
+    }))
+    return Promise.resolve(response({ Items: [], Limit: 20 }))
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
+
+  const card = within(await screen.findByLabelText('群聊参与归属'))
+  expect(card.getByText('命中称呼').nextElementSibling).toHaveTextContent('小折')
+  expect(card.getByText('称呼位置').nextElementSibling).toHaveTextContent('句中')
+  expect(card.getByText('模型判断的收话人').nextElementSibling).toHaveTextContent('其他群友')
+  expect(card.getByText('核实后的收话人').nextElementSibling).toHaveTextContent('群名片')
+  expect(card.getByText('核实依据').nextElementSibling).toHaveTextContent('正文直接称呼机器人')
+  expect(card.getByText('暂无可查看的证据消息')).toBeVisible()
+
+  const node = await screen.findByRole('button', { name: '场景分类 实际执行' })
+  expect(node).toHaveTextContent('群聊收话人：本机器人 · 需要回应')
+  fireEvent.click(node)
+  expect(await screen.findByRole('heading', { name: '群聊语义判定' })).toBeVisible()
+  const drawer = within(screen.getByRole('dialog'))
+  expect(drawer.getByText('回复需求').nextElementSibling).toHaveTextContent('需要回应')
+  expect(drawer.queryByText('U00')).toBeNull()
+  expect(drawer.queryByText('分类置信度')).toBeNull()
   client.clear()
 })
 

@@ -297,6 +297,11 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 	messages := filter(snapshotContextMessages(snapshot.Input))
 	for i := range record.Steps {
 		step := &record.Steps[i]
+		if snapshot.Input.GroupParticipation && step.Status != intentdomain.NodeStatusSkipped &&
+			(step.NodeID == intentdomain.NodeClassify || step.Phase == intentdomain.StepClassify) {
+			step.Summary = snapshot.Classification.SceneSummary()
+			step.Detail = intentapp.GroupClassificationDetail(snapshot.Classification, step.Detail)
+		}
 		if step.NodeID != intentdomain.NodeContext && step.Phase != intentdomain.StepContext {
 			continue
 		}
@@ -305,7 +310,13 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 		}
 		step.Detail["Messages"] = messages
 	}
-	return groupParticipationDetail(snapshot, filter)
+	participation := groupParticipationDetail(snapshot, filter)
+	if participation != nil && participation.MatchedName != "" && !slices.ContainsFunc(messages, func(message map[string]any) bool {
+		return message["Current"] == true
+	}) {
+		participation.MatchedName, participation.NamePosition = "", ""
+	}
+	return participation
 }
 
 func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter func([]map[string]any) []map[string]any) *v1.GroupParticipationDetail {
@@ -319,6 +330,10 @@ func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter fun
 	out := &v1.GroupParticipationDetail{
 		ExpiredCandidateID: result.ExpiredCandidateID,
 		Addressee:          result.Addressee,
+		ModelAddressee:     result.ModelAddressee,
+		MatchedName:        result.MatchedName,
+		NamePosition:       result.NamePosition,
+		AddressReason:      result.AddressReason,
 		BotName:            participationBotName(snapshot.Input),
 		ResponseNeed:       result.ResponseNeed,
 		SemanticRelation:   result.SemanticRelation,

@@ -20,40 +20,39 @@ import { FlowRunView } from './flow-run-view'
 import { jobStatus, segmentLabels } from './inbound-labels'
 import { isSceneEngineRun } from './flow-versions'
 import { LegacyStepTimeline } from './legacy-step-timeline'
-import { CONTROL_TASK_TEXT, SCENE_CLASS_TEXT, SCENE_TARGET_TEXT, SCORE_V2_TEXT, reasonText } from './reason-text'
+import {
+  CONTROL_TASK_TEXT,
+  GROUP_RELATIONS,
+  GROUP_STATUSES,
+  PARTICIPATION_ADDRESSEES,
+  PARTICIPATION_RELATIONS,
+  PARTICIPATION_RESPONSE_NEEDS,
+  SCENE_CLASS_TEXT,
+  SCENE_TARGET_TEXT,
+  SCORE_V2_TEXT,
+  reasonText,
+} from './reason-text'
 
 const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
-const GROUP_RELATIONS: Record<string, string> = {
-  same_speaker_continuation: '同一发言者接续与智能体的对话',
-  directed_to_other: '本轮发言指向其他群友',
-  open_group: '对全群开放',
-  no_response: '无需参与',
-  unknown: '归属待确认',
-}
-
 function botLabel(name?: string) {
   return name?.trim() || '机器人'
 }
-const PARTICIPATION_ADDRESSEES: Record<string, string> = {
-  other: '其他群友', group: '全群', unknown: '待确认',
+
+const NAME_POSITIONS: Record<string, string> = {
+  start: '句首', middle: '句中', end: '句尾',
 }
-const PARTICIPATION_RELATIONS: Record<string, string> = {
-  new: '新发言', continuation: '接续', supplement: '补充', correction: '更正', closure: '收尾',
-}
-const PARTICIPATION_RESPONSE_NEEDS: Record<string, string> = {
-  needed: '需要回应', can_help: '可以提供帮助', none: '无需回应',
+const ADDRESS_REASONS: Record<string, string> = {
+  direct_name: '正文直接称呼机器人',
+  reference: '正文在转述或讨论机器人',
+  redirect: '正文改向其他群友发话',
+  mention: '消息中的 @ 指明收话人',
+  quote: '消息中的引用指明收话人',
 }
 const PARTICIPATION_REPLY_PATHS: Record<string, string> = {
   ordinary: '直接回复', history_or_memory: '需要历史或记忆', tool_or_media: '需要工具或媒体',
 }
 const PARTICIPATION_CONTROLS: Record<string, string> = {
   mute_request: '静默请求', unmute_request: '解除静默请求', stop_task: '停止任务', overreach_request: '越权请求',
-}
-const GROUP_STATUSES: Record<string, string> = {
-  complete: '判定完成',
-  failed: '判定失败',
-  skipped: '跳过判定',
-  unavailable: '归属未确认',
 }
 const interactionStates: Record<string, string> = {
   open: '开放', collecting: '收集中', claimed: '已认领', frozen: '待核对回执',
@@ -114,9 +113,25 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
         </>}
         <dt className="text-muted-foreground">{shadow ? '旁路候选归属' : '当前发言归属'}</dt>
         <dd>{relations[participation.relation] ?? (participation.relation || GROUP_STATUSES[participation.status] || participation.status)}</dd>
+        {participation.matchedName && <>
+          <dt className="text-muted-foreground">命中称呼</dt>
+          <dd className="break-words">{participation.matchedName}</dd>
+        </>}
+        {participation.namePosition && <>
+          <dt className="text-muted-foreground">称呼位置</dt>
+          <dd>{NAME_POSITIONS[participation.namePosition] ?? participation.namePosition}</dd>
+        </>}
+        {participation.modelAddressee && <>
+          <dt className="text-muted-foreground">模型判断的收话人</dt>
+          <dd>{addressees[participation.modelAddressee] ?? participation.modelAddressee}</dd>
+        </>}
         {participation.addressee && <>
-          <dt className="text-muted-foreground">当前收话人</dt>
+          <dt className="text-muted-foreground">{participation.addressReason || participation.modelAddressee ? '核实后的收话人' : '当前收话人'}</dt>
           <dd>{addressees[participation.addressee] ?? participation.addressee}</dd>
+        </>}
+        {participation.addressReason && <>
+          <dt className="text-muted-foreground">核实依据</dt>
+          <dd>{ADDRESS_REASONS[participation.addressReason] ?? participation.addressReason}</dd>
         </>}
         {participation.semanticRelation && <>
           <dt className="text-muted-foreground">回合关系</dt>
@@ -306,7 +321,7 @@ export function DecisionDetailSheet({
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && <>
-            {run && isSceneEngineRun(run) && <SceneSummary detail={formal} />}
+            {run && isSceneEngineRun(run) && (!formal.groupParticipation || formal.groupParticipation.shadowDecision) && <SceneSummary detail={formal} />}
             {run?.snapshotStatus === 'legacy' && <DecisionConclusion run={run} />}
             {(!run || run.snapshotStatus === 'legacy') && <LegacyStepTimeline detail={formal} />}
             {!inbound && run && run.snapshotStatus !== 'legacy'

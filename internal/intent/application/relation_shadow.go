@@ -23,15 +23,17 @@ const (
 // RelationShadowInput is the evidence-only model input, with request-local aliases.
 // RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
 type RelationShadowInput struct {
-	SelfSender       string                      `json:"self_sender"`
-	SelfNames        map[string]string           `json:"self_names,omitempty"`
-	TriggerID        string                      `json:"trigger_id"`
-	CurrentImage     map[string]string           `json:"current_image_evidence_untrusted,omitempty"`
-	Messages         []RelationShadowMessage     `json:"messages"`
-	Interactions     []RelationShadowInteraction `json:"interactions"`
-	RecentExpired    []RelationShadowInteraction `json:"recent_expired,omitempty"`
-	PendingRequestID string                      `json:"pending_request_id,omitempty"`
-	HistoryGap       bool                        `json:"history_gap"`
+	SelfSender        string                      `json:"self_sender"`
+	SelfNames         map[string]string           `json:"self_names,omitempty"`
+	TriggerID         string                      `json:"trigger_id"`
+	CurrentImage      map[string]string           `json:"current_image_evidence_untrusted,omitempty"`
+	Messages          []RelationShadowMessage     `json:"messages"`
+	Interactions      []RelationShadowInteraction `json:"interactions"`
+	RecentExpired     []RelationShadowInteraction `json:"recent_expired,omitempty"`
+	PendingRequestID  string                      `json:"pending_request_id,omitempty"`
+	HistoryGap        bool                        `json:"history_gap"`
+	NameAddress       *domain.GroupNameAddress    `json:"-"`
+	legacyNameAddress bool
 }
 
 type RelationShadowMessage struct {
@@ -192,6 +194,17 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 		item.Text = shadowClip(text, shadowTextLimit)
 		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
+		if in.GroupParticipation && i == len(history) {
+			body := participationNameText(msg, task.BotID)
+			nameAddress := domain.GroupNameAddress{}
+			if len(item.Text) == len(text) && len(shadowClip(body, shadowTextLimit)) == len(body) {
+				nameAddress = inspectParticipationName(body, out.SelfNames)
+				if facts.Incomplete {
+					nameAddress = domain.GroupNameAddress{Weak: nameAddress.Weak}
+				}
+			}
+			out.NameAddress = &nameAddress
+		}
 	}
 
 	seen := map[string]bool{}

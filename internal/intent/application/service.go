@@ -1083,8 +1083,12 @@ func verifyReplyRecipientBeforeSend(in domain.Input, cls domain.Classification, 
 		decision.ReasonCode != domain.ReasonSceneDirected || meta.Explicit || meta.NameCalled ||
 		in.Focus != nil || p == nil || p.Status != "complete" ||
 		p.Relation != domain.GroupRelationDirected || p.Addressee != "bot" || p.CandidateBound || p.CandidateID != "" ||
-		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.HistoricalReplyID != 0 || p.ForeignMentionsAreReferents {
+		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.HistoricalReplyID != 0 || p.ForeignMentionsAreReferents ||
+		p.AddressReason == domain.AddressDirectName {
 		return false
+	}
+	if p.ModelAddressee != "" {
+		return true
 	}
 	text := strings.ToLower(in.Task.Message.Text)
 	for _, name := range in.CallNames() {
@@ -1376,17 +1380,21 @@ func engineSteps(in domain.Input, cls domain.Classification, meta domain.Metadat
 		if !cls.Available {
 			branch, status = "degraded", domain.NodeStatusDegraded
 		}
+		detail := map[string]any{
+			"Available": cls.Available, "ExternalRequests": cls.ExternalRequests, "UnknownRequests": cls.UnknownRequests,
+			"Provider": in.Provider, "Model": in.Model, "PromptHash": in.Prompt.Hash,
+		}
+		if in.GroupParticipation {
+			detail["GroupParticipation"] = true
+		} else {
+			detail["Scene"], detail["Target"] = cls.PrimaryScene, string(cls.Target)
+			detail["MessageState"], detail["Control"] = cls.MessageState, string(cls.Control)
+			detail["AlreadyResolved"], detail["Confidence"] = cls.AlreadyResolved, cls.Confidence
+		}
 		steps = append(steps, domain.Step{
 			Index: 2, Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 1,
 			Status: status, Branch: branch, ReasonCode: cls.FailureCode,
-			Summary: cls.SceneSummary(), Detail: map[string]any{
-				"Scene": cls.PrimaryScene, "Target": string(cls.Target),
-				"MessageState": cls.MessageState, "Control": string(cls.Control),
-				"AlreadyResolved": cls.AlreadyResolved, "Confidence": cls.Confidence,
-				"Available": cls.Available, "ExternalRequests": cls.ExternalRequests, "UnknownRequests": cls.UnknownRequests,
-				"Provider": in.Provider, "Model": in.Model, "PromptHash": in.Prompt.Hash,
-			},
-			DurationMS: latency,
+			Summary: cls.SceneSummary(), Detail: detail, DurationMS: latency,
 		})
 	} else {
 		steps = append(steps, domain.Step{

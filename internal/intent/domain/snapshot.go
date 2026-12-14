@@ -28,6 +28,7 @@ type GroupParticipationFreeze struct {
 	Images                 []ParticipationImage   `json:"images,omitempty"`
 	First                  ParticipationCall      `json:"first"`
 	Metadata               *MetadataSignals       `json:"metadata,omitempty"`
+	NameAddress            *GroupNameAddress      `json:"name_address,omitempty"`
 	FinalRelation          string                 `json:"final_relation,omitempty"`
 	PendingReplyInputJobID int64                  `json:"pending_reply_input_job_id,omitempty"`
 }
