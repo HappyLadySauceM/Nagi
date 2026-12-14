@@ -31,6 +31,7 @@ type ExtractionRepository interface {
 	ListUnregisteredMessages(ctx context.Context, botID int64, conversationID string, authorizationEventID int64, limit int) ([]domain.ExtractionSourceMessage, error)
 	CreateExtractionJobs(ctx context.Context, scope domain.ExtractionScope, messages []domain.ExtractionSourceMessage, maxWait time.Duration, revision ...int64) (int, error)
 	ClaimReadyExtractionBatch(ctx context.Context, options domain.ExtractionClaimOptions) (domain.ExtractionBatch, bool, error)
+	ValidateExtractionBatch(ctx context.Context, batch domain.ExtractionBatch) error
 	FinalizeExtractionBatch(ctx context.Context, batch domain.ExtractionBatch, candidates []domain.Memory) (domain.FinalizeResult, error)
 	FailExtractionBatch(ctx context.Context, batch domain.ExtractionBatch, code string, retryDelays []time.Duration, maxAttempts int) error
 	CancelExtractionBatch(ctx context.Context, batch domain.ExtractionBatch, code string) error
@@ -312,6 +313,20 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		}
 	}
 	request.Prompt = &resolved
+	request.RefreshSources = func(callCtx context.Context) error { return w.repo.ValidateExtractionBatch(callCtx, batch) }
+	if err := request.RefreshSources(ctx); err != nil {
+		switch {
+		case errors.Is(err, ErrExtractionAuthorizationChanged):
+			_ = w.repo.CancelExtractionBatch(ctx, batch, "authorization_changed")
+		case errors.Is(err, ErrExtractionSourceMissing):
+			_ = w.repo.CancelExtractionBatch(ctx, batch, "source_missing")
+		case errors.Is(err, ErrExtractionLeaseLost):
+			w.logger.Warn("memory extraction lost lease before model call", "conversation_id", batch.Scope.ConversationID)
+		default:
+			w.failBatch(ctx, batch, "source_validation_failed", err)
+		}
+		return
+	}
 	extractContext := ctx
 	if !batch.LeaseExpiresAt.IsZero() {
 		var cancel context.CancelFunc
@@ -320,6 +335,17 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 	}
 	candidates, err := w.extractor.Extract(extractContext, request)
 	if err != nil {
+		switch {
+		case errors.Is(err, ErrExtractionAuthorizationChanged):
+			_ = w.repo.CancelExtractionBatch(ctx, batch, "authorization_changed")
+			return
+		case errors.Is(err, ErrExtractionSourceMissing):
+			_ = w.repo.CancelExtractionBatch(ctx, batch, "source_missing")
+			return
+		case errors.Is(err, ErrExtractionLeaseLost):
+			w.logger.Warn("memory extraction lost lease before attribution call", "conversation_id", batch.Scope.ConversationID)
+			return
+		}
 		code := "extractor_failed"
 		var responseFailure domain.ExtractionFailure
 		if errors.As(err, &responseFailure) {

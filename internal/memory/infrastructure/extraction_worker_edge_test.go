@@ -159,3 +159,41 @@ func TestExtractionRetrySeparatesTruncatedBatch(t *testing.T) {
 		t.Fatalf("retried batch jobs=%d claimed=%v error=%v", len(retried.Jobs), found, err)
 	}
 }
+
+func TestExtractionRefreshDropsRecalledAuthorContext(t *testing.T) {
+	pool, repo, scope, sourceID := seedExtractionBoundaryFixture(t, 997521, 997522)
+	ctx := t.Context()
+	const recalledPlatformID = 997524
+	if _, err := pool.Exec(ctx, `INSERT INTO messages(conversation_id,bot_id,direction,sender_id,platform_message_id,
+	  text_content,memory_authorization_event_id,created_at)
+	  SELECT conversation_id,bot_id,'incoming',sender_id,$2,'earlier message',memory_authorization_event_id,
+	  created_at-interval '10 seconds' FROM messages WHERE id=$1`, sourceID, recalledPlatformID); err != nil {
+		t.Fatal(err)
+	}
+	source := domain.ExtractionSourceMessage{ID: sourceID, BotID: scope.BotID, AuthorizationEventID: scope.AuthorizationEventID}
+	if n, err := repo.CreateExtractionJobs(ctx, scope, []domain.ExtractionSourceMessage{source}, 0); err != nil || n != 1 {
+		t.Fatalf("queue source: count=%d err=%v", n, err)
+	}
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 5, MaxRunes: 4000, Lease: time.Minute})
+	if err != nil || !found || len(batch.Messages) != 1 {
+		t.Fatalf("claim source: found=%t error=%v", found, err)
+	}
+	if prior := batch.Messages[0].PriorAuthorText; len(prior) != 1 || prior[0] != "earlier message" {
+		t.Fatalf("claim omitted eligible author context: %v", prior)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO group_source_recalls(bot_id,group_id,platform_message_id,sender_id,operator_id)
+	  VALUES($1,$2,$3,997503,997503)`, scope.BotID, scope.ScopeID, recalledPlatformID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM group_source_recalls WHERE bot_id=$1 AND platform_message_id=$2`, scope.BotID, recalledPlatformID); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := repo.ValidateExtractionBatch(ctx, batch); err != nil {
+		t.Fatalf("unchanged primary source became ineligible: %v", err)
+	}
+	if prior := batch.Messages[0].PriorAuthorText; len(prior) != 0 {
+		t.Fatalf("refresh retained recalled author context: %v", prior)
+	}
+}

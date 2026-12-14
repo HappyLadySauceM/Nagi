@@ -51,6 +51,10 @@ func (f *fakeExtractionRepo) ClaimReadyExtractionBatch(context.Context, domain.E
 	return f.batch, true, nil
 }
 
+func (f *fakeExtractionRepo) ValidateExtractionBatch(context.Context, domain.ExtractionBatch) error {
+	return nil
+}
+
 func (f *fakeExtractionRepo) FinalizeExtractionBatch(_ context.Context, _ domain.ExtractionBatch, candidates []domain.Memory) (domain.FinalizeResult, error) {
 	f.finalized = append(f.finalized, candidates)
 	return domain.FinalizeResult{Created: len(candidates)}, nil

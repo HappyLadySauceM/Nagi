@@ -44,6 +44,7 @@ func readFocusCandidates(ctx context.Context, reader focusQuery, task intentdoma
  JOIN agent_outbound_messages o ON o.id=sent.outbound_id AND o.conversation_id=cur.conversation_id
    AND o.bot_id=cur.bot_id AND o.target_kind='group' AND o.target_id=$5 AND o.status='sent'
    AND o.platform_message_id=sent.platform_message_id AND o.platform_message_id<>0
+   AND o.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261214190000)
  JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming'
  JOIN messages src ON src.id=j.incoming_message_id AND src.bot_id=cur.bot_id AND src.conversation_id=cur.conversation_id
  LEFT JOIN group_topic_inputs i ON i.route_id=src.id

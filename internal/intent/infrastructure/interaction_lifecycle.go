@@ -339,6 +339,7 @@ func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversatio
  JOIN messages reply ON reply.id=t.reply_message_id
  JOIN agent_outbound_messages o ON o.id=reply.outbound_id AND o.status='sent' AND o.platform_message_id=reply.platform_message_id
  JOIN message_jobs j ON j.id=o.job_id AND j.incoming_message_id=m.id AND j.source_kind='incoming' AND NOT j.source_recalled
+  AND o.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261214190000)
  WHERE t.replied_at>clock_timestamp()-interval '30 minutes'
   AND ($1='' OR (m.conversation_id=NULLIF($1,'')::uuid AND m.sender_id=$2))
   AND NOT EXISTS(SELECT 1 FROM intent_interactions i WHERE i.id=t.interaction_id)
@@ -358,6 +359,7 @@ func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversatio
 func (r *DecisionsRepo) recoverInteractionReceipts(ctx context.Context, conversationID string, owner int64) error {
 	rows, err := r.pool.Query(ctx, `SELECT o.id FROM agent_outbound_messages o
  JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND NOT j.source_recalled
+  AND o.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261214190000)
  JOIN messages src ON src.id=j.incoming_message_id
  JOIN messages h ON h.outbound_id=o.id AND h.sent_status='sent'
  WHERE o.status='sent' AND o.target_kind IN ('group','private') AND o.platform_message_id<>0 AND o.updated_at>clock_timestamp()-interval '30 minutes'

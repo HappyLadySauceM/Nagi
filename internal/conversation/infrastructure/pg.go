@@ -1021,7 +1021,8 @@ func (r *Repo) ReconcileOutgoing(ctx context.Context) error {
  WHERE sp.bot_id=c.bot_id AND sp.scope_type=c.kind AND sp.scope_id IN (c.target_id,0)
  ORDER BY sp.scope_id DESC LIMIT 1
  ) p ON true
- WHERE o.tool_call_id IS DISTINCT FROM 'memory_consent_prompt' AND NOT (o.payload @> '{"cross_group_fact":true}'::jsonb) AND o.status IN ('sent','unknown') AND p.enabled AND p.store_messages
+ WHERE o.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261214190000)
+ AND o.tool_call_id IS DISTINCT FROM 'memory_consent_prompt' AND NOT (o.payload @> '{"cross_group_fact":true}'::jsonb) AND o.status IN ('sent','unknown') AND p.enabled AND p.store_messages
  AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.outbound_id=o.id)
  ON CONFLICT(outbound_id) WHERE outbound_id IS NOT NULL DO NOTHING`)
 	return err

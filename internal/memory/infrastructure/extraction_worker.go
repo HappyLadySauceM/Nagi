@@ -62,12 +62,13 @@ func (r *Repo) ListAuthorizedScopes(ctx context.Context, limit int) ([]domain.Ex
 		WHERE resolved.enabled AND resolved.store_messages AND resolved.allow_memory_write
 			AND e.authorized=true
 			AND EXISTS (
-				SELECT 1 FROM messages m
-				WHERE m.bot_id=resolved.bot_id AND m.conversation_id=resolved.conversation_id::uuid AND m.direction='incoming'
+				SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id
+				WHERE m.bot_id=resolved.bot_id AND m.conversation_id=resolved.conversation_id::uuid AND `+eligibleExtractionMessageSQL+`
 					AND m.memory_authorization_event_id=e.id
 					AND NOT EXISTS (SELECT 1 FROM memory_extraction_jobs j WHERE j.message_id=m.id)
 			)
-		ORDER BY COALESCE(resolved.last_message_at>=statement_timestamp()-interval '5 minutes',false) DESC,
+		ORDER BY COALESCE(resolved.last_message_at<(SELECT applied_at FROM schema_migrations WHERE version=20261214190000),true),
+			COALESCE(resolved.last_message_at>=statement_timestamp()-interval '5 minutes',false) DESC,
 			resolved.last_message_at NULLS LAST, resolved.conversation_id
 		LIMIT $1`, limit)
 	if err != nil {
@@ -148,7 +149,10 @@ func (r *Repo) CreateExtractionJobs(ctx context.Context, scope domain.Extraction
 			INSERT INTO memory_extraction_jobs
 				(id, bot_id, conversation_id, scope_type, scope_id, message_id,
 				 authorization_event_id, status, next_run_at)
-			VALUES ($1,$2,$3::uuid,$4,$5,$6,$7,'pending',clock_timestamp()+make_interval(secs=>$8))
+			SELECT $1,$2,$3::uuid,$4,$5,m.id,$7,'pending',clock_timestamp()+make_interval(secs=>$8)
+			FROM messages m JOIN conversations c ON c.id=m.conversation_id
+			WHERE m.id=$6 AND m.bot_id=$2 AND m.conversation_id=$3::uuid
+				AND m.memory_authorization_event_id=$7 AND `+eligibleExtractionMessageSQL+`
 			ON CONFLICT DO NOTHING`,
 			uuid.NewString(), scope.BotID, scope.ConversationID, scope.ScopeType, scope.ScopeID,
 			message.ID, currentEventID, maxWait.Seconds())
@@ -177,6 +181,15 @@ func (r *Repo) CreateExtractionJobs(ctx context.Context, scope domain.Extraction
 	return created, nil
 }
 
+var extractionPriorAuthorTextSQL = `to_jsonb(ARRAY(
+	SELECT left(prior.text_content,160) FROM messages prior
+	WHERE prior.bot_id=m.bot_id AND prior.conversation_id=m.conversation_id AND prior.sender_id=m.sender_id
+	AND prior.memory_authorization_event_id=m.memory_authorization_event_id
+	AND (prior.created_at,prior.id)<(m.created_at,m.id) AND prior.created_at>=m.created_at-interval '2 minutes'
+	AND ` + strings.ReplaceAll(eligibleExtractionMessageSQL, "m.", "prior.") + `
+	ORDER BY prior.created_at DESC,prior.id DESC LIMIT 2
+))`
+
 // ClaimReadyExtractionBatch claims one bounded, per-conversation batch. The
 // authorization lock is acquired before the conversation/job locks; when the
 // effective generation changed, pending jobs are cancelled instead of run.
@@ -192,25 +205,35 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	var conversationID string
 	var botID, targetID int64
 	var scopeType string
+	var historical bool
 	err := r.pool.QueryRow(ctx, `
-		SELECT c.id::text, c.bot_id, c.kind, c.target_id
+		WITH historical_active AS MATERIALIZED (
+			SELECT EXISTS(
+				SELECT 1 FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id
+				WHERE j.status='processing' AND j.lease_expires_at>clock_timestamp()
+					AND `+historicalExtractionMessageSQL+`
+			) AS busy
+		)
+		SELECT c.id::text, c.bot_id, c.kind, c.target_id, ready.historical
 		FROM conversations c
 		JOIN LATERAL (
-			SELECT j.expedited, m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0 AS recent,
+			SELECT j.expedited, `+historicalExtractionMessageSQL+` AS historical, m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0 AS recent,
 				j.next_run_at
 			FROM memory_extraction_jobs j
 			JOIN messages m ON m.id=j.message_id
 			WHERE j.conversation_id=c.id AND j.status='pending' AND j.next_run_at<=clock_timestamp()
+				AND `+eligibleExtractionMessageSQL+`
+				AND (NOT `+historicalExtractionMessageSQL+` OR NOT (SELECT busy FROM historical_active))
 				AND ($1<=0 OR j.attempts<$1 OR (j.manual_retries>0 AND j.round_attempts=0))
-			ORDER BY j.expedited DESC, recent DESC, j.next_run_at, j.id
+			ORDER BY historical, j.expedited DESC, recent DESC, j.next_run_at, j.id
 			LIMIT 1
 		) ready ON true
 		WHERE NOT EXISTS (
 			SELECT 1 FROM memory_extraction_jobs busy
 			WHERE busy.conversation_id=c.id AND busy.status='processing'
 		)
-		ORDER BY ready.expedited DESC, ready.recent DESC, ready.next_run_at, c.id
-		LIMIT 1`, options.MaxAttempts).Scan(&conversationID, &botID, &scopeType, &targetID)
+		ORDER BY ready.historical, ready.expedited DESC, ready.recent DESC, ready.next_run_at, c.id
+		LIMIT 1`, options.MaxAttempts).Scan(&conversationID, &botID, &scopeType, &targetID, &historical)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ExtractionBatch{}, false, nil
 	}
@@ -225,6 +248,22 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	defer tx.Rollback(ctx)
 	if allowed, err := lockExtractionSettings(ctx, tx, options.SettingsRevision); err != nil || !allowed {
 		return domain.ExtractionBatch{}, false, err
+	}
+	// Serialize claims for the single historical slot across worker processes.
+	// 跨进程串行化历史批次的认领，确保同一时间最多处理一个历史批次。
+	if historical {
+		var locked, active bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended('nagi:memory:historical-extraction',0))`).Scan(&locked); err != nil || !locked {
+			return domain.ExtractionBatch{}, false, err
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id
+				WHERE j.status='processing' AND j.lease_expires_at>clock_timestamp()
+					AND `+historicalExtractionMessageSQL+`
+			)`).Scan(&active); err != nil || active {
+			return domain.ExtractionBatch{}, false, err
+		}
 	}
 	// Lock the conversation row before the authorization lock. Ingest upserts
 	// the conversation and then stamps authorization in the same transaction, so
@@ -285,12 +324,14 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	// 否则同一会话中的两者会反复互相卡住；由优先级最高的就绪任务确定本批。
 	rows, err := tx.Query(ctx, `
 		WITH head AS (
-			SELECT j.expedited,j.extraction_payload
+			SELECT j.expedited,j.extraction_payload,`+historicalExtractionMessageSQL+` AS historical
 			FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id AND m.memory_authorization_event_id=$2
+			JOIN conversations c ON c.id=m.conversation_id
 			WHERE j.conversation_id=$1::uuid AND j.authorization_event_id=$2 AND j.status='pending'
-				AND j.next_run_at<=clock_timestamp()
+				AND j.next_run_at<=clock_timestamp() AND `+eligibleExtractionMessageSQL+`
+				AND `+historicalExtractionMessageSQL+`=$5
 				AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
-			ORDER BY j.expedited DESC, (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC,
+			ORDER BY historical, j.expedited DESC, (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC,
 				j.next_run_at,j.id
 			LIMIT 1
 		)
@@ -303,32 +344,20 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			j.scope_type='group' AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.segments)='array' THEN m.segments ELSE '[]'::jsonb END) part
 				WHERE part->>'type'='at' AND part#>>'{data,qq}' NOT IN (m.bot_id::text,m.sender_id::text,'all')
-			), to_jsonb(ARRAY(
-				SELECT left(prior.text_content,160) FROM messages prior
-				WHERE prior.bot_id=m.bot_id AND prior.conversation_id=m.conversation_id AND prior.sender_id=m.sender_id
-				AND prior.direction='incoming' AND prior.control_kind='' AND prior.memory_authorization_event_id=$2
-				AND (prior.created_at,prior.id)<(m.created_at,m.id) AND prior.created_at>=m.created_at-interval '2 minutes'
-				AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE j.scope_type='group'
-					AND recall.bot_id=j.bot_id AND recall.group_id=j.scope_id AND recall.platform_message_id=prior.platform_message_id
-					AND recall.sender_id=prior.sender_id)
-				AND NOT EXISTS(SELECT 1 FROM private_source_recalls recall WHERE j.scope_type='private'
-					AND recall.bot_id=j.bot_id AND recall.peer_id=j.scope_id AND recall.platform_message_id=prior.platform_message_id)
-				AND (COALESCE((SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)=0
-					OR prior.created_at>statement_timestamp()-make_interval(days=>COALESCE(
-						(SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1),0)))
-				ORDER BY prior.created_at DESC,prior.id DESC LIMIT 2
-			))
+			), `+extractionPriorAuthorTextSQL+`
 		FROM memory_extraction_jobs j
 		JOIN messages m ON m.id=j.message_id
+		JOIN conversations c ON c.id=m.conversation_id
 		JOIN head ON head.expedited=j.expedited AND head.extraction_payload IS NOT DISTINCT FROM j.extraction_payload
+			AND head.historical=`+historicalExtractionMessageSQL+`
 		WHERE j.conversation_id=$1::uuid
 			AND j.authorization_event_id=$2
 			AND j.status='pending' AND j.next_run_at<=clock_timestamp()
 			AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
-			AND m.memory_authorization_event_id=$2
+			AND m.memory_authorization_event_id=$2 AND `+eligibleExtractionMessageSQL+`
 		ORDER BY (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC, j.next_run_at, j.id
 		LIMIT $3
-		FOR UPDATE OF j`, conversationID, currentEventID, options.MaxMessages, options.MaxAttempts)
+		FOR UPDATE OF j`, conversationID, currentEventID, options.MaxMessages, options.MaxAttempts, historical)
 	if err != nil {
 		return domain.ExtractionBatch{}, false, err
 	}
@@ -420,6 +449,39 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		Scope: domain.ExtractionScope{BotID: botID, ConversationID: conversationID, ScopeType: scopeType, ScopeID: targetID, AuthorizationEventID: currentEventID},
 		Jobs:  jobs, Messages: messages, PromptSnapshot: batchSnapshot, ClaimToken: claimToken, LeaseExpiresAt: leaseExpiresAt,
 	}, true, nil
+}
+
+// ValidateExtractionBatch rechecks the epoch, lease and source and refreshes author context before a model call.
+// ValidateExtractionBatch 在调用模型前重新校验授权代际、租约和来源，并刷新同一人的近期发言。
+func (r *Repo) ValidateExtractionBatch(ctx context.Context, batch domain.ExtractionBatch) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := scopeinfra.LockMemoryAuthorization(ctx, tx, batch.Scope.BotID, batch.Scope.ScopeType, batch.Scope.ScopeID); err != nil {
+		return err
+	}
+	current, authorized, err := scopeinfra.ResolveMemoryAuthorizationInTx(ctx, tx, batch.Scope.BotID, batch.Scope.ScopeType, batch.Scope.ScopeID)
+	if err != nil {
+		return err
+	}
+	if !authorized || current != batch.Scope.AuthorizationEventID {
+		return memoryapp.ErrExtractionAuthorizationChanged
+	}
+	if err := r.lockClaimedJobs(ctx, tx, batch); err != nil {
+		return err
+	}
+	for i := range batch.Messages {
+		message := &batch.Messages[i]
+		err := tx.QueryRow(ctx, `SELECT `+extractionPriorAuthorTextSQL+` FROM messages m
+			JOIN conversations c ON c.id=m.conversation_id WHERE m.id=$1`, message.ID).
+			Scan(db.JSON(&message.PriorAuthorText))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FinalizeExtractionBatch writes all candidate memories and marks every job
@@ -690,6 +752,19 @@ func (r *Repo) RecoverStaleExtractionJobs(ctx context.Context, maxAttempts int, 
 		WHERE message_id IS NULL AND status IN ('pending','processing')`); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `
+		WITH blocked AS (
+			SELECT j.id FROM memory_extraction_jobs j
+			JOIN messages m ON m.id=j.message_id
+			JOIN conversations c ON c.id=m.conversation_id
+			WHERE j.status='pending' AND NOT (`+eligibleExtractionMessageSQL+`)
+			ORDER BY j.next_run_at,j.id LIMIT 100
+			FOR UPDATE OF j SKIP LOCKED
+		) UPDATE memory_extraction_jobs j SET status='cancelled',
+			last_error_code='source_ineligible', updated_at=clock_timestamp()
+		FROM blocked WHERE j.id=blocked.id`); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `SELECT id::text, attempts FROM memory_extraction_jobs WHERE status='processing' AND lease_expires_at<=clock_timestamp() FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
@@ -808,7 +883,8 @@ func (r *Repo) lockClaimedJobs(ctx context.Context, tx *db.Tx, batch domain.Extr
 				m.memory_authorization_event_id
 			FROM memory_extraction_jobs j
 			JOIN messages m ON m.id=j.message_id
-			WHERE j.id=$1::uuid
+			JOIN conversations c ON c.id=m.conversation_id
+			WHERE j.id=$1::uuid AND `+eligibleExtractionMessageSQL+`
 			FOR UPDATE OF j, m`, job.ID).Scan(
 			&status, &claimToken, &leaseExpiresAt, &messageID, &messageBotID,
 			&messageConversationID, &messageSenderID, &messageEventID)

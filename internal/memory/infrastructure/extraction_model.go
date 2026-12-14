@@ -190,7 +190,7 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		return nil, err
 	}
 	modelSpan.End()
-	return verifyPersonalAttributions(ctx, chatModel, resolved.Profile.Model, payload, request.Messages, candidates)
+	return verifyPersonalAttributions(ctx, chatModel, resolved.Profile.Model, payload, request.Messages, candidates, request.RefreshSources)
 }
 
 func newExtractionChatModel(ctx context.Context, resolved models.Resolved) (*openai.ChatModel, error) {
@@ -257,7 +257,7 @@ func recordExtractionResponse(response *einoschema.Message, span trace.Span) err
 	return nil
 }
 
-func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, modelName string, messages []byte, sources []domain.ExtractionSourceMessage, candidates []domain.ExtractionCandidate) ([]domain.ExtractionCandidate, error) {
+func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, modelName string, messages []byte, sources []domain.ExtractionSourceMessage, candidates []domain.ExtractionCandidate, refreshSources func(context.Context) error) ([]domain.ExtractionCandidate, error) {
 	type proposal struct {
 		Index    int    `json:"index"`
 		Source   int64  `json:"source_message_id"`
@@ -279,6 +279,11 @@ func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, mo
 	}
 	if len(pending) == 0 {
 		return candidates, nil
+	}
+	if refreshSources != nil {
+		if err := refreshSources(ctx); err != nil {
+			return nil, err
+		}
 	}
 	sourceIDs := make(map[int64]bool, len(proposals))
 	for _, proposal := range proposals {
