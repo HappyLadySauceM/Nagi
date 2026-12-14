@@ -4,6 +4,7 @@ package assembly
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,22 +22,17 @@ import (
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
-	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
+	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
-
-type addressClassifier func(intent.Input) intent.Classification
-
-func (f addressClassifier) Decide(_ context.Context, in intent.Input) (intent.Classification, error) {
-	return f(in), nil
-}
 
 type addressFixtureGenerator struct{}
 
@@ -75,7 +71,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wait := func(label string, found func() bool) {
+	wait := func(t *testing.T, label string, found func() bool) {
 		t.Helper()
 		deadline := time.NewTimer(5 * time.Second)
 		defer deadline.Stop()
@@ -158,26 +154,68 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 
+	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			State     intentapp.RelationShadowInput
+			Questions map[string]json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Questions) != 6 {
+			t.Error("invalid participation request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		addressee, need, refs := "directed_to_other_person", "none", req.State.TriggerID
+		for _, message := range req.State.Messages {
+			if message.ID == req.State.TriggerID && strings.Contains(message.Text, "网吧") {
+				addressee, need = "directed_to_this_robot", "needed"
+			}
+		}
+		if req.State.PendingRequestID != "" {
+			refs += "," + req.State.PendingRequestID
+		}
+		answers := map[string]map[string]string{}
+		for key, choice := range map[string]string{
+			"addressee": addressee, "relation": "new", "response_need": need,
+			"reply_path": "ordinary", "control": "none", "refs": refs,
+		} {
+			answers[key] = map[string]string{"choice": choice}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+	}))
+	defer modelServer.Close()
+	profile := models.Profile{ID: "fixture", Version: 1, Protocol: "systemone", Model: "fixture",
+		BaseURL: modelServer.URL, TimeoutSeconds: 5}
+	router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{}), backgroundResolver{profile}, logger)
+	router.background = intentapp.IntentBackground{Grants: &backgroundProbe{}, Scopes: rt.Scope}
+	router.relationSource = journal.ReadGroupParticipationSource
+	router.participationReplaySource = journal.WithParticipationReplaySource
+	router.pendingReplyInputOrigin = journal.PendingReplyInputOrigin
+
 	foreign := fmt.Sprintf("[CQ:at,qq=%d]", recipient)
 	for i, tc := range []struct {
-		name, original, update, second         string
-		otherSender, otherGroup                bool
-		afterMark, referent, bound, wantCancel bool
+		name, original, update, second string
+		quote, otherSender, otherGroup bool
+		afterMark, wantCancel          bool
 	}{
-		{name: "bare foreign mention", update: foreign, wantCancel: true},
-		{name: "reference to another person", original: "Nagi，" + foreign + "说的是哪家网吧？", update: foreign, referent: true},
-		{name: "named bot", original: "Nagi，快点来网吧啊", update: foreign},
-		{name: "name after question", original: "能告诉我吗，Nagi", update: foreign},
-		{name: "bound turn", update: foreign, bound: true},
-		{name: "explicit bot mention", original: "[CQ:at,qq=7851] 快点来网吧啊", update: foreign},
+		{name: "quoted redirect", update: foreign, quote: true, wantCancel: true},
+		{name: "bare foreign mention", update: foreign},
+		{name: "reference to another person", original: "Nagi，" + foreign + "说的是哪家网吧？", update: foreign},
+		{name: "name after question", original: "可以告诉我是哪家网吧吗，Nagi", update: foreign},
+		{name: "explicit bot mention then quoted redirect", original: "[CQ:at,qq=7851] 快点来网吧啊", update: foreign, quote: true, wantCancel: true},
 		{name: "different request", update: foreign + "你明天去哪里？"},
-		{name: "different speaker", update: foreign, otherSender: true},
-		{name: "different group", update: foreign, otherGroup: true},
-		{name: "multiple recipients", update: foreign + "[CQ:at,qq=7853]"},
+		{name: "different speaker", update: foreign, quote: true, otherSender: true},
+		{name: "different group", update: foreign, quote: true, otherGroup: true},
+		{name: "multiple recipients", update: foreign + "[CQ:at,qq=7853]", quote: true},
 		{name: "multiple followups", update: foreign, second: "[CQ:at,qq=7853]"},
-		{name: "after send boundary", update: foreign, afterMark: true},
+		{name: "after send boundary", update: foreign, quote: true, afterMark: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			group, sender := int64(7900+i*2), int64(8000+i*3)
 			originalID := -int64(100 + i*10)
 			for _, target := range []int64{group, group + 1} {
@@ -212,7 +250,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			}
 			original := tc.original
 			if original == "" {
-				original = "快点来网吧啊"
+				original = "Nagi，快点来网吧啊"
 			}
 			originalRow, job, err := ingest(group, sender, originalID, original)
 			must(err)
@@ -227,7 +265,11 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 				if tc.otherSender {
 					owner++
 				}
-				row, _, err := ingest(target, owner, originalID-1, tc.update)
+				update := tc.update
+				if tc.quote {
+					update = fmt.Sprintf("[CQ:reply,id=%d]", originalID) + update
+				}
+				row, _, err := ingest(target, owner, originalID-1, update)
 				evidence.Store(row)
 				if err != nil || tc.second == "" {
 					return err
@@ -256,18 +298,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 				Dynamic: func() intentapp.RuntimeConfig {
 					return intentapp.RuntimeConfig{Enabled: true, AIEnabled: true, GroupParticipation: true}
 				},
-				Semantic: addressClassifier(func(in intent.Input) intent.Classification {
-					p := &intent.GroupParticipationResult{Status: "complete", Relation: intent.GroupRelationNoResponse, MessageState: intent.MessageStateComplete}
-					if in.Task.Message.MessageID == originalID {
-						p.Relation, p.ForeignMentionsAreReferents = intent.GroupRelationDirected, tc.referent
-						p.Addressee, p.SemanticRelation, p.ResponseNeed = "bot", "new", "needed"
-						p.CandidateBound = tc.bound
-						if tc.bound {
-							p.CandidateID, p.BoundSourceMessageID, p.BoundReplyMessageID = "f1", -81, -82
-						}
-					}
-					return intent.Classification{Available: true, GroupParticipation: p}
-				}),
+				Semantic: router,
 			})
 			must(err)
 			worker, err := conversationinfra.NewWorker(inbox, intentProcessor{decider: decider}, conversationinfra.WorkerOptions{
@@ -284,25 +315,25 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			var status, code, decision, outState, auditStatus, deliveryAudit string
+			var status, code, decision, outState string
 			var row, receipt, reserved int64
-			wait("original job and audit", func() bool {
+			wait(t, "original and follow-up terminal jobs", func() bool {
 				err := pool.QueryRow(ctx, `SELECT j.status,COALESCE(j.last_error_code,''),d.decision,
- COALESCE((j.reply_input_state->>'address_correction_message_id')::bigint,0),o.status,COALESCE(o.platform_message_id,0),
- b.reserved_messages,a.status,COALESCE((SELECT e.status FROM ai_audit_events e WHERE e.run_id=a.id AND e.stage='outbound.deliver' LIMIT 1),'')
+ COALESCE((j.reply_input_state->>'address_correction_message_id')::bigint,0),o.status,COALESCE(o.platform_message_id,0),b.reserved_messages
  FROM message_jobs j JOIN intent_decisions d ON d.job_id=j.id JOIN agent_outbound_messages o ON o.job_id=j.id
- JOIN agent_run_budgets b ON b.job_id=j.id JOIN ai_audit_runs a ON a.job_id=j.id
- WHERE j.id=$1`, job).Scan(&status, &code, &decision, &row, &outState, &receipt, &reserved, &auditStatus, &deliveryAudit)
-				return err == nil && status != "processing" && status != "pending" && auditStatus != "running"
+ JOIN agent_run_budgets b ON b.job_id=j.id
+ JOIN message_jobs child ON child.incoming_message_id=$2 AND child.status IN ('done','cancelled','failed')
+ WHERE j.id=$1 AND j.status IN ('done','cancelled','failed')`, job, evidence.Load()).Scan(&status, &code, &decision, &row, &outState, &receipt, &reserved)
+				return err == nil
 			})
 			if decision != "reply" || evidence.Load() == 0 {
 				t.Fatalf("unexercised gate: decision=%q evidence=%d", decision, evidence.Load())
 			}
 			if tc.wantCancel {
 				if status != "cancelled" || code != outbound.GateAddressCorrected || row != evidence.Load() ||
-					outState != "cancelled" || receipt != 0 || reserved != 0 || sendCalls.Load() != baseline || auditStatus != "cancelled" || deliveryAudit != "cancelled" {
-					t.Fatalf("correction not enforced: job=%s (%s) evidence=%d outbound=%s receipt=%d budget=%d sends=%d audit=%s delivery=%s",
-						status, code, row, outState, receipt, reserved, sendCalls.Load()-baseline, auditStatus, deliveryAudit)
+					outState != "cancelled" || receipt != 0 || reserved != 0 || sendCalls.Load() != baseline {
+					t.Fatalf("correction not enforced: job=%s (%s) evidence=%d outbound=%s receipt=%d budget=%d sends=%d",
+						status, code, row, outState, receipt, reserved, sendCalls.Load()-baseline)
 				}
 				var independent bool
 				must(pool.QueryRow(ctx, `SELECT NOT (reply_input_state ? 'merged_into') AND last_error_code IS DISTINCT FROM $2

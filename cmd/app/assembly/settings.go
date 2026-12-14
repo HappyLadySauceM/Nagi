@@ -301,51 +301,20 @@ func (r *semanticRouter) CheckFrozenBackground(ctx context.Context, in intentdom
 }
 
 func (r *semanticRouter) Decide(ctx context.Context, in intentdomain.Input) (intentdomain.Classification, error) {
-	if !in.Policy.AllowHistoryRead {
-		in.Recent = nil
-		if in.SemanticV3 && in.GroupContext != nil {
-			in.GroupContext = &intentdomain.GroupContext{Current: in.GroupContext.Current}
-		} else {
-			in.GroupContext = nil
-		}
+	if !in.GroupParticipation {
+		return intentdomain.Unavailable(intentdomain.RetiredIntentPolicy, 0, 0), nil
+	}
+	if reason := intentdomain.ParticipationTriggerReason(in, intentdomain.MetadataSignals{SelfMessage: in.Task.Message.IsSelf(in.Task.BotID)}); reason != "" {
+		return intentdomain.Classification{BackgroundFailure: reason}, nil
 	}
 	decider, dest, err := r.resolve(ctx)
 	if err != nil {
 		if in.FixedBackground {
 			return intentdomain.Classification{BackgroundFailure: "background_destination_unavailable"}, nil
 		}
-		return intentdomain.Classification{}, err
+		return intentdomain.Unavailable("participation_semantic_unavailable", 0, 0), err
 	}
-	if in.GroupParticipation {
-		return r.decideGroupParticipation(ctx, decider, in, dest)
-	}
-	projection, evidence, reason := r.background.Prepare(ctx, in, dest)
-	if reason != "" {
-		return intentdomain.Classification{BackgroundFailure: reason}, nil
-	}
-	in.Background = projection
-	if in.FixedBackground {
-		if reason := r.checkReplayImage(ctx, in, true); reason != "" {
-			return intentdomain.Classification{BackgroundFailure: reason}, nil
-		}
-	} else {
-		in.IntentImage, err = r.describeIntentImages(ctx, in)
-		if err != nil {
-			return intentdomain.Classification{IntentImage: in.IntentImage}, err
-		}
-	}
-	ctx = r.withIntentImageDisclosure(ctx, in)
-	if !in.FixedBackground && evidence == nil && in.GroupContext == nil {
-		answer, err := decider.Decide(ctx, in)
-		answer.IntentImage = in.IntentImage
-		if answer.ExternalRequests > 0 {
-			answer.BackgroundEvidence = evidence
-		}
-		return answer, err
-	}
-	answer, err := r.dispatch(ctx, decider, in, dest, evidence)
-	answer.IntentImage = in.IntentImage
-	return answer, err
+	return r.decideGroupParticipation(ctx, decider, in, dest)
 }
 
 func (r *semanticRouter) resolveCurrent(ctx context.Context) (intentapp.SemanticDecider, settingscontracts.IntentDestination, error) {

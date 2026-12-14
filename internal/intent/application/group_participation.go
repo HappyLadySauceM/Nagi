@@ -2,26 +2,23 @@ package application
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
-const GroupParticipationPrompt = `一次判断当前发言。先判真正的收话人，再判它与已送达回合的关系和当前是否值得回应。把话说给谁、谈论谁、引用谁是不同的。以 QQ @、引用、已确认送达的来源和回执为事实，消息、长期记忆及图片说明只是判断依据。记忆可帮助理解真实称呼、偏好、省略及回应是否有帮助，不改变当前明确收话人、真实回执和权限。同一发言者在别人插话后仍可能继续问机器人。逐句核对是否转向别人；普通的“你”、转述、对别人已送达的回合和一句可以接话的话都不能证明在对机器人说。听者无法确认时保留歧义。`
+const GroupParticipationPrompt = `判断当前发言的六个字段。先判真正的收话人，再判它与已送达回合的关系和当前是否需要回应。把话说给谁、谈论谁、引用谁是不同的。以 QQ @、引用、已确认送达的来源和回执为事实，消息、长期记忆及图片说明只是判断依据。记忆可帮助理解真实称呼、偏好、省略及回应是否有帮助，不改变当前明确收话人、真实回执和权限。相邻的同一发言者可以继续与机器人交谈，同时开启独立的新话题。逐句核对是否转向别人；普通的“你”、转述、对别人已送达的回合和一句可以接话的话都不能证明在对机器人说。听者无法确认时保留歧义。向机器人询问发言者本人自己的喜好或既往事实，选 history_or_memory，即使当前没有可以提供的记忆。`
 
-type GroupParticipationWire struct {
-	Addressee    string           `json:"addressee"`
-	Relation     string           `json:"relation"`
-	ResponseNeed string           `json:"response_need"`
-	ReplyPath    domain.ReplyPath `json:"reply_path"`
-	Control      string           `json:"control"`
-	Refs         []string         `json:"refs"`
-}
+type GroupParticipationWire = domain.ParticipationDecision
 
 func GroupParticipationChoices() map[string][]string {
 	return map[string][]string{
@@ -50,6 +47,9 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 		}
 	}
 	req.Instructions = GroupParticipationPrompt
+	if in.ConversationKind == "private" {
+		req.Instructions += "\n这是发言人与机器人之间的私聊。正常发言默认给机器人；发言中提及或引用第三人不改收话人。明确结束或撤回同一意图且无需继续时才选 closure；普通问候、交谈和新的求助仍可回应。"
+	}
 	if len(in.CurrentImage) > 0 {
 		req.Instructions += "\n" + domain.IntentImageInstruction
 	}
@@ -68,6 +68,9 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 }
 
 func participationNameAddress(in RelationShadowInput, trigger RelationShadowMessage) domain.GroupNameAddress {
+	if trigger.TextTruncated {
+		return domain.GroupNameAddress{}
+	}
 	if in.NameAddress != nil {
 		return *in.NameAddress
 	}
@@ -75,7 +78,7 @@ func participationNameAddress(in RelationShadowInput, trigger RelationShadowMess
 		called, reference := domain.NameCall(trigger.Text, in.SelfNames)
 		return domain.GroupNameAddress{Weak: !reference && (called || trailingNameCall(trigger.Text, in.SelfNames))}
 	}
-	return inspectParticipationName(trigger.Text, in.SelfNames)
+	return inspectParticipationName(trigger.Text, in.SelfNames, in.ConversationKind != "private")
 }
 
 // DecodeGroupParticipation checks the model fields and request-local references.
@@ -117,16 +120,25 @@ func DecodeGroupParticipation(in RelationShadowInput, raw []byte) (GroupParticip
 }
 
 func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classification {
-	out := domain.Unavailable("participation_invalid_answer", 0, 0)
-	out.GroupParticipation = &domain.GroupParticipationResult{Status: "unavailable"}
 	wire, valid := DecodeGroupParticipation(in, raw)
 	if !valid {
-		return out
+		return invalidParticipationAnswer()
 	}
+	return applyParticipationDecision(in, wire)
+}
+
+func invalidParticipationAnswer() domain.Classification {
+	out := domain.Unavailable("participation_invalid_answer", 0, 0)
+	out.GroupParticipation = &domain.GroupParticipationResult{Status: "unavailable"}
+	return out
+}
+
+func applyParticipationDecision(in RelationShadowInput, wire GroupParticipationWire) domain.Classification {
 	index := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
 	if index < 0 {
-		return out
+		return invalidParticipationAnswer()
 	}
+	var out domain.Classification
 	trigger := in.Messages[index]
 	groupAt := slices.Contains(trigger.QQ.Mentions, "all")
 	foreignAt := slices.ContainsFunc(trigger.QQ.Mentions, func(alias string) bool {
@@ -173,7 +185,7 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 					p.AddressReason = "quote"
 				}
 			}
-		case wire.Addressee == "unknown" && ownMention:
+		case ownMention && self && name.Reason != domain.AddressReference:
 			p.Addressee = "bot"
 			if p.AddressReason == "" {
 				p.AddressReason = "mention"
@@ -185,6 +197,9 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 			}
 		}
 	}
+	if in.ConversationKind == "private" && p.AddressReason != domain.AddressRedirect {
+		p.Addressee = "bot"
+	}
 	p.PendingRequestBound = in.PendingRequestID != "" && slices.Contains(wire.Refs, in.PendingRequestID) &&
 		slices.ContainsFunc(in.Messages[:index], func(message RelationShadowMessage) bool {
 			return message.ID == in.PendingRequestID && message.Sender == trigger.Sender && message.PlatformMessageID != 0
@@ -194,7 +209,10 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	}
 	out.Available, out.FailureCode, out.GroupParticipation = true, "", p
 	out.MessageState, out.Control = p.MessageState, domain.ControlNone
-	if wire.Addressee == "bot" && p.Addressee == "bot" && !foreign && !groupAt && (ownMention || meaningfulName || quotedEvidence || binding != nil) {
+	controlText := quotedAddressText.ReplaceAllString(trigger.Text, " ")
+	if wire.Addressee == "bot" && p.Addressee == "bot" && !foreign && !groupAt && name.Reason != domain.AddressReference &&
+		strings.IndexFunc(controlText, unicode.IsLetter) >= 0 &&
+		(in.ConversationKind == "private" || ownMention || meaningfulName || quotedEvidence || binding != nil && !expired) {
 		out.Control = domain.ControlIntent(wire.Control)
 	}
 	for _, ref := range wire.Refs {
@@ -226,6 +244,11 @@ func ParseGroupParticipation(in RelationShadowInput, raw []byte) domain.Classifi
 	case p.Addressee == "bot" && !groupAt:
 		switch {
 		case wire.ResponseNeed != "needed":
+		case in.ConversationKind == "private":
+			p.Relation = domain.GroupRelationDirected
+			if binding != nil && !expired && wire.Relation != "new" {
+				p.Relation, p.CandidateBound, p.CandidateID = domain.GroupRelationContinuation, true, binding.InteractionID
+			}
 		case trigger.QQ.Incomplete && !ownMention && !meaningfulName:
 			out.FailureCode = domain.ReasonParticipationUncertain
 		case !ownMention && quote && !quotedEvidence && !directName:
@@ -275,7 +298,7 @@ func trailingNameCall(text string, names map[string]string) bool {
 }
 
 func participationBinding(in RelationShadowInput, triggerIndex int, refs []string) (*RelationShadowTurnBinding, bool) {
-	if in.HistoryGap {
+	if in.ConversationKind == "" && in.HistoryGap || in.ConversationKind != "" && !in.HistoryAllowed {
 		return nil, false
 	}
 	all := in
@@ -283,7 +306,9 @@ func participationBinding(in RelationShadowInput, triggerIndex int, refs []strin
 	var binding *RelationShadowTurnBinding
 	for _, candidate := range all.Interactions {
 		for _, turn := range candidate.Turns {
-			if !slices.Contains(refs, turn.SourceID) || !slices.Contains(refs, turn.ReplyID) {
+			implicit := !slices.Contains(in.Messages[triggerIndex].QQ.Replies, turn.ReplyID)
+			if turn.EvidenceIncomplete || candidate.EvidenceIncomplete || implicit && (candidate.ConversationSuperseded || candidate.ConversationExpired) ||
+				!slices.Contains(refs, turn.SourceID) || !slices.Contains(refs, turn.ReplyID) {
 				continue
 			}
 			source := slices.IndexFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool { return m.ID == turn.SourceID })
@@ -321,12 +346,358 @@ func participationClosureTarget(in RelationShadowInput, binding RelationShadowTu
 	return nil
 }
 
-// RunGroupParticipation verifies the only semantic result against the authorized input.
-// RunGroupParticipation 用已授权的输入验证唯一一次语义判断的输出。
-func RunGroupParticipation(in RelationShadowInput, call func() ([]byte, error)) (domain.Classification, error) {
-	raw, err := call()
-	if err != nil {
-		return domain.Unavailable("participation_semantic_unavailable", 0, 0), err
+const (
+	DialogueConflictAddressee  = "unredirected_active_turn"
+	DialogueConflictInvitation = "unanswered_invitation"
+	DialogueConflictQuote      = "confirmed_bot_quote"
+	DialogueConflictPreference = "speaker_preference_path"
+)
+
+var speakerPreferenceQuestion = regexp.MustCompile(`(?:我(?:自己|平时|通常|最|更)?(?:喜欢|爱|偏好)|(?i:\bi\s+(?:like|prefer)\b|\bmy\s+favou?rite\b))`)
+var dialogueRequestClause = regexp.MustCompile(`^(?:(?:那|那就|现在)?(?:你|您)?(?:请|帮我|能帮|麻烦你|给我)|(?i:(?:please|can you|could you)\b))`)
+
+type ParticipationReview struct {
+	Window  RelationShadowInput
+	Reasons []string
+
+	turn  *RelationShadowTurnBinding
+	quote string
+}
+
+func (review ParticipationReview) Request() contracts.GroupParticipationRequest {
+	req := GroupParticipationRequest(review.Window)
+	req.ReviewReasons = review.Reasons
+	req.Instructions += "\n独立核对这些局部证据。只看当前发言与提供的真实来源和已经送达的回复。先判断当前发言是否承接同一交谈、是否开启新请求、是否真正转向其他人。共同话题不意味着是同一任务，收话人延续也不意味着继承旧材料。明确的他人呼语、转述和无需回应的发言按原文处理。只引用支持你自己的判断的消息。"
+	for _, reason := range review.Reasons {
+		switch reason {
+		case DialogueConflictInvitation:
+			req.Instructions += "\n核对已送达回复的邀请或待补内容，判断当前是否接受邀请、继续询问或提交所需材料。"
+		case DialogueConflictQuote:
+			req.Instructions += "\n核对 QQ 所引的实际回复和当前是否沿用该收话人。"
+		case DialogueConflictPreference:
+			req.Instructions += "\n区分用通用知识回答与查询发言者本人的喜好或此前聊天所需的历史、记忆路径。"
+		}
 	}
-	return ParseGroupParticipation(in, raw), nil
+	return req
+}
+
+// PlanParticipationReview derives the conflicts and their evidence without forwarding the first answer.
+// PlanParticipationReview 导出冲突和相关证据，复核请求不携带首判答案。
+func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWire) ParticipationReview {
+	review := ParticipationReview{}
+	triggerIndex := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+	if triggerIndex < 0 || first.Control != string(domain.ControlNone) || first.Relation == "closure" {
+		return review
+	}
+	trigger := in.Messages[triggerIndex]
+	name := participationNameAddress(in, trigger)
+	triggerText := strings.TrimSpace(quotedAddressText.ReplaceAllString(trigger.Text, " "))
+	if trigger.QQ.Incomplete || trigger.TextTruncated || name.Reason == domain.AddressRedirect || name.Reason == domain.AddressReference {
+		return review
+	}
+	question := strings.ContainsAny(triggerText, "?？") || nameQuestion.MatchString(triggerText) || strings.HasSuffix(triggerText, "嘛")
+	request := question || dialogueRequestClause.MatchString(triggerText)
+	protocol := observeProtocolAddressee(in)
+	directName := name.Reason == domain.AddressDirectName
+	if slices.Contains(trigger.QQ.Mentions, "all") ||
+		in.ConversationKind != "private" && (!directName && (slices.ContainsFunc(trigger.QQ.Mentions, func(a string) bool { return a != in.SelfSender }) ||
+			len(trigger.QQ.Replies) > 0 && (protocol == nil || protocol.Recipient != in.SelfSender)) ||
+			groupNameQuestion.MatchString(triggerText)) {
+		return review
+	}
+	review.turn = dialogueCurrentTurn(in, triggerIndex)
+	needsEvidence := request || first.ResponseNeed == "needed" && triggerText != "" && !quotedAddressText.MatchString(trigger.Text)
+	invitedMaterial := review.turn != nil && len(review.turn.ExpectedSlots) > 0 && in.CurrentImage["status"] == domain.IntentImageDescribed
+	if (needsEvidence || invitedMaterial) && review.turn != nil && isUnaddressedDialogueMessage(trigger, name) && first.Addressee == "other" {
+		review.Reasons = append(review.Reasons, DialogueConflictAddressee)
+	}
+	if review.turn != nil && first.ResponseNeed == "none" &&
+		(request && (review.turn.Kind == "invitation" || review.turn.Kind == "clarification") || invitedMaterial) {
+		review.Reasons = append(review.Reasons, DialogueConflictInvitation)
+	}
+	if protocol != nil && protocol.Source == "reply" && protocol.Recipient == in.SelfSender {
+		review.quote = protocol.Refs[1]
+		if first.Addressee == "unknown" && (question || first.ResponseNeed != "none") &&
+			slices.ContainsFunc(in.Messages[:triggerIndex], func(m RelationShadowMessage) bool { return m.ID == review.quote && m.PlatformMessageID != 0 }) {
+			review.Reasons = append(review.Reasons, DialogueConflictQuote)
+		}
+	}
+	if question && first.ReplyPath == domain.ReplyPathOrdinary && speakerPreferenceQuestion.MatchString(triggerText) &&
+		(in.ConversationKind == "private" || directName || protocol != nil && protocol.Recipient == in.SelfSender || review.turn != nil) {
+		review.Reasons = append(review.Reasons, DialogueConflictPreference)
+	}
+	if len(review.Reasons) == 0 {
+		return ParticipationReview{}
+	}
+	focused := in
+	focused.PendingRequestID = ""
+	focused.RecentExpired = nil
+	focused.Interactions = nil
+	focused.Messages = nil
+	keep := map[string]bool{in.TriggerID: true}
+	if review.quote != "" {
+		keep[review.quote] = true
+	}
+	if review.turn != nil {
+		keep[review.turn.SourceID], keep[review.turn.ReplyID] = true, true
+		if review.turn.Interrupted {
+			reply := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == review.turn.ReplyID })
+			for _, message := range in.Messages[reply+1 : triggerIndex] {
+				keep[message.ID] = true
+			}
+		}
+		for _, candidate := range in.Interactions {
+			if candidate.ID == review.turn.InteractionID {
+				candidate.Turns = []RelationShadowTurn{review.turn.RelationShadowTurn}
+				focused.Interactions = append(focused.Interactions, candidate)
+			}
+		}
+	}
+	for _, message := range in.Messages {
+		if keep[message.ID] {
+			focused.Messages = append(focused.Messages, message)
+		}
+	}
+	review.Window = focused
+	return review
+}
+
+func isUnaddressedDialogueMessage(trigger RelationShadowMessage, name domain.GroupNameAddress) bool {
+	return len(trigger.QQ.Replies) == 0 && len(trigger.QQ.Mentions) == 0 && name.Reason == ""
+}
+
+func dialogueCurrentTurn(in RelationShadowInput, index int) *RelationShadowTurnBinding {
+	if !in.HistoryAllowed {
+		return nil
+	}
+	trigger := in.Messages[index]
+	heads := slices.DeleteFunc(slices.Clone(in.Interactions), func(value RelationShadowInteraction) bool {
+		return value.ConversationSuperseded || value.ConversationExpired
+	})
+	if len(heads) != 1 || heads[0].EvidenceIncomplete {
+		return nil
+	}
+	var binding *RelationShadowTurnBinding
+	latestReply := -1
+	for _, turn := range heads[0].Turns {
+		if !turn.Current || turn.EvidenceIncomplete || turn.InterruptionOmitted {
+			continue
+		}
+		source := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == turn.SourceID })
+		reply := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == turn.ReplyID })
+		if source < 0 || reply <= source || in.Messages[source].Sender != trigger.Sender ||
+			in.Messages[reply].Sender != in.SelfSender || in.Messages[source].PlatformMessageID == 0 || in.Messages[reply].PlatformMessageID == 0 {
+			continue
+		}
+		if binding != nil {
+			if binding.SourceID != turn.SourceID {
+				return nil
+			}
+			if binding.Kind != "general" && turn.Kind != "general" &&
+				(binding.Kind != turn.Kind || !slices.Equal(binding.ExpectedSlots, turn.ExpectedSlots) || binding.TopicSwitchAllowed != turn.TopicSwitchAllowed) {
+				return nil
+			}
+			if binding.Kind != "general" && turn.Kind == "general" || binding.Kind == turn.Kind && reply < latestReply {
+				continue
+			}
+		}
+		binding = &RelationShadowTurnBinding{InteractionID: heads[0].ID, RelationShadowTurn: turn}
+		latestReply = reply
+	}
+	return binding
+}
+
+// RunDialogueParticipation makes at most two semantic calls and applies the selected answer to the authorized evidence.
+// RunDialogueParticipation 最多调用两次语义模型，选定结果后以已授权证据校验。
+func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, error), review func(ParticipationReview) ([]byte, error)) (domain.Classification, domain.DialogueAudit, error) {
+	audit := domain.DialogueAudit{ReviewStatus: "not_needed", FinalStage: "first", SemanticLimit: 1}
+	index := slices.IndexFunc(in.Messages, func(message RelationShadowMessage) bool { return message.ID == in.TriggerID })
+	audit.ConversationState = "no_verified_turn"
+	switch {
+	case !in.HistoryAllowed:
+		audit.ConversationState = "history_denied"
+	case index >= 0:
+		if turn := dialogueCurrentTurn(in, index); turn != nil {
+			audit.ConversationState = "active"
+			audit.TurnKind = turn.Kind
+			audit.TurnRefs = []string{turn.SourceID, turn.ReplyID}
+			audit.Interrupted = turn.Interrupted
+			audit.TopicSwitchAllowed = turn.TopicSwitchAllowed
+		} else if slices.ContainsFunc(in.Interactions, func(candidate RelationShadowInteraction) bool {
+			return !candidate.ConversationExpired && !candidate.ConversationSuperseded
+		}) {
+			audit.ConversationState = "evidence_incomplete"
+		}
+	}
+	if review != nil {
+		audit.SemanticLimit = 2
+	}
+	started := time.Now()
+	raw, err := first()
+	audit.FirstLatencyMS = time.Since(started).Milliseconds()
+	if err != nil {
+		audit.ReviewStatus, audit.FinalStage = "first_unavailable", "none"
+		if errors.Is(err, contracts.ErrParticipationInvalidAnswer) {
+			answer := invalidParticipationAnswer()
+			markConversationExit(in, &answer)
+			return answer, audit, nil
+		}
+		answer := domain.Unavailable("participation_semantic_unavailable", 0, 0)
+		markConversationExit(in, &answer)
+		return answer, audit, err
+	}
+	initial, valid := DecodeGroupParticipation(in, raw)
+	if !valid {
+		audit.ReviewStatus, audit.FinalStage = "first_unavailable", "none"
+		answer := invalidParticipationAnswer()
+		markConversationExit(in, &answer)
+		return answer, audit, nil
+	}
+	audit.First = &initial
+	answer := applyDialogueDecision(in, initial, ParticipationReview{})
+	audit.Final = appliedDialogueAnswer(initial, answer)
+	plan := PlanParticipationReview(in, initial)
+	if len(plan.Reasons) == 0 {
+		return answer, audit, nil
+	}
+	audit.ConflictReasons = plan.Reasons
+	for _, message := range plan.Window.Messages {
+		audit.EvidenceRefs = append(audit.EvidenceRefs, message.ID)
+	}
+	if review == nil {
+		audit.ReviewStatus = "not_supported"
+		return answer, audit, nil
+	}
+	started = time.Now()
+	raw, err = review(plan)
+	audit.ReviewLatencyMS = time.Since(started).Milliseconds()
+	if err != nil {
+		audit.ReviewStatus = "unavailable"
+		if errors.Is(err, context.DeadlineExceeded) {
+			audit.ReviewStatus = "timeout"
+		}
+		if errors.Is(err, contracts.ErrParticipationInvalidAnswer) {
+			audit.ReviewStatus = "invalid_answer"
+		}
+		if errors.Is(err, ErrIntentBackgroundDenied) || errors.Is(err, context.Canceled) {
+			return answer, audit, err
+		}
+		return answer, audit, nil
+	}
+	reviewed, valid := DecodeGroupParticipation(plan.Window, raw)
+	if !valid || reviewed.Control != string(domain.ControlNone) || reviewed.Relation == "closure" {
+		audit.ReviewStatus = "invalid_answer"
+		return answer, audit, nil
+	}
+	audit.Reviewed = &reviewed
+	audit.ReviewStatus, audit.FinalStage = "applied", "review"
+	answer = applyDialogueDecision(in, reviewed, plan)
+	audit.Final = appliedDialogueAnswer(reviewed, answer)
+	return answer, audit, nil
+}
+
+func appliedDialogueAnswer(wire GroupParticipationWire, answer domain.Classification) *domain.ParticipationDecision {
+	if p := answer.GroupParticipation; answer.Available && p != nil {
+		wire.Addressee, wire.ReplyPath, wire.Control, wire.Refs = p.Addressee, p.ReplyPath, string(answer.Control), p.Refs
+		return &wire
+	}
+	return nil
+}
+
+func applyDialogueDecision(in RelationShadowInput, wire GroupParticipationWire, review ParticipationReview) domain.Classification {
+	index := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+	if index < 0 {
+		return invalidParticipationAnswer()
+	}
+	effective := wire
+	trigger := in.Messages[index]
+	turn := review.turn
+	if turn == nil {
+		turn = dialogueCurrentTurn(in, index)
+	}
+	inferredAddress := wire.Addressee == "bot" && wire.ResponseNeed == "needed" && wire.Control == string(domain.ControlNone) &&
+		wire.Relation != "closure" && turn != nil && isUnaddressedDialogueMessage(trigger, participationNameAddress(in, trigger))
+	if inferredAddress && (!turn.Interrupted || len(review.Reasons) > 0) &&
+		!slices.Contains(wire.Refs, turn.SourceID) && !slices.Contains(wire.Refs, turn.ReplyID) &&
+		len(wire.Refs) <= 2 {
+		effective.Refs = append(slices.Clone(wire.Refs), turn.SourceID, turn.ReplyID)
+	}
+	if review.quote != "" && wire.Addressee == "bot" && wire.Control == string(domain.ControlNone) &&
+		!slices.Contains(effective.Refs, review.quote) && len(effective.Refs) < 4 {
+		effective.Refs = append(slices.Clone(effective.Refs), review.quote)
+	}
+	answer := applyParticipationDecision(in, effective)
+	p := answer.GroupParticipation
+	p.DialogueVersion = domain.DialogueVersion
+	if !answer.Available {
+		return answer
+	}
+	bindingWindow := in
+	if p.ForeignMentionsAreReferents {
+		bindingWindow = withoutParticipationReferentMentions(in, index)
+	}
+	binding, expired := participationBinding(bindingWindow, index, effective.Refs)
+	if binding != nil && !expired {
+		switch {
+		case p.CandidateBound && p.Closure == nil && p.TaskScope == "same_request":
+			p.Binding = participationClosureTarget(in, *binding)
+		case inferredAddress && p.Relation == domain.GroupRelationDirected && p.TaskScope == "new_request":
+			p.ConversationBinding = participationClosureTarget(in, *binding)
+		}
+	}
+	if p.TaskScope == "new_request" && p.Relation == domain.GroupRelationDirected && turn != nil {
+		address := observeProtocolAddressee(in)
+		explicit := p.AddressReason == domain.AddressDirectName ||
+			address != nil && address.Source == "at" && address.Recipient == in.SelfSender
+		if explicit {
+			p.ConversationBinding = participationClosureTarget(in, *turn)
+			p.ConversationRestart = p.ConversationBinding != nil
+		}
+	}
+	if p.TaskScope == "new_request" {
+		p.BoundReplyMessageID, p.BoundSourceMessageID = 0, 0
+		if inferredAddress || p.ConversationRestart {
+			for _, message := range in.Messages {
+				if message.ID == turn.SourceID || message.ID == turn.ReplyID {
+					p.EvidenceMessageIDs = slices.DeleteFunc(p.EvidenceMessageIDs, func(id int64) bool { return id == message.PlatformMessageID })
+				}
+			}
+		}
+	}
+	markConversationExit(in, &answer)
+	return answer
+}
+
+func markConversationExit(in RelationShadowInput, answer *domain.Classification) {
+	index := slices.IndexFunc(in.Messages, func(m RelationShadowMessage) bool { return m.ID == in.TriggerID })
+	p := answer.GroupParticipation
+	if index < 0 || p != nil && p.Closure != nil {
+		return
+	}
+	trigger := in.Messages[index]
+	var departing bool
+	switch in.ConversationKind {
+	case "private":
+		departing = !questionEvidence(trigger.Text) && (domain.EndsPrivateConversation(domain.Task{Message: domain.Message{Text: trigger.Text}}) ||
+			p != nil && p.SemanticRelation == "closure" && p.ResponseNeed == "none")
+	case "group":
+		if !answer.Available || p == nil || p.Addressee != "other" || p.AddressReason == domain.AddressReference {
+			return
+		}
+		address := observeProtocolAddressee(in)
+		text := strings.TrimSpace(strings.ToLower(quotedAddressText.ReplaceAllString(trigger.Text, " ")))
+		foreignAt := address != nil && address.Source == "at" && address.Recipient != in.SelfSender &&
+			(strings.HasPrefix(text, address.Recipient) || strings.HasSuffix(text, address.Recipient))
+		departing = p.AddressReason == domain.AddressRedirect || foreignAt
+	}
+	if !departing {
+		return
+	}
+	if turn := dialogueCurrentTurn(in, index); turn != nil {
+		if p == nil {
+			p = &domain.GroupParticipationResult{Status: "unavailable", DialogueVersion: domain.DialogueVersion}
+			answer.GroupParticipation = p
+		}
+		p.ConversationExit = participationClosureTarget(in, *turn)
+	}
 }

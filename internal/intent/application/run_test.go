@@ -11,7 +11,6 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
-	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
 type fakePromptRepo struct {
@@ -101,11 +100,11 @@ func TestBuildRunFromDecisionHasFixedNodesAndEdges(t *testing.T) {
 		{Index: 3, NodeID: domain.NodeRules, Status: domain.NodeStatusExecuted},
 	}
 	final := domain.FinalDecision{
-		Decision: domain.DecisionSilent, ReasonCode: "not_addressed", RunID: "run-1", FlowVersion: domain.FlowVersion,
+		Decision: domain.DecisionSilent, ReasonCode: "not_addressed", RunID: "run-1", FlowVersion: domain.SceneFlowVersion,
 		Steps: append(append([]domain.Step{}, base...), domain.Step{Index: 4, NodeID: domain.NodeDecision, Status: domain.NodeStatusExecuted}),
 	}
 	run := BuildRunFromDecision(final, contracts.Delivery{})
-	if run.FlowVersion != domain.FlowVersion || len(run.Nodes) != 5 || len(run.Edges) != 7 {
+	if run.FlowVersion != domain.SceneFlowVersion || len(run.Nodes) != 5 || len(run.Edges) != 7 {
 		t.Fatalf("run nodes=%d edges=%d", len(run.Nodes), len(run.Edges))
 	}
 	// The mandatory-rule hit ends at the rules node: the score edge is not taken.
@@ -138,45 +137,110 @@ func TestBuildRunFromDecisionHasFixedNodesAndEdges(t *testing.T) {
 	}
 }
 
-// TestFixedFlowOrderMatchesEngineSteps ensures the advertised node order is
-// the order the pipeline actually records.
-// TestFixedFlowOrderMatchesEngineSteps 验证对外节点顺序与流水线实际记录顺序一致。
-func TestFixedFlowOrderMatchesEngineSteps(t *testing.T) {
-	in := domain.Input{Policy: scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeIntentBased}, Activity: domain.BotActivity{Known: true}}
-	meta := domain.MetadataSignals{}
-	cls := domain.Classification{Available: true, PrimaryScene: "A01", Target: domain.TargetSelfAgent,
-		MessageState: domain.MessageStateComplete, Control: domain.ControlNone}
-	hard := domain.EvaluateHardRules(in, cls, meta)
-	decision := domain.FinalDecision{Decision: hard.Action, ReasonCode: hard.ReasonCode, ScoreBreakdown: domain.ScoreBreakdown{Total: 85}}
-	steps := engineSteps(in, cls, meta, hard, decision, 0, true)
-	flow := domain.FixedFlow()
-	if len(steps) != len(flow.Nodes) {
-		t.Fatalf("steps=%d flow nodes=%d", len(steps), len(flow.Nodes))
+// TestHistoricalSceneFlowProjectsStoredNodeOrder checks the v2 node order from a stored scoring run.
+// TestHistoricalSceneFlowProjectsStoredNodeOrder 核对历史 v2 评分运行的存档节点顺序。
+func TestHistoricalSceneFlowProjectsStoredNodeOrder(t *testing.T) {
+	record := contracts.DecisionRecord{
+		FlowVersion: domain.SceneFlowVersion,
+		Steps: []contracts.DecisionStep{
+			{Index: 0, NodeID: domain.NodePreprocess, Status: domain.NodeStatusExecuted},
+			{Index: 1, NodeID: domain.NodeContext, Status: domain.NodeStatusExecuted},
+			{Index: 2, NodeID: domain.NodeClassify, Status: domain.NodeStatusExecuted},
+			{Index: 3, NodeID: domain.NodeRules, Status: domain.NodeStatusExecuted},
+			{Index: 4, NodeID: domain.NodeScore, Status: domain.NodeStatusExecuted},
+			{Index: 5, NodeID: domain.NodeDecision, Status: domain.NodeStatusExecuted},
+		},
+	}
+	run := BuildRunFromRecord(record, contracts.Delivery{})
+	flow := domain.SceneFlow()
+	if len(run.Nodes) != len(flow.Nodes) {
+		t.Fatalf("run nodes=%d flow nodes=%d", len(run.Nodes), len(flow.Nodes))
 	}
 	for i, node := range flow.Nodes {
-		if steps[i].NodeID != node.NodeID || steps[i].Index != i {
-			t.Fatalf("step %d = %+v, flow node = %+v", i, steps[i], node)
+		if run.Nodes[i].NodeID != node.NodeID {
+			t.Fatalf("run node %d = %+v, flow node = %+v", i, run.Nodes[i], node)
 		}
 	}
 }
 
 func TestGroupClassificationFlowProjectsSnapshotFields(t *testing.T) {
-	in := domain.Input{GroupParticipation: true}
+	const summary = "群聊收话人：本机器人 · 无需回应"
 	cls := domain.Classification{Available: true, PrimaryScene: domain.UnknownSceneID, Target: domain.TargetUnknown,
 		GroupParticipation: &domain.GroupParticipationResult{
 			Status: "complete", Relation: domain.GroupRelationNoResponse, Addressee: "bot", ResponseNeed: "none",
 			SemanticRelation: "new", MessageState: domain.MessageStateComplete, MatchedName: "小折",
 		},
 	}
-	steps := engineSteps(in, cls, domain.MetadataSignals{}, domain.HardRule{}, domain.FinalDecision{}, 10, true)
-	step := steps[2]
-	stored := step.Detail
-	if stored["GroupParticipation"] != true || stored["Scene"] != nil || stored["Confidence"] != nil || stored["Addressee"] != nil {
-		t.Fatalf("stored step = %+v", stored)
+	if got := cls.SceneSummary(); got != summary {
+		t.Fatalf("classification summary = %q, want %q", got, summary)
 	}
+	record := contracts.DecisionRecord{
+		FlowVersion: domain.SceneFlowVersion,
+		Steps: []contracts.DecisionStep{{
+			Index: 2, NodeID: domain.NodeClassify, Status: domain.NodeStatusExecuted,
+			Summary: summary, Detail: map[string]any{"GroupParticipation": true},
+		}},
+	}
+	run := BuildRunFromRecord(record, contracts.Delivery{})
+	if len(run.Nodes) != 1 {
+		t.Fatalf("run nodes = %+v", run.Nodes)
+	}
+	node := run.Nodes[0]
+	stored := node.Detail
 	detail := GroupClassificationDetail(cls, stored)
-	if step.NodeID != domain.NodeClassify || detail["Addressee"] != "bot" || detail["ResponseNeed"] != "none" ||
-		detail["MatchedName"] != nil || step.Summary != "群聊收话人：本机器人 · 无需回应" {
-		t.Fatalf("summary = %q, projected detail = %+v", step.Summary, detail)
+	if stored["GroupParticipation"] != true || stored["Scene"] != nil || stored["Confidence"] != nil || stored["Addressee"] != nil {
+		t.Fatalf("stored node = %+v", stored)
+	}
+	if node.NodeID != domain.NodeClassify || detail["Addressee"] != "bot" || detail["ResponseNeed"] != "none" ||
+		detail["MatchedName"] != nil || node.Summary != summary {
+		t.Fatalf("summary = %q, projected detail = %+v", node.Summary, detail)
+	}
+}
+
+func TestDialogueRunProjectsActualReviewBranch(t *testing.T) {
+	for _, tc := range []struct {
+		reviewStatus, nodeStatus, finalStage string
+		requests                             int
+	}{
+		{"not_needed", domain.NodeStatusSkipped, "first", 1},
+		{"applied", domain.NodeStatusExecuted, "review", 2},
+		{"timeout", domain.NodeStatusFailed, "first", 2},
+	} {
+		t.Run(tc.reviewStatus, func(t *testing.T) {
+			first := &domain.ParticipationDecision{Addressee: "bot", Relation: "new"}
+			audit := &domain.DialogueAudit{
+				First: first, Final: first, ReviewStatus: tc.reviewStatus, FinalStage: tc.finalStage,
+				ConversationState: "active", TurnKind: "invitation", Interrupted: true,
+				SemanticRequests: tc.requests, SemanticLimit: 2, FirstLatencyMS: 15,
+			}
+			if tc.finalStage == "review" {
+				audit.Reviewed = &domain.ParticipationDecision{Addressee: "bot", Relation: "continuation"}
+				audit.Final = audit.Reviewed
+			}
+			cls := domain.Classification{Available: true, ParticipationFreeze: &domain.GroupParticipationFreeze{Dialogue: audit}}
+			decision := domain.FinalDecision{Decision: domain.DecisionReply, FlowVersion: domain.FlowVersion}
+			decision.Steps = dialogueSteps(domain.Input{}, cls, domain.MetadataSignals{}, domain.HardRule{}, decision, true)
+			run := BuildRunFromDecision(decision, contracts.Delivery{})
+			for i, node := range domain.FixedFlow().Nodes {
+				if run.Nodes[i].NodeID != node.NodeID || run.Nodes[i].Version != node.Version {
+					t.Fatalf("node %d = %+v", i, run.Nodes[i])
+				}
+			}
+			if run.Nodes[1].Detail["ConversationState"] != "active" || run.Nodes[2].DurationMS != 15 ||
+				run.Nodes[3].Status != tc.nodeStatus || run.Nodes[5].Detail["FinalStage"] != tc.finalStage ||
+				run.Nodes[5].Detail["SemanticRequests"] != tc.requests {
+				t.Fatalf("run = %+v", run)
+			}
+			edges := map[string]string{}
+			for _, edge := range run.Edges {
+				edges[edge.EdgeID] = edge.Status
+			}
+			reviewed := tc.nodeStatus != domain.NodeStatusSkipped
+			if (edges["e_classify_review"] == domain.EdgeStatusTaken) != reviewed ||
+				(edges["e_review_rules"] == domain.EdgeStatusTaken) != reviewed ||
+				(edges["e_classify_rules"] == domain.EdgeStatusTaken) == reviewed {
+				t.Fatalf("edges = %+v", edges)
+			}
+		})
 	}
 }

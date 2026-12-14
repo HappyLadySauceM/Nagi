@@ -1,7 +1,6 @@
 package application
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -10,18 +9,8 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
-type sceneHistory []domain.Message
-
-func (h sceneHistory) RecentIntentMessages(context.Context, string, int) ([]domain.Message, error) {
-	return h, nil
-}
-
-func (h sceneHistory) RecentGroupIntentMessages(context.Context, domain.Task, time.Duration, int) ([]domain.Message, error) {
-	return h, nil
-}
-
-// TestSceneSpeechMatrix freezes classifier answers and exercises the group decision pipeline.
-// TestSceneSpeechMatrix 冻结分类器答案，通过群聊决策入口验证发言行为。
+// TestSceneSpeechMatrix checks the historical scene rules with offline classifier answers.
+// TestSceneSpeechMatrix 使用离线分类结果验证历史场景规则。
 func TestSceneSpeechMatrix(t *testing.T) {
 	const (
 		reply  = domain.DecisionReply
@@ -99,18 +88,17 @@ func TestSceneSpeechMatrix(t *testing.T) {
 		}
 		seen[tc.id] = true
 		t.Run(tc.id, func(t *testing.T) {
-			h := newEngineHarness(t)
-			h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
 			task := groupTask(2)
-			task.Message.CreatedAt = time.Now()
+			task.Message.CreatedAt = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 			task.Message.Text = tc.text
+			var history []domain.Message
 			if tc.prior != "" {
 				prev := domain.Message{RowID: 1, MessageID: 1001, SenderID: task.BotID, IsBot: true, CreatedAt: task.Message.CreatedAt.Add(-time.Second), Text: tc.prior}
 				if tc.target == human {
 					prev.SenderID = 200
 					prev.IsBot = false
 				}
-				h.decider.history = sceneHistory{prev}
+				history = []domain.Message{prev}
 			}
 			cls := sceneAnswer(tc.id)
 			cls.Target = tc.target
@@ -150,27 +138,17 @@ func TestSceneSpeechMatrix(t *testing.T) {
 			case "I05", "L05":
 				cls.MessageState = domain.MessageStateIncomplete
 			}
-			h.classifier.answer = []domain.Classification{cls}
-			if err := h.decider.ProcessTask(t.Context(), task); err != nil {
-				t.Fatal(err)
-			}
-			if len(h.recorder.decisions) != 1 {
-				t.Fatalf("decisions=%d", len(h.recorder.decisions))
-			}
-			got := h.recorder.decisions[0]
+			got := evaluateHistoricalScene(historicalSceneInput(task, history, true), cls)
 			if got.Decision != tc.want {
 				t.Fatalf("%q: %s (%s), want %s", tc.text, got.Decision, got.ReasonCode, tc.want)
 			}
-			if got.SceneID != cls.PrimaryScene {
-				t.Errorf("scene=%q, want %q", got.SceneID, cls.PrimaryScene)
-			}
-			if tc.id == "K01" && len(h.silences.mutes) != 1 {
+			if tc.id == "K01" && got.ControlTask != domain.TaskActionMute {
 				t.Error("missing personal silence")
 			}
 			if tc.id == "K02" && got.ReasonCode != domain.ReasonStopRequested {
 				t.Errorf("stop reason=%s", got.ReasonCode)
 			}
-			if tc.id == "K05" && (got.ControlTask != "" || len(h.silences.mutes) != 0) {
+			if tc.id == "K05" && got.ControlTask != "" {
 				t.Errorf("forward triggered control %s", got.ControlTask)
 			}
 			if tc.id == "I02" && got.ReasonCode != domain.ReasonNoResponseNeeded {

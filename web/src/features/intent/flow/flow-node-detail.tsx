@@ -13,6 +13,7 @@ import type {
 import { CooldownNodeEvidence } from './cooldown-evidence'
 import { REPLY_MODE_LABELS } from '../../../lib/api/contracts'
 import {
+  ADDRESS_REASONS,
   BRANCH_TEXT,
   CONTROL_INTENT_TEXT,
   CONTROL_TASK_TEXT,
@@ -21,7 +22,9 @@ import {
   HARD_RULE_TEXT,
   INTENT_CATEGORY_TEXT,
   PARTICIPATION_ADDRESSEES,
+  PARTICIPATION_CONTROLS,
   PARTICIPATION_RELATIONS,
+  PARTICIPATION_REPLY_PATHS,
   PARTICIPATION_RESPONSE_NEEDS,
   REPLY_MODE_TEXT,
   RULE_ACTION_TEXT,
@@ -196,7 +199,7 @@ function ContextMessages({ detail }: { detail: Record<string, unknown> }) {
           {messages.map((message, index) => {
             const key = `${message.id}-${index}`
             const open = openKey === key
-            const speaker = message.isBot ? '机器人' : `用户 ${message.senderId || '—'}`
+            const speaker = message.isBot ? '机器人' : message.senderId ? `用户 ${message.senderId}` : '发言者'
             return (
               <li key={key} className={message.current ? 'bg-accent/30' : undefined}>
                 <button
@@ -695,6 +698,149 @@ function GenericDetail({ detail }: { detail: Record<string, unknown> }) {
   )
 }
 
+const DIALOGUE_STATES: Record<string, string> = {
+  active: '当前发言者有有效交谈',
+  no_verified_turn: '无可核实的当前回合',
+  evidence_incomplete: '存在候选交谈，证据不足以确认回合',
+  history_denied: '未授权读取历史',
+}
+
+const DIALOGUE_TURNS: Record<string, string> = {
+  general: '普通回复',
+  invitation: '已送达邀请',
+  clarification: '已请求补充',
+}
+
+const DIALOGUE_CONFLICTS: Record<string, string> = {
+  unredirected_active_turn: '当前发言者仍在交谈，首判指向他人',
+  unanswered_invitation: '当前发言可能回应已送达的邀请或补充请求',
+  confirmed_bot_quote: 'QQ 引用已核实为机器人的回复',
+  speaker_preference_path: '当前问题可能需要查阅发言者的偏好',
+}
+
+const DIALOGUE_BRANCHES: Record<string, string> = {
+  not_needed: '没有触发冲突',
+  not_supported: '当前通道未提供复核',
+  first_skipped: '跳过首判',
+  first_unavailable: '首判不可用',
+  applied: '采用复核',
+  unavailable: '复核调用失败',
+  timeout: '复核超时',
+  invalid_answer: '复核答案无效',
+  unrecorded: '未记录',
+}
+
+function DialogueEvidence({ node }: { node: IntentRunNode }) {
+  if (node.evidence.length === 0) return null
+  return (
+    <Section title="获准查看的证据">
+      <ul className="space-y-2">
+        {node.evidence.map((item, index) => (
+          <li key={`${item.kind}-${index}`} className="rounded-md border px-3 py-2 text-sm">
+            <span className="mr-2 font-mono text-xs text-muted-foreground">{item.kind}</span>
+            <span className="whitespace-pre-wrap break-words">{item.text}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+function DialogueJudgment({ value, title }: { value: unknown; title: string }) {
+  if (!isRecord(value)) return null
+  return (
+    <Section title={title}>
+      <FieldGrid rows={[
+        ['收话人', sceneLabel(PARTICIPATION_ADDRESSEES, value.addressee) ?? value.addressee],
+        ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, value.relation) ?? value.relation],
+        ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, value.response_need) ?? value.response_need],
+        ['回复路径', sceneLabel(PARTICIPATION_REPLY_PATHS, value.reply_path) ?? value.reply_path],
+        ['控制意图', sceneLabel(PARTICIPATION_CONTROLS, value.control)],
+      ]} />
+    </Section>
+  )
+}
+
+function DialogueDetail({ node }: { node: IntentRunNode }) {
+  const detail = node.detail
+  switch (node.nodeId) {
+    case 'preprocess':
+      return <PreprocessDetail detail={detail} />
+    case 'context':
+      return (
+        <>
+          <Section title="发言者的交谈状态" loose>
+            <FieldGrid loose rows={[
+              ['会话类型', detail.ConversationKind === 'private' ? '私聊 · 默认与机器人交谈' : detail.ConversationKind === 'group' ? '群聊 · 按发言者分别维护' : undefined],
+              ['交谈状态', sceneLabel(DIALOGUE_STATES, detail.ConversationState)],
+              ['已送达回合', sceneLabel(DIALOGUE_TURNS, detail.TurnKind)],
+              ['期间有他人插话', detail.Interrupted],
+              ['已送达回复允许换题', detail.TopicSwitchAllowed],
+              ['历史读取', detail.HistoryAllowed],
+            ]} />
+          </Section>
+          <DialogueEvidence node={node} />
+        </>
+      )
+    case 'classify':
+      return (
+        <>
+          <DialogueJudgment value={detail.Judgment} title="首判结论" />
+          <DialogueEvidence node={node} />
+        </>
+      )
+    case 'review': {
+      const conflicts = Array.isArray(detail.ConflictReasons)
+        ? detail.ConflictReasons.filter((reason): reason is string => typeof reason === 'string') : []
+      return (
+        <>
+          {conflicts.length > 0 ? (
+            <Section title="触发复核的冲突">
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {conflicts.map(reason => <li key={reason}>{DIALOGUE_CONFLICTS[reason] ?? reason}</li>)}
+              </ul>
+            </Section>
+          ) : null}
+          <DialogueJudgment value={detail.Judgment} title="复核结论" />
+          <DialogueEvidence node={node} />
+        </>
+      )
+    }
+    case 'rules':
+      return (
+        <Section title="生效规则">
+          <FieldGrid rows={[
+            ['规则编号', detail.RuleID || undefined],
+            ['控制动作', sceneLabel(CONTROL_TASK_TEXT, detail.TaskAction)],
+            ['原因', node.reasonCode ? reasonText(node.reasonCode) : undefined],
+          ]} />
+        </Section>
+      )
+    case 'decision':
+      return (
+        <>
+          <DecisionDetail detail={detail} sceneEngine />
+          <DialogueJudgment value={detail.Judgment} title="核实后的语义终判" />
+          <Section title="决策依据与请求">
+            <FieldGrid rows={[
+              ['采用的判定', sceneLabel({ first: '首判', review: '复核', discarded: '语义结论已丢弃，按固定规则处理', none: '固定规则降级' }, detail.FinalStage)],
+              ['任务衔接', sceneLabel({ same_request: '延续同一请求', new_request: '开启新请求，不继承旧任务材料' }, detail.TaskScope)],
+              ['收话人依据', sceneLabel(ADDRESS_REASONS, detail.AddressReason) ?? detail.AddressReason],
+              ['降级原因', detail.FailureReason ? reasonText(String(detail.FailureReason)) : undefined],
+              ['实际语义请求 / 预算', typeof detail.SemanticRequests === 'number' ? `${detail.SemanticRequests} / ${detail.SemanticLimit ?? '未记录'}` : undefined],
+              ['语义请求状态未知', detail.SemanticUnknown],
+              ['实际图片模型请求', detail.ImageRequests],
+              ['图片请求状态未知', detail.ImageUnknown],
+            ]} />
+          </Section>
+          <DialogueEvidence node={node} />
+        </>
+      )
+    default:
+      return null
+  }
+}
+
 function NodeRunBody({
   node,
   runNode,
@@ -708,15 +854,18 @@ function NodeRunBody({
   contextSheet: boolean
   sceneEngine?: boolean
 }) {
+  const dialogueFlow = run?.flowVersion === 'intent-flow-v3'
   const rulesNode = runNode.nodeId === 'rules' || node?.kind === 'rules'
   const summary = runNode.reasonCode && runNode.summary ? reasonText(runNode.reasonCode, runNode.summary) : runNode.summary
   const reason = runNode.reasonCode ? reasonText(runNode.reasonCode) : undefined
   const conclusionRows: Array<[string, unknown]> = [
     ['状态', runNode.branch === 'live_interrupted' ? '中断' : runNode.branch === 'live_unknown' ? '结果未知' : runNode.branch === 'live_started' ? '进行中' : STATUS_META[runNode.status].label],
     ['版本', `v${runNode.version}`],
-    ['分支', BRANCH_TEXT[runNode.branch] ?? runNode.branch],
+    ['分支', (dialogueFlow ? DIALOGUE_BRANCHES[runNode.branch] : undefined) ?? BRANCH_TEXT[runNode.branch] ?? runNode.branch],
     ['原因', !rulesNode && reason !== summary ? reason : undefined],
-    ['耗时', runNode.nodeId === 'semantic' && runNode.status === 'unknown' ? '未知' : `${runNode.durationMs} ms`],
+    ['耗时', dialogueFlow && runNode.status === 'skipped' ? undefined
+      : dialogueFlow && !['classify', 'review'].includes(runNode.nodeId) ? undefined
+        : runNode.nodeId === 'semantic' && runNode.status === 'unknown' ? '未知' : `${runNode.durationMs} ms`],
   ]
   const conclusion = (
     <Section title="节点结论" loose={contextSheet}>
@@ -724,7 +873,7 @@ function NodeRunBody({
       <FieldGrid rows={conclusionRows} loose={contextSheet} />
     </Section>
   )
-  const detail = runNode.nodeId === 'policy' || node?.kind === 'policy'
+  const detail = dialogueFlow ? <DialogueDetail node={runNode} /> : runNode.nodeId === 'policy' || node?.kind === 'policy'
     ? <PolicyDetail detail={runNode.detail} />
     : runNode.nodeId === 'preprocess' || node?.kind === 'preprocess'
       ? <PreprocessDetail detail={runNode.detail} />
@@ -752,9 +901,11 @@ function NodeRunBody({
         <ContextMessages detail={runNode.detail} />
         <div className="min-w-0">
           {conclusion}
-          <Section title="输入授权与引用上下文" loose>
-            <FieldGrid rows={contextAuthRows(runNode.detail)} loose />
-          </Section>
+          {dialogueFlow ? detail : (
+            <Section title="输入授权与引用上下文" loose>
+              <FieldGrid rows={contextAuthRows(runNode.detail)} loose />
+            </Section>
+          )}
         </div>
       </div>
     )

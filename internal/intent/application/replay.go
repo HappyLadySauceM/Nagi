@@ -141,25 +141,6 @@ func frozenInput(snapshot domain.DecisionSnapshot) (domain.Input, string) {
 	return in, ""
 }
 
-// frozenDecision recomputes rules and scoring with a frozen classification.
-// frozenDecision 用冻结的分类重算规则与评分。
-func (s *ReplayService) frozenDecision(ctx context.Context, in domain.Input, cls domain.Classification) domain.FinalDecision {
-	return evaluateFrozenDecision(in, cls, s.decider.metadataSignals(ctx, in.Task, in))
-}
-
-func evaluateFrozenDecision(in domain.Input, cls domain.Classification, meta domain.MetadataSignals) domain.FinalDecision {
-	hard := domain.EvaluateHardRules(in, cls, meta)
-	decision := composeDecision(in, cls, meta, hard, 0)
-	decision.HardRule = hard.RuleID
-	decision.SceneID = cls.PrimaryScene
-	if decision.ReasonCode == "" {
-		decision.ReasonCode = domain.ReasonNoResponseNeeded
-	}
-	in.ClassificationSkip = "frozen_replay"
-	decision.Steps = engineSteps(in, cls, meta, hard, decision, 0, false)
-	return decision
-}
-
 // ShadowGroupDecision evaluates one complete frozen snapshot without live dependencies.
 // ShadowGroupDecision 对指定群的一份完整冻结快照求值，所有输入均来自调用方。
 func ShadowGroupDecision(botID, groupID int64, snapshot domain.DecisionSnapshot, meta domain.MetadataSignals) (domain.Decision, string, error) {
@@ -168,11 +149,15 @@ func ShadowGroupDecision(botID, groupID int64, snapshot domain.DecisionSnapshot,
 		return "", "", errors.New("intent: snapshot outside selected group")
 	}
 	in, reason := frozenInput(snapshot)
-	if reason != "" || len(snapshot.MissingFields) > 0 || snapshot.Input.Now.IsZero() {
+	if reason != "" || len(snapshot.MissingFields) > 0 || snapshot.Input.Now.IsZero() ||
+		snapshot.Input.DialogueVersion != domain.DialogueVersion {
 		return "", "", ErrSnapshotMissing
 	}
-	decision := evaluateFrozenDecision(in, snapshot.Classification, meta)
-	return decision.Decision, decision.ReasonCode, nil
+	if snapshot.Input.DialogueMetadata != nil {
+		meta = *snapshot.Input.DialogueMetadata
+	}
+	hard := domain.EvaluateParticipationRules(in, snapshot.Classification, meta)
+	return hard.Action, hard.ReasonCode, nil
 }
 
 // engineFromContext uses the decider's current engine config for recalcs.
@@ -181,27 +166,18 @@ func (s *ReplayService) currentEngine(ctx context.Context) domain.EngineConfig {
 	return s.decider.runtimeFor(ctx).Engine
 }
 
-func (s *ReplayService) groupReplayReason(ctx context.Context, snapshot domain.DecisionSnapshot, model bool) string {
-	if snapshot.Input.Task.Kind != "group" {
-		if snapshot.Input.GroupParticipation {
+func (s *ReplayService) groupReplayReason(_ context.Context, snapshot domain.DecisionSnapshot, model bool) string {
+	if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil && freeze.Version != domain.GroupParticipationFreezeVersion {
+		return domain.RetiredIntentPolicy
+	}
+	if snapshot.Input.DialogueVersion != domain.DialogueVersion {
+		return domain.RetiredIntentPolicy
+	}
+	if model {
+		if !snapshot.Input.GroupParticipation || !snapshot.Input.IntentAsked {
 			return "group_participation_model_input_missing"
 		}
-		return ""
-	}
-	if snapshot.Input.GroupParticipation {
-		if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil && freeze.Version < domain.GroupParticipationFreezeVersion {
-			return domain.RetiredIntentPolicy
-		}
-		if !model {
-			return ""
-		}
-		if reason := groupParticipationModelReplayReason(snapshot); reason != "" {
-			return reason
-		}
-		return ""
-	}
-	if s.decider.runtimeFor(ctx).GroupParticipation && (snapshot.Input.Policy.ReplyMode == scopedomain.ModeIntentBased || snapshot.Input.SemanticV3 || snapshot.Classification.SemanticV3 != nil) {
-		return "group_participation_reclassification_required"
+		return groupParticipationModelReplayReason(snapshot)
 	}
 	return ""
 }
@@ -211,17 +187,23 @@ func groupParticipationModelReplayReason(snapshot domain.DecisionSnapshot) strin
 	if _, ok := RestoreParticipationWindow(freeze); !ok {
 		return "group_participation_model_input_missing"
 	}
-	if !validParticipationCall(freeze.First) || freeze.Metadata == nil {
+	if !validParticipationCall(freeze.First) || freeze.Metadata == nil || freeze.Dialogue == nil {
 		return "group_participation_first_request_missing"
+	}
+	if freeze.Review != nil && (!validParticipationRequest(*freeze.Review) || freeze.First.ModelFingerprint != freeze.Review.ModelFingerprint) {
+		return "participation_replay_call_changed"
 	}
 	return ""
 }
 
 func validParticipationCall(call domain.ParticipationCall) bool {
-	return call.ModelFingerprint != "" && call.Protocol != "" && call.Model != "" && call.RenderedPrompt != "" &&
-		call.PromptHash == fmt.Sprintf("%x", sha256.Sum256([]byte(call.RenderedPrompt))) &&
-		call.ResponseHash == fmt.Sprintf("%x", sha256.Sum256([]byte(call.Response))) &&
-		json.Valid([]byte(call.Request)) && json.Valid([]byte(call.Response))
+	return validParticipationRequest(call) && json.Valid([]byte(call.Response)) &&
+		call.ResponseHash == fmt.Sprintf("%x", sha256.Sum256([]byte(call.Response)))
+}
+
+func validParticipationRequest(call domain.ParticipationCall) bool {
+	return call.ModelFingerprint != "" && call.Protocol != "" && call.Model != "" && call.RenderedPrompt != "" && json.Valid([]byte(call.Request)) &&
+		call.PromptHash == fmt.Sprintf("%x", sha256.Sum256([]byte(call.RenderedPrompt)))
 }
 
 // Recalculate re-runs mandatory rules and scoring from the stored classification
@@ -252,7 +234,18 @@ func (s *ReplayService) Recalculate(ctx context.Context, decisionID int64) (cont
 	// engine config is replaced by the current one.
 	// 配置漂移正是该回放要暴露的内容：冻结的引擎配置被当前配置替换。
 	in.Engine = s.currentEngine(ctx)
-	decision := s.frozenDecision(ctx, in, snapshot.Classification)
+	meta := snapshot.Input.DialogueMetadata
+	if meta == nil && snapshot.Input.GroupParticipationFreeze != nil {
+		meta = snapshot.Input.GroupParticipationFreeze.Metadata
+	}
+	if meta == nil {
+		before := BuildRunFromRecord(record, contracts.Delivery{})
+		return before, notComparableRun("snapshot_partial", snapshot), false, nil
+	}
+	hard := domain.EvaluateParticipationRules(in, snapshot.Classification, *meta)
+	decision := composeParticipationDecision(in, snapshot.Classification, hard, 0)
+	decision.FlowVersion = domain.FlowVersion
+	decision.Steps = dialogueSteps(in, snapshot.Classification, *meta, hard, decision, false)
 	before := BuildRunFromRecord(record, contracts.Delivery{})
 	after := BuildRunFromDecision(decision, contracts.Delivery{})
 	changed := changed(before, after)
@@ -333,14 +326,15 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 		meta = s.decider.metadataSignals(ctx, in.Task, in)
 	}
 	in.BindV3Focus(answer)
-	hard := domain.EvaluateHardRules(in, answer, meta)
-	decision := composeDecision(in, answer, meta, hard, 0)
+	hard := domain.EvaluateParticipationRules(in, answer, meta)
+	decision := composeParticipationDecision(in, answer, hard, 0)
 	decision.HardRule = hard.RuleID
 	decision.SceneID = answer.PrimaryScene
 	if decision.ReasonCode == "" {
 		decision.ReasonCode = domain.ReasonNoResponseNeeded
 	}
-	decision.Steps = engineSteps(in, answer, meta, hard, decision, 0, true)
+	decision.FlowVersion = domain.FlowVersion
+	decision.Steps = dialogueSteps(in, answer, meta, hard, decision, true)
 	run := BuildRunFromDecision(decision, contracts.Delivery{})
 	run.Replay = modelReplayInfo(answer, "completed", "")
 	return run, answer, nil
@@ -348,6 +342,9 @@ func (s *ReplayService) replayModel(ctx context.Context, decisionID int64) (cont
 
 func modelReplayInfo(answer domain.Classification, status, reason string) *contracts.ReplayInfo {
 	info := &contracts.ReplayInfo{Status: status, ReasonCode: reason, ExternalRequests: answer.ExternalRequests, UnresolvedReservations: answer.UnknownRequests}
+	if freeze := answer.ParticipationFreeze; freeze != nil {
+		info.Dialogue = freeze.Dialogue
+	}
 	for _, attempt := range answer.Attempts {
 		row := contracts.ReplayAttempt{Outcome: attempt.Outcome, Memory: attempt.Memory}
 		if attempt.InputTokens != nil {
@@ -520,7 +517,7 @@ func (s *ReplayService) SaveRecalculateEvaluation(ctx context.Context, decisionI
 	params := contracts.ReplayParameters{
 		Provider: runtime.Provider, Model: runtime.Model,
 		PromptID: snapshot.Prompt.ID, PromptVersion: snapshot.Prompt.Version, PromptHash: snapshot.Prompt.Hash,
-		SampleCount: 1,
+		RulesetVersion: domain.GroupParticipationVersion, SampleCount: 1,
 	}
 	evaluation := contracts.ReplayEvaluation{
 		DecisionID: decisionID, BotID: record.BotID, Mode: contracts.ReplayModeRecalculate, Name: name, Note: note,
@@ -561,12 +558,18 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 		return contracts.ReplayComparison{}, err
 	}
 	out := contracts.ReplayComparison{EvaluationID: evaluationID, DecisionID: evaluation.DecisionID}
+	if evaluation.Parameters.RulesetVersion != domain.GroupParticipationVersion {
+		evaluation.After = markRetiredEvaluation(evaluation.After)
+	}
 	if againstEvaluationID > 0 {
 		against, err := s.evaluations.Get(ctx, againstEvaluationID)
 		if err != nil {
 			return contracts.ReplayComparison{}, err
 		}
 		out.Against = fmt.Sprintf("evaluation:%d", againstEvaluationID)
+		if against.Parameters.RulesetVersion != domain.GroupParticipationVersion {
+			against.After = markRetiredEvaluation(against.After)
+		}
 		out.Original, out.Replay = against.After, evaluation.After
 		if !notComparable(against.After) && !notComparable(evaluation.After) {
 			out.Differences = runDifferences(against.After, evaluation.After)
@@ -586,6 +589,19 @@ func (s *ReplayService) CompareEvaluation(ctx context.Context, evaluationID, aga
 		out.Changed = changed(original, evaluation.After)
 	}
 	return out, nil
+}
+
+func markRetiredEvaluation(run contracts.Run) contracts.Run {
+	if notComparable(run) {
+		return run
+	}
+	replay := contracts.ReplayInfo{}
+	if run.Replay != nil {
+		replay = *run.Replay
+	}
+	replay.Status, replay.ReasonCode = "not_comparable", domain.RetiredIntentPolicy
+	run.Replay = &replay
+	return run
 }
 
 // modelReplayParameters estimates the request count and budget of one model replay.
@@ -618,7 +634,7 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 	params := contracts.ReplayParameters{
 		Provider: runtime.Provider, Model: runtime.Model,
 		PromptID: snapshot.Prompt.ID, PromptVersion: snapshot.Prompt.Version, PromptHash: snapshot.Prompt.Hash,
-		SampleCount: 1, EstimatedExternalRequests: requests,
+		RulesetVersion: domain.GroupParticipationVersion, SampleCount: 1, EstimatedExternalRequests: requests,
 		TokenEstimate: estimateReplayTokens(snapshot, requests),
 	}
 	if requests > 0 {
@@ -634,7 +650,7 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 			params.BackgroundReason = guard.CheckIntentImageReplay(ctx, inputForReplay(snapshot))
 		}
 	}
-	if snapshot.Input.GroupParticipation {
+	if snapshot.Input.GroupParticipation && snapshot.Input.IntentAsked {
 		freeze := snapshot.Input.GroupParticipationFreeze
 		guard, ok := s.decider.semantic.(interface {
 			CheckGroupParticipationReplay(context.Context, domain.Input) string
@@ -648,6 +664,9 @@ func (s *ReplayService) modelReplayParameters(ctx context.Context, decisionID in
 			params.BackgroundReason = guard.CheckGroupParticipationReplay(ctx, inputForReplay(snapshot))
 		}
 		requests = 1
+		if freeze.Review != nil {
+			requests++
+		}
 		params.Provider, params.Model = freeze.First.Protocol, freeze.First.Model
 		params.PromptHash = freeze.First.PromptHash
 		params.DestinationFingerprint = freeze.First.ModelFingerprint
@@ -778,6 +797,9 @@ func estimateReplayTokens(snapshot domain.DecisionSnapshot, requests int) contra
 	input := len(raw)/3 + len(snapshot.Prompt.Hash)
 	if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil {
 		input = len(freeze.First.Request) / 3
+		if freeze.Review != nil {
+			input += len(freeze.Review.Request) / 3
+		}
 	} else if image := snapshot.Input.IntentImage; image != nil {
 		input += len(image.Description) / 3
 	}
@@ -800,7 +822,7 @@ func replayCostForModel(requests int) contracts.ReplayCost {
 func replayFingerprint(decisionID int64, params contracts.ReplayParameters) string {
 	budget, _ := json.Marshal(params.Budget)
 	return fmt.Sprintf("%d|%s|%s|%s|%d|%d|%s|%x", decisionID, params.Provider, params.Model, params.PromptHash, params.PromptVersion,
-		params.EstimatedExternalRequests, strings.Join([]string{params.DestinationFingerprint, params.BackgroundReason, params.BackgroundFingerprint}, ","), sha256.Sum256(budget))
+		params.EstimatedExternalRequests, strings.Join([]string{params.RulesetVersion, params.DestinationFingerprint, params.BackgroundReason, params.BackgroundFingerprint}, ","), sha256.Sum256(budget))
 }
 
 // newReplayToken mints a fresh confirmation token.

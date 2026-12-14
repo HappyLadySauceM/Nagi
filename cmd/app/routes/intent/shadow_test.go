@@ -83,11 +83,12 @@ func (shadowConversations) GetConversation(_ context.Context, bot int64, kind co
 func TestShadowNext(t *testing.T) {
 	const endpoint = "/api/v1/intent/shadow/next?bot_id=1&group_id=2"
 	for _, tc := range []struct {
-		name                                string
-		enable, trusted, busy, cancel, deny bool
-		revokeAt, wantStatus, wantReads     int
+		name                                        string
+		enable, trusted, busy, cancel, deny, legacy bool
+		revokeAt, wantStatus, wantReads             int
 	}{
 		{name: "disabled", wantStatus: 400}, {name: "untrusted", enable: true, wantStatus: 404}, {name: "saturated", enable: true, trusted: true, busy: true, wantStatus: 429}, {name: "cancelled", enable: true, trusted: true, cancel: true, wantStatus: 204}, {name: "source removed", enable: true, trusted: true, deny: true, wantStatus: 409, wantReads: 1}, {name: "revoked before calculation", enable: true, trusted: true, revokeAt: 3, wantStatus: 409, wantReads: 1}, {name: "revoked after calculation", enable: true, trusted: true, revokeAt: 4, wantStatus: 409, wantReads: 2}, {name: "authorized", enable: true, trusted: true, wantStatus: 200, wantReads: 2},
+		{name: "historical decision remains available", enable: true, trusted: true, legacy: true, wantStatus: 200, wantReads: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -98,7 +99,17 @@ func TestShadowNext(t *testing.T) {
 			}
 			repo := &shadowSource{denySource: tc.deny, revokeAt: tc.revokeAt}
 			repo.detail = contracts.DecisionRecord{ID: 3, BotID: 1, ConversationID: "group-test", Decision: "silent"}
-			repo.snap = domain.DecisionSnapshot{Version: domain.SnapshotVersion, Input: domain.SnapshotInput{Task: domain.Task{Kind: "group", BotID: 1, TargetID: 2, ConversationID: "group-test", Message: domain.Message{MessageID: 7, SenderID: 8, Text: "sensitive fixture"}}, Now: time.Now(), Policy: scope.Policy{Enabled: true, AllowHistoryRead: true, StoreMessages: true}}, Classification: domain.Classification{Available: true, PrimaryScene: "A01", Target: domain.TargetSelfAgent}}
+			repo.snap = domain.DecisionSnapshot{Version: domain.SnapshotVersion,
+				Input: domain.SnapshotInput{DialogueVersion: domain.DialogueVersion, DialogueMetadata: &domain.MetadataSignals{},
+					GroupParticipation: true,
+					Task: domain.Task{Kind: "group", BotID: 1, TargetID: 2, ConversationID: "group-test",
+						Message: domain.Message{MessageID: 7, SenderID: 8, Text: "sensitive fixture"}},
+					Now: time.Now(), Policy: scope.Policy{Enabled: true, AllowHistoryRead: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased}},
+				Classification: domain.Classification{Available: true,
+					GroupParticipation: &domain.GroupParticipationResult{Status: "complete", Relation: domain.GroupRelationDirected}}}
+			if tc.legacy {
+				repo.snap.Input.DialogueVersion = 0
+			}
 			cfg := &config.Config{}
 			cfg.Server.TrustedDecisionAudit = tc.trusted
 			cfg.Server.AdminToken = "isolated-unit-test"
@@ -132,7 +143,9 @@ func TestShadowNext(t *testing.T) {
 			out := httptest.NewRecorder()
 			middleware.Auth(cfg.Server.AdminToken)(mux).ServeHTTP(out, req)
 			body := out.Body.String()
-			if out.Code != tc.wantStatus || repo.reads != tc.wantReads || strings.Contains(body, "sensitive fixture") || strings.Contains(body, `"Candidate":"reply"`) != (tc.wantStatus == 200) {
+			if out.Code != tc.wantStatus || repo.reads != tc.wantReads || strings.Contains(body, "sensitive fixture") ||
+				strings.Contains(body, `"Candidate":"reply"`) != (tc.wantStatus == 200 && !tc.legacy) ||
+				tc.legacy && (!strings.Contains(body, `"Candidate":"not_comparable"`) || !strings.Contains(body, `"Changed":false`)) {
 				t.Fatalf("status %d reads %d output %q", out.Code, repo.reads, body)
 			}
 			if !tc.busy && len(handler.shadowSlots) != 0 {

@@ -91,7 +91,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	row(conv, peer, 304, "incoming", "AFTER TRIGGER ROW", `[]`, "", "", now.Add(-2*time.Second))
 	peerTrigger := row(conv, peer, 305, "incoming", "peer trigger\n[语音转写] 请帮我看看", `[{"type":"record","data":{"file":"private-audio","url":"https://example.invalid/voice","`+media.TranscriptMarker+`":"true"}}]`, "", "", now)
 	otherTrigger := row(otherConv, owner, 308, "incoming", "OTHER TRIGGER", `[]`, "", "", now)
-	source := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: owner, CurrentMessageRowID: trigger}
+	source := RelationShadowSource{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv, OwnerSenderID: owner, CurrentMessageRowID: trigger}
 	read := func(source RelationShadowSource) error {
 		_, _, err := repo.ReadRelationShadowSource(ctx, source, 10*time.Minute, 25)
 		return err
@@ -120,7 +120,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
 		t.Fatalf("wrong owner %v", err)
 	}
-	p.GroupID, p.ConversationID, p.CurrentMessageRowID = other, otherConv, trigger
+	p.TargetID, p.ConversationID, p.CurrentMessageRowID = other, otherConv, trigger
 	if err := read(p); !errors.Is(err, ErrRelationShadowUnavailable) {
 		t.Fatalf("wrong group %v", err)
 	}
@@ -153,7 +153,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		if err := pool.QueryRow(ctx, `INSERT INTO message_jobs(incoming_message_id,status) VALUES($1,'pending') RETURNING id`, origin).Scan(&job); err != nil {
 			t.Fatal(err)
 		}
-		firstSource := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: requester, CurrentMessageRowID: origin}
+		firstSource := RelationShadowSource{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv, OwnerSenderID: requester, CurrentMessageRowID: origin}
 		freshRepo, _ := NewDecisionsRepo(pool)
 		if err := freshRepo.RecoverInteractions(ctx); err != nil {
 			t.Fatal(err)
@@ -221,7 +221,7 @@ func TestRelationShadowSourcePG(t *testing.T) {
 			hardReply, now.Add(-10*time.Minute-5*time.Second), now.Add(-5*time.Second))
 		proof(conv, group, stranger, 9020, now.Add(-121*time.Second))
 		ask := row(conv, member, 9030, "incoming", "延续同一收话人", `[]`, "", "", now)
-		query := RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: member, CurrentMessageRowID: ask}
+		query := RelationShadowSource{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv, OwnerSenderID: member, CurrentMessageRowID: ask}
 		input, turns, err := repo.ReadGroupParticipationSource(ctx, query, 10*time.Minute, 25)
 		if err != nil || len(turns) != 2 || !turns[0].Expired || !turns[1].Expired ||
 			turns[0].CompletedTurns[0].ReplyMessageRowID != hardReply || turns[1].CompletedTurns[0].ReplyMessageRowID != expiredReply {

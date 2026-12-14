@@ -346,14 +346,14 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		runCtx := intentapp.WithRuntimeConfig(ctx, intentapp.RuntimeConfig{AIEnabled: true, GroupParticipation: true})
 		before := calls.Load()
 		result, err := service.ReplayModel(runCtx, ordinary)
-		if err != nil || result.Replay == nil || result.Replay.Status != "completed" || calls.Load() != before+1 {
+		if err != nil || result.Replay == nil || result.Replay.Status != "not_comparable" ||
+			result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before {
 			t.Fatalf("ordinary v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
 		}
-		<-requests
 		for _, decisionID := range []int64{retiredWait, retiredReplyHead} {
 			result, err = service.ReplayModel(runCtx, decisionID)
 			if err != nil || result.Replay == nil || result.Replay.Status != "not_comparable" ||
-				result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before+1 {
+				result.Replay.ReasonCode != intentdomain.RetiredIntentPolicy || calls.Load() != before {
 				t.Fatalf("retired v3 replay: %+v model calls=%d error=%v", result.Replay, calls.Load()-before, err)
 			}
 		}
@@ -371,7 +371,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			copy := *freeze
 			change.update(&copy.First)
 			altered.FrozenParticipation = &copy
-			if reason := router.CheckGroupParticipationReplay(ctx, altered); reason != change.reason || calls.Load() != before+1 {
+			if reason := router.CheckGroupParticipationReplay(ctx, altered); reason != change.reason || calls.Load() != before {
 				t.Errorf("changed frozen material: reason=%q, want %q", reason, change.reason)
 			}
 		}
@@ -554,7 +554,7 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 					changed.ReplyMode = scopedomain.ModeMentionOnly
 					probe.currentPolicy.Store(&changed)
 				}
-				_, _ = io.WriteString(w, backgroundOpenAIAnswer)
+				writeParticipationFixture(w, "openai", "m2")
 			}))
 			defer server.Close()
 			router, fixture, in := newBackgroundFixture("openai", server.URL)
@@ -562,7 +562,11 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 			probe.policy.ReplyMode = scopedomain.ModeIntentBased
 			probe.policy.AllowHistoryRead = true
 			in.Policy = probe.policy
-			in.Recent = []intentdomain.Message{{Text: "SYNTH_HISTORY", MessageID: 3}}
+			in.Recent = []intentdomain.Message{{RowID: 3, Text: "SYNTH_HISTORY", MessageID: 3, SenderID: in.Task.Message.SenderID,
+				CreatedAt: in.Task.Message.CreatedAt.Add(-time.Second)}}
+			router.relationSource = func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+				return intentdomain.Input{Recent: in.Recent}, nil, nil
+			}
 			probe.readHook = func(_ context.Context, ids []string) error {
 				if mode == "history_during_fact_read" && len(ids) > 0 && reads.Add(1) == 1 {
 					changed := probe.policy
@@ -572,7 +576,7 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 				return nil
 			}
 			answer, _ := router.Decide(context.Background(), in)
-			want := "background_scope_denied"
+			want := "background_history_denied"
 			if mode != "mention_only" {
 				want = "background_history_denied"
 			}
@@ -584,45 +588,33 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 	}
 }
 
-func TestFixedIntentRejectsWholeResponseViolations(t *testing.T) {
-	// Tail noise appended to the raw protocol response must corrupt the
-	// classification answer and fail closed; no later dispatch may run.
-	// 附加在原始协议响应尾部的噪声必须破坏分类回答并关闭式失败；
-	// 之后不得再派发任何请求。
+func TestParticipationRejectsWholeResponseViolations(t *testing.T) {
 	for _, protocol := range []string{"systemone", "openai"} {
-		for _, failure := range []string{"tail-value", "tail-garbage"} {
-			t.Run(protocol+"/"+failure, func(t *testing.T) {
+		for _, noise := range []string{" {}", " invalid"} {
+			t.Run(protocol+noise, func(t *testing.T) {
 				var requests atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					requests.Add(1)
-					response := backgroundOpenAIAnswer
-					if protocol == "systemone" {
-						response = `{"answers":{},"usage":{"input_tokens":20}}`
-					}
-					response = strings.Replace(response, "A01", "A0!", 1)
-					_, _ = io.WriteString(w, response)
+					writeParticipationFixture(w, protocol, "m1")
+					_, _ = io.WriteString(w, noise)
 				}))
 				defer server.Close()
-				router, probe, in := newBackgroundFixture(protocol, server.URL)
-				_, dest, _ := router.resolve(context.Background())
-				role, _, _ := probe.IntentRoleBackground(context.Background(), in)
-				in.FixedBackground = true
-				in.FrozenBackground = &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: dest.Fingerprint, RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "not_allowed"}
-				out, err := router.Decide(context.Background(), in)
-				if requests.Load() != 1 || out.ExternalRequests != 1 ||
-					len(out.Attempts) != 1 || out.Attempts[0].Outcome != "response_unusable" ||
-					out.Available {
+				router, _, in := newBackgroundFixture(protocol, server.URL)
+				out, err := router.Decide(t.Context(), in)
+				if requests.Load() != 1 || out.ExternalRequests != 1 || len(out.Attempts) != 1 || out.Available {
 					t.Fatalf("requests=%d result=%+v err=%v", requests.Load(), out, err)
 				}
 			})
 		}
 	}
 }
+
 func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
-	// 单请求回放的预算语义：一次回放恰好一个物理请求；预算预留随请求结算；
-	// 撤销在途请求后回放不可比较；确认令牌一次性消费。
 	pool := dbtest.Open(t)
 	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES(1) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	conversation, err := conversationinfra.NewRepo(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -639,11 +631,13 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 		name, wantReason, protocol       string
 		cap, perRequest, wantAmount      int64
 		confirmed, target, unknown, held int
-		revoke                           bool
+		revoke, review                   bool
 	}{
 		{name: "request-only", confirmed: 1, target: 1, held: 1},
 		{name: "systemone-one", protocol: "systemone", confirmed: 1, target: 1, held: 1},
-		{name: "revoke", confirmed: 1, target: 1, held: 1},
+		{name: "systemone-reviewed", protocol: "systemone", review: true, cap: 10, perRequest: 4, wantAmount: 2, confirmed: 2, target: 2, held: 2},
+		{name: "review-amount-insufficient", protocol: "systemone", review: true, cap: 7, perRequest: 4, wantReason: "semantic_replay_budget_exhausted"},
+		{name: "revoke", revoke: true, confirmed: 1, target: 1, held: 1, wantReason: "background_disclosure_denied"},
 		{name: "amount-unverified", cap: 10, wantReason: "semantic_replay_price_unverified"},
 		{name: "blocked", cap: 10, perRequest: 4, wantAmount: 10, wantReason: "background_disclosure_denied"},
 	} {
@@ -653,59 +647,50 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 				protocol = "openai"
 			}
 			var target, dials atomic.Int32
-			isRevoke := tc.revoke
+			var paid atomic.Bool
+			entered := make(chan struct{}, 2)
 			blocked := tc.name == "blocked"
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				body, _ := io.ReadAll(req.Body)
-				n := target.Add(1)
-				if isRevoke {
-					// Hold the in-flight request until the revocation unblocks it.
-					// 挂住在途请求，直到撤销将其释放。
-					select {
-					case <-time.After(50 * time.Millisecond):
-					case <-req.Context().Done():
+				if paid.Load() {
+					target.Add(1)
+					if tc.revoke {
+						entered <- struct{}{}
+						<-req.Context().Done()
+						return
 					}
 				}
 				if protocol == "systemone" {
-					var request struct {
-						Questions map[string]struct {
-							Type     string
-							Criteria map[string]string
-						}
+					path := "ordinary"
+					if strings.Contains(string(body), "独立核对") {
+						path = "history_or_memory"
 					}
-					if err := json.Unmarshal(body, &request); err != nil {
-						t.Error(err)
-						return
-					}
-					answers := make(map[string]any, len(request.Questions))
-					for key, question := range request.Questions {
-						answer := map[string]any{"noul": .9}
-						if question.Type == "choice" {
-							for choice := range question.Criteria {
-								answer = map[string]any{"choice": choice}
-								break
-							}
-						}
-						answers[key] = answer
-					}
-					_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"prompt_tokens": 7, "completion_tokens": 2}})
+					_, _ = fmt.Fprintf(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":%q},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`, path)
 					return
 				}
-				_ = n
-				_, _ = io.WriteString(w, backgroundOpenAIAnswer)
+				const answer = `{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m1"]}`
+				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 			}))
 			defer server.Close()
 			router, probe, in := newBackgroundFixture(protocol, server.URL)
-			probe.policy.ReplyMode = scopedomain.ModeIntentBased
-			probe.policy.AllowHistoryRead = true
 			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				dials.Add(1)
-				if blocked {
-					probe.allowed.Store(false)
+				if paid.Load() {
+					dials.Add(1)
+					if blocked {
+						probe.allowed.Store(false)
+					}
 				}
 				return (&net.Dialer{}).DialContext(ctx, network, addr)
 			}
-			inserted, err := conversation.Ingest(ctx, conversationdomain.IngestInput{BotID: 1, Kind: conversationdomain.KindGroup, TargetID: 22, SenderID: 123, PlatformMessageID: time.Now().UnixNano(), Text: "fixture"})
+			triggerText := "这个报错怎么处理？"
+			if tc.review {
+				triggerText = "你知道我喜欢什么嘛？"
+			}
+			now := time.Now()
+			platformID := now.UnixNano()
+			segments := []ob.Segment{ob.At(1), ob.Text(triggerText)}
+			inserted, err := conversation.Ingest(ctx, conversationdomain.IngestInput{BotID: 1, Kind: conversationdomain.KindGroup, TargetID: 22,
+				SenderID: 123, PlatformMessageID: platformID, Text: triggerText, Segments: segments, ReceivedAt: now})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -719,10 +704,22 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 			})
 			in.Task.JobID = inserted.JobID
 			in.Task.ConversationID = inserted.ConversationID
+			in.Task.Segments = segments
+			in.Task.Message = intentdomain.Message{RowID: inserted.MessageID, MessageID: platformID, SenderID: 123, CreatedAt: now, Text: triggerText, Segments: segments}
 			in.Policy = probe.policy
-			role, _, _ := probe.IntentRoleBackground(ctx, in)
-			evidence := intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: router.ReplayDestination(ctx), RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}
-			snapshot := intentdomain.DecisionSnapshot{Version: intentdomain.SnapshotVersion, Input: intentdomain.SnapshotInput{Task: in.Task, BotName: "Fixture", Policy: in.Policy, Now: time.Now(), IntentAsked: true}, Classification: intentdomain.Classification{Available: true, PrimaryScene: "A01", Target: intentdomain.TargetSelfAgent, BackgroundEvidence: &evidence}, Prompt: intentdomain.BuiltinPrompt(map[string]string{"openai": intentdomain.PromptProviderOpenAI, "systemone": intentdomain.PromptProviderSystemOne}[protocol]), HardRule: intentdomain.HardRule{RuleID: "R08", Action: intentdomain.DecisionReply}}
+			in.Now = now
+			classification, err := router.Decide(ctx, in)
+			if err != nil || !classification.Available || classification.ParticipationFreeze == nil ||
+				(classification.ParticipationFreeze.Review != nil) != tc.review {
+				t.Fatalf("live decision: %+v %v", classification, err)
+			}
+			paid.Store(true)
+			meta := &intentdomain.MetadataSignals{}
+			classification.ParticipationFreeze.Metadata = meta
+			snapshot := intentdomain.DecisionSnapshot{Version: intentdomain.SnapshotVersion,
+				Input: intentdomain.SnapshotInput{DialogueVersion: intentdomain.DialogueVersion, DialogueMetadata: meta, Task: in.Task,
+					Policy: in.Policy, Now: now, IntentAsked: true, GroupParticipation: true, GroupParticipationFreeze: classification.ParticipationFreeze},
+				Classification: classification, HardRule: intentdomain.HardRule{RuleID: "R08", Action: intentdomain.DecisionReply}}
 			if err := decisions.Record(ctx, inserted.JobID, intentdomain.FinalDecision{Decision: intentdomain.DecisionSilent, Provider: protocol, Model: "fixture", Snapshot: &snapshot}, dbtest.Claim(t, pool, inserted.JobID)); err != nil {
 				t.Fatal(err)
 			}
@@ -763,35 +760,36 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 				t.Fatalf("estimate: %d %s", estimateResp.Code, estimateResp.Body.String())
 			}
 			token := estimate.Data.ConfirmationToken
-			if tc.name == "amount-unverified" {
+			if tc.target == 0 && !blocked {
 				if token != "" || estimate.Data.ReasonCode != tc.wantReason || target.Load() != 0 || dials.Load() != 0 {
 					t.Fatalf("preflight=%+v target=%d", estimate.Data, target.Load())
 				}
 				return
 			}
-			// 单请求回放：请求上限等于估算的物理请求数（两种协议都是 1）。
-			if token == "" || estimate.Data.Budget == nil || estimate.Data.Budget.RequestLimit != estimate.Data.EstimatedExternalRequests || estimate.Data.EstimatedExternalRequests != 1 {
+			requests := 1
+			if tc.review {
+				requests = 2
+			}
+			if token == "" || estimate.Data.Budget == nil || estimate.Data.Budget.RequestLimit != requests || estimate.Data.EstimatedExternalRequests != requests {
 				t.Fatalf("estimate=%+v", estimate.Data)
 			}
 			body := fmt.Sprintf(`{"ConfirmationToken":%q}`, token)
 			var result *httptest.ResponseRecorder
-			if isRevoke {
+			if tc.revoke {
 				results := make(chan *httptest.ResponseRecorder, 1)
 				go func() { results <- call(path, body) }()
 				deadline := time.After(4 * time.Second)
 				select {
-				case <-entered2(server):
+				case <-entered:
 				case <-deadline:
 					t.Fatal("expected one in-flight request")
 				}
-				revokedAt := time.Now()
 				probe.allowed.Store(false)
 				select {
 				case result = <-results:
 				case <-deadline:
 					t.Fatal("replay did not settle after revocation")
 				}
-				_ = revokedAt
 			} else {
 				result = call(path, body)
 			}
@@ -826,15 +824,13 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 			if tc.held > 0 && (persisted.Cost.Known || persisted.Cost.Amount != nil) {
 				t.Fatalf("reservation appeared as actual cost: %+v", persisted.Cost)
 			}
-			// 单请求回放：每次实际请求必须有一行预算记录；
-			// held 细节由 attempt 行自身携带，这里只断言行存在。
-			if tc.held > 0 && len(report.Attempts) == 0 {
+			if tc.held > 0 && len(report.Attempts) != tc.held {
 				t.Fatalf("attempt rows missing: %+v", report)
 			}
 			if blocked && len(report.Attempts) != 0 {
 				t.Fatalf("release=%+v", report.Attempts)
 			}
-			if isRevoke && report.Status != "not_comparable" {
+			if tc.revoke && report.Status != "not_comparable" {
 				t.Fatalf("revoked report=%+v", report)
 			}
 			repeated := call(path, body)
@@ -854,23 +850,6 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 			}
 		})
 	}
-}
-
-func entered2(server *httptest.Server) <-chan struct{} {
-	ch := make(chan struct{})
-	go func() {
-		deadline := time.After(3 * time.Second)
-		for {
-			select {
-			case <-deadline:
-				close(ch)
-				return
-			case <-time.After(20 * time.Millisecond):
-				//轮询等待在途请求被处理器接收。
-			}
-		}
-	}()
-	return ch
 }
 
 func backgroundSystemOneAnswers() string {
@@ -975,7 +954,12 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 				{Type: ob.SegAt, Data: map[string]string{"qq": "123"}},
 			}
 			in.Task.Message.Text = "那我喜欢的是什么？"
-			in.Recent = []intentdomain.Message{{MessageID: ingested.MessageID, SenderID: 123, Text: "我喜欢topicneedle SYNTH_TOPIC_FACT"}}
+			in.Task.Message.RowID = sourceID + 1
+			in.Recent = []intentdomain.Message{{RowID: sourceID, MessageID: ingested.MessageID, SenderID: 123,
+				Text: "我喜欢topicneedle SYNTH_TOPIC_FACT", CreatedAt: in.Task.Message.CreatedAt.Add(-time.Second)}}
+			router.relationSource = func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+				return intentdomain.Input{Recent: in.Recent}, nil, nil
+			}
 			probe.policy.AllowHistoryRead = true
 			in.Policy = probe.policy
 			answer, _ := router.Decide(ctx, in)

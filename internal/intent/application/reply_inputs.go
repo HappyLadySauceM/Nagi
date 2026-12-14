@@ -49,9 +49,9 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 	if result.OriginRowID == 0 {
 		return nil
 	}
-	wire, valid := DecodeGroupParticipation(window, []byte(freeze.First.Response))
+	wire, valid := frozenParticipationAnswer(freeze, window)
 	answer := snapshot.Classification
-	if answer.Available && valid &&
+	if answer.Available && valid && answer.GroupParticipation != nil && answer.GroupParticipation.PendingRequestBound &&
 		slices.Contains(wire.Refs, window.PendingRequestID) && slices.Contains(wire.Refs, window.TriggerID) {
 		addressee := wire.Addressee
 		confirmedRedirect := wire.Addressee == "other"

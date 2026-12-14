@@ -2,8 +2,10 @@ package application
 
 import (
 	"context"
-	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"testing"
+	"time"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
 func TestNameReferenceDoesNotForceReply(t *testing.T) {
@@ -15,13 +17,13 @@ func TestNameReferenceDoesNotForceReply(t *testing.T) {
 			h := newEngineHarness(t)
 			h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "test" }
 			task := groupTask(404)
-			task.Message.Text = tc.text
-			h.classifier.answer = []domain.Classification{sceneAnswer("A02", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent })}
+			task.Message.Text, task.Message.CreatedAt = tc.text, time.Now()
+			h.decider.semantic = nameCallAnswer(t, "bot")
 			if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 				t.Fatal(err)
 			}
 			d := h.recorder.decisions[len(h.recorder.decisions)-1]
-			if (d.Decision == domain.DecisionReply) != tc.reply || !tc.reply && d.ReasonCode != "name_reference_only" {
+			if (d.Decision == domain.DecisionReply) != tc.reply {
 				t.Fatalf("%+v", d)
 			}
 		})

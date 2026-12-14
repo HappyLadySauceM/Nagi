@@ -89,7 +89,7 @@ func projectTurnLink(t *testing.T, input pilotInput, mentions [][]string) (app.R
 	var active []contracts.InteractionSnapshot
 	for _, c := range input.State.Candidates {
 		src, reply := byID[c.SourceID], byID[c.ReplyID]
-		active = append(active, contracts.InteractionSnapshot{ID: c.ID, BotID: bot, GroupID: group, ConversationID: input.ID, OwnerSenderID: src.SenderID,
+		active = append(active, contracts.InteractionSnapshot{ID: c.ID, BotID: bot, Kind: "group", TargetID: group, ConversationID: input.ID, OwnerSenderID: src.SenderID,
 			OpenedAt: reply.CreatedAt, LastActivityAt: reply.CreatedAt, ExpiresAt: reply.CreatedAt.Add(time.Minute),
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: src.RowID, ReplyMessageRowID: reply.RowID, SourceAt: src.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: "synthetic-" + c.ID}}})
 	}
@@ -107,7 +107,8 @@ func projectTurnLink(t *testing.T, input pilotInput, mentions [][]string) (app.R
 	turns := map[string]turnLinkBinding{}
 	for i, interaction := range in.Interactions {
 		c, snapshot := input.State.Candidates[i], active[i]
-		if len(interaction.Turns) != 1 || interaction.Turns[0] != (app.RelationShadowTurn{SourceID: c.SourceID, ReplyID: c.ReplyID}) || snapshot.OwnerSenderID != trigger.SenderID || turns[c.ReplyID].Interaction != "" {
+		if len(interaction.Turns) != 1 || interaction.Turns[0].SourceID != c.SourceID || interaction.Turns[0].ReplyID != c.ReplyID ||
+			snapshot.OwnerSenderID != trigger.SenderID || turns[c.ReplyID].Interaction != "" {
 			t.Fatal("synthetic interaction crosswalk mismatch")
 		}
 		turns[c.ReplyID] = turnLinkBinding{Antecedent: c.ReplyID, Source: c.SourceID, Owner: messages[len(messages)-1].Sender, Target: "self_agent", Interaction: snapshot.ID, Receipt: snapshot.CompletedTurns[0].OutboundID,

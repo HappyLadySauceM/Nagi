@@ -330,7 +330,46 @@ func TestFlowReturnsFixedDefinition(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &data); err != nil {
 		t.Fatalf("decode flow: %v", err)
 	}
-	if data.FlowVersion != intentdomain.FlowVersion || len(data.Nodes) != 6 || len(data.Edges) != 7 {
+	if data.FlowVersion != intentdomain.FlowVersion || len(data.Nodes) != 6 || len(data.Edges) != 8 {
 		t.Fatalf("flow = %+v", data)
+	}
+}
+
+func TestDialogueEvidenceOnlyShowsRetainedSources(t *testing.T) {
+	record := intentcontracts.DecisionRecord{FlowVersion: intentdomain.FlowVersion, Steps: []intentcontracts.DecisionStep{
+		{NodeID: intentdomain.NodeContext, Detail: map[string]any{"TurnRefs": []any{"m1", "m2"}}},
+		{NodeID: intentdomain.NodeReview, Detail: map[string]any{
+			"EvidenceRefs": []any{"m1", "m2"},
+			"Judgment":     map[string]any{"addressee": "bot", "refs": []any{"m1", "m2"}},
+		}},
+	}}
+	input := intentdomain.SnapshotInput{Task: intentdomain.Task{Kind: "private"}}
+	input.Policy.AllowHistoryRead = true
+	input.GroupParticipationFreeze = &intentdomain.GroupParticipationFreeze{
+		Version: intentdomain.GroupParticipationFreezeVersion,
+		Window:  json.RawMessage(`{"trigger_id":"m1","messages":[{"id":"m1","text":"retained source"},{"id":"m2","text":"revoked source"}]}`),
+		Messages: []intentdomain.ParticipationMessage{
+			{Alias: "m1", RowID: 101, PlatformMessageID: 10, SenderID: 11},
+			{Alias: "m2", RowID: 102, PlatformMessageID: 20, SenderID: 11},
+		},
+	}
+	messages := []map[string]any{{"MessageID": int64(10), "SenderID": int64(11), "Text": "retained source"}}
+	checked := map[int64]int{}
+	attachDialogueEvidence(record, input, messages, func(row int64) bool {
+		checked[row]++
+		return row == 101
+	})
+	for _, step := range record.Steps {
+		if len(step.Evidence) != 1 || step.Evidence[0].Text != "retained source" || step.Evidence[0].Kind != "m1" {
+			t.Fatalf("step = %+v", step)
+		}
+	}
+	payload, err := json.Marshal(record.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked[101] != 1 || checked[102] != 1 || strings.Contains(string(payload), "revoked source") ||
+		strings.Contains(string(payload), "SenderID") || strings.Contains(string(payload), "m2") {
+		t.Fatalf("checked = %+v, steps = %s", checked, payload)
 	}
 }

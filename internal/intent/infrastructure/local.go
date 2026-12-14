@@ -183,6 +183,10 @@ func classificationUserPrompt(state string, requireFocus bool) string {
 // chat performs one OpenAI-compatible chat completion request.
 // chat 执行一次 OpenAI 兼容的对话补全请求。
 func (c *LocalClient) chat(ctx context.Context, systemPrompt string, userContent any, usage *semanticUsageCounter) (string, error) {
+	return c.chatResponse(ctx, systemPrompt, userContent, usage, false)
+}
+
+func (c *LocalClient) chatResponse(ctx context.Context, systemPrompt string, userContent any, usage *semanticUsageCounter, strict bool) (string, error) {
 	effort := "none"
 	if c.Config.Thinking {
 		effort = c.Config.ReasoningEffort
@@ -241,7 +245,7 @@ func (c *LocalClient) chat(ctx context.Context, systemPrompt string, userContent
 		} `json:"choices"`
 		Usage json.RawMessage `json:"usage"`
 	}
-	if err := decodeSemanticResponse(resp.Body, &parsed, false); err != nil {
+	if err := decodeSemanticResponse(resp.Body, &parsed, strict); err != nil {
 		return "", fmt.Errorf("local: decode response: %w", err)
 	}
 	usage.add(parseSemanticUsage(parsed.Usage))

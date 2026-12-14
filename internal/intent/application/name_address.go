@@ -56,7 +56,7 @@ func participationNameText(message domain.Message, botID int64) string {
 	return text.String()
 }
 
-func inspectParticipationName(text string, names map[string]string) domain.GroupNameAddress {
+func inspectParticipationName(text string, names map[string]string, recognizeGroupRedirect bool) domain.GroupNameAddress {
 	text = strings.ToLower(strings.TrimSpace(text))
 	aliases := make([]string, 0, len(names))
 	for _, name := range names {
@@ -96,6 +96,9 @@ func inspectParticipationName(text string, names map[string]string) domain.Group
 	}
 	called, reference := domain.NameCall(text, names)
 	best.Weak = !reference && (called || trailingNameCall(text, names))
+	if recognizeGroupRedirect && best.Reason == "" && addressShifts(text, aliases) {
+		best.Reason = domain.AddressRedirect
+	}
 	return best
 }
 

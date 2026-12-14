@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -12,6 +13,228 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
+
+func TestDialogueParticipationDeliveredTurnConflicts(t *testing.T) {
+	const first = `{"addressee":"other","relation":"new","response_need":"none","reply_path":"ordinary","control":"none","refs":["m14","m12","m13"]}`
+	const reviewedNew = `{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"history_or_memory","control":"none","refs":["m14","m12","m13"]}`
+	for _, tc := range []struct {
+		name      string
+		change    func(*RelationShadowInput)
+		reviewed  string
+		reviewErr error
+		want      domain.Decision
+		bound     bool
+		calls     int
+		status    string
+	}{
+		{name: "decision 85 new personal topic", reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
+		{name: "same question binds the verified turn", reviewed: strings.Replace(reviewedNew, `"new"`, `"continuation"`, 1), want: domain.DecisionReply, bound: true, calls: 1, status: "applied"},
+		{name: "request without punctuation", change: func(in *RelationShadowInput) { in.Messages[2].Text = "帮我查天气" },
+			reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
+		{name: "an independently determined other recipient stays silent", reviewed: first, want: domain.DecisionSilent, calls: 1, status: "applied"},
+		{name: "invalid review preserves the first answer", reviewed: `{}`, want: domain.DecisionSilent, calls: 1, status: "invalid_answer"},
+		{name: "review timeout preserves the first answer", reviewErr: context.DeadlineExceeded, want: domain.DecisionSilent, calls: 1, status: "timeout"},
+		{name: "acknowledgment remains silent", change: func(in *RelationShadowInput) { in.Messages[2].Text = "谢谢你啦" }, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "unrelated interruption remains reviewable", change: func(in *RelationShadowInput) {
+			in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "b1", Sender: "member_2", PlatformMessageID: 105, AtMS: -1900, Text: "刚想起来，明天放假"})
+			in.Interactions[0].Turns[0].Interrupted = true
+		}, reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
+		{name: "earlier truncation does not invalidate complete evidence", change: func(in *RelationShadowInput) { in.HistoryGap = true },
+			reviewed: reviewedNew, want: domain.DecisionReply, calls: 1, status: "applied"},
+		{name: "clear foreign vocative", change: func(in *RelationShadowInput) { in.Messages[2].Text = "老周，你周末有空吗？" }, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "foreign reference wins", change: func(in *RelationShadowInput) {
+			in.Messages = slices.Insert(in.Messages, 2, RelationShadowMessage{ID: "b1", Sender: "member_2", PlatformMessageID: 105, AtMS: -1900, Text: "刚想起来，明天放假"})
+			in.Messages[3].QQ.Replies = []string{"b1"}
+		}, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "quoted report does not trigger", change: func(in *RelationShadowInput) {
+			in.Messages[2].Text = "她问过：“你知道我喜欢什么吗？”"
+		}, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "expired turn", change: func(in *RelationShadowInput) { in.RecentExpired, in.Interactions = in.Interactions, nil }, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "different speaker", change: func(in *RelationShadowInput) { in.Messages[0].Sender = "member_2" }, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "multiple current candidates", change: func(in *RelationShadowInput) {
+			in.Interactions = append(in.Interactions, RelationShadowInteraction{ID: "i2"})
+		}, want: domain.DecisionSilent, status: "not_needed"},
+		{name: "history permission prevents using a turn", change: func(in *RelationShadowInput) { in.HistoryAllowed = false }, want: domain.DecisionSilent, status: "not_needed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := dialogue85Window()
+			if tc.change != nil {
+				tc.change(&window)
+			}
+			initial, reviews := 0, 0
+			got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
+				initial++
+				return []byte(first), nil
+			}, func(in ParticipationReview) ([]byte, error) {
+				reviews++
+				if in.Window.TriggerID != "m14" || len(in.Window.Messages) != len(window.Messages) {
+					t.Fatalf("复核收到非必要证据：%+v", in.Window)
+				}
+				return []byte(tc.reviewed), tc.reviewErr
+			})
+			input := domain.Input{GroupParticipation: true, Task: domain.Task{Kind: "group", BotID: 9},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: window.HistoryAllowed, ReplyMode: scope.ModeIntentBased}}
+			rule := domain.EvaluateHardRules(input, got, domain.MetadataSignals{})
+			p := got.GroupParticipation
+			if err != nil || initial != 1 || reviews != tc.calls || rule.Action != tc.want || p.CandidateBound != tc.bound ||
+				p.Closure != nil || audit.ReviewStatus != tc.status {
+				t.Fatalf("rule=%+v participation=%+v first=%d review=%d audit=%+v error=%v", rule, p, initial, reviews, audit, err)
+			}
+			if tc.want == domain.DecisionReply && (!tc.bound && (len(p.EvidenceMessageIDs) != 1 || p.Binding != nil) ||
+				p.ReplyPath != domain.ReplyPathHistory || got.Control != domain.ControlNone) {
+				t.Fatalf("被复核的新请求继承旧材料或路由错误：%+v", p)
+			}
+		})
+	}
+}
+
+func TestDialogueReviewUsesOnlyTheDisputedEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		reason, text, addressee, need string
+		change                        func(*RelationShadowInput)
+	}{
+		{DialogueConflictInvitation, "你觉得呢", "bot", "none", func(in *RelationShadowInput) {
+			in.Interactions[0].Turns[0].Kind = "invitation"
+		}},
+		{DialogueConflictQuote, "这怎么解释？", "unknown", "needed", func(in *RelationShadowInput) {
+			in.Messages[1].PlatformMessageID = -113
+			in.Messages[2].QQ.Replies = []string{"m13"}
+			in.Interactions = nil
+		}},
+		{DialogueConflictPreference, "nagi 你知道我喜欢什么嘛", "bot", "needed", func(in *RelationShadowInput) {
+			in.Interactions = nil
+		}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			window := dialogue85Window()
+			window.Messages[2].Text = tc.text
+			tc.change(&window)
+			window.Messages = append([]RelationShadowMessage{{ID: "m11", Sender: "member_2", Text: "EXCLUDED_OLD_TOPIC"}}, window.Messages...)
+			raw, _ := json.Marshal(GroupParticipationWire{Addressee: tc.addressee, Relation: "new", ResponseNeed: tc.need,
+				ReplyPath: domain.ReplyPathOrdinary, Control: "none", Refs: []string{"m14"}})
+			got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw, nil }, func(plan ParticipationReview) ([]byte, error) {
+				request := plan.Request()
+				if !slices.Equal(plan.Reasons, []string{tc.reason}) || strings.Contains(string(request.State), "EXCLUDED_OLD_TOPIC") ||
+					strings.Contains(string(request.State), `"response_need"`) || strings.Contains(string(request.State), "reply_path") {
+					t.Fatalf("review included an old topic or the initial answer: %+v", request)
+				}
+				return []byte(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"history_or_memory","control":"none","refs":["m14"]}`), nil
+			})
+			if err != nil || !got.Available || got.GroupParticipation.Relation != domain.GroupRelationDirected ||
+				got.GroupParticipation.ReplyPath != domain.ReplyPathHistory || audit.ReviewStatus != "applied" {
+				t.Fatalf("classification=%+v audit=%+v err=%v", got.GroupParticipation, audit, err)
+			}
+		})
+	}
+}
+
+func TestDialogueProtocolMentionCorrectsRecipientWithoutControl(t *testing.T) {
+	window := dialogue85Window()
+	window.Messages[2].QQ.Mentions = []string{"agent"}
+	first := func() ([]byte, error) {
+		return []byte(`{"addressee":"other","relation":"new","response_need":"needed","reply_path":"history_or_memory","control":"none","refs":["m14"]}`), nil
+	}
+	got, audit, err := RunDialogueParticipation(window, first, nil)
+	if err != nil || !got.Available || got.GroupParticipation.Relation != domain.GroupRelationDirected || audit.Final.Addressee != "bot" {
+		t.Fatalf("explicit mention was ignored: %+v / %+v / %v", got.GroupParticipation, audit, err)
+	}
+	window.Messages[2].Text = "老周，你帮我看看？"
+	got, _, err = RunDialogueParticipation(window, first, nil)
+	if err != nil || !got.Available || got.GroupParticipation.Relation != domain.GroupRelationOther {
+		t.Fatalf("verified redirect was ignored: %+v / %v", got.GroupParticipation, err)
+	}
+}
+
+func TestDialogueExitDoesNotResurrectAnImplicitTurn(t *testing.T) {
+	const directed = `{"addressee":"bot","relation":"continuation","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m14","m12","m13"]}`
+	const other = `{"addressee":"other","relation":"new","response_need":"none","reply_path":"ordinary","control":"none","refs":["m14"]}`
+	for _, tc := range []struct {
+		name, kind, text, raw string
+		mentions              []string
+		superseded, quote     bool
+		wantExit, wantBinding bool
+	}{
+		{name: "confirmed redirect", kind: "group", text: "member_2 你怎么看？", raw: other, mentions: []string{"member_2"}, wantExit: true},
+		{name: "explicit vocative overrides a mistaken continuation", kind: "group", text: "老周，你帮我看看？", raw: directed, wantExit: true},
+		{name: "explicit vocative overrides a mistaken new request", kind: "group", text: "老周，你帮我看看？",
+			raw: strings.Replace(directed, `"continuation"`, `"new"`, 1), wantExit: true},
+		{name: "foreign name alone in a quotation", kind: "group", text: "他发过“member_2 你怎么看？”", raw: other, mentions: []string{"member_2"}},
+		{name: "model other without redirect", kind: "group", text: "你觉得呢？", raw: other},
+		{name: "private gratitude", kind: "private", text: "谢谢", raw: other, wantExit: true},
+		{name: "private acknowledgment", kind: "private", text: "嗯", raw: other},
+		{name: "implicit reuse after leaving", kind: "group", text: "追问同一问题", raw: directed, superseded: true},
+		{name: "explicit reuse after leaving", kind: "group", text: "追问同一问题", raw: directed, superseded: true, quote: true, wantBinding: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := dialogue85Window()
+			window.ConversationKind = tc.kind
+			window.Interactions[0].ConversationSuperseded = tc.superseded
+			window.Messages[2].Text = tc.text
+			window.Messages[2].QQ.Mentions = tc.mentions
+			if tc.quote {
+				window.Messages[2].QQ.Replies = []string{"m13"}
+			}
+			got, _, err := RunDialogueParticipation(window, func() ([]byte, error) { return []byte(tc.raw), nil }, nil)
+			p := got.GroupParticipation
+			if err != nil || p == nil || (p.ConversationExit != nil) != tc.wantExit || (p.Binding != nil) != tc.wantBinding {
+				t.Fatalf("participation=%+v err=%v", p, err)
+			}
+			if tc.kind == "group" && tc.wantExit && p.Relation != domain.GroupRelationOther {
+				t.Fatalf("a known change of recipient still produced an addressed reply: %+v", p)
+			}
+			if tc.superseded && !tc.quote && (p.Relation == domain.GroupRelationContinuation || p.Relation == domain.GroupRelationDirected) {
+				t.Fatalf("left conversation regained implicit address: %+v", p)
+			}
+		})
+	}
+}
+
+func TestExplicitNewRequestRestartsConversationWithoutOldMaterials(t *testing.T) {
+	window := dialogue85Window()
+	window.Messages[2].Text = "Nagi，最近一周有什么比赛？"
+	first := func() ([]byte, error) {
+		return []byte(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m14","m12","m13"]}`), nil
+	}
+	answer, _, err := RunDialogueParticipation(window, first, nil)
+	p := answer.GroupParticipation
+	if err != nil || p.ConversationBinding == nil || p.ConversationBinding.SourceRowID != 12 || !p.ConversationRestart ||
+		p.Binding != nil || !slices.Equal(p.EvidenceMessageIDs, []int64{114}) {
+		t.Fatalf("explicit restart inherited old materials or failed to identify the preceding conversation: %+v %v", p, err)
+	}
+	window.Interactions[0].ConversationSuperseded = true
+	window.Interactions = append(window.Interactions, RelationShadowInteraction{ID: "i2", interactionID: "restarted", version: 1,
+		Turns: []RelationShadowTurn{{SourceID: "m14", ReplyID: "m15", Kind: "general", Current: true, sourceRowID: 14, replyRowID: 15}}})
+	window.TriggerID = "m16"
+	window.Messages[2].AtMS = -23000
+	window.Messages = append(window.Messages,
+		RelationShadowMessage{ID: "m15", Sender: "agent", PlatformMessageID: -115, AtMS: -22260, Text: "我查到了两场。"},
+		RelationShadowMessage{ID: "m16", Sender: "member_1", PlatformMessageID: 116, Text: "你知道我喜欢吃什么嘛？"})
+	calls := 0
+	initial := func() ([]byte, error) {
+		return []byte(`{"addressee":"other","relation":"new","response_need":"none","reply_path":"ordinary","control":"none","refs":["m16","m14","m15"]}`), nil
+	}
+	answer, _, err = RunDialogueParticipation(window, initial, func(review ParticipationReview) ([]byte, error) {
+		calls++
+		if review.turn == nil || review.turn.SourceID != "m14" || review.turn.ReplyID != "m15" || len(review.Window.Messages) != 3 {
+			t.Fatalf("the second explicit contact is no longer the unique head: %+v", review)
+		}
+		return []byte(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"history_or_memory","control":"none","refs":["m16","m14","m15"]}`), nil
+	})
+	if err != nil || calls != 1 || answer.GroupParticipation.ReplyPath != domain.ReplyPathHistory ||
+		answer.GroupParticipation.ConversationBinding == nil || answer.GroupParticipation.ConversationBinding.SourceRowID != 14 {
+		t.Fatalf("newly established chat did not support an unaddressed follow-up: %+v calls=%d error=%v", answer, calls, err)
+	}
+}
+
+func dialogue85Window() RelationShadowInput {
+	return RelationShadowInput{ConversationKind: "group", HistoryAllowed: true, SelfSender: "agent", SelfNames: map[string]string{"call": "nagi"}, TriggerID: "m14",
+		Messages: []RelationShadowMessage{
+			{ID: "m12", Sender: "member_1", PlatformMessageID: -112, AtMS: -23000, Text: "nagi 在不在？", rowID: 12, senderID: 1},
+			{ID: "m13", Sender: "agent", PlatformMessageID: 113, AtMS: -22260, Text: "在，怎么啦？", rowID: 13, senderID: 9},
+			{ID: "m14", Sender: "member_1", PlatformMessageID: 114, Text: "你知道我喜欢吃什么嘛？", rowID: 14, senderID: 1},
+		}, Interactions: []RelationShadowInteraction{{ID: "i1", interactionID: "delivered", version: 2,
+			Turns: []RelationShadowTurn{{SourceID: "m12", ReplyID: "m13", Current: true, Kind: "general", sourceRowID: 12, replyRowID: 13}}}}}
+}
 
 func TestGroupParticipationSingleDecision(t *testing.T) {
 	type scenario struct {
@@ -59,7 +282,7 @@ func TestGroupParticipationSingleDecision(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := 0
-			got, err := RunGroupParticipation(in, func() ([]byte, error) { calls++; return raw, nil })
+			got, _, err := RunDialogueParticipation(in, func() ([]byte, error) { calls++; return raw, nil }, nil)
 			p := got.GroupParticipation
 			if tc.finalAddressee == "" {
 				tc.finalAddressee = tc.addressee
@@ -193,21 +416,6 @@ func TestGroupParticipationNameDoesNotGrantControlOrBypassPolicy(t *testing.T) {
 	}
 }
 
-func TestVerifiedNameIsFinalForSendReview(t *testing.T) {
-	window := participationTestWindow()
-	window.Messages[3].Text = "我想问下nagi你怎么看"
-	answer := ParseGroupParticipation(window, []byte(`{"addressee":"other","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m4"]}`))
-	input := domain.Input{Task: domain.Task{Kind: "group", Message: domain.Message{Text: window.Messages[3].Text}}}
-	decision := domain.FinalDecision{Decision: domain.DecisionReply, ReasonCode: domain.ReasonSceneDirected}
-	if verifyReplyRecipientBeforeSend(input, answer, domain.MetadataSignals{}, decision) {
-		t.Fatal("已核验的句中呼语退回到临时收话人检查")
-	}
-	answer.GroupParticipation.AddressReason = ""
-	if !verifyReplyRecipientBeforeSend(input, answer, domain.MetadataSignals{}, decision) {
-		t.Fatal("仅出现称呼字符串跳过了收话人检查")
-	}
-}
-
 func TestLegacyTrailingNameCallWithUnicodeCase(t *testing.T) {
 	window := participationTestWindow()
 	window.legacyNameAddress = true
@@ -241,7 +449,7 @@ func TestGroupParticipationStrictFieldsAndRefs(t *testing.T) {
 	}
 	failed := errors.New("upstream unavailable")
 	calls := 0
-	output, err := RunGroupParticipation(in, func() ([]byte, error) { calls++; return nil, failed })
+	output, _, err := RunDialogueParticipation(in, func() ([]byte, error) { calls++; return nil, failed }, nil)
 	if calls != 1 || !errors.Is(err, failed) || output.Available {
 		t.Fatalf("unavailable classifier retried: calls=%d output=%+v err=%v", calls, output, err)
 	}

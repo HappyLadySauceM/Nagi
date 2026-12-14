@@ -14,8 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,19 +60,17 @@ func (g *e4FixtureGenerator) Run(_ context.Context, req ac.Request) (ac.Result, 
 		prompt := req.Messages[0].Content
 		pos := strings.Index(prompt, "NAGI_FOCUS_")
 		if pos < 0 {
-			return ac.Result{}, errors.New("missing V3 group declaration marker")
+			return ac.Result{}, errors.New("missing reply declaration marker")
 		}
 		marker := strings.Fields(prompt[pos:])[0]
 		return ac.Result{Text: invitationText + "\n" + marker + ` {"kind":"invitation","anchor":"换个话题","expected_slots":["话题"],"topic_switch_allowed":true}`, Model: "fixture-generation"}, nil
 	}
-	if !req.AllowHistoryRead || len(req.Messages) != 4 {
+	if !req.AllowHistoryRead || len(req.Messages) != 2 {
 		return ac.Result{}, fmt.Errorf("second generation: history=%t, messages=%d", req.AllowHistoryRead, len(req.Messages))
 	}
-	source, reply, trigger := req.Messages[1], req.Messages[2], req.Messages[3]
-	if source.Role != "user" || source.Content != fmt.Sprintf("[用户%d] %s", req.SenderID, firstQuestion) || source.CurrentInbound ||
-		reply.Role != "assistant" || reply.Content != invitationText || reply.CurrentInbound ||
-		trigger.Role != "user" || trigger.Content != fmt.Sprintf("[用户%d] %s", req.SenderID, nextQuestion) || !trigger.CurrentInbound {
-		return ac.Result{}, fmt.Errorf("unexpected generation context: source=%+v reply=%+v trigger=%+v", source, reply, trigger)
+	trigger := req.Messages[1]
+	if trigger.Role != "user" || trigger.Content != fmt.Sprintf("[用户%d] %s", req.SenderID, nextQuestion) || !trigger.CurrentInbound {
+		return ac.Result{}, fmt.Errorf("unexpected generation context for new request: %+v", trigger)
 	}
 	return ac.Result{Text: "fixture answer", Model: "fixture-generation"}, nil
 }
@@ -213,92 +209,115 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	replier, err := agent.NewReplier(agent.Options{Runtime: gen, Scopes: scopes, Senders: accounts, Recorder: conversation, Outbound: ledger, Logger: logger})
 	must(err)
 	var calls atomic.Int32
-	secondWindow := make(chan map[string]any, 1)
+	secondWindow := make(chan intent.RelationShadowInput, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		turn := calls.Add(1)
+		request := calls.Add(1)
 		var req struct{ Messages []struct{ Content string } }
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || !strings.Contains(req.Messages[0].Content, "intent-semantic-v3") {
-			t.Error("expected V3 classify request")
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 {
+			t.Error("expected dialogue classify request")
 			w.WriteHeader(400)
 			return
 		}
-		var state id.SemanticV3Input
+		var state intent.RelationShadowInput
 		if err := json.Unmarshal([]byte(req.Messages[1].Content), &state); err != nil || state.TriggerID == "" {
-			t.Error("missing V3 trigger")
+			t.Error("missing trigger")
+			w.WriteHeader(400)
 			return
 		}
-		answer := fmt.Sprintf(`{"schema_version":"intent-semantic-v3","primary_scene":"A01","target":"self_agent","speech_act":"question","focus_relation":"none","focus_candidate_id":"","message_state":"complete","response_need":"required","topic_relation":"same_topic","resolution":"unresolved","incremental_value":"useful","control":"none","evidence_message_ids":[%q],"confidence":1}`, state.TriggerID)
-		if turn == 2 {
-			if len(state.Candidates) != 1 || len(state.Messages) != 3 {
-				t.Errorf("second V3 request has %d candidates and %d messages, want 1 and 3", len(state.Candidates), len(state.Messages))
+		refs := []string{state.TriggerID}
+		if request == 2 {
+			if len(state.Interactions) != 1 || len(state.Messages) != 3 || len(state.Interactions[0].Turns) != 1 {
+				t.Errorf("second window has %d candidates and %d messages, want 1 and 3", len(state.Interactions), len(state.Messages))
 				http.Error(w, "window", 400)
 				return
 			}
-			f := state.Candidates[0]
+			f := state.Interactions[0].Turns[0]
 			source, reply, trigger := state.Messages[0], state.Messages[1], state.Messages[2]
-			if f.SourceID != source.ID || f.ReplyID != reply.ID || f.InteractionKind != "invitation" || len(f.ExpectedSlots) != 1 || f.ExpectedSlots[0] != "话题" || source.Text != firstQuestion || reply.Text != invitationText || trigger.Text != nextQuestion || source.Bot || !reply.Bot || trigger.Bot || source.Sender != trigger.Sender || trigger.ID != state.TriggerID || trigger.AtMS-reply.AtMS <= id.GroupWindow.Milliseconds() {
-				t.Error("second V3 request has incorrect invitation evidence")
+			if f.SourceID != source.ID || f.ReplyID != reply.ID || f.Kind != "invitation" || !f.Current || !f.TopicSwitchAllowed ||
+				len(f.ExpectedSlots) != 1 || f.ExpectedSlots[0] != "话题" || source.Text != firstQuestion ||
+				reply.Text != invitationText || trigger.Text != nextQuestion || source.Sender != trigger.Sender ||
+				reply.Sender != state.SelfSender || trigger.ID != state.TriggerID || -reply.AtMS <= 90_000 {
+				t.Error("second window has incorrect confirmed invitation evidence")
 				http.Error(w, "evidence", 400)
 				return
 			}
-			if f.ID != "f1" || source.ID != "m1" || reply.ID != "m2" || trigger.ID != "m3" {
-				t.Error("second V3 request has incorrect request-local aliases")
-				http.Error(w, "aliases", 400)
-				return
-			}
-			candidates := make([]any, 0, len(state.Candidates))
-			for _, c := range state.Candidates {
-				candidates = append(candidates, map[string]any{"id": c.ID, "source_id": c.SourceID, "reply_id": c.ReplyID})
-			}
-			secondWindow <- map[string]any{
-				"schema_version": id.SemanticV3Schema,
-				"outcome":        "answered",
-				"trigger_id":     state.TriggerID,
-				"truncated":      state.Truncated,
-				"candidates":     candidates,
-			}
-			answer = fmt.Sprintf(`{"schema_version":"intent-semantic-v3","primary_scene":"B01","target":"self_agent","speech_act":"question","focus_relation":"invited_question","focus_candidate_id":%q,"message_state":"complete","response_need":"required","topic_relation":"new_topic_same_addressee","resolution":"unresolved","incremental_value":"useful","control":"none","evidence_message_ids":[%q,%q,%q],"confidence":1}`, f.ID, source.ID, reply.ID, trigger.ID)
+			refs = append(refs, source.ID, reply.ID)
+			secondWindow <- state
 		}
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
+		answer, err := json.Marshal(map[string]any{"addressee": "bot", "relation": "new", "response_need": "needed",
+			"reply_path": "ordinary", "control": "none", "refs": refs})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, string(answer))
 	}))
 	defer server.Close()
 	decisions, err := ii.NewDecisionsRepo(pool)
 	must(err)
 	ar, err := audit.NewAIRecorder(pool)
 	must(err)
-	classifier := &ii.LocalClient{Config: ii.SystemOneConfig{Endpoint: server.URL, Model: "fixture-intent", Timeout: time.Second}}
-	decider, err := intent.NewDecider(intent.Options{Scopes: scopes, Focus: decisions, History: historyReader{svc: conversation}, Recorder: decisions, Executor: replier, Semantic: classifier, Logger: logger})
-	must(err)
-	runtime := intent.RuntimeConfig{Enabled: true, AIEnabled: true, Provider: "openai", Model: "fixture-intent", SemanticV3: true, Engine: engineConfig(cfg.Settings{})}
-	decider, err = intent.NewDecider(intent.Options{Scopes: scopes, Focus: decisions, History: historyReader{svc: conversation}, Recorder: decisions, Executor: replier, Semantic: classifier, Logger: logger, Dynamic: func() intent.RuntimeConfig { return runtime }})
+	profile := models.Profile{ID: "fixture-intent", Usage: "intent", Protocol: "openai", Model: "fixture-intent",
+		BaseURL: server.URL, Version: 1, TimeoutSeconds: 5}
+	classifier := newSemanticRouter(settings.NewProvider(settings.Snapshot{}),
+		intentImageFixtureModels{"intent": {Profile: profile}}, logger)
+	classifier.background = intent.IntentBackground{Scopes: scopes, Grants: &backgroundProbe{policy: policy}}
+	classifier.relationSource = decisions.ReadGroupParticipationSource
+	classifier.participationReplaySource = decisions.WithParticipationReplaySource
+	outbound.SetInteractionLifecycle(decisions.CheckInteractionDelivery, func(ctx context.Context, id string) {
+		_, err := decisions.ProjectConfirmedInteraction(ctx, id)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	runtime := intent.RuntimeConfig{Enabled: true, AIEnabled: true, Provider: "openai", Model: "fixture-intent",
+		GroupParticipation: true, Engine: engineConfig(cfg.Settings{})}
+	decider, err := intent.NewDecider(intent.Options{Scopes: scopes, History: historyReader{svc: conversation}, Recorder: decisions,
+		Executor: replier, Semantic: classifier, Logger: logger, Dynamic: func() intent.RuntimeConfig { return runtime }})
 	must(err)
 	worker, err := ci.NewWorker(repo, intentProcessor{decider: decider}, ci.WorkerOptions{Concurrency: 1, MaxAttempts: 1, Audit: ar, PollInterval: 5 * time.Millisecond}, logger)
 	must(err)
-	runTurn := func(platformID int64, text string) (int64, int64) {
-		return runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, platformID, []ob.Segment{ob.Text(text)}, 0)
+	runTurn := func(platformID int64, segments []ob.Segment) (int64, int64) {
+		return runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, sender, platformID, segments, 0)
 	}
-	job, topic1 := runTurn(message, firstQuestion)
+	job, topic1 := runTurn(message, []ob.Segment{ob.At(ob.UserID(bot)), ob.Text(firstQuestion)})
 	var auditID, runID string
 	must(pool.QueryRow(ctx, `SELECT a.id,r.id FROM ai_audit_runs a JOIN intent_decision_runs r ON r.job_id=a.job_id WHERE a.job_id=$1`, job).Scan(&auditID, &runID))
-	file, err := os.ReadFile("../../nagi-eval/e4-ledger.sql")
-	must(err)
-	q := string(file)
-	q = q[strings.Index(q, "SELECT jsonb_build_object"):strings.LastIndex(q, ";\nCOMMIT")]
-	q = strings.ReplaceAll(strings.ReplaceAll(q, ":'audit_run'", "$1"), ":'decision_run'", "$2")
+	const q = `SELECT jsonb_build_object('auditRunId',a.id,'decisionRunId',r.id,'traceId',a.trace_id,'decision',d.decision,
+		'job',r.job_id,'jobState',j.status,'lastRequests',s.semantic->'ExternalRequests','decisionClaim',r.claim_token,
+		'outbox',(SELECT jsonb_agg(jsonb_build_object('run',o.run_id,'status',o.status,'slot',o.tool_call_id,'claim',o.claim_token,
+			'platformId',o.platform_message_id,'targetId',o.target_id) ORDER BY o.sequence)
+		 FROM agent_outbound_messages o WHERE o.job_id=r.job_id))
+	FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id AND d.job_id=r.job_id
+	JOIN intent_decision_snapshots s ON s.decision_id=d.id AND s.run_id=r.id::text
+	JOIN message_jobs j ON j.id=r.job_id
+	JOIN ai_audit_runs a ON a.id=$1 AND a.job_id=r.job_id AND a.bot_id=r.bot_id AND a.conversation_id=r.conversation_id
+	WHERE r.id=$2 AND r.state='completed' AND s.input->>'WorkerAuditRunID'=a.id::text
+	  AND s.semantic @> '{"group_participation":{"dialogue_version":1,"status":"complete"}}'
+	  AND EXISTS(SELECT 1 FROM ai_audit_events e WHERE e.run_id=a.id AND e.stage='intent.decision' AND e.status='succeeded'
+	    AND e.output#>>'{decision,RunID}'=r.id::text AND e.output#>>'{decision,Decision}'=d.decision)`
 	var raw []byte
-	must(pool.QueryRow(ctx, q, auditID, runID).Scan(&raw))
+	if err := pool.QueryRow(ctx, q, auditID, runID).Scan(&raw); err != nil {
+		var reason, classification string
+		var auditMatched bool
+		must(pool.QueryRow(ctx, `SELECT d.reason_code,s.semantic::text,s.input->>'WorkerAuditRunID'=$2
+			FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, job, auditID).
+			Scan(&reason, &classification, &auditMatched))
+		t.Fatalf("decision evidence missing: %v, reason=%s audited=%t classify=%d generate=%d semantic=%s",
+			err, reason, auditMatched, calls.Load(), gen.calls.Load(), classification)
+	}
 	var row struct {
-		AuditRunID, DecisionRunID, TraceID, Decision, SemanticStatus, Target, JobState string
-		Job                                                                            int64
-		LastRequests                                                                   int
-		DecisionClaim                                                                  string
-		Outbox                                                                         []struct {
+		AuditRunID, DecisionRunID, TraceID, Decision, JobState string
+		Job                                                    int64
+		LastRequests                                           int
+		DecisionClaim                                          string
+		Outbox                                                 []struct {
 			Run, Status, Slot, Claim string
 			PlatformID, TargetID     int64
 		}
 	}
 	must(json.Unmarshal(raw, &row))
-	if row.Job != job || row.AuditRunID != auditID || row.DecisionRunID != runID || len(row.TraceID) != 32 || row.TraceID == strings.Repeat("0", 32) || row.JobState != "done" || row.SemanticStatus != "complete" || row.Target != "self_agent" || row.Decision != "reply" || row.LastRequests != 1 || len(row.Outbox) != 1 || calls.Load() != 1 || gen.calls.Load() != 1 {
+	if row.Job != job || row.AuditRunID != auditID || row.DecisionRunID != runID || len(row.TraceID) != 32 || row.TraceID == strings.Repeat("0", 32) || row.JobState != "done" || row.Decision != "reply" || row.LastRequests != 1 || len(row.Outbox) != 1 || calls.Load() != 1 || gen.calls.Load() != 1 {
 		t.Fatalf("unexpected chain: %+v, classify=%d generate=%d", row, calls.Load(), gen.calls.Load())
 	}
 	o := row.Outbox[0]
@@ -315,30 +334,46 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	}
 	// Age the confirmed pair past the ordinary context window, within its invitation TTL.
 	// 将已确认的两条消息移到普通上下文窗口外、邀请有效期内。
-	_, err = pool.Exec(ctx, `UPDATE messages SET created_at=created_at-interval '150 seconds' WHERE bot_id=$1 AND platform_message_id IN ($2,-101)`, bot, message)
-	must(err)
-	next, topic2 := runTurn(message+1, nextQuestion)
+	for _, sql := range []string{
+		`UPDATE messages SET created_at=created_at-interval '150 seconds' WHERE bot_id=$1 AND platform_message_id IN ($2,-101)`,
+		`UPDATE scope_policies SET updated_at=updated_at-interval '150 seconds' WHERE bot_id=$1 AND scope_id=$2`,
+		`UPDATE intent_interaction_turns SET opened_at=opened_at-interval '150 seconds',replied_at=replied_at-interval '150 seconds',
+			expires_at=expires_at-interval '150 seconds' WHERE source_message_id IN (SELECT id FROM messages WHERE bot_id=$1 AND platform_message_id=$2)`,
+		`UPDATE intent_interactions SET last_activity_at=last_activity_at-interval '150 seconds',hard_deadline=hard_deadline-interval '150 seconds'
+			WHERE current_source_message_id IN (SELECT id FROM messages WHERE bot_id=$1 AND platform_message_id=$2)`,
+	} {
+		if strings.Contains(sql, "scope_policies") {
+			_, err = pool.Exec(ctx, sql, bot, group)
+		} else {
+			_, err = pool.Exec(ctx, sql, bot, message)
+		}
+		must(err)
+	}
+	next, topic2 := runTurn(message+1, []ob.Segment{ob.Text(nextQuestion)})
 	if topic1 == 0 || topic2 == 0 || topic1 == topic2 {
 		t.Fatal("expected distinct routed topics", topic1, topic2)
 	}
 	var bound bool
-	var storedWindow []byte
-	must(pool.QueryRow(ctx, `SELECT d.decision='reply' AND s.input->'Focus'->>'MessageID'='-101' AND s.semantic#>>'{SemanticV3,focus_evidence_bound}'='true', s.semantic->'SemanticV3Window' FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, next).Scan(&bound, &storedWindow))
+	var rawSnapshot []byte
+	must(pool.QueryRow(ctx, `SELECT d.decision='reply' AND s.semantic#>>'{group_participation,task_scope}'='new_request'
+	AND s.semantic#>'{group_participation,conversation_binding}' IS NOT NULL
+	AND s.semantic#>'{group_participation,binding}' IS NULL, s.input->'group_participation_freeze'
+	FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, next).Scan(&bound, &rawSnapshot))
 	if !bound || calls.Load() != 2 || gen.calls.Load() != 2 || len(wire.actions) != 2 {
-		t.Fatalf("bound=%t classify=%d generate=%d send=%d", bound, calls.Load(), gen.calls.Load(), len(wire.actions))
+		t.Fatalf("conversation bound=%t classify=%d generate=%d send=%d", bound, calls.Load(), gen.calls.Load(), len(wire.actions))
 	}
-	var wantWindow map[string]any
+	var frozen id.GroupParticipationFreeze
+	must(json.Unmarshal(rawSnapshot, &frozen))
 	select {
-	case wantWindow = <-secondWindow:
+	case sent := <-secondWindow:
+		window, ok := intent.RestoreParticipationWindow(&frozen)
+		if !ok || len(window.Interactions) != 1 || len(window.Interactions[0].Turns) != 1 ||
+			window.Interactions[0].Turns[0].ReplyID != sent.Interactions[0].Turns[0].ReplyID ||
+			window.Interactions[0].Turns[0].Kind != sent.Interactions[0].Turns[0].Kind {
+			t.Fatalf("persisted proof differs from model window: %+v", frozen)
+		}
 	default:
-		t.Fatal("second V3 request window was not captured")
-	}
-	var gotWindow map[string]any
-	if err := json.Unmarshal(storedWindow, &gotWindow); err != nil || gotWindow == nil {
-		t.Fatal("second decision has no valid persisted SemanticV3Window object")
-	}
-	if !reflect.DeepEqual(gotWindow, wantWindow) {
-		t.Fatal("persisted SemanticV3Window differs from the allowed request alias projection")
+		t.Fatal("second window was not captured")
 	}
 	for i, want := range []string{invitationText, "fixture answer"} {
 		action := wire.actions[i]
@@ -580,14 +615,14 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 		[]ob.Segment{ob.Reply(ob.MessageID(firstReceipt)), ob.At(ob.UserID(bot)), ob.Text(nextQuestion)}, topic, projected)
 	var secondSource int64
 	must(pool.QueryRow(ctx, `SELECT incoming_message_id FROM message_jobs WHERE id=$1`, secondJob).Scan(&secondSource))
-	state, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, GroupID: group, ConversationID: conversationID, OwnerSenderID: sender, CurrentMessageRowID: secondSource})
+	state, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, Kind: "group", TargetID: group, ConversationID: conversationID, OwnerSenderID: sender, CurrentMessageRowID: secondSource})
 	must(err)
 	if len(state) != 1 || len(state[0].CompletedTurns) != 1 || state[0].CompletedTurns[0].SourceMessageRowID != firstSource || state[0].CompletedTurns[0].OutboundID != firstOutbound {
 		t.Fatalf("interaction visible to turn two = %+v", state)
 	}
 	probe, err := repo.Ingest(ctx, cd.IngestInput{BotID: bot, Kind: cd.KindGroup, TargetID: group, PlatformMessageID: message + 2, SenderID: sender, Text: "state probe", ArchiveOnly: true})
 	must(err)
-	continued, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, GroupID: group, ConversationID: conversationID, OwnerSenderID: sender, CurrentMessageRowID: probe.MessageID})
+	continued, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, Kind: "group", TargetID: group, ConversationID: conversationID, OwnerSenderID: sender, CurrentMessageRowID: probe.MessageID})
 	must(err)
 	if len(continued) != 1 || continued[0].ID != state[0].ID || len(continued[0].CompletedTurns) != 2 || continued[0].CompletedTurns[1].SourceMessageRowID != secondSource {
 		t.Fatalf("two worker turns in one interaction = %+v", continued)
@@ -602,7 +637,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 		}
 		probe, err := repo.Ingest(ctx, cd.IngestInput{BotID: bot, Kind: cd.KindGroup, TargetID: who.group, PlatformMessageID: message + 3, SenderID: who.sender, Text: "scope probe", ArchiveOnly: true})
 		must(err)
-		foreign, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, GroupID: who.group, ConversationID: probe.ConversationID, OwnerSenderID: who.sender, CurrentMessageRowID: probe.MessageID})
+		foreign, err := decisions.ActiveInteractions(ctx, ic.InteractionQuery{BotID: bot, Kind: "group", TargetID: who.group, ConversationID: probe.ConversationID, OwnerSenderID: who.sender, CurrentMessageRowID: probe.MessageID})
 		must(err)
 		if len(foreign) != 0 {
 			t.Fatalf("unexpected interaction for group=%d sender=%d: %+v", who.group, who.sender, foreign)

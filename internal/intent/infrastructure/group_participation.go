@@ -3,7 +3,6 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 
@@ -12,13 +11,21 @@ import (
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 )
 
+func (c *LocalClient) ParticipationModelIdentity() (protocol, model string) {
+	return "openai", c.Config.Model
+}
+
+func (c *SystemOneClient) ParticipationModelIdentity() (protocol, model string) {
+	return "systemone", c.cfg.Model
+}
+
 func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
 	usage := &semanticUsageCounter{}
 	state, err := req.ModelState()
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err
 	}
-	out, err := c.chat(ctx, req.SystemPrompt(), string(state), usage)
+	out, err := c.chatResponse(ctx, req.SystemPrompt(), string(state), usage, true)
 	return []byte(out), usage.value(), err
 }
 
@@ -43,7 +50,7 @@ var participationCriteria = map[string]map[string]string{
 	},
 	"reply_path": {
 		"ordinary":          "现有文本和通用知识足够。",
-		"history_or_memory": "回答依赖此前的聊天或授权记忆。",
+		"history_or_memory": "回答依赖此前的聊天或授权记忆，例如问自己平时喜欢什么、以前说过什么。缺少可用记忆不改变该需求。",
 		"tool_or_media":     "必须检索实时信息、核实资料、执行操作或处理媒体。",
 	},
 	"control": {
@@ -98,6 +105,7 @@ func participationRefChoices(req contracts.GroupParticipationRequest, messages m
 
 func systemOneGroupParticipationQuestions(req contracts.GroupParticipationRequest) map[string]systemOneQuestion {
 	var window struct {
+		ConversationKind string `json:"conversation_kind"`
 		Messages         []participationMessage
 		SelfNames        map[string]string `json:"self_names"`
 		PendingRequestID string            `json:"pending_request_id"`
@@ -144,6 +152,11 @@ func systemOneGroupParticipationQuestions(req contracts.GroupParticipationReques
 				participationRecipientLabels["other"] + "。任何群友都可以回答的公开求助选 " + participationRecipientLabels["group"] +
 				"。当前明确向机器人发言选 " + participationRecipientLabels["bot"] + "。缺少收话依据选 " +
 				participationRecipientLabels["unknown"] + "。"
+			if window.ConversationKind == "private" {
+				recipientQuestion = "这是一对一私聊。通常与机器人交谈选 " + participationRecipientLabels["bot"] +
+					"。讨论、转发或引用第三人仍可在对机器人说。仅确实转向其他人才选 " + participationRecipientLabels["other"] + "。"
+				criteria[participationRecipientLabels["bot"]] = "私聊对端正在向机器人发言，包括普通问候和独立的新请求。"
+			}
 			recipientEvidence := "机器人的称呼：" + string(botNames) + "。触发正文作为证据：" + string(trigger)
 			if req.SpeakerBackgroundByAlias {
 				instructions = contracts.ParticipantRecipientInstructions + "\n" + recipientQuestion + "\n" + instructions + "\n" + recipientEvidence
@@ -238,7 +251,7 @@ func (c *SystemOneClient) GroupParticipation(ctx context.Context, req contracts.
 			}
 		}
 		if selected == "" {
-			return nil, attempt.Usage, errors.New("intent: invalid participation choice")
+			return nil, attempt.Usage, contracts.ErrParticipationInvalidAnswer
 		}
 		if key == "refs" {
 			fields[key] = strings.Split(selected, ",")

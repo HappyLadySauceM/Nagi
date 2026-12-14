@@ -13,6 +13,7 @@ from score import ACTION, TARGET_LABEL_VERSION, load, rate
 
 
 RELATIONS = {'directed_to_nagi', 'same_speaker_continuation', 'directed_to_other', 'open_group', 'no_response'}
+DIALOGUE_POLICY = 'dialogue.1'
 REPLY_PATHS = {'ordinary', 'history_or_memory', 'tool_or_media'}
 NAMES = ('relation', 'bound_turn', 'evidence', 'quote', 'reply_path', 'action', 'qq_receipt')
 
@@ -112,6 +113,8 @@ def evaluate(inputs, gold, predictions, deliveries):
         if selected and p.get('focusCandidateId') is not None:
             observed['selectedFocusId'] = p['focusCandidateId']
         source = g.get('source', inputs[key].get('source', 'synthetic'))
+        if inputs[key].get('source', source) != source or p.get('source', source) != source:
+            raise ValueError(f'{key}: observation source differs from frozen input or gold')
         split = g.get('split', inputs[key].get('split', 'regression'))
         legacy_gold[key] = {**legacy_row, 'source': source, 'split': split}
         groups[source, split].append((key, legacy_row, observed, scores))
@@ -121,7 +124,7 @@ def evaluate(inputs, gold, predictions, deliveries):
     for row in results:
         legacy_rows[row['id']].pop('action_correct', None)
         row['scores'].update(legacy_rows[row['id']])
-    return dict(schemaVersion=1, targetLabelVersion=TARGET_LABEL_VERSION, rows=results,
+    return dict(schemaVersion=2, targetLabelVersion=TARGET_LABEL_VERSION, rows=results,
                 legacySemantic=legacy['overall'], overall=summarize([row for group in groups.values() for row in group]),
                 strata=[dict(source=s, split=t, **summarize(group)) for (s, t), group in sorted(groups.items())])
 
@@ -134,10 +137,112 @@ def summarize(rows):
         metrics[name] = dict(**rate(sum(known), len(values)), observed=len(known), missing=len(values)-len(known))
     legacy = behavior.summarize([(key, row) for key, row, _, _ in rows], {key: p for key, _, p, _ in rows})
     return dict(count=len(rows), status=Counter(p.get('status', 'missing') for _, _, p, _ in rows),
-                participation=metrics, behavior=legacy,
+                participation=metrics, dialogue=summarize_dialogue(rows), behavior=legacy,
                 replyPathCoverage=Counter(p.get('replyPath') or 'unavailable' for _, _, p, _ in rows),
                 classificationFailures=Counter(p['classificationFailure'] for _, _, p, _ in rows if p.get('classificationFailure')),
                 insufficientFocusSample=metrics['bound_turn']['denominator'] < 30)
+
+
+def audited_latency(values, missing, not_called):
+    observed = sorted(values)
+    return dict(observed=len(observed), missing=missing, notCalled=not_called,
+                p50=observed[math.ceil(.50*len(observed))-1] if observed else None,
+                p95=observed[math.ceil(.95*len(observed))-1] if observed else None)
+
+
+def summarize_dialogue(rows):
+    reviewed = []
+    actions = {'first': [], 'final': []}
+    required_paths = {'first': [], 'final': []}
+    changes = defaultdict(list)
+    coverage = Counter()
+    review_status, conflict_reasons, call_status = Counter(), Counter(), Counter()
+    dispatch = Counter()
+    latency_values = defaultdict(list)
+    latency_missing, latency_not_called = Counter(), Counter()
+    for _, row, pred, _ in rows:
+        if not pred:
+            coverage['missing'] += 1
+        elif pred.get('policy') != DIALOGUE_POLICY:
+            coverage['legacyNotComparable'] += 1
+        else:
+            coverage['current'] += 1
+        if pred.get('policy') != DIALOGUE_POLICY:
+            continue
+        dialogue = pred.get('dialogue') or {}
+        conflicts = dialogue.get('conflict_reasons', [])
+        review_status[dialogue.get('review_status', 'not_called' if pred.get('requests') == 0 else 'unknown')] += 1
+        conflict_reasons.update(conflicts)
+        attempted = (pred.get('reviewRequest') or {}).get('requests', 0) > 0
+        applied = dialogue.get('review_status') == 'applied'
+        if dialogue.get('first') is not None:
+            reviewed.append((bool(conflicts), attempted, applied))
+        for stage, latency_field in (('first', 'firstDecisionLatencyMs'), ('review', 'reviewDecisionLatencyMs'),
+                                     ('final', 'decisionLatencyMs')):
+            request = pred.get(stage + 'Request') if stage != 'final' else pred.get('firstRequest')
+            state = (request or {}).get('status', 'not_called' if pred.get('requests') == 0 else 'unknown')
+            if stage != 'final':
+                call_status[stage + '/' + state] += 1
+                dispatch[stage] += (request or {}).get('requests', 0)
+            latency = behavior.number(pred, latency_field)
+            if latency is not None and state not in ('not_called', 'not_dispatched', 'budget_skipped'):
+                latency_values[stage].append(latency)
+            elif state in ('not_called', 'not_dispatched', 'budget_skipped'):
+                latency_not_called[stage] += 1
+            else:
+                latency_missing[stage] += 1
+        label = row['expectedOutput']
+        expected_actions = label.get('acceptableActions', [label.get('expectedAction')])
+        if label.get('participation') in ('must_reply', 'must_be_silent') and expected_actions == [None]:
+            expected_actions = ['reply' if label['participation'] == 'must_reply' else 'silent']
+        action_pair = [pred.get('firstAction'), pred.get('action')]
+        for stage, action in zip(actions, action_pair):
+            if expected_actions in (['reply'], ['silent']):
+                actions[stage].append((expected_actions[0], action))
+        path = label.get('acceptableReplyPaths')
+        if path is None and label.get('reply_path') is not None:
+            path = [label['reply_path']]
+        path_pair = [pred.get('firstReplyPath'), pred.get('replyPath')]
+        if path:
+            for stage, value in zip(required_paths, path_pair):
+                required_paths[stage].append((path, value if value in REPLY_PATHS else None))
+        if applied:
+            if expected_actions in (['reply'], ['silent']):
+                changes['action'].append([a in expected_actions if a in ('reply', 'silent') else None for a in action_pair])
+            if path:
+                changes['replyPath'].append([a in path if a in REPLY_PATHS else None for a in path_pair])
+    routing = {}
+    for stage, observed in actions.items():
+        missed = [action for target, action in observed if target == 'reply']
+        extraneous = [action for target, action in observed if target == 'silent']
+        routing[stage] = dict(missedReply=rate(missed.count('silent'), len(missed)),
+                              falseReply=rate(extraneous.count('reply'), len(extraneous)),
+                              unknownMustReply=sum(a not in ('reply', 'silent') for a in missed),
+                              unknownMustStaySilent=sum(a not in ('reply', 'silent') for a in extraneous))
+    paths = {}
+    for stage, observations in required_paths.items():
+        memory = [value for expected, value in observations if expected == ['history_or_memory']]
+        observed = [(expected, value) for expected, value in observations if value is not None]
+        paths[stage] = dict(accuracy=rate(sum(value in expected for expected, value in observed), len(observations)),
+                            missing=len(observations)-len(observed),
+                            memoryPathAccuracy=rate(memory.count('history_or_memory'), len(memory)),
+                            memoryPathUnknown=memory.count(None))
+    outcomes = {}
+    for name in ('action', 'replyPath'):
+        observations = changes[name]
+        comparable = [pair for pair in observations if None not in pair]
+        outcomes[name] = dict(corrected=rate(comparable.count([False, True]), sum(not first for first, _ in comparable)),
+                              regressed=rate(comparable.count([True, False]), sum(first for first, _ in comparable)),
+                              comparable=len(comparable), missing=len(observations)-len(comparable))
+    triggered = sum(conflict for conflict, _, _ in reviewed)
+    attempted = sum(dispatched for _, dispatched, _ in reviewed)
+    return dict(coverage=coverage, routing=routing, replyPaths=paths,
+                review=dict(trigger=rate(triggered, len(reviewed)), dispatched=rate(attempted, triggered),
+                            effective=rate(sum(applied for _, _, applied in reviewed), attempted),
+                            statuses=review_status, conflictReasons=conflict_reasons, changes=outcomes),
+                requests=dict(dispatched=dispatch, status=call_status),
+                latencies={s + 'DecisionMs': audited_latency(latency_values[s], latency_missing[s], latency_not_called[s])
+                           for s in ('first', 'review', 'final')})
 
 
 ROUTING_GATES = {'continuation': .98, 'summon': .99, 'human_directed': .01}
@@ -215,9 +320,7 @@ def summarize_routing(rows, formal):
     }
     for name, values in latencies.items():
         observed = sorted(v for v in values if v is not None)
-        latencies[name] = dict(observed=len(observed), missing=len(values)-len(observed),
-                               p50=observed[math.ceil(.5*len(observed))-1] if observed else None,
-                               p95=observed[math.ceil(.95*len(observed))-1] if observed else None)
+        latencies[name] = audited_latency(observed, len(values)-len(observed), 0)
     return dict(count=len(rows), people=len({r['speaker'] for r, *_ in rows}),
                 groups=len({r['group'] for r, *_ in rows}), segments=len({(r['group'], r['segment']) for r, *_ in rows}),
                 missingLabel=sum(label is None for _, label, _, _, _ in rows),
@@ -228,7 +331,10 @@ def summarize_routing(rows, formal):
                 programDecisions=Counter(p['reason'] for _, _, p, _, _ in rows if p.get('reason')),
                 reviewReasons=Counter(p['reviewReason'] for _, _, p, _, _ in rows if p.get('reviewReason')),
                 reviewOutcomes=Counter(p['reviewOutcome'] for _, _, p, _, _ in rows if p.get('reviewOutcome')),
-                metrics=metrics, latencies=latencies)
+                metrics=metrics, latencies=latencies,
+                dialogue=summarize_dialogue([
+                    (None, {'expectedOutput': label or {}}, p, {}) for _, label, p, _, _ in rows
+                ]))
 
 
 def main():

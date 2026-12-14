@@ -64,8 +64,6 @@ function IntentConfigForm() {
             Context: { HistoryLimit: draft.context.historyLimit },
             Intent: {
               Enabled: draft.intent.enabled,
-              TopicContinuationEnabled: draft.intent.topicContinuationEnabled,
-              TopicIdleSeconds: draft.intent.topicIdleSeconds,
             },
           },
         },

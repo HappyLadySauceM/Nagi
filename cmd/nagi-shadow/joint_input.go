@@ -121,7 +121,7 @@ func jointProject(row jointCase, facts jointTurns) (application.RelationShadowIn
 		return application.RelationShadowInput{}, bad
 	}
 	task := domain.Task{Kind: "group", BotID: 1, TargetID: 2, ConversationID: row.Conversation, Message: trigger}
-	interaction := contracts.InteractionSnapshot{ID: "synthetic-open", BotID: task.BotID, GroupID: task.TargetID, ConversationID: task.ConversationID, OwnerSenderID: trigger.SenderID, ExpiresAt: trigger.CreatedAt.Add(time.Minute)}
+	interaction := contracts.InteractionSnapshot{ID: "synthetic-open", BotID: task.BotID, Kind: "group", TargetID: task.TargetID, ConversationID: task.ConversationID, OwnerSenderID: trigger.SenderID, ExpiresAt: trigger.CreatedAt.Add(time.Minute)}
 	seen := map[int64]bool{}
 	for _, t := range facts.Turns {
 		source, reply := byID[t.Source], byID[t.Reply]

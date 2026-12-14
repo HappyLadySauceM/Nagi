@@ -21,11 +21,14 @@ import { jobStatus, segmentLabels } from './inbound-labels'
 import { isSceneEngineRun } from './flow-versions'
 import { LegacyStepTimeline } from './legacy-step-timeline'
 import {
+  ADDRESS_REASONS,
   CONTROL_TASK_TEXT,
   GROUP_RELATIONS,
   GROUP_STATUSES,
   PARTICIPATION_ADDRESSEES,
+  PARTICIPATION_CONTROLS,
   PARTICIPATION_RELATIONS,
+  PARTICIPATION_REPLY_PATHS,
   PARTICIPATION_RESPONSE_NEEDS,
   SCENE_CLASS_TEXT,
   SCENE_TARGET_TEXT,
@@ -40,19 +43,6 @@ function botLabel(name?: string) {
 
 const NAME_POSITIONS: Record<string, string> = {
   start: '句首', middle: '句中', end: '句尾',
-}
-const ADDRESS_REASONS: Record<string, string> = {
-  direct_name: '正文直接称呼机器人',
-  reference: '正文在转述或讨论机器人',
-  redirect: '正文改向其他群友发话',
-  mention: '消息中的 @ 指明收话人',
-  quote: '消息中的引用指明收话人',
-}
-const PARTICIPATION_REPLY_PATHS: Record<string, string> = {
-  ordinary: '直接回复', history_or_memory: '需要历史或记忆', tool_or_media: '需要工具或媒体',
-}
-const PARTICIPATION_CONTROLS: Record<string, string> = {
-  mute_request: '静默请求', unmute_request: '解除静默请求', stop_task: '停止任务', overreach_request: '越权请求',
 }
 const interactionStates: Record<string, string> = {
   open: '开放', collecting: '收集中', claimed: '已认领', frozen: '待核对回执',
@@ -256,7 +246,9 @@ export function DecisionDetailSheet({
   const formal = !loadError && (expectedBot === undefined || detail.data?.botId === expectedBot) ? detail.data : undefined
   const [position] = useState<number>()
   const run = formal?.run
-  const hasFlow = Boolean(row?.events.length || (run && run.snapshotStatus !== 'legacy'))
+  const dialogue = run?.flowVersion === 'intent-flow-v3'
+  const conversationKind = dialogue ? run.nodes.find(node => node.nodeId === 'context')?.detail.ConversationKind : undefined
+  const hasFlow = Boolean(row?.events.length || (run && (dialogue || run.snapshotStatus !== 'legacy')))
   const recording = row?.events.length && (position !== undefined || !run || run.snapshotStatus === 'legacy')
     ? recordedFlow(row, position)
     : undefined
@@ -308,7 +300,7 @@ export function DecisionDetailSheet({
           {formal && (
             <Card className="grid gap-3 p-5 text-sm sm:grid-cols-2">
               <dl>
-                <dt className="text-muted-foreground">语义判定耗时</dt>
+                <dt className="text-muted-foreground">{dialogue ? `${conversationKind === 'private' ? '私聊' : conversationKind === 'group' ? '群聊' : '交谈'}语义判定耗时` : '语义判定耗时'}</dt>
                 <dd>{formal.latencyMs > 0 ? `${formal.latencyMs} ms` : '未调用或未记录'}</dd>
               </dl>
               <dl>

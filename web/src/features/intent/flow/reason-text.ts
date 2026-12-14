@@ -100,7 +100,7 @@ const REASON_TEXT: Record<string, string> = {
   background_evidence_missing: '缺少可用于语义回放的证据',
   frozen_replay: '重算沿用原决策的语义结果',
   simulation_rules_only: '模拟只执行规则',
-  scene_directed: '场景分类为指向本机器人',
+  scene_directed: '当前发言指向本机器人',
   open_group_reply: '群内有尚待回应的开放需求，机器人可以提供有效补充',
   observe_human_answer: '先观察群友是否回答开放问题',
   wait_unanswered: '观察结束，群内仍有可补充的问题',
@@ -295,4 +295,19 @@ export function reasonText(code: string, fromBackend?: string, botName?: string)
   if (Object.hasOwn(REASON_TEXT, code)) return REASON_TEXT[code]
   if (Object.hasOwn(REASON_TEXT, text)) return REASON_TEXT[text]
   return '暂未提供原因说明'
+}
+
+export const ADDRESS_REASONS: Record<string, string> = {
+  direct_name: '正文直接称呼机器人',
+  reference: '正文在转述或讨论机器人',
+  redirect: '正文改向其他群友发话',
+  mention: '消息中的 @ 指明收话人',
+  quote: '消息中的引用指明收话人',
+}
+export const PARTICIPATION_REPLY_PATHS: Record<string, string> = {
+  ordinary: '直接回复', history_or_memory: '需要历史或记忆', tool_or_media: '需要工具或媒体',
+}
+export const PARTICIPATION_CONTROLS: Record<string, string> = {
+  none: '无控制意图',
+  mute_request: '静默请求', unmute_request: '解除静默请求', stop_task: '停止任务', overreach_request: '越权请求',
 }

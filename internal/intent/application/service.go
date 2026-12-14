@@ -1,5 +1,5 @@
-// Package application implements the scene-engine decision pipeline.
-// intent/application 实现场景引擎决策流水线。
+// Package application implements the conversation decision pipeline.
+// intent/application 实现会话决策流水线。
 package application
 
 import (
@@ -37,24 +37,10 @@ type SemanticDecider interface {
 	Decide(ctx context.Context, in domain.Input) (domain.Classification, error)
 }
 
-// PromptProvider resolves the immutable prompt snapshot used by one semantic
-// call. Implementations must fall back locally and never block on the remote.
-// PromptProvider 解析一次语义调用使用的不可变 Prompt 快照。
-// 实现必须在本地兜底，绝不等待远端。
-type PromptProvider interface {
-	Resolve(ctx context.Context, provider string) domain.Prompt
-}
-
 // HistoryReader supplies authorized recent messages for decision context.
 // HistoryReader 提供用于决策上下文的已授权近期消息。
 type HistoryReader interface {
 	RecentIntentMessages(ctx context.Context, conversationID string, limit int) ([]domain.Message, error)
-}
-
-// FocusReader returns the confirmed outbound turn attributable to this sender and topic.
-// FocusReader 返回可归属于当前发送者和话题的已确认出站轮次。
-type FocusReader interface {
-	ConfirmedFocus(context.Context, domain.Task) (*domain.FocusTurn, error)
 }
 
 // ActivityReader supplies bot reply metadata for the rate rules. It reads
@@ -125,7 +111,6 @@ type decisionRunJournal interface {
 // 保存后的改动因此对下一次决策生效，无需重启进程。
 type RuntimeConfig struct {
 	GroupParticipation bool
-	SemanticV3         bool
 	Enabled            bool
 	AIEnabled          bool
 	HistoryLimit       int
@@ -153,9 +138,7 @@ type Options struct {
 	Media       media.Transcriber
 	Transcripts TranscriptRecorder
 	Semantic    SemanticDecider
-	Prompts     PromptProvider
 	History     HistoryReader
-	Focus       FocusReader
 	Activity    ActivityReader // 可为 nil；nil 时退回历史推导 / may be nil; falls back to history
 	Scopes      scopecontracts.Authorizer
 	Recorder    DecisionRecorder
@@ -179,18 +162,15 @@ type Options struct {
 	Logger        *slog.Logger
 }
 
-// Decider orchestrates preprocessing, classification, mandatory rules, scoring,
-// and reply dispatch.
-// Decider 编排预处理、场景分类、强制规则、评分和回复分发。
+// Decider orchestrates preprocessing, semantic classification, rules and reply dispatch.
+// Decider 编排预处理、语义判定、规则和回复分发。
 type Decider struct {
 	media         media.Transcriber
 	transcripts   TranscriptRecorder
 	scopes        scopecontracts.Authorizer
 	history       HistoryReader
-	focus         FocusReader
 	activity      ActivityReader
 	semantic      SemanticDecider
-	prompts       PromptProvider
 	recorder      DecisionRecorder
 	executor      ReplyExecutor
 	silences      SilenceStore
@@ -215,7 +195,7 @@ func NewDecider(opts Options) (*Decider, error) {
 	return &Decider{
 		logger: opts.Logger, scopes: opts.Scopes, recorder: opts.Recorder,
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
-		prompts: opts.Prompts, history: opts.History, focus: opts.Focus, activity: opts.Activity,
+		history: opts.History, activity: opts.Activity,
 		executor: opts.Executor, silences: opts.Silences,
 		engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
@@ -229,8 +209,6 @@ func tracer() trace.Tracer {
 
 // RuntimeConfig view resolution.
 // RuntimeConfig 视图解析。
-type engineKey struct{}
-
 func (d *Decider) runtimeFor(ctx context.Context) RuntimeConfig {
 	if cfg, ok := ctx.Value(runtimeConfigKey{}).(RuntimeConfig); ok {
 		return cfg
@@ -268,10 +246,7 @@ func (d *Decider) currentCallIdentity(ctx context.Context, botID int64) *domain.
 // MetadataSignals assembly.
 // MetadataSignals 组装。
 func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in domain.Input) domain.MetadataSignals {
-	meta := domain.MetadataSignals{Explicit: in.MentionsBot() || in.RepliesToBot()}
-	if task.Message.IsSelf(task.BotID) {
-		meta.SelfMessage = true
-	}
+	meta := ParticipationMetadata(in)
 	if d.silences != nil && task.Message.SenderID > 0 {
 		silenced, err := d.silences.Silenced(ctx, task.BotID, task.Kind, task.TargetID, task.Message.SenderID)
 		if err != nil {
@@ -280,8 +255,18 @@ func (d *Decider) metadataSignals(ctx context.Context, task domain.Task, in doma
 		meta.Silenced = silenced
 		meta.SilenceUnknown = err != nil
 	}
+	return meta
+}
+
+// ParticipationMetadata derives the message signals that need no live policy reads.
+// ParticipationMetadata 从消息派生无需实时读取策略的寻址和问题信号。
+func ParticipationMetadata(in domain.Input) domain.MetadataSignals {
+	meta := domain.MetadataSignals{
+		Explicit:        in.MentionsBot() || in.RepliesToBot(),
+		SelfMessage:     in.Task.Message.IsSelf(in.Task.BotID),
+		PrivateQuestion: in.Task.Kind == "private" && questionEvidence(in.Task.Message.Text),
+	}
 	meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
-	meta.PrivateQuestion = task.Kind == "private" && questionEvidence(task.Message.Text)
 	return meta
 }
 
@@ -300,8 +285,8 @@ func nameCalled(in domain.Input) (summoned, referenceOnly bool) {
 }
 
 // questionEvidence reports whether private message text carries question
-// evidence: a question mark anywhere or a 吗/么 suffix.
-// questionEvidence 报告私聊消息文本是否带疑问证据：任意问号或吗/么后缀。
+// evidence: a question mark anywhere or a 吗/嘛/么 suffix.
+// questionEvidence 报告私聊消息文本是否带疑问证据：任意问号或吗/嘛/么后缀。
 func questionEvidence(text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -310,10 +295,10 @@ func questionEvidence(text string) bool {
 	if strings.ContainsAny(text, "？?") {
 		return true
 	}
-	return strings.HasSuffix(text, "吗") || strings.HasSuffix(text, "么")
+	return strings.HasSuffix(text, "吗") || strings.HasSuffix(text, "嘛") || strings.HasSuffix(text, "么")
 }
 
-// ProcessTask resolves the policy fresh, classifies the scene, applies
+// ProcessTask resolves the policy fresh, classifies the message, applies
 // mandatory rules, records the decision and dispatches any eligible reply.
 // ProcessTask 即时解析策略，执行分类与强制规则，记录决策并分发允许的回复。
 func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr error) {
@@ -331,25 +316,25 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			return decisionPersistenceError{cause: err}
 		}
 		if found {
+			if decision.Snapshot == nil || decision.Snapshot.Input.DialogueVersion != domain.DialogueVersion {
+				return nil
+			}
 			if err := d.applyCommittedReplyInput(ctx, task, decision); err != nil {
 				return err
 			}
-			if decision.Snapshot == nil || !decision.Snapshot.Input.GenerationEligible || !policy.Enabled || !policy.StoreMessages ||
-				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode ||
-				slices.Contains(decision.Snapshot.MissingFields, domain.RetiredIntentPolicy) {
+			if !decision.Snapshot.Input.GenerationEligible || !policy.Enabled || !policy.StoreMessages ||
+				policy.ReplyMode == scopedomain.ModeObserveOnly || decision.ReasonCode == auditcontracts.ModelMediaStartFailureCode {
 				return nil
 			}
 			snapshot := decision.Snapshot.Input
-			if snapshot.GroupParticipation && (time.Since(task.Message.CreatedAt) >= domain.GroupParticipationFreshness ||
-				snapshot.Policy.AllowHistoryRead && (!policy.AllowHistoryRead || policy.Version != snapshot.Policy.Version ||
-					policy.TemplateVersion != snapshot.Policy.TemplateVersion)) {
+			if snapshot.GroupParticipation && !task.Message.CreatedAt.IsZero() && time.Since(task.Message.CreatedAt) >= domain.GroupParticipationFreshness {
 				return nil
 			}
-			history := replyHistory(domain.Input{Recent: snapshot.Recent, Focus: snapshot.Focus, CallIdentity: snapshot.CallIdentity, SemanticV3: snapshot.SemanticV3, Now: snapshot.Now, Policy: policy, Task: task}, decision)
+			history := replyHistory(domain.Input{Recent: snapshot.Recent, Policy: policy, Task: task}, decision)
 			return d.executeDecidedReply(ctx, task, decision, runtime, recovery, history)
 		}
 	}
-	if d.media != nil && policy.PermissionGranted("media.voice.transcribe") && policy.Enabled && policy.StoreMessages && policy.ReplyMode != scopedomain.ModeObserveOnly {
+	if runtime.Enabled && (task.Kind != "private" || task.HasPrivatePeer()) && d.media != nil && policy.PermissionGranted("media.voice.transcribe") && policy.Enabled && policy.StoreMessages && policy.ReplyMode != scopedomain.ModeObserveOnly {
 		text, err := d.media.Transcribe(ctx, task.BotID, task.Segments, task.Message.Text)
 		latest, resolveErr := d.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
 		if resolveErr != nil {
@@ -378,7 +363,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if !runtime.Enabled {
 		recordClassificationSkip(ctx, "pipeline_disabled")
 		d.logger.Debug("intent pipeline disabled; job skipped", "job_id", task.JobID)
-		if !runtime.SemanticV3 || task.Kind != "group" || journal == nil || auditcontracts.RunID(ctx) == "" {
+		if journal == nil || auditcontracts.RunID(ctx) == "" {
 			return nil
 		}
 	}
@@ -440,63 +425,29 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		if err := step(2, domain.StepPreprocess, contracts.LiveDecisionFacts{ReasonCode: "pipeline_disabled"}); err != nil {
 			return err
 		}
-		in := domain.Input{SemanticV3: true, Provider: runtime.Provider, Model: runtime.Model}
+		in := domain.Input{Task: task, Policy: policy, Provider: runtime.Provider, Model: runtime.Model}
 		return d.finishSimple(ctx, task, in, runID, "pipeline_disabled", "pipeline_disabled", journal)
 	}
 
-	in, historyDegraded, err := d.prepareDecisionInput(ctx, domain.Input{
-		Task: task, Policy: policy, Now: time.Now(), Engine: runtime.Engine, UseParticipantContext: task.JobID > 0 && task.ClaimToken != "",
-	}, runtime)
-	if err != nil {
-		return err
+	in := domain.Input{
+		Task: task, Policy: policy, Now: time.Now(), Engine: runtime.Engine, Provider: runtime.Provider, Model: runtime.Model,
+		UseParticipantContext: task.Kind == "group" && task.JobID > 0 && task.ClaimToken != "",
 	}
-	meta := d.metadataSignals(ctx, task, in)
-	preReason := ""
-	if !in.Policy.Enabled {
-		preReason = domain.ReasonPolicyDisabled
-	} else if in.Policy.ReplyMode == scopedomain.ModeObserveOnly {
-		preReason = domain.ReasonObserveOnly
-	} else if meta.Duplicate {
-		preReason = domain.ReasonInvalidEvent
-	} else if meta.SelfMessage {
-		preReason = domain.ReasonBotSender
-	}
+	preReason := domain.ParticipationTriggerReason(in, domain.MetadataSignals{SelfMessage: task.Message.IsSelf(task.BotID)})
 	if err := step(2, domain.StepPreprocess, contracts.LiveDecisionFacts{ReasonCode: preReason}); err != nil {
 		return err
 	}
-	// Mandatory gates that need no classification end the pass early.
-	// 无需分类的强制闸门直接结束本次处理。
 	if preReason != "" {
 		recordClassificationSkip(ctx, preReason)
 		return d.finishSimple(ctx, task, in, runID, preReason, preReason, journal)
 	}
 
-	if !in.GroupParticipation && d.focus != nil && task.Kind == "group" && policy.StoreMessages && policy.AllowHistoryRead && policy.ReplyMode != scopedomain.ModeMentionOnly {
-		var focus *domain.FocusTurn
-		if reader, ok := d.focus.(interface {
-			ConfirmedFocusCandidates(context.Context, domain.Task) ([]domain.FocusTurn, error)
-		}); in.SemanticV3 && ok {
-			var candidates []domain.FocusTurn
-			candidates, err = reader.ConfirmedFocusCandidates(ctx, task)
-			if err == nil && len(candidates) <= 3 {
-				in.FocusCandidates = candidates
-			}
-		} else {
-			focus, err = d.focus.ConfirmedFocus(ctx, task)
-			if in.SemanticV3 && err == nil && focus != nil {
-				in.FocusCandidates = []domain.FocusTurn{*focus}
-				focus = nil
-			}
-		}
-		if err != nil {
-			d.logger.Warn("load confirmed conversation focus failed", "error", err, "job_id", task.JobID)
-			historyDegraded = true
-		} else {
-			in.Focus = focus
-		}
+	in, historyDegraded, err := d.prepareDecisionInput(ctx, in, runtime)
+	if err != nil {
+		return err
 	}
-
-	if task.Kind == "group" && in.GroupParticipation && !task.Message.CreatedAt.IsZero() && in.Now.Sub(task.Message.CreatedAt) >= domain.GroupParticipationFreshness {
+	meta := d.metadataSignals(ctx, task, in)
+	if in.GroupParticipation && !task.Message.CreatedAt.IsZero() && in.Now.Sub(task.Message.CreatedAt) >= domain.GroupParticipationFreshness {
 		recordClassificationSkip(ctx, domain.ReasonParticipationTriggerStale)
 		return d.finishSimple(ctx, task, in, runID, domain.ReasonNoResponseNeeded, domain.ReasonParticipationTriggerStale, journal)
 	}
@@ -504,15 +455,13 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		return err
 	}
 
-	// Scene classification: one structured semantic call unless the scope runs
-	// rules-only.
-	// 场景分类：除非作用域只运行规则，否则执行一次结构化语义调用。
+	// Intent-based scopes use structured semantics, with a focused review when warranted.
+	// 意图模式使用结构化语义判定，在有必要时进行定向复核。
 	in.ClassificationSkip = d.classificationSkip(in, runtime)
 	asked := in.ClassificationSkip == ""
 	var cls domain.Classification
 	var latency int64
 	pictures := d.pictures(ctx, task)
-	in.Prompt = d.classificationPrompt(ctx, in, runtime)
 	if asked {
 		semanticStarted = journal != nil
 		if err := step(4, domain.StepClassify, contracts.LiveDecisionFacts{}); err != nil {
@@ -531,18 +480,8 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	} else {
 		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
-	in.BindV3Focus(cls)
-	hard := domain.EvaluateHardRules(in, cls, meta)
-	if err := step(5, domain.StepRules, contracts.LiveDecisionFacts{RuleID: hard.RuleID, Branch: string(hard.Action), ReasonCode: hard.ReasonCode}); err != nil {
-		return err
-	}
-	// Control side effects run regardless of the speech outcome.
-	// 控制副作用与发言结论无关地执行。
-	if err := d.applyControl(ctx, task, hard); err != nil {
-		return err
-	}
-
-	decision := composeDecision(in, cls, meta, hard, latency)
+	hard := domain.EvaluateParticipationRules(in, cls, meta)
+	decision := composeParticipationDecision(in, cls, hard, latency)
 	if err := d.commitDecision(ctx, task, in, runtime, &decision, cls, meta, hard, asked, pictures, latency, runID, journal, persist, step); err != nil {
 		return err
 	}
@@ -566,9 +505,14 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 		Status: domain.NodeStatusExecuted, Branch: "blocked", ReasonCode: reason,
 		Summary: domain.ReasonText(reason),
 	}}
+	decision.Steps = append(decision.Steps, domain.Step{
+		Index: 1, Phase: domain.StepFinal, NodeID: domain.NodeDecision, NodeVersion: 2,
+		Status: domain.NodeStatusExecuted, Branch: string(decision.Decision), ReasonCode: reason, Summary: domain.ReasonText(reason),
+		Detail: map[string]any{"Decision": string(decision.Decision), "ReasonCode": reason},
+	})
 	var finishAudit func(string, string, any) error
-	if worker := auditcontracts.RunID(ctx); worker != "" && in.SemanticV3 && journal != nil {
-		event, err := auditcontracts.StartEvent(ctx, "intent.decision", map[string]any{"schema_version": domain.SemanticV3Schema, "skip_reason": skipReason})
+	if worker := auditcontracts.RunID(ctx); worker != "" && journal != nil {
+		event, err := auditcontracts.StartEvent(ctx, "intent.decision", map[string]any{"policy_version": domain.GroupParticipationVersion, "skip_reason": skipReason})
 		if err != nil {
 			return err
 		}
@@ -578,8 +522,8 @@ func (d *Decider) finishSimple(ctx context.Context, task domain.Task, in domain.
 			}
 			decision.Provider, decision.Model = in.Provider, in.Model
 			decision.Snapshot = &domain.DecisionSnapshot{RunID: runID, Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion,
-				Input:          domain.SnapshotInput{WorkerAuditRunID: worker, SemanticV3: true},
-				Classification: domain.Classification{SemanticV3: &domain.SemanticV3Result{Status: "skipped", Issues: []string{skipReason}}},
+				Input:          domain.SnapshotInput{DialogueVersion: domain.DialogueVersion, WorkerAuditRunID: worker, GroupParticipation: in.GroupParticipation},
+				Classification: domain.Classification{FailureCode: skipReason},
 				MissingFields:  []string{"input", "classification"},
 			}
 		}
@@ -637,82 +581,34 @@ func (d *Decider) applyControl(ctx context.Context, task domain.Task, hard domai
 // silenceTTL 是个人静默指令的默认有效期。
 const silenceTTL = 4 * time.Hour
 
-// composeDecision runs mandatory rules and scoring into the final decision.
-// composeDecision 把强制规则与评分合成为最终决策。
-func composeDecision(in domain.Input, cls domain.Classification, meta domain.MetadataSignals,
-	hard domain.HardRule, latency int64,
-) domain.FinalDecision {
+func composeParticipationDecision(in domain.Input, cls domain.Classification, hard domain.HardRule, latency int64) domain.FinalDecision {
 	decision := domain.FinalDecision{
 		Decision: hard.Action, ReasonCode: hard.ReasonCode, HardRule: hard.RuleID,
-		SceneID: cls.PrimaryScene, ControlIntent: string(cls.Control), ControlTask: hard.TaskAction, LatencyMS: latency,
+		ControlIntent: string(cls.Control), ControlTask: hard.TaskAction, LatencyMS: latency,
 		Provider: in.Provider, Model: in.Model,
 	}
-	if in.Task.Kind == "group" && in.GroupParticipation {
+	if in.GroupParticipation {
 		decision.ScoreBreakdown.PolicyVersion = domain.GroupParticipationVersion
 	}
-	if scene, ok := domain.SceneByID(cls.PrimaryScene); ok {
-		decision.SceneClass = string(scene.Class)
+	if p := cls.GroupParticipation; p != nil {
+		decision.Target = p.Addressee
 	}
-	decision.Target = string(cls.Target)
-	switch hard.Action {
-	case domain.DecisionReply:
-		return decision
-	case domain.DecisionSilent:
-		if hard.ReasonCode != "" {
-			return decision
-		}
-	}
-	// Scoring needs a classification; degrade deterministically instead of
-	// scoring an unknown scene.
-	// 评分需要分类结果；在未知场景上评分之前先确定性降级。
-	if !cls.Available {
-		switch {
-		case in.Task.Kind == "private":
-			decision.Decision = domain.DecisionReply
-			decision.ReasonCode = domain.ReasonPrivateNoAnswer
-		case meta.NameCalled:
-			decision.Decision = domain.DecisionReply
-			decision.ReasonCode = domain.ReasonDirectNameCall
-		case meta.Explicit:
-			decision.Decision = domain.DecisionReply
-			decision.ReasonCode = domain.ReasonExplicitMention
-		default:
-			decision.Decision = domain.DecisionSilent
-			decision.ReasonCode = domain.ReasonClassifierDown
-		}
-		return decision
-	}
-	breakdown, mapped, reason := domain.ScoreDecision(in, cls, meta)
-	decision.Decision = mapped
-	decision.ReasonCode = reason
-	decision.ScoreBreakdown = breakdown
-	decision.Scores = scoreMap(breakdown)
 	return decision
-}
-
-// scoreMap flattens the breakdown for the decision record's score column.
-// scoreMap 把评分细目扁平化，写入决策记录的分数列。
-func scoreMap(b domain.ScoreBreakdown) map[string]float64 {
-	return map[string]float64{
-		"addressing": float64(b.Addressing), "intent": float64(b.Intent),
-		"context": float64(b.Context), "value": float64(b.Value),
-		"penalty": float64(b.Penalty), "total": float64(b.Total),
-	}
 }
 
 // replyHistory returns the authorized history handed to the reply executor.
 // replyHistory 返回交给回复执行器的授权历史。
 func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Message {
 	history := replyEvidence(in, decision)
-	if in.Task.Kind != "group" || !in.Policy.AllowHistoryRead {
+	if !in.Policy.AllowHistoryRead {
 		return history
 	}
 	var participation *domain.GroupParticipationResult
-	scopedGroup := false
+	scopedParticipation := false
 	if decision.Snapshot != nil {
 		snapshot := decision.Snapshot
 		participation = snapshot.Classification.GroupParticipation
-		scopedGroup = snapshot.Input.GroupParticipation || participation != nil
+		scopedParticipation = snapshot.Input.GroupParticipation || participation != nil
 		history = slices.Clone(history)
 		for _, evidence := range snapshot.Input.GroupParticipationEvidence {
 			if !slices.ContainsFunc(history, func(message domain.Message) bool { return message.MessageID == evidence.MessageID }) {
@@ -725,14 +621,15 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 	if participation != nil && participation.Status == "complete" {
 		switch participation.Relation {
 		case domain.GroupRelationContinuation:
-			if participation.CandidateBound {
+			if participation.CandidateBound && participation.TaskScope != "new_request" {
 				refs[participation.BoundReplyMessageID] = true
 				if participation.BoundSourceMessageID != 0 {
 					refs[participation.BoundSourceMessageID] = true
 				}
 			}
 		case domain.GroupRelationDirected:
-			if participation.HistoricalReplyID != 0 && (participation.TaskScope != "new_request" || participation.ReplyPath == domain.ReplyPathHistory) {
+			if participation.ReplyPath == domain.ReplyPathHistory && (in.Task.Kind == "private" || participation.HistoricalReplyID != 0) ||
+				participation.HistoricalReplyID != 0 && participation.TaskScope != "new_request" {
 				for _, id := range participation.EvidenceMessageIDs {
 					refs[id] = true
 				}
@@ -747,8 +644,11 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 		refs[in.Focus.MessageID] = true
 		refs[in.Focus.SourceMessageID] = true
 	}
-	selectedTurn := scopedGroup && participation != nil && participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound
-	if !scopedGroup {
+	selectedTurn := scopedParticipation && participation != nil && participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound && participation.TaskScope != "new_request"
+	if !scopedParticipation {
+		if in.Task.Kind != "group" {
+			return history
+		}
 		if called, _ := nameCalled(in); !called && !in.MentionsBot() && !slices.ContainsFunc(in.Task.Segments, func(s obdomain.Segment) bool { return s.Type == obdomain.SegReply }) {
 			return history
 		}
@@ -826,7 +726,7 @@ func (d *Decider) decideSemantic(ctx context.Context, in domain.Input) (domain.C
 		if answer.FailureCode == "" {
 			answer.FailureCode = "classification_call_failed"
 		}
-		d.logger.Warn("scene classification failed")
+		d.logger.Warn("intent classification failed")
 	}
 	status := "failed"
 	if answer.ModelEvidence.Partial {
@@ -893,29 +793,6 @@ func (d *Decider) decideSemantic(ctx context.Context, in domain.Input) (domain.C
 	return answer, latency
 }
 
-// classificationPrompt resolves the immutable snapshot for one call.
-// classificationPrompt 解析单次调用的不可变快照。
-func (d *Decider) classificationPrompt(ctx context.Context, in domain.Input, runtime RuntimeConfig) domain.Prompt {
-	if d.prompts == nil {
-		prompt := domain.BuiltinPrompt(runtime.Provider)
-		prompt.ConversationID = in.Task.ConversationID
-		prompt.BotID = in.Task.BotID
-		prompt.ScopeType = in.Task.Kind
-		prompt.ScopeID = in.Task.TargetID
-		prompt.TargetID = in.Task.TargetID
-		return prompt
-	}
-	prompt := d.prompts.Resolve(ctx, runtime.Provider)
-	prompt.ConversationID = in.Task.ConversationID
-	prompt.BotID = in.Task.BotID
-	prompt.ScopeType = in.Task.Kind
-	prompt.ScopeID = in.Task.TargetID
-	if prompt.TargetID == 0 {
-		prompt.TargetID = in.Task.TargetID
-	}
-	return prompt
-}
-
 func (d *Decider) pictures(ctx context.Context, task domain.Task) *media.PictureSummary {
 	if reader, ok := d.recorder.(interface {
 		DecisionPictures(context.Context, int64, int64) (media.PictureSummary, error)
@@ -934,15 +811,30 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 	runtime RuntimeConfig, recovery decisionRecoveryJournal, history []domain.Message,
 ) error {
 	if decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled {
-		if decision.Snapshot != nil && decision.Snapshot.Input.GroupParticipation && len(history) > 0 {
+		if task.Kind == "private" && !task.HasPrivatePeer() {
+			return nil
+		}
+		if decision.Snapshot != nil {
 			frozen := decision.Snapshot.Input.Policy
 			current, err := scopecontracts.ResolveConversation(ctx, d.scopes, task.BotID, task.Kind, task.TargetID)
 			if err != nil {
 				return err
 			}
-			if !current.Enabled || !current.StoreMessages || !current.AllowHistoryRead || current.ReplyMode != scopedomain.ModeIntentBased ||
-				current.Version != frozen.Version || current.TemplateVersion != frozen.TemplateVersion {
+			usedHistory := len(history) > 0 || decision.Snapshot.Input.GroupParticipation && decision.Snapshot.Input.IntentAsked && frozen.AllowHistoryRead
+			if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly ||
+				frozen.ReplyMode != "" && current.ReplyMode != frozen.ReplyMode ||
+				usedHistory && (!current.AllowHistoryRead || current.Version != frozen.Version || current.TemplateVersion != frozen.TemplateVersion) {
 				return nil
+			}
+			_, explicit := current.ToolPermissions["qq.reply.current"]
+			if (current.EffectiveToolPermissions != nil || explicit) && !current.PermissionGranted("qq.reply.current") {
+				return nil
+			}
+			if d.silences != nil {
+				silenced, err := d.silences.Silenced(ctx, task.BotID, task.Kind, task.TargetID, task.Message.SenderID)
+				if err != nil || silenced {
+					return err
+				}
 			}
 		}
 		if recovery != nil {
@@ -954,23 +846,15 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				return nil
 			}
 		}
-		task.ReplySemanticV3 = decision.Snapshot != nil && decision.Snapshot.Input.SemanticV3
 		if decision.Snapshot != nil {
-			task.IndependentQuestion = decision.Snapshot.Input.IndependentQuestion
-			participation := decision.Snapshot.Classification.GroupParticipation
-			if participation != nil && participation.Status == "complete" {
-				task.ReplyPath = participation.ReplyPath
-				task.MergeBeforeSend = participation.Relation == domain.GroupRelationDirected || participation.Relation == domain.GroupRelationOpen ||
-					participation.Relation == domain.GroupRelationContinuation && participation.CandidateBound
-				input := decision.Snapshot.Input
-				in := domain.Input{Task: task, CallIdentity: input.CallIdentity, BotName: input.BotName, Focus: input.Focus}
-				var meta domain.MetadataSignals
-				if input.GroupParticipationFreeze != nil && input.GroupParticipationFreeze.Metadata != nil {
-					meta = *input.GroupParticipationFreeze.Metadata
-				} else {
-					meta = d.metadataSignals(ctx, task, in)
-				}
-				task.ProvisionalReplyRecipient = verifyReplyRecipientBeforeSend(in, decision.Snapshot.Classification, meta, decision)
+			input := decision.Snapshot.Input
+			task.ReplyMode = input.Policy.ReplyMode
+			task.ReplyParticipation = input.GroupParticipation
+			task.IndependentQuestion = input.IndependentQuestion
+			if p := decision.Snapshot.Classification.GroupParticipation; p != nil && p.Status == "complete" {
+				task.ReplyPath = p.ReplyPath
+				task.MergeBeforeSend = task.Kind == "group" && (p.Relation == domain.GroupRelationDirected || p.Relation == domain.GroupRelationOpen ||
+					p.Relation == domain.GroupRelationContinuation && p.CandidateBound)
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)
@@ -981,8 +865,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 // prepareDecisionInput assembles context within authorization boundaries.
 // prepareDecisionInput 在授权边界内装配上下文。
 func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, runtime RuntimeConfig) (domain.Input, bool, error) {
-	in.SemanticV3 = runtime.SemanticV3 && in.Task.Kind == "group"
-	in.GroupParticipation = runtime.GroupParticipation && in.Task.Kind == "group" && in.Policy.ReplyMode == scopedomain.ModeIntentBased
+	in.GroupParticipation = (in.Task.Kind == "group" || in.Task.Kind == "private") && in.Policy.ReplyMode == scopedomain.ModeIntentBased
 	in.CallIdentity = d.currentCallIdentity(ctx, in.Task.BotID)
 	if d.groupNickname != nil && in.Task.Kind == "group" {
 		in.CallIdentity.GroupNickname = strings.TrimSpace(d.groupNickname(ctx, in.Task.BotID, in.Task.Kind, in.Task.TargetID))
@@ -991,7 +874,8 @@ func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, run
 	var degraded bool
 	if in.Task.ConversationID != "" {
 		var err error
-		in.Recent, in.Activity, degraded, err = d.loadContext(ctx, in.Task, in.Policy, true)
+		readQuote := slices.ContainsFunc(in.Task.Segments, func(s obdomain.Segment) bool { return s.Type == obdomain.SegReply })
+		in.Recent, in.Activity, degraded, err = d.loadContext(ctx, in.Task, in.Policy, readQuote)
 		if err != nil {
 			return in, degraded, err
 		}
@@ -999,14 +883,12 @@ func (d *Decider) prepareDecisionInput(ctx context.Context, in domain.Input, run
 		in.Recent = nil
 		in.Activity = domain.BotActivity{Known: true}
 	}
-	if in.Task.Kind == "group" && (in.Task.Message.RowID > 0 || in.Task.JobID == 0 && !in.Task.Message.CreatedAt.IsZero()) {
-		in.Recent, _ = recentGroupMessages(in, true)
-		in.GroupContext = buildGroupContext(in)
+	if len(in.Recent) > 0 {
+		in.Recent, _ = in.HistoryBeforeCurrent()
+		in.Recent = slices.DeleteFunc(in.Recent, func(m domain.Message) bool {
+			return !in.Task.QuotesMessage(m.MessageID)
+		})
 	}
-	// Skips the history window when the message carries explicit media context
-	// so the classifier sees only the immediate question.
-	// 消息携带明确媒体上下文时跳过历史窗口，让分类器只看到当前问题。
-	in.HistoryWindowSkipped = false
 	return in, degraded, nil
 }
 
@@ -1030,7 +912,7 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 
 	var history []domain.Message
 	degraded := false
-	if policy.AllowHistoryRead && readHistory && d.history != nil {
+	if policy.Enabled && policy.StoreMessages && policy.AllowHistoryRead && readHistory && d.history != nil {
 		var err error
 		if task.Kind == "group" && (task.Message.RowID > 0 || task.JobID == 0 && !task.Message.CreatedAt.IsZero()) {
 			if reader, ok := d.history.(interface {
@@ -1057,7 +939,7 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 	// storage failure fails the job (retryable) rather than bypassing the gate.
 	// 频率规则元数据与历史授权无关；存储故障使任务失败（可重试）而不是绕过闸门。
 	var activity domain.BotActivity
-	if d.activity != nil {
+	if d.activity != nil && task.Kind == "group" && policy.ReplyMode == scopedomain.ModeIntentBased {
 		lastReplyAt, repliesLastHour, err := d.activity.BotReplyMeta(ctx, task.ConversationID)
 		if err != nil {
 			span.RecordError(err)
@@ -1075,28 +957,6 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 		"history_read":   policy.AllowHistoryRead && readHistory,
 	})
 	return history, activity, degraded, nil
-}
-
-func verifyReplyRecipientBeforeSend(in domain.Input, cls domain.Classification, meta domain.MetadataSignals, decision domain.FinalDecision) bool {
-	p := cls.GroupParticipation
-	if in.Task.Kind != "group" || decision.Decision != domain.DecisionReply ||
-		decision.ReasonCode != domain.ReasonSceneDirected || meta.Explicit || meta.NameCalled ||
-		in.Focus != nil || p == nil || p.Status != "complete" ||
-		p.Relation != domain.GroupRelationDirected || p.Addressee != "bot" || p.CandidateBound || p.CandidateID != "" ||
-		p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 || p.HistoricalReplyID != 0 || p.ForeignMentionsAreReferents ||
-		p.AddressReason == domain.AddressDirectName {
-		return false
-	}
-	if p.ModelAddressee != "" {
-		return true
-	}
-	text := strings.ToLower(in.Task.Message.Text)
-	for _, name := range in.CallNames() {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" && strings.Contains(text, name) {
-			return false
-		}
-	}
-	return true
 }
 
 // commitDecision mirrors the explainable facts, records the decision with its
@@ -1119,9 +979,15 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 	commit := func() error {
 		decision.RunID = runID
 		decision.FlowVersion = domain.FlowVersion
-		decision.Steps = engineSteps(in, cls, meta, hard, *decision, latency, asked)
-		if err := step(6, domain.StepScore, contracts.LiveDecisionFacts{ReasonCode: decision.ReasonCode, Decision: string(decision.Decision)}); err != nil {
+		decision.Steps = dialogueSteps(in, cls, meta, hard, *decision, asked)
+		if err := step(5, domain.StepRules, contracts.LiveDecisionFacts{RuleID: hard.RuleID, Branch: string(hard.Action), ReasonCode: hard.ReasonCode}); err != nil {
 			return errOrStartFailure(err)
+		}
+		if err := step(6, "decision_ready", contracts.LiveDecisionFacts{Decision: string(decision.Decision), ReasonCode: decision.ReasonCode}); err != nil {
+			return errOrStartFailure(err)
+		}
+		if err := d.applyControl(ctx, task, hard); err != nil {
+			return err
 		}
 		if cls.ParticipationFreeze != nil {
 			cls.ParticipationFreeze.Metadata = &meta
@@ -1129,12 +995,14 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		decision.Snapshot = &domain.DecisionSnapshot{
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: runID,
 			Input: domain.SnapshotInput{
-				IntentImage: cls.IntentImage,
-				Pictures:    pictures, WorkerAuditRunID: auditcontracts.RunID(ctx),
+				DialogueVersion:  domain.DialogueVersion,
+				DialogueMetadata: &meta,
+				IntentImage:      cls.IntentImage,
+				Pictures:         pictures, WorkerAuditRunID: auditcontracts.RunID(ctx),
 				MediaEvidenceVersion: media.ModelMediaVersion, IntentAsked: asked,
 				GenerationEligible: decision.Decision == domain.DecisionReply && d.executor != nil && runtime.AIEnabled,
 				Task:               snapshotTask(in), BotName: in.BotName, CallIdentity: in.CallIdentity,
-				Recent: snapshotRecent(in), GroupContext: in.GroupContext, Focus: in.Focus, FocusCandidates: in.FocusCandidates, SemanticV3: in.SemanticV3, GroupParticipation: in.GroupParticipation,
+				Recent: snapshotRecent(in), GroupParticipation: in.GroupParticipation,
 				GroupParticipationEvidence: snapshotGroupParticipationEvidence(in, cls),
 				GroupParticipationFreeze:   cls.ParticipationFreeze,
 				IndependentQuestion:        independentQuestion(in, cls),
@@ -1195,15 +1063,10 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 			return decisionPersistenceError{cause: err}
 		}
 		if reason != "" {
-			if cls.BackgroundEvidence.Participant != nil {
-				return decisionPersistenceError{cause: fmt.Errorf("intent: participant evidence no longer authorized: %s", reason)}
-			}
-			if in.SemanticV3 && len(in.FocusCandidates) > 0 {
-				return fmt.Errorf("intent: focus evidence no longer authorized: %s", reason)
-			}
-			unavailable := domain.Unavailable(reason, cls.ExternalRequests, cls.UnknownRequests)
-			unavailable.SemanticV3Window = cls.SemanticV3Window
-			cls = unavailable
+			cls = domain.Unavailable(reason, cls.ExternalRequests, cls.UnknownRequests)
+			cls.BackgroundFailure = reason
+			hard = domain.EvaluateParticipationRules(in, cls, meta)
+			*decision = composeParticipationDecision(in, cls, hard, latency)
 			if err := commit(); err != nil {
 				return err
 			}
@@ -1323,7 +1186,7 @@ func snapshotRecent(in domain.Input) []domain.Message {
 // independentQuestion 要求触发消息可独立作答，即使分类时曾看到相邻回合。
 func independentQuestion(in domain.Input, cls domain.Classification) bool {
 	p := cls.GroupParticipation
-	return in.Task.Kind == "group" && in.Task.Message.MessageID != 0 &&
+	return in.Task.Message.MessageID != 0 &&
 		cls.Available && p != nil && p.Status == "complete" && p.Relation == domain.GroupRelationDirected &&
 		p.MessageState == domain.MessageStateComplete && !p.CandidateBound &&
 		(p.ReplyPath == domain.ReplyPathOrdinary || p.ReplyPath == domain.ReplyPathToolMedia) &&
@@ -1351,87 +1214,6 @@ func snapshotGroupParticipationEvidence(in domain.Input, cls domain.Classificati
 	return evidence
 }
 
-// engineSteps renders the fixed v2 flow nodes for one decision.
-// engineSteps 为单次决策渲染固定的 v2 流程节点。
-func engineSteps(in domain.Input, cls domain.Classification, meta domain.MetadataSignals,
-	hard domain.HardRule, decision domain.FinalDecision, latency int64, asked bool,
-) []domain.Step {
-	policy := in.Policy
-	steps := []domain.Step{{
-		Index: 0, Phase: domain.StepPreprocess, NodeID: domain.NodePreprocess, NodeVersion: 1,
-		Status: domain.NodeStatusExecuted, Branch: "accepted",
-		Summary: "事件有效", Detail: map[string]any{
-			"Explicit": meta.Explicit, "SelfMessage": meta.SelfMessage,
-			"Silenced":  meta.Silenced,
-			"Duplicate": meta.Duplicate,
-		},
-	}, {
-		Index: 1, Phase: domain.StepContext, NodeID: domain.NodeContext, NodeVersion: 1,
-		Status: domain.NodeStatusExecuted, Branch: contextBranch(in),
-		Summary: "上下文已装配", Detail: map[string]any{
-			"HistoryCount": len(in.Recent), "HistoryAllowed": policy.AllowHistoryRead,
-			"ActivityKnown": in.Activity.Known, "GroupContext": in.GroupContext != nil,
-		},
-		Evidence: []domain.Evidence{{Kind: "policy", Text: "reply_mode=" + string(policy.ReplyMode)}},
-	}}
-	if asked {
-		branch := "executed"
-		status := domain.NodeStatusExecuted
-		if !cls.Available {
-			branch, status = "degraded", domain.NodeStatusDegraded
-		}
-		detail := map[string]any{
-			"Available": cls.Available, "ExternalRequests": cls.ExternalRequests, "UnknownRequests": cls.UnknownRequests,
-			"Provider": in.Provider, "Model": in.Model, "PromptHash": in.Prompt.Hash,
-		}
-		if in.GroupParticipation {
-			detail["GroupParticipation"] = true
-		} else {
-			detail["Scene"], detail["Target"] = cls.PrimaryScene, string(cls.Target)
-			detail["MessageState"], detail["Control"] = cls.MessageState, string(cls.Control)
-			detail["AlreadyResolved"], detail["Confidence"] = cls.AlreadyResolved, cls.Confidence
-		}
-		steps = append(steps, domain.Step{
-			Index: 2, Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 1,
-			Status: status, Branch: branch, ReasonCode: cls.FailureCode,
-			Summary: cls.SceneSummary(), Detail: detail, DurationMS: latency,
-		})
-	} else {
-		steps = append(steps, domain.Step{
-			Index: 2, Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 1,
-			Status: domain.NodeStatusSkipped, Branch: "skipped", ReasonCode: in.ClassificationSkip,
-			Summary: "确定性路径，跳过分类",
-		})
-	}
-	steps = append(steps, domain.Step{
-		Index: 3, Phase: domain.StepRules, NodeID: domain.NodeRules, NodeVersion: 1,
-		Status: domain.NodeStatusExecuted, Branch: string(hard.Action), ReasonCode: hard.ReasonCode,
-		Summary: hardRuleSummary(hard, decision), Detail: map[string]any{"RuleID": hard.RuleID, "TaskAction": hard.TaskAction},
-	})
-	if decision.ScoreBreakdown.Total != 0 || decision.ReasonCode == domain.ReasonScoreReply ||
-		decision.ReasonCode == domain.ReasonLowScore ||
-		decision.ReasonCode == domain.ReasonNoResponseNeeded || decision.ReasonCode == domain.ReasonRateLimited {
-		steps = append(steps, domain.Step{
-			Index: 4, Phase: domain.StepScore, NodeID: domain.NodeScore, NodeVersion: 1,
-			Status: domain.NodeStatusExecuted, Branch: string(decision.Decision), ReasonCode: decision.ReasonCode,
-			Summary: decision.ScoreBreakdown.String(), Detail: map[string]any{
-				"Addressing": decision.ScoreBreakdown.Addressing, "Intent": decision.ScoreBreakdown.Intent,
-				"Context": decision.ScoreBreakdown.Context, "Value": decision.ScoreBreakdown.Value,
-				"Penalty": decision.ScoreBreakdown.Penalty, "Total": decision.ScoreBreakdown.Total,
-				"Reasons": decision.ScoreBreakdown.Reasons,
-			},
-		})
-	}
-	steps = append(steps, domain.Step{
-		Index: len(steps), Phase: domain.StepFinal, NodeID: domain.NodeDecision, NodeVersion: 1,
-		Status: domain.NodeStatusExecuted, Branch: string(decision.Decision), ReasonCode: decision.ReasonCode,
-		Summary: domain.ReasonText(decision.ReasonCode), Detail: map[string]any{
-			"ControlTask": decision.ControlTask,
-		},
-	})
-	return steps
-}
-
 func contextBranch(in domain.Input) string {
 	if !in.Policy.AllowHistoryRead {
 		return "history_denied"
@@ -1440,13 +1222,6 @@ func contextBranch(in domain.Input) string {
 		return "history_skipped"
 	}
 	return "authorized"
-}
-
-func hardRuleSummary(hard domain.HardRule, decision domain.FinalDecision) string {
-	if hard.RuleID == "" || hard.RuleID == "R13" && hard.ReasonCode == "" {
-		return "无强制规则命中，进入评分"
-	}
-	return domain.ReasonText(decision.ReasonCode)
 }
 
 // markTranscribedSegments annotates voice segments as transcribed.
@@ -1473,34 +1248,27 @@ func markTranscribedSegments(segments []obdomain.Segment) []obdomain.Segment {
 // EvaluateSimulation 对给定输入运行引擎，不记录也不发送；供模拟接口与回放评估共用。
 func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full bool) (domain.FinalDecision, []domain.Step) {
 	runtime := d.runtimeFor(ctx)
+	in.GroupParticipation = in.Policy.ReplyMode == scopedomain.ModeIntentBased && (in.Task.Kind == "group" || in.Task.Kind == "private")
 	meta := d.metadataSignals(ctx, in.Task, in)
-	in.ClassificationSkip = d.classificationSkip(in, runtime)
-	if in.ClassificationSkip != "" {
-		recordClassificationSkip(ctx, in.ClassificationSkip)
-		hard := domain.EvaluateHardRules(in, domain.Classification{}, meta)
-		decision := composeDecision(in, domain.Classification{}, meta, hard, 0)
-		return decision, engineSteps(in, domain.Classification{}, meta, hard, decision, 0, false)
+	in.ClassificationSkip = domain.ParticipationTriggerReason(in, meta)
+	if in.ClassificationSkip == "" {
+		in.ClassificationSkip = d.classificationSkip(in, runtime)
+	}
+	if !full && in.ClassificationSkip == "" {
+		in.ClassificationSkip = "simulation_rules_only"
 	}
 	var cls domain.Classification
 	var latency int64
-	if !full {
-		in.ClassificationSkip = "simulation_rules_only"
-	}
-	if full {
+	asked := in.ClassificationSkip == ""
+	if asked {
 		cls, latency = d.decideSemantic(ctx, in)
 	} else {
 		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
-	in.BindV3Focus(cls)
-	hard := domain.EvaluateHardRules(in, cls, meta)
-	decision := composeDecision(in, cls, meta, hard, latency)
-	decision.SceneID = cls.PrimaryScene
-	decision.HardRule = hard.RuleID
-	decision.LatencyMS = latency
-	if decision.ReasonCode == "" {
-		decision.ReasonCode = domain.ReasonNoResponseNeeded
-	}
-	return decision, engineSteps(in, cls, meta, hard, decision, latency, full)
+	hard := domain.EvaluateParticipationRules(in, cls, meta)
+	decision := composeParticipationDecision(in, cls, hard, latency)
+	decision.FlowVersion = domain.FlowVersion
+	return decision, dialogueSteps(in, cls, meta, hard, decision, asked)
 }
 
 // PrepareSimulation resolves a fresh policy for a simulated input.

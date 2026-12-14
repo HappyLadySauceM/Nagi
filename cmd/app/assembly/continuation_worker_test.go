@@ -50,7 +50,8 @@ func (continuationTestCipher) Seal(string) (string, error) { return "", nil }
 func (continuationTestCipher) Open(string) (string, error) { return "", nil }
 
 type continuationTestGenerator struct {
-	requests []ac.Request
+	requests   []ac.Request
+	firstReply string
 }
 
 func (g *continuationTestGenerator) Run(_ context.Context, req ac.Request) (ac.Result, error) {
@@ -58,19 +59,20 @@ func (g *continuationTestGenerator) Run(_ context.Context, req ac.Request) (ac.R
 	if len(g.requests) > 1 {
 		return ac.Result{Text: "fixture answer", Model: "fixture-generation"}, nil
 	}
-	return ac.Result{Text: invitationText, Model: "fixture-generation"}, nil
+	return ac.Result{Text: g.firstReply, Model: "fixture-generation"}, nil
 }
 
 func TestContinuationIngressWorker(t *testing.T) {
 	for _, tc := range []struct {
-		name, relation                        string
-		foreign, otherOwner, ambiguous, reply bool
+		name, relation                                string
+		foreign, otherOwner, ambiguous, reply, review bool
 	}{
 		{name: "same-sender continuation", relation: "continuation", reply: true},
 		{name: "same-sender correction", relation: "correction", reply: true},
 		{name: "ambiguous address", ambiguous: true},
 		{name: "verified other recipient", foreign: true},
 		{name: "other receipt owner", otherOwner: true},
+		{name: "decision 85 review routes a new topic without old materials", relation: "new", reply: true, review: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -94,7 +96,12 @@ func TestContinuationIngressWorker(t *testing.T) {
 			}
 			const bot, group, owner, message int64 = 7213900, 7213901, 7213902, 7213903
 			const primaryModel = "fixture-systemone"
-			const firstAddressedQuestion = "Nagi，" + firstQuestion
+			firstAddressedQuestion, firstReply, trigger := "Nagi，"+firstQuestion, invitationText, nextQuestion
+			modelRequests := 1
+			if tc.review {
+				firstAddressedQuestion, firstReply, trigger = "nagi 在不在？", "在，怎么啦？", "你知道我喜欢吃什么嘛？"
+				modelRequests = 2
+			}
 			var primaryCalls atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -103,7 +110,10 @@ func TestContinuationIngressWorker(t *testing.T) {
 					var req struct {
 						Model     string
 						State     intentapp.RelationShadowInput
-						Questions map[string]struct{ Criteria map[string]string }
+						Questions map[string]struct {
+							Criteria     map[string]string
+							Instructions string
+						}
 					}
 					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != primaryModel {
 						t.Errorf("invalid SystemOne request: model=%q err=%v", req.Model, err)
@@ -116,12 +126,19 @@ func TestContinuationIngressWorker(t *testing.T) {
 					}
 					if turn >= 2 {
 						state := req.State
-						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstAddressedQuestion || state.Messages[1].Text != invitationText ||
+						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != firstAddressedQuestion || state.Messages[1].Text != firstReply ||
 							state.Messages[0].Sender == state.SelfSender || state.Messages[1].Sender != state.SelfSender || state.Messages[2].Sender == state.SelfSender ||
-							!strings.Contains(state.Messages[2].Text, nextQuestion) || (len(state.Interactions) == 1) != !tc.otherOwner {
+							!strings.Contains(state.Messages[2].Text, trigger) || (len(state.Interactions) == 1) != !tc.otherOwner {
 							t.Errorf("invalid continuation window: %+v", state)
 						}
 						switch {
+						case tc.review:
+							choices["refs"] = "m3,m1,m2"
+							if strings.Contains(req.Questions["addressee"].Instructions, "独立核对") {
+								choices["reply_path"] = "history_or_memory"
+							} else {
+								choices["addressee"], choices["response_need"] = "directed_to_other_person", "none"
+							}
 						case tc.reply:
 							choices["relation"], choices["refs"] = tc.relation, "m3,m1,m2"
 						case tc.foreign:
@@ -171,7 +188,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 			ledger, err := out.NewCoordinator(outbound)
 			must(err)
-			gen := &continuationTestGenerator{}
+			gen := &continuationTestGenerator{firstReply: firstReply}
 			replier, err := agent.NewReplier(agent.Options{Runtime: gen, Scopes: scopes, Senders: accounts, Recorder: conversation, Outbound: ledger, Logger: logger})
 			must(err)
 
@@ -205,7 +222,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 				return projected
 			})
 			sender := owner
-			segments := []ob.Segment{ob.Text(nextQuestion)}
+			segments := []ob.Segment{ob.Text(trigger)}
 			if tc.foreign {
 				segments = append([]ob.Segment{{Type: ob.SegAt, Data: map[string]string{"qq": strconv.FormatInt(owner+10, 10)}}}, segments...)
 			}
@@ -222,10 +239,10 @@ func TestContinuationIngressWorker(t *testing.T) {
 					t.Errorf("job %d audit status=%s revision=%d (want done, %d)", job, auditStatus, configRevision, revision.Version)
 				}
 			}
-			if primaryCalls.Load() != 2 {
-				t.Errorf("SystemOne calls=%d, want one per turn", primaryCalls.Load())
+			if primaryCalls.Load() != int32(modelRequests+1) {
+				t.Errorf("SystemOne calls=%d, want %d for both turns", primaryCalls.Load(), modelRequests+1)
 			}
-			want := []string{invitationText}
+			want := []string{firstReply}
 			if tc.reply {
 				want = append(want, "fixture answer")
 			}
@@ -247,7 +264,16 @@ func TestContinuationIngressWorker(t *testing.T) {
 			var decisionID int64
 			must(pool.QueryRow(ctx, `SELECT d.id,d.decision,d.reason_code,COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}'='-101',false)
 				FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, secondJob).Scan(&decisionID, &decision, &reason, &bound))
-			if tc.reply && (decision != "reply" || reason != id.ReasonFocusFollowup || !bound) || !tc.reply && (decision != "silent" || bound) {
+			replyReason := id.ReasonFocusFollowup
+			if tc.review {
+				replyReason = id.ReasonSceneDirected
+				for _, message := range gen.requests[1].Messages {
+					if strings.Contains(message.Content, firstAddressedQuestion) || strings.Contains(message.Content, firstReply) {
+						t.Fatalf("an unrelated prior task leaked into reply generation: %q", message.Content)
+					}
+				}
+			}
+			if tc.reply && (decision != "reply" || reason != replyReason || bound == tc.review) || !tc.reply && (decision != "silent" || bound) {
 				t.Errorf("second decision=%s reason=%s receipt bound=%t; want reply=%t", decision, reason, bound, tc.reply)
 			}
 			if !tc.reply {
@@ -258,29 +284,34 @@ func TestContinuationIngressWorker(t *testing.T) {
 			freeze := snapshot.Input.GroupParticipationFreeze
 			if freeze == nil || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
 				!strings.Contains(freeze.First.Response, `"relation":"`+tc.relation+`"`) {
-				t.Fatalf("single-shot snapshot: %+v", freeze)
+				t.Fatalf("classification snapshot: %+v", freeze)
+			}
+			if tc.review && (freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.First.Addressee != "other" ||
+				freeze.Dialogue.Final.Addressee != "bot" || freeze.Dialogue.ReviewStatus != "applied" ||
+				snapshot.Classification.GroupParticipation.ConversationBinding == nil) {
+				t.Fatalf("review decision snapshot: %+v", freeze)
 			}
 			replay.WithReplayBudgetPlanner(func(_ context.Context, params intentcontracts.ReplayParameters) intentcontracts.ReplayBudgetPlan {
 				plan := params.Budget
-				plan.RequestLimit = 0
+				plan.RequestLimit = modelRequests - 1
 				return plan
 			})
 			estimate, err := replay.EstimateModelReplay(ctx, decisionID)
 			must(err)
 			if estimate.ConfirmationToken != "" || estimate.ReasonCode != "semantic_replay_budget_exhausted" {
-				t.Fatalf("insufficient single request budget: %+v", estimate)
+				t.Fatalf("insufficient request budget: %+v", estimate)
 			}
 			replay.WithReplayBudgetPlanner(nil)
 			estimate, err = replay.EstimateModelReplay(ctx, decisionID)
 			must(err)
-			if estimate.EstimatedExternalRequests != 1 || estimate.ConfirmationToken == "" {
-				t.Fatalf("single request budget estimate: %+v", estimate)
+			if estimate.EstimatedExternalRequests != modelRequests || estimate.ConfirmationToken == "" {
+				t.Fatalf("request budget estimate: %+v", estimate)
 			}
 			evaluation, err := replay.ReplayModelConfirmed(ctx, decisionID, estimate.ConfirmationToken, "", "")
 			must(err)
 			run := evaluation.After
-			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != 1 ||
-				run.Summary.Decision != "reply" || run.Summary.ReasonCode != id.ReasonFocusFollowup || primaryCalls.Load() != 3 ||
+			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != modelRequests ||
+				run.Summary.Decision != "reply" || run.Summary.ReasonCode != replyReason || primaryCalls.Load() != int32(2*modelRequests+1) ||
 				len(wire.actions) != 2 || len(gen.requests) != 2 {
 				t.Fatalf("replay=%+v requests=%d sends=%d", run.Replay, primaryCalls.Load(), len(wire.actions))
 			}
@@ -288,7 +319,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			run, err = replay.ReplayModel(ctx, decisionID)
 			must(err)
 			if run.Replay == nil || run.Replay.Status != "not_comparable" || run.Replay.ReasonCode != "participation_replay_source_unavailable" ||
-				primaryCalls.Load() != 3 {
+				primaryCalls.Load() != int32(2*modelRequests+1) {
 				t.Fatalf("recall replay=%+v requests=%d", run.Replay, primaryCalls.Load())
 			}
 		})

@@ -121,15 +121,14 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
   把记录推进为 `sending`，发送后 `Settle` 落定 `sent`/`failed`/`unknown`，
   `HasDelivered` 阻止重试后的重复发送，`RecoverStale` 把遗留 `sending` 改为 `unknown`。
   预算字符数按 Unicode 字符计，阈值来自 `agent.sending`。
-- `internal/intent`：场景分类引擎（[group-chat-agent-response-design.md@521d1ac](https://github.com/HappyLadySauceM/Nagi/blob/521d1ac/docs/group-chat-agent-response-design.md)）。入站消息按
-  固定流程 `preprocess → context → classify → rules → score → decision` 处理：
-  一次结构化语义调用输出场景编号（12 大类 56 场景 + UNKNOWN）、接收者、消息完整度与
-  控制意图；确定性强制规则 R01-R13 拥有否决权并独立执行静默/取消等控制副作用；
-  评分 `S = clamp(A+I+C+V-P, 0, 100)` 由固定场景向量加确定性惩罚得到，模型不打分。
-  当前入站判定为回复或静默。已安排回复在首次发送前可以接纳同一发言人的有效补充，
-  补充归属来自该条消息自身的意图判定。历史 defer 结论可查询，退役策略不可回放比较。
-  分类不可用时群聊仅保留元数据级显式指向，私聊按一对一策略回复。决策与快照落
-  `intent_decisions`/`intent_decision_snapshots`（v2）供评估与回放。
+- `internal/intent` 统一处理群聊和私聊意图。入站消息经预处理、上下文、语义判断和规则校验后立即回复或静默。
+  配置的意图模型首判收话人、请求关系、回应需求、回复路径、控制意图和证据引用。SystemOne 遇到明确证据冲突时，
+  使用同一档案独立复核一次。首判最多 8 秒，复核最多 2 秒，图片说明单独计数并在两阶段复用。
+  服务端以真实提及、引用、正文呼语、同人来源和送达回执核验结果。交谈对象可以延续，新需求独立归属。
+  静默、仅 @、主动回复、历史和记忆授权、控制和出站门禁仍由服务端决定。补充发言经同一流程判定与原请求的关系。
+  授权撤回、目的地变化和不明写入只记录结果。普通模型故障由会话规则保守处理。
+  `intent_decisions` 和 `intent_decision_snapshots` 保留原决策、状态、首判、复核、最终证据及请求计数。
+  历史场景评分和等待结论仍可查询，回放标记为不可比较。新版流程见[群聊和私聊意图判定](nagi-group-chat-semantic-v3-design.md)。
 - `internal/agent`：`contracts.Runtime` 业务端口；`infrastructure/eino` 用 ADK
   `ChatModelAgent` + `Runner` 实现生成，事件迭代器消费到终态，`agent.max-steps`、
   `agent.max-tool-calls` 与 `agent.max-run-duration` 限定循环、工具调用次数与总时长；

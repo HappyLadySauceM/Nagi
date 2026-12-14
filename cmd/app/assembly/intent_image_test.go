@@ -119,9 +119,9 @@ func TestIntentImageRoutes(t *testing.T) {
 			if test.withImage {
 				segments = append(segments, ob.Segment{Type: ob.SegImage, Data: map[string]string{"file": "fixture"}})
 			}
-			in := intentdomain.Input{Policy: policy, Now: time.Now(), GroupParticipation: test.kind == "group",
+			in := intentdomain.Input{Policy: policy, Now: time.Now(), GroupParticipation: true,
 				Task: intentdomain.Task{BotID: 1, TargetID: 2, ConversationID: "fixture_conversation", Kind: test.kind, Segments: segments,
-					Message: intentdomain.Message{RowID: 1, MessageID: 3, SenderID: 4, CreatedAt: created, Text: "SYNTH_PRIVATE_TEXT"}}}
+					Message: intentdomain.Message{RowID: 1, MessageID: 3, SenderID: 2, CreatedAt: created, Text: "SYNTH_PRIVATE_TEXT"}}}
 			answer, _ := router.Decide(context.Background(), in)
 			expectedVision := int32(0)
 			if test.withImage && test.configured {

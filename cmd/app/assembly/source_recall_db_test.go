@@ -334,7 +334,7 @@ func TestGroupSourceRecallFromOneBot(t *testing.T) {
 		t.Fatalf("recovered receipt=%s/%d", status, receipt)
 	}
 	check := ingest(group, sender, -108, "[CQ:reply,id=107] 看看是否复活")
-	active, err := freshJournal.ActiveInteractions(ctx, intentcontracts.InteractionQuery{BotID: bot, GroupID: group,
+	active, err := freshJournal.ActiveInteractions(ctx, intentcontracts.InteractionQuery{BotID: bot, Kind: "group", TargetID: group,
 		ConversationID: check.conversation, OwnerSenderID: sender, CurrentMessageRowID: check.row})
 	must(err)
 	if len(active) != 0 {

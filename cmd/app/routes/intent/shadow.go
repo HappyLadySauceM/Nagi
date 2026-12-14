@@ -119,5 +119,6 @@ func compareShadow(ctx context.Context, bot, group int64, conversation string, i
 	if err != nil || after.Summary.Decision == "" || ctx.Err() != nil || !current() {
 		return shadowComparison{}, false
 	}
-	return shadowComparison{id, before.Summary.Decision, after.Summary.Decision, before.Summary.Decision != after.Summary.Decision}, true
+	comparable := after.Replay == nil || after.Replay.Status != "not_comparable"
+	return shadowComparison{id, before.Summary.Decision, after.Summary.Decision, comparable && before.Summary.Decision != after.Summary.Decision}, true
 }

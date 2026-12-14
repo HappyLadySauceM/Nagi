@@ -32,8 +32,8 @@ func (r *DecisionsRepo) SaveDecisionRecovery(ctx context.Context, task domain.Ta
 	if err := checkDecisionLease(ctx, tx, task.JobID, task.ClaimToken); err != nil {
 		return err
 	}
-	// Rules and score authorize a plan when classification did not start.
-	// 未启动分类时，用同轮规则和评分确认恢复计划。
+	// The resolved rule and decision authorize recovery when classification did not start.
+	// 未启动语义判定时，用同轮规则和最终结论确认恢复计划。
 	skipped := decision.Snapshot != nil && decision.Snapshot.RunID == decision.RunID && !decision.Snapshot.Input.IntentAsked
 	result, err := tx.Exec(ctx, `UPDATE intent_decision_runs SET recovery_decision=$2::jsonb
 	 WHERE id=$1 AND conversation_id=$3 AND (recovery_decision IS NULL OR recovery_decision=$2::jsonb)
@@ -43,7 +43,7 @@ func (r *DecisionsRepo) SaveDecisionRecovery(ctx context.Context, task domain.Ta
 	  OR ($4
 	   AND NOT EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND (e.sequence=4 OR e.kind='semantic_started'))
 	   AND EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND e.sequence=5 AND e.kind='rules')
-	   AND EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND e.sequence=6 AND e.kind='score'
+	   AND EXISTS(SELECT 1 FROM intent_run_events e WHERE e.run_id=$1 AND e.sequence=6 AND e.kind IN ('decision_ready','score')
 	    AND e.data->>'Decision'=$2::jsonb->>'Decision' AND COALESCE(e.data->>'ReasonCode','')=$2::jsonb->>'ReasonCode')
 	  )
 	 )`, decision.RunID, payload, task.ConversationID, skipped)
@@ -201,8 +201,12 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 	// Bind a continuation to its delivered turn in the same transaction as reply startup.
 	// 接续回复的启动标记和已送达焦点的认领必须同时提交。
 	var focus, participation, historyAnchor sql.NullString
-	var independent bool
-	err = tx.QueryRow(ctx, `SELECT `+independentParticipationSQL+`,
+	var independent, dialogue bool
+	var binding []byte
+	err = tx.QueryRow(ctx, `SELECT `+independentParticipationSQL+`, `+dialogueDecisionSQL+`,
+ CASE WHEN `+dialogueDecisionSQL+` AND s.semantic @> '{"Available":true,"group_participation":{
+   "status":"complete","candidate_bound":true,"message_state":"complete","task_scope":"same_request"}}'::jsonb
+   THEN COALESCE(s.semantic#>'{group_participation,binding}','{}'::jsonb) END,
 
  CASE WHEN d.reason_code IN ($2,$3,$4,$5,$6) AND NOT COALESCE(s.input @> '{"GroupParticipation":true}',false) THEN COALESCE(s.input->'Focus'->>'OutboundID','') END,
  CASE WHEN COALESCE(s.input @> '{"GroupParticipation":true}',false) AND (d.reason_code=$6 OR
@@ -216,9 +220,22 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
    AND jsonb_typeof(s.semantic#>'{group_participation,historical_reply_id}')='number'
  THEN s.semantic#>>'{group_participation,historical_reply_id}' END
  FROM intent_decision_runs r JOIN intent_decisions d ON d.id=r.decision_id LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
- WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).Scan(&independent, &focus, &participation, &historyAnchor)
+ WHERE r.id=$1`, run, domain.ReasonFocusConfirmation, domain.ReasonFocusChoice, domain.ReasonFocusMaterial, domain.ReasonFocusQuestion, domain.ReasonFocusFollowup).
+		Scan(&independent, &dialogue, &binding, &focus, &participation, &historyAnchor)
 	if err != nil {
 		return false, err
+	}
+	if dialogue {
+		if binding != nil {
+			if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
+				return false, err
+			}
+			var allowed bool
+			if err := tx.QueryRow(ctx, claimDialogueTurnSQL, job, string(binding), run).Scan(&allowed); err != nil || !allowed {
+				return false, err
+			}
+		}
+		return true, tx.Commit(ctx)
 	}
 	if participation.Valid {
 		if participation.String == "" {
