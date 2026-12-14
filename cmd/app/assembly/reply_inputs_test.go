@@ -701,8 +701,8 @@ func testReplyInputs(t *testing.T, mode string) {
 				return agentcontracts.Result{Text: "合成回复", Model: "fixture"}, nil
 			}),
 			Scopes: scopeService, Senders: accounts, Recorder: conv, Outbound: race, Logger: logger,
-			MentionNames: directory.GroupMemberNames,
-			Sending:      outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
+			GroupMemberIdentities: directory.GroupMemberIdentities,
+			Sending:               outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000},
 		})
 		must(err)
 		executor.Next = replier
@@ -726,8 +726,8 @@ func testReplyInputs(t *testing.T, mode string) {
 		} {
 			req := dispatched[idx]
 			current := req.Messages[len(req.Messages)-1].Content
-			if req.SenderID != expected.id || !strings.HasPrefix(current, fmt.Sprintf("[用户%d] ", expected.id)) ||
-				!strings.HasSuffix(current, fmt.Sprintf("\n群名片数据 %q", expected.name)) ||
+			if req.SenderID != expected.id || !strings.HasPrefix(current, "[当前发言人] ") ||
+				!strings.Contains(current, fmt.Sprintf(`"qq_id":"%d","display_name":%q`, expected.id, expected.name)) ||
 				strings.Contains(current, "能不能找个卫戍协议的教程") != expected.hasUpdate {
 				t.Fatalf("generation %d did not bind the expected speaker and supplement", idx+1)
 			}
@@ -738,7 +738,7 @@ func testReplyInputs(t *testing.T, mode string) {
 			}
 		}
 		otherHistory := dispatched[2].Messages[1].Content
-		if !strings.HasPrefix(otherHistory, fmt.Sprintf("[用户%d] ", owner)) || strings.Contains(otherHistory, "群名片数据") {
+		if !strings.HasPrefix(otherHistory, "[其他发言人] ") || strings.Contains(otherHistory, "参与者身份数据") {
 			t.Fatal("history gained speaker display data")
 		}
 		return

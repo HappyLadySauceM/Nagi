@@ -701,21 +701,34 @@ func plannedReplyHistory(task domain.Task, history []domain.Message, participati
 	for _, message := range history {
 		ids[message.MessageID]++
 	}
-	filtered := slices.DeleteFunc(slices.Clone(history), func(m domain.Message) bool {
+	var filtered []domain.Message
+	for _, m := range history {
 		if m.MessageID == 0 || m.MessageID == task.Message.MessageID || ids[m.MessageID] != 1 {
-			return true
+			continue
 		}
 		if slices.ContainsFunc(plan.TaskMaterials, func(ref domain.ReplyMaterial) bool {
 			return ref.RowID == m.RowID && ref.MessageID == m.MessageID && ref.SenderID == m.SenderID
 		}) {
-			return false
+			filtered = append(filtered, m)
+			continue
 		}
-		if len(plan.TaskMaterials) == 0 && task.QuotesMessage(m.MessageID) {
-			return false
+		if task.QuotesMessage(m.MessageID) {
+			if len(plan.TaskMaterials) == 0 {
+				filtered = append(filtered, m)
+				continue
+			}
+			if task.Kind == "group" && m.SenderID > 0 && m.SenderID != task.Message.SenderID && !m.IsSelf(task.BotID) &&
+				m.RowID > 0 && m.RowID < task.Message.RowID && !m.CreatedAt.After(task.Message.CreatedAt) {
+				m.Text, m.Segments, m.MentionSegments, m.QuoteIdentityOnly = "", nil, nil, true
+				filtered = append(filtered, m)
+				continue
+			}
 		}
-		return participation == nil || !plan.NeedsInformation("history") || m.SenderID != task.Message.SenderID ||
-			!slices.Contains(participation.EvidenceMessageIDs, m.MessageID)
-	})
+		if participation != nil && plan.NeedsInformation("history") && m.SenderID == task.Message.SenderID &&
+			slices.Contains(participation.EvidenceMessageIDs, m.MessageID) {
+			filtered = append(filtered, m)
+		}
+	}
 	slices.SortStableFunc(filtered, func(a, b domain.Message) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
 	})

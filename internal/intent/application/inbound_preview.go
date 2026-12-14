@@ -154,8 +154,9 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	in.BotName = models.BotName
 	in.CallIdentity = &domain.CallIdentity{BotID: tuple.BotID, CallName: models.BotName}
 	var participation *domain.GroupParticipationResult
+	var identityRefs []ParticipantRef
 	if in.Policy.ReplyMode == scope.ModeIntentBased {
-		recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed, &participation)
+		recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed, &participation, &identityRefs)
 		if err != nil {
 			return result, nil, err
 		}
@@ -164,6 +165,27 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	result.ReplyPlan = contracts.ProjectReplyPlan(plan)
 	if previewReply && result.Outcome == string(domain.DecisionReply) {
 		in.Task.ReplyPlan, in.Task.ReplyPath = plan, plan.Path()
+		generationSource, identityInput := snapshot, in
+		if quoted, ok := s.Source.(contracts.InboundQuoteAuthorSource); ok && history && !memoryAllowed &&
+			in.Policy.AllowHistoryRead && tuple.Kind == "group" && slices.ContainsFunc(in.Task.Segments, func(segment ob.Segment) bool {
+			return segment.Type == ob.SegReply
+		}) {
+			if authors := inboundSubjectScopes(principal, tuple); len(authors) != 0 {
+				generationSource, err = quoted.ReadInboundQuoteAuthors(ctx, tuple, rowID, history, authors)
+				if err != nil {
+					return result, nil, err
+				}
+				identityInput.Recent = generationSource.Input.Recent
+				semanticRecheck := recheck
+				recheck = func(ctx context.Context) error {
+					if err := semanticRecheck(ctx); err != nil {
+						return err
+					}
+					return s.Source.RecheckInbound(ctx, generationSource)
+				}
+			}
+		}
+		identityRefs = generationIdentityRefs(identityInput, snapshot.Scope, principal, identityRefs)
 		if in.Policy.AllowHistoryRead {
 			in.Recent = plannedReplyHistory(in.Task, in.Recent, participation, plan)
 			in.Recent = slices.DeleteFunc(in.Recent, func(message domain.Message) bool {
@@ -172,7 +194,7 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 		} else {
 			in.Recent = nil
 		}
-		recheck, err = s.generateInboundReply(ctx, &result, in, snapshot, principal, models, recheck, checkCall, memoryAllowed)
+		recheck, err = s.generateInboundReply(ctx, &result, in, generationSource, principal, models, recheck, checkCall, memoryAllowed, identityRefs)
 		if err != nil {
 			return result, nil, err
 		}
@@ -183,7 +205,7 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	return result, recheck, recheck(ctx)
 }
 
-func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck contracts.InboundRecheck, memory bool, participation **domain.GroupParticipationResult) (contracts.InboundRecheck, error) {
+func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck contracts.InboundRecheck, memory bool, participation **domain.GroupParticipationResult, identityRefs *[]ParticipantRef) (contracts.InboundRecheck, error) {
 	fence, ok := s.Background.Grants.(settings.IntentDisclosureFence)
 	if models.Decide == nil || !ok || s.WithSemanticDisclosure == nil {
 		return nil, access.ErrUnavailable
@@ -198,6 +220,10 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	if err != nil {
 		return nil, access.ErrDenied
 	}
+	allowed := inboundSubjectScopes(principal, snapshot.Scope)
+	*identityRefs = slices.DeleteFunc(ParticipationIdentityRefs(window), func(ref ParticipantRef) bool {
+		return ref.ID != task.Message.SenderID && !slices.Contains(allowed, ref.ID)
+	})
 	var participant *domain.ParticipantContext
 	var evidence *domain.BackgroundEvidence
 	if memory && in.Policy.AllowMemoryRead && task.Kind == "group" {
@@ -215,6 +241,13 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		}
 	}
 	withParticipant := participant != nil
+	var identities []domain.ParticipantIdentity
+	if withParticipant || task.HasPrivatePeer() {
+		identities, err = s.Background.ReadIdentities(ctx, task, *identityRefs)
+		if err != nil {
+			return nil, access.ErrUnavailable
+		}
+	}
 	var revision int64
 	if withParticipant {
 		revision = evidence.Participant.GrantRevision
@@ -225,6 +258,9 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		}
 		current, reason := fence.IntentDisclosureRevision(ctx, task.BotID, task.TargetID, dest, withParticipant)
 		if reason != "" || current != revision {
+			return access.ErrDenied
+		}
+		if len(identities) != 0 && !s.Background.RecheckIdentities(ctx, task, identities) {
 			return access.ErrDenied
 		}
 		if withParticipant {
@@ -258,6 +294,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		if withParticipant {
 			req.Participant, req.UsesParticipantContext, req.SpeakerBackgroundByAlias = participant, true, true
 		}
+		req.SetIdentities(identities)
 		if err := check(ctx); err != nil {
 			return nil, err
 		}
@@ -269,6 +306,17 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	answer, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
 		return decide(GroupParticipationRequest(window), SyntheticFirstTimeout, &result.FirstCall)
 	}, func(review ParticipationReview) ([]byte, error) {
+		if withParticipant && len(identities) > 0 && len(review.VerifiedContinuation) > 0 {
+			extra := slices.DeleteFunc(slices.Clone(review.VerifiedContinuation), func(ref ParticipantRef) bool {
+				return ref.ID != task.Message.SenderID && !slices.Contains(allowed, ref.ID)
+			})
+			refs := MergeParticipantRefs(*identityRefs, extra)
+			current, err := s.Background.ReadIdentities(ctx, task, refs)
+			if err == nil {
+				identities = current
+				*identityRefs = refs
+			}
+		}
 		raw, err := decide(review.Request(), SyntheticReviewTimeout, &result.ReviewCall)
 		return raw, previewReviewError(err)
 	})
@@ -401,6 +449,38 @@ func inboundSubjectScopes(principal access.Principal, tuple access.Scope) []int6
 	return allowed
 }
 
+func generationIdentityRefs(in domain.Input, tuple access.Scope, principal access.Principal, previous []ParticipantRef) []ParticipantRef {
+	allowed := inboundSubjectScopes(principal, tuple)
+	ids := domain.ReplyParticipantIDs(in.Task, in.Recent)
+	// Use aliases from the semantic window where available, without reusing another person's alias.
+	// 沿用语义窗口中的别名，并避免重用属于另一人的别名。
+	var out []ParticipantRef
+	next := 1
+	for _, id := range ids {
+		if id != tuple.SenderID && !slices.Contains(allowed, id) {
+			continue
+		}
+		alias := ""
+		if idx := slices.IndexFunc(previous, func(ref ParticipantRef) bool { return ref.ID == id }); idx >= 0 {
+			alias = previous[idx].Alias
+		} else if i := slices.IndexFunc(in.Task.ReplyPlan.MemorySubjects, func(subject domain.MemorySubject) bool {
+			return subject.UserID == id && subject.Alias != "" &&
+				!slices.ContainsFunc(previous, func(ref ParticipantRef) bool { return ref.Alias == subject.Alias })
+		}); i >= 0 {
+			alias = in.Task.ReplyPlan.MemorySubjects[i].Alias
+		}
+		for alias == "" || slices.ContainsFunc(out, func(ref ParticipantRef) bool { return ref.Alias == alias }) {
+			candidate := "member_" + strconv.Itoa(next)
+			next++
+			if !slices.ContainsFunc(previous, func(ref ParticipantRef) bool { return ref.Alias == candidate }) {
+				alias = candidate
+			}
+		}
+		out = append(out, ParticipantRef{ID: id, Alias: alias, Source: domain.ReplyParticipantSource(in.Task, in.Recent, id)})
+	}
+	return out
+}
+
 func adoptInboundSpeakerMemory(materials *agent.ReplyMaterials, data memory.CoreSnapshot, speakerID int64) {
 	for i := range materials.Subjects {
 		item := &materials.Subjects[i]
@@ -432,8 +512,12 @@ func adoptInboundSpeakerMemory(materials *agent.ReplyMaterials, data memory.Core
 	}
 }
 
-func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck, checkCall contracts.InboundRecheck, memoryAllowed bool) (contracts.InboundRecheck, error) {
+func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contracts.InboundEvaluation, in domain.Input, snapshot contracts.InboundContext, principal access.Principal, models InboundPreviewModels, recheck, checkCall contracts.InboundRecheck, memoryAllowed bool, identityRefs []ParticipantRef) (contracts.InboundRecheck, error) {
 	if models.Generate == nil || models.CheckGenerationRoute == nil {
+		return nil, access.ErrUnavailable
+	}
+	identities, err := s.Background.ReadIdentities(ctx, in.Task, identityRefs)
+	if err != nil {
 		return nil, access.ErrUnavailable
 	}
 	var participant domain.ParticipantContext
@@ -451,7 +535,6 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	})
 	useSpeaker := useMemory && s.ReplyMemory != nil && (speakerPlan.NeedsInformation("personal_memory") || speakerPlan.NeedsInformation("group_memory"))
 	useShared := useMemory && s.SharedMemory != nil && len(request.Subjects) > 0
-	var err error
 	if useSpeaker {
 		participant, data, err = s.generationParticipant(ctx, in.Task, &speakerPlan)
 		if err != nil {
@@ -480,6 +563,9 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	check := func(ctx context.Context) error {
 		if err := recheck(ctx); err != nil {
 			return err
+		}
+		if !s.Background.RecheckIdentities(ctx, in.Task, identities) {
+			return access.ErrDenied
 		}
 		if useSpeaker {
 			current, evidence, err := s.generationParticipant(ctx, in.Task, &speakerPlan)
@@ -542,7 +628,7 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	if err := check(ctx); err != nil {
 		return nil, err
 	}
-	input := prepareInboundReply(in)
+	input := prepareInboundReply(in, slices.Clone(identities))
 	input.Materials = materials
 	if useSpeaker {
 		// The shared formatter renders memory only from the grouped material.
@@ -572,6 +658,9 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	restricted := []string{strconv.FormatInt(in.Task.BotID, 10), strconv.FormatInt(in.Task.TargetID, 10), strconv.FormatInt(in.Task.Message.SenderID, 10)}
 	for _, subject := range plan.MemorySubjects {
 		restricted = append(restricted, strconv.FormatInt(subject.UserID, 10))
+	}
+	for _, identity := range identities {
+		restricted = append(restricted, identity.QQID)
 	}
 	for _, read := range reads {
 		restricted = append(restricted, read.ID)
@@ -630,9 +719,18 @@ func redactInboundIdentifiers(text string, identifiers []string) string {
 	return text
 }
 
-func prepareInboundReply(in domain.Input) contracts.InboundReplyInput {
-	input := contracts.InboundReplyInput{Task: in.Task, BotName: in.BotName, MentionNames: map[int64]string{}}
+func prepareInboundReply(in domain.Input, identities []domain.ParticipantIdentity) contracts.InboundReplyInput {
+	input := contracts.InboundReplyInput{Task: in.Task, BotName: in.BotName, MentionNames: map[int64]string{}, Identities: identities}
 	aliases := map[int64]int64{in.Task.BotID: 1, in.Task.Message.SenderID: 2}
+	for i := range identities {
+		identity := &identities[i]
+		id, _ := strconv.ParseInt(identity.QQID, 10, 64)
+		if aliases[id] == 0 {
+			aliases[id] = int64(len(aliases) + 1)
+		}
+		identity.ProjectedUserID = aliases[id]
+		input.MentionNames[aliases[id]] = identity.Alias
+	}
 	for _, person := range in.Task.ReplyPlan.MemorySubjects {
 		if aliases[person.UserID] == 0 {
 			aliases[person.UserID] = int64(len(aliases) + 1)

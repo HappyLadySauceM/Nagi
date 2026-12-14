@@ -24,6 +24,7 @@ type ParticipationReview struct {
 	Reasons                []string
 	HumanRecipientEvidence string
 	VerifiedSubjectAliases []string
+	VerifiedContinuation   []ParticipantRef
 	TaskBindingRefs        []string
 }
 
@@ -106,6 +107,9 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		if status, subjects := resolvedDialogueSubjects(in, index, first, bound); status == domain.SubjectResolved {
 			for _, subject := range subjects {
 				plan.VerifiedSubjectAliases = append(plan.VerifiedSubjectAliases, subject.Alias)
+				if subject.EvidenceKind == domain.SubjectContinuation {
+					plan.VerifiedContinuation = append(plan.VerifiedContinuation, ParticipantRef{ID: subject.UserID, Alias: subject.Alias, Source: string(domain.SubjectContinuation)})
+				}
 			}
 		}
 	}

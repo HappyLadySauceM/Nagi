@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -34,28 +33,30 @@ func SyntheticReplyMessages(ctx context.Context, input intentcontracts.Synthetic
 			history[i].Text = obdomain.PlainText(history[i].Segments)
 		}
 	}
-	return previewReplyMessages(ctx, task, history, input.BotName, participant, input.MentionNames, input.ImageDescription, input.Materials, nil)
+	return previewReplyMessages(ctx, task, history, input.BotName, participant, input.MentionNames, input.ImageDescription, input.Materials, nil, nil)
 }
 
 // InboundReplyMessages renders authorized inbound evidence with the selected stored role.
 // InboundReplyMessages 使用已经选定的留存角色编排获准的入站证据。
 func InboundReplyMessages(ctx context.Context, input intentcontracts.InboundReplyInput, prompt intentdomain.Prompt) []agentcontracts.Message {
-	return previewReplyMessages(ctx, input.Task, input.History, input.BotName, input.Participant, input.MentionNames, "", input.Materials, previewPrompt{prompt})
+	return previewReplyMessages(ctx, input.Task, input.History, input.BotName, input.Participant, input.MentionNames, "", input.Materials, input.Identities, previewPrompt{prompt})
 }
 
 func previewReplyMessages(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, botName string,
-	participant *intentdomain.ParticipantContext, mentionNames map[int64]string, imageDescription string, materials agentcontracts.ReplyMaterials, prompts PromptResolver,
+	participant *intentdomain.ParticipantContext, mentionNames map[int64]string, imageDescription string, materials agentcontracts.ReplyMaterials, identities []intentdomain.ParticipantIdentity, prompts PromptResolver,
 ) []agentcontracts.Message {
 	if task.ReplyPlan == nil {
 		task.ReplyPath = intentdomain.ReplyPathOrdinary
 	}
 	history = plannedHistory(task, history)
 	replier := &Replier{botName: botName, prompts: prompts}
-	var nickname, qqID string
 	var profile, group []memorycontracts.ProfileItem
 	if participant != nil {
-		nickname = replyDisplayName(participant.DisplayName)
-		qqID = participant.QQID
+		if len(identities) == 0 && replyDisplayName(participant.DisplayName) != "" {
+			identities = []intentdomain.ParticipantIdentity{{
+				Alias: "speaker", DisplayName: replyDisplayName(participant.DisplayName), Source: "speaker", ProjectedUserID: task.Message.SenderID,
+			}}
+		}
 		for _, item := range participant.Memories {
 			entry := memorycontracts.ProfileItem{Predicate: item.Kind, Value: item.Value, EvidenceKind: item.EvidenceKind}
 			if item.Kind == "group" || item.Kind == "group_memory" {
@@ -72,7 +73,7 @@ func previewReplyMessages(ctx context.Context, task intentdomain.Task, history [
 		updated.ReplyStyle = intentdomain.ReplyStyleAdmitUnknown
 		task.ReplyPlan = &updated
 	}
-	messages, _ := replier.buildMessages(ctx, task, history, nil, "", task.Segments, mentionNames, profile, nickname, materials)
+	messages, _ := replier.buildMessages(ctx, task, history, nil, "", task.Segments, mentionNames, profile, identities, materials)
 	out := toRuntimeMessages(messages)
 	current := &out[len(out)-1]
 	current.CurrentInbound = true
@@ -85,9 +86,6 @@ func previewReplyMessages(ctx context.Context, task intentdomain.Task, history [
 	if imageDescription != "" {
 		description, _ := json.Marshal(imageDescription)
 		current.Content += "\n图片描述数据 " + string(description)
-	}
-	if qqID != "" {
-		current.Content += "\n当前发言人的 QQID 数据 " + strconv.Quote(qqID)
 	}
 	if len(group) > 0 {
 		data, _ := json.Marshal(profilePromptItems(group))

@@ -21,19 +21,20 @@ const RetiredIntentPolicy = "retired_intent_policy"
 // needed to replay one group participation decision.
 // GroupParticipationFreeze 保存回放一条群聊参与决策所需的证据窗口与模型调用。
 type GroupParticipationFreeze struct {
-	Version                int                    `json:"version"`
-	Window                 json.RawMessage        `json:"window"`
-	Messages               []ParticipationMessage `json:"messages"`
-	SubjectUsers           map[string]int64       `json:"subject_users,omitempty"`
-	Turns                  []ParticipationTurn    `json:"turns,omitempty"`
-	Images                 []ParticipationImage   `json:"images,omitempty"`
-	First                  ParticipationCall      `json:"first"`
-	Review                 *ParticipationCall     `json:"review,omitempty"`
-	Dialogue               *DialogueAudit         `json:"dialogue,omitempty"`
-	Metadata               *MetadataSignals       `json:"metadata,omitempty"`
-	NameAddress            *GroupNameAddress      `json:"name_address,omitempty"`
-	FinalRelation          string                 `json:"final_relation,omitempty"`
-	PendingReplyInputJobID int64                  `json:"pending_reply_input_job_id,omitempty"`
+	Version                int                        `json:"version"`
+	Window                 json.RawMessage            `json:"window"`
+	Messages               []ParticipationMessage     `json:"messages"`
+	MentionSpans           []ParticipationMentionSpan `json:"mention_spans,omitempty"`
+	SubjectUsers           map[string]int64           `json:"subject_users,omitempty"`
+	Turns                  []ParticipationTurn        `json:"turns,omitempty"`
+	Images                 []ParticipationImage       `json:"images,omitempty"`
+	First                  ParticipationCall          `json:"first"`
+	Review                 *ParticipationCall         `json:"review,omitempty"`
+	Dialogue               *DialogueAudit             `json:"dialogue,omitempty"`
+	Metadata               *MetadataSignals           `json:"metadata,omitempty"`
+	NameAddress            *GroupNameAddress          `json:"name_address,omitempty"`
+	FinalRelation          string                     `json:"final_relation,omitempty"`
+	PendingReplyInputJobID int64                      `json:"pending_reply_input_job_id,omitempty"`
 }
 
 type PreviousTaskEffect struct {
@@ -108,14 +109,20 @@ type ParticipationTurn struct {
 	Version, SourceRowID, ReplyRowID        int64
 }
 
+type ParticipationMentionSpan struct {
+	Alias  string `json:"alias"`
+	Offset int    `json:"offset"`
+}
+
 type ParticipationCall struct {
-	Request          string `json:"request,omitempty"`
-	Response         string `json:"response,omitempty"`
-	ResponseHash     string `json:"response_hash,omitempty"`
-	PromptHash       string `json:"prompt_hash,omitempty"`
-	RenderedPrompt   string `json:"rendered_prompt,omitempty"`
-	ModelFingerprint string `json:"model_fingerprint,omitempty"`
-	Protocol, Model  string
+	IdentityContextHash string `json:"identity_context_hash,omitempty"`
+	Request             string `json:"request,omitempty"`
+	Response            string `json:"response,omitempty"`
+	ResponseHash        string `json:"response_hash,omitempty"`
+	PromptHash          string `json:"prompt_hash,omitempty"`
+	RenderedPrompt      string `json:"rendered_prompt,omitempty"`
+	ModelFingerprint    string `json:"model_fingerprint,omitempty"`
+	Protocol, Model     string
 }
 
 type ParticipationImage struct {

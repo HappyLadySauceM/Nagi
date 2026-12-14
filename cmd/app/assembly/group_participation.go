@@ -137,6 +137,12 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			}
 		}
 		in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
+		privatePeer := background.ContactNickname != nil && in.Task.HasPrivatePeer() && in.Task.JobID > 0 && in.Task.ClaimToken != ""
+		groupParticipants := background.MemberIdentities != nil && evidence.Participant != nil
+		protocol, _ := model.ParticipationModelIdentity()
+		if r.participationReplaySource != nil && reviewParticipationProtocol(protocol) && (groupParticipants || privatePeer) {
+			in.Background.Identities, _ = background.ReadIdentities(ctx, in.Task, intentapp.ParticipationIdentityRefs(window))
+		}
 		if r.participationReplaySource != nil && (in.Task.ClaimToken != "" || in.Policy.AllowHistoryRead || evidence.Participant != nil || window.PendingRequestID != "") {
 			source := in
 			source.FrozenParticipation = &intentdomain.GroupParticipationFreeze{Messages: freeze.Messages}
@@ -153,6 +159,12 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		in.Background.Participant, reason = background.RestoreParticipant(ctx, in, dest, dest.Endpoint, evidence)
 		if reason != "" {
 			return intentdomain.Classification{BackgroundFailure: reason}, nil
+		}
+		if usesFrozenIdentities(in.FrozenParticipation) {
+			in.Background.Identities, reason = participationIdentities(ctx, background, in.Task, window, in.Background.Participant, nil)
+			if reason != "" {
+				return intentdomain.Classification{BackgroundFailure: reason}, nil
+			}
 		}
 	}
 	answer, err := background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
@@ -176,6 +188,11 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			stageCtx, cancel := context.WithDeadline(runCtx, deadline)
 			defer cancel()
 			guard := makeGuard(stageCtx)
+			if len(req.Identities) > 0 {
+				guard.VerifyIdentities = func(ctx context.Context) bool {
+					return background.RecheckIdentities(ctx, in.Task, req.Identities)
+				}
+			}
 			raw, observed, callErr := model.GroupParticipation(intentinfra.WithRequestGuard(stageCtx, guard), req)
 			if errors.Is(callErr, intentinfra.ErrParticipationReplaySourceUnavailable) {
 				sourceReadErr = callErr
@@ -203,9 +220,18 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			review = func(plan intentapp.ParticipationReview) ([]byte, error) {
 				req := plan.Request()
 				addParticipationContext(&req, in.Background.Participant)
+				identities := in.Background.Identities
+				if len(identities) > 0 && evidence.Participant != nil && len(plan.VerifiedContinuation) > 0 {
+					if current, reason := participationIdentities(runCtx, background, in.Task, window, in.Background.Participant, plan.VerifiedContinuation); reason == "" {
+						identities = current
+					}
+				}
 				var expected *intentdomain.ParticipationCall
 				if frozen != nil {
 					expected = frozen.Review
+				}
+				if expected == nil || expected.IdentityContextHash != "" {
+					req.SetIdentities(identities)
 				}
 				raw, err := send(1, req, plan.Window, dialogueReviewTimeout, expected)
 				replayChanged = errors.Is(err, errParticipationReplayChanged)
@@ -213,7 +239,11 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			}
 		}
 		answer, audit, err := intentapp.RunDialogueParticipation(window, func() ([]byte, error) {
-			return send(0, participationCallRequest(window, in.Background.Participant, frozen), window, dialogueFirstTimeout, expectedFirst)
+			req := participationCallRequest(window, in.Background.Participant, frozen)
+			if expectedFirst == nil || expectedFirst.IdentityContextHash != "" {
+				req.SetIdentities(in.Background.Identities)
+			}
+			return send(0, req, window, dialogueFirstTimeout, expectedFirst)
 		}, review)
 		answer.Usage = usage
 		freeze.Dialogue = &audit
@@ -271,7 +301,28 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			freeze.Dialogue.FailureReason = answer.FailureCode
 		}
 	}
+	if !usesFrozenIdentities(freeze) {
+		freeze.MentionSpans = nil
+	}
 	return answer, err
+}
+
+func usesFrozenIdentities(freeze *intentdomain.GroupParticipationFreeze) bool {
+	return freeze.First.IdentityContextHash != "" || freeze.Review != nil && freeze.Review.IdentityContextHash != ""
+}
+
+func participationIdentities(ctx context.Context, background intentapp.IntentBackground, task intentdomain.Task,
+	window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext, extra []intentapp.ParticipantRef,
+) ([]intentdomain.ParticipantIdentity, string) {
+	if participant == nil && !task.HasPrivatePeer() {
+		return nil, "background_disclosure_denied"
+	}
+	refs := intentapp.MergeParticipantRefs(intentapp.ParticipationIdentityRefs(window), extra)
+	current, err := background.ReadIdentities(ctx, task, refs)
+	if err != nil || len(current) == 0 {
+		return nil, "participation_replay_identity_unavailable"
+	}
+	return current, ""
 }
 
 func participationCallRequest(window intentapp.RelationShadowInput, participant *intentdomain.ParticipantContext, frozen *intentdomain.GroupParticipationFreeze) intentcontracts.GroupParticipationRequest {
@@ -294,10 +345,19 @@ func addParticipationContext(req *intentcontracts.GroupParticipationRequest, par
 }
 
 func captureParticipationCall(req intentcontracts.GroupParticipationRequest, destination, protocol, model string) intentdomain.ParticipationCall {
+	var identityHash string
+	if len(req.Identities) > 0 {
+		state, err := req.ModelState()
+		if err == nil {
+			identityHash = intentdomain.PromptTextHash(string(state))
+		}
+	}
+	req.Identities = nil
 	raw, _ := json.Marshal(req)
 	prompt := intentinfra.GroupParticipationPrompt(req, protocol)
 	hash := sha256.Sum256([]byte(prompt))
-	return intentdomain.ParticipationCall{Request: string(raw), RenderedPrompt: prompt, PromptHash: hex.EncodeToString(hash[:]), ModelFingerprint: destination, Protocol: protocol, Model: model}
+	return intentdomain.ParticipationCall{Request: string(raw), RenderedPrompt: prompt, PromptHash: hex.EncodeToString(hash[:]), ModelFingerprint: destination, Protocol: protocol, Model: model,
+		IdentityContextHash: identityHash}
 }
 
 // captureParticipationResponse keeps exact bounded classification fields along
@@ -319,7 +379,8 @@ func captureParticipationResponse(call *intentdomain.ParticipationCall, window i
 
 func sameParticipationCall(expected *intentdomain.ParticipationCall, current intentdomain.ParticipationCall) bool {
 	return expected != nil && expected.Request == current.Request && expected.RenderedPrompt == current.RenderedPrompt && expected.PromptHash == current.PromptHash &&
-		expected.ModelFingerprint == current.ModelFingerprint && expected.Protocol == current.Protocol && expected.Model == current.Model
+		expected.ModelFingerprint == current.ModelFingerprint && expected.Protocol == current.Protocol && expected.Model == current.Model &&
+		expected.IdentityContextHash == current.IdentityContextHash
 }
 
 func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in intentdomain.Input) string {
@@ -354,7 +415,15 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return reason
 	}
 	protocol, modelName := model.ParticipationModelIdentity()
-	first := captureParticipationCall(participationCallRequest(window, participant, frozen), primary.Fingerprint, protocol, modelName)
+	req := participationCallRequest(window, participant, frozen)
+	if frozen.First.IdentityContextHash != "" {
+		current, reason := participationIdentities(ctx, r.background, in.Task, window, participant, nil)
+		if reason != "" {
+			return reason
+		}
+		req.SetIdentities(current)
+	}
+	first := captureParticipationCall(req, primary.Fingerprint, protocol, modelName)
 	if !sameParticipationCall(&frozen.First, first) {
 		return "participation_prompt_changed"
 	}
@@ -369,6 +438,13 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		}
 		req := plan.Request()
 		addParticipationContext(&req, participant)
+		if frozen.Review.IdentityContextHash != "" {
+			current, reason := participationIdentities(ctx, r.background, in.Task, window, participant, plan.VerifiedContinuation)
+			if reason != "" {
+				return reason
+			}
+			req.SetIdentities(current)
+		}
 		review := captureParticipationCall(req, primary.Fingerprint, protocol, modelName)
 		if !sameParticipationCall(frozen.Review, review) {
 			return "participation_prompt_changed"

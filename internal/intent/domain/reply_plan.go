@@ -2,8 +2,69 @@ package domain
 
 import (
 	"slices"
+	"strconv"
 	"strings"
+
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
+
+// ReplyParticipantIDs selects people from the trigger and already-authorized reply evidence.
+// ReplyParticipantIDs 从触发消息及已获授权的回复证据中选择人物。
+func ReplyParticipantIDs(task Task, history []Message) []int64 {
+	var ids []int64
+	add := func(id int64) {
+		if id > 0 && id != task.BotID && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	add(task.Message.SenderID)
+	if task.Kind != "group" {
+		return ids
+	}
+	for _, segment := range task.Segments {
+		if segment.Type == ob.SegAt {
+			id, _ := strconv.ParseInt(segment.Data["qq"], 10, 64)
+			add(id)
+		}
+	}
+	for _, msg := range history {
+		if verifiedReplyQuote(task, history, msg) {
+			add(msg.SenderID)
+		}
+	}
+	if plan := task.ReplyPlan; plan != nil && plan.Binding != nil {
+		for _, subject := range plan.MemorySubjects {
+			if subject.EvidenceKind == SubjectContinuation && subject.EvidenceRowID > 0 && subject.EvidenceTriggerRowID > 0 {
+				add(subject.UserID)
+			}
+		}
+	}
+	return ids
+}
+
+func ReplyParticipantSource(task Task, history []Message, userID int64) string {
+	if userID == task.Message.SenderID {
+		return "speaker"
+	}
+	for _, segment := range task.Segments {
+		if segment.Type == ob.SegAt && segment.Data["qq"] == strconv.FormatInt(userID, 10) {
+			return string(SubjectMention)
+		}
+	}
+	for _, msg := range history {
+		if msg.SenderID == userID && verifiedReplyQuote(task, history, msg) {
+			return string(SubjectQuote)
+		}
+	}
+	return string(SubjectContinuation)
+}
+
+func verifiedReplyQuote(task Task, history []Message, msg Message) bool {
+	return task.QuotesMessage(msg.MessageID) && msg.RowID > 0 && msg.RowID < task.Message.RowID &&
+		!msg.CreatedAt.After(task.Message.CreatedAt) && !slices.ContainsFunc(history, func(other Message) bool {
+		return other.RowID != msg.RowID && other.MessageID == msg.MessageID
+	})
+}
 
 const (
 	ReplyStyleCompleteTask   = "complete_task"

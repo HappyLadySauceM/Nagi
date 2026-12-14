@@ -102,6 +102,7 @@ type InboundPreview interface {
 }
 
 type InboundReplyInput struct {
+	Identities   []domain.ParticipantIdentity `json:"-"`
 	Materials    agent.ReplyMaterials
 	MentionNames map[int64]string
 	Task         domain.Task

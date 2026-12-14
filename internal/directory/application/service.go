@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 	obcontracts "github.com/HappyLadySauceM/Nagi/internal/onebot/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -41,9 +42,10 @@ type Repository interface {
 	// BotAccountExists 报告账号行是否存在；成员行依赖该行。
 	BotAccountExists(ctx context.Context, botID int64) (bool, error)
 	ListContacts(ctx context.Context, botID int64, q domain.PageQuery) (domain.ContactPage, error)
+	ContactNickname(ctx context.Context, botID, userID int64) (string, error)
 	ListGroups(ctx context.Context, botID int64, q domain.PageQuery) (domain.GroupPage, error)
 	ListGroupMembers(ctx context.Context, botID, groupID int64, q domain.PageQuery) (domain.MemberPage, error)
-	GroupMemberNames(context.Context, int64, int64, []int64) (map[int64]string, error)
+	GroupMemberIdentities(context.Context, int64, int64, []int64) (map[int64]contracts.MemberIdentity, error)
 	// ListBotAccounts returns stored account rows for nickname lookup.
 	// ListBotAccounts 返回已存储的账号行，用于查询昵称。
 	ListBotAccounts(ctx context.Context) ([]domain.BotAccount, error)
@@ -202,6 +204,12 @@ func (s *Service) Contacts(ctx context.Context, botID int64, q domain.PageQuery)
 	return s.repo.ListContacts(ctx, botID, q.Normalized())
 }
 
+// ContactNickname reads the local nickname for an exact account and contact, or returns empty if absent.
+// ContactNickname 读取指定机器人账号和联系人对应的本地昵称，无记录时返回空串。
+func (s *Service) ContactNickname(ctx context.Context, botID, userID int64) (string, error) {
+	return s.repo.ContactNickname(ctx, botID, userID)
+}
+
 // Groups returns one page of the account's group directory.
 // Groups 返回该账号的一页群目录。
 func (s *Service) Groups(ctx context.Context, botID int64, q domain.PageQuery) (domain.GroupPage, error) {
@@ -211,10 +219,24 @@ func (s *Service) Groups(ctx context.Context, botID int64, q domain.PageQuery) (
 // GroupMemberNames reads cached display names within the specified account and group.
 // GroupMemberNames 读取指定机器人账号和群内的缓存显示名。
 func (s *Service) GroupMemberNames(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]string, error) {
+	identities, err := s.GroupMemberIdentities(ctx, botID, groupID, userIDs)
+	if err != nil || identities == nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(identities))
+	for userID, identity := range identities {
+		names[userID] = identity.DisplayName
+	}
+	return names, nil
+}
+
+// GroupMemberIdentities reads cached identities for the requested members only.
+// GroupMemberIdentities 仅读取指定群成员的缓存身份。
+func (s *Service) GroupMemberIdentities(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]contracts.MemberIdentity, error) {
 	if botID <= 0 || groupID <= 0 || len(userIDs) == 0 {
 		return nil, nil
 	}
-	return s.repo.GroupMemberNames(ctx, botID, groupID, userIDs)
+	return s.repo.GroupMemberIdentities(ctx, botID, groupID, userIDs)
 }
 
 // BotGroupRole returns the bot's role in one group for save-time and

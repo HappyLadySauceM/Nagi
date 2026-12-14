@@ -8,11 +8,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
-func TestGroupMemberNamesUsesOnlyRequestedAccountAndGroup(t *testing.T) {
+func TestGroupMemberIdentitiesUseOnlyRequestedAccountAndGroup(t *testing.T) {
 	pool := dbtest.Open(t)
 	ctx := context.Background()
 	repo, err := NewRepo(pool)
@@ -31,6 +32,7 @@ func TestGroupMemberNamesUsesOnlyRequestedAccountAndGroup(t *testing.T) {
 				{UserID: 772201, Card: "群名片", Nickname: "昵称"},
 				{UserID: 772202, Card: " ", Nickname: "备用昵称"},
 				{UserID: 772203, Card: "未提及"},
+				{UserID: 772204},
 			}
 		}
 		for i := range members {
@@ -40,9 +42,13 @@ func TestGroupMemberNamesUsesOnlyRequestedAccountAndGroup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	names, err := repo.GroupMemberNames(ctx, 772001, 772101, []int64{772201, 772202, 772299})
-	if err != nil || len(names) != 2 || names[772201] != "群名片" || names[772202] != "备用昵称" {
-		t.Fatalf("names = %+v, err = %v", names, err)
+	identities, err := repo.GroupMemberIdentities(ctx, 772001, 772101, []int64{772201, 772202, 772204, 772299})
+	unnamed, found := identities[772204]
+	if err != nil || len(identities) != 3 ||
+		identities[772201] != (contracts.MemberIdentity{DisplayName: "群名片", Nickname: "昵称"}) ||
+		identities[772202] != (contracts.MemberIdentity{DisplayName: "备用昵称", Nickname: "备用昵称"}) ||
+		!found || unnamed != (contracts.MemberIdentity{}) {
+		t.Fatalf("identities = %+v, err = %v", identities, err)
 	}
 }
 
@@ -84,6 +90,19 @@ func TestDirectoryRoundTrip(t *testing.T) {
 		{UserID: 990103, Nickname: "张三", Remark: "同学"},
 	}); err != nil {
 		t.Fatalf("upsert contacts: %v", err)
+	}
+	for _, tc := range []struct {
+		botID, userID int64
+		want          string
+	}{
+		{botID, 990103, "张三"},
+		{botID, 99010, ""},
+		{botID + 1, 990103, ""},
+	} {
+		nickname, err := repo.ContactNickname(ctx, tc.botID, tc.userID)
+		if err != nil || nickname != tc.want {
+			t.Errorf("contact nickname for account %d and user %d = %q, %v; want %q", tc.botID, tc.userID, nickname, err, tc.want)
+		}
 	}
 	if err := repo.UpsertGroups(ctx, botID, []domain.Group{
 		{GroupID: groupID, Name: "集成测试群", MemberCount: 2},

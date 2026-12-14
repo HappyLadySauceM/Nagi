@@ -48,6 +48,7 @@ type RelationShadowMessage struct {
 	TextTruncated     bool                  `json:"text_truncated,omitempty"`
 	PlatformMessageID int64                 `json:"-"`
 	rowID, senderID   int64
+	mentionSpans      []domain.ParticipationMentionSpan
 }
 
 type RelationShadowQQFacts struct {
@@ -243,6 +244,11 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			if slices.ContainsFunc(facts.Mentions, func(alias string) bool { return alias != out.SelfSender && alias != "all" }) {
 				facts.Incomplete = facts.Incomplete || truncatedProjection
 				text = projected
+				if !facts.Incomplete {
+					for _, position := range positions {
+						item.mentionSpans = append(item.mentionSpans, domain.ParticipationMentionSpan{Alias: position.alias, Offset: position.from})
+					}
+				}
 			}
 		}
 		item.Text = shadowClip(text, shadowTextLimit)

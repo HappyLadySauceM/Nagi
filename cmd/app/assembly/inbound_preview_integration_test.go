@@ -53,8 +53,9 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	const finalReply = "你最喜欢栗子南瓜汤。"
 	const crossQuestion = "nagi，你记得被引用的人喜欢玩什么吗？"
 	const crossMemory = "星球探险"
+	const crossCard, crossNickname = "青鸟", "小青"
 	const crossResult = "我查过相关的游戏偏好。"
-	var crossEnabled, crossAllowed, revokeAfter atomic.Bool
+	var crossEnabled, crossAllowed, quoteIdentityOnly, revokeAfter atomic.Bool
 	var sharedMemoryID string
 	ctx := t.Context()
 	pool := isolatedE4WorkerPool(t, ctx)
@@ -80,7 +81,11 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 			return
 		}
 		text := string(raw)
-		for _, denied := range []string{strconv.FormatInt(bystander, 10), bystanderText, futureText} {
+		forbidden := []string{bystanderText, futureText}
+		if !crossAllowed.Load() || quoteIdentityOnly.Load() && r.URL.Path == "/systemone" {
+			forbidden = append(forbidden, strconv.FormatInt(bystander, 10), crossCard, crossNickname)
+		}
+		for _, denied := range forbidden {
 			if strings.Contains(text, denied) {
 				t.Error("model received unauthorized history or identity")
 				w.WriteHeader(http.StatusBadRequest)
@@ -134,10 +139,25 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 			writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
 		case "/v1/chat/completions":
 			generationCalls.Add(1)
+			var wire struct {
+				Tools    []json.RawMessage
+				Messages []struct{ Role, Content string }
+			}
+			if err := json.Unmarshal(raw, &wire); err != nil || len(wire.Messages) < 2 {
+				t.Error("invalid generation request")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			current := wire.Messages[len(wire.Messages)-1].Content
 			if crossEnabled.Load() {
-				if !strings.Contains(text, crossQuestion) || strings.Contains(text, crossMemory) != crossAllowed.Load() ||
+				expectMemory := crossAllowed.Load() && !quoteIdentityOnly.Load()
+				if !strings.Contains(text, crossQuestion) || strings.Contains(text, crossMemory) != expectMemory ||
 					strings.Contains(text, ownMemory) || strings.Contains(text, bystanderText) || strings.Contains(text, sharedMemoryID) {
 					t.Error("shared preview dispatched denied material, a raw identifier, or omitted an authorized preference")
+				}
+				if crossAllowed.Load() && (!strings.Contains(current, fmt.Sprintf(`"qq_id":"%d","display_name":%q,"nickname":%q,"source":"quote"`, bystander, crossCard, crossNickname)) ||
+					expectMemory && !strings.Contains(wire.Messages[0].Content, fmt.Sprintf(`"value":%q,"evidence_kind":"self_report"`, crossMemory))) {
+					t.Error("shared preview lost the quoted participant identity or self-report provenance")
 				}
 				if revokeAfter.Load() {
 					if _, err := pool.Exec(r.Context(), `UPDATE memory_shared_preferences SET disabled=true WHERE memory_id=$1`, sharedMemoryID); err != nil {
@@ -145,20 +165,20 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 					}
 				}
 			}
-			var wire struct {
-				Tools    []json.RawMessage
-				Messages []struct{ Role, Content string }
-			}
-			if !crossEnabled.Load() && (json.Unmarshal(raw, &wire) != nil || len(wire.Tools) != 0 || len(wire.Messages) != 2 ||
+			if !crossEnabled.Load() && (len(wire.Tools) != 0 || len(wire.Messages) != 2 ||
 				wire.Messages[1].Role != "user" || !strings.Contains(wire.Messages[0].Content, role) ||
-				!strings.Contains(text, ownMemory) || strings.Contains(text, strconv.FormatInt(speaker, 10)) ||
+				!strings.Contains(text, ownMemory) ||
+				!strings.Contains(current, fmt.Sprintf(`"qq_id":"%d","display_name":%q,"source":"speaker"`, speaker, ownCard)) ||
 				strings.Contains(text, oldSource) || strings.Contains(text, oldReply) || !strings.Contains(text, question)) {
-				t.Error("generation input must contain the new question and authorized individual memory without the previous task")
+				t.Error("generation input must contain the new question, authorized speaker and individual memory without the previous task")
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			output := finalReply
 			if crossEnabled.Load() {
 				output = crossResult
+				if crossAllowed.Load() {
+					output = fmt.Sprintf("%s（%d）", output, bystander)
+				}
 			}
 			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", output)
 			fmt.Fprint(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
@@ -229,7 +249,10 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
  VALUES(gen_random_uuid(),$1,$2,$3)`, memoryID, sourceRow, authEvent)
 	directoryRepo, err := directoryinfra.NewRepo(pool)
 	must(err)
-	must(directoryRepo.UpsertGroupMembers(ctx, bot, group, []directorydomain.GroupMember{{UserID: speaker, Card: ownCard}}))
+	must(directoryRepo.UpsertGroupMembers(ctx, bot, group, []directorydomain.GroupMember{
+		{UserID: speaker, Card: ownCard},
+		{UserID: bystander, Card: crossCard, Nickname: crossNickname},
+	}))
 	logger := slog.New(slog.DiscardHandler)
 	directory, err := directoryapp.NewService(directoryRepo, svc.NewAccounts(), logger)
 	must(err)
@@ -412,6 +435,27 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 		}
 		other := tuple
 		other.SenderID = bystander
+		identityAuthorization, err := auth.Create(ctx, access.ClientSettings{Name: "fixture quote identity", Scopes: []access.Scope{tuple, other},
+			Permissions: []access.Permission{access.RealInbound, access.RealHistory, access.GenerateReply, access.RealContextReply}})
+		must(err)
+		identityOnly, err := mcp.NewClient(&mcp.Implementation{Name: "authorized-identity", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: server.URL + nagimcp.Path, DisableStandaloneSSE: true, MaxRetries: -1,
+			HTTPClient: modelhttp.Client(server.Client(), map[string]string{"Authorization": "Bearer " + identityAuthorization.Token}),
+		}, nil)
+		must(err)
+		defer identityOnly.Close()
+		crossAllowed.Store(true)
+		quoteIdentityOnly.Store(true)
+		identityResult, err := identityOnly.CallTool(ctx, &mcp.CallToolParams{Name: string(access.InboundEvaluate),
+			Arguments: map[string]any{"row_id": strconv.FormatInt(crossRow, 10), "preview_reply": true}})
+		must(err)
+		var identity intent.InboundEvaluation
+		decodeMCPPreview(t, identityResult.StructuredContent, &identity)
+		if identityResult.IsError || identity.ReplyEvidence == nil || identity.ReplyEvidence.MemoryAllowed ||
+			identity.ReplyEvidence.MemoryHits != 0 || identity.Reply != crossResult+"（[已隐去]）" {
+			t.Fatalf("authorized quote identity without memory: %+v", identity)
+		}
+		quoteIdentityOnly.Store(false)
 		authorization, err := auth.Create(ctx, access.ClientSettings{Name: "fixture cross", Scopes: []access.Scope{tuple, other},
 			Permissions: []access.Permission{access.RealInbound, access.RealHistory, access.RealMemory, access.GenerateReply, access.RealContextReply}})
 		must(err)
@@ -431,7 +475,8 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 		var allowed intent.InboundEvaluation
 		decodeMCPPreview(t, success.StructuredContent, &allowed)
 		if success.IsError || allowed.SubjectResolution != intentdomain.SubjectResolved || allowed.ReplyEvidence == nil || allowed.ReplyEvidence.MemoryHits != 1 ||
-			len(allowed.ReplyEvidence.SubjectMaterials) != 1 || len(allowed.ReplyEvidence.SelectedMemoryIDs) != 0 {
+			len(allowed.ReplyEvidence.SubjectMaterials) != 1 || len(allowed.ReplyEvidence.SelectedMemoryIDs) != 0 ||
+			allowed.Reply != crossResult+"（[已隐去]）" {
 			t.Fatalf("authorized shared preview missing safe material metadata: %+v", allowed)
 		}
 		raw, err := json.Marshal(allowed)

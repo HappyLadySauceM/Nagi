@@ -33,7 +33,7 @@ func buildInboundPreview(pool *db.Pool, rt *Runtime, prompts *intentapp.PromptSe
 		Source: source,
 		Background: intentapp.IntentBackground{
 			Grants: rt.Settings, Scopes: rt.Scope, Profiles: memoryRepo, Core: memoryRepo, Facts: memoryRepo,
-			MemberNames: rt.Directory.GroupMemberNames,
+			MemberIdentities: rt.Directory.GroupMemberIdentities, ContactNickname: rt.Directory.ContactNickname,
 		},
 		ReplyMemory:  memoryRepo.PreviewCoreSnapshot,
 		SharedMemory: memoryRepo,

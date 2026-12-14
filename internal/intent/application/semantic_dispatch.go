@@ -15,13 +15,14 @@ import (
 )
 
 type RequestGuard struct {
-	reserve func() (func(bool) intentcontracts.ReplayAttemptBudget, string)
-	settle  func(bool) intentcontracts.ReplayAttemptBudget
-	write   func(context.Context, string, func() error) (string, error)
-	partial atomic.Bool
-	unknown atomic.Int32
-	sent    atomic.Int32
-	failure atomic.Pointer[string]
+	VerifyIdentities func(context.Context) bool
+	reserve          func() (func(bool) intentcontracts.ReplayAttemptBudget, string)
+	settle           func(bool) intentcontracts.ReplayAttemptBudget
+	write            func(context.Context, string, func() error) (string, error)
+	partial          atomic.Bool
+	unknown          atomic.Int32
+	sent             atomic.Int32
+	failure          atomic.Pointer[string]
 }
 
 var ErrIntentBackgroundDenied = errors.New("intent: request background no longer authorized")
@@ -30,6 +31,11 @@ func (g *RequestGuard) Write(ctx context.Context, endpoint string, write func() 
 	return g.write(ctx, endpoint, func() error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if g.VerifyIdentities != nil && !g.VerifyIdentities(ctx) {
+			reason := "background_participant_changed"
+			g.failure.Store(&reason)
+			return ErrIntentBackgroundDenied
 		}
 		settle, reason := g.reserve()
 		if reason != "" {

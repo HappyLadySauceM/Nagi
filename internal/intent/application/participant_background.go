@@ -3,14 +3,129 @@ package application
 import (
 	"context"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 )
+
+type ParticipantRef struct {
+	ID     int64
+	Alias  string
+	Source string
+}
+
+func (b IntentBackground) ReadIdentities(ctx context.Context, task intentdomain.Task, refs []ParticipantRef) ([]intentdomain.ParticipantIdentity, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, backgroundReadTimeout)
+	defer cancel()
+	var out []intentdomain.ParticipantIdentity
+	if task.HasPrivatePeer() {
+		ref := refs[0]
+		if ref.ID != task.Message.SenderID {
+			return nil, nil
+		}
+		identity := intentdomain.ParticipantIdentity{Alias: ref.Alias, QQID: strconv.FormatInt(ref.ID, 10), Source: ref.Source}
+		if b.ContactNickname != nil {
+			name, err := b.ContactNickname(ctx, task.BotID, ref.ID)
+			if err != nil {
+				return nil, err
+			}
+			identity.Nickname = participantName(name)
+			identity.DisplayName = identity.Nickname
+		}
+		return append(out, identity), nil
+	}
+	if task.Kind != "group" {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.ID)
+	}
+	var members map[int64]directorycontracts.MemberIdentity
+	if b.MemberIdentities != nil {
+		var err error
+		members, err = b.MemberIdentities(ctx, task.BotID, task.TargetID, ids)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, ref := range refs {
+		member, found := members[ref.ID]
+		if ref.ID <= 0 || ref.ID == task.BotID || ref.Alias == "" || (!found && ref.ID != task.Message.SenderID) {
+			continue
+		}
+		if !found && b.MemberIdentities == nil {
+			member.DisplayName = b.participantDisplayName(ctx, participantProfileRequest(task))
+		}
+		out = append(out, intentdomain.ParticipantIdentity{Alias: ref.Alias, QQID: strconv.FormatInt(ref.ID, 10),
+			DisplayName: participantName(member.DisplayName), Nickname: participantName(member.Nickname), Source: ref.Source})
+	}
+	return out, nil
+}
+
+func participantName(name string) string {
+	return shadowClip(strings.Join(strings.Fields(name), " "), 64)
+}
+
+func (b IntentBackground) RecheckIdentities(ctx context.Context, task intentdomain.Task, identities []intentdomain.ParticipantIdentity) bool {
+	refs := make([]ParticipantRef, 0, len(identities))
+	for _, identity := range identities {
+		id, _ := strconv.ParseInt(identity.QQID, 10, 64)
+		refs = append(refs, ParticipantRef{ID: id, Alias: identity.Alias, Source: identity.Source})
+	}
+	actual, err := b.ReadIdentities(ctx, task, refs)
+	return err == nil && reflect.DeepEqual(actual, identities)
+}
+
+func MergeParticipantRefs(current, extra []ParticipantRef) []ParticipantRef {
+	current = slices.Clone(current)
+	for _, ref := range extra {
+		if !slices.ContainsFunc(current, func(item ParticipantRef) bool { return item.ID == ref.ID || item.Alias == ref.Alias }) {
+			current = append(current, ref)
+		}
+	}
+	return current
+}
+
+func ParticipationIdentityRefs(window RelationShadowInput) []ParticipantRef {
+	index := participationTrigger(window)
+	if index < 0 {
+		return nil
+	}
+	trigger := window.Messages[index]
+	out := []ParticipantRef{{ID: trigger.senderID, Alias: trigger.Sender, Source: "speaker"}}
+	add := func(subject intentdomain.MemorySubject, alias, source string) {
+		if subject.UserID > 0 && alias != "" && alias != window.SelfSender && !slices.ContainsFunc(out, func(ref ParticipantRef) bool {
+			return ref.ID == subject.UserID || ref.Alias == alias
+		}) {
+			out = append(out, ParticipantRef{ID: subject.UserID, Alias: alias, Source: source})
+		}
+	}
+	for _, item := range dialogueSubjectCandidates(window, index) {
+		if item.Kind != intentdomain.SubjectSelf {
+			add(item.subject, item.Alias, string(item.Kind))
+		}
+	}
+	for _, candidate := range participationCandidates(window) {
+		if candidate.binding == nil || candidate.ReplyID == "" || candidate.ListenerOnly || !slices.Contains(trigger.QQ.Replies, candidate.ReplyID) {
+			continue
+		}
+		for _, subject := range candidate.memorySubjects {
+			add(subject, subject.Alias, string(intentdomain.SubjectContinuation))
+		}
+	}
+	return out
+}
 
 func participantBinding(task intentdomain.Task, alias string) string {
 	return intentdomain.PromptTextHash(fmt.Sprintf("%d/%d/%s/%d/%d/%d/%s", task.BotID, task.TargetID, task.ConversationID,
@@ -102,6 +217,10 @@ func participantProfileRequest(task intentdomain.Task) memorycontracts.ProfileRe
 }
 
 func (b IntentBackground) participantDisplayName(ctx context.Context, req memorycontracts.ProfileRequest) string {
+	if b.MemberIdentities != nil {
+		members, _ := b.MemberIdentities(ctx, req.BotID, req.TargetID, []int64{req.UserID})
+		return participantName(members[req.UserID].DisplayName)
+	}
 	if b.MemberNames == nil {
 		return ""
 	}
@@ -109,7 +228,7 @@ func (b IntentBackground) participantDisplayName(ctx context.Context, req memory
 	if err != nil {
 		return ""
 	}
-	return shadowClip(strings.Join(strings.Fields(names[req.UserID]), " "), 64)
+	return participantName(names[req.UserID])
 }
 
 func participantMemory(kind, value string) intentdomain.ParticipantMemory {

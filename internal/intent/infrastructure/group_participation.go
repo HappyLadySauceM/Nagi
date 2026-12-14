@@ -77,6 +77,9 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 	if req.UsesParticipantContext {
 		instructions += "\n" + req.SpeakerInstructions()
 	}
+	if len(req.Identities) > 0 {
+		instructions += "\n" + contracts.ParticipantIdentityInstructions
+	}
 	if len(req.ReviewReasons) > 0 {
 		instructions += "\n这是小窗复核。按当前发言最后一个可行动分句与候选原话独立核对。复核：" + strings.Join(req.ReviewReasons, "、")
 	}

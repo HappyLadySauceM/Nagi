@@ -69,8 +69,17 @@ func (g *e4FixtureGenerator) Run(_ context.Context, req ac.Request) (ac.Result, 
 		return ac.Result{}, fmt.Errorf("second generation: history=%t, messages=%d", req.AllowHistoryRead, len(req.Messages))
 	}
 	trigger := req.Messages[1]
-	if trigger.Role != "user" || trigger.Content != fmt.Sprintf("[用户%d] %s", req.SenderID, nextQuestion) || !trigger.CurrentInbound {
+	question, identityJSON, hasIdentity := strings.Cut(trigger.Content, "\n参与者身份数据 ")
+	if trigger.Role != "user" || !trigger.CurrentInbound || !hasIdentity || question != "[当前发言人] "+nextQuestion {
 		return ac.Result{}, fmt.Errorf("unexpected generation context for new request: %+v", trigger)
+	}
+	var identities []map[string]string
+	if err := json.Unmarshal([]byte(identityJSON), &identities); err != nil {
+		return ac.Result{}, fmt.Errorf("invalid participant identities: %w", err)
+	}
+	if len(identities) != 1 || len(identities[0]) != 3 || identities[0]["alias"] != "participant_1" ||
+		identities[0]["qq_id"] != fmt.Sprint(req.SenderID) || identities[0]["source"] != "speaker" {
+		return ac.Result{}, fmt.Errorf("unexpected participant identities for new request: %v", identities)
 	}
 	return ac.Result{Text: "fixture answer", Model: "fixture-generation"}, nil
 }
