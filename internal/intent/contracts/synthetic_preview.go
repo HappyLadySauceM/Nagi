@@ -54,6 +54,7 @@ type SyntheticMessage struct {
 }
 
 type SyntheticTurn struct {
+	MemorySubjects   []string `json:"memory_subjects,omitempty"`
 	ID               string   `json:"id"`
 	SourceID         string   `json:"source_id"`
 	ReplyID          string   `json:"reply_id"`
@@ -94,6 +95,8 @@ type SyntheticModelCall struct {
 }
 
 type SyntheticDecision struct {
+	SubjectResolution  string              `json:"-"`
+	MemorySubjects     []string            `json:"-"`
 	ReplyPlan          *ReplyPlanSummary   `json:"reply_plan,omitempty"`
 	DialogueAction     *DialogueAction     `json:"dialogue_action,omitempty"`
 	First              *SyntheticJudgment  `json:"first,omitempty"`

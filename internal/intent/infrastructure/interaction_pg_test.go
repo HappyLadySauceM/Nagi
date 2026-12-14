@@ -613,6 +613,47 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		return task
 	}
 
+	t.Run("confirmed receipt retains the verified memory subject until evidence is recalled", func(t *testing.T) {
+		const subjectGroup = group + 20
+		exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,reply_mode,allow_history_read,store_messages,message_interval_ms)
+    VALUES($1,'group',$2,true,'intent_based',true,true,0)`, bot, subjectGroup)
+		author := ingest("group", subjectGroup, peer, "我通常玩推理游戏")
+		task := ingest("group", subjectGroup, owner, "你记得这位群友喜欢玩什么吗")
+		segs, err := json.Marshal(ob.WireSegments([]ob.Segment{ob.Reply(ob.MessageID(author.Message.MessageID)), ob.Text("你记得这位群友喜欢玩什么吗")}))
+		must(err)
+		exec(`UPDATE messages SET segments=$2::jsonb WHERE id=$1`, task.Message.RowID, string(segs))
+		subject := domain.MemorySubject{UserID: peer, Alias: "member_2", Role: domain.MentionReferent, Category: "game",
+			EvidenceKind: domain.SubjectQuote, OriginalEvidenceKind: domain.SubjectQuote,
+			EvidenceRowID: author.Message.RowID, EvidenceMessageID: author.Message.MessageID,
+			EvidenceTriggerRowID: task.Message.RowID, EvidenceTriggerMessageID: task.Message.MessageID}
+		task = start(task, domain.GroupParticipationResult{
+			Action: "new_to_bot", Relation: domain.GroupRelationDirected, TaskScope: "new_request",
+			SubjectResolution: domain.SubjectResolved, MemorySubjects: []domain.MemorySubject{subject},
+		})
+		var policyVersion int64
+		must(pool.QueryRow(ctx, `SELECT version FROM scope_policies WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, bot, subjectGroup).Scan(&policyVersion))
+		task.ReplyPlan = &domain.ReplyPlan{SubjectResolution: domain.SubjectResolved, MemorySubjects: []domain.MemorySubject{subject}, PolicyVersion: policyVersion}
+		must(journal.WithReplyPlanDisclosure(ctx, task, func() error { return nil }))
+		follow := ingest("group", subjectGroup, owner, "还有别的吗")
+		if got := read(follow); len(got) != 0 {
+			t.Fatalf("undelivered decision became a continuation: %+v", got)
+		}
+		deliver(task, "final:part:1", "偏好是推理游戏", outbound.StatusSent)
+		follow = ingest("group", subjectGroup, owner, "还有什么类型呢")
+		got := read(follow)
+		if len(got) != 1 || len(got[0].CompletedTurns) != 1 || !slices.Equal(got[0].CompletedTurns[0].MemorySubjects, []domain.MemorySubject{subject}) {
+			t.Fatalf("confirmed receipt did not carry the verified quote author: %+v", got)
+		}
+		exec(`UPDATE message_jobs SET source_recalled=true WHERE incoming_message_id=$1`, author.Message.RowID)
+		got = read(follow)
+		if len(got) != 1 || len(got[0].CompletedTurns[0].MemorySubjects) != 0 {
+			t.Fatalf("recalled evidence remained in delivered turn: %+v", got)
+		}
+		if err := journal.WithReplyPlanDisclosure(ctx, task, func() error { return nil }); !errors.Is(err, contracts.ErrReplyInputPolicyChanged) {
+			t.Fatalf("recalled subject still passed pre-send check: %v", err)
+		}
+	})
+
 	t.Run("optional send rechecks intervening events and live limits", func(t *testing.T) {
 		const optionalGroup = group + 10
 		scopes, err := scopeinfra.NewRepo(pool)

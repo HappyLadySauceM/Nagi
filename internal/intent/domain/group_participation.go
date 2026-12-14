@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "dialogue.4"
+	GroupParticipationVersion   = "dialogue.5"
 	GroupParticipationFreshness = 90 * time.Second
-	DialogueVersion             = 4
+	DialogueVersion             = 5
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -60,15 +60,19 @@ const (
 )
 
 type GroupParticipationResult struct {
-	Action             string             `json:"action,omitempty"`
-	PreviousTaskEffect PreviousTaskEffect `json:"previous_task_effect,omitzero"`
-	TaskMaterials      []ReplyMaterial    `json:"task_materials,omitempty"`
-	TaskEffectTarget   *GroupTurnBinding  `json:"task_effect_target,omitempty"`
-	InformationNeeds   []string           `json:"information_needs,omitempty"`
-	CapabilityNeeds    []string           `json:"capability_needs,omitempty"`
-	SocialIntent       string             `json:"social_intent,omitempty"`
-	MemoryAction       string             `json:"memory_action,omitempty"`
-	Participation      string             `json:"participation,omitempty"`
+	VerifiedDirectAddress bool                   `json:"verified_direct_address,omitempty"`
+	SubjectResolution     SubjectResolution      `json:"subject_resolution,omitempty"`
+	MemorySubjects        []MemorySubject        `json:"memory_subjects,omitempty"`
+	MentionRoles          map[string]MentionRole `json:"mention_roles,omitempty"`
+	Action                string                 `json:"action,omitempty"`
+	PreviousTaskEffect    PreviousTaskEffect     `json:"previous_task_effect,omitzero"`
+	TaskMaterials         []ReplyMaterial        `json:"task_materials,omitempty"`
+	TaskEffectTarget      *GroupTurnBinding      `json:"task_effect_target,omitempty"`
+	InformationNeeds      []string               `json:"information_needs,omitempty"`
+	CapabilityNeeds       []string               `json:"capability_needs,omitempty"`
+	SocialIntent          string                 `json:"social_intent,omitempty"`
+	MemoryAction          string                 `json:"memory_action,omitempty"`
+	Participation         string                 `json:"participation,omitempty"`
 
 	Closure              *GroupTurnBinding `json:"closure,omitempty"`
 	Binding              *GroupTurnBinding `json:"binding,omitempty"`
@@ -121,7 +125,8 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	referents := in.Policy.ReplyMode == scope.ModeIntentBased && cls.Available && p != nil && p.Status == "complete" && p.ForeignMentionsAreReferents &&
 		(p.Relation == GroupRelationDirected || p.Relation == GroupRelationContinuation && p.CandidateBound)
 	direct, foreign := protocolAddress(in, referents)
-	if cls.Available && p != nil && p.Status == "complete" && p.AddressReason == AddressDirectName &&
+	if cls.Available && p != nil && p.Status == "complete" &&
+		(p.VerifiedDirectAddress || p.AddressReason == AddressDirectName && p.DialogueVersion < DialogueVersion) &&
 		p.Addressee == "bot" && in.Policy.ReplyMode == scope.ModeIntentBased &&
 		!slices.ContainsFunc(in.Task.Segments, func(s ob.Segment) bool { return s.Type == ob.SegAt && s.Data["qq"] == "all" }) {
 		foreign = false

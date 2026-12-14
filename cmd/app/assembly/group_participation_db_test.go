@@ -56,7 +56,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			State     intent.RelationShadowInput
 			Questions map[string]struct{ Criteria map[string]string }
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Questions) != 14 {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !hasFixtureSubjectQuestions(request.Questions) {
 			t.Errorf("invalid single technical call: %v", err)
 			http.Error(w, "invalid fixture", http.StatusBadRequest)
 			return
@@ -110,8 +110,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 		}
 		answers := make(map[string]any, len(fields))
-		for key, option := range fields {
-			if _, ok := request.Questions[key].Criteria[option]; !ok {
+		for key, question := range request.Questions {
+			option := fixtureParticipationChoice(key, fields)
+			if key == "human_recipient_evidence" {
+				option = "none"
+			}
+			if _, ok := question.Criteria[option]; !ok {
 				t.Errorf("question %s missing fixture choice %s", key, option)
 			}
 			answers[key] = map[string]string{"choice": option}

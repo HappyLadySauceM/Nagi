@@ -124,7 +124,7 @@ const independentQuoteProofSQL = ` FROM messages anchor
 
 // 投影和发送恢复沿用已确认回执的绑定格式；决策回放另行要求当前策略版本。
 var dialogueDecisionSQL = `COALESCE(s.input @> '{"GroupParticipation":true}'::jsonb
- AND s.semantic#>'{group_participation,dialogue_version}' IN ('1'::jsonb,'2'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb),false)`
+ AND s.semantic#>'{group_participation,dialogue_version}' IN ('1'::jsonb,'2'::jsonb,'4'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb),false)`
 
 var projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
@@ -387,16 +387,19 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 	for rows.Next() {
 		s := contracts.InteractionSnapshot{ConversationID: turn.ConversationID, BotID: turn.BotID, Kind: turn.Kind, TargetID: turn.TargetID, OwnerSenderID: turn.OwnerSenderID, PendingObligations: []string{}}
 		var completed contracts.InteractionTurn
-		var focus, supplementIDs, slots []byte
+		var focus, supplementIDs, slots, subjects []byte
 		var body string
 		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.RootMessageRowID, &supplementIDs,
 			&completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &s.State,
 			&s.CurrentSourceMessageRowID, &s.Version, &s.Expired, &s.ConversationSuperseded, &s.ConversationValidUntil,
-			&completed.InterruptionCount, &focus, &body, &completed.Kind, &slots, &s.Paused, &s.TaskState); err != nil {
+			&completed.InterruptionCount, &focus, &body, &completed.Kind, &slots, &s.Paused, &s.TaskState, &subjects); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(supplementIDs, &completed.SupplementMessageRowIDs); err != nil {
 			return nil, err
+		}
+		if len(subjects) > 0 && json.Unmarshal(subjects, &completed.MemorySubjects) != nil {
+			completed.MemorySubjects = nil
 		}
 		completed.Interrupted = completed.InterruptionCount > 0
 		if completed.Kind == "social" {
@@ -436,6 +439,7 @@ const activeInteractionsSQL = `WITH eligible AS (
              AND strpos(seg#>>'{data,text}',o.payload#>>'{interaction_focus,anchor}')>0)
              THEN o.payload->'interaction_focus' END AS focus,
         h.text_content AS body,
+        validated_subjects.subjects AS memory_subjects,
         CASE WHEN c.kind='group' AND NOT $9 THEN (
          SELECT count(*) FROM messages aside WHERE aside.conversation_id=c.id AND aside.bot_id=c.bot_id
           AND aside.direction='incoming' AND aside.control_kind=''
@@ -504,6 +508,57 @@ const activeInteractionsSQL = `WITH eligible AS (
    AND o.conversation_id=c.id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id
  JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.source_kind='incoming' AND source_job.incoming_message_id=src.id
    AND (NOT source_job.source_recalled OR $6::timestamptz IS NOT NULL AND c.kind='group')
+ LEFT JOIN LATERAL (
+   SELECT snapshot.semantic#>'{group_participation,memory_subjects}' AS subjects
+   FROM jsonb_array_elements(t.transitions) event
+   JOIN intent_decisions decision ON to_jsonb(decision.id)=event->'DecisionID'
+    AND decision.job_id=source_job.id AND decision.decision='reply'
+   JOIN intent_decision_snapshots snapshot ON snapshot.decision_id=decision.id
+    AND snapshot.semantic @> '{"group_participation":{"dialogue_version":5,"subject_resolution":"resolved"}}'::jsonb
+   WHERE event->>'Reason'='confirmed_delivery' AND event->>'OutboundID'=o.id::text
+   LIMIT 1
+ ) accepted_subjects ON true
+ LEFT JOIN LATERAL (
+   SELECT CASE
+    WHEN source_job.reply_input_state#>>'{needs,subject_resolution}'='resolved' THEN source_job.reply_input_state#>'{needs,memory_subjects}'
+    WHEN source_job.reply_input_state#>>'{needs,subject_resolution}'='ambiguous' THEN NULL
+    ELSE accepted_subjects.subjects END AS subjects
+ ) proposed_subjects ON true
+ LEFT JOIN LATERAL (
+   SELECT proposed_subjects.subjects
+   WHERE jsonb_typeof(proposed_subjects.subjects)='array'
+     AND NOT EXISTS (
+      SELECT 1 FROM jsonb_to_recordset(CASE WHEN jsonb_typeof(proposed_subjects.subjects)='array'
+        THEN proposed_subjects.subjects ELSE '[]'::jsonb END) proof("UserID" bigint,"EvidenceRowID" bigint,"EvidenceMessageID" bigint,
+          "EvidenceTriggerRowID" bigint,"EvidenceTriggerMessageID" bigint,"OriginalEvidenceKind" text)
+      WHERE NOT EXISTS (
+       SELECT 1 FROM messages asking JOIN messages evidence ON evidence.id=proof."EvidenceRowID"
+       WHERE asking.id=proof."EvidenceTriggerRowID"
+        AND asking.platform_message_id=proof."EvidenceTriggerMessageID" AND evidence.platform_message_id=proof."EvidenceMessageID"
+        AND asking.id<h.id AND asking.sender_id=src.sender_id
+        AND asking.bot_id=c.bot_id AND evidence.bot_id=c.bot_id AND asking.conversation_id=c.id AND evidence.conversation_id=c.id
+        AND asking.direction='incoming' AND asking.control_kind='' AND evidence.direction='incoming' AND evidence.control_kind=''
+        AND p.updated_at<=LEAST(asking.created_at,evidence.created_at)
+        AND (proof."OriginalEvidenceKind"='self' AND evidence.id=asking.id AND proof."UserID"=src.sender_id
+         OR proof."OriginalEvidenceKind"='mention' AND evidence.id=asking.id AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(asking.segments) seg
+            WHERE seg->>'type'='at' AND seg#>>'{data,qq}'=proof."UserID"::text)
+         OR proof."OriginalEvidenceKind"='quote' AND evidence.id<asking.id AND evidence.created_at<=asking.created_at AND evidence.sender_id=proof."UserID" AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(asking.segments) seg
+            WHERE seg->>'type'='reply' AND seg#>>'{data,id}'=evidence.platform_message_id::text))
+        AND NOT EXISTS (SELECT 1 FROM message_jobs recalled WHERE recalled.incoming_message_id IN (asking.id,evidence.id) AND recalled.source_recalled)
+        AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=c.id AND ambiguous.bot_id=c.bot_id
+         AND ambiguous.platform_message_id IN (asking.platform_message_id,evidence.platform_message_id) AND ambiguous.id NOT IN (asking.id,evidence.id))
+        AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recalled
+          WHERE recalled.bot_id=c.bot_id AND recalled.group_id=c.target_id
+          AND ((recalled.platform_message_id=asking.platform_message_id AND recalled.sender_id=asking.sender_id)
+            OR (recalled.platform_message_id=evidence.platform_message_id AND recalled.sender_id=evidence.sender_id))))
+        AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM private_source_recalls recalled
+          WHERE recalled.bot_id=c.bot_id AND recalled.peer_id=c.target_id
+          AND recalled.platform_message_id IN (asking.platform_message_id,evidence.platform_message_id)))
+      )
+     )
+ ) validated_subjects ON true
  LEFT JOIN group_topic_inputs x ON x.route_id=src.id AND x.conversation_id=c.id
  WHERE cur.id=$5 AND cur.conversation_id=$1 AND c.bot_id=$2 AND c.target_id=$3 AND c.kind=$8
    AND (c.kind='group' OR c.target_id=cur.sender_id)
@@ -568,6 +623,6 @@ SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_
        a.state,CASE WHEN $9 THEN max(r.source_message_id) OVER (PARTITION BY r.interaction_id)
             ELSE COALESCE(r.current_source_message_id,0) END,
        CASE WHEN $9 THEN 0 ELSE COALESCE(r.version,0) END,a.expired,a.conversation_superseded OR a.paused,a.conversation_deadline,
-       r.interruption_count,r.focus,r.body,r.kind,r.expected_slots,a.paused,a.task_state
+       r.interruption_count,r.focus,r.body,r.kind,r.expected_slots,a.paused,a.task_state,r.memory_subjects
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted OR r.source_message_id=r.root_message_id
 ORDER BY a.expired,a.paused,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

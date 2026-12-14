@@ -137,8 +137,8 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 			return
 		}
 		window := request.State
-		if len(request.Questions) != 14 {
-			t.Errorf("passed %d fields to the standard model", len(request.Questions))
+		if !hasFixtureSubjectQuestions(request.Questions) {
+			t.Error("subject choice fields missing from the standard model")
 		}
 		addressee, relation, responseNeed, path, control, refs := "directed_to_this_robot", "new", "needed", "ordinary", "none", window.TriggerID
 		if slices.ContainsFunc(window.Messages, func(m intentapp.RelationShadowMessage) bool {
@@ -226,7 +226,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				options["previous_task_effect"], options["task_effect_evidence"] = "cancel@pending", window.TriggerID
 			}
 		}
-		writeFixtureParticipation(w, options)
+		writeFixtureParticipation(t, w, options, request.Questions)
 	}))
 	defer systemOne.Close()
 	vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

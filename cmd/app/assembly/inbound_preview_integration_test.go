@@ -95,6 +95,8 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 			}
 			choices := fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot")
 			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
+			choices["subject_resolution"] = "resolved"
+			choices["memory_subjects."+wire.State.Messages[len(wire.State.Messages)-1].Sender] = "yes"
 			if strings.Contains(text, controlText) {
 				choices["control"] = "mute_request"
 			} else {
@@ -106,7 +108,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 					choices["action"] = "to_other"
 				}
 			}
-			writeFixtureParticipation(w, choices)
+			writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
 		case "/v1/chat/completions":
 			generationCalls.Add(1)
 			var wire struct {

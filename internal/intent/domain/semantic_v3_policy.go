@@ -46,6 +46,9 @@ func protocolAddress(in Input, foreignMentionsAreReferents bool) (direct, foreig
 				}
 			}
 			if !own {
+				if foreignMentionsAreReferents {
+					continue
+				}
 				return false, true
 			}
 			direct = true

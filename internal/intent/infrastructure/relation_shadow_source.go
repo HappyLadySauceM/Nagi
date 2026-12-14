@@ -169,7 +169,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
    AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=reply.conversation_id
     AND duplicate.bot_id=reply.bot_id AND duplicate.platform_message_id=reply.platform_message_id AND duplicate.id<>reply.id)
  ORDER BY reply.id
- LIMIT 1
+ LIMIT 8
 ), selected AS MATERIALIZED (
  SELECT id FROM messages WHERE id=$1
  UNION SELECT reply_id FROM quoted
@@ -183,8 +183,14 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,m.text_content,`+relationShadowSegmentsSQL+`
  FROM selected JOIN messages m USING(id)
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND ($9::bigint=0 OR m.sender_id IN ($3,$9))
+  AND (m.id=$1 OR NOT $8 OR (
+   ($9::bigint<>0 OR NOT EXISTS (SELECT 1 FROM group_source_recalls recall
+     WHERE recall.bot_id=m.bot_id AND recall.group_id=$10 AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id))
+   AND ($9::bigint=0 OR NOT EXISTS (SELECT 1 FROM private_source_recalls recall
+      WHERE recall.bot_id=m.bot_id AND recall.peer_id=$9 AND recall.platform_message_id=m.platform_message_id))
+  ))
  ORDER BY m.created_at,m.id`, source.CurrentMessageRowID, source.ConversationID, source.BotID,
-		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted, scopeSQL == groupParticipationScopeSQL, privateInteractionPeer(source))
+		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted, scopeSQL == groupParticipationScopeSQL, privateInteractionPeer(source), source.TargetID)
 	if err != nil {
 		return in, nil, fence, err
 	}

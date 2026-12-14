@@ -36,6 +36,7 @@ type RelationShadowInput struct {
 	HistoryAllowed    bool                        `json:"history_allowed"`
 	NameAddress       *domain.GroupNameAddress    `json:"-"`
 	legacyNameAddress bool
+	subjectUsers      map[string]int64
 }
 
 type RelationShadowMessage struct {
@@ -81,6 +82,7 @@ type RelationShadowTurn struct {
 	InterruptionOmitted     bool     `json:"interruption_omitted,omitempty"`
 	EvidenceIncomplete      bool     `json:"evidence_incomplete,omitempty"`
 	sourceRowID, replyRowID int64
+	memorySubjects          []domain.MemorySubject
 	Supplements             []string `json:"supplements,omitempty"`
 	Root                    bool     `json:"root,omitempty"`
 }
@@ -364,6 +366,14 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 					candidate.ExpectedSlots = slices.Clone(projection.ExpectedSlots)
 				}
 				projection.sourceRowID, projection.replyRowID = turn.SourceMessageRowID, turn.ReplyMessageRowID
+				for _, subject := range turn.MemorySubjects {
+					if subject.UserID > 0 && subject.UserID != task.BotID && subject.EvidenceRowID > 0 &&
+						subject.EvidenceMessageID != 0 && subject.EvidenceTriggerRowID > 0 && subject.EvidenceTriggerRowID < messages[reply].RowID &&
+						subject.EvidenceTriggerMessageID != 0 && len(projection.memorySubjects) < 3 {
+						subject.Alias = sender(subject.UserID)
+						projection.memorySubjects = append(projection.memorySubjects, subject)
+					}
+				}
 			}
 			candidate.Turns = append(candidate.Turns, projection)
 		}
@@ -377,6 +387,10 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		} else {
 			out.HistoryGap = true
 		}
+	}
+	out.subjectUsers = make(map[string]int64, len(senders))
+	for id, alias := range senders {
+		out.subjectUsers[alias] = id
 	}
 	return out, nil
 }
@@ -394,25 +408,17 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 	if in.PendingReplyInputRowID > 0 && limit > 0 {
 		rows[in.PendingReplyInputRowID] = true
 	}
-	var quoted int64
-	quoteCount := 0
+	quoted := map[int64]bool{}
 	for _, segment := range trigger.Segments {
-		if segment.Type == ob.SegReply {
-			quoteCount++
+		if segment.Type != ob.SegReply || len(quoted) >= shadowFactLimit || len(rows) >= limit {
+			continue
 		}
-	}
-	if quoteCount == 1 {
-		for _, segment := range trigger.Segments {
-			if segment.Type != ob.SegReply {
-				continue
-			}
-			index := slices.IndexFunc(in.Recent, func(msg domain.Message) bool {
-				return strconv.FormatInt(msg.MessageID, 10) == segment.Data["id"]
-			})
-			if index >= 0 {
-				quoted = in.Recent[index].RowID
-				rows[quoted] = true
-			}
+		index := slices.IndexFunc(in.Recent, func(msg domain.Message) bool {
+			return strconv.FormatInt(msg.MessageID, 10) == segment.Data["id"]
+		})
+		if index >= 0 {
+			row := in.Recent[index].RowID
+			rows[row], quoted[row] = true, true
 		}
 	}
 	visible := make(map[int64]bool, len(in.Recent))
@@ -442,7 +448,7 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 	for _, interaction := range active {
 		if valid(interaction) {
 			for _, turn := range interaction.CompletedTurns {
-				if turn.ReplyMessageRowID == quoted {
+				if quoted[turn.ReplyMessageRowID] {
 					protect(turn)
 				}
 			}

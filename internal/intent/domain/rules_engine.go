@@ -237,7 +237,7 @@ func EvaluateParticipationRules(in Input, cls Classification, meta MetadataSigna
 	if in.Task.Kind == "group" {
 		participation := cls.GroupParticipation
 		verifiedReferents := cls.Available && participation != nil && participation.Status == "complete" &&
-			participation.AddressReason == AddressDirectName && participation.ForeignMentionsAreReferents
+			(participation.VerifiedDirectAddress || participation.AddressReason == AddressDirectName && participation.ForeignMentionsAreReferents)
 		if meta.NameReferenceOnly && !verifiedReferents && !in.MentionsBot() && !in.RepliesToBot() {
 			return silent("name_reference_only")
 		}
