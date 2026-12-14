@@ -65,6 +65,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -181,6 +182,8 @@ type Client struct {
 	MemoryResearchParticipant *MemoryResearchParticipantClient
 	// MemoryResearchStudy is the client for interacting with the MemoryResearchStudy builders.
 	MemoryResearchStudy *MemoryResearchStudyClient
+	// MemorySharedPreference is the client for interacting with the MemorySharedPreference builders.
+	MemorySharedPreference *MemorySharedPreferenceClient
 	// Message is the client for interacting with the Message builders.
 	Message *MessageClient
 	// MessageJob is the client for interacting with the MessageJob builders.
@@ -259,6 +262,7 @@ func (c *Client) init() {
 	c.MemoryReplacement = NewMemoryReplacementClient(c.config)
 	c.MemoryResearchParticipant = NewMemoryResearchParticipantClient(c.config)
 	c.MemoryResearchStudy = NewMemoryResearchStudyClient(c.config)
+	c.MemorySharedPreference = NewMemorySharedPreferenceClient(c.config)
 	c.Message = NewMessageClient(c.config)
 	c.MessageJob = NewMessageJobClient(c.config)
 	c.PersonalProfileObservation = NewPersonalProfileObservationClient(c.config)
@@ -409,6 +413,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
 		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
+		MemorySharedPreference:        NewMemorySharedPreferenceClient(cfg),
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
@@ -486,6 +491,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
 		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
+		MemorySharedPreference:        NewMemorySharedPreferenceClient(cfg),
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
@@ -538,9 +544,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
 		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
 		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
-		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemorySharedPreference, c.Message, c.MessageJob,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -564,9 +571,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
 		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
 		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
-		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemorySharedPreference, c.Message, c.MessageJob,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -673,6 +681,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MemoryResearchParticipant.mutate(ctx, m)
 	case *MemoryResearchStudyMutation:
 		return c.MemoryResearchStudy.mutate(ctx, m)
+	case *MemorySharedPreferenceMutation:
+		return c.MemorySharedPreference.mutate(ctx, m)
 	case *MessageMutation:
 		return c.Message.mutate(ctx, m)
 	case *MessageJobMutation:
@@ -6472,6 +6482,22 @@ func (c *MemoryClient) GetX(ctx context.Context, id uuid.UUID) *Memory {
 	return obj
 }
 
+// QuerySharedPreference queries the shared_preference edge of a Memory.
+func (c *MemoryClient) QuerySharedPreference(_m *Memory) *MemorySharedPreferenceQuery {
+	query := (&MemorySharedPreferenceClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memory.Table, memory.FieldID, id),
+			sqlgraph.To(memorysharedpreference.Table, memorysharedpreference.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, memory.SharedPreferenceTable, memory.SharedPreferenceColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QuerySourceConversation queries the source_conversation edge of a Memory.
 func (c *MemoryClient) QuerySourceConversation(_m *Memory) *ConversationQuery {
 	query := (&ConversationClient{config: c.config}).Query()
@@ -8493,6 +8519,155 @@ func (c *MemoryResearchStudyClient) mutate(ctx context.Context, m *MemoryResearc
 	}
 }
 
+// MemorySharedPreferenceClient is a client for the MemorySharedPreference schema.
+type MemorySharedPreferenceClient struct {
+	config
+}
+
+// NewMemorySharedPreferenceClient returns a client for the MemorySharedPreference from the given config.
+func NewMemorySharedPreferenceClient(c config) *MemorySharedPreferenceClient {
+	return &MemorySharedPreferenceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memorysharedpreference.Hooks(f(g(h())))`.
+func (c *MemorySharedPreferenceClient) Use(hooks ...Hook) {
+	c.hooks.MemorySharedPreference = append(c.hooks.MemorySharedPreference, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memorysharedpreference.Intercept(f(g(h())))`.
+func (c *MemorySharedPreferenceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemorySharedPreference = append(c.inters.MemorySharedPreference, interceptors...)
+}
+
+// Create returns a builder for creating a MemorySharedPreference entity.
+func (c *MemorySharedPreferenceClient) Create() *MemorySharedPreferenceCreate {
+	mutation := newMemorySharedPreferenceMutation(c.config, OpCreate)
+	return &MemorySharedPreferenceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemorySharedPreference entities.
+func (c *MemorySharedPreferenceClient) CreateBulk(builders ...*MemorySharedPreferenceCreate) *MemorySharedPreferenceCreateBulk {
+	return &MemorySharedPreferenceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemorySharedPreferenceClient) MapCreateBulk(slice any, setFunc func(*MemorySharedPreferenceCreate, int)) *MemorySharedPreferenceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemorySharedPreferenceCreateBulk{err: fmt.Errorf("calling to MemorySharedPreferenceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemorySharedPreferenceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemorySharedPreferenceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemorySharedPreference.
+func (c *MemorySharedPreferenceClient) Update() *MemorySharedPreferenceUpdate {
+	mutation := newMemorySharedPreferenceMutation(c.config, OpUpdate)
+	return &MemorySharedPreferenceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemorySharedPreferenceClient) UpdateOne(_m *MemorySharedPreference) *MemorySharedPreferenceUpdateOne {
+	mutation := newMemorySharedPreferenceMutation(c.config, OpUpdateOne, withMemorySharedPreference(_m))
+	return &MemorySharedPreferenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemorySharedPreferenceClient) UpdateOneID(id uuid.UUID) *MemorySharedPreferenceUpdateOne {
+	mutation := newMemorySharedPreferenceMutation(c.config, OpUpdateOne, withMemorySharedPreferenceID(id))
+	return &MemorySharedPreferenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemorySharedPreference.
+func (c *MemorySharedPreferenceClient) Delete() *MemorySharedPreferenceDelete {
+	mutation := newMemorySharedPreferenceMutation(c.config, OpDelete)
+	return &MemorySharedPreferenceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemorySharedPreferenceClient) DeleteOne(_m *MemorySharedPreference) *MemorySharedPreferenceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemorySharedPreferenceClient) DeleteOneID(id uuid.UUID) *MemorySharedPreferenceDeleteOne {
+	builder := c.Delete().Where(memorysharedpreference.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemorySharedPreferenceDeleteOne{builder}
+}
+
+// Query returns a query builder for MemorySharedPreference.
+func (c *MemorySharedPreferenceClient) Query() *MemorySharedPreferenceQuery {
+	return &MemorySharedPreferenceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemorySharedPreference},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemorySharedPreference entity by its id.
+func (c *MemorySharedPreferenceClient) Get(ctx context.Context, id uuid.UUID) (*MemorySharedPreference, error) {
+	return c.Query().Where(memorysharedpreference.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemorySharedPreferenceClient) GetX(ctx context.Context, id uuid.UUID) *MemorySharedPreference {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryMemory queries the memory edge of a MemorySharedPreference.
+func (c *MemorySharedPreferenceClient) QueryMemory(_m *MemorySharedPreference) *MemoryQuery {
+	query := (&MemoryClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memorysharedpreference.Table, memorysharedpreference.FieldID, id),
+			sqlgraph.To(memory.Table, memory.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, memorysharedpreference.MemoryTable, memorysharedpreference.MemoryColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MemorySharedPreferenceClient) Hooks() []Hook {
+	return c.hooks.MemorySharedPreference
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemorySharedPreferenceClient) Interceptors() []Interceptor {
+	return c.inters.MemorySharedPreference
+}
+
+func (c *MemorySharedPreferenceClient) mutate(ctx context.Context, m *MemorySharedPreferenceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemorySharedPreferenceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemorySharedPreferenceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemorySharedPreferenceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemorySharedPreferenceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemorySharedPreference mutation op: %q", m.Op())
+	}
+}
+
 // MessageClient is a client for the Message schema.
 type MessageClient struct {
 	config
@@ -10153,8 +10328,8 @@ type (
 		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
 		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
 		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
-		MemoryResearchParticipant, MemoryResearchStudy, Message, MessageJob,
-		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
+		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
 		SystemSetting []ent.Hook
 	}
@@ -10171,8 +10346,8 @@ type (
 		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
 		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
 		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
-		MemoryResearchParticipant, MemoryResearchStudy, Message, MessageJob,
-		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
+		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
 		SystemSetting []ent.Interceptor
 	}

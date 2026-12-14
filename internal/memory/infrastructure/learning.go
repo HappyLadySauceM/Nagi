@@ -221,5 +221,15 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			}
 		}
 	}
+	if personal && scope.ScopeType == "group" && selfReport && !proposal.Protected && !conflict && proposal.SharingReview != nil {
+		decision := *proposal.SharingReview
+		if !domain.PreferenceValueMatchesFact(decision.Value, proposal.Value) ||
+			!domain.VerifiedPreferenceStatement(decision.Category, decision.Value, evidence, text) {
+			decision = domain.SharedPreferenceReviewDecision{}
+		}
+		if err := storeSharedPreference(ctx, tx, id, source.ID, 0, decision.Category, decision.Value, text, nil); err != nil {
+			return false, false, "", err
+		}
+	}
 	return !duplicate, duplicate, id, nil
 }

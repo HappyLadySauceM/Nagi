@@ -1,4 +1,4 @@
-h1:bzZIb6ZvdEOW4y/H/4iGfLizKEi4vVt0BeujrPaKh/I=
+h1:uhXVKOhAPgbxMfLQV2ecZ1cdB4SGxeLZdJNPT/h13HM=
 20261031051405_initial.up.sql h1:ui1KVhKPw3ur6U4JMg6iI3Usnv8olY+uJbVrY4jjc4w=
 20261031091021_public_api_delivery.up.sql h1:9iOaOQh+SHnOzNUDp0tZNCaGMRy4/dJWUlFpB9AEZzE=
 20261104071100_ai_audit.up.sql h1:XN0rhBKsjUWhA1/uGwYIKpA2nQad6Do2ES54YqiHELw=
@@ -48,3 +48,4 @@ h1:bzZIb6ZvdEOW4y/H/4iGfLizKEi4vVt0BeujrPaKh/I=
 20261214170000_scope_proactive_participation.up.sql h1:2IBjkTGyj0duMag7Zom9ZHcfTpTB2EtorTN1o6KgoLA=
 20261214180000_memory_extraction_expedited.up.sql h1:ejMC/Ag0H7otYMXN4lwGAcIaWIt4eBiJL/WvTfLoZ0I=
 20261214190000_v4_reset_derived_state.up.sql h1:2+YVgr2CSPNoNgwX3YUGTCoAx4EvEYRW40e/OgaDHzg=
+20261214230000_memory_shared_preferences.up.sql h1:bjE8x3J8FpU5R6zOsBaPro+Rd4HGs6EbvEPfILH/HRY=

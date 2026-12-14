@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
@@ -644,6 +645,25 @@ func (_u *MemoryUpdate) SetNillableUpdatedAt(v *time.Time) *MemoryUpdate {
 	return _u
 }
 
+// SetSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID.
+func (_u *MemoryUpdate) SetSharedPreferenceID(id uuid.UUID) *MemoryUpdate {
+	_u.mutation.SetSharedPreferenceID(id)
+	return _u
+}
+
+// SetNillableSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID if the given value is not nil.
+func (_u *MemoryUpdate) SetNillableSharedPreferenceID(id *uuid.UUID) *MemoryUpdate {
+	if id != nil {
+		_u = _u.SetSharedPreferenceID(*id)
+	}
+	return _u
+}
+
+// SetSharedPreference sets the "shared_preference" edge to the MemorySharedPreference entity.
+func (_u *MemoryUpdate) SetSharedPreference(v *MemorySharedPreference) *MemoryUpdate {
+	return _u.SetSharedPreferenceID(v.ID)
+}
+
 // SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
 func (_u *MemoryUpdate) SetSourceConversation(v *Conversation) *MemoryUpdate {
 	return _u.SetSourceConversationID(v.ID)
@@ -697,6 +717,12 @@ func (_u *MemoryUpdate) SetSourceMessageIDRef(v *Message) *MemoryUpdate {
 // Mutation returns the MemoryMutation object of the builder.
 func (_u *MemoryUpdate) Mutation() *MemoryMutation {
 	return _u.mutation
+}
+
+// ClearSharedPreference clears the "shared_preference" edge to the MemorySharedPreference entity.
+func (_u *MemoryUpdate) ClearSharedPreference() *MemoryUpdate {
+	_u.mutation.ClearSharedPreference()
+	return _u
 }
 
 // ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
@@ -940,6 +966,35 @@ func (_u *MemoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.SharedPreferenceCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   memory.SharedPreferenceTable,
+			Columns: []string{memory.SharedPreferenceColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorysharedpreference.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SharedPreferenceIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   memory.SharedPreferenceTable,
+			Columns: []string{memory.SharedPreferenceColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorysharedpreference.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.SourceConversationCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1704,6 +1759,25 @@ func (_u *MemoryUpdateOne) SetNillableUpdatedAt(v *time.Time) *MemoryUpdateOne {
 	return _u
 }
 
+// SetSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID.
+func (_u *MemoryUpdateOne) SetSharedPreferenceID(id uuid.UUID) *MemoryUpdateOne {
+	_u.mutation.SetSharedPreferenceID(id)
+	return _u
+}
+
+// SetNillableSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID if the given value is not nil.
+func (_u *MemoryUpdateOne) SetNillableSharedPreferenceID(id *uuid.UUID) *MemoryUpdateOne {
+	if id != nil {
+		_u = _u.SetSharedPreferenceID(*id)
+	}
+	return _u
+}
+
+// SetSharedPreference sets the "shared_preference" edge to the MemorySharedPreference entity.
+func (_u *MemoryUpdateOne) SetSharedPreference(v *MemorySharedPreference) *MemoryUpdateOne {
+	return _u.SetSharedPreferenceID(v.ID)
+}
+
 // SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
 func (_u *MemoryUpdateOne) SetSourceConversation(v *Conversation) *MemoryUpdateOne {
 	return _u.SetSourceConversationID(v.ID)
@@ -1757,6 +1831,12 @@ func (_u *MemoryUpdateOne) SetSourceMessageIDRef(v *Message) *MemoryUpdateOne {
 // Mutation returns the MemoryMutation object of the builder.
 func (_u *MemoryUpdateOne) Mutation() *MemoryMutation {
 	return _u.mutation
+}
+
+// ClearSharedPreference clears the "shared_preference" edge to the MemorySharedPreference entity.
+func (_u *MemoryUpdateOne) ClearSharedPreference() *MemoryUpdateOne {
+	_u.mutation.ClearSharedPreference()
+	return _u
 }
 
 // ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
@@ -2030,6 +2110,35 @@ func (_u *MemoryUpdateOne) sqlSave(ctx context.Context) (_node *Memory, err erro
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.SharedPreferenceCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   memory.SharedPreferenceTable,
+			Columns: []string{memory.SharedPreferenceColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorysharedpreference.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.SharedPreferenceIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   memory.SharedPreferenceTable,
+			Columns: []string{memory.SharedPreferenceColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorysharedpreference.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _u.mutation.SourceConversationCleared() {
 		edge := &sqlgraph.EdgeSpec{

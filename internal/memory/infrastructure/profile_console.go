@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 )
+
+var sharedPreferenceProjectionForConsole = strings.ReplaceAll(sharedPreferenceProjection, "$5", strconv.Itoa(domain.SharedPreferenceVerificationVersion))
 
 var consolePersonalEntries = `
  SELECT
@@ -25,9 +29,15 @@ var consolePersonalEntries = `
     FROM memory_fact_sources f` + factSourceJoins + `
     WHERE f.memory_id=m.memory_id AND c.bot_id=m.bot_id AND c.id=m.source_conversation_id
     AND s.sender_id=m.source_sender_id` + factSourceConditions + `),'[]'::jsonb) END AS evidence,
+ CASE WHEN c.kind<>'group' THEN '' WHEN EXISTS(
+  SELECT 1 FROM memory_shared_preferences disabled WHERE disabled.memory_id=m.memory_id AND disabled.disabled) THEN 'disabled'
+  WHEN EXISTS(SELECT 1 FROM memories m ` + sharedPreferenceProjectionForConsole + `
+    WHERE m.memory_id=entry_key.memory_id AND ` + sharedPreferenceCandidate + `) THEN 'shared'
+  ELSE 'unavailable' END AS sharing_state,
  f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
  FROM ` + allProfileRows + ` f JOIN memories m ON m.memory_id=f.id` + profileEvidenceJoins + `
+ CROSS JOIN LATERAL (SELECT m.memory_id) entry_key
  WHERE f.bot_id=$1 AND ($2::bigint=0 OR f.user_id=$2)
  AND s.bot_id=f.bot_id AND s.sender_id=f.user_id
  AND (c.kind='group' OR (c.kind='private' AND c.target_id=f.user_id))

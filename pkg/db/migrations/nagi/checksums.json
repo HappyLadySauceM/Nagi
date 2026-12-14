@@ -96,5 +96,7 @@
   "20261214180000_memory_extraction_expedited.down.sql": "82b4e6e014121b30152dfb6eae44bf24efbb101b6adcf0fadd35457d10b935c8",
   "20261214180000_memory_extraction_expedited.up.sql": "0d8fee93f537237bf1cb5b262072d1a29f117b194e6d7a9d1d712f577197127e",
   "20261214190000_v4_reset_derived_state.down.sql": "34b48a9b88bcc792203ae54f0ab4309c9ee79846f2103078dcbe01ddfc488a80",
-  "20261214190000_v4_reset_derived_state.up.sql": "7c044b8da204f1f9c1f6dbb846ea55009d7fc27a7b9a578d7d3b3764e97893d3"
+  "20261214190000_v4_reset_derived_state.up.sql": "7c044b8da204f1f9c1f6dbb846ea55009d7fc27a7b9a578d7d3b3764e97893d3",
+  "20261214230000_memory_shared_preferences.down.sql": "f7f42c094686d8bb79273ad3496f82db87c17be7c7221140178e15a1d6d41307",
+  "20261214230000_memory_shared_preferences.up.sql": "5b6c92cf90284f3fc5b522c7a561f81f8eaf40b688eef28894855882ccbdcc79"
 }

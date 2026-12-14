@@ -2031,6 +2031,29 @@ func UpdatedAtLTE(v time.Time) predicate.Memory {
 	return predicate.Memory(sql.FieldLTE(FieldUpdatedAt, v))
 }
 
+// HasSharedPreference applies the HasEdge predicate on the "shared_preference" edge.
+func HasSharedPreference() predicate.Memory {
+	return predicate.Memory(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, SharedPreferenceTable, SharedPreferenceColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasSharedPreferenceWith applies the HasEdge predicate on the "shared_preference" edge with a given conditions (other predicates).
+func HasSharedPreferenceWith(preds ...predicate.MemorySharedPreference) predicate.Memory {
+	return predicate.Memory(func(s *sql.Selector) {
+		step := newSharedPreferenceStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasSourceConversation applies the HasEdge predicate on the "source_conversation" edge.
 func HasSourceConversation() predicate.Memory {
 	return predicate.Memory(func(s *sql.Selector) {

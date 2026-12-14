@@ -60,5 +60,5 @@ func (Memory) Indexes() []ent.Index {
 }
 
 func (Memory) Edges() []ent.Edge {
-	return []ent.Edge{edge.To("source_conversation", Conversation.Type).Field("source_conversation_id").Unique().Annotations(entsql.OnDelete("SET NULL")), edge.To("fact_sources", MemoryFactSource.Type).Annotations(entsql.OnDelete("CASCADE")), edge.From("bot_id_ref", BotAccount.Type).Ref("memories_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required(), edge.From("source_message_id_ref", Message.Type).Ref("memories_source_message_id").Field("source_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
+	return []ent.Edge{edge.To("shared_preference", MemorySharedPreference.Type).Unique().Annotations(entsql.OnDelete("CASCADE")), edge.To("source_conversation", Conversation.Type).Field("source_conversation_id").Unique().Annotations(entsql.OnDelete("SET NULL")), edge.To("fact_sources", MemoryFactSource.Type).Annotations(entsql.OnDelete("CASCADE")), edge.From("bot_id_ref", BotAccount.Type).Ref("memories_bot_id").Field("bot_id").Unique().Annotations(entsql.OnDelete("NO ACTION")).Required(), edge.From("source_message_id_ref", Message.Type).Ref("memories_source_message_id").Field("source_message_id").Unique().Annotations(entsql.OnDelete("SET NULL"))}
 }

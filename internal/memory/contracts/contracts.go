@@ -254,10 +254,11 @@ func WithRunReads(ctx context.Context) context.Context {
 // ReadDependency contains the identifiers needed to verify a previous disclosure.
 // ReadDependency 仅包含重新核验既有披露所需的标识。
 type ReadDependency struct {
-	ID              string    `json:"id"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	SourceMessageID int64     `json:"source_message_id,omitempty"`
-	ProfileUserID   int64     `json:"profile_user_id,omitempty"`
+	ID               string                      `json:"id"`
+	UpdatedAt        time.Time                   `json:"updated_at"`
+	SourceMessageID  int64                       `json:"source_message_id,omitempty"`
+	ProfileUserID    int64                       `json:"profile_user_id,omitempty"`
+	SharedPreference *SharedPreferenceDependency `json:"shared_preference,omitempty"`
 }
 
 type DeliveryTransaction interface {

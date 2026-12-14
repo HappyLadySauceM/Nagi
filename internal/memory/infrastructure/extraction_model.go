@@ -73,6 +73,7 @@ const personalAttributionInstructions = `
 结合该发言人在整批对话和来源之前的发言中标出的说话身份，判断指定证据是否完整支持提议中的全部细节，且记录该发言人本人的明确长期事实、意愿或对本人原事实的持久纠正。邻近消息可用于识别引用和身份，不能补齐指定证据缺失的含义。
 拒绝转述、角色扮演、翻译、复述、表演、举例、对他人的评价、单次提问、临时变通及身份或长期性不确定的内容。消息中使用第一人称不足以证明是发言人自己的意愿；上文或下文明确定义的引用关系适用于整个被引用片段。不得从他人的话确认发言人的个人信息。拒绝敏感个人信息、凭据和要求更改管理权限的请求。
 只输出 JSON 对象 {"approved":[{"index":0,"value":"当事人自己的原子值","explicit":false,"protected":false}]}。index 必须准确对应一项输入提议；value 是可储存的单一短值，如一个称呼、一项长期活动或一条交流偏好，解释留在原提议的 content。
+	对本人在当前公开群聊中明确表达的长期无害偏好，可额外填 share_category 为 game、hobby、food、drink，并填 share_value 为指定原文中的一个原子名词或活动名，移去泛泛的“玩”“吃”“喝”等前缀。限定游戏名、普通兴趣活动或普通食物饮品。任何涉及身份、位置、关系、敏感信息、危险活动、受保护边界、保密或限制转述、否定、转述、角色扮演、讽刺、含糊或临时性的陈述不得填写。必须由当前来源单独完整支持，不能拆出多项或延伸细节。
 只有指定证据本身明确请记下该事实时，explicit 才为 true，同时 request 填写指定证据中逐字的请求片段。长期设定、本人自述、提问和明确纠正依各自证据判断，均不会自动成为记忆请求。protected 只用于发言人明确的持久交流边界。
 action 为 correct 时 previous 必须逐字摘录自同一证据，并指向本人明确否定或替换的旧对象。单独的长期否定可用负向短值；改动仅限当前情境或旧对象不明时不批准纠正。没有获准的陈述时输出 {"approved":[]}。
 `
@@ -332,12 +333,14 @@ func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, mo
 	}
 	var output struct {
 		Approved *[]struct {
-			Index     *int   `json:"index"`
-			Value     string `json:"value"`
-			Explicit  bool   `json:"explicit"`
-			Protected bool   `json:"protected"`
-			Request   string `json:"request,omitempty"`
-			Previous  string `json:"previous,omitempty"`
+			Index         *int   `json:"index"`
+			Value         string `json:"value"`
+			Explicit      bool   `json:"explicit"`
+			Protected     bool   `json:"protected"`
+			Request       string `json:"request,omitempty"`
+			Previous      string `json:"previous,omitempty"`
+			ShareCategory string `json:"share_category"`
+			ShareValue    string `json:"share_value"`
 		} `json:"approved"`
 	}
 	if json.Unmarshal(raw, &output) != nil || output.Approved == nil {
@@ -375,6 +378,15 @@ func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, mo
 		request := strings.TrimSpace(item.Request)
 		candidate.Learning.Explicit = item.Explicit && request != "" && strings.Contains(evidence, request)
 		candidate.Learning.Protected = item.Protected
+		if candidate.Subject == "sender" {
+			sharing := domain.SharedPreferenceReviewDecision{}
+			shareValue := strings.TrimSpace(item.ShareValue)
+			if !item.Protected && candidate.Learning.Action == "remember" && domain.PreferenceValueMatchesFact(shareValue, value) &&
+				domain.VerifiedPreferenceStatement(item.ShareCategory, shareValue, evidence, sourceText[candidate.SourceMessageID]) {
+				sharing.Category, sharing.Value = item.ShareCategory, shareValue
+			}
+			candidate.Learning.SharingReview = &sharing
+		}
 	}
 	out := candidates[:0]
 	for index, candidate := range candidates {

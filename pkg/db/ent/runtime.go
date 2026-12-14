@@ -50,6 +50,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -917,6 +918,48 @@ func init() {
 	memoryresearchstudyDescApprovedAt := memoryresearchstudyFields[3].Descriptor()
 	// memoryresearchstudy.DefaultApprovedAt holds the default value on creation for the approved_at field.
 	memoryresearchstudy.DefaultApprovedAt = memoryresearchstudyDescApprovedAt.Default.(func() time.Time)
+	memorysharedpreferenceFields := nagi.MemorySharedPreference{}.Fields()
+	_ = memorysharedpreferenceFields
+	// memorysharedpreferenceDescFactVersion is the schema descriptor for fact_version field.
+	memorysharedpreferenceDescFactVersion := memorysharedpreferenceFields[2].Descriptor()
+	// memorysharedpreference.DefaultFactVersion holds the default value on creation for the fact_version field.
+	memorysharedpreference.DefaultFactVersion = memorysharedpreferenceDescFactVersion.Default.(int64)
+	// memorysharedpreferenceDescSourceMessageID is the schema descriptor for source_message_id field.
+	memorysharedpreferenceDescSourceMessageID := memorysharedpreferenceFields[3].Descriptor()
+	// memorysharedpreference.DefaultSourceMessageID holds the default value on creation for the source_message_id field.
+	memorysharedpreference.DefaultSourceMessageID = memorysharedpreferenceDescSourceMessageID.Default.(int64)
+	// memorysharedpreferenceDescAuthorizationEventID is the schema descriptor for authorization_event_id field.
+	memorysharedpreferenceDescAuthorizationEventID := memorysharedpreferenceFields[4].Descriptor()
+	// memorysharedpreference.DefaultAuthorizationEventID holds the default value on creation for the authorization_event_id field.
+	memorysharedpreference.DefaultAuthorizationEventID = memorysharedpreferenceDescAuthorizationEventID.Default.(int64)
+	// memorysharedpreferenceDescVerificationVersion is the schema descriptor for verification_version field.
+	memorysharedpreferenceDescVerificationVersion := memorysharedpreferenceFields[5].Descriptor()
+	// memorysharedpreference.DefaultVerificationVersion holds the default value on creation for the verification_version field.
+	memorysharedpreference.DefaultVerificationVersion = memorysharedpreferenceDescVerificationVersion.Default.(int)
+	// memorysharedpreferenceDescCategory is the schema descriptor for category field.
+	memorysharedpreferenceDescCategory := memorysharedpreferenceFields[6].Descriptor()
+	// memorysharedpreference.DefaultCategory holds the default value on creation for the category field.
+	memorysharedpreference.DefaultCategory = memorysharedpreferenceDescCategory.Default.(string)
+	// memorysharedpreferenceDescValue is the schema descriptor for value field.
+	memorysharedpreferenceDescValue := memorysharedpreferenceFields[7].Descriptor()
+	// memorysharedpreference.DefaultValue holds the default value on creation for the value field.
+	memorysharedpreference.DefaultValue = memorysharedpreferenceDescValue.Default.(string)
+	// memorysharedpreferenceDescSourceDigest is the schema descriptor for source_digest field.
+	memorysharedpreferenceDescSourceDigest := memorysharedpreferenceFields[8].Descriptor()
+	// memorysharedpreference.DefaultSourceDigest holds the default value on creation for the source_digest field.
+	memorysharedpreference.DefaultSourceDigest = memorysharedpreferenceDescSourceDigest.Default.(string)
+	// memorysharedpreferenceDescDisabled is the schema descriptor for disabled field.
+	memorysharedpreferenceDescDisabled := memorysharedpreferenceFields[9].Descriptor()
+	// memorysharedpreference.DefaultDisabled holds the default value on creation for the disabled field.
+	memorysharedpreference.DefaultDisabled = memorysharedpreferenceDescDisabled.Default.(bool)
+	// memorysharedpreferenceDescRetryAfter is the schema descriptor for retry_after field.
+	memorysharedpreferenceDescRetryAfter := memorysharedpreferenceFields[10].Descriptor()
+	// memorysharedpreference.DefaultRetryAfter holds the default value on creation for the retry_after field.
+	memorysharedpreference.DefaultRetryAfter = memorysharedpreferenceDescRetryAfter.Default.(func() time.Time)
+	// memorysharedpreferenceDescID is the schema descriptor for id field.
+	memorysharedpreferenceDescID := memorysharedpreferenceFields[0].Descriptor()
+	// memorysharedpreference.DefaultID holds the default value on creation for the id field.
+	memorysharedpreference.DefaultID = memorysharedpreferenceDescID.Default.(func() uuid.UUID)
 	messageFields := nagi.Message{}.Fields()
 	_ = messageFields
 	// messageDescControlKind is the schema descriptor for control_kind field.

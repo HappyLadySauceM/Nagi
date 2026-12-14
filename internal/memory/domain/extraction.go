@@ -102,23 +102,35 @@ type ExtractionClaimOptions struct {
 // LearningProposal carries a model proposal and the independent source review.
 // LearningProposal 携带模型提案与独立的来源审核结论。
 type LearningProposal struct {
-	Category       string       `json:"category"`
-	Value          string       `json:"value,omitempty"`
-	Verified       bool         `json:"-"`
-	Evidence       string       `json:"evidence"`
-	Kind           EvidenceKind `json:"kind"`
-	Action         string       `json:"action"`
-	Previous       string       `json:"previous,omitempty"`
-	PreviousQuoted bool         `json:"-"`
-	Explicit       bool         `json:"explicit,omitempty"`
-	Protected      bool         `json:"protected,omitempty"`
+	SharingReview  *SharedPreferenceReviewDecision `json:"-"`
+	Category       string                          `json:"category"`
+	Value          string                          `json:"value,omitempty"`
+	Verified       bool                            `json:"-"`
+	Evidence       string                          `json:"evidence"`
+	Kind           EvidenceKind                    `json:"kind"`
+	Action         string                          `json:"action"`
+	Previous       string                          `json:"previous,omitempty"`
+	PreviousQuoted bool                            `json:"-"`
+	Explicit       bool                            `json:"explicit,omitempty"`
+	Protected      bool                            `json:"protected,omitempty"`
 }
 
-// ExtractionCandidate is one candidate returned by the extractor. Subject is
-// the model's asserted relation: "sender", "group" or "unknown"; the worker
-// validates it against the source message before persistence.
-// ExtractionCandidate 是抽取器返回的一条候选。Subject 是模型断言的主体关系：
-// "sender"、"group" 或 "unknown"；工作器在落库前按来源消息校验。
+type SharedPreferenceReview struct {
+	ID           string
+	Version      int64
+	Scope        ExtractionScope
+	Source       ExtractionSourceMessage
+	Content      string
+	Value        string
+	Evidence     string
+	ClaimedUntil time.Time
+}
+
+type SharedPreferenceReviewDecision struct {
+	Category string
+	Value    string
+}
+
 type ExtractionFailure string
 
 const (
@@ -132,6 +144,11 @@ const (
 
 func (e ExtractionFailure) Error() string { return string(e) }
 
+// ExtractionCandidate is one candidate returned by the extractor. Subject is
+// the model's asserted relation: "sender", "group" or "unknown"; the worker
+// validates it against the source message before persistence.
+// ExtractionCandidate 是抽取器返回的一条候选。Subject 是模型断言的主体关系：
+// "sender"、"group" 或 "unknown"；工作器在落库前按来源消息校验。
 type ExtractionCandidate struct {
 	Content         string
 	Confidence      float64

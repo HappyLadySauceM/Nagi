@@ -112,6 +112,8 @@ type Tx struct {
 	MemoryResearchParticipant *MemoryResearchParticipantClient
 	// MemoryResearchStudy is the client for interacting with the MemoryResearchStudy builders.
 	MemoryResearchStudy *MemoryResearchStudyClient
+	// MemorySharedPreference is the client for interacting with the MemorySharedPreference builders.
+	MemorySharedPreference *MemorySharedPreferenceClient
 	// Message is the client for interacting with the Message builders.
 	Message *MessageClient
 	// MessageJob is the client for interacting with the MessageJob builders.
@@ -310,6 +312,7 @@ func (tx *Tx) init() {
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.MemoryResearchParticipant = NewMemoryResearchParticipantClient(tx.config)
 	tx.MemoryResearchStudy = NewMemoryResearchStudyClient(tx.config)
+	tx.MemorySharedPreference = NewMemorySharedPreferenceClient(tx.config)
 	tx.Message = NewMessageClient(tx.config)
 	tx.MessageJob = NewMessageJobClient(tx.config)
 	tx.PersonalProfileObservation = NewPersonalProfileObservationClient(tx.config)
