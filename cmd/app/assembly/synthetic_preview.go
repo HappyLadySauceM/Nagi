@@ -2,6 +2,7 @@ package assembly
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
@@ -27,10 +29,9 @@ type previewContext struct{ context.Context }
 func (previewContext) Value(any) any { return nil }
 
 type configuredSyntheticPreview struct {
-	cfg       *config.Config
-	settings  *settingsapp.Provider
-	models    *settingsapp.Service
-	transport syntheticModelTransport
+	cfg      *config.Config
+	settings *settingsapp.Provider
+	models   *settingsapp.Service
 }
 
 // BuildSyntheticPreview connects the synthetic use cases to configured model defaults.
@@ -45,15 +46,24 @@ func BuildSyntheticPreview(cfg *config.Config, provider *settingsapp.Provider) i
 	if err != nil {
 		return nil
 	}
-	return &configuredSyntheticPreview{
-		cfg: cfg, settings: provider, models: catalog,
-		transport: syntheticModelTransport{base: &http.Transport{MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second}},
-	}
+	return &configuredSyntheticPreview{cfg: cfg, settings: provider, models: catalog}
 }
 
 func (p *configuredSyntheticPreview) service(ctx context.Context) (intentcontracts.SyntheticPreview, error) {
+	check := intentcontracts.SyntheticDispatchCheck(ctx)
+	guard := func(ctx context.Context, send func() error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return err
+			}
+		}
+		return send()
+	}
 	live := p.settings.Settings()
-	ctx = settingsapp.WithModelCatalog(ctx, live.Models)
+	ctx = settingsapp.WithModelCatalog(previewContext{ctx}, live.Models)
 	resolve := func(usage string) (models.Resolved, error) {
 		if live.Models.Initialized {
 			return p.models.ResolveModelByID(ctx, usage, live.Models.Defaults[usage])
@@ -67,54 +77,22 @@ func (p *configuredSyntheticPreview) service(ctx context.Context) (intentcontrac
 	if err != nil || model.Profile.Protocol != "systemone" {
 		return nil, intentcontracts.ErrSyntheticUnavailable
 	}
-	dest, err := settingsapp.IntentModelDestination(model.Profile)
-	if err != nil {
-		return nil, intentcontracts.ErrSyntheticUnavailable
-	}
-	client, err := intentinfra.NewSystemOneClient(intentinfra.SystemOneConfig{
-		Endpoint: dest.Endpoint, Model: model.Profile.Model, APIKey: model.APIKey, HTTPHeaders: model.Profile.HTTPHeaders,
-		Timeout:   time.Duration(model.Profile.TimeoutSeconds) * time.Second,
-		Transport: p.transport,
-	}, slog.New(slog.DiscardHandler))
+	semantic, err := newPreviewSemantic(model, guard)
 	if err != nil {
 		return nil, intentcontracts.ErrSyntheticUnavailable
 	}
 	generate := func(call context.Context, input intentcontracts.SyntheticReplyInput) (intentcontracts.SyntheticGenerated, error) {
-		started := time.Now()
 		resolved, err := resolve("generation")
 		if err != nil {
 			return intentcontracts.SyntheticGenerated{}, intentcontracts.ErrSyntheticUnavailable
 		}
-		profile := resolved.Profile
-		result := intentcontracts.SyntheticGenerated{Call: intentcontracts.SyntheticModelCall{Model: profile.Model}}
-		var requests atomic.Int32
-		runtime, err := eino.NewRuntime(call, eino.Config{
-			BaseURL: profile.BaseURL, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders, Model: profile.Model,
-			Thinking: profile.Thinking, ReasoningEffort: profile.ReasoningEffort,
-			PlainReplyReasoningEffort: profile.PlainReplyReasoningEffort,
-			ProviderDefaultOutput:     profile.MaxOutputTokens == 0, MaxOutputTokens: profile.MaxOutputTokens, ContextWindow: profile.ContextWindow,
-			HTTPTimeout:    time.Duration(profile.TimeoutSeconds) * time.Second,
-			Timeout:        time.Duration(live.Agent.MaxRunDurationSeconds) * time.Second,
-			MaxSteps:       1,
-			BeforeDispatch: func() bool { return requests.CompareAndSwap(0, 1) },
-		})
-		if err != nil {
-			return result, intentcontracts.ErrSyntheticUnavailable
-		}
-		messages := agentapp.SyntheticReplyMessages(call, input)
-		generated, err := runtime.Run(call, agentcontracts.Request{Messages: messages, PlainReply: true, CapabilitiesKnown: true, MaxSteps: 1})
-		result.Call.Requests, result.Call.LatencyMS = int(requests.Load()), time.Since(started).Milliseconds()
-		result.Text = generated.Text
-		if generated.UsageKnown {
-			result.Call.InputTokens, result.Call.OutputTokens = &generated.InputUsage, &generated.OutputUsage
-		}
-		return result, err
+		return generatePreview(call, resolved, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second,
+			agentapp.SyntheticReplyMessages(previewContext{call}, input), guard)
 	}
-	return intentapp.NewSyntheticPreview(observedSyntheticModel{client}, generate, intentdomain.CallIdentity{CallName: live.Role.BotName}, engineConfig(live)), nil
+	return intentapp.NewSyntheticPreview(semantic, generate, intentdomain.CallIdentity{CallName: live.Role.BotName}, engineConfig(live)), nil
 }
 
 func (p *configuredSyntheticPreview) Evaluate(ctx context.Context, c intentcontracts.SyntheticCase) (intentcontracts.SyntheticDecision, error) {
-	ctx = previewContext{ctx}
 	svc, err := p.service(ctx)
 	if err != nil {
 		return intentcontracts.SyntheticDecision{}, err
@@ -123,7 +101,6 @@ func (p *configuredSyntheticPreview) Evaluate(ctx context.Context, c intentcontr
 }
 
 func (p *configuredSyntheticPreview) ReplyPreview(ctx context.Context, c intentcontracts.SyntheticCase) (intentcontracts.SyntheticReply, error) {
-	ctx = previewContext{ctx}
 	svc, err := p.service(ctx)
 	if err != nil {
 		return intentcontracts.SyntheticReply{}, err
@@ -132,7 +109,6 @@ func (p *configuredSyntheticPreview) ReplyPreview(ctx context.Context, c intentc
 }
 
 func (p *configuredSyntheticPreview) Regression(ctx context.Context, r intentcontracts.SyntheticRegressionRequest) (intentcontracts.SyntheticRegression, error) {
-	ctx = previewContext{ctx}
 	svc, err := p.service(ctx)
 	if err != nil {
 		return intentcontracts.SyntheticRegression{}, err
@@ -140,22 +116,123 @@ func (p *configuredSyntheticPreview) Regression(ctx context.Context, r intentcon
 	return svc.Regression(ctx, r)
 }
 
-type observedSyntheticModel struct{ *intentinfra.SystemOneClient }
-
-type syntheticDispatchCounter struct{}
-
-func (m observedSyntheticModel) GroupParticipationObserved(ctx context.Context, req intentcontracts.GroupParticipationRequest) ([]byte, intentdomain.SemanticUsage, int, error) {
-	var started atomic.Int32
-	raw, usage, err := m.GroupParticipation(context.WithValue(ctx, syntheticDispatchCounter{}, &started), req)
-	return raw, usage, int(started.Load()), err
+type previewSemantic struct {
+	client   *intentinfra.SystemOneClient
+	endpoint string
+	model    string
+	guard    intentcontracts.InboundDispatchGuard
 }
 
-type syntheticModelTransport struct{ base http.RoundTripper }
+func newPreviewSemantic(resolved models.Resolved, guard intentcontracts.InboundDispatchGuard) (*previewSemantic, error) {
+	profile := resolved.Profile
+	dest, err := settingsapp.IntentModelDestination(profile)
+	if err != nil {
+		return nil, err
+	}
+	client, err := intentinfra.NewSystemOneClient(intentinfra.SystemOneConfig{
+		Endpoint: dest.Endpoint, Model: profile.Model, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders,
+		Timeout:   time.Duration(profile.TimeoutSeconds) * time.Second,
+		Transport: previewSemanticTransport{base: intentinfra.NewRequestTransport()},
+	}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, err
+	}
+	return &previewSemantic{client: client, endpoint: dest.Endpoint, model: profile.Model, guard: guard}, nil
+}
 
-func (t syntheticModelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	attempts, ok := req.Context().Value(syntheticDispatchCounter{}).(*atomic.Int32)
-	if !ok || req.Context().Err() != nil || !attempts.CompareAndSwap(0, 1) {
-		return nil, intentcontracts.ErrSyntheticUnavailable
+func (m *previewSemantic) ParticipationModelIdentity() (string, string) { return "systemone", m.model }
+
+func (m *previewSemantic) GroupParticipation(ctx context.Context, req intentcontracts.GroupParticipationRequest) ([]byte, intentdomain.SemanticUsage, error) {
+	raw, usage, _, err := m.GroupParticipationObserved(ctx, req)
+	return raw, usage, err
+}
+
+func (m *previewSemantic) GroupParticipationObserved(ctx context.Context, req intentcontracts.GroupParticipationRequest) ([]byte, intentdomain.SemanticUsage, int, error) {
+	g := &previewSemanticGuard{endpoint: m.endpoint, check: m.guard}
+	guarded := intentinfra.WithRequestGuard(context.WithValue(previewContext{ctx}, previewSemanticKey{}, g), g)
+	raw, usage, err := m.client.GroupParticipation(guarded, req)
+	if denied := g.denied.Load(); denied != nil {
+		err = *denied
+	}
+	return raw, usage, int(g.requests.Load()), err
+}
+
+type previewSemanticKey struct{}
+
+type previewSemanticTransport struct{ base http.RoundTripper }
+
+func (t previewSemanticTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	guard, _ := req.Context().Value(previewSemanticKey{}).(*previewSemanticGuard)
+	if guard == nil || req.Method != http.MethodPost || req.URL.String() != guard.endpoint || !guard.entered.CompareAndSwap(false, true) {
+		return nil, access.ErrDenied
 	}
 	return t.base.RoundTrip(req)
+}
+
+type previewSemanticGuard struct {
+	endpoint string
+	check    intentcontracts.InboundDispatchGuard
+	entered  atomic.Bool
+	requests atomic.Int32
+	denied   atomic.Pointer[error]
+}
+
+func (g *previewSemanticGuard) Write(ctx context.Context, endpoint string, write func() error) (string, error) {
+	if endpoint != g.endpoint {
+		return "", access.ErrDenied
+	}
+	err := g.check(ctx, func() error {
+		if !g.requests.CompareAndSwap(0, 1) {
+			return access.ErrDenied
+		}
+		return write()
+	})
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrUnavailable) {
+		g.denied.Store(&err)
+	}
+	return "", err
+}
+
+func (g *previewSemanticGuard) Complete(bool, bool, bool, string) {}
+
+func generatePreview(ctx context.Context, resolved models.Resolved, timeout time.Duration, messages []agentcontracts.Message, guard intentcontracts.InboundDispatchGuard) (intentcontracts.SyntheticGenerated, error) {
+	ctx = previewContext{ctx}
+	started := time.Now()
+	profile := resolved.Profile
+	result := intentcontracts.SyntheticGenerated{Call: intentcontracts.SyntheticModelCall{Model: profile.Model}}
+	var dispatched, wrote atomic.Bool
+	var denied atomic.Pointer[error]
+	wire := intentcontracts.WithReplyInputDisclosure(ctx, func(ctx context.Context, send func() error) error {
+		err := guard(ctx, func() error {
+			wrote.Store(true)
+			return send()
+		})
+		if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrUnavailable) {
+			denied.Store(&err)
+		}
+		return err
+	})
+	runtime, err := eino.NewRuntime(wire, eino.Config{
+		BaseURL: profile.BaseURL, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders, Model: profile.Model,
+		Thinking: profile.Thinking, ReasoningEffort: profile.ReasoningEffort, PlainReplyReasoningEffort: profile.PlainReplyReasoningEffort,
+		ProviderDefaultOutput: profile.MaxOutputTokens == 0, MaxOutputTokens: profile.MaxOutputTokens, ContextWindow: profile.ContextWindow,
+		HTTPTimeout: time.Duration(profile.TimeoutSeconds) * time.Second, Timeout: timeout,
+		MaxSteps: 1, BeforeDispatch: func() bool { return dispatched.CompareAndSwap(false, true) },
+	})
+	if err != nil {
+		return result, intentcontracts.ErrSyntheticUnavailable
+	}
+	generated, err := runtime.Run(wire, agentcontracts.Request{Messages: messages, PlainReply: true, CapabilitiesKnown: true, MaxSteps: 1})
+	if wrote.Load() {
+		result.Call.Requests = 1
+	}
+	result.Call.LatencyMS = time.Since(started).Milliseconds()
+	if generated.UsageKnown {
+		result.Call.InputTokens, result.Call.OutputTokens = &generated.InputUsage, &generated.OutputUsage
+	}
+	if cause := denied.Load(); cause != nil {
+		return result, *cause
+	}
+	result.Text = generated.Text
+	return result, err
 }

@@ -2,14 +2,17 @@ package nagimcp
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
 )
 
@@ -18,8 +21,10 @@ const defaultEndpoint = "http://127.0.0.1:5080" + Path
 // RunStdio forwards the local MCP tool calls to the configured Nagi backend.
 // RunStdio 把本机 MCP 工具调用转发给配置的 Nagi 后端。
 func RunStdio(ctx context.Context, endpoint, token string) error {
-	if !validToken(token) {
-		return errors.New("NAGI_MCP_TOKEN must be a bearer credential of at least 32 characters")
+	value, ok := strings.CutPrefix(token, access.TokenPrefix)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	if !ok || len(value) != 43 || err != nil || len(decoded) != 32 {
+		return errors.New("NAGI_MCP_TOKEN must be an MCP client credential")
 	}
 	if endpoint == "" {
 		endpoint = defaultEndpoint

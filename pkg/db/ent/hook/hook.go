@@ -417,6 +417,30 @@ func (f IntentStreamHeadFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IntentStreamHeadMutation", m)
 }
 
+// The MCPClientFunc type is an adapter to allow the use of ordinary
+// function as MCPClient mutator.
+type MCPClientFunc func(context.Context, *ent.MCPClientMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MCPClientFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MCPClientMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MCPClientMutation", m)
+}
+
+// The MCPToolAuditFunc type is an adapter to allow the use of ordinary
+// function as MCPToolAudit mutator.
+type MCPToolAuditFunc func(context.Context, *ent.MCPToolAuditMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MCPToolAuditFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MCPToolAuditMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MCPToolAuditMutation", m)
+}
+
 // The MemoryFunc type is an adapter to allow the use of ordinary
 // function as Memory mutator.
 type MemoryFunc func(context.Context, *ent.MemoryMutation) (ent.Value, error)

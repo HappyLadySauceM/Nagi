@@ -84,6 +84,25 @@ describe('apiRequest', () => {
     expect(error.message).toBe('onebot connection not ready')
   })
 
+  it('redacts secret-bearing responses and parser errors', async () => {
+    const secret = 'example-sensitive-token'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 400, message: secret, data: { errors: { token: secret } } }, 400))
+      .mockResolvedValueOnce(new Response(`{${secret}`))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const endpoint = '/api/v1/mcp/clients'
+    const options = { sensitiveResponse: true }
+    const rejected = await expectApiError(apiRequest(endpoint, options))
+    expect(rejected.kind).toBe('invalid')
+    expect(rejected.message).not.toContain(secret)
+    expect(rejected.fields).toBeUndefined()
+    const malformed = await expectApiError(apiRequest(endpoint, options))
+    expect(malformed.kind).toBe('contract')
+    expect(console.error).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({ cache: 'no-store' }))
+  })
+
   it('classifies a transport failure as a network error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 

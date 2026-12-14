@@ -3,6 +3,7 @@ package assembly
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/testsupport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	mcpaccess "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/nagimcp"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
@@ -87,8 +90,9 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 	}
 	provider := settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsapp.FromConfig(cfg)})
 	preview := BuildSyntheticPreview(cfg, provider)
-	const token = "preview-mcp-fixture-token-32-chars"
-	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview), token, "", "", "")
+	const token = "nagi_mcp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	auth := testsupport.NewSyntheticMCPAccess(token)
+	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview, auth, nil, nil), auth, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,5 +146,52 @@ func decodeMCPPreview(t *testing.T, v any, out any) {
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSyntheticDispatchAuthorization(t *testing.T) {
+	var dispatched atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dispatched.Add(1)
+		var req struct {
+			State struct {
+				TriggerID string `json:"trigger_id"`
+			}
+		}
+		if r.URL.Path != "/systemone" || json.NewDecoder(r.Body).Decode(&req) != nil || req.State.TriggerID == "" {
+			t.Error("unauthorized model dispatched")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		choices := map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
+			"reply_path": "ordinary", "control": "none", "refs": req.State.TriggerID}
+		answers := make(map[string]map[string]string, len(choices))
+		for key, choice := range choices {
+			answers[key] = map[string]string{"choice": choice}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+	}))
+	defer upstream.Close()
+	cfg := &config.Config{
+		Intent: config.Intent{Enabled: true, Provider: "systemone", Endpoint: upstream.URL + "/systemone", Model: "fixture"},
+		AI:     config.AI{Enabled: true, BaseURL: upstream.URL + "/v1", Model: "fixture-generation"},
+	}
+	preview := BuildSyntheticPreview(cfg, settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsapp.FromConfig(cfg)}))
+	sample := intent.SyntheticCase{ID: "fictional", State: intent.SyntheticDialogueState{SelfSender: "bot", TriggerID: "msg", DecisionAtMS: 1000,
+		Messages: []intent.SyntheticMessage{{ID: "msg", Sender: "speaker", Text: "请解释一下？", AtMS: 1000, Mentions: []string{"bot"}}},
+	}}
+	for _, allowed := range []int32{0, 1} {
+		var checks atomic.Int32
+		ctx := intent.WithSyntheticDispatchCheck(t.Context(), func(context.Context) error {
+			if checks.Add(1) > allowed {
+				return mcpaccess.ErrDenied
+			}
+			return nil
+		})
+		reply, err := preview.ReplyPreview(ctx, sample)
+		if !errors.Is(err, mcpaccess.ErrDenied) || dispatched.Load() != allowed || reply.Text != "" ||
+			reply.Decision.FirstCall == nil || int32(reply.Decision.FirstCall.Requests) != allowed {
+			t.Fatalf("authorization with %d allowed writes: reply=%+v, dispatched=%d, error=%v", allowed, reply, dispatched.Load(), err)
+		}
 	}
 }

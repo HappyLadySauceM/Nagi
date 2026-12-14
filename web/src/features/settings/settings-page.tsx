@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, BrainCircuit, RefreshCw, Wrench } from 'lucide-react'
+import { Activity, Archive, BrainCircuit, KeyRound, RefreshCw, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../components/confirm-dialog'
 import { FeedbackState } from '../../components/feedback-state'
@@ -12,6 +12,7 @@ import type { SystemSettings, SystemSettingsView } from '../../lib/api/contracts
 import { describeError } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { LangfuseSection } from './components/langfuse-section'
+import { McpAccessSection } from './components/mcp-access-section'
 import { ModelSection } from './components/model-section'
 import { RetentionSection } from './components/retention-section'
 import { SaveBar } from './components/save-bar'
@@ -27,6 +28,7 @@ const SECTIONS: SectionNavItem[] = [
   { id: 'tools', label: '工具与能力', hint: '联网搜索与运行限制', icon: Wrench },
   { id: 'langfuse', label: 'Langfuse 追踪', hint: '追踪站点、密钥与已保存状态', icon: Activity },
   { id: 'retention', label: '消息与留存', hint: '全局消息保留期限', icon: Archive },
+  { id: 'mcp-access', label: 'MCP 客户端', hint: '凭据、调用授权与审计', icon: KeyRound },
 ]
 
 /**
@@ -239,7 +241,7 @@ export function SettingsPage() {
         {data.persisted ? '' : ' 当前进程没有数据库，改动只对本次运行有效。'}
       </p>
 
-      <div className="flex items-start gap-6">
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
         <SectionNav items={SECTIONS} activeId={activeSection} onSelect={scrollTo} />
         <div className="min-w-0 flex-1 space-y-4">
           <div data-field="AI.Enabled">
@@ -278,6 +280,8 @@ export function SettingsPage() {
           <div data-field="Messages.RetentionDays">
             <RetentionSection {...sectionProps} />
           </div>
+
+          <McpAccessSection />
 
           <SaveBar
             dirtyCount={dirtyCount}

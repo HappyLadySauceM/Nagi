@@ -50,6 +50,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentrunevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentsilence"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/intentstreamhead"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcpclient"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcptoolaudit"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryconsentgrant"
@@ -149,6 +151,10 @@ type Client struct {
 	IntentSilence *IntentSilenceClient
 	// IntentStreamHead is the client for interacting with the IntentStreamHead builders.
 	IntentStreamHead *IntentStreamHeadClient
+	// MCPClient is the client for interacting with the MCPClient builders.
+	MCPClient *MCPClientClient
+	// MCPToolAudit is the client for interacting with the MCPToolAudit builders.
+	MCPToolAudit *MCPToolAuditClient
 	// Memory is the client for interacting with the Memory builders.
 	Memory *MemoryClient
 	// MemoryConsentEvent is the client for interacting with the MemoryConsentEvent builders.
@@ -238,6 +244,8 @@ func (c *Client) init() {
 	c.IntentRunEvent = NewIntentRunEventClient(c.config)
 	c.IntentSilence = NewIntentSilenceClient(c.config)
 	c.IntentStreamHead = NewIntentStreamHeadClient(c.config)
+	c.MCPClient = NewMCPClientClient(c.config)
+	c.MCPToolAudit = NewMCPToolAuditClient(c.config)
 	c.Memory = NewMemoryClient(c.config)
 	c.MemoryConsentEvent = NewMemoryConsentEventClient(c.config)
 	c.MemoryConsentGrant = NewMemoryConsentGrantClient(c.config)
@@ -386,6 +394,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		IntentRunEvent:                NewIntentRunEventClient(cfg),
 		IntentSilence:                 NewIntentSilenceClient(cfg),
 		IntentStreamHead:              NewIntentStreamHeadClient(cfg),
+		MCPClient:                     NewMCPClientClient(cfg),
+		MCPToolAudit:                  NewMCPToolAuditClient(cfg),
 		Memory:                        NewMemoryClient(cfg),
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
 		MemoryConsentGrant:            NewMemoryConsentGrantClient(cfg),
@@ -461,6 +471,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		IntentRunEvent:                NewIntentRunEventClient(cfg),
 		IntentSilence:                 NewIntentSilenceClient(cfg),
 		IntentStreamHead:              NewIntentStreamHeadClient(cfg),
+		MCPClient:                     NewMCPClientClient(cfg),
+		MCPToolAudit:                  NewMCPToolAuditClient(cfg),
 		Memory:                        NewMemoryClient(cfg),
 		MemoryConsentEvent:            NewMemoryConsentEventClient(cfg),
 		MemoryConsentGrant:            NewMemoryConsentGrantClient(cfg),
@@ -521,14 +533,14 @@ func (c *Client) Use(hooks ...Hook) {
 		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
 		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
 		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
-		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
-		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.IntentSilence, c.IntentStreamHead, c.MCPClient, c.MCPToolAudit, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
+		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -547,14 +559,14 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
 		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
 		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.Memory, c.MemoryConsentEvent,
-		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
-		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
-		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.IntentSilence, c.IntentStreamHead, c.MCPClient, c.MCPToolAudit, c.Memory,
+		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
+		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
+		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
+		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -631,6 +643,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.IntentSilence.mutate(ctx, m)
 	case *IntentStreamHeadMutation:
 		return c.IntentStreamHead.mutate(ctx, m)
+	case *MCPClientMutation:
+		return c.MCPClient.mutate(ctx, m)
+	case *MCPToolAuditMutation:
+		return c.MCPToolAudit.mutate(ctx, m)
 	case *MemoryMutation:
 		return c.Memory.mutate(ctx, m)
 	case *MemoryConsentEventMutation:
@@ -6050,6 +6066,304 @@ func (c *IntentStreamHeadClient) mutate(ctx context.Context, m *IntentStreamHead
 	}
 }
 
+// MCPClientClient is a client for the MCPClient schema.
+type MCPClientClient struct {
+	config
+}
+
+// NewMCPClientClient returns a client for the MCPClient from the given config.
+func NewMCPClientClient(c config) *MCPClientClient {
+	return &MCPClientClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `mcpclient.Hooks(f(g(h())))`.
+func (c *MCPClientClient) Use(hooks ...Hook) {
+	c.hooks.MCPClient = append(c.hooks.MCPClient, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `mcpclient.Intercept(f(g(h())))`.
+func (c *MCPClientClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MCPClient = append(c.inters.MCPClient, interceptors...)
+}
+
+// Create returns a builder for creating a MCPClient entity.
+func (c *MCPClientClient) Create() *MCPClientCreate {
+	mutation := newMCPClientMutation(c.config, OpCreate)
+	return &MCPClientCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MCPClient entities.
+func (c *MCPClientClient) CreateBulk(builders ...*MCPClientCreate) *MCPClientCreateBulk {
+	return &MCPClientCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MCPClientClient) MapCreateBulk(slice any, setFunc func(*MCPClientCreate, int)) *MCPClientCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MCPClientCreateBulk{err: fmt.Errorf("calling to MCPClientClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MCPClientCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MCPClientCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MCPClient.
+func (c *MCPClientClient) Update() *MCPClientUpdate {
+	mutation := newMCPClientMutation(c.config, OpUpdate)
+	return &MCPClientUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MCPClientClient) UpdateOne(_m *MCPClient) *MCPClientUpdateOne {
+	mutation := newMCPClientMutation(c.config, OpUpdateOne, withMCPClient(_m))
+	return &MCPClientUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MCPClientClient) UpdateOneID(id int64) *MCPClientUpdateOne {
+	mutation := newMCPClientMutation(c.config, OpUpdateOne, withMCPClientID(id))
+	return &MCPClientUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MCPClient.
+func (c *MCPClientClient) Delete() *MCPClientDelete {
+	mutation := newMCPClientMutation(c.config, OpDelete)
+	return &MCPClientDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MCPClientClient) DeleteOne(_m *MCPClient) *MCPClientDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MCPClientClient) DeleteOneID(id int64) *MCPClientDeleteOne {
+	builder := c.Delete().Where(mcpclient.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MCPClientDeleteOne{builder}
+}
+
+// Query returns a query builder for MCPClient.
+func (c *MCPClientClient) Query() *MCPClientQuery {
+	return &MCPClientQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMCPClient},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MCPClient entity by its id.
+func (c *MCPClientClient) Get(ctx context.Context, id int64) (*MCPClient, error) {
+	return c.Query().Where(mcpclient.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MCPClientClient) GetX(ctx context.Context, id int64) *MCPClient {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryToolAudits queries the tool_audits edge of a MCPClient.
+func (c *MCPClientClient) QueryToolAudits(_m *MCPClient) *MCPToolAuditQuery {
+	query := (&MCPToolAuditClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcpclient.Table, mcpclient.FieldID, id),
+			sqlgraph.To(mcptoolaudit.Table, mcptoolaudit.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, mcpclient.ToolAuditsTable, mcpclient.ToolAuditsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MCPClientClient) Hooks() []Hook {
+	return c.hooks.MCPClient
+}
+
+// Interceptors returns the client interceptors.
+func (c *MCPClientClient) Interceptors() []Interceptor {
+	return c.inters.MCPClient
+}
+
+func (c *MCPClientClient) mutate(ctx context.Context, m *MCPClientMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MCPClientCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MCPClientUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MCPClientUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MCPClientDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MCPClient mutation op: %q", m.Op())
+	}
+}
+
+// MCPToolAuditClient is a client for the MCPToolAudit schema.
+type MCPToolAuditClient struct {
+	config
+}
+
+// NewMCPToolAuditClient returns a client for the MCPToolAudit from the given config.
+func NewMCPToolAuditClient(c config) *MCPToolAuditClient {
+	return &MCPToolAuditClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `mcptoolaudit.Hooks(f(g(h())))`.
+func (c *MCPToolAuditClient) Use(hooks ...Hook) {
+	c.hooks.MCPToolAudit = append(c.hooks.MCPToolAudit, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `mcptoolaudit.Intercept(f(g(h())))`.
+func (c *MCPToolAuditClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MCPToolAudit = append(c.inters.MCPToolAudit, interceptors...)
+}
+
+// Create returns a builder for creating a MCPToolAudit entity.
+func (c *MCPToolAuditClient) Create() *MCPToolAuditCreate {
+	mutation := newMCPToolAuditMutation(c.config, OpCreate)
+	return &MCPToolAuditCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MCPToolAudit entities.
+func (c *MCPToolAuditClient) CreateBulk(builders ...*MCPToolAuditCreate) *MCPToolAuditCreateBulk {
+	return &MCPToolAuditCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MCPToolAuditClient) MapCreateBulk(slice any, setFunc func(*MCPToolAuditCreate, int)) *MCPToolAuditCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MCPToolAuditCreateBulk{err: fmt.Errorf("calling to MCPToolAuditClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MCPToolAuditCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MCPToolAuditCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MCPToolAudit.
+func (c *MCPToolAuditClient) Update() *MCPToolAuditUpdate {
+	mutation := newMCPToolAuditMutation(c.config, OpUpdate)
+	return &MCPToolAuditUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MCPToolAuditClient) UpdateOne(_m *MCPToolAudit) *MCPToolAuditUpdateOne {
+	mutation := newMCPToolAuditMutation(c.config, OpUpdateOne, withMCPToolAudit(_m))
+	return &MCPToolAuditUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MCPToolAuditClient) UpdateOneID(id int64) *MCPToolAuditUpdateOne {
+	mutation := newMCPToolAuditMutation(c.config, OpUpdateOne, withMCPToolAuditID(id))
+	return &MCPToolAuditUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MCPToolAudit.
+func (c *MCPToolAuditClient) Delete() *MCPToolAuditDelete {
+	mutation := newMCPToolAuditMutation(c.config, OpDelete)
+	return &MCPToolAuditDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MCPToolAuditClient) DeleteOne(_m *MCPToolAudit) *MCPToolAuditDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MCPToolAuditClient) DeleteOneID(id int64) *MCPToolAuditDeleteOne {
+	builder := c.Delete().Where(mcptoolaudit.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MCPToolAuditDeleteOne{builder}
+}
+
+// Query returns a query builder for MCPToolAudit.
+func (c *MCPToolAuditClient) Query() *MCPToolAuditQuery {
+	return &MCPToolAuditQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMCPToolAudit},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MCPToolAudit entity by its id.
+func (c *MCPToolAuditClient) Get(ctx context.Context, id int64) (*MCPToolAudit, error) {
+	return c.Query().Where(mcptoolaudit.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MCPToolAuditClient) GetX(ctx context.Context, id int64) *MCPToolAudit {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryClient queries the client edge of a MCPToolAudit.
+func (c *MCPToolAuditClient) QueryClient(_m *MCPToolAudit) *MCPClientQuery {
+	query := (&MCPClientClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcptoolaudit.Table, mcptoolaudit.FieldID, id),
+			sqlgraph.To(mcpclient.Table, mcpclient.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, mcptoolaudit.ClientTable, mcptoolaudit.ClientColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MCPToolAuditClient) Hooks() []Hook {
+	return c.hooks.MCPToolAudit
+}
+
+// Interceptors returns the client interceptors.
+func (c *MCPToolAuditClient) Interceptors() []Interceptor {
+	return c.inters.MCPToolAudit
+}
+
+func (c *MCPToolAuditClient) mutate(ctx context.Context, m *MCPToolAuditMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MCPToolAuditCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MCPToolAuditUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MCPToolAuditUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MCPToolAuditDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MCPToolAudit mutation op: %q", m.Op())
+	}
+}
+
 // MemoryClient is a client for the Memory schema.
 type MemoryClient struct {
 	config
@@ -9835,13 +10149,14 @@ type (
 		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
 		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
 		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
-		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
-		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation,
-		PrivateSourceRecall, QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy,
-		SendScopeSelection, SystemSetting []ent.Hook
+		IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
+		MemoryResearchParticipant, MemoryResearchStudy, Message, MessageJob,
+		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
+		SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
@@ -9852,13 +10167,14 @@ type (
 		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
 		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
 		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, Memory, MemoryConsentEvent,
-		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
-		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
-		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
-		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation,
-		PrivateSourceRecall, QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy,
-		SendScopeSelection, SystemSetting []ent.Interceptor
+		IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit, Memory,
+		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
+		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
+		MemoryResearchParticipant, MemoryResearchStudy, Message, MessageJob,
+		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
+		SystemSetting []ent.Interceptor
 	}
 )
 

@@ -42,10 +42,10 @@ func (s *syntheticPreview) Regression(ctx context.Context, request contracts.Syn
 	result := contracts.SyntheticRegression{Dataset: request.Dataset, Results: make([]contracts.SyntheticDecision, 0, len(prepared))}
 	for i, in := range prepared {
 		row, err := s.evaluate(ctx, requestCases[i].ID, in)
-		if err != nil {
-			return contracts.SyntheticRegression{}, err
-		}
 		result.Results = append(result.Results, row)
+		if err != nil {
+			return result, err
+		}
 		if row.Status == "failed" {
 			result.Failed++
 			continue

@@ -605,3 +605,39 @@ it('writes the tracing secret once and keeps it out of the caches and displayed 
   expect(section.queryByText('留空可保留已配置的密钥。')).toBeNull()
   expect(section.queryByRole('button', { name: '移除 Langfuse 密钥' })).toBeNull()
 })
+
+it('starts an MCP client with no grants and keeps its issued credential out of the query and mutation caches', async () => {
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const token = 'nagi_mcp_secret_for_test'
+  const clients: unknown[] = []
+  mockedRequest.mockImplementation(async (path, request) => {
+    if (!path.startsWith('/api/v1/mcp/clients')) return settingsView()
+    if (request?.method !== 'POST') return clients
+    expect(request.body).toEqual({ name: '验收客户端', permissions: [], scopes: [] })
+    const client = {
+      name: '验收客户端', permissions: [], scopes: [], id: '9007199254740993', version: 1,
+      status: 'active', token_prefix: 'nagi_mcp_prefix', updated_at: '2026-12-04T00:00:00Z',
+    }
+    clients.push(client)
+    return { client, token }
+  })
+
+  renderPage(query)
+  const create = await screen.findByRole('button', { name: '新建客户端' })
+  await waitFor(() => expect(create).toBeEnabled())
+  fireEvent.click(create)
+  const editor = within(screen.getByRole('dialog'))
+  expect(editor.getAllByRole('checkbox')).toHaveLength(7)
+  expect(editor.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+  fireEvent.change(editor.getByLabelText('客户端名称'), { target: { value: '验收客户端' } })
+  fireEvent.click(editor.getByRole('button', { name: '创建客户端' }))
+
+  const credential = await screen.findByRole('textbox', { name: 'MCP 客户端凭据' })
+  expect(credential).toHaveValue(token)
+  fireEvent.click(screen.getByRole('button', { name: '关闭凭据' }))
+  expect(screen.queryByRole('textbox', { name: 'MCP 客户端凭据' })).toBeNull()
+  expect(await screen.findByRole('heading', { name: '验收客户端' })).toBeInTheDocument()
+  const cachedStates = [...query.getQueryCache().getAll(), ...query.getMutationCache().getAll()]
+    .map((entry) => entry.state)
+  expect(JSON.stringify(cachedStates)).not.toContain(token)
+})

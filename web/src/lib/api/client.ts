@@ -57,6 +57,7 @@ export interface RequestOptions {
   body?: unknown
   timeoutMs?: number
   signal?: AbortSignal
+  sensitiveResponse?: boolean
 }
 
 interface ParsedEnvelope {
@@ -71,7 +72,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function parseEnvelope(raw: string): ParsedEnvelope | undefined {
+function parseEnvelope(raw: string, sensitiveResponse: boolean): ParsedEnvelope | undefined {
   if (raw.trim() === '') {
     return undefined
   }
@@ -79,7 +80,7 @@ function parseEnvelope(raw: string): ParsedEnvelope | undefined {
   try {
     parsed = JSON.parse(raw)
   } catch (error) {
-    console.error(error)
+    if (!sensitiveResponse) console.error(error)
     return undefined
   }
   if (!isRecord(parsed) || typeof parsed.code !== 'number' || typeof parsed.message !== 'string') {
@@ -99,7 +100,7 @@ function buildTimeoutSignal(timeoutMs: number, external?: AbortSignal): AbortSig
   return timeoutSignal
 }
 
-function translateTransportError(error: unknown, endpoint: string): ApiError {
+function translateTransportError(error: unknown, endpoint: string, sensitiveResponse: boolean): ApiError {
   const name = error instanceof Error ? error.name : ''
   if (name === 'TimeoutError') {
     return new ApiError({
@@ -118,7 +119,7 @@ function translateTransportError(error: unknown, endpoint: string): ApiError {
       message: '请求已取消',
     })
   }
-  console.error(error)
+  if (!sensitiveResponse) console.error(error)
   return new ApiError({
     kind: 'network',
     endpoint,
@@ -219,6 +220,7 @@ function buildHttpError(
  * to a third-party origin and never holds the admin token.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { sensitiveResponse = false } = options
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const signal = buildTimeoutSignal(timeoutMs, options.signal)
   const hasBody = options.body !== undefined
@@ -236,20 +238,23 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       signal,
     })
   } catch (error) {
-    throw translateTransportError(error, path)
+    throw translateTransportError(error, path, sensitiveResponse)
   }
 
   let raw = ''
   try {
     raw = await response.text()
   } catch (error) {
-    throw translateTransportError(error, path)
+    throw translateTransportError(error, path, sensitiveResponse)
   }
 
-  const envelope = parseEnvelope(raw)
+  const envelope = parseEnvelope(raw, sensitiveResponse)
+  const errorEnvelope = sensitiveResponse && envelope
+    ? { code: envelope.code, message: '管理接口返回错误' }
+    : envelope
 
   if (!response.ok) {
-    throw buildHttpError(response.status, path, envelope)
+    throw buildHttpError(response.status, path, errorEnvelope)
   }
 
   if (!envelope) {
@@ -267,7 +272,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     envelope.code === 200 ||
     (response.status >= 200 && response.status < 300 && envelope.code === response.status)
   if (!acceptedEnvelope) {
-    throw buildHttpError(envelope.code, path, envelope)
+    throw buildHttpError(envelope.code, path, errorEnvelope)
   }
   return envelope.data as T
 }

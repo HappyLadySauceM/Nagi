@@ -168,3 +168,16 @@ type SyntheticRegression struct {
 	Failed      int                       `json:"failed"`
 	Corrections int                       `json:"corrections"`
 }
+
+type syntheticDispatchCheckKey struct{}
+
+// WithSyntheticDispatchCheck carries the audited caller's authorization into model dispatch.
+// WithSyntheticDispatchCheck 把已审计调用方的授权复核传给模型分发。
+func WithSyntheticDispatchCheck(ctx context.Context, check func(context.Context) error) context.Context {
+	return context.WithValue(ctx, syntheticDispatchCheckKey{}, check)
+}
+
+func SyntheticDispatchCheck(ctx context.Context) func(context.Context) error {
+	check, _ := ctx.Value(syntheticDispatchCheckKey{}).(func(context.Context) error)
+	return check
+}

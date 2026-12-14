@@ -1198,6 +1198,60 @@ var (
 		Columns:    IntentStreamHeadsColumns,
 		PrimaryKey: []*schema.Column{IntentStreamHeadsColumns[0]},
 	}
+	// McpClientsColumns holds the columns for the "mcp_clients" table.
+	McpClientsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "name", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "token_digest", Type: field.TypeBytes, Unique: true, Nullable: true},
+		{Name: "token_prefix", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "status", Type: field.TypeString, Default: schema.Expr("'active'::text"), SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "version", Type: field.TypeInt64, Default: schema.Expr("1")},
+		{Name: "permissions", Type: field.TypeJSON},
+		{Name: "scopes", Type: field.TypeJSON},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+	}
+	// McpClientsTable holds the schema information for the "mcp_clients" table.
+	McpClientsTable = &schema.Table{
+		Name:       "mcp_clients",
+		Columns:    McpClientsColumns,
+		PrimaryKey: []*schema.Column{McpClientsColumns[0]},
+	}
+	// McpToolAuditsColumns holds the columns for the "mcp_tool_audits" table.
+	McpToolAuditsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "client_version", Type: field.TypeInt64},
+		{Name: "tool", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "scope", Type: field.TypeJSON, Nullable: true},
+		{Name: "outcome", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "started_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+		{Name: "duration_ms", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "requests", Type: field.TypeInt64, Default: schema.Expr("0")},
+		{Name: "input_tokens", Type: field.TypeInt64, Nullable: true},
+		{Name: "output_tokens", Type: field.TypeInt64, Nullable: true},
+		{Name: "client_id", Type: field.TypeInt64},
+	}
+	// McpToolAuditsTable holds the schema information for the "mcp_tool_audits" table.
+	McpToolAuditsTable = &schema.Table{
+		Name:       "mcp_tool_audits",
+		Columns:    McpToolAuditsColumns,
+		PrimaryKey: []*schema.Column{McpToolAuditsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "mcp_tool_audit_client_fk",
+				Columns:    []*schema.Column{McpToolAuditsColumns[10]},
+				RefColumns: []*schema.Column{McpClientsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "mcp_tool_audit_client_id_idx",
+				Unique:  false,
+				Columns: []*schema.Column{McpToolAuditsColumns[10], McpToolAuditsColumns[0]},
+			},
+		},
+	}
 	// MemoriesColumns holds the columns for the "memories" table.
 	MemoriesColumns = []*schema.Column{
 		{Name: "memory_id", Type: field.TypeUUID},
@@ -2233,6 +2287,8 @@ var (
 		IntentRunEventsTable,
 		IntentSilencesTable,
 		IntentStreamHeadsTable,
+		McpClientsTable,
+		McpToolAuditsTable,
 		MemoriesTable,
 		MemoryConsentEventsTable,
 		MemoryConsentGrantsTable,
@@ -2440,6 +2496,22 @@ func init() {
 	}
 	IntentStreamHeadsTable.Annotation = &entsql.Annotation{
 		Table: "intent_stream_heads",
+	}
+	McpClientsTable.Annotation = &entsql.Annotation{
+		Table: "mcp_clients",
+	}
+	McpClientsTable.Annotation.Checks = map[string]string{
+		"mcp_client_digest":  "(status = 'revoked' AND token_digest IS NULL) OR (status <> 'revoked' AND token_digest IS NOT NULL AND octet_length(token_digest) = 32)",
+		"mcp_client_status":  "status IN ('active', 'disabled', 'revoked')",
+		"mcp_client_version": "version > 0",
+	}
+	McpToolAuditsTable.ForeignKeys[0].RefTable = McpClientsTable
+	McpToolAuditsTable.Annotation = &entsql.Annotation{
+		Table: "mcp_tool_audits",
+	}
+	McpToolAuditsTable.Annotation.Checks = map[string]string{
+		"mcp_tool_audit_outcome": "outcome IN ('started', 'succeeded', 'denied', 'failed', 'canceled', 'timed_out', 'invalid')",
+		"mcp_tool_audit_usage":   "duration_ms >= 0 AND requests >= 0 AND input_tokens >= 0 AND output_tokens >= 0",
 	}
 	MemoriesTable.ForeignKeys[0].RefTable = BotAccountsTable
 	MemoriesTable.ForeignKeys[1].RefTable = ConversationsTable

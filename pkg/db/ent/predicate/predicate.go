@@ -108,6 +108,12 @@ type IntentSilence func(*sql.Selector)
 // IntentStreamHead is the predicate function for intentstreamhead builders.
 type IntentStreamHead func(*sql.Selector)
 
+// MCPClient is the predicate function for mcpclient builders.
+type MCPClient func(*sql.Selector)
+
+// MCPToolAudit is the predicate function for mcptoolaudit builders.
+type MCPToolAudit func(*sql.Selector)
+
 // Memory is the predicate function for memory builders.
 type Memory func(*sql.Selector)
 

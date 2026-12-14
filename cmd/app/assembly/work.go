@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"time"
 
+	mcpaccessapp "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/application"
+	mcpaccessrepo "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -90,11 +92,14 @@ type Runtime struct {
 	// (no database configured); Worker is nil until intent is enabled.
 	// pool 为 nil（未配置数据库）时 Directory、Scope、Conversation、Memory 与 Audit 为 nil；
 	// intent 未启用时 Worker 为 nil。
-	Directory    *directoryapp.Service
-	Scope        *scopeapp.Service
-	Conversation *conversationapp.Service
-	Memory       *memoryapp.Service
-	Audit        auditcontracts.Recorder
+	Directory            *directoryapp.Service
+	Scope                *scopeapp.Service
+	Conversation         *conversationapp.Service
+	Memory               *memoryapp.Service
+	Audit                auditcontracts.Recorder
+	MCPAccess            *mcpaccessapp.Service
+	InboundPreviewSource intentcontracts.InboundPreviewSource
+	InboundPreview       intentcontracts.InboundPreview
 	// AIAudit stores mandatory worker-run facts separately from best-effort
 	// management audit entries.
 	// AIAudit 独立保存必须落库的 worker 运行事实，不与尽力而为的管理审计混用。
@@ -220,6 +225,14 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		}
 		memoryRepo.EnableMemoryUsage()
 		if rt.Memory, err = buildMemory(memoryRepo, rt.Scope, cfg.Memory.CrossGroupConsentRead); err != nil {
+			return nil, err
+		}
+		var mcpClients *mcpaccessrepo.Repository
+		mcpClients, err = mcpaccessrepo.NewRepository(pool.Client)
+		if err != nil {
+			return nil, err
+		}
+		if rt.MCPAccess, err = mcpaccessapp.New(mcpClients, cfg.Server.AdminToken, cfg.Memory.ResearchToken); err != nil {
 			return nil, err
 		}
 		if rt.Audit, err = auditinfra.NewRecorder(pool); err != nil {
@@ -438,6 +451,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		if promptService != nil {
 			promptService.SetGroupNicknameResolver(groupNickname)
 		}
+		rt.InboundPreviewSource, rt.InboundPreview = buildInboundPreview(pool, rt, promptService, memoryRepo)
 		rewriter := memoryinfra.NewModelRecallRewriter(settingsService, promptService, func() string {
 			return settingsProvider.Settings().Role.BotName
 		})

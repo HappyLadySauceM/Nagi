@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/testsupport"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
@@ -24,7 +25,7 @@ import (
 
 const (
 	helperEnv = "NAGI_MCP_TEST_SUBPROCESS"
-	testToken = "fictional-mcp-credential-only-for-tests"
+	testToken = "nagi_mcp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 )
 
 func TestNagiMCPSubprocess(t *testing.T) {
@@ -59,7 +60,8 @@ func TestStdioBridgeListsAndCallsRemoteTools(t *testing.T) {
 		generationCalls.Add(1)
 		return intent.SyntheticGenerated{Text: "可以，来聊聊栗子南瓜汤吧。"}, nil
 	}, domain.CallIdentity{}, domain.EngineConfig{})
-	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview), testToken, "", "", "")
+	auth := testsupport.NewSyntheticMCPAccess(testToken)
+	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview, auth, nil, nil), auth, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,8 @@ func bridgeCommand(ctx context.Context, endpoint string) *exec.Cmd {
 func TestStdioCancellationReachesModel(t *testing.T) {
 	model := &testIntentModel{started: make(chan struct{}), canceled: make(chan struct{})}
 	preview := intentapp.NewSyntheticPreview(model, nil, domain.CallIdentity{}, domain.EngineConfig{})
-	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview), testToken, "", "", "")
+	auth := testsupport.NewSyntheticMCPAccess(testToken)
+	handler, err := nagimcp.Mount(http.NotFoundHandler(), nagimcp.NewServer(preview, auth, nil, nil), auth, "")
 	if err != nil {
 		t.Fatal(err)
 	}

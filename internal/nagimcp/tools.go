@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
 )
 
@@ -21,8 +23,9 @@ const (
 )
 
 var (
-	errInvalidArguments = errors.New("invalid synthetic arguments")
-	errUnavailable      = errors.New("synthetic preview unavailable")
+	errInvalidArguments = errors.New("invalid MCP tool arguments")
+	errDenied           = errors.New("MCP permission denied")
+	errUnavailable      = errors.New("MCP tool unavailable")
 	errCanceled         = errors.New("MCP tool call canceled")
 	errTimedOut         = errors.New("MCP tool call timed out")
 	errToolFailed       = errors.New("MCP tool call failed")
@@ -35,37 +38,78 @@ type capabilities struct {
 	Tools         []string `json:"tools"`
 }
 
-// NewServer exposes the synthetic use cases through the MCP tool contract.
-// NewServer 通过 MCP 工具契约公开虚构会话用例。
-func NewServer(preview intent.SyntheticPreview) *mcp.Server {
+type invocationContextKey struct{}
+
+// NewServer exposes tools guarded by persisted MCP client grants.
+// NewServer 通过持久化的 MCP 客户端授权公开各工具。
+func NewServer(preview intent.SyntheticPreview, auth access.Access, source intent.InboundPreviewSource, inbound intent.InboundPreview) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "nagi", Version: version.Version}, &mcp.ServerOptions{
 		Logger:       slog.New(slog.DiscardHandler),
 		Capabilities: &mcp.ServerCapabilities{},
 	})
-	mcp.AddTool(server, tool(capabilitiesTool, "Inspect Nagi's fictional-conversation capabilities.", false), func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, capabilities, error) {
-		return nil, capabilities{SyntheticOnly: true, Tools: []string{capabilitiesTool, evaluateTool, regressionTool, replyPreviewTool}}, nil
-	})
-	register(server, evaluateTool, "Evaluate Nagi's intent decision on one fictional conversation using the configured model provider.", func(ctx context.Context, c intent.SyntheticCase) (intent.SyntheticDecision, error) {
-		if preview == nil {
-			return intent.SyntheticDecision{}, intent.ErrSyntheticUnavailable
-		}
-		return preview.Evaluate(ctx, c)
-	})
-	register(server, replyPreviewTool, "Use the configured model provider to preview a reply for one fictional conversation without sending it.", func(ctx context.Context, c intent.SyntheticCase) (intent.SyntheticReply, error) {
-		if preview == nil {
-			return intent.SyntheticReply{}, intent.ErrSyntheticUnavailable
-		}
-		return preview.ReplyPreview(ctx, c)
-	})
-	register(server, regressionTool, "Use the configured model provider to run a regression on a built-in dataset or fictional cases.", func(ctx context.Context, input intent.SyntheticRegressionRequest) (intent.SyntheticRegression, error) {
-		if preview == nil {
-			return intent.SyntheticRegression{}, intent.ErrSyntheticUnavailable
-		}
-		return preview.Regression(ctx, input)
-	})
+	registerAuthorized(server, access.Capabilities, "Inspect Nagi's preview capabilities.", false,
+		func(ctx context.Context, p access.Principal, _ struct{}) toolResult[capabilities] {
+			return authorize(ctx, auth, p, access.Capabilities, nil, nil, func(context.Context, access.Call) toolResult[capabilities] {
+				return toolResult[capabilities]{output: capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}}
+			})
+		})
+	registerAuthorized(server, access.IntentEvaluate, "Evaluate Nagi's intent decision on one fictional conversation using the configured model provider.", true,
+		func(ctx context.Context, p access.Principal, in intent.SyntheticCase) toolResult[intent.SyntheticDecision] {
+			return authorizeSynthetic(ctx, auth, p, access.IntentEvaluate, func(ctx context.Context) toolResult[intent.SyntheticDecision] {
+				if preview == nil {
+					return toolResult[intent.SyntheticDecision]{err: intent.ErrSyntheticUnavailable}
+				}
+				out, err := preview.Evaluate(ctx, in)
+				outcome := decisionOutcome(out.Status == "failed", out.ReviewStatus, out.FirstCall, out.ReviewCall)
+				return toolResult[intent.SyntheticDecision]{output: out, usage: modelUsage(out.FirstCall, out.ReviewCall), outcome: outcome, err: err}
+			})
+		})
+	registerAuthorized(server, access.ReplyPreview, "Use the configured model provider to preview a reply for one fictional conversation without sending it.", true,
+		func(ctx context.Context, p access.Principal, in intent.SyntheticCase) toolResult[intent.SyntheticReply] {
+			return authorizeSynthetic(ctx, auth, p, access.ReplyPreview, func(ctx context.Context) toolResult[intent.SyntheticReply] {
+				if preview == nil {
+					return toolResult[intent.SyntheticReply]{err: intent.ErrSyntheticUnavailable}
+				}
+				out, err := preview.ReplyPreview(ctx, in)
+				outcome := decisionOutcome(out.Status == "decision_failed" || out.Status == "generation_failed",
+					out.Decision.ReviewStatus, out.Decision.FirstCall, out.Decision.ReviewCall, out.Generation)
+				return toolResult[intent.SyntheticReply]{output: out, usage: modelUsage(out.Decision.FirstCall, out.Decision.ReviewCall, out.Generation), outcome: outcome, err: err}
+			})
+		})
+	registerAuthorized(server, access.IntentRegression, "Use the configured model provider to run a regression on a built-in dataset or fictional cases.", true,
+		func(ctx context.Context, p access.Principal, in intent.SyntheticRegressionRequest) toolResult[intent.SyntheticRegression] {
+			return authorizeSynthetic(ctx, auth, p, access.IntentRegression, func(ctx context.Context) toolResult[intent.SyntheticRegression] {
+				if preview == nil {
+					return toolResult[intent.SyntheticRegression]{err: intent.ErrSyntheticUnavailable}
+				}
+				out, err := preview.Regression(ctx, in)
+				var calls []*intent.SyntheticModelCall
+				outcome := access.Succeeded
+				for _, row := range out.Results {
+					calls = append(calls, row.FirstCall, row.ReviewCall)
+					rowOutcome := decisionOutcome(row.Status == "failed", row.ReviewStatus, row.FirstCall, row.ReviewCall)
+					if rowOutcome == access.Failed {
+						outcome = rowOutcome
+					}
+				}
+				return toolResult[intent.SyntheticRegression]{output: out, usage: modelUsage(calls...), outcome: outcome, err: err}
+			})
+		})
+	registerInbound(server, auth, source, inbound)
 	slots := make(chan struct{}, maxConcurrent)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, resultErr error) {
+			if method == "tools/list" {
+				result, err := next(ctx, method, req)
+				list, ok := result.(*mcp.ListToolsResult)
+				p, authenticated := ctx.Value(principalContextKey{}).(access.Principal)
+				if !ok || !authenticated || err != nil {
+					return result, err
+				}
+				allowed := availableTools(p)
+				list.Tools = slices.DeleteFunc(list.Tools, func(tool *mcp.Tool) bool { return !slices.Contains(allowed, tool.Name) })
+				return list, nil
+			}
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}
@@ -85,10 +129,21 @@ func NewServer(preview intent.SyntheticPreview) *mcp.Server {
 			if call.Params.Name == regressionTool {
 				timeout = toolTimeout
 			}
-			callCtx, cancel := context.WithTimeout(ctx, timeout)
+			deadline := time.Now().Add(timeout)
+			httpCtx, _ := ctx.Value(httpRequestContextKey{}).(context.Context)
+			if httpCtx != nil {
+				if httpDeadline, exists := httpCtx.Deadline(); exists && httpDeadline.Before(deadline) {
+					deadline = httpDeadline
+				}
+			}
+			callCtx, cancel := context.WithDeadline(ctx, deadline)
 			defer cancel()
-			if httpCtx, ok := ctx.Value(httpRequestContextKey{}).(context.Context); ok {
-				stop := context.AfterFunc(httpCtx, cancel)
+			if httpCtx != nil {
+				stop := context.AfterFunc(httpCtx, func() {
+					if errors.Is(httpCtx.Err(), context.Canceled) {
+						cancel()
+					}
+				})
 				defer stop()
 			}
 			defer func() {
@@ -96,7 +151,23 @@ func NewServer(preview intent.SyntheticPreview) *mcp.Server {
 					result, resultErr = failedTool(errToolFailed), nil
 				}
 			}()
+			entered := false
+			callCtx = context.WithValue(callCtx, invocationContextKey{}, &entered)
 			result, err := next(callCtx, method, req)
+			if !entered {
+				if p, ok := callCtx.Value(principalContextKey{}).(access.Principal); ok {
+					started, auditErr := auth.Begin(callCtx, p, access.Tool(call.Params.Name), nil)
+					if auditErr != nil && !errors.Is(auditErr, access.ErrDenied) {
+						return failedTool(publicError(auditErr)), nil
+					}
+					if started != nil {
+						if auditErr := started.Finish(callCtx, access.Invalid, access.Usage{}); auditErr != nil {
+							return failedTool(publicError(auditErr)), nil
+						}
+					}
+				}
+				return failedTool(errInvalidArguments), nil
+			}
 			if err != nil {
 				return failedTool(errToolFailed), nil
 			}
@@ -116,23 +187,21 @@ func tool(name, description string, openWorld bool) *mcp.Tool {
 	}
 }
 
-func register[In, Out any](server *mcp.Server, name, description string, run func(context.Context, In) (Out, error)) {
-	mcp.AddTool(server, tool(name, description, true), func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		out, err := run(ctx, in)
-		switch {
-		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			err = errTimedOut
-		case errors.Is(ctx.Err(), context.Canceled):
-			err = errCanceled
-		case errors.Is(err, intent.ErrInvalidSyntheticCase):
-			err = errInvalidArguments
-		case errors.Is(err, intent.ErrSyntheticUnavailable):
-			err = errUnavailable
-		case err != nil:
-			err = errToolFailed
+func availableTools(p access.Principal) []string {
+	names := []string{capabilitiesTool}
+	if p.Has(access.SyntheticEvaluate) {
+		names = append(names, evaluateTool)
+		if p.Has(access.Regression) {
+			names = append(names, regressionTool)
 		}
-		return nil, out, err
-	})
+		if p.Has(access.GenerateReply) {
+			names = append(names, replyPreviewTool)
+		}
+	}
+	if p.Has(access.RealInbound) && len(p.Scopes) != 0 {
+		names = append(names, string(access.InboundList), string(access.InboundEvaluate))
+	}
+	return names
 }
 
 func failedTool(err error) *mcp.CallToolResult {
@@ -144,7 +213,7 @@ func failedTool(err error) *mcp.CallToolResult {
 func sanitizeToolError(result *mcp.CallToolResult) *mcp.CallToolResult {
 	if len(result.Content) == 1 {
 		if msg, ok := result.Content[0].(*mcp.TextContent); ok {
-			for _, allowed := range []error{errInvalidArguments, errUnavailable, errCanceled, errTimedOut, errToolFailed, errBusy} {
+			for _, allowed := range []error{errInvalidArguments, errUnavailable, errDenied, errCanceled, errTimedOut, errToolFailed, errBusy} {
 				if msg.Text == allowed.Error() {
 					return failedTool(allowed)
 				}

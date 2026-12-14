@@ -145,6 +145,20 @@ func (s *Service) IntentDisclosureRevision(ctx context.Context, botID, groupID i
 	return intentDisclosureState(current.Settings, botID, groupID, dest, memory)
 }
 
+// CheckLockedIntentDisclosure verifies the destination and grant using the settings held by the caller's row lock.
+// CheckLockedIntentDisclosure 使用调用方已锁定的设置复核模型目的地和授权。
+func CheckLockedIntentDisclosure(ctx context.Context, stored settingsdomain.Settings, botID, groupID int64,
+	dest settingscontracts.IntentDestination, memory bool, revision int64) string {
+	if reason := checkIntentImageDestination(ctx, stored); reason != "" {
+		return reason
+	}
+	generation, reason := intentDisclosureState(stored, botID, groupID, dest, memory)
+	if reason == "" && memory && generation != revision {
+		return "background_disclosure_denied"
+	}
+	return reason
+}
+
 func (s *Service) WithIntentDisclosure(ctx context.Context, botID, groupID int64, dest settingscontracts.IntentDestination, memory bool, revision int64, fn func() error) (reason string, err error) {
 	locker, ok := s.repo.(interface {
 		WithIntentSettings(context.Context, func(settingsdomain.Revision) error) error
@@ -153,14 +167,7 @@ func (s *Service) WithIntentDisclosure(ctx context.Context, botID, groupID int64
 		return "background_destination_changed", nil
 	}
 	err = locker.WithIntentSettings(ctx, func(current settingsdomain.Revision) error {
-		if reason = checkIntentImageDestination(ctx, current.Settings); reason != "" {
-			return nil
-		}
-		generation, currentReason := intentDisclosureState(current.Settings, botID, groupID, dest, memory)
-		reason = currentReason
-		if reason == "" && memory && generation != revision {
-			reason = "background_disclosure_denied"
-		}
+		reason = CheckLockedIntentDisclosure(ctx, current.Settings, botID, groupID, dest, memory, revision)
 		if reason != "" {
 			return nil
 		}

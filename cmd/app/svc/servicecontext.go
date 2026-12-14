@@ -20,6 +20,7 @@ import (
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	mcpaccessapp "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/application"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memoryapp "github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
@@ -66,6 +67,7 @@ type ServiceContext struct {
 	Memory       *memoryapp.Service
 	Conversation *conversationapp.Service
 	Audit        auditcontracts.Recorder
+	MCPAccess    *mcpaccessapp.Service
 	// AIAudit exposes durable worker-run facts to the administrator-only API.
 	// AIAudit 向仅管理员 API 暴露可持久复核的 worker 运行事实。
 	AIAudit auditcontracts.AIReader

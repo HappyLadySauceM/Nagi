@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -49,6 +50,25 @@ func (r *Repo) WithIntentSettings(ctx context.Context, fn func(settingsdomain.Re
 		return err
 	}
 	return fn(current)
+}
+
+// WithLockedIntentRead keeps settings and disclosure evidence on one database connection.
+// WithLockedIntentRead 使用同一个数据库连接读取锁定的设置和待外发的依据。
+func WithLockedIntentRead(ctx context.Context, pool *db.Pool, fn func(*sql.Tx, settingsdomain.Settings) error) error {
+	tx, err := pool.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var payload []byte
+	if err := tx.QueryRowContext(ctx, "SELECT payload FROM system_settings WHERE id=1 FOR SHARE").Scan(&payload); err != nil {
+		return err
+	}
+	var settings settingsdomain.Settings
+	if err := json.Unmarshal(payload, &settings); err != nil {
+		return err
+	}
+	return fn(tx, settings)
 }
 
 func (r *Repo) Insert(ctx context.Context, settings settingsdomain.Settings, actor string) (settingsdomain.Revision, error) {
