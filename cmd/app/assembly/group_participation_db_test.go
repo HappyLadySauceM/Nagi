@@ -148,6 +148,17 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	must(err)
 	replier, err := agent.NewReplier(agent.Options{Runtime: interactionFixtureRuntime(func(_ context.Context, req ac.Request) (ac.Result, error) {
 		n := requests.Load()
+		if n == 2 || n == 3 {
+			var original, delivered, supplement bool
+			for _, message := range req.Messages {
+				original = original || strings.Contains(message.Content, "[绑定原请求]") && strings.Contains(message.Content, "文明6是什么游戏")
+				delivered = delivered || message.Role == "assistant" && strings.Contains(message.Content, fmt.Sprintf("这是第 %d 条完整回答", n-1))
+				supplement = supplement || strings.Contains(message.Content, "[已绑定补充或更正]") && strings.Contains(message.Content, "能讲讲新手玩法")
+			}
+			if !original || !delivered || n == 3 && !supplement {
+				t.Errorf("generation missing original=%t delivered=%t supplement=%t in round %d", original, delivered, supplement, n)
+			}
+		}
 		if n == 10 || n == 13 {
 			for _, m := range req.Messages {
 				if strings.Contains(m.Content, "旧任务材料") || strings.Contains(m.Content, "已送达的上一条答复") {

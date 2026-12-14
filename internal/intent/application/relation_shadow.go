@@ -81,6 +81,8 @@ type RelationShadowTurn struct {
 	InterruptionOmitted     bool     `json:"interruption_omitted,omitempty"`
 	EvidenceIncomplete      bool     `json:"evidence_incomplete,omitempty"`
 	sourceRowID, replyRowID int64
+	Supplements             []string `json:"supplements,omitempty"`
+	Root                    bool     `json:"root,omitempty"`
 }
 
 // BuildRelationShadowInput projects the caller's authorized, chronological conversation
@@ -312,6 +314,16 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				}
 				projection.ExpectedSlots = slices.Clone(turn.ExpectedSlots)
 				projection.TopicSwitchAllowed = turn.TopicSwitchAllowed
+				projection.Root = turn.RootMessageRowID == turn.SourceMessageRowID
+				for _, row := range turn.SupplementMessageRowIDs {
+					i, ok := byRow[row]
+					if !ok || i <= src || i >= reply || messages[i].SenderID != trigger.SenderID ||
+						out.Messages[i].PlatformMessageID == 0 || out.Messages[i].TextTruncated {
+						out.HistoryGap = true
+						continue
+					}
+					projection.Supplements = append(projection.Supplements, out.Messages[i].ID)
+				}
 				projection.Current = interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID && !interaction.Expired
 				aside := func(msg domain.Message) bool {
 					if msg.SenderID <= 0 || msg.SenderID == task.BotID || !shadowBefore(messages[reply], msg) || !shadowBefore(msg, trigger) {
@@ -438,6 +450,38 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 	}
 	// Take the newest receipt from each candidate before spending space on earlier rounds.
 	// 先为每个候选保留最新回执，再用剩余空间保留更早的轮次。
+	for _, interaction := range active {
+		if valid(interaction) {
+			for _, turn := range interaction.CompletedTurns {
+				if turn.SourceMessageRowID == interaction.CurrentSourceMessageRowID {
+					protect(turn)
+				}
+			}
+		}
+	}
+	for _, interaction := range active {
+		if valid(interaction) {
+			for _, turn := range interaction.CompletedTurns {
+				if turn.SourceMessageRowID == turn.RootMessageRowID {
+					protect(turn)
+				}
+			}
+		}
+	}
+
+	for _, interaction := range active {
+		if !valid(interaction) {
+			continue
+		}
+		for _, turn := range slices.Backward(interaction.CompletedTurns) {
+			for _, row := range turn.SupplementMessageRowIDs {
+				if len(rows) < limit && visible[row] {
+					rows[row] = true
+				}
+			}
+		}
+	}
+
 	for offset := 1; ; offset++ {
 		more := false
 		for _, interaction := range active {

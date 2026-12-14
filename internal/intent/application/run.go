@@ -320,6 +320,7 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 		final.Detail["ParticipationRelation"] = p.Relation
 		if action := contracts.ProjectDialogueAction(p); action != nil {
 			final.Detail["DialogueAction"] = action
+			final.Detail["ReplyPlan"] = contracts.ProjectReplyPlan(domain.PlanReply(decision.Decision, p))
 		}
 	}
 	return steps

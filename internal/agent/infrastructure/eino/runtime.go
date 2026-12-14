@@ -275,7 +275,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	toolsConfig.ExecuteSequentially = true
 	exposed := 0
 	credentialTools := false
-	if !req.PlainReply && r.cfg.Tools != nil && (req.ModelTools || !req.CapabilitiesKnown) {
+	if !req.PlainReply && !req.DisableTools && r.cfg.Tools != nil && (req.ModelTools || !req.CapabilitiesKnown) {
 		if snapshot := r.cfg.Tools(runCtx, req); len(snapshot) > 0 {
 			toolsConfig.ToolsNodeConfig.Tools = snapshot
 			exposed = len(snapshot)

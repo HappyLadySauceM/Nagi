@@ -654,3 +654,27 @@ func TestLegacySharedWritesRejected(t *testing.T) {
 		t.Fatalf("candidate = %+v, %v, %v", m, found, err)
 	}
 }
+
+func TestRecallLocalOnlyKeepsCurrentGroupEvidence(t *testing.T) {
+	repo := newFakeMemoryRepo()
+	repo.items["current"] = domain.Memory{
+		ID: "current", BotID: 1, Visibility: domain.VisibilityGroup, OwnerKey: "700",
+		Content: "每周日一起练琴", Status: domain.StatusActive, SubjectType: domain.SubjectGroup, SubjectID: "700",
+	}
+	svc, err := NewService(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.SetCrossGroupConsentRead(true)
+	req := contracts.RecallRequest{
+		BotID: 1, Kind: "group", TargetID: 700, Query: "练琴", SubjectType: "group", SubjectID: "700",
+	}
+	for _, localOnly := range []bool{false, true} {
+		req.LocalOnly = localOnly
+		result, err := svc.Recall(t.Context(), req)
+		if err != nil || repo.lastSearch.AllowCrossGroup == localOnly ||
+			len(result.Items) != 1 || result.Items[0].MemoryID != "current" {
+			t.Fatalf("local only = %t, query = %+v, result = %+v, error = %v", localOnly, repo.lastSearch, result, err)
+		}
+	}
+}

@@ -192,6 +192,9 @@ func (r *Replier) currentBotName(ctx context.Context) string {
 // ExecuteReply 复核作用域、构建上下文、生成、净化，经投递台账发送并记录回复。
 // 采用关闭式失败：生成出错或台账不可用就不发送；预算拒绝则直接结束任务而不发送。
 func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, history []intentdomain.Message) error {
+	if task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationSilent {
+		return nil
+	}
 	ctx, cancelMedia := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelMedia()
 	ctx = observability.WithContentState(ctx)
@@ -210,14 +213,19 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
-	merged := intentcontracts.ReplyInputDisclosure(ctx) != nil
+	merged := outboundcontracts.ReplyInputRevision(ctx) > 0
+	if err := intentcontracts.CheckReplyPlan(ctx); err != nil {
+		return err
+	}
 	if !policy.AllowHistoryRead {
-		if merged {
+		if intentcontracts.ReplyInputDisclosure(ctx) != nil {
 			return intentcontracts.ErrReplyInputPolicyChanged
 		}
 		history = nil
 	}
+	history = plannedHistory(task, history)
 	plainReply := ordinaryGroupReply(task)
+	disableTools := task.ReplyPlan != nil && !planTools(task.ReplyPlan)
 	contextEvent, auditErr := auditcontracts.StartEvent(ctx, "agent.context", map[string]any{
 		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead, "reply_path": task.ReplyPath, "plain_reply": plainReply,
 	})
@@ -229,9 +237,36 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	phaseStart := time.Now()
 	ctx = memorycontracts.WithRunReads(ctx)
+	if task.ReplyPlan != nil {
+		firstSend := outboundcontracts.FirstSendReview(ctx)
+		otherWrite := outboundcontracts.BeforeOtherWrite(ctx)
+		ctx = outboundcontracts.WithFirstSendReview(ctx, func(sendCtx context.Context) error {
+			if err := memorycontracts.ValidateRunReads(sendCtx); err != nil {
+				return err
+			}
+			if firstSend != nil {
+				return firstSend(sendCtx)
+			}
+			return nil
+		})
+		ctx = outboundcontracts.WithBeforeOtherWrite(ctx, func(sendCtx context.Context) error {
+			if err := memorycontracts.ValidateRunReads(sendCtx); err != nil {
+				return err
+			}
+			if otherWrite != nil {
+				return otherWrite(sendCtx)
+			}
+			return nil
+		})
+	}
 	core := r.replyCore(ctx, task, policy, merged)
 	memories := core.Memories
-	if task.ReplyPath != intentdomain.ReplyPathOrdinary && !task.IndependentQuestion && !merged {
+	var evidence []replyMemoryEvidence
+	if task.ReplyPlan != nil {
+		var recalled []memorycontracts.RecallItem
+		recalled, evidence = r.recallPlannedMemories(ctx, task, policy, history, merged)
+		memories = append(recalled, memories...)
+	} else if task.ReplyPath != intentdomain.ReplyPathOrdinary && !task.IndependentQuestion && !merged {
 		for _, recalled := range r.recallMemories(ctx, task, policy, history) {
 			if !slices.ContainsFunc(memories, func(item memorycontracts.RecallItem) bool { return item.MemoryID == recalled.MemoryID }) {
 				memories = append(memories, recalled)
@@ -239,6 +274,20 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	memories = boundMemories(memories)
+	for i := range evidence {
+		for _, item := range memories {
+			if item.SubjectType == evidence[i].SubjectType && item.SubjectID == evidence[i].subjectID {
+				evidence[i].Usable++
+				strength := string(item.Memory.EvidenceKind)
+				if strength == "" {
+					strength = "unspecified"
+				}
+				if !slices.Contains(evidence[i].Strength, strength) {
+					evidence[i].Strength = append(evidence[i].Strength, strength)
+				}
+			}
+		}
+	}
 	if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
 		for _, item := range memories {
 			if strings.HasPrefix(item.Source, "core_") {
@@ -253,6 +302,13 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	profile := core.Personal
+	if plan := task.ReplyPlan; plan != nil && plan.ReplyStyle == intentdomain.ReplyStyleAnswerQuestion &&
+		!planTools(plan) && len(memories)+len(profile)+len(history) == 0 &&
+		(plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory") || plan.NeedsInformation("history")) {
+		updated := *plan
+		updated.ReplyStyle = intentdomain.ReplyStyleAdmitUnknown
+		task.ReplyPlan = &updated
+	}
 	phaseMS["memory_recall"] = time.Since(phaseStart).Milliseconds()
 	if len(profile) > 0 || len(core.Memories) > 0 {
 		observability.SuppressContent(ctx)
@@ -265,7 +321,14 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}, memorycontracts.Memory{
 			UpdatedAt: item.UpdatedAt, AuthorizationVersion: item.AuthorizationVersion, ConsentIdentity: item.ConsentIdentity,
 			SourceMessageID: item.SourceMessageID, SourceSenderID: item.SourceSenderID,
-		}, nil)
+		}, func(checkCtx context.Context) error {
+			current, err := r.scopes.Resolve(checkCtx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
+			if err != nil || !current.Enabled || !current.StoreMessages || !current.AllowMemoryRead ||
+				current.ReplyMode != policy.ReplyMode || current.Version != policy.Version || current.TemplateVersion != policy.TemplateVersion {
+				return memorycontracts.ErrReadChanged
+			}
+			return nil
+		})
 	}
 
 	phaseStart = time.Now()
@@ -401,9 +464,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			return r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken)
 		}
 	}
+	if task.ReplyPlan != nil {
+		if err := memorycontracts.ValidateRunReads(ctx); err != nil {
+			return errors.Join(err, auditcontracts.FinishEvent(ctx, contextEvent, "failed", "memory_authorization_changed", map[string]any{"memory_reads": evidence}))
+		}
+	}
 	if err := auditcontracts.FinishEvent(ctx, contextEvent, "succeeded", "", map[string]any{
 		"history_message_ids": historyIDs, "memory_hits": memoryHitMetadata(memories), "phase_ms": phaseMS,
-		"memory_snapshot_version": core.Version,
+		"memory_snapshot_version": core.Version, "memory_reads": evidence,
+		"history_requested": task.ReplyPlan.NeedsInformation("history"), "core_profile_usable": len(profile),
 	}); err != nil {
 		return err
 	}
@@ -482,7 +551,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
-	if plainReply && task.Message.MessageID != 0 {
+	if plainReply && task.Message.MessageID != 0 && (task.ReplyPlan == nil || task.ReplyPlan.Binding == nil) {
 		limits := r.limitsFor(ctx, task)
 		if canSplitReply(limits) {
 			onText = func(chunk string) error {
@@ -516,6 +585,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
 		PlainReply:          plainReply,
+		DisableTools:        disableTools,
 		FinishAfterTools:    finishAfterTools,
 		OnText:              onText,
 		BotID:               task.BotID,
@@ -628,6 +698,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	auditOutput := map[string]any{
 		"model": result.Model, "input_usage": result.InputUsage, "output_usage": result.OutputUsage,
 		"tools_exposed": result.ToolsExposed, "tool_runs": result.ToolRuns,
+		"answer_evidence_support": "not_evaluated",
 	}
 	if !result.FirstTextAt.IsZero() {
 		auditOutput["first_text_at"] = result.FirstTextAt
@@ -800,10 +871,21 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 }
 
 func ordinaryGroupReply(task intentdomain.Task) bool {
-	if task.Kind != "group" || task.ReplyPath != intentdomain.ReplyPathOrdinary {
+	if task.Kind != "group" {
 		return false
 	}
-	for _, segment := range task.Segments {
+	if p := task.ReplyPlan; p != nil {
+		if planTools(p) {
+			return false
+		}
+	} else if task.ReplyPath != intentdomain.ReplyPathOrdinary {
+		return false
+	}
+	segments := task.Segments
+	if len(segments) == 0 {
+		segments = task.Message.Segments
+	}
+	for _, segment := range segments {
 		if segment.Type != obdomain.SegText && segment.Type != obdomain.SegAt && segment.Type != obdomain.SegReply {
 			return false
 		}
@@ -838,6 +920,14 @@ func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefi
 }
 
 func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, reply, suggestion, slot string, historyAllowed bool) (bool, error) {
+	if err := intentcontracts.CheckReplyPlan(ctx); err != nil {
+		return false, err
+	}
+	if task.ReplyPlan != nil {
+		if err := memorycontracts.ValidateRunReads(ctx); err != nil {
+			return false, err
+		}
+	}
 	tracer := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/agent")
 	reserveCtx, reserveSpan := tracer.Start(ctx, "nagi.outbound.reserve")
 	readyAt := time.Now()
@@ -1104,6 +1194,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		}
 	}
 	var runtimeText strings.Builder
+	if task.ReplyPlan != nil {
+		writeReplyPlan(&runtimeText, task.ReplyPlan)
+	}
 	runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
 	if marker != "" {
 		fmt.Fprintf(&runtimeText, "普通最终回复先写可见正文。仅当你在正文明确向当前发言人索取补充、确认、材料或邀请继续提问时，可另起末行，以 %s 加空格开头，紧跟 JSON 对象。kind 取 clarification/confirmation/material/invitation；anchor 是正文连续原文，expected_slots 是其中一至四个待答短语。仅明确邀请换话题时加 topic_switch_allowed=true。此末行仅用于最终回复，工具发送使用工具参数。\n", marker)
@@ -1127,7 +1220,7 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		runtimeText.WriteString("\n")
 	}
 	prompt.TargetType = task.Kind
-	if ordinaryGroupReply(task) {
+	if ordinaryGroupReply(task) || task.Kind == "group" && task.ReplyPlan != nil && !planTools(task.ReplyPlan) {
 		prompt = intentdomain.ReplySystemForPath(prompt, runtimeText.String(), intentdomain.ReplyPathOrdinary)
 	} else {
 		prompt = intentdomain.ReplySystem(prompt, runtimeText.String())
@@ -1143,12 +1236,12 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 			continue
 		}
 		if m.IsSelf(task.BotID) {
-			messages = append(messages, domain.ChatMessage{Role: "assistant", Content: m.Text})
+			messages = append(messages, domain.ChatMessage{Role: "assistant", Content: markPlanMessage(task, m, m.Text)})
 			continue
 		}
 		messages = append(messages, domain.ChatMessage{
 			Role:    "user",
-			Content: fmt.Sprintf("[用户%d] %s", m.SenderID, obdomain.MentionText(replyMentionSegments(m), m.Text, mentionNames)),
+			Content: markPlanMessage(task, m, fmt.Sprintf("[用户%d] %s", m.SenderID, obdomain.MentionText(replyMentionSegments(m), m.Text, mentionNames))),
 		})
 	}
 	currentText := fmt.Sprintf("[用户%d] %s", task.Message.SenderID, obdomain.MentionText(currentSegments, task.Message.Text, mentionNames))
@@ -1409,6 +1502,9 @@ func boundMemories(items []memorycontracts.RecallItem) []memorycontracts.RecallI
 	out := make([]memorycontracts.RecallItem, 0, maxMemoryEntries)
 	remaining := maxMemoryRunes
 	for _, item := range items {
+		if item.MemoryID != "" && slices.ContainsFunc(out, func(existing memorycontracts.RecallItem) bool { return existing.MemoryID == item.MemoryID }) {
+			continue
+		}
 		content := strings.TrimSpace(item.Content)
 		if content == "" {
 			continue

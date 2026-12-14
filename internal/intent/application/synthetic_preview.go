@@ -75,6 +75,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		return SyntheticParticipationInput{}, invalid
 	}
 	historyAllowed := st.AllowHistoryRead == nil || *st.AllowHistoryRead
+	memoryAllowed := st.AllowMemoryRead == nil || *st.AllowMemoryRead
 	role.BotID = 1
 	if role.CallName == "" {
 		role.CallName = "Nagi"
@@ -83,7 +84,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		BotName: role.CallName, CallIdentity: &role, GroupParticipation: true, Engine: engine,
 		Now: time.UnixMilli(st.DecisionAtMS).UTC(), HistoryWindowSkipped: st.Truncated,
 		Activity: domain.BotActivity{Known: true},
-		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
+		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, AllowMemoryRead: memoryAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
 	}, participant: st.SyntheticParticipant, mentionNames: map[int64]string{1: role.CallName}}
 	in.Engine.AllowProactive = st.AllowProactive
 	ids := make(map[string]int64, len(st.Messages))
@@ -188,7 +189,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 			LastActivityAt: activity, ExpiresAt: expiry, Expired: closed, TaskState: taskState,
 			Paused:                 c.InteractionKind != "invitation" && c.InteractionKind != "social" && !closed && (c.Paused || !trigger.CreatedAt.Before(activeUntil)),
 			ConversationValidUntil: activeUntil, PendingObligations: c.ExpectedSlots,
-			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
+			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID, RootMessageRowID: source.RowID,
 				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID, Kind: c.InteractionKind, ExpectedSlots: c.ExpectedSlots}},
 		})
 	}
@@ -229,10 +230,10 @@ func (s *syntheticPreview) Evaluate(ctx context.Context, sample contracts.Synthe
 	if err != nil {
 		return contracts.SyntheticDecision{}, err
 	}
-	return s.evaluate(ctx, sample.ID, in)
+	return s.evaluate(ctx, sample.ID, in, nil)
 }
 
-func (s *syntheticPreview) evaluate(ctx context.Context, id string, in SyntheticParticipationInput) (contracts.SyntheticDecision, error) {
+func (s *syntheticPreview) evaluate(ctx context.Context, id string, in SyntheticParticipationInput, generation **contracts.SyntheticReplyInput) (contracts.SyntheticDecision, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.SyntheticDecision{}, err
 	}
@@ -242,6 +243,10 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if in.Policy.ReplyMode != scope.ModeIntentBased {
 		rule := domain.EvaluateParticipationRules(in.Input, domain.Classification{}, meta)
 		out.Outcome, out.Reason, out.DecisionSource, out.LatencyMS = string(rule.Action), rule.ReasonCode, "policy", time.Since(start).Milliseconds()
+		out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(rule.Action, nil))
+		if generation != nil {
+			*generation = syntheticGenerationInput(in, rule.Action, nil)
+		}
 		return out, nil
 	}
 	if s.model == nil {
@@ -255,7 +260,7 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if identity, ok := s.model.(interface{ ParticipationModelIdentity() (string, string) }); ok {
 		_, modelName = identity.ParticipationModelIdentity()
 	}
-	if in.participant != nil {
+	if in.Policy.AllowMemoryRead && in.participant != nil {
 		out.MemoryHits = len(in.participant.Memories)
 	}
 	call := func(req contracts.GroupParticipationRequest, timeout time.Duration) ([]byte, *contracts.SyntheticModelCall, error) {
@@ -333,8 +338,40 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 			}
 		}
 	}
+	out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(final.Action, answer.GroupParticipation))
+	if generation != nil {
+		*generation = syntheticGenerationInput(in, final.Action, answer.GroupParticipation)
+	}
 	out.LatencyMS = time.Since(start).Milliseconds()
 	return out, nil
+}
+
+func syntheticGenerationInput(in SyntheticParticipationInput, decision domain.Decision, result *domain.GroupParticipationResult) *contracts.SyntheticReplyInput {
+	if decision != domain.DecisionReply {
+		return nil
+	}
+	plan := domain.PlanReply(decision, result)
+	in.Task.ReplyPlan = plan
+	in.Task.ReplyPath = plan.Path()
+	var history []domain.Message
+	if in.Policy.AllowHistoryRead {
+		history = plannedReplyHistory(in.Task, in.Recent, result, plan)
+		for _, message := range history {
+			plan.HistoryMaterials = append(plan.HistoryMaterials, domain.ReplyMaterial{RowID: message.RowID, MessageID: message.MessageID, SenderID: message.SenderID, Role: replyEvidenceRole(in.Task, message)})
+		}
+	}
+	reply := &contracts.SyntheticReplyInput{Task: in.Task, History: history, BotName: in.BotName, ImageDescription: in.imageDescription, MentionNames: in.mentionNames}
+	if in.Policy.AllowMemoryRead && in.participant != nil && (plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory")) {
+		participant := *in.participant
+		participant.Memories = slices.DeleteFunc(slices.Clone(participant.Memories), func(item contracts.SyntheticMemory) bool {
+			if item.Kind == "group" || item.Kind == "group_memory" {
+				return !plan.NeedsInformation("group_memory")
+			}
+			return !plan.NeedsInformation("personal_memory")
+		})
+		reply.Participant = &participant
+	}
+	return reply
 }
 
 // Window projects the fictional evidence through the same builder used by the live policy.
@@ -353,7 +390,7 @@ func (in SyntheticParticipationInput) Window() (RelationShadowInput, error) {
 // WithParticipant attaches fictional background to the triggering speaker's projected alias.
 // WithParticipant 将虚构背景绑定到触发消息发言者的投影别名。
 func (in SyntheticParticipationInput) WithParticipant(window RelationShadowInput, req contracts.GroupParticipationRequest) contracts.GroupParticipationRequest {
-	if in.participant == nil {
+	if !in.Policy.AllowMemoryRead || in.participant == nil {
 		return req
 	}
 	for _, msg := range window.Messages {
@@ -365,7 +402,7 @@ func (in SyntheticParticipationInput) WithParticipant(window RelationShadowInput
 			DisplayName: in.participant.DisplayName,
 		}
 		for _, fact := range in.participant.Memories {
-			participant.Memories = append(participant.Memories, domain.ParticipantMemory(fact))
+			participant.Memories = append(participant.Memories, domain.ParticipantMemory{Kind: fact.Kind, Value: fact.Value})
 		}
 		req.Participant, req.UsesParticipantContext, req.SpeakerBackgroundByAlias = participant, true, true
 		break
@@ -415,7 +452,8 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 	if err != nil {
 		return contracts.SyntheticReply{}, err
 	}
-	decision, err := s.evaluate(ctx, sample.ID, in)
+	var reply *contracts.SyntheticReplyInput
+	decision, err := s.evaluate(ctx, sample.ID, in, &reply)
 	out := contracts.SyntheticReply{Decision: decision, Status: "silent", ToolLimit: syntheticToolLimit}
 	if err != nil {
 		return out, err
@@ -427,23 +465,27 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 	if decision.Outcome != string(domain.DecisionReply) {
 		return out, nil
 	}
-	if decision.ReplyPath == string(domain.ReplyPathToolMedia) {
-		out.Status = "tool_limited"
-		return out, nil
-	}
-	if s.generate == nil {
+	if s.generate == nil || reply == nil {
 		return contracts.SyntheticReply{}, contracts.ErrSyntheticUnavailable
 	}
-	in.Task.ReplyPath = domain.ReplyPath(decision.ReplyPath)
-	reply := contracts.SyntheticReplyInput{Task: in.Task, BotName: in.BotName, Participant: in.participant, ImageDescription: in.imageDescription, MentionNames: in.mentionNames}
-	if in.Task.ReplyPath != domain.ReplyPathOrdinary {
-		for _, message := range in.Recent {
-			if in.Task.Kind != "private" || message.IsSelf(in.Task.BotID) || message.SenderID == in.Task.TargetID {
-				reply.History = append(reply.History, message)
-			}
+	out.ReplyEvidence = &contracts.ReplyEvidence{HistoryAllowed: in.Policy.AllowHistoryRead, HistoryMessages: len(reply.History), MemoryAllowed: in.Policy.AllowMemoryRead}
+	for _, message := range reply.History {
+		if alias := in.alias(message.MessageID); alias != "" {
+			out.ReplyEvidence.MessageAliases = append(out.ReplyEvidence.MessageAliases, alias)
 		}
 	}
-	generated, err := s.generate(ctx, reply)
+	if reply.Participant != nil {
+		for _, item := range reply.Participant.Memories {
+			if item.Kind == "group" || item.Kind == "group_memory" {
+				out.ReplyEvidence.GroupMemoryHits++
+			} else {
+				out.ReplyEvidence.PersonalMemoryHits++
+			}
+		}
+		out.ReplyEvidence.MemoryHits = len(reply.Participant.Memories)
+		out.ReplyEvidence.MemoryBasis = "synthetic_input"
+	}
+	generated, err := s.generate(ctx, *reply)
 	out.Generation = &generated.Call
 	if ctx.Err() != nil {
 		return out, ctx.Err()
@@ -462,6 +504,7 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 		return out, nil
 	}
 	out.Status, out.Text = "generated", strings.TrimSpace(generated.Text)
+	out.ReplyEvidence.AnswerEvidenceSupport = "not_evaluated"
 	return out, nil
 }
 

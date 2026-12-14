@@ -113,11 +113,11 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 				Tools    []json.RawMessage
 				Messages []struct{ Role, Content string }
 			}
-			if json.Unmarshal(raw, &wire) != nil || len(wire.Tools) != 0 || len(wire.Messages) != 4 ||
-				wire.Messages[2].Role != "assistant" || !strings.Contains(wire.Messages[0].Content, role) ||
+			if json.Unmarshal(raw, &wire) != nil || len(wire.Tools) != 0 || len(wire.Messages) != 2 ||
+				wire.Messages[1].Role != "user" || !strings.Contains(wire.Messages[0].Content, role) ||
 				!strings.Contains(text, ownMemory) || !strings.Contains(text, strconv.FormatInt(speaker, 10)) ||
-				!strings.Contains(text, oldSource) || !strings.Contains(text, oldReply) || !strings.Contains(text, question) {
-				t.Error("generation model missing authorized role, memory or history")
+				strings.Contains(text, oldSource) || strings.Contains(text, oldReply) || !strings.Contains(text, question) {
+				t.Error("generation input must contain the new question and authorized individual memory without the previous task")
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", finalReply)
@@ -257,7 +257,9 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	var out intent.InboundEvaluation
 	decodeMCPPreview(t, result.StructuredContent, &out)
 	if out.Outcome != "reply" || out.Reply != finalReply || out.ReplyPath != "history_or_memory" || out.ConversationState != "verified_candidates" ||
-		out.DialogueAction == nil || out.DialogueAction.Action != "new_to_bot" || out.MemoryHits < 1 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
+		out.DialogueAction == nil || out.DialogueAction.Action != "new_to_bot" ||
+		out.ReplyPlan == nil || out.ReplyPlan.TaskBound || out.ReplyEvidence == nil || !out.ReplyEvidence.MemoryQueried ||
+		out.ReplyEvidence.PersonalMemoryHits != 1 || out.ReplyEvidence.HistoryMessages != 0 || out.MemoryHits < 1 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
 		out.Generation.InputTokens == nil || *out.Generation.InputTokens != 17 || semanticCalls.Load() != 2 || generationCalls.Load() != 1 {
 		t.Fatalf("unexpected full preview: %+v, %d semantic calls / %d generation calls", out, semanticCalls.Load(), generationCalls.Load())
 	}

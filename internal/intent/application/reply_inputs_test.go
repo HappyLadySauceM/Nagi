@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	ct "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -79,7 +80,7 @@ func TestCommittedReplyInputUsesV4ActionAndEffect(t *testing.T) {
 				return
 			}
 			if len(probe.recorded) != 1 || probe.recorded[0].Action != tc.want || probe.recorded[0].OriginRowID != 100 ||
-				tc.want == ct.ReplyInputAdd && probe.recorded[0].Path != d.ReplyPathToolMedia || freeze.First.Response != string(raw) {
+				tc.want == ct.ReplyInputAdd && !slices.Contains(probe.recorded[0].Needs.CapabilityNeeds, "media") || freeze.First.Response != string(raw) {
 				t.Fatalf("persisted result = %+v, action = %s", probe.recorded, tc.want)
 			}
 		})

@@ -3,6 +3,7 @@ package contracts
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
@@ -24,8 +25,9 @@ type ReplyInputDecision struct {
 	RunID       string
 	OriginJobID int64
 	OriginRowID int64
+	HistoryRows []int64
 	Action      ReplyInputAction
-	Path        domain.ReplyPath
+	Needs       domain.ReplyNeeds
 }
 
 type ReplyInputStore interface {
@@ -34,7 +36,8 @@ type ReplyInputStore interface {
 	DeferReplyInputs(context.Context, domain.Task) (bool, error)
 	FenceReplyWrite(context.Context, domain.Task, int) error
 	WithReplyInputDisclosure(context.Context, domain.Task, func() error) error
-	ReplyInputState(context.Context, domain.Task) ([]domain.Message, domain.ReplyPath, error)
+	ReplyInputState(context.Context, domain.Task) ([]domain.Message, domain.ReplyNeeds, error)
+	ReplyInputHistory(context.Context, domain.Task) ([]domain.Message, error)
 	NextReplyInput(context.Context, domain.Task) (ReplyInputCandidate, error)
 }
 
@@ -147,3 +150,46 @@ const FinalizeReplyInputsSQL = `
     'members',CASE WHEN origin.outcome='released' THEN '[]'::jsonb ELSE root.reply_input_state->'members' END,
     'previous_members',root.reply_input_state->'members')
  FROM origin WHERE root.id=origin.id`
+
+type ReplyPlanSummary struct {
+	Participation    string   `json:"participation"`
+	ReplyStyle       string   `json:"reply_style"`
+	InformationNeeds []string `json:"information_needs,omitempty"`
+	CapabilityNeeds  []string `json:"capability_needs,omitempty"`
+	TaskBound        bool     `json:"task_bound"`
+	MaterialCount    int      `json:"task_material_count"`
+}
+
+type ReplyEvidence struct {
+	HistoryAllowed        bool     `json:"history_allowed"`
+	HistoryMessages       int      `json:"history_messages"`
+	MemoryAllowed         bool     `json:"memory_allowed"`
+	MemoryQueried         bool     `json:"memory_queried"`
+	MemoryHits            int      `json:"memory_hits"`
+	PersonalMemoryHits    int      `json:"personal_memory_hits"`
+	GroupMemoryHits       int      `json:"group_memory_hits"`
+	MemoryBasis           string   `json:"memory_basis,omitempty"`
+	MessageAliases        []string `json:"message_aliases,omitempty"`
+	AnswerEvidenceSupport string   `json:"answer_evidence_support,omitempty"`
+}
+
+func ProjectReplyPlan(plan *domain.ReplyPlan) *ReplyPlanSummary {
+	return &ReplyPlanSummary{
+		Participation: plan.Participation, ReplyStyle: plan.ReplyStyle,
+		InformationNeeds: slices.Clone(plan.InformationNeeds), CapabilityNeeds: slices.Clone(plan.CapabilityNeeds),
+		TaskBound: plan.Binding != nil || len(plan.TaskMaterials) != 0, MaterialCount: len(plan.TaskMaterials) + len(plan.Supplements),
+	}
+}
+
+type replyPlanReviewKey struct{}
+
+func WithReplyPlanReview(ctx context.Context, check func(context.Context) error) context.Context {
+	return context.WithValue(ctx, replyPlanReviewKey{}, check)
+}
+
+func CheckReplyPlan(ctx context.Context) error {
+	if check, ok := ctx.Value(replyPlanReviewKey{}).(func(context.Context) error); ok {
+		return check(ctx)
+	}
+	return nil
+}

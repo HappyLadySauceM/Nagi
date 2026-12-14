@@ -79,14 +79,14 @@ func (r *Repo) CoreVersion(ctx context.Context, in contracts.ProfileRequest) (st
 }
 
 func (r *Repo) CoreMemories(ctx context.Context, in contracts.ProfileRequest) ([]domain.Memory, error) {
-	return r.coreMemories(ctx, in, 0)
+	return r.coreMemories(ctx, in, 0, false)
 }
 
 func (r *Repo) IntentCoreFacts(ctx context.Context, in contracts.ProfileRequest, triggerID int64) ([]contracts.IntentCoreFact, error) {
 	if in.Kind != "group" || triggerID <= 0 {
 		return nil, nil
 	}
-	rows, err := r.coreMemories(ctx, in, triggerID)
+	rows, err := r.coreMemories(ctx, in, triggerID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (r *Repo) IntentCoreFacts(ctx context.Context, in contracts.ProfileRequest,
 	return facts, nil
 }
 
-func (r *Repo) coreMemories(ctx context.Context, in contracts.ProfileRequest, triggerID int64) ([]domain.Memory, error) {
+func (r *Repo) coreMemories(ctx context.Context, in contracts.ProfileRequest, triggerID int64, groupOnly bool) ([]domain.Memory, error) {
 	conversation, err := uuid.Parse(in.ConversationID)
 	if err != nil {
 		return nil, nil
@@ -118,6 +118,12 @@ func (r *Repo) coreMemories(ctx context.Context, in contracts.ProfileRequest, tr
 	}
 	if in.Kind == "group" {
 		subjects = append(subjects, memory.And(memory.SubjectType(string(domain.SubjectGroup)), memory.SubjectID(strconv.FormatInt(in.TargetID, 10))))
+	}
+	if groupOnly {
+		if in.Kind != "group" {
+			return nil, nil
+		}
+		subjects = subjects[len(subjects)-1:]
 	}
 	nodes, err := r.visibleMemoriesForTrigger(domain.SearchRequest{
 		BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID,
@@ -206,22 +212,27 @@ func (r *Repo) QueueCurrentLearning(ctx context.Context, in contracts.LearningRe
 
 // PreviewCoreSnapshot reads current scoped memory without a job lease, cache or usage updates.
 // PreviewCoreSnapshot 读取当前作用域可用的记忆，不需要任务租约、缓存或用量写入。
-func (r *Repo) PreviewCoreSnapshot(ctx context.Context, in contracts.ProfileRequest, triggerID int64) (contracts.CoreSnapshot, error) {
-	personal, err := r.PersonalProfile(ctx, in)
-	if err != nil {
-		return contracts.CoreSnapshot{}, err
+func (r *Repo) PreviewCoreSnapshot(ctx context.Context, in contracts.ProfileRequest, triggerID int64, personal, group bool) (contracts.CoreSnapshot, error) {
+	var out contracts.CoreSnapshot
+	if personal {
+		var err error
+		out.Personal, err = r.PersonalProfile(ctx, in)
+		if err != nil {
+			return contracts.CoreSnapshot{}, err
+		}
 	}
-	records, err := r.coreMemories(ctx, in, triggerID)
-	if err != nil {
-		return contracts.CoreSnapshot{}, err
-	}
-	out := contracts.CoreSnapshot{Personal: personal}
-	for _, item := range records {
-		out.Memories = append(out.Memories, contracts.RecallItem{
-			MemoryID: item.ID, Content: item.Content, SubjectType: string(item.SubjectType),
-			SourceMessageID: item.SourceMessageID, SourceSenderID: item.SourceSenderID,
-			UpdatedAt: item.UpdatedAt, AuthorizationVersion: item.AuthorizationVersion, Memory: item,
-		})
+	if group {
+		records, err := r.coreMemories(ctx, in, triggerID, true)
+		if err != nil {
+			return contracts.CoreSnapshot{}, err
+		}
+		for _, item := range records {
+			out.Memories = append(out.Memories, contracts.RecallItem{
+				MemoryID: item.ID, Content: item.Content, SubjectType: string(item.SubjectType), SubjectID: item.SubjectID,
+				SourceMessageID: item.SourceMessageID, SourceSenderID: item.SourceSenderID,
+				UpdatedAt: item.UpdatedAt, AuthorizationVersion: item.AuthorizationVersion, Memory: item,
+			})
+		}
 	}
 	return out, nil
 }

@@ -61,6 +61,7 @@ const (
 type GroupParticipationResult struct {
 	Action             string             `json:"action,omitempty"`
 	PreviousTaskEffect PreviousTaskEffect `json:"previous_task_effect,omitzero"`
+	TaskMaterials      []ReplyMaterial    `json:"task_materials,omitempty"`
 	TaskEffectTarget   *GroupTurnBinding  `json:"task_effect_target,omitempty"`
 	InformationNeeds   []string           `json:"information_needs,omitempty"`
 	CapabilityNeeds    []string           `json:"capability_needs,omitempty"`

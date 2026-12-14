@@ -605,6 +605,15 @@ export interface DialogueAction {
   memoryAction?: string
 }
 
+export interface ReplyPlan {
+  participation?: string
+  replyStyle?: string
+  informationNeeds: string[]
+  capabilityNeeds: string[]
+  taskBound: boolean
+  taskMaterialCount: number
+}
+
 export interface DecisionDetailEntry extends DecisionEntry {
   firstQQReceiptMs?: number
   interactionChanges?: InteractionChangeEntry[]
@@ -620,6 +629,7 @@ export interface DecisionDetailEntry extends DecisionEntry {
   controlTask?: string
   groupParticipation?: {
     dialogueAction?: DialogueAction
+    replyPlan?: ReplyPlan
     expiredCandidateId?: string
     addressee?: string
     modelAddressee?: string

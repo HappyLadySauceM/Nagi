@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -382,12 +383,15 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 	for rows.Next() {
 		s := contracts.InteractionSnapshot{ConversationID: turn.ConversationID, BotID: turn.BotID, Kind: turn.Kind, TargetID: turn.TargetID, OwnerSenderID: turn.OwnerSenderID, PendingObligations: []string{}}
 		var completed contracts.InteractionTurn
-		var focus []byte
+		var focus, supplementIDs []byte
 		var body string
-		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID,
+		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.RootMessageRowID, &supplementIDs,
 			&completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &s.State,
 			&s.CurrentSourceMessageRowID, &s.Version, &s.Expired, &s.ConversationSuperseded, &s.ConversationValidUntil,
 			&completed.InterruptionCount, &focus, &body, &completed.Kind, &s.Paused, &s.TaskState); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(supplementIDs, &completed.SupplementMessageRowIDs); err != nil {
 			return nil, err
 		}
 		completed.Interrupted = completed.InterruptionCount > 0
@@ -411,6 +415,15 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 
 const activeInteractionsSQL = `WITH eligible AS (
  SELECT t.*, i.current_source_message_id, i.version, src.created_at AS source_at, h.outbound_id, x.topic_id, cur.created_at AS arrived_at,
+        to_jsonb(ARRAY(SELECT material.id
+         FROM jsonb_array_elements_text(COALESCE(source_job.reply_input_state->'members','[]'::jsonb)) member
+         JOIN message_jobs merged ON merged.id=member.value::bigint AND merged.source_kind='incoming' AND NOT merged.source_recalled
+          AND merged.reply_input_state @> jsonb_build_object('merged_into',source_job.id,'outcome','sent')
+         JOIN messages material ON material.id=merged.incoming_message_id AND material.conversation_id=c.id
+          AND material.bot_id=c.bot_id AND material.sender_id=src.sender_id AND material.direction='incoming'
+          AND material.control_kind='' AND material.id>src.id AND material.id<cur.id
+          AND material.created_at BETWEEN src.created_at AND h.created_at
+         ORDER BY material.id)) AS supplement_ids,
         CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(h.segments) seg WHERE seg->>'type'='text'
              AND strpos(seg#>>'{data,text}',o.payload#>>'{interaction_focus,anchor}')>0)
              THEN o.payload->'interaction_focus' END AS focus,
@@ -543,10 +556,10 @@ const activeInteractionsSQL = `WITH eligible AS (
 ), visible AS (
  SELECT * FROM ranked WHERE candidate_rank<=CASE WHEN paused THEN 2 ELSE 1 END
 )
-SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_at ELSE a.conversation_deadline END,r.source_message_id,r.segment_id,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
+SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_at ELSE a.conversation_deadline END,r.source_message_id,r.segment_id,r.root_message_id,r.supplement_ids,r.outbound_id,r.topic_id,r.source_at,r.segment_at,
        a.state,CASE WHEN $9 THEN max(r.source_message_id) OVER (PARTITION BY r.interaction_id)
             ELSE COALESCE(r.current_source_message_id,0) END,
        CASE WHEN $9 THEN 0 ELSE COALESCE(r.version,0) END,a.expired,a.conversation_superseded OR a.paused,a.conversation_deadline,
        r.interruption_count,r.focus,r.body,r.kind,a.paused,a.task_state
-FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted
+FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted OR r.source_message_id=r.root_message_id
 ORDER BY a.expired,a.paused,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

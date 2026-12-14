@@ -42,6 +42,9 @@ func TestGroupReplyHistoryUsesBoundEvidence(t *testing.T) {
 				Status: "complete", Relation: tt.relation, MessageState: domain.MessageStateComplete, ReplyPath: tt.path,
 				EvidenceMessageIDs: tt.evidence, CandidateBound: tt.relation == domain.GroupRelationContinuation,
 			}}
+			if tt.path == domain.ReplyPathHistory {
+				cls.GroupParticipation.InformationNeeds = []string{"history"}
+			}
 			if cls.GroupParticipation.CandidateBound {
 				cls.GroupParticipation.BoundSourceMessageID = 101
 				cls.GroupParticipation.BoundReplyMessageID = 102

@@ -587,7 +587,7 @@ func testReplyInputs(t *testing.T, mode string) {
 			return err
 		}
 		proceed, err := store.ApplyReplyInputDecision(run, child, intentcontracts.ReplyInputDecision{
-			RunID: runID, OriginJobID: origin.JobID, OriginRowID: origin.Message.RowID, Action: intentcontracts.ReplyInputAdd, Path: intent.ReplyPathToolMedia,
+			RunID: runID, OriginJobID: origin.JobID, OriginRowID: origin.Message.RowID, Action: intentcontracts.ReplyInputAdd, Needs: intent.ReplyNeeds{CapabilityNeeds: []string{"media"}},
 		})
 		if err == nil && !proceed {
 			return errors.New("fixture decision did not attach")
@@ -808,7 +808,7 @@ func testReplyInputs(t *testing.T, mode string) {
 	must(err)
 	members, route, err := reopened.ReplyInputState(ctx, task)
 	must(err)
-	if len(members) != wantMembers || route != intent.ReplyPathToolMedia {
+	if len(members) != wantMembers || !slices.Contains(route.CapabilityNeeds, "media") {
 		t.Fatalf("reopened request lost members or path")
 	}
 	after, err := reopened.NextReplyInput(ctx, task)

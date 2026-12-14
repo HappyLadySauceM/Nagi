@@ -1,4 +1,4 @@
-import { toDialogueAction } from '../../../lib/api/adapters/intent'
+import { toDialogueAction, toReplyPlan } from '../../../lib/api/adapters/intent'
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, CircleHelp, MinusCircle, XCircle } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
@@ -36,6 +36,7 @@ import {
   SCORE_TEXT,
   SCORE_V2_TEXT,
   dialogueActionRows,
+  replyPlanRows,
   reasonText,
 } from './reason-text'
 
@@ -872,6 +873,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
       )
     case 'decision': {
       const action = toDialogueAction(detail.DialogueAction)
+      const plan = toReplyPlan(detail.ReplyPlan)
       const consistencyRecorded = typeof detail.ConsistencyChecked === 'boolean'
       return (
         <>
@@ -880,10 +882,13 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
             <Section title="最终采用的语义结论">
               <FieldGrid rows={[
                 ['收话人', isRecord(detail.Judgment) ? sceneLabel(PARTICIPATION_ADDRESSEES, detail.Judgment.addressee) : undefined],
-                ...dialogueActionRows(action),
+                ...dialogueActionRows(action, !plan),
               ]} />
             </Section>
           ) : <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" />}
+          {plan && <Section title="回复计划">
+            <FieldGrid rows={replyPlanRows(plan)} />
+          </Section>}
           <Section title="决策依据与请求">
             {!consistencyRecorded && typeof detail.FinalStage === 'string' && (
               <p className="text-xs text-muted-foreground">此历史记录没有按当前一致性规则校验，无法直接比较。</p>

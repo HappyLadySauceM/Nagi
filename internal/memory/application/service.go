@@ -569,7 +569,7 @@ func (s *Service) Recall(ctx context.Context, in contracts.RecallRequest) (contr
 		BotID: in.BotID, Kind: in.Kind, TargetID: in.TargetID, ConversationID: in.ConversationID, Query: in.Query,
 	}
 	search.ReplyJob = contracts.ReplyJobFrom(ctx)
-	search.AllowCrossGroup = s.crossGroupConsent
+	search.AllowCrossGroup = s.crossGroupConsent && !in.LocalOnly
 	allowed, err := s.canRead(ctx, search)
 	if err != nil || !allowed {
 		return result, err

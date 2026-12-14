@@ -505,16 +505,20 @@ it('shows the applied dialogue action in the decision and the recorded run', asy
     action: 'new_to_bot', participation: 'required', previous_task_effect: 'pause',
     information_needs: ['history'], capability_needs: ['tool'], task_effect_target_bound: true,
   }
+  const plan = {
+    participation: 'required', reply_style: 'answer_question', information_needs: ['history'],
+    capability_needs: ['tool'], task_bound: false, task_material_count: 0,
+  }
   const finalNode = {
     ...run.Nodes[1],
-    Detail: { Decision: 'reply', DialogueAction: action, Judgment: { addressee: 'bot' } },
+    Detail: { Decision: 'reply', DialogueAction: action, ReplyPlan: plan, Judgment: { addressee: 'bot' } },
   }
   vi.stubGlobal('fetch', vi.fn((input: string) => {
     const path = new URL(String(input), 'http://localhost').pathname
     if (path === '/api/v1/intent/decisions/42') return Promise.resolve(response({
       ...detail,
       GroupParticipation: {
-        Status: 'complete', Relation: 'directed_to_nagi', Evidence: [],
+        Status: 'complete', Relation: 'directed_to_nagi', Evidence: [], ReplyPlan: plan,
         SemanticRelation: 'new', ResponseNeed: 'needed', DialogueAction: action,
       },
       Run: { ...run, FlowVersion: 'intent-flow-v3', Nodes: [finalNode], Edges: [] },
@@ -536,6 +540,7 @@ it('shows the applied dialogue action in the decision and the recorded run', asy
   fireEvent.click(await screen.findByRole('button', { name: '最终决策 实际执行' }))
   const drawer = within((await screen.findAllByRole('dialog', { hidden: true })).at(-1)!)
   expect(drawer.getByText('对话动作').nextElementSibling).toHaveTextContent('向机器人提出新请求')
+  expect(drawer.getByText('回复方式').nextElementSibling).toHaveTextContent('回答问题')
   expect(drawer.getByText('参与方式').nextElementSibling).toHaveTextContent('应当回应')
   expect(drawer.getByText('所需信息').nextElementSibling).toHaveTextContent('聊天历史')
   expect(drawer.getByText('所需能力').nextElementSibling).toHaveTextContent('工具')

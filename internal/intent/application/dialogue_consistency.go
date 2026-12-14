@@ -41,7 +41,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	candidates := participationCandidates(in)
 	bound := participationCandidateByID(candidates, id)
 	recallAddressConflict := first.Action == "to_other" && !address.other && !address.group && recentParticipation(candidates) &&
-		(first.MemoryAction == "recall" || first.ReplyPath == "history_or_memory")
+		(first.MemoryAction == "recall" || slices.Contains(first.InformationNeeds, "personal_memory") || slices.Contains(first.InformationNeeds, "group_memory") || slices.Contains(first.InformationNeeds, "history"))
 	if recallAddressConflict || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
 		bound != nil && address.quote != "" && !address.other && bound.ReplyID != address.quote && bound.SourceID != address.quote {
 		plan.Reasons = append(plan.Reasons, DialogueConflictAddress)

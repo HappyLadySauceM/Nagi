@@ -23,6 +23,7 @@ import (
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	scopecontracts "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 
@@ -616,6 +617,10 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 			}
 		}
 	}
+	if participation != nil && participation.DialogueVersion == domain.DialogueVersion {
+		plan := domain.PlanReply(decision.Decision, participation)
+		return plannedReplyHistory(in.Task, history, participation, plan)
+	}
 	refs := make(map[int64]bool)
 
 	if participation != nil && participation.Status == "complete" {
@@ -660,6 +665,42 @@ func replyHistory(in domain.Input, decision domain.FinalDecision) []domain.Messa
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
 	})
 	return history
+}
+
+func plannedReplyHistory(task domain.Task, history []domain.Message, participation *domain.GroupParticipationResult, plan *domain.ReplyPlan) []domain.Message {
+	if plan.Participation == domain.ParticipationSilent {
+		return nil
+	}
+	ids := make(map[int64]int, len(history))
+	for _, message := range history {
+		ids[message.MessageID]++
+	}
+	filtered := slices.DeleteFunc(slices.Clone(history), func(m domain.Message) bool {
+		if m.MessageID == 0 || m.MessageID == task.Message.MessageID || ids[m.MessageID] != 1 {
+			return true
+		}
+		if slices.ContainsFunc(plan.TaskMaterials, func(ref domain.ReplyMaterial) bool {
+			return ref.RowID == m.RowID && ref.MessageID == m.MessageID && ref.SenderID == m.SenderID
+		}) {
+			return false
+		}
+		if len(plan.TaskMaterials) == 0 && task.QuotesMessage(m.MessageID) {
+			return false
+		}
+		return participation == nil || !plan.NeedsInformation("history") || m.SenderID != task.Message.SenderID ||
+			!slices.Contains(participation.EvidenceMessageIDs, m.MessageID)
+	})
+	slices.SortStableFunc(filtered, func(a, b domain.Message) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
+	})
+	return filtered
+}
+
+func replyEvidenceRole(task domain.Task, msg domain.Message) string {
+	if task.QuotesMessage(msg.MessageID) {
+		return "quoted_message"
+	}
+	return "history"
 }
 
 func replyEvidence(in domain.Input, decision domain.FinalDecision) []domain.Message {
@@ -852,9 +893,37 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 			task.ReplyParticipation = input.GroupParticipation
 			task.IndependentQuestion = input.IndependentQuestion
 			if p := decision.Snapshot.Classification.GroupParticipation; p != nil && p.Status == "complete" {
-				task.ReplyPath = p.ReplyPath
+				if p.DialogueVersion == domain.DialogueVersion {
+					task.ReplyPlan = domain.PlanReply(decision.Decision, p)
+					task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
+					for _, message := range history {
+						task.ReplyPlan.HistoryMaterials = append(task.ReplyPlan.HistoryMaterials, domain.ReplyMaterial{RowID: message.RowID, MessageID: message.MessageID, SenderID: message.SenderID, Role: replyEvidenceRole(task, message)})
+					}
+					task.ReplyPath = task.ReplyPlan.Path()
+				} else {
+					task.ReplyPath = p.ReplyPath
+				}
 				task.MergeBeforeSend = task.Kind == "group" && (p.Relation == domain.GroupRelationDirected || p.Relation == domain.GroupRelationOpen ||
 					p.Relation == domain.GroupRelationContinuation && p.CandidateBound)
+			}
+		}
+		if plan := task.ReplyPlan; plan != nil && (plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials) > 0) {
+			if fence, ok := d.recorder.(interface {
+				WithReplyPlanDisclosure(context.Context, domain.Task, func() error) error
+			}); ok {
+				check := func(ctx context.Context, use func() error) error {
+					return fence.WithReplyPlanDisclosure(ctx, task, use)
+				}
+				if err := check(ctx, func() error { return nil }); err != nil {
+					return err
+				}
+				ctx = contracts.WithReplyInputDisclosure(ctx, check)
+				review := func(ctx context.Context) error { return check(ctx, func() error { return nil }) }
+				ctx = contracts.WithReplyPlanReview(ctx, review)
+				ctx = outboundcontracts.WithFirstSendReview(ctx, review)
+				ctx = outboundcontracts.WithBeforeOtherWrite(ctx, review)
+			} else {
+				return contracts.ErrReplyInputPolicyChanged
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)
@@ -1189,7 +1258,7 @@ func independentQuestion(in domain.Input, cls domain.Classification) bool {
 	return in.Task.Message.MessageID != 0 &&
 		cls.Available && p != nil && p.Status == "complete" && p.Relation == domain.GroupRelationDirected &&
 		p.MessageState == domain.MessageStateComplete && !p.CandidateBound &&
-		(p.ReplyPath == domain.ReplyPathOrdinary || p.ReplyPath == domain.ReplyPathToolMedia) &&
+		!slices.Contains(p.InformationNeeds, "history") &&
 		len(p.EvidenceMessageIDs) == 1 && p.EvidenceMessageIDs[0] == in.Task.Message.MessageID
 }
 

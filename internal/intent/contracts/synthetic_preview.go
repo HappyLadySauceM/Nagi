@@ -34,6 +34,7 @@ type SyntheticDialogueState struct {
 	ConversationKind     string                `json:"conversation_kind,omitempty"`
 	AllowProactive       bool                  `json:"allow_proactive,omitempty"`
 	AllowHistoryRead     *bool                 `json:"allow_history_read,omitempty"`
+	AllowMemoryRead      *bool                 `json:"allow_memory_read,omitempty"`
 	Truncated            bool                  `json:"truncated,omitempty"`
 	Messages             []SyntheticMessage    `json:"messages"`
 	Candidates           []SyntheticTurn       `json:"candidates,omitempty"`
@@ -92,6 +93,7 @@ type SyntheticModelCall struct {
 }
 
 type SyntheticDecision struct {
+	ReplyPlan          *ReplyPlanSummary   `json:"reply_plan,omitempty"`
 	DialogueAction     *DialogueAction     `json:"dialogue_action,omitempty"`
 	First              *SyntheticJudgment  `json:"first,omitempty"`
 	Review             *SyntheticJudgment  `json:"review,omitempty"`
@@ -131,11 +133,12 @@ type SyntheticDecision struct {
 }
 
 type SyntheticReply struct {
-	Decision   SyntheticDecision   `json:"decision"`
-	Status     string              `json:"status"`
-	ToolLimit  string              `json:"tool_limit,omitempty"`
-	Generation *SyntheticModelCall `json:"generation,omitempty"`
-	Text       string              `json:"text,omitempty"`
+	ReplyEvidence *ReplyEvidence      `json:"reply_evidence,omitempty"`
+	Decision      SyntheticDecision   `json:"decision"`
+	Status        string              `json:"status"`
+	ToolLimit     string              `json:"tool_limit,omitempty"`
+	Generation    *SyntheticModelCall `json:"generation,omitempty"`
+	Text          string              `json:"text,omitempty"`
 }
 
 type SyntheticRegressionRequest struct {
