@@ -165,7 +165,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	must(err)
 	router := newSemanticRouter(provider, backgroundResolver{model}, logger)
 	if protocol == modelhttp.OpenAIDecisionsProtocol {
-		router.transport = fixtureDecisionsTransport(server)
+		router.transport = fixtureDecisionsTransport(t, server)
 	}
 	router.background = intentapp.IntentBackground{Facts: memoryRepo, Profiles: memoryRepo, Core: memoryRepo, MemberNames: directory.GroupMemberNames, Scopes: scopes, Grants: catalog}
 	router.participationReplaySource = decisions.WithParticipationReplaySource

@@ -16,6 +16,8 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
+type decisionsRequestKey struct{}
+
 type OpenAIDecisionsClient struct {
 	client *http.Client
 	apiKey string
@@ -102,7 +104,7 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, modelhttp.OpenAIDecisionsEndpoint, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(context.WithValue(ctx, decisionsRequestKey{}, true), http.MethodPost, modelhttp.OpenAIDecisionsEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err
 	}

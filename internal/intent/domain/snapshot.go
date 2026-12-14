@@ -41,20 +41,21 @@ type PreviousTaskEffect struct {
 }
 
 type ParticipationDecision struct {
-	TaskEffectEvidence   string             `json:"task_effect_evidence,omitempty"`
-	PreviousTaskProgress string             `json:"previous_task_progress,omitempty"`
-	Action               string             `json:"action,omitempty"`
-	PreviousTaskEffect   PreviousTaskEffect `json:"previous_task_effect,omitzero"`
-	InformationNeeds     []string           `json:"information_needs"`
-	CapabilityNeeds      []string           `json:"capability_needs"`
-	SocialIntent         string             `json:"social_intent,omitempty"`
-	MemoryAction         string             `json:"memory_action,omitempty"`
-	Addressee            string             `json:"addressee"`
-	Relation             string             `json:"relation"`
-	ResponseNeed         string             `json:"response_need"`
-	ReplyPath            ReplyPath          `json:"reply_path"`
-	Control              string             `json:"control"`
-	Refs                 []string           `json:"refs"`
+	HumanRecipientEvidence string             `json:"human_recipient_evidence,omitempty"`
+	TaskEffectEvidence     string             `json:"task_effect_evidence,omitempty"`
+	PreviousTaskProgress   string             `json:"previous_task_progress,omitempty"`
+	Action                 string             `json:"action,omitempty"`
+	PreviousTaskEffect     PreviousTaskEffect `json:"previous_task_effect,omitzero"`
+	InformationNeeds       []string           `json:"information_needs"`
+	CapabilityNeeds        []string           `json:"capability_needs"`
+	SocialIntent           string             `json:"social_intent,omitempty"`
+	MemoryAction           string             `json:"memory_action,omitempty"`
+	Addressee              string             `json:"addressee"`
+	Relation               string             `json:"relation"`
+	ResponseNeed           string             `json:"response_need"`
+	ReplyPath              ReplyPath          `json:"reply_path"`
+	Control                string             `json:"control"`
+	Refs                   []string           `json:"refs"`
 }
 
 type DialogueAudit struct {

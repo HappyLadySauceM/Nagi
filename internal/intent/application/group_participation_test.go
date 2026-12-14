@@ -269,6 +269,69 @@ func TestV4OldTaskEffectAndNewActionAreIndependent(t *testing.T) {
 	}
 }
 
+func TestV4HumanRecipientEvidenceCompetesWithDeliveredTask(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, evidence, reviewed, reviewedEvidence, want string
+		explicit, wantReview, wantBinding                       bool
+	}{
+		{"human turn wins review", "follow_up@t2", "m3", "to_other", "m3", "to_other", false, true, false},
+		{"robot turn wins review", "follow_up@t2", "m3", "answer@t2", "none", "answer@t2", false, true, true},
+		{"unresolved review stays silent", "follow_up@t2", "m3", "follow_up@t2", "m3", "uncertain", false, true, false},
+		{"unrelated interjection keeps binding", "answer@t2", "none", "", "", "answer@t2", false, false, true},
+		{"concrete human recipient takes precedence over memory", "to_other", "m3", "", "", "to_other", false, false, false},
+		{"trusted address takes precedence over competition", "answer@t2", "m3", "", "", "answer@t2", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.Messages[0].Text = "帮我找一下旧笔记。"
+			window.Messages[1].Text = "你还记得那本笔记的收藏编号吗？"
+			window.Messages[2].Text = "刚看到球赛比分。"
+			if tc.evidence == "m3" {
+				window.Messages[2].Text = "你之前说的收藏编号是多少？"
+			}
+			window.Messages[3].Text = "44号，和我之前说的一样。"
+			if tc.explicit {
+				window.Messages[3].QQ.Mentions = []string{"agent"}
+			}
+			req := GroupParticipationRequest(window)
+			if !slices.Equal(req.Choices["human_recipient_evidence"], []string{"none", "m3"}) {
+				t.Fatalf("human recipient options = %v", req.Choices["human_recipient_evidence"])
+			}
+			reviews := 0
+			cls, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
+				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "recall",
+					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2"}), nil
+			}, func(plan ParticipationReview) ([]byte, error) {
+				reviews++
+				req := plan.Request()
+				if !slices.Contains(plan.Reasons, DialogueConflictHumanRecipient) ||
+					req.ReviewHumanEvidence != "m3" || !strings.Contains(string(req.State), window.Messages[2].Text) ||
+					!slices.Contains(req.Choices["action"], "follow_up@t2") {
+					t.Fatalf("review omitted competing evidence: %+v", req)
+				}
+				return v4Answer("m4", tc.reviewed, map[string]any{"human_recipient_evidence": tc.reviewedEvidence}), nil
+			})
+			p := cls.GroupParticipation
+			if err != nil || !cls.Available || p.Action != tc.want || p.CandidateBound != tc.wantBinding ||
+				p.PreviousTaskEffect.Effect != "keep" || p.Closure != nil || reviews > 1 || (reviews == 1) != tc.wantReview {
+				t.Fatalf("classification = %+v, audit = %+v, error = %v", p, audit, err)
+			}
+			if tc.want == "to_other" && !slices.Contains(p.Refs, "m3") {
+				t.Fatalf("classification omitted verified human evidence: %+v", p)
+			}
+		})
+	}
+
+	window := participationTestWindow()
+	if _, valid := DecodeGroupParticipation(window, v4Answer("m4", "to_other", map[string]any{"human_recipient_evidence": "m2"})); valid {
+		t.Fatal("bot message accepted as evidence of a human recipient")
+	}
+	window.HistoryAllowed = false
+	if choices := GroupParticipationRequest(window).Choices["human_recipient_evidence"]; len(choices) != 0 {
+		t.Fatalf("history denied but human recipient candidates exposed: %v", choices)
+	}
+}
+
 func TestV4ReviewOnlyWhenConflictCanChangePlan(t *testing.T) {
 	for _, tc := range []struct {
 		name, action, reviewed, reason string
@@ -598,4 +661,86 @@ func TestV4SocialInvitationAndListeningKeepTasksSeparate(t *testing.T) {
 	requireAction(window, v4Answer("m4", "new_to_bot", nil), domain.ParticipationRequired, true)
 	window.Messages[3].Text = "KK 想听我的故事吗？"
 	requireAction(window, v4Answer("m4", "to_other", nil), domain.ParticipationSilent, true)
+}
+
+func TestV4KeepsVerifiedHumanAddressBeforeReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		alter        func(*RelationShadowInput)
+		wantReview   bool
+	}{
+		{name: "same speaker quoted a human after the bot reply"},
+		{name: "same speaker mentioned a visible human", alter: func(in *RelationShadowInput) {
+			in.Messages[3].QQ = RelationShadowQQFacts{Mentions: []string{"member_2"}}
+		}},
+		{name: "third person's later address does not change the speaker's recipient", alter: func(in *RelationShadowInput) {
+			in.Messages[4].Sender = "member_3"
+			in.Messages[4].QQ = RelationShadowQQFacts{Mentions: []string{"agent"}}
+		}},
+		{name: "speaker explicitly returns to the bot before the trigger", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[4].QQ = RelationShadowQQFacts{Replies: []string{"m2"}}
+		}},
+		{name: "speaker names the bot in a later request", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[4].Text = "Nagi，能帮我看看吗？"
+		}},
+		{name: "trigger explicitly addresses the bot again", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[5].QQ = RelationShadowQQFacts{Mentions: []string{"agent"}}
+		}},
+		{name: "other speaker's quote is not evidence", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[3].Sender = "member_3"
+		}},
+		{name: "quoted message has no verified platform identifier", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[2].PlatformMessageID = 0
+		}},
+		{name: "mention of an unobserved member does not establish context", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[3].QQ = RelationShadowQQFacts{Mentions: []string{"member_3"}}
+		}},
+		{name: "later explicit addresses disagree", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[4].QQ = RelationShadowQQFacts{Replies: []string{"m3"}, Mentions: []string{"agent"}}
+		}},
+		{name: "incomplete history cannot establish a continued address", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.HistoryGap = true
+		}},
+		{name: "evidence predates the latest verified bot reply", wantReview: true, alter: func(in *RelationShadowInput) {
+			in.Messages[4].Sender = "agent"
+			in.Interactions = append(in.Interactions, RelationShadowInteraction{ID: "i2",
+				Turns: []RelationShadowTurn{{SourceID: "m4", ReplyID: "m5", Current: true}}})
+		}},
+		{name: "bot first decision remains eligible for review", action: "new_to_bot", wantReview: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			window := participationTestWindow()
+			window.TriggerID = "m6"
+			window.Messages[2].Text = "我可以帮忙核对库存。"
+			window.Messages[3].Text = "好的，你刚提到的是哪个仓库？"
+			window.Messages[3].QQ.Replies = []string{"m3"}
+			window.Messages = append(window.Messages,
+				RelationShadowMessage{ID: "m5", Sender: "member_1", Text: "我这边可以再看一下。", PlatformMessageID: 105},
+				RelationShadowMessage{ID: "m6", Sender: "member_1", Text: "你记得编号是多少吗？", PlatformMessageID: 106},
+			)
+			if tc.alter != nil {
+				tc.alter(&window)
+			}
+			action := tc.action
+			if action == "" {
+				action = "to_other"
+			}
+			wire := v4Answer(window.TriggerID, action, map[string]any{
+				"memory_action": "recall", "previous_task_progress": "awaiting_input@t2",
+			})
+			reviews := 0
+			answer, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return wire, nil },
+				func(review ParticipationReview) ([]byte, error) {
+					reviews++
+					return v4Answer(review.Window.TriggerID, "new_to_bot", nil), nil
+				})
+			if err != nil || !answer.Available || (reviews == 1) != tc.wantReview {
+				t.Fatalf("unexpected review count %d, audit=%+v, error=%v", reviews, audit, err)
+			}
+			if !tc.wantReview && (answer.GroupParticipation.Action != "to_other" ||
+				answer.GroupParticipation.Participation != domain.ParticipationSilent || audit.FinalStage != "first") {
+				t.Fatalf("verified human address did not preserve the no-reply decision: %+v", answer.GroupParticipation)
+			}
+		})
+	}
 }

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 type RequestTransport struct {
@@ -76,7 +78,9 @@ func (c *firstIntentWrite) Write(p []byte) (int, error) {
 
 func (t RequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	guard, _ := req.Context().Value(requestGuardKey{}).(RequestGuard)
-	if guard == nil {
+	decisions, _ := req.Context().Value(decisionsRequestKey{}).(bool)
+	decisions = decisions && req.URL.String() == modelhttp.OpenAIDecisionsEndpoint
+	if guard == nil && !decisions {
 		return t.base.RoundTrip(req)
 	}
 	var wrote, partial atomic.Bool
@@ -84,6 +88,9 @@ func (t RequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var finished, enteredWrite bool
 	var denial string
 	wrap := func(conn net.Conn) net.Conn {
+		if guard == nil {
+			return conn
+		}
 		writeFirst := func(write func() error) error {
 			lifecycle.Lock()
 			defer lifecycle.Unlock()
@@ -138,7 +145,13 @@ func (t RequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			config.ServerName = host
 		}
-		raw, err := t.Dial(ctx, network, addr)
+		dial := t.Dial
+		if decisions {
+			dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return dialOpenAIDecisions(ctx, t.Dial, req.URL, network, addr)
+			}
+		}
+		raw, err := dial(ctx, network, addr)
 		if err != nil {
 			if raw != nil {
 				_ = raw.Close()
@@ -160,6 +173,8 @@ func (t RequestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	defer lifecycle.Unlock()
 	finished = true
 	confirmed := wrote.Load() || response != nil
-	guard.Complete(confirmed, partial.Load(), enteredWrite && !confirmed, denial)
+	if guard != nil {
+		guard.Complete(confirmed, partial.Load(), enteredWrite && !confirmed, denial)
+	}
 	return response, err
 }

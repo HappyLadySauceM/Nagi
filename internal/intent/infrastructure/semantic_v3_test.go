@@ -817,3 +817,26 @@ func TestV4OpenAIProjectsTheSameDecisionContract(t *testing.T) {
 		t.Fatalf("OpenAI response requests=%d payload=%s error=%v", requests, raw, err)
 	}
 }
+
+func TestV4HumanRecipientChoiceReachesBothDecisionProtocols(t *testing.T) {
+	req := v4ParticipationProtocolFixture("两张都能用。")
+	req.Choices["human_recipient_evidence"] = []string{"none", "m3"}
+	req.ReviewReasons = []string{"human_recipient_conflict"}
+	req.ReviewHumanEvidence = "m3"
+	systemOne := groupParticipationQuestions(req)
+	if len(systemOne) != 15 || len(systemOne["human_recipient_evidence"].Criteria) != 2 ||
+		!strings.Contains(systemOne["action"].Instructions, "真人原话 m3") {
+		t.Fatalf("SystemOne did not receive bounded competition: %+v", systemOne)
+	}
+	decisionsPrompt := GroupParticipationPrompt(req, "openai-decisions")
+	for _, expected := range []string{`"human_recipient_evidence"`, `"m3"`, "真人原话 m3", "已送达"} {
+		if !strings.Contains(decisionsPrompt, expected) {
+			t.Fatalf("OpenAI Decisions prompt omitted %q: %s", expected, decisionsPrompt)
+		}
+	}
+	raw, err := encodeParticipationChoices(map[string]string{"action": "to_other", "human_recipient_evidence": "m3"})
+	var got domain.ParticipationDecision
+	if err != nil || json.Unmarshal(raw, &got) != nil || got.Action != "to_other" || got.HumanRecipientEvidence != "m3" {
+		t.Fatalf("human evidence lost in answer projection: %s, %v", raw, err)
+	}
+}
