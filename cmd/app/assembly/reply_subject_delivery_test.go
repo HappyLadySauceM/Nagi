@@ -64,7 +64,8 @@ func TestV41SubjectRevokedBetweenReservationAndDelivery(t *testing.T) {
 	scopeRepo, err := scopeinfra.NewRepo(pool)
 	must(err)
 	configured := scopedomain.Default(scopedomain.ScopeGroup, group)
-	configured.Enabled, configured.StoreMessages, configured.AllowMemoryRead, configured.AllowMemoryWrite, configured.AllowHistoryRead = true, true, true, true, true
+	configured.Enabled, configured.StoreMessages, configured.AllowMemoryRead, configured.AllowMemoryWrite = true, true, true, true
+	configured.AllowHistoryRead = false
 	configured.ReplyMode = scopedomain.ModeIntentBased
 	must(scopeRepo.Upsert(ctx, bot, configured))
 	authorization, _, err := scopeRepo.ResolveMemoryAuthorization(ctx, bot, scopedomain.ScopeGroup, group)
@@ -114,7 +115,7 @@ func TestV41SubjectRevokedBetweenReservationAndDelivery(t *testing.T) {
 		t.Fatal("missing ingress route")
 	}
 	_, err = conversationRepo.ResolveTopicRoute(ctx, *route, conversationdomain.TopicRouteResolution{
-		Action: conversationdomain.TopicRouteOpen, ExpiresAt: time.Now().Add(time.Hour),
+		Action: conversationdomain.TopicRouteUnavailable,
 	})
 	must(err)
 	jobs, err := conversationRepo.ClaimReadyJobs(ctx, 1)
@@ -146,6 +147,7 @@ func TestV41SubjectRevokedBetweenReservationAndDelivery(t *testing.T) {
 
 	memoryRepo, err := memoryinfra.NewRepo(pool)
 	must(err)
+	decisions.SetReplyMemoryValidator(memoryRepo)
 	mem, err := memoryapp.NewService(memoryRepo)
 	must(err)
 	mem.SetReadPolicies(scopes)
@@ -169,9 +171,23 @@ func TestV41SubjectRevokedBetweenReservationAndDelivery(t *testing.T) {
 	accounts := svc.NewAccounts()
 	must(accounts.Add(svc.NewAccountConnection("subject-fixture", bot, wire.client)))
 	var prompts []string
-	runtime := interactionFixtureRuntime(func(_ context.Context, req agentcontracts.Request) (agentcontracts.Result, error) {
+	runtime := interactionFixtureRuntime(func(run context.Context, req agentcontracts.Request) (agentcontracts.Result, error) {
 		prompts = append(prompts, req.Messages[0].Content)
 		if strings.Contains(req.Messages[0].Content, learned) {
+			dispatch := intentcontracts.ReplyInputDisclosure(run)
+			must(dispatch(run, func() error {
+				tx, err := pool.Begin(run)
+				if err != nil {
+					return err
+				}
+				defer tx.Rollback(run)
+				var canMutate bool
+				err = tx.QueryRow(run, "SELECT pg_try_advisory_xact_lock(hashtextextended('memory:mutate:'||$1::bigint::text,0))", bot).Scan(&canMutate)
+				if canMutate {
+					t.Error("another transaction can revoke sharing during the model write")
+				}
+				return err
+			}))
 			return agentcontracts.Result{Text: "这位成员喜欢玩" + learned + "。"}, nil
 		}
 		return agentcontracts.Result{Text: revised}, nil

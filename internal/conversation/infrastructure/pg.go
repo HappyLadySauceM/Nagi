@@ -12,6 +12,7 @@ import (
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	memorydomain "github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent"
+	eout "github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
 	ec "github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	er "github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	em "github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
@@ -256,7 +257,7 @@ func (r *Repo) RecentMessages(ctx context.Context, conversationID string, limit 
 		return nil, err
 	}
 	query := r.pool.Client.Message.Query().Where(em.ConversationID(id), em.ControlKindEQ(""))
-	return recentMessages(ctx, query, limit)
+	return recentMessages(ctx, query, limit, false)
 }
 
 func (r *Repo) RecentGroupMessagesBefore(ctx context.Context, botID int64, conversationID string, rowID int64, at time.Time, window time.Duration, limit int) ([]domain.Message, error) {
@@ -276,10 +277,15 @@ func (r *Repo) RecentGroupMessagesBefore(ctx context.Context, botID int64, conve
 	} else {
 		query.Where(em.CreatedAtLT(at))
 	}
-	return recentMessages(ctx, query.Where(em.CreatedAtGTE(at.Add(-window))), limit)
+	return recentMessages(ctx, query.Where(em.CreatedAtGTE(at.Add(-window))), limit, true)
 }
 
-func recentMessages(ctx context.Context, query *ent.MessageQuery, limit int) ([]domain.Message, error) {
+func recentMessages(ctx context.Context, query *ent.MessageQuery, limit int, redactShared bool) ([]domain.Message, error) {
+	if redactShared {
+		query.WithOutboundIDRef(func(outbound *ent.AgentOutboundMessageQuery) {
+			outbound.Select(eout.FieldID, eout.FieldMemoryDependencies)
+		})
+	}
 	rows, err := query.Where(em.Not(em.HasMessageJobsIncomingMessageIDWith(ej.SourceRecalled(true)))).
 		Order(ent.Desc(em.FieldCreatedAt, em.FieldID)).Limit(limit).All(ctx)
 	if err != nil {
@@ -290,6 +296,14 @@ func recentMessages(ctx context.Context, query *ent.MessageQuery, limit int) ([]
 		v, err := messageModel(rows[i])
 		if err != nil {
 			return nil, err
+		}
+		if outbound := rows[i].Edges.OutboundIDRef; redactShared && outbound != nil {
+			for _, dependency := range outbound.MemoryDependencies {
+				if _, shared := dependency["shared_preference"].(map[string]any); shared {
+					v.Text, v.Segments = "", nil
+					break
+				}
+			}
 		}
 		out = append(out, v)
 	}

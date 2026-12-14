@@ -6,6 +6,7 @@ import (
 	"time"
 
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 )
 
@@ -39,7 +40,10 @@ func readFocusCandidates(ctx context.Context, reader focusQuery, task intentdoma
  SELECT DISTINCT ON (i.topic_id)
    EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=src.bot_id AND recall.group_id=$5
      AND recall.platform_message_id=src.platform_message_id AND recall.sender_id=src.sender_id) OR j.source_recalled AS recalled,
-   i.topic_id, src.sender_id, src.created_at AS source_at, src.platform_message_id AS source_message_id, o.id AS outbound_id,o.focus_claim_job_id, o.payload->'interaction_focus' AS suggestion, left(src.text_content, 512) AS source_text, sent.id, sent.created_at, sent.platform_message_id, sent.text_content
+   i.topic_id, src.sender_id, src.created_at AS source_at, src.platform_message_id AS source_message_id, o.id AS outbound_id,o.focus_claim_job_id,
+   CASE WHEN NOT COALESCE(`+memory.SharedPreferenceOutputSQL+`,false) THEN o.payload->'interaction_focus' END AS suggestion,
+   left(src.text_content, 512) AS source_text, sent.id, sent.created_at, sent.platform_message_id,
+   CASE WHEN `+memory.SharedPreferenceOutputSQL+` THEN '' ELSE sent.text_content END AS text_content
  FROM current_input cur JOIN messages sent ON sent.conversation_id=cur.conversation_id AND sent.bot_id=cur.bot_id
  JOIN agent_outbound_messages o ON o.id=sent.outbound_id AND o.conversation_id=cur.conversation_id
    AND o.bot_id=cur.bot_id AND o.target_kind='group' AND o.target_id=$5 AND o.status='sent'

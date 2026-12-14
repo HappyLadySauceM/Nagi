@@ -80,12 +80,10 @@ func (t guardedModelTransport) RoundTrip(req *http.Request) (*http.Response, err
 	var writeFence func(func() error) error
 	if replyFence != nil {
 		writeFence = func(write func() error) error {
-			return replyFence(request.Context(), func() error {
-				if err := memory.ValidateRunReads(request.Context()); err != nil {
-					return err
-				}
-				return write()
-			})
+			if err := memory.ValidateRunReads(request.Context()); err != nil {
+				return err
+			}
+			return replyFence(request.Context(), write)
 		}
 	}
 	const maxDerivedBody = 32 << 20

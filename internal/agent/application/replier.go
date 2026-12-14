@@ -248,9 +248,6 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		return err
 	}
 	if !policy.AllowHistoryRead {
-		if intentcontracts.ReplyInputDisclosure(ctx) != nil {
-			return intentcontracts.ErrReplyInputPolicyChanged
-		}
 		history = nil
 	}
 	unplannedGroup := task.ReplyPlan == nil && task.Kind == "group" && (task.ReplyParticipation || task.ReplyMode != "")

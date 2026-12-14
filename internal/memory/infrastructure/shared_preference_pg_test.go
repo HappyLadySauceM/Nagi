@@ -122,6 +122,43 @@ func TestSharedPreferenceRequiresGroupSelfReportAndLiveSubjectProof(t *testing.T
 	if result := read(wrongCategory, false); len(result.Items) != 0 || result.Statuses[0].Reason != "no_match" {
 		t.Fatalf("wrong category %+v", result)
 	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE scope_policies SET allow_history_read=true WHERE bot_id=$1 AND scope_type='group' AND scope_id=$2`, f.bot, f.group); err != nil {
+		t.Fatal(err)
+	}
+	member := seedPersonalRecallJob(t, f.pool, f.conversation.String(), f.bot, f.user+1)
+	var memberRow, memberPlatform int64
+	if err := f.pool.QueryRow(f.ctx, `UPDATE messages m SET platform_message_id=$2,segments=origin.segments
+ FROM messages origin WHERE m.id=(SELECT incoming_message_id FROM message_jobs WHERE id=$1)
+   AND origin.id=$3 RETURNING m.id,m.platform_message_id`, member.ID, platformID+1, triggerID).Scan(&memberRow, &memberPlatform); err != nil {
+		t.Fatal(err)
+	}
+	merged := request
+	merged.Subjects = []contracts.SharedPreferenceSubject{request.Subjects[0]}
+	merged.Subjects[0].EvidenceRowID, merged.Subjects[0].EvidenceTriggerRowID = memberRow, memberRow
+	merged.Subjects[0].EvidenceMessageID, merged.Subjects[0].EvidenceTriggerMessageID = memberPlatform, memberPlatform
+	checkMerged := func(reason string) {
+		t.Helper()
+		result := read(merged, false)
+		if len(result.Statuses) != 1 || result.Statuses[0].Reason != reason || (len(result.Items) == 1) != (reason == "matched") {
+			t.Fatalf("merge proof got %+v, want %s", result, reason)
+		}
+	}
+	checkMerged("unverified_subject")
+	if _, err := f.pool.Exec(f.ctx, `UPDATE message_jobs SET reply_input_state=jsonb_build_object('merged_into',$2::bigint) WHERE id=$1`, member.ID, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkMerged("unverified_subject")
+	if _, err := f.pool.Exec(f.ctx, `UPDATE message_jobs SET reply_input_state=jsonb_build_object('members',jsonb_build_array($2::bigint),
+ 'policy_instance',p.send_permit_instance,'policy_version',p.version)
+ FROM scope_policies p WHERE message_jobs.id=$1 AND p.bot_id=$3 AND p.scope_type='group' AND p.scope_id=$4`, job.ID, member.ID, f.bot, f.group); err != nil {
+		t.Fatal(err)
+	}
+	checkMerged("matched")
+	if _, err := f.pool.Exec(f.ctx, `UPDATE message_jobs SET source_recalled=true WHERE id=$1`, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkMerged("unverified_subject")
+
 	verifySharedPreferenceHistoryProof(t, f, repo, request, job, source)
 	contracts.TrackSharedPreferences(ctx, repo, request, got.Items)
 	refs := contracts.ReadDependencies(ctx)

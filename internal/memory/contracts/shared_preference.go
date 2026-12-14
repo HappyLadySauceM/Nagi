@@ -5,6 +5,10 @@ import (
 	"slices"
 )
 
+// SharedPreferenceOutputSQL identifies outputs that may disclose adopted third-party material.
+// SharedPreferenceOutputSQL 标记可能披露已采用第三方资料的出站消息。
+const SharedPreferenceOutputSQL = `o.memory_dependencies @> '[{"shared_preference":{}}]'::jsonb`
+
 type SharedPreferenceSubject struct {
 	ContinuationInteractionID string `json:"continuation_interaction_id,omitempty"`
 	ContinuationReplyRowID    int64  `json:"continuation_reply_row_id,omitempty"`

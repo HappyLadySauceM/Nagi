@@ -11,6 +11,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 )
 
@@ -435,12 +436,13 @@ const activeInteractionsSQL = `WITH eligible AS (
           AND material.control_kind='' AND material.id>src.id AND material.id<cur.id
           AND material.created_at BETWEEN src.created_at AND h.created_at
          ORDER BY material.id)) AS supplement_ids,
-        CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(h.segments) seg WHERE seg->>'type'='text'
+        CASE WHEN NOT COALESCE(` + memory.SharedPreferenceOutputSQL + `,false)
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(h.segments) seg WHERE seg->>'type'='text'
              AND strpos(seg#>>'{data,text}',o.payload#>>'{interaction_focus,anchor}')>0)
              THEN o.payload->'interaction_focus' END AS focus,
-        h.text_content AS body,
+        CASE WHEN ` + memory.SharedPreferenceOutputSQL + ` THEN '' ELSE h.text_content END AS body,
         validated_subjects.subjects AS memory_subjects,
-        EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(proposed_subjects.subjects)='array'
+        COALESCE(` + memory.SharedPreferenceOutputSQL + `,false) OR EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(proposed_subjects.subjects)='array'
           THEN proposed_subjects.subjects ELSE '[]'::jsonb END) prior_subject
           WHERE prior_subject->'UserID'<>to_jsonb(src.sender_id)) AS withheld_shared_reply,
         CASE WHEN c.kind='group' AND NOT $9 THEN (
@@ -626,6 +628,7 @@ SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_
        a.state,CASE WHEN $9 THEN max(r.source_message_id) OVER (PARTITION BY r.interaction_id)
             ELSE COALESCE(r.current_source_message_id,0) END,
        COALESCE(r.version,0),a.expired,a.conversation_superseded OR a.paused,a.conversation_deadline,
-       r.interruption_count,r.focus,r.body,r.kind,r.expected_slots,a.paused,a.task_state,r.memory_subjects,r.withheld_shared_reply
+       r.interruption_count,r.focus,r.body,r.kind,CASE WHEN r.withheld_shared_reply THEN '[]'::jsonb ELSE r.expected_slots END,
+       a.paused,a.task_state,r.memory_subjects,r.withheld_shared_reply
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted OR r.source_message_id=r.root_message_id
 ORDER BY a.expired,a.paused,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`

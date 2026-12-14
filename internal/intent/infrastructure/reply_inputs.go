@@ -9,6 +9,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
@@ -395,46 +396,63 @@ func (r *DecisionsRepo) FenceReplyWrite(ctx context.Context, task domain.Task, r
 }
 
 func (r *DecisionsRepo) WithReplyInputDisclosure(ctx context.Context, task domain.Task, write func() error) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if err := scope.LockPolicies(ctx, tx, false, scope.PolicyLockKey{BotID: task.BotID, Kind: task.Kind}); err != nil {
-		return err
-	}
-	var conversation string
-	if err := tx.QueryRow(ctx, `SELECT id FROM conversations WHERE id=$1 AND bot_id=$2 AND kind='group' AND target_id=$3 FOR SHARE`,
-		task.ConversationID, task.BotID, task.TargetID).Scan(&conversation); err != nil {
-		return err
-	}
-	var allowed bool
-	q := `SELECT COALESCE((` + contracts.ReplyInputPolicySQL + `),false) AND EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND NOT source_recalled AND lease_expires_at>clock_timestamp())`
-	if err := tx.QueryRow(ctx, q, task.JobID, task.ClaimToken).Scan(&allowed); err != nil {
-		return err
-	}
-	if !allowed {
-		return contracts.ErrReplyInputPolicyChanged
-	}
-	if err := checkReplyPlanMaterials(ctx, tx, task); err != nil {
-		return err
-	}
-	return write()
+	return r.withReplyDisclosure(ctx, task, true, write)
 }
 
 // WithReplyPlanDisclosure verifies the accepted task version and every history row before dispatch.
 // WithReplyPlanDisclosure 在发送模型请求前复核已采纳的任务版本和每条历史消息。
 func (r *DecisionsRepo) WithReplyPlanDisclosure(ctx context.Context, task domain.Task, write func() error) error {
+	return r.withReplyDisclosure(ctx, task, false, write)
+}
+
+func (r *DecisionsRepo) withReplyDisclosure(ctx context.Context, task domain.Task, merged bool, write func() error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	shared := slices.DeleteFunc(memory.ReadDependencies(ctx), func(read memory.ReadDependency) bool {
+		return read.SharedPreference == nil
+	})
+	if len(shared) > 0 {
+		if r.replyMemory == nil {
+			return memory.ErrReadChanged
+		}
+		if err := r.replyMemory.LockDeliveryReads(ctx, tx, task.BotID); err != nil {
+			return err
+		}
+	}
 	if err := scope.LockPolicies(ctx, tx, false, scope.PolicyLockKey{BotID: task.BotID, Kind: task.Kind}); err != nil {
 		return err
 	}
+	if merged || len(shared) > 0 {
+		var conversation string
+		if err := tx.QueryRow(ctx, `SELECT id FROM conversations WHERE id=$1 AND bot_id=$2 AND kind=$3 AND target_id=$4 FOR SHARE`,
+			task.ConversationID, task.BotID, task.Kind, task.TargetID).Scan(&conversation); err != nil {
+			return err
+		}
+	}
+	if merged {
+		var allowed bool
+		q := `SELECT COALESCE((` + contracts.ReplyInputPolicySQL + `),false) AND EXISTS(SELECT 1 FROM message_jobs WHERE id=$1 AND claim_token=$2 AND status='processing' AND NOT source_recalled AND lease_expires_at>clock_timestamp())`
+		if err := tx.QueryRow(ctx, q, task.JobID, task.ClaimToken).Scan(&allowed); err != nil {
+			return err
+		}
+		if !allowed {
+			return contracts.ErrReplyInputPolicyChanged
+		}
+	}
 	if err := checkReplyPlanMaterials(ctx, tx, task); err != nil {
 		return err
+	}
+	if len(shared) > 0 {
+		allowed, err := r.replyMemory.ValidateDeliveryReads(ctx, tx, memory.DeliveryScope{
+			BotID: task.BotID, Kind: task.Kind, TargetID: task.TargetID, ConversationID: task.ConversationID,
+			InboundMessageID: task.Message.RowID,
+		}, shared)
+		if err != nil || !allowed {
+			return errors.Join(memory.ErrReadChanged, err)
+		}
 	}
 	return write()
 }
