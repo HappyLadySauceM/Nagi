@@ -195,7 +195,7 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 				item.MemoryID == "" || item.UpdatedAt.IsZero() || req.LocalOnly && item.ConsentIdentity != "" {
 				continue
 			}
-			if matchesMaterialCategory(subject.Category, item.Memory.Category) {
+			if agentcontracts.MatchesMaterialCategory(subject.Category, item.Memory.Category) {
 				items = append(items, item)
 			}
 		}
@@ -227,7 +227,7 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 						break
 					}
 					if localOnly && item.Portable || strings.TrimSpace(item.Value) == "" ||
-						!matchesMaterialCategory(subject.Category, item.Predicate) {
+						!agentcontracts.MatchesMaterialCategory(subject.Category, item.Predicate) {
 						continue
 					}
 					profile = append(profile, item)
@@ -243,25 +243,6 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 		subject.Outcome = agentcontracts.MaterialMatched
 	}
 	return items, profile
-}
-
-func matchesMaterialCategory(category, predicate string) bool {
-	predicate = strings.ToLower(strings.TrimSpace(predicate))
-	if category == "" || category == "general" || category == predicate {
-		return true
-	}
-	var markers []string
-	switch category {
-	case "game":
-		markers = []string{"game", "游戏", "电玩", "桌游", "电竞"}
-	case "hobby":
-		markers = []string{"hobby", "hobbies", "爱好", "业余", "兴趣"}
-	case "food":
-		markers = []string{"food", "cuisine", "餐", "食", "菜", "点心", "吃"}
-	case "drink":
-		markers = []string{"drink", "beverage", "饮", "酒", "茶", "咖啡", "喝"}
-	}
-	return slices.ContainsFunc(markers, func(marker string) bool { return strings.Contains(predicate, marker) })
 }
 
 func restrictedSubjectReply(task intentdomain.Task) bool {

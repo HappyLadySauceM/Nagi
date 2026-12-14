@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
@@ -27,18 +28,19 @@ type SyntheticCase struct {
 }
 
 type SyntheticDialogueState struct {
-	SelfSender           string                `json:"self_sender"`
-	TriggerID            string                `json:"trigger_id"`
-	DecisionAtMS         int64                 `json:"decision_at_ms"`
-	ReplyMode            string                `json:"reply_mode,omitempty"`
-	ConversationKind     string                `json:"conversation_kind,omitempty"`
-	AllowProactive       bool                  `json:"allow_proactive,omitempty"`
-	AllowHistoryRead     *bool                 `json:"allow_history_read,omitempty"`
-	AllowMemoryRead      *bool                 `json:"allow_memory_read,omitempty"`
-	Truncated            bool                  `json:"truncated,omitempty"`
-	Messages             []SyntheticMessage    `json:"messages"`
-	Candidates           []SyntheticTurn       `json:"candidates,omitempty"`
-	SyntheticParticipant *SyntheticParticipant `json:"synthetic_participant,omitempty"`
+	SelfSender           string                   `json:"self_sender"`
+	TriggerID            string                   `json:"trigger_id"`
+	DecisionAtMS         int64                    `json:"decision_at_ms"`
+	ReplyMode            string                   `json:"reply_mode,omitempty"`
+	ConversationKind     string                   `json:"conversation_kind,omitempty"`
+	AllowProactive       bool                     `json:"allow_proactive,omitempty"`
+	AllowHistoryRead     *bool                    `json:"allow_history_read,omitempty"`
+	AllowMemoryRead      *bool                    `json:"allow_memory_read,omitempty"`
+	Truncated            bool                     `json:"truncated,omitempty"`
+	Messages             []SyntheticMessage       `json:"messages"`
+	Candidates           []SyntheticTurn          `json:"candidates,omitempty"`
+	SyntheticParticipant *SyntheticParticipant    `json:"synthetic_participant,omitempty"`
+	SyntheticMemories    []SyntheticSubjectMemory `json:"synthetic_memories,omitempty" jsonschema:"Fictional preferences by input speaker alias"`
 }
 
 type SyntheticMessage struct {
@@ -70,18 +72,29 @@ type SyntheticParticipant struct {
 	Memories    []SyntheticMemory `json:"memories,omitempty"`
 }
 
+type SyntheticSubjectMemory struct {
+	ID         string `json:"id"`
+	Subject    string `json:"subject"`
+	Kind       string `json:"kind"`
+	Value      string `json:"value"`
+	Visibility string `json:"visibility"`
+}
+
 type SyntheticMemory struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
 }
 
 type SyntheticJudgment struct {
-	Addressee          string   `json:"addressee"`
-	Relation           string   `json:"relation"`
-	ResponseNeed       string   `json:"response_need"`
-	ReplyPath          string   `json:"reply_path"`
-	Control            string   `json:"control"`
-	EvidenceMessageIDs []string `json:"evidence_message_ids,omitempty"`
+	SubjectResolution  domain.SubjectResolution      `json:"subject_resolution,omitempty"`
+	MemorySubjects     []string                      `json:"memory_subjects,omitempty"`
+	MentionRoles       map[string]domain.MentionRole `json:"mention_roles,omitempty"`
+	Addressee          string                        `json:"addressee"`
+	Relation           string                        `json:"relation"`
+	ResponseNeed       string                        `json:"response_need"`
+	ReplyPath          string                        `json:"reply_path"`
+	Control            string                        `json:"control"`
+	EvidenceMessageIDs []string                      `json:"evidence_message_ids,omitempty"`
 }
 
 type SyntheticModelCall struct {
@@ -95,33 +108,34 @@ type SyntheticModelCall struct {
 }
 
 type SyntheticDecision struct {
-	SubjectResolution  string              `json:"-"`
-	MemorySubjects     []string            `json:"-"`
-	ReplyPlan          *ReplyPlanSummary   `json:"reply_plan,omitempty"`
-	DialogueAction     *DialogueAction     `json:"dialogue_action,omitempty"`
-	First              *SyntheticJudgment  `json:"first,omitempty"`
-	Review             *SyntheticJudgment  `json:"review,omitempty"`
-	Final              *SyntheticJudgment  `json:"final,omitempty"`
-	FinalStage         string              `json:"final_stage,omitempty"`
-	ConversationState  string              `json:"conversation_state,omitempty"`
-	ReviewEvidence     []string            `json:"review_evidence_message_ids,omitempty"`
-	DecisionSource     string              `json:"decision_source,omitempty"`
-	ConflictReasons    []string            `json:"conflict_reasons,omitempty"`
-	ReviewStatus       string              `json:"review_status,omitempty"`
-	ReviewVeto         string              `json:"review_veto,omitempty"`
-	ResponseObligation string              `json:"response_obligation,omitempty"`
-	ObligationRefs     []string            `json:"obligation_refs,omitempty"`
-	ObligationBlock    string              `json:"obligation_block,omitempty"`
-	ReplyPath          string              `json:"reply_path,omitempty"`
-	BoundSourceID      string              `json:"bound_source_id,omitempty"`
-	BoundReplyID       string              `json:"bound_reply_id,omitempty"`
-	FirstOutcome       string              `json:"first_outcome,omitempty"`
-	MemoryHits         int                 `json:"memory_hits"`
-	FirstCall          *SyntheticModelCall `json:"first_call,omitempty"`
-	ReviewCall         *SyntheticModelCall `json:"review_call,omitempty"`
-	LatencyMS          int64               `json:"latency_ms"`
-	Failure            string              `json:"failure,omitempty"`
-	ToolLimit          string              `json:"tool_limit,omitempty"`
+	SubjectResolution  string                        `json:"subject_resolution,omitempty"`
+	MemorySubjects     []string                      `json:"memory_subjects,omitempty"`
+	MentionRoles       map[string]domain.MentionRole `json:"mention_roles,omitempty"`
+	ReplyPlan          *ReplyPlanSummary             `json:"reply_plan,omitempty"`
+	DialogueAction     *DialogueAction               `json:"dialogue_action,omitempty"`
+	First              *SyntheticJudgment            `json:"first,omitempty"`
+	Review             *SyntheticJudgment            `json:"review,omitempty"`
+	Final              *SyntheticJudgment            `json:"final,omitempty"`
+	FinalStage         string                        `json:"final_stage,omitempty"`
+	ConversationState  string                        `json:"conversation_state,omitempty"`
+	ReviewEvidence     []string                      `json:"review_evidence_message_ids,omitempty"`
+	DecisionSource     string                        `json:"decision_source,omitempty"`
+	ConflictReasons    []string                      `json:"conflict_reasons,omitempty"`
+	ReviewStatus       string                        `json:"review_status,omitempty"`
+	ReviewVeto         string                        `json:"review_veto,omitempty"`
+	ResponseObligation string                        `json:"response_obligation,omitempty"`
+	ObligationRefs     []string                      `json:"obligation_refs,omitempty"`
+	ObligationBlock    string                        `json:"obligation_block,omitempty"`
+	ReplyPath          string                        `json:"reply_path,omitempty"`
+	BoundSourceID      string                        `json:"bound_source_id,omitempty"`
+	BoundReplyID       string                        `json:"bound_reply_id,omitempty"`
+	FirstOutcome       string                        `json:"first_outcome,omitempty"`
+	MemoryHits         int                           `json:"memory_hits"`
+	FirstCall          *SyntheticModelCall           `json:"first_call,omitempty"`
+	ReviewCall         *SyntheticModelCall           `json:"review_call,omitempty"`
+	LatencyMS          int64                         `json:"latency_ms"`
+	Failure            string                        `json:"failure,omitempty"`
+	ToolLimit          string                        `json:"tool_limit,omitempty"`
 
 	ID                 string   `json:"id"`
 	Status             string   `json:"status"`
@@ -153,12 +167,14 @@ type SyntheticRegressionRequest struct {
 // SyntheticReplyInput carries only authorized, already projected context into text generation.
 // SyntheticReplyInput 只把经过授权和投影的上下文交给文本生成。
 type SyntheticReplyInput struct {
-	Task             domain.Task
-	History          []domain.Message
-	Participant      *SyntheticParticipant
-	BotName          string
-	ImageDescription string
-	MentionNames     map[int64]string
+	Materials         agent.ReplyMaterials
+	SelectedMemoryIDs []string
+	Task              domain.Task
+	History           []domain.Message
+	Participant       *SyntheticParticipant
+	BotName           string
+	ImageDescription  string
+	MentionNames      map[int64]string
 }
 
 type SyntheticGenerated struct {

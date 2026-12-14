@@ -266,7 +266,12 @@ func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) 
 	}
 	participation := &domain.GroupParticipationResult{
 		Action: "new_to_bot", Participation: "required", InformationNeeds: []string{"history"},
-		TaskEffectTarget: &domain.GroupTurnBinding{InteractionID: "internal-binding", SourceRowID: 1, ReplyRowID: 2},
+		TaskEffectTarget:  &domain.GroupTurnBinding{InteractionID: "internal-binding", SourceRowID: 1, ReplyRowID: 2},
+		SubjectResolution: domain.SubjectResolved,
+		MemorySubjects: []domain.MemorySubject{{
+			UserID: 999999, Alias: "member_2", EvidenceRowID: 111, EvidenceMessageID: 222,
+			EvidenceKind: domain.SubjectContinuation, OriginalEvidenceKind: domain.SubjectMention, Category: "game",
+		}},
 	}
 	participation.PreviousTaskEffect.Effect = "pause"
 	cls := domain.Classification{Available: true, ParticipationFreeze: freeze, GroupParticipation: participation}
@@ -283,6 +288,12 @@ func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) 
 		}
 	}
 	review, result := run.Nodes[3], run.Nodes[5]
+	sources, ok := result.Detail["SubjectSources"].(map[string]map[string]string)
+	if !ok || len(sources) != 1 || len(sources["member_2"]) != 3 || sources["member_2"]["kind"] != "continuation" ||
+		sources["member_2"]["original_kind"] != "mention" || sources["member_2"]["category"] != "game" ||
+		run.Nodes[2].Detail["SubjectSources"] != nil || review.Detail["SubjectSources"] != nil {
+		t.Fatalf("public subject evidence = %+v", sources)
+	}
 	action, ok := result.Detail["DialogueAction"].(*contracts.DialogueAction)
 	if !ok || action.Action != "new_to_bot" || action.Participation != "required" ||
 		action.PreviousTaskEffect != "pause" || !action.TaskEffectTargetBound ||

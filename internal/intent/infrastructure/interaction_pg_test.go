@@ -23,6 +23,7 @@ import (
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	mcpaccess "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
@@ -648,6 +649,15 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		got = read(follow)
 		if len(got) != 1 || len(got[0].CompletedTurns[0].MemorySubjects) != 0 {
 			t.Fatalf("recalled evidence remained in delivered turn: %+v", got)
+		}
+		preview := NewInboundPreviewRepo(pool, func() int { return 0 })
+		tuple := mcpaccess.Scope{BotID: bot, Kind: "group", TargetID: subjectGroup, SenderID: owner}
+		snapshot, err := preview.ReadInbound(ctx, tuple, follow.Message.RowID, true)
+		must(err)
+		replyRow := got[0].CompletedTurns[0].ReplyMessageRowID
+		index := slices.IndexFunc(snapshot.Input.Recent, func(m domain.Message) bool { return m.RowID == replyRow })
+		if index < 0 || snapshot.Input.Recent[index].Text != "" || len(snapshot.Input.Recent[index].Segments) != 0 || snapshot.Input.Recent[index].MessageID == 0 {
+			t.Fatalf("preview must keep the historical receipt without the shared reply body: %+v", snapshot.Input.Recent)
 		}
 		if err := journal.WithReplyPlanDisclosure(ctx, task, func() error { return nil }); !errors.Is(err, contracts.ErrReplyInputPolicyChanged) {
 			t.Fatalf("recalled subject still passed pre-send check: %v", err)

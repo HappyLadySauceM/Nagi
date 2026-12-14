@@ -170,6 +170,7 @@ it.each([false, true])('shows verified group participation and the stored final 
     expect(card.getByText('回合关系').nextElementSibling).toHaveTextContent('补充')
     expect(card.getByText('回复路径').nextElementSibling).toHaveTextContent('需要历史或记忆')
     expect(card.queryByText('独立复核')).toBeNull()
+    expect(card.getByText('提及与查询主体').nextElementSibling).toHaveTextContent('快照未记录')
   }
   if (shadow) {
     expect(card.getByText('历史旁路记录')).toBeVisible()
@@ -230,6 +231,86 @@ it('explains the verified group recipient and displays the group result on the f
   expect(drawer.getByText('回复需求').nextElementSibling).toHaveTextContent('需要回应')
   expect(drawer.queryByText('U00')).toBeNull()
   expect(drawer.queryByText('分类置信度')).toBeNull()
+  client.clear()
+})
+
+it('shows dialogue roles, verified subject sources, and redacted material-use statuses', async () => {
+  const judgment = {
+    action: 'new_to_bot', addressee: 'bot', memory_category: 'game',
+    subject_resolution: 'resolved', memory_subjects: ['member_2', '765432109'],
+    mention_roles: { member_2: 'referent', '765432109': 'both' },
+  }
+  const subjects = [
+    { alias: 'member_2', source: 'same_group_member', category: 'game', evidence_kind: 'mention',
+      outcome: 'matched', queried: true, adopted: 1, fact: 'private-value' },
+    { alias: '765432109', source: 'same_group_member', outcome: 'authorization_denied', queried: false, adopted: 0 },
+    { source: 'unresolved', outcome: 'unverified_subject', queried: false, adopted: 0 },
+    { source: 'speaker', outcome: 'no_match', queried: true, adopted: 0 },
+  ]
+  const safeEvent = (id: string, stage: string, output: unknown) => ({
+    ID: id, Stage: stage, Status: 'succeeded', Output: btoa(JSON.stringify(output)),
+  })
+  const dialogueNodes = [
+    { NodeID: 'classify', Title: '语义首判', Detail: { Judgment: { ...judgment, addressee: 'other', mention_roles: { member_2: 'both' } } } },
+    { NodeID: 'review', Title: '一致性复核', Detail: { Judgment: judgment, ConflictReasons: ['subject_conflict'], ConsistencyChecked: true } },
+    { NodeID: 'decision', Title: '最终决策', Detail: { Judgment: judgment, SubjectSources: {
+      member_2: { category: 'game', kind: 'continuation', original_kind: 'mention' },
+    }, ReplyPlan: { participation: 'required' }, FinalStage: 'review', DecisionSource: 'review', ConsistencyChecked: true } },
+  ]
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/intent/decisions/42') return Promise.resolve(response({
+      ...detail,
+      Run: { ...run, FlowVersion: 'intent-flow-v3', Edges: [],
+        Nodes: dialogueNodes.map(node => ({ ...node, Version: 1, Status: 'executed', Branch: 'executed', ReasonCode: '', Summary: node.Title, Evidence: [] })) },
+    }))
+    if (path === '/api/v1/intent/flow') return Promise.resolve(response({
+      FlowVersion: 'intent-flow-v3', Edges: [],
+      Nodes: dialogueNodes.map((node, index) => ({ NodeID: node.NodeID, Kind: node.NodeID, Title: node.Title,
+        Description: node.Title, StageIndex: index, Version: 1 })),
+    }))
+    if (path === '/api/v1/audit/runs') return Promise.resolve(response({ items: [{ ID: 'audit-1' }] }))
+    if (path === '/api/v1/audit/runs/audit-1') return Promise.resolve(response({
+      Status: 'succeeded',
+      Events: [
+        safeEvent('intent', 'intent.decision', { decision: { RunID: 'run-42' } }),
+        safeEvent('context', 'agent.context', { subject_materials: subjects }),
+        safeEvent('tool', 'tool.execute', { subject_materials: [{ ...subjects[0], alias: 'member_555', adopted: 7 }] }),
+        safeEvent('redacted', 'agent.context', { evidence_retained: false, subject_materials: [
+          { ...subjects[0], alias: 'member_777' },
+          { alias: 'member_3', source: 'same_group_member', outcome: 'not_queried', queried: false },
+          { alias: 'member_4', source: 'same_group_member', outcome: 'lookup_failed', queried: true },
+        ] }),
+        safeEvent('use', 'agent.material_use', { subject_materials: [{ ...subjects[0], literal_reuse: 1 }] }),
+      ],
+    }))
+    return Promise.resolve(response({ Items: [], Limit: 20 }))
+  }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
+
+  const card = within(await screen.findByLabelText('提及与查询主体'))
+  expect(card.getByText('发言指向').nextElementSibling).toHaveTextContent('发言者 → 本机器人')
+  expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('成员 2')
+  expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('成员 2（游戏 · 延续同一任务 · 原始依据 消息中的 @）')
+  const evidence = within(await screen.findByLabelText('回复取材记录'))
+  expect(evidence.getByText('主体不清')).toBeVisible()
+  expect(evidence.getByText('无权读取')).toBeVisible()
+  expect(evidence.getByText('无命中')).toBeVisible()
+  expect(evidence.getByText('未核验')).toBeVisible()
+  expect(evidence.getByText('未查询')).toBeVisible()
+  expect(evidence.getByText('查询失败')).toBeVisible()
+  expect(evidence.getByText('字面复用 1 条')).toBeVisible()
+  expect(screen.queryByText(/private-value|765432109|成员 555|成员 777/)).toBeNull()
+
+  fireEvent.click(await screen.findByRole('button', { name: '语义首判 实际执行' }))
+  expect(await screen.findByText('模型首判原结论')).toBeVisible()
+  expect(within(screen.getByRole('dialog')).getByText('发言指向').nextElementSibling).toHaveTextContent('发言者 → 成员 2')
+  expect(within(screen.getByRole('dialog')).getByText('提及角色').nextElementSibling).toHaveTextContent('成员 2（收话人兼讨论对象）')
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  fireEvent.click(await screen.findByRole('button', { name: '一致性复核 实际执行' }))
+  expect(await screen.findByText('查询主体与可核验的提及、引用或任务依据不一致')).toBeVisible()
+  expect(screen.getByText('模型复核原结论')).toBeVisible()
   client.clear()
 })
 

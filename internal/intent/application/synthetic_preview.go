@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
@@ -44,12 +45,13 @@ func NewSyntheticPreview(model SyntheticParticipationModel, generator func(conte
 // SyntheticParticipationInput 保存归一化样本和虚构发言者证据。
 type SyntheticParticipationInput struct {
 	domain.Input
-	turns            []contracts.InteractionSnapshot
-	aliases          []string
-	participant      *contracts.SyntheticParticipant
-	imageDescription string
-	mentionNames     map[int64]string
-	subjectNames     map[int64]string
+	turns             []contracts.InteractionSnapshot
+	aliases           []string
+	participant       *contracts.SyntheticParticipant
+	imageDescription  string
+	mentionNames      map[int64]string
+	subjectNames      map[int64]string
+	syntheticMemories []contracts.SyntheticSubjectMemory
 }
 
 // PrepareSyntheticParticipation binds fictional aliases, messages and turns to request-local identifiers.
@@ -245,6 +247,24 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		current = true
 	}
 
+	if len(st.SyntheticMemories) > 32 {
+		return SyntheticParticipationInput{}, invalid
+	}
+	if st.SyntheticMemories != nil {
+		in.syntheticMemories = make([]contracts.SyntheticSubjectMemory, 0, len(st.SyntheticMemories))
+	}
+	seenFacts := map[string]bool{}
+	for _, fact := range st.SyntheticMemories {
+		fact.ID, fact.Value = strings.TrimSpace(fact.ID), strings.TrimSpace(fact.Value)
+		if fact.ID == "" || len(fact.ID) > 128 || seenFacts[fact.ID] || senders[fact.Subject] <= 1 ||
+			fact.Value == "" || len([]rune(fact.Value)) > 200 ||
+			!slices.Contains([]string{"game", "hobby", "food", "drink"}, fact.Kind) ||
+			!slices.Contains([]string{"conversation", "self", "private", "denied"}, fact.Visibility) {
+			return SyntheticParticipationInput{}, invalid
+		}
+		seenFacts[fact.ID] = true
+		in.syntheticMemories = append(in.syntheticMemories, fact)
+	}
 	if p := in.participant; p != nil {
 		if len(p.Memories) > 8 {
 			return SyntheticParticipationInput{}, invalid
@@ -255,7 +275,9 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 				return SyntheticParticipationInput{}, invalid
 			}
 			fact := participantMemory(m.Kind, m.Value)
-			normalized.Memories = append(normalized.Memories, contracts.SyntheticMemory{Kind: fact.Kind, Value: fact.Value})
+			if in.syntheticMemories == nil {
+				normalized.Memories = append(normalized.Memories, contracts.SyntheticMemory{Kind: fact.Kind, Value: fact.Value})
+			}
 		}
 		in.participant = normalized
 		if normalized.DisplayName != "" {
@@ -278,7 +300,7 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 		return contracts.SyntheticDecision{}, err
 	}
 	start := time.Now()
-	out := contracts.SyntheticDecision{ID: id, Status: "complete", ToolLimit: syntheticToolLimit}
+	out := contracts.SyntheticDecision{ID: id, Status: "complete", ToolLimit: syntheticToolLimit, SubjectResolution: string(domain.SubjectNone)}
 	meta := ParticipationMetadata(in.Input)
 	if in.Policy.ReplyMode != scope.ModeIntentBased {
 		rule := domain.EvaluateParticipationRules(in.Input, domain.Classification{}, meta)
@@ -352,7 +374,12 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	for _, msg := range window.Messages {
 		aliases[msg.ID] = in.alias(msg.PlatformMessageID)
 	}
-	out.First, out.Review, out.Final = syntheticJudgment(audit.First, aliases), syntheticJudgment(audit.Reviewed, aliases), syntheticJudgment(audit.Final, aliases)
+	subjectAliases := make(map[string]string, len(window.subjectUsers))
+	for alias, id := range window.subjectUsers {
+		subjectAliases[alias] = in.subjectNames[id]
+	}
+	out.First, out.Review, out.Final = syntheticJudgment(audit.First, aliases, subjectAliases),
+		syntheticJudgment(audit.Reviewed, aliases, subjectAliases), syntheticJudgment(audit.Final, aliases, subjectAliases)
 	out.ReviewStatus, out.VerificationUsed, out.ConflictReasons = audit.ReviewStatus, out.ReviewCall != nil && out.ReviewCall.Requests > 0, audit.ConflictReasons
 	applySyntheticAudit(&out, audit, aliases)
 	final := domain.EvaluateParticipationRules(in.Input, answer, meta)
@@ -363,7 +390,10 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if p := answer.GroupParticipation; p != nil {
 		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 		out.DialogueAction = contracts.ProjectDialogueAction(p)
-		out.SubjectResolution = string(p.SubjectResolution)
+		if p.SubjectResolution != "" {
+			out.SubjectResolution = string(p.SubjectResolution)
+		}
+		out.MentionRoles = syntheticMentionRoles(p.MentionRoles, subjectAliases)
 		for _, subject := range p.MemorySubjects {
 			if alias := in.subjectNames[subject.UserID]; alias != "" {
 				out.MemorySubjects = append(out.MemorySubjects, alias)
@@ -407,6 +437,11 @@ func syntheticGenerationInput(in SyntheticParticipationInput, decision domain.De
 		}
 	}
 	reply := &contracts.SyntheticReplyInput{Task: in.Task, History: history, BotName: in.BotName, ImageDescription: in.imageDescription, MentionNames: in.mentionNames}
+	if in.syntheticMemories != nil || plan.SubjectResolution == domain.SubjectAmbiguous ||
+		slices.ContainsFunc(plan.MemorySubjects, func(subject domain.MemorySubject) bool { return subject.UserID != in.Task.Message.SenderID }) {
+		reply.Materials, reply.SelectedMemoryIDs = syntheticReplyMaterials(in, in.Task)
+		return reply
+	}
 	if in.Policy.AllowMemoryRead && in.participant != nil && (plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory")) {
 		participant := *in.participant
 		participant.Memories = slices.DeleteFunc(slices.Clone(participant.Memories), func(item contracts.SyntheticMemory) bool {
@@ -416,8 +451,65 @@ func syntheticGenerationInput(in SyntheticParticipationInput, decision domain.De
 			return !plan.NeedsInformation("personal_memory")
 		})
 		reply.Participant = &participant
+		reply.Materials, _ = agent.PlanReplyMaterials(in.Task)
+		for i := range reply.Materials.Subjects {
+			subject := &reply.Materials.Subjects[i]
+			if name := in.subjectNames[subject.UserID]; name != "" {
+				subject.Alias = name
+			}
+			subject.Queried, subject.Outcome = true, agent.MaterialNoMatch
+			for _, fact := range participant.Memories {
+				group := fact.Kind == "group" || fact.Kind == "group_memory"
+				if group != (subject.Source == agent.MaterialGroup) || len(subject.Values) >= 3 || !group && !agent.MatchesMaterialCategory(subject.Category, fact.Kind) {
+					continue
+				}
+				subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: fact.Kind, Value: fact.Value})
+				subject.Outcome = agent.MaterialMatched
+			}
+		}
 	}
 	return reply
+}
+
+func syntheticReplyMaterials(in SyntheticParticipationInput, task domain.Task) (agent.ReplyMaterials, []string) {
+	materials, _ := agent.PlanReplyMaterials(task)
+	var selected []string
+	for i := range materials.Subjects {
+		subject := &materials.Subjects[i]
+		name := in.subjectNames[subject.UserID]
+		if name == "" {
+			continue
+		}
+		subject.Alias = name
+		if !in.Policy.AllowMemoryRead {
+			subject.Outcome = agent.MaterialDenied
+			continue
+		}
+		subject.Queried, subject.Outcome = true, agent.MaterialNoMatch
+		for _, fact := range in.syntheticMemories {
+			if fact.Subject != name || subject.Category != "general" && subject.Category != fact.Kind {
+				continue
+			}
+			self := subject.UserID == task.Message.SenderID
+			visible := task.Kind == "group" && fact.Visibility == "conversation" ||
+				self && (fact.Visibility == "self" || task.Kind == "private" && fact.Visibility == "private")
+			if !visible {
+				if subject.Outcome == agent.MaterialNoMatch {
+					subject.Outcome = agent.MaterialDenied
+				}
+				continue
+			}
+			if len(subject.Values) >= 3 || slices.ContainsFunc(subject.Values, func(item agent.ReplyMaterialValue) bool {
+				return item.Category == fact.Kind && item.Value == fact.Value
+			}) {
+				continue
+			}
+			subject.Outcome = agent.MaterialMatched
+			subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: fact.Kind, Value: fact.Value})
+			selected = append(selected, fact.ID)
+		}
+	}
+	return materials, selected
 }
 
 // Window projects the fictional evidence through the same builder used by the live policy.
@@ -526,11 +618,27 @@ func syntheticAliases(refs []string, aliases map[string]string) []string {
 	return out
 }
 
-func syntheticJudgment(d *domain.ParticipationDecision, aliases map[string]string) *contracts.SyntheticJudgment {
+func syntheticMentionRoles(roles map[string]domain.MentionRole, aliases map[string]string) map[string]domain.MentionRole {
+	var names map[string]domain.MentionRole
+	for alias, role := range roles {
+		if name := aliases[alias]; name != "" {
+			if names == nil {
+				names = make(map[string]domain.MentionRole)
+			}
+			names[name] = role
+		}
+	}
+	return names
+}
+
+func syntheticJudgment(d *domain.ParticipationDecision, aliases, subjectAliases map[string]string) *contracts.SyntheticJudgment {
 	if d == nil {
 		return nil
 	}
-	return &contracts.SyntheticJudgment{Addressee: d.Addressee, Relation: d.Relation, ResponseNeed: d.ResponseNeed, ReplyPath: string(d.ReplyPath), Control: d.Control, EvidenceMessageIDs: syntheticAliases(d.Refs, aliases)}
+	return &contracts.SyntheticJudgment{Addressee: d.Addressee, Relation: d.Relation, ResponseNeed: d.ResponseNeed,
+		ReplyPath: string(d.ReplyPath), Control: d.Control, EvidenceMessageIDs: syntheticAliases(d.Refs, aliases),
+		SubjectResolution: d.SubjectResolution, MemorySubjects: syntheticAliases(d.MemorySubjects, subjectAliases),
+		MentionRoles: syntheticMentionRoles(d.MentionRoles, subjectAliases)}
 }
 
 func syntheticModelFailure(err error) string {
@@ -573,7 +681,7 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 			out.ReplyEvidence.MessageAliases = append(out.ReplyEvidence.MessageAliases, alias)
 		}
 	}
-	if reply.Participant != nil {
+	if reply.Participant != nil && len(reply.Materials.Subjects) == 0 {
 		for _, item := range reply.Participant.Memories {
 			if item.Kind == "group" || item.Kind == "group_memory" {
 				out.ReplyEvidence.GroupMemoryHits++
@@ -604,6 +712,20 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 	}
 	out.Status, out.Text = "generated", strings.TrimSpace(generated.Text)
 	out.ReplyEvidence.AnswerEvidenceSupport = "not_evaluated"
+	out.ReplyEvidence.SelectedMemoryIDs = slices.Clone(reply.SelectedMemoryIDs)
+	out.ReplyEvidence.SubjectMaterials = reply.Materials.Audit(out.Text, in.Task.Message.Text)
+	if len(reply.Materials.Subjects) != 0 {
+		out.ReplyEvidence.MemoryBasis = "synthetic_input"
+		for _, row := range out.ReplyEvidence.SubjectMaterials {
+			out.ReplyEvidence.MemoryQueried = out.ReplyEvidence.MemoryQueried || row.Queried
+			out.ReplyEvidence.MemoryHits += row.Adopted
+			if row.Source == agent.MaterialGroup {
+				out.ReplyEvidence.GroupMemoryHits += row.Adopted
+			} else {
+				out.ReplyEvidence.PersonalMemoryHits += row.Adopted
+			}
+		}
+	}
 	return out, nil
 }
 

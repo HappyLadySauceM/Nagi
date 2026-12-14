@@ -3,6 +3,7 @@ import { apiRequest } from '../../lib/api/client'
 import { asArray, asRecord, isRecord, readNumber, readOptionalString, readString } from '../../lib/api/adapters/guard'
 import { formatDateTime } from '../../lib/format'
 import { FeedbackState } from '../../components/feedback-state'
+import { SUBJECT_CATEGORIES, SUBJECT_EVIDENCE, subjectAliasLabel, subjectCodeLabel } from './flow/reason-text'
 
 const endpoint = '/api/v1/audit/runs'
 
@@ -12,7 +13,7 @@ const statuses: Record<string, string> = {
 }
 const stages: Record<string, string> = {
   'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
-  'tool.execute': '调用工具', 'outbound.deliver': '尝试投递到 QQ',
+  'agent.material_use': '送达后的取材记录', 'tool.execute': '调用工具', 'outbound.deliver': '尝试投递到 QQ',
   'media.voice.transcribe': '转写语音', 'media.voice.synthesize': '合成语音',
 }
 
@@ -40,12 +41,80 @@ function eventMetadata(raw: unknown): Record<string, unknown> {
   }
 }
 
+const subjectSources: Readonly<Record<string, string>> = {
+  speaker: '发言人记忆', same_group_member: '同群分享偏好', group: '群聊记忆', unresolved: '主体待确认',
+}
+
+const subjectOutcomes: Readonly<Record<string, string>> = {
+  not_queried: '未查询', authorization_denied: '无权读取', no_match: '无命中',
+  unverified_subject: '未核验', matched: '已命中', lookup_failed: '查询失败',
+}
+
+type SubjectMaterial = {
+  subject: string
+  source: string
+  outcome: string
+  category?: string
+  evidence?: string
+  adopted: number
+  literalReuse: number
+}
+
+function subjectMaterials(raw: unknown, confirmed: boolean, retained: boolean): SubjectMaterial[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return raw.filter(isRecord).flatMap(item => {
+    const source = subjectCodeLabel(subjectSources, item.source)
+    if (!source) return []
+    const alias = retained ? subjectAliasLabel(item.alias) : undefined
+    const subject = item.source === 'speaker' ? '当前发言人'
+      : item.source === 'group' ? '当前群'
+        : item.source === 'unresolved' ? '待确认主体' : alias ?? '同群成员'
+    const outcome = item.source === 'unresolved' ? '主体不清'
+      : !retained && item.outcome === 'matched' ? '未核验'
+        : subjectCodeLabel(subjectOutcomes, item.outcome) ?? (item.queried === false ? '未查询' : '状态未记录')
+    return [{
+      subject,
+      source,
+      outcome,
+      category: subjectCodeLabel(SUBJECT_CATEGORIES, item.category),
+      evidence: subjectCodeLabel(SUBJECT_EVIDENCE, item.evidence_kind),
+      adopted: retained && typeof item.adopted === 'number' && Number.isSafeInteger(item.adopted) && item.adopted > 0 ? item.adopted : 0,
+      literalReuse: retained && confirmed && typeof item.literal_reuse === 'number' && Number.isSafeInteger(item.literal_reuse) && item.literal_reuse > 0
+        ? item.literal_reuse : 0,
+    }]
+  })
+}
+
+function SubjectMaterials({ materials, confirmed }: { materials: SubjectMaterial[]; confirmed: boolean }) {
+  if (materials.length === 0) return <p className="text-muted-foreground">本次没有按人取材。</p>
+  return <div className="space-y-2">
+    <h4 className="font-medium">{confirmed ? '送达后核对取材' : '按人取材'}</h4>
+    <ul className="grid gap-2 sm:grid-cols-2">
+      {materials.map((material, index) => (
+        <li key={`${material.subject}-${material.source}-${index}`} className="space-y-1 rounded-md border px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="font-medium">{material.subject}</span>
+            <span>{material.outcome}</span>
+          </div>
+          <p className="break-words text-xs text-muted-foreground">
+            {[material.source, material.category, material.evidence].filter(Boolean).join(' · ')}
+          </p>
+          {!confirmed && material.adopted > 0 && <p>实际提供 {material.adopted} 条</p>}
+          {confirmed && material.adopted > 0 && <p>字面复用 {material.literalReuse} 条</p>}
+        </li>
+      ))}
+    </ul>
+  </div>
+}
+
 type EvidenceEvent = {
   historyRequested: boolean
   historyAllowed: boolean
   evidenceRetained: boolean
   memoryReads: Record<string, unknown>[]
   answerEvidenceSupport: boolean
+  subjectMaterials?: SubjectMaterial[]
+  materialUseConfirmed: boolean
 }
 
 function renderEvidence(event: EvidenceEvent) {
@@ -63,6 +132,7 @@ function renderEvidence(event: EvidenceEvent) {
             {strengths.length > 0 && ` · 依据类型 ${strengths.join('、')}`}
           </p>
         })}
+      {event.subjectMaterials && <SubjectMaterials materials={event.subjectMaterials} confirmed={event.materialUseConfirmed} />}
       {event.answerEvidenceSupport && <p>回复是否受到证据支持 · 未核验</p>}
   </>
 }
@@ -86,20 +156,28 @@ export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = fals
             const event = asRecord(raw, endpoint, 'event')
             const output = eventMetadata(event.Output)
             const input = eventMetadata(event.Input)
+            const stage = readString(event, 'Stage', endpoint)
+            const status = readString(event, 'Status', endpoint)
+            const materialUseConfirmed = stage === 'agent.material_use' && status === 'succeeded'
+            const evidenceRetained = output.evidence_retained !== false
+            const materials = stage === 'agent.context' || materialUseConfirmed
+              ? subjectMaterials(output.subject_materials, materialUseConfirmed, evidenceRetained) : undefined
             const startedAt = readOptionalString(event, 'StartedAt', endpoint)
             const finishedAt = readOptionalString(event, 'FinishedAt', endpoint)
             const elapsed = startedAt && finishedAt ? Date.parse(finishedAt) - Date.parse(startedAt) : NaN
             return {
-              id: readString(event, 'ID', endpoint), stage: readString(event, 'Stage', endpoint),
-              status: readString(event, 'Status', endpoint), error: readString(event, 'ErrorCode', endpoint, ''),
+              id: readString(event, 'ID', endpoint), stage,
+              status, error: readString(event, 'ErrorCode', endpoint, ''),
               startedAt, durationMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
               decisionRunId: typeof output.decision === 'object' && output.decision !== null && 'RunID' in output.decision && typeof output.decision.RunID === 'string' ? output.decision.RunID : '',
               historyIds: Array.isArray(output.history_message_ids) ? output.history_message_ids.filter((id): id is number => typeof id === 'number') : [],
               historyRequested: output.history_requested === true,
               historyAllowed: output.history_allowed === true,
-              evidenceRetained: output.evidence_retained !== false,
+              evidenceRetained,
               memoryReads: Array.isArray(output.memory_reads) ? output.memory_reads.filter(isRecord) : [],
               answerEvidenceSupport: output.answer_evidence_support === 'not_evaluated',
+              subjectMaterials: materials,
+              materialUseConfirmed,
               model: typeof output.model === 'string' ? output.model : '',
               tool: typeof input.tool === 'string' ? input.tool : '',
               inputUsage: typeof output.input_usage === 'number' ? output.input_usage : undefined,
@@ -123,11 +201,12 @@ export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = fals
     const events = (query.data ?? [])
       .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
       .flatMap(run => run.events)
-      .filter(event => event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport)
+      .filter(event => event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
+    const hasSubjectMaterials = events.some(event => event.subjectMaterials)
     return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
       <h3 className="font-semibold">回复取材记录</h3>
-      {events.length === 0 ? <p className="text-muted-foreground">此决策暂无可查看的取材记录。</p>
-        : events.map(event => <div key={event.id}>{renderEvidence(event)}</div>)}
+      {!hasSubjectMaterials && <p className="text-muted-foreground">此记录未保存按人取材状态。</p>}
+      {events.map(event => <div className="space-y-2" key={event.id}>{renderEvidence(event)}</div>)}
     </section>
   }
   return <section className="mt-5 space-y-3" aria-label="回复执行记录">

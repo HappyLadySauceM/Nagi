@@ -1,4 +1,5 @@
 import type { DialogueAction, ReplyPlan } from '../../../lib/api/contracts'
+import { isRecord } from '../../../lib/api/adapters/guard'
 export const REPLY_MODE_TEXT: Record<string, { label: string; hint: string }> = {
   mention_only: { label: '仅响应 @ 与引用', hint: '只有被 @ 或引用时才参与对话。' },
   intent_based: { label: '由意图判定是否插话', hint: '没有被点名时，由语义判定决定要不要插话。' },
@@ -366,4 +367,69 @@ export function dialogueActionRows(action?: DialogueAction, includeReplyNeeds = 
     ['记忆操作', DIALOGUE_MEMORY_ACTIONS[action.memoryAction ?? '']],
   ]
   return rows.filter((row): row is [string, string] => Boolean(row[1]))
+}
+
+export const SUBJECT_CATEGORIES: Readonly<Record<string, string>> = {
+  game: '游戏', hobby: '兴趣', food: '食物', drink: '饮品', general: '一般偏好',
+}
+
+export const SUBJECT_EVIDENCE: Readonly<Record<string, string>> = {
+  mention: '消息中的 @', quote: '引用的发言', continuation: '延续同一任务', self: '当前发言人',
+}
+
+const SUBJECT_RESOLUTION: Readonly<Record<string, string>> = {
+  resolved: '已确认', ambiguous: '主体不清', none: '无需按人查找',
+}
+
+const MENTION_ROLES: Readonly<Record<string, string>> = {
+  addressee: '收话人', referent: '讨论对象', both: '收话人兼讨论对象', uncertain: '角色待确认',
+}
+
+export function subjectAliasLabel(value: unknown): string | undefined {
+  if (value === 'speaker' || value === 'self') return '当前发言人'
+  const member = typeof value === 'string' ? /^member_(0|[1-9][0-9]{0,2})$/.exec(value) : null
+  return member ? `成员 ${member[1]}` : undefined
+}
+
+export function subjectCodeLabel(labels: Readonly<Record<string, string>>, value: unknown): string | undefined {
+  return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined
+}
+
+export function subjectDiagnosticRows(judgment: unknown, sources?: unknown): [string, string][] {
+  if (!isRecord(judgment)) return [['提及与查询主体', '快照未记录']]
+  const resolution = subjectCodeLabel(SUBJECT_RESOLUTION, judgment.subject_resolution)
+  if (!resolution) {
+    const addressee = subjectCodeLabel(PARTICIPATION_ADDRESSEES, judgment.addressee)
+    return [
+      ...(addressee ? [['收话人', addressee] as [string, string]] : []),
+      ['提及与查询主体', '快照未记录'],
+    ]
+  }
+  const mentions = isRecord(judgment.mention_roles) ? Object.entries(judgment.mention_roles).flatMap(([alias, role]) => {
+    const label = subjectAliasLabel(alias)
+    const description = subjectCodeLabel(MENTION_ROLES, role)
+    return label && description ? [{ label, role, description }] : []
+  }) : []
+  const recipients = mentions.filter(({ role }) => role === 'addressee' || role === 'both').map(({ label }) => label)
+  const referents = mentions.filter(({ role }) => role === 'referent' || role === 'both').map(({ label }) => label)
+  const target = judgment.addressee === 'other' && recipients.length > 0
+    ? recipients.join('、')
+    : subjectCodeLabel(PARTICIPATION_ADDRESSEES, judgment.addressee) ?? '待确认'
+  const subjects = judgment.subject_resolution === 'resolved' && Array.isArray(judgment.memory_subjects)
+    ? judgment.memory_subjects.flatMap(alias => {
+      const label = subjectAliasLabel(alias)
+      if (!label) return []
+      const proof = typeof alias === 'string' && isRecord(sources) && isRecord(sources[alias]) ? sources[alias] : undefined
+      const source = subjectCodeLabel(SUBJECT_EVIDENCE, proof?.kind)
+      const original = proof?.kind === 'continuation' ? subjectCodeLabel(SUBJECT_EVIDENCE, proof.original_kind) : undefined
+      const category = subjectCodeLabel(SUBJECT_CATEGORIES, proof?.category ?? judgment.memory_category)
+      const details = [category, source, original && `原始依据 ${original}`].filter(Boolean).join(' · ')
+      return [details ? `${label}（${details}）` : label]
+    }) : []
+  return [
+    ['发言指向', `发言者 → ${target}`],
+    ['提及角色', mentions.map(({ label, description }) => `${label}（${description}）`).join('、') || '未识别角色'],
+    ['讨论对象', referents.join('、') || '未识别对象'],
+    ['查询主体', subjects.join('、') || resolution],
+  ]
 }

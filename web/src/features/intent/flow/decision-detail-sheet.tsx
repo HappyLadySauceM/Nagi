@@ -37,6 +37,7 @@ import {
   dialogueActionRows,
   replyPlanRows,
   reasonText,
+  subjectDiagnosticRows,
 } from './reason-text'
 
 const SCORE_DIMENSIONS = ['addressing', 'intent', 'context', 'value', 'penalty'] as const
@@ -86,6 +87,27 @@ function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
   )
 }
 
+function DialogueSubjectSummary({ run }: { run: NonNullable<DecisionDetailEntry['run']> }) {
+  const conclusion = run.nodes.find(node => node.nodeId === 'decision')?.detail
+  const context = run.nodes.find(node => node.nodeId === 'context')?.detail
+  const rows = subjectDiagnosticRows(conclusion?.Judgment, conclusion?.SubjectSources)
+  return <Card className="space-y-3 p-5 text-sm" aria-label="提及与查询主体">
+    <h3 className="font-semibold">提及与查询主体</h3>
+    {rows.length === 1 && rows[0][0] === '提及与查询主体' ? (
+      <p className="text-muted-foreground">{!conclusion?.Judgment && context?.HistoryAllowed === false ? '当前无权查看' : rows[0][1]}</p>
+    ) : (
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        {rows.map(([label, value]) => (
+          <div className="contents" key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    )}
+  </Card>
+}
+
 function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) {
   const participation = detail.groupParticipation
   if (!participation) return null
@@ -93,6 +115,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
   const relations: Record<string, string> = { ...GROUP_RELATIONS, directed_to_nagi: `本轮发言指向 ${bot}` }
   const addressees: Record<string, string> = { ...PARTICIPATION_ADDRESSEES, bot, nagi: bot }
   const shadow = participation.shadowDecision
+  const subjects = !shadow && detail.run?.flowVersion !== 'intent-flow-v3' ? subjectDiagnosticRows(undefined) : []
   return (
     <Card className="space-y-3 p-5 text-sm" aria-label="群聊参与归属">
       <div className="flex items-center gap-2">
@@ -126,7 +149,7 @@ function GroupParticipationSummary({ detail }: { detail: DecisionDetailEntry }) 
           <dt className="text-muted-foreground">核实依据</dt>
           <dd>{ADDRESS_REASONS[participation.addressReason] ?? participation.addressReason}</dd>
         </>}
-        {[...dialogueActionRows(participation.dialogueAction, !participation.replyPlan), ...(participation.replyPlan ? replyPlanRows(participation.replyPlan) : [])].map(([label, value]) => (
+        {[...subjects, ...dialogueActionRows(participation.dialogueAction, !participation.replyPlan), ...(participation.replyPlan ? replyPlanRows(participation.replyPlan) : [])].map(([label, value]) => (
           <div className="contents" key={label}>
             <dt className="text-muted-foreground">{label}</dt>
             <dd>{value}</dd>
@@ -319,6 +342,7 @@ export function DecisionDetailSheet({
             </Card>
           )}
           {formal && <GroupParticipationSummary detail={formal} />}
+          {dialogue && <DialogueSubjectSummary run={run} />}
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && (formal.groupParticipation?.replyPlan || run?.nodes.some(node => node.nodeId === 'decision' && node.detail.ReplyPlan)) &&

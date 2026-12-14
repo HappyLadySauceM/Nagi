@@ -175,3 +175,24 @@ func (m ReplyMaterials) Audit(reply, incoming string) []ReplySubjectAudit {
 	}
 	return out
 }
+
+// MatchesMaterialCategory tests whether a stored predicate belongs to the requested preference category.
+// MatchesMaterialCategory 判断已存谓词是否属于当前查询的偏好类别。
+func MatchesMaterialCategory(category, predicate string) bool {
+	predicate = strings.ToLower(strings.TrimSpace(predicate))
+	if category == "" || category == "general" || category == predicate {
+		return true
+	}
+	var markers []string
+	switch category {
+	case "game":
+		markers = []string{"game", "游戏", "电玩", "桌游", "电竞"}
+	case "hobby":
+		markers = []string{"hobby", "hobbies", "爱好", "业余", "兴趣"}
+	case "food":
+		markers = []string{"food", "cuisine", "餐", "食", "菜", "点心", "吃"}
+	case "drink":
+		markers = []string{"drink", "beverage", "饮", "酒", "茶", "咖啡", "喝"}
+	}
+	return slices.ContainsFunc(markers, func(marker string) bool { return strings.Contains(predicate, marker) })
+}

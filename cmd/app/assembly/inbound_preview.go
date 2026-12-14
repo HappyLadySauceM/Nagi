@@ -15,8 +15,10 @@ import (
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	accessinfra "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/infrastructure"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	settingsinfra "github.com/HappyLadySauceM/Nagi/internal/settings/infrastructure"
@@ -33,7 +35,44 @@ func buildInboundPreview(pool *db.Pool, rt *Runtime, prompts *intentapp.PromptSe
 			Grants: rt.Settings, Scopes: rt.Scope, Profiles: memoryRepo, Core: memoryRepo, Facts: memoryRepo,
 			MemberNames: rt.Directory.GroupMemberNames,
 		},
-		ReplyMemory: memoryRepo.PreviewCoreSnapshot,
+		ReplyMemory:  memoryRepo.PreviewCoreSnapshot,
+		SharedMemory: memoryRepo,
+		WithGenerationDisclosure: func(ctx context.Context, disclosure intentapp.InboundGenerationDisclosure, send func() error) error {
+			tuple := disclosure.Snapshot.Scope
+			return settingsinfra.WithLockedIntentRead(ctx, pool, func(tx *sql.Tx, _ settingsdomain.Settings) error {
+				if err := accessinfra.LockCurrentClient(ctx, tx, disclosure.Principal); err != nil {
+					return err
+				}
+				if len(disclosure.MemoryReads) > 0 {
+					if err := memoryRepo.LockDeliveryReads(ctx, tx, tuple.BotID); err != nil {
+						return err
+					}
+					if err := scopeinfra.LockMemoryAuthorization(ctx, tx, tuple.BotID, tuple.Kind, tuple.TargetID); err != nil {
+						return err
+					}
+				}
+				if err := source.RecheckDisclosure(ctx, tx, disclosure.Snapshot, disclosure.MemorySources); err != nil {
+					return err
+				}
+				if len(disclosure.MemoryReads) > 0 {
+					task := disclosure.Snapshot.Input.Task
+					allowed, err := memoryRepo.ValidateDeliveryReads(ctx, tx, memory.DeliveryScope{
+						BotID: tuple.BotID, Kind: tuple.Kind, TargetID: tuple.TargetID, ConversationID: task.ConversationID,
+						InboundMessageID: task.Message.RowID, AllowHistoryRead: disclosure.Snapshot.Input.Policy.AllowHistoryRead,
+					}, disclosure.MemoryReads)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						return access.ErrDenied
+					}
+				}
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				return send()
+			})
+		},
 		WithSemanticDisclosure: func(ctx context.Context, disclosure intentapp.InboundSemanticDisclosure, send func() error) error {
 			tuple := disclosure.Snapshot.Scope
 			return settingsinfra.WithLockedIntentRead(ctx, pool, func(tx *sql.Tx, settings settingsdomain.Settings) error {

@@ -53,7 +53,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 				return toolResult[capabilities]{output: capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}}
 			})
 		})
-	registerAuthorized(server, access.IntentEvaluate, "Evaluate Nagi's intent decision on one fictional conversation using the configured model provider.", true,
+	registerAuthorized(server, access.IntentEvaluate, "Evaluate a fictional conversation and return the recipient, verified memory subjects, and mention roles using fictional aliases.", true,
 		func(ctx context.Context, p access.Principal, in intent.SyntheticCase) toolResult[intent.SyntheticDecision] {
 			return authorizeSynthetic(ctx, auth, p, access.IntentEvaluate, func(ctx context.Context) toolResult[intent.SyntheticDecision] {
 				if preview == nil {
@@ -64,7 +64,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 				return toolResult[intent.SyntheticDecision]{output: out, usage: modelUsage(out.FirstCall, out.ReviewCall), outcome: outcome, err: err}
 			})
 		})
-	registerAuthorized(server, access.ReplyPreview, "Use the configured model provider to preview a reply for one fictional conversation without sending it.", true,
+	registerAuthorized(server, access.ReplyPreview, "Preview a reply for a fictional conversation without sending it. Optional synthetic_memories are filtered by subject, kind and visibility.", true,
 		func(ctx context.Context, p access.Principal, in intent.SyntheticCase) toolResult[intent.SyntheticReply] {
 			return authorizeSynthetic(ctx, auth, p, access.ReplyPreview, func(ctx context.Context) toolResult[intent.SyntheticReply] {
 				if preview == nil {
