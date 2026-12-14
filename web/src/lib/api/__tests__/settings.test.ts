@@ -68,6 +68,19 @@ describe('settings adapter', () => {
     expect(body.Settings.Intent).not.toHaveProperty('HistoryLimit')
   })
 
+  it('round-trips the native Decisions protocol in intent settings', () => {
+    const intent = {
+      Enabled: true,
+      Provider: 'openai-decisions',
+      Endpoint: 'https://api.openai.com/v1/decisions',
+      Model: 'gpt-6-luna',
+      TimeoutSeconds: 3,
+    }
+    const settings = toSettings({ ...SETTINGS, Intent: intent })
+    expect(settings.intent.provider).toBe('openai-decisions')
+    expect(toSettingsPutBody(settings, 7)).toHaveProperty('Settings.Intent', intent)
+  })
+
   it('rejects a variable whose name or value is not a string', () => {
     const broken = {
       ...SETTINGS,

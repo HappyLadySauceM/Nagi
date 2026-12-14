@@ -23,7 +23,7 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 | 工具 | 用途 |
 | --- | --- |
 | `nagi_capabilities` | 查看当前客户端可用的工具 |
-| `nagi_intent_evaluate` | 对单条虚构会话调用配置的意图模型，返回判定与证据 |
+| `nagi_intent_evaluate` | 对单条虚构会话调用已配置的 SystemOne 或 OpenAI Decisions 意图模型，返回判定与证据 |
 | `nagi_intent_regression` | 给出 `cases` 批次或已注册的 `dataset` 名称，运行判定并返回汇总 |
 | `nagi_reply_preview` | 调用配置的模型对虚构会话生成回复预览 |
 | `nagi_inbound_list` | 按已授权的账号、会话和发言人列出入站行 ID 与时间 |
@@ -62,7 +62,7 @@ stdio 与直接连接在同一后端鉴权和执行。命令只把 MCP 帧写入
 }
 ```
 
-将 `{"dataset":"dialogue-consistency"}` 传给 `nagi_intent_regression`，可运行内置 32 条虚构场景，包含 85 和 93 两个样本。输出包含各样本的判定、成功和失败计数、首判经复核后的结论变化计数，以及按内置标注计算的汇总。自备的样本可用 `{"cases":[...]}` 提交，一次最多 32 条。令牌用量由模型服务提供，未知值会省略。
+将 `{"dataset":"dialogue-consistency"}` 传给 `nagi_intent_regression`，可运行内置 32 条虚构场景，包含 85 和 93 两个样本。输出包含各样本的判定、成功和失败计数、首判经复核后的结论变化计数，以及按内置标注计算的汇总。自备的样本可用 `{"cases":[...]}` 提交，一次最多 32 条。模型调用指标包含已配置的协议与模型。令牌用量由模型服务提供。
 
 回复预览的 `status` 可为 `generated`、`silent`、`tool_limited`、`decision_failed` 或 `generation_failed`。只有 `generated` 含预览文本。工具或媒体路径会止于 `tool_limited`。虚构预览不会读取真实会话与记忆。所有预览禁止发送消息、运行 QQ 操作和外部工具，也不会输出私有遥测正文。
 

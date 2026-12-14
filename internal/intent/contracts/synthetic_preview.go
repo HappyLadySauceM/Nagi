@@ -85,6 +85,7 @@ type SyntheticJudgment struct {
 
 type SyntheticModelCall struct {
 	Model        string `json:"model,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
 	Requests     int    `json:"requests"`
 	InputTokens  *int64 `json:"input_tokens"`
 	OutputTokens *int64 `json:"output_tokens"`

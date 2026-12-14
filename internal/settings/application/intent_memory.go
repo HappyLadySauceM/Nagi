@@ -14,6 +14,7 @@ import (
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 var ErrIntentMemoryDestination = errors.New("settings: intent memory destination unavailable")
@@ -24,6 +25,10 @@ func IntentModelDestination(profile models.Profile) (settingscontracts.IntentDes
 	case "openai":
 		endpoint = strings.TrimRight(endpoint, "/") + "/chat/completions"
 	case "systemone":
+	case modelhttp.OpenAIDecisionsProtocol:
+		if profile.Usage != "intent" || endpoint != modelhttp.OpenAIDecisionsEndpoint || profile.Model != modelhttp.OpenAIDecisionsModel {
+			return settingscontracts.IntentDestination{}, ErrIntentMemoryDestination
+		}
 	default:
 		return settingscontracts.IntentDestination{}, ErrIntentMemoryDestination
 	}

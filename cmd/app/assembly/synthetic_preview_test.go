@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	mcpaccess "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/nagimcp"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
@@ -184,5 +187,98 @@ func TestSyntheticDispatchAuthorization(t *testing.T) {
 			reply.Decision.FirstCall == nil || int32(reply.Decision.FirstCall.Requests) != allowed {
 			t.Fatalf("authorization with %d allowed writes: reply=%+v, dispatched=%d, error=%v", allowed, reply, dispatched.Load(), err)
 		}
+	}
+}
+
+func fixtureDecisionsTransport(server *httptest.Server) intentinfra.RequestTransport {
+	transport := intentinfra.NewRequestTransport()
+	transport.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	transport.TLSConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	transport.TLSConfig.ServerName = "example.com"
+	return transport
+}
+
+func writeFixtureOpenAIDecisions(t *testing.T, w http.ResponseWriter, data json.RawMessage, selected map[string]string) {
+	t.Helper()
+	var questions []struct {
+		Name, Type string
+		Choices    []struct{ Value string }
+	}
+	if json.Unmarshal(data, &questions) != nil || len(questions) == 0 {
+		t.Error("missing native decision questions")
+		http.Error(w, "bad fixture", http.StatusBadRequest)
+		return
+	}
+	answers := make([]map[string]string, 0, len(questions))
+	for _, question := range questions {
+		value := selected[question.Name]
+		if question.Type != "choice" || len(question.Choices) < 2 ||
+			!slices.ContainsFunc(question.Choices, func(c struct{ Value string }) bool { return c.Value == value }) {
+			t.Errorf("question %q did not offer fixture choice %q", question.Name, value)
+			http.Error(w, "bad fixture", http.StatusBadRequest)
+			return
+		}
+		answers = append(answers, map[string]string{"name": question.Name, "choice": value, "type": "choice"})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"model": modelhttp.OpenAIDecisionsModel, "answers": answers, "usage": map[string]int{"input_tokens": 27, "output_tokens": 0},
+	})
+}
+
+func TestSyntheticOpenAIDecisionsDispatch(t *testing.T) {
+	var dispatched atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := dispatched.Add(1)
+		var req struct {
+			Model, Input string
+			Questions    json.RawMessage
+		}
+		var state struct {
+			TriggerID string `json:"trigger_id"`
+		}
+		if r.URL.Path != "/v1/decisions" || r.Host != "api.openai.com" ||
+			json.NewDecoder(r.Body).Decode(&req) != nil || req.Model != modelhttp.OpenAIDecisionsModel ||
+			json.Unmarshal([]byte(req.Input), &state) != nil || state.TriggerID == "" ||
+			!strings.Contains(req.Input, "纸画南瓜") || strings.Contains(req.Input, "opaque-fixture-id") {
+			t.Error("unexpected native decision request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		action := "new_to_bot"
+		if call == 1 {
+			action = "to_other"
+		}
+		if (call == 2) != strings.Contains(string(req.Questions), "小窗复核") {
+			t.Error("native review questions did not match the stage")
+		}
+		writeFixtureOpenAIDecisions(t, w, req.Questions, fixtureParticipationOptions(state.TriggerID, action))
+	}))
+	defer upstream.Close()
+
+	cfg := &config.Config{
+		Intent: config.Intent{Enabled: true, Provider: modelhttp.OpenAIDecisionsProtocol, Endpoint: modelhttp.OpenAIDecisionsEndpoint,
+			Model: modelhttp.OpenAIDecisionsModel, Timeout: config.Duration(time.Second)},
+		Role: config.Role{BotName: "Nagi"},
+	}
+	preview := BuildSyntheticPreview(cfg, settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsapp.FromConfig(cfg)})).(*configuredSyntheticPreview)
+	preview.transport = fixtureDecisionsTransport(upstream)
+	fixture := intent.SyntheticCase{ID: "opaque-fixture-id", State: intent.SyntheticDialogueState{SelfSender: "bot", TriggerID: "msg", DecisionAtMS: 1000,
+		Messages: []intent.SyntheticMessage{{ID: "msg", Sender: "speaker", Text: "请解释一下？", AtMS: 1000, Mentions: []string{"bot"}, ImageDescription: "纸画南瓜"}},
+	}}
+	denied := intent.WithSyntheticDispatchCheck(t.Context(), func(context.Context) error { return mcpaccess.ErrDenied })
+	if _, err := preview.Evaluate(denied, fixture); !errors.Is(err, mcpaccess.ErrDenied) || dispatched.Load() != 0 {
+		t.Fatalf("denied decision reached provider: requests=%d, error=%v", dispatched.Load(), err)
+	}
+	result, err := preview.Evaluate(t.Context(), fixture)
+	if err != nil || result.Outcome != "reply" || dispatched.Load() != 2 || result.ModelRequests != 2 ||
+		result.FirstCall == nil || result.ReviewCall == nil || result.FinalStage != "review" ||
+		result.ReviewCall.Protocol != modelhttp.OpenAIDecisionsProtocol ||
+		result.ReviewCall.InputTokens == nil || *result.ReviewCall.InputTokens != 27 ||
+		result.FirstCall.Model != modelhttp.OpenAIDecisionsModel || result.FirstCall.Protocol != modelhttp.OpenAIDecisionsProtocol ||
+		result.FirstCall.InputTokens == nil || *result.FirstCall.InputTokens != 27 ||
+		result.FirstCall.OutputTokens == nil || *result.FirstCall.OutputTokens != 0 {
+		t.Fatalf("unexpected synthetic native decision: %+v, error=%v", result, err)
 	}
 }

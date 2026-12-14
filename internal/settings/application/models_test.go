@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
-	vault "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	"strings"
 	"testing"
 	"time"
+
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	vault "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 type testModelTester struct{ err error }
@@ -359,4 +361,36 @@ func TestModelPrivateHeadersLifecycle(t *testing.T) {
 	if len(resolved.Profile.HTTPHeaders) != 0 {
 		t.Fatal("header removal ignored")
 	}
+}
+
+func TestOpenAIDecisionsModelRequiresIntentAndOfficialRoute(t *testing.T) {
+	s := modelService(t)
+	profile := models.Profile{Name: "决策模型", Usage: "intent", Protocol: modelhttp.OpenAIDecisionsProtocol,
+		BaseURL: modelhttp.OpenAIDecisionsEndpoint, Model: modelhttp.OpenAIDecisionsModel}
+	original := s.Models()
+	for _, alter := range []func(*models.Profile){
+		func(p *models.Profile) { p.Usage = "generation" },
+		func(p *models.Profile) { p.BaseURL = "https://api.openai.com/v1" },
+		func(p *models.Profile) { p.BaseURL = "https://example.test/v1/decisions" },
+		func(p *models.Profile) { p.Model = "gpt-6" },
+	} {
+		invalid := profile
+		alter(&invalid)
+		if _, err := s.SaveModel(t.Context(), "", ModelEdit{Profile: invalid, Version: original.Version}, "test"); err == nil {
+			t.Fatalf("invalid profile accepted: %+v", invalid)
+		}
+	}
+	saved, err := s.SaveModel(t.Context(), "", ModelEdit{Profile: profile, Version: original.Version}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if original.Catalog.Defaults["intent"] != saved.Catalog.Defaults["intent"] {
+		t.Fatal("creating a profile switched the default")
+	}
+	for _, p := range saved.Catalog.Profiles {
+		if p.Protocol == modelhttp.OpenAIDecisionsProtocol && p.Verified() {
+			return
+		}
+	}
+	t.Fatal("native Decisions profile did not persist after verification")
 }

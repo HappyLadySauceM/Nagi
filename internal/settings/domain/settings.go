@@ -7,7 +7,6 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"maps"
 	"net"
 	"net/netip"
@@ -18,6 +17,9 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 // Revision is one stored revision of the settings row.
@@ -525,8 +527,16 @@ func (s Settings) validateIntent(problems *ValidationError) {
 		}
 		seen[group] = true
 	}
-	if s.Intent.Provider != "systemone" && s.Intent.Provider != "openai" {
-		problems.Add("Intent.Provider", "仅支持 SystemOne 或 OpenAI")
+	if s.Intent.Provider != "systemone" && s.Intent.Provider != "openai" && s.Intent.Provider != modelhttp.OpenAIDecisionsProtocol {
+		problems.Add("Intent.Provider", "仅支持 SystemOne、OpenAI 兼容接口或 OpenAI Decisions")
+	}
+	if s.Intent.Provider == modelhttp.OpenAIDecisionsProtocol {
+		if s.Intent.Endpoint != modelhttp.OpenAIDecisionsEndpoint {
+			problems.Add("Intent.Endpoint", "OpenAI Decisions 需要官方 /v1/decisions 接口地址")
+		}
+		if s.Intent.Model != modelhttp.OpenAIDecisionsModel {
+			problems.Add("Intent.Model", "OpenAI Decisions 需要 gpt-6-luna")
+		}
 	}
 	if !s.Intent.Enabled {
 		return

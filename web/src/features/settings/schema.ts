@@ -69,8 +69,20 @@ export function validateSettings(
   checkRange(errors, 'AI.GenerationTimeoutSeconds', draft.ai.generationTimeoutSeconds)
   checkRange(errors, 'Context.HistoryLimit', draft.context.historyLimit)
 
-  if (draft.intent.provider !== 'systemone' && draft.intent.provider !== 'openai') {
-    add(errors, 'Intent.Provider', '仅支持 SystemOne 或 OpenAI')
+  if (
+    draft.intent.provider !== 'systemone' &&
+    draft.intent.provider !== 'openai' &&
+    draft.intent.provider !== 'openai-decisions'
+  ) {
+    add(errors, 'Intent.Provider', '仅支持 SystemOne、OpenAI 兼容接口或 OpenAI Decisions')
+  }
+  if (draft.intent.provider === 'openai-decisions') {
+    if (draft.intent.endpoint !== 'https://api.openai.com/v1/decisions') {
+      add(errors, 'Intent.Endpoint', 'OpenAI Decisions 需要官方 /v1/decisions 接口地址')
+    }
+    if (draft.intent.model !== 'gpt-6-luna') {
+      add(errors, 'Intent.Model', 'OpenAI Decisions 需要 gpt-6-luna')
+    }
   }
   if (draft.intent.enabled) {
     if (!isHttpURL(draft.intent.endpoint)) {

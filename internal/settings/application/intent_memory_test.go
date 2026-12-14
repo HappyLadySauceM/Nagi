@@ -8,6 +8,7 @@ import (
 
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 func TestIntentMemoryGrantResistsStaleAndClientWrites(t *testing.T) {
@@ -71,7 +72,8 @@ func TestIntentMemoryGrantViewAfterDefaultModelChanges(t *testing.T) {
 	baseline := testSettings()
 	first := models.Profile{ID: "first", Name: "模型一", Usage: "intent", Protocol: "openai", BaseURL: "https://test.invalid/one", Model: "fixture", TimeoutSeconds: 10, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
 	second := first
-	second.ID, second.Name = "second", "模型二"
+	second.ID, second.Name = "second", "OpenAI Decisions"
+	second.Protocol, second.BaseURL, second.Model = modelhttp.OpenAIDecisionsProtocol, modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel
 	baseline.Models = models.Catalog{Initialized: true, Defaults: map[string]string{"intent": first.ID}, Profiles: []models.Profile{first, second}}
 	repo := &fakeRepo{}
 	svc, _ := newService(t, repo, baseline)

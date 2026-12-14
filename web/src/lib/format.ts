@@ -11,6 +11,7 @@ export function formatCount(value: number | undefined): string {
 export const UNAVAILABLE_TEXT = UNAVAILABLE
 
 export function formatModelProvider(provider: string): string {
+  if (provider === 'openai-decisions') return 'OpenAI Decisions'
   return provider === 'systemone' ? 'SystemOne' : provider
 }
 

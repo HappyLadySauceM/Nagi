@@ -22,13 +22,14 @@ import (
 // InboundPreviewModels 将一次只读工具调用绑定到已配置模型路径。
 // 每个客户端必须在写出请求体时使用传入的授权校验。
 type InboundPreviewModels struct {
-	CheckRole                    func(context.Context) error
-	IntentModel, GenerationModel string
-	BotName                      string
-	Destination                  settings.IntentDestination
-	Decide                       func(context.Context, contracts.GroupParticipationRequest, contracts.InboundDispatchGuard) ([]byte, access.Usage, error)
-	Generate                     func(context.Context, contracts.InboundReplyInput, contracts.InboundDispatchGuard) (string, access.Usage, error)
-	CheckGenerationRoute         func(context.Context) error
+	CheckRole                          func(context.Context) error
+	IntentModel, GenerationModel       string
+	IntentProtocol, GenerationProtocol string
+	BotName                            string
+	Destination                        settings.IntentDestination
+	Decide                             func(context.Context, contracts.GroupParticipationRequest, contracts.InboundDispatchGuard) ([]byte, access.Usage, error)
+	Generate                           func(context.Context, contracts.InboundReplyInput, contracts.InboundDispatchGuard) (string, access.Usage, error)
+	CheckGenerationRoute               func(context.Context) error
 }
 
 type InboundSemanticDisclosure struct {
@@ -243,7 +244,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		}
 		raw, usage, err := models.Decide(ctx, req, guard)
 		addInboundUsage(&result.Usage, usage)
-		*slot = inboundModelCall(models.IntentModel, usage, started)
+		*slot = inboundModelCall(models.IntentModel, models.IntentProtocol, usage, started)
 		return raw, err
 	}
 	answer, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
@@ -422,7 +423,7 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 	}
 	started := time.Now()
 	text, usage, err := models.Generate(ctx, input, guard)
-	result.Generation = inboundModelCall(models.GenerationModel, usage, started)
+	result.Generation = inboundModelCall(models.GenerationModel, models.GenerationProtocol, usage, started)
 	addInboundUsage(&result.Usage, usage)
 	if err != nil {
 		return nil, err
@@ -494,8 +495,8 @@ func prepareInboundReply(in domain.Input) contracts.InboundReplyInput {
 	return input
 }
 
-func inboundModelCall(name string, usage access.Usage, started time.Time) *contracts.InboundModelCall {
-	return &contracts.InboundModelCall{Model: name, Requests: usage.Requests, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, LatencyMS: time.Since(started).Milliseconds()}
+func inboundModelCall(name, protocol string, usage access.Usage, started time.Time) *contracts.InboundModelCall {
+	return &contracts.InboundModelCall{Model: name, Protocol: protocol, Requests: usage.Requests, InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, LatencyMS: time.Since(started).Milliseconds()}
 }
 
 func addInboundUsage(total *access.Usage, usage access.Usage) {

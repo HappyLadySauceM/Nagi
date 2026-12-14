@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components/tool"
 
@@ -355,13 +356,16 @@ func (r *semanticRouter) clientFor(ctx context.Context, resolved models.Resolved
 	timeout := time.Duration(p.TimeoutSeconds) * time.Second
 	cfg := intentinfra.SystemOneConfig{Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
 	var decider intentapp.SemanticDecider
-	if p.Protocol == "openai" {
+	switch p.Protocol {
+	case "openai":
 		decider = &intentinfra.LocalClient{Config: cfg, Client: &http.Client{Timeout: timeout, Transport: r.transport}}
-	} else {
+	case modelhttp.OpenAIDecisionsProtocol:
+		decider, err = intentinfra.NewOpenAIDecisionsClient(dest.Endpoint, p.Model, resolved.APIKey, timeout, r.transport, p.HTTPHeaders)
+	case "systemone":
 		decider, err = intentinfra.NewSystemOneClient(cfg, r.logger)
-		if err != nil {
-			return nil, dest, err
-		}
+	}
+	if err != nil {
+		return nil, dest, err
 	}
 	r.current = decider
 	r.fingerprint = fingerprint

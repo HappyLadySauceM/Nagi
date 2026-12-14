@@ -44,10 +44,11 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/migrations"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 func TestGroupParticipationDisclosesOnlyAuthorizedSpeakerContext(t *testing.T) {
-	for _, protocol := range []string{"systemone", "openai"} {
+	for _, protocol := range []string{"systemone", "openai", modelhttp.OpenAIDecisionsProtocol} {
 		t.Run(protocol, func(t *testing.T) {
 			testGroupParticipationSpeakerContext(t, protocol)
 		})
@@ -68,11 +69,13 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	const card, peerCard, otherGroupCard = "SYNTH_CARD", "SYNTH_PEER_CARD", "SYNTH_OTHER_GROUP_CARD"
 	var calls atomic.Int32
 	requests := make(chan string, 12)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var wire struct {
 			State     json.RawMessage
-			Questions map[string]json.RawMessage
+			Input     string
+			Model     string
+			Questions json.RawMessage
 			Messages  []struct{ Role, Content string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
@@ -82,7 +85,8 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		switch protocol {
 		case "systemone":
-			if len(wire.Questions) != 14 {
+			var questions map[string]json.RawMessage
+			if json.Unmarshal(wire.Questions, &questions) != nil || len(questions) != 14 {
 				t.Error("SystemOne must receive the V4 questions")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -95,6 +99,13 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 				return
 			}
 			wire.State = json.RawMessage(wire.Messages[1].Content)
+		case modelhttp.OpenAIDecisionsProtocol:
+			if r.URL.Path != "/v1/decisions" || r.Host != "api.openai.com" || wire.Model != modelhttp.OpenAIDecisionsModel || len(wire.State) != 0 {
+				t.Error("unexpected OpenAI Decisions destination or classifier payload")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			wire.State = json.RawMessage(wire.Input)
 		}
 		var window intentapp.RelationShadowInput
 		if err := json.Unmarshal(wire.State, &window); err != nil || window.TriggerID == "" {
@@ -108,11 +119,25 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(raw)}}}})
 			return
 		}
-		writeFixtureParticipation(w, fixtureParticipationOptions(window.TriggerID, "new_to_bot"))
-	}))
+		choices := fixtureParticipationOptions(window.TriggerID, "new_to_bot")
+		if protocol == modelhttp.OpenAIDecisionsProtocol {
+			writeFixtureOpenAIDecisions(t, w, wire.Questions, choices)
+			return
+		}
+		writeFixtureParticipation(w, choices)
+	})
+	var server *httptest.Server
+	if protocol == modelhttp.OpenAIDecisionsProtocol {
+		server = httptest.NewTLSServer(handler)
+	} else {
+		server = httptest.NewServer(handler)
+	}
 	defer server.Close()
 
 	model := models.Profile{ID: "participant-fixture", Usage: "intent", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Protocol: protocol, BaseURL: server.URL, Model: "fixture", TimeoutSeconds: 5}
+	if protocol == modelhttp.OpenAIDecisionsProtocol {
+		model.BaseURL, model.Model = modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel
+	}
 	dest, err := settingsapp.IntentModelDestination(model)
 	must(err)
 	settingsRepo, err := settingsinfra.NewRepo(pool)
@@ -139,6 +164,9 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	decisions, err := intentinfra.NewDecisionsRepo(pool)
 	must(err)
 	router := newSemanticRouter(provider, backgroundResolver{model}, logger)
+	if protocol == modelhttp.OpenAIDecisionsProtocol {
+		router.transport = fixtureDecisionsTransport(server)
+	}
 	router.background = intentapp.IntentBackground{Facts: memoryRepo, Profiles: memoryRepo, Core: memoryRepo, MemberNames: directory.GroupMemberNames, Scopes: scopes, Grants: catalog}
 	router.participationReplaySource = decisions.WithParticipationReplaySource
 	_, err = pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES ($1)`, bot)
@@ -255,6 +283,11 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	ambiguousAnswer := run(input(ambiguous, true), true)
 	if p := ambiguousAnswer.GroupParticipation; p == nil || p.Relation != intentdomain.GroupRelationNoResponse || ambiguousAnswer.FailureCode != intentdomain.ReasonParticipationUncertain {
 		t.Fatalf("unrelated authorized memory changed the requested recipient: %+v", p)
+	}
+	if protocol == modelhttp.OpenAIDecisionsProtocol && (out.ParticipationFreeze.First.Protocol != protocol ||
+		out.ParticipationFreeze.First.Model != modelhttp.OpenAIDecisionsModel || out.Usage.InputTokens != 27 || out.Usage.OutputTokens != 0 ||
+		out.ExternalRequests != 1 || out.Usage.Responses != 1) {
+		t.Fatalf("native decision usage or audit missing: %+v / %+v", out.Usage, out.ParticipationFreeze)
 	}
 	if out.BackgroundEvidence.Participant == nil || len(out.BackgroundEvidence.Participant.Profile) != 1 ||
 		out.BackgroundEvidence.Participant.Profile[0].SourceMessageID != profileSource.Message.RowID {

@@ -162,8 +162,8 @@ context:
   history-limit: 30
 
 intent:
-  # 意图决策（TypeSafe SystemOne）。密钥直接填写，留空时降级为
-  # 仅响应明确 @/引用，绝不自动插话。
+  # 意图决策。可选 systemone、openai 或 openai-decisions。
+  # openai-decisions 固定使用 https://api.openai.com/v1/decisions 与 gpt-6-luna。
   enabled: false
   provider: systemone
   endpoint: "https://api.typesafe.ai/v1/systemone"
