@@ -1,0 +1,433 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
+)
+
+const (
+	syntheticToolLimit     = "tools_and_media_disabled"
+	SyntheticFirstTimeout  = 8 * time.Second
+	SyntheticReviewTimeout = 2 * time.Second
+)
+
+// SyntheticParticipationModel is the model boundary for the fictional evidence window.
+// SyntheticParticipationModel 是合成证据窗口的模型端口。
+type SyntheticParticipationModel interface {
+	GroupParticipation(context.Context, contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error)
+}
+
+type syntheticPreview struct {
+	model    SyntheticParticipationModel
+	generate func(context.Context, contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error)
+	role     domain.CallIdentity
+	engine   domain.EngineConfig
+}
+
+func NewSyntheticPreview(model SyntheticParticipationModel, generator func(context.Context, contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error), role domain.CallIdentity, engine domain.EngineConfig) contracts.SyntheticPreview {
+	return &syntheticPreview{model: model, generate: generator, role: role, engine: engine}
+}
+
+// SyntheticParticipationInput holds the normalized case and its fictional participant evidence.
+// SyntheticParticipationInput 保存归一化样本和虚构发言者证据。
+type SyntheticParticipationInput struct {
+	domain.Input
+	turns            []contracts.InteractionSnapshot
+	aliases          []string
+	participant      *contracts.SyntheticParticipant
+	imageDescription string
+	mentionNames     map[int64]string
+}
+
+// PrepareSyntheticParticipation binds fictional aliases, messages and turns to request-local identifiers.
+// PrepareSyntheticParticipation 将虚构的别名、消息和回合绑定到请求内 ID。
+func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.CallIdentity, engine domain.EngineConfig) (SyntheticParticipationInput, error) {
+	st := sample.State
+	invalid := contracts.ErrInvalidSyntheticCase
+	if (sample.Source != "" && sample.Source != "synthetic") || strings.TrimSpace(sample.ID) == "" ||
+		strings.TrimSpace(st.SelfSender) == "" || st.SelfSender == "all" || st.DecisionAtMS < 0 ||
+		len(st.Messages) == 0 || len(st.Messages) > 128 || len(st.Candidates) > 3 ||
+		st.Messages[len(st.Messages)-1].ID != st.TriggerID {
+		return SyntheticParticipationInput{}, invalid
+	}
+	kind := st.ConversationKind
+	if kind == "" {
+		kind = "group"
+	}
+	if kind != "private" && kind != "group" {
+		return SyntheticParticipationInput{}, invalid
+	}
+	mode := scope.ReplyMode(st.ReplyMode)
+	if mode == "" {
+		mode = scope.ModeIntentBased
+	}
+	if !mode.Valid() {
+		return SyntheticParticipationInput{}, invalid
+	}
+	historyAllowed := st.AllowHistoryRead == nil || *st.AllowHistoryRead
+	role.BotID = 1
+	if role.CallName == "" {
+		role.CallName = "Nagi"
+	}
+	in := SyntheticParticipationInput{Input: domain.Input{
+		BotName: role.CallName, CallIdentity: &role, GroupParticipation: true, Engine: engine,
+		Now: time.UnixMilli(st.DecisionAtMS).UTC(), HistoryWindowSkipped: st.Truncated,
+		Activity: domain.BotActivity{Known: true},
+		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
+	}, participant: st.SyntheticParticipant, mentionNames: map[int64]string{1: role.CallName}}
+	in.Engine.AllowProactive = st.AllowProactive
+	ids := make(map[string]int64, len(st.Messages))
+	senders := map[string]int64{st.SelfSender: 1}
+	senderID := func(sender string) int64 {
+		if senders[sender] == 0 {
+			senders[sender] = int64(len(senders) + 1)
+			in.mentionNames[senders[sender]] = sender
+		}
+		return senders[sender]
+	}
+	messages := make([]domain.Message, 0, len(st.Messages))
+	var previousAt int64
+	for _, m := range st.Messages {
+		if strings.TrimSpace(m.ID) == "" || ids[m.ID] != 0 || strings.TrimSpace(m.Sender) == "" || m.Sender == "all" ||
+			m.AtMS < 0 || m.AtMS < previousAt || m.AtMS > st.DecisionAtMS ||
+			strings.TrimSpace(m.Text) == "" && len(m.Mentions) == 0 && m.ReplyTo == "" && strings.TrimSpace(m.ImageDescription) == "" ||
+			m.ReplyToSender != "" && m.ReplyTo == "" {
+			return SyntheticParticipationInput{}, invalid
+		}
+		previousAt = m.AtMS
+		var segments []ob.Segment
+		if m.ReplyTo != "" {
+			quoteID := ids[m.ReplyTo]
+			if quoteID == 0 || m.ReplyToSender != "" && m.ReplyToSender != st.Messages[quoteID-1].Sender {
+				return SyntheticParticipationInput{}, invalid
+			}
+			segments = append(segments, ob.Segment{Type: ob.SegReply, Data: map[string]string{"id": strconv.FormatInt(quoteID, 10)}})
+		}
+		for _, mention := range m.Mentions {
+			if strings.TrimSpace(mention) == "" {
+				return SyntheticParticipationInput{}, invalid
+			}
+			target := mention
+			if mention != "all" {
+				target = strconv.FormatInt(senderID(mention), 10)
+			}
+			segments = append(segments, ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": target}})
+		}
+		id := int64(len(messages) + 1)
+		ids[m.ID] = id
+		in.aliases = append(in.aliases, m.ID)
+		segments = append(segments, ob.Text(m.Text))
+		messages = append(messages, domain.Message{RowID: id, MessageID: id, SenderID: senderID(m.Sender), IsBot: m.Bot || m.Sender == st.SelfSender, Text: m.Text, CreatedAt: time.UnixMilli(m.AtMS).UTC(), Segments: segments})
+	}
+	trigger := messages[len(messages)-1]
+	if trigger.IsBot {
+		return SyntheticParticipationInput{}, invalid
+	}
+	target := int64(1)
+	if kind == "private" {
+		target = trigger.SenderID
+	}
+	in.Task = domain.Task{BotID: 1, TargetID: target, Kind: kind, ConversationID: "synthetic", Message: trigger, Segments: trigger.Segments, ReplyMode: mode}
+	in.imageDescription = shadowClip(st.Messages[len(messages)-1].ImageDescription, 1500)
+	if historyAllowed {
+		in.Recent = messages[:len(messages)-1]
+	}
+	candidates := map[string]bool{}
+	for _, c := range st.Candidates {
+		from, to := ids[c.SourceID], ids[c.ReplyID]
+		if strings.TrimSpace(c.ID) == "" || candidates[c.ID] || from <= 0 || from >= to || to >= trigger.RowID ||
+			messages[from-1].IsBot || !messages[to-1].IsSelf(in.Task.BotID) {
+			return SyntheticParticipationInput{}, invalid
+		}
+		candidates[c.ID] = true
+		source, reply := messages[from-1], messages[to-1]
+		expiry := reply.CreatedAt.Add(domain.GroupParticipationFreshness)
+		if c.InteractionKind != "" && c.InteractionKind != "general" {
+			expiry = reply.CreatedAt.Add(5 * time.Minute)
+		}
+		in.turns = append(in.turns, contracts.InteractionSnapshot{
+			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, Kind: kind, TargetID: target,
+			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1, OpenedAt: source.CreatedAt,
+			LastActivityAt: reply.CreatedAt, ExpiresAt: expiry, Expired: !trigger.CreatedAt.Before(expiry),
+			ConversationValidUntil: reply.CreatedAt.Add(10 * time.Minute), PendingObligations: c.ExpectedSlots,
+			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
+				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID, Kind: c.InteractionKind, ExpectedSlots: c.ExpectedSlots}},
+		})
+	}
+	slices.SortStableFunc(in.turns, func(a, b contracts.InteractionSnapshot) int { return b.LastActivityAt.Compare(a.LastActivityAt) })
+	if p := in.participant; p != nil {
+		if len(p.Memories) > 8 {
+			return SyntheticParticipationInput{}, invalid
+		}
+		normalized := &contracts.SyntheticParticipant{DisplayName: shadowClip(strings.Join(strings.Fields(p.DisplayName), " "), 64)}
+		for _, m := range p.Memories {
+			if strings.TrimSpace(m.Kind) == "" || strings.TrimSpace(m.Value) == "" {
+				return SyntheticParticipationInput{}, invalid
+			}
+			fact := participantMemory(m.Kind, m.Value)
+			normalized.Memories = append(normalized.Memories, contracts.SyntheticMemory{Kind: fact.Kind, Value: fact.Value})
+		}
+		in.participant = normalized
+		if normalized.DisplayName != "" {
+			in.mentionNames[trigger.SenderID] = normalized.DisplayName
+		}
+	}
+	return in, nil
+}
+
+func (s *syntheticPreview) Evaluate(ctx context.Context, sample contracts.SyntheticCase) (contracts.SyntheticDecision, error) {
+	in, err := PrepareSyntheticParticipation(sample, s.role, s.engine)
+	if err != nil {
+		return contracts.SyntheticDecision{}, err
+	}
+	return s.evaluate(ctx, sample.ID, in)
+}
+
+func (s *syntheticPreview) evaluate(ctx context.Context, id string, in SyntheticParticipationInput) (contracts.SyntheticDecision, error) {
+	if err := ctx.Err(); err != nil {
+		return contracts.SyntheticDecision{}, err
+	}
+	start := time.Now()
+	out := contracts.SyntheticDecision{ID: id, Status: "complete", ToolLimit: syntheticToolLimit}
+	meta := ParticipationMetadata(in.Input)
+	if in.Policy.ReplyMode != scope.ModeIntentBased {
+		rule := domain.EvaluateParticipationRules(in.Input, domain.Classification{}, meta)
+		out.Outcome, out.Reason, out.DecisionSource, out.LatencyMS = string(rule.Action), rule.ReasonCode, "policy", time.Since(start).Milliseconds()
+		return out, nil
+	}
+	if s.model == nil {
+		return contracts.SyntheticDecision{}, contracts.ErrSyntheticUnavailable
+	}
+	window, err := in.Window()
+	if err != nil {
+		return contracts.SyntheticDecision{}, err
+	}
+	modelName := ""
+	if identity, ok := s.model.(interface{ ParticipationModelIdentity() (string, string) }); ok {
+		_, modelName = identity.ParticipationModelIdentity()
+	}
+	if in.participant != nil {
+		out.MemoryHits = len(in.participant.Memories)
+	}
+	call := func(req contracts.GroupParticipationRequest, timeout time.Duration) ([]byte, *contracts.SyntheticModelCall, error) {
+		req = in.WithParticipant(window, req)
+		stage, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		started := time.Now()
+		var raw []byte
+		var usage domain.SemanticUsage
+		var err error
+		requests := 1
+		if observed, ok := s.model.(interface {
+			GroupParticipationObserved(context.Context, contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, int, error)
+		}); ok {
+			raw, usage, requests, err = observed.GroupParticipationObserved(stage, req)
+		} else {
+			raw, usage, err = s.model.GroupParticipation(stage, req)
+		}
+		info := &contracts.SyntheticModelCall{Model: modelName, Requests: requests, InputTokens: usage.InputValue(), OutputTokens: usage.OutputValue(), LatencyMS: time.Since(started).Milliseconds()}
+		if err != nil {
+			info.Failure = syntheticModelFailure(err)
+			if errors.Is(stage.Err(), context.DeadlineExceeded) {
+				info.Failure = "timeout"
+				err = context.DeadlineExceeded
+			}
+		}
+		out.ModelRequests += requests
+		return raw, info, err
+	}
+	answer, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
+		raw, info, err := call(GroupParticipationRequest(window), SyntheticFirstTimeout)
+		out.FirstCall = info
+		return raw, err
+	}, func(review ParticipationReview) ([]byte, error) {
+		raw, info, err := call(review.Request(), SyntheticReviewTimeout)
+		out.ReviewCall = info
+		return raw, err
+	})
+	if ctx.Err() != nil {
+		return contracts.SyntheticDecision{}, ctx.Err()
+	}
+	if err != nil || !answer.Available && audit.First == nil {
+		out.Status, out.Failure = "failed", answer.FailureCode
+	}
+	aliases := map[string]string{}
+	for _, msg := range window.Messages {
+		aliases[msg.ID] = in.alias(msg.PlatformMessageID)
+	}
+	out.First, out.Review, out.Final = syntheticJudgment(audit.First, aliases), syntheticJudgment(audit.Reviewed, aliases), syntheticJudgment(audit.Final, aliases)
+	out.ReviewStatus, out.VerificationUsed, out.ConflictReasons = audit.ReviewStatus, out.ReviewCall != nil && out.ReviewCall.Requests > 0, audit.ConflictReasons
+	applySyntheticAudit(&out, audit, aliases)
+	final := domain.EvaluateParticipationRules(in.Input, answer, meta)
+	out.Outcome, out.Reason = string(final.Action), final.ReasonCode
+	if audit.First != nil {
+		out.FirstOutcome = string(domain.EvaluateParticipationRules(in.Input, FirstDialogueParticipation(window, *audit.First), meta).Action)
+	}
+	if p := answer.GroupParticipation; p != nil {
+		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
+		out.BoundSourceID, out.BoundReplyID = in.alias(p.BoundSourceMessageID), in.alias(p.BoundReplyMessageID)
+		if p.CandidateBound {
+			for _, c := range in.turns {
+				if c.CompletedTurns[0].SourceMessageRowID == p.BoundSourceMessageID && c.CompletedTurns[0].ReplyMessageRowID == p.BoundReplyMessageID {
+					out.FocusCandidateID = c.ID
+					break
+				}
+			}
+		}
+		for _, messageID := range p.EvidenceMessageIDs {
+			if alias := in.alias(messageID); alias != "" {
+				out.EvidenceMessageIDs = append(out.EvidenceMessageIDs, alias)
+			}
+		}
+	}
+	out.LatencyMS = time.Since(start).Milliseconds()
+	return out, nil
+}
+
+// Window projects the fictional evidence through the same builder used by the live policy.
+// Window 通过实时策略所用的窗口构建器投影虚构证据。
+func (in SyntheticParticipationInput) Window() (RelationShadowInput, error) {
+	window, err := BuildRelationShadowInput(in.Input, in.turns)
+	if err != nil {
+		return RelationShadowInput{}, contracts.ErrInvalidSyntheticCase
+	}
+	if in.imageDescription != "" {
+		window.CurrentImage = (&domain.IntentImageEvidence{Status: domain.IntentImageDescribed, Description: in.imageDescription}).ModelEvidence()
+	}
+	return window, nil
+}
+
+// WithParticipant attaches fictional background to the triggering speaker's projected alias.
+// WithParticipant 将虚构背景绑定到触发消息发言者的投影别名。
+func (in SyntheticParticipationInput) WithParticipant(window RelationShadowInput, req contracts.GroupParticipationRequest) contracts.GroupParticipationRequest {
+	if in.participant == nil {
+		return req
+	}
+	for _, msg := range window.Messages {
+		if msg.ID != window.TriggerID {
+			continue
+		}
+		participant := &domain.ParticipantContext{
+			Alias: msg.Sender, QQID: "1000000000",
+			DisplayName: in.participant.DisplayName,
+		}
+		for _, fact := range in.participant.Memories {
+			participant.Memories = append(participant.Memories, domain.ParticipantMemory(fact))
+		}
+		req.Participant, req.UsesParticipantContext, req.SpeakerBackgroundByAlias = participant, true, true
+		break
+	}
+	return req
+}
+
+func (in SyntheticParticipationInput) alias(id int64) string {
+	if id <= 0 || id > int64(len(in.aliases)) {
+		return ""
+	}
+	return in.aliases[id-1]
+}
+
+func syntheticAliases(refs []string, aliases map[string]string) []string {
+	var out []string
+	for _, ref := range refs {
+		if alias := aliases[ref]; alias != "" {
+			out = append(out, alias)
+		}
+	}
+	return out
+}
+
+func syntheticJudgment(d *domain.ParticipationDecision, aliases map[string]string) *contracts.SyntheticJudgment {
+	if d == nil {
+		return nil
+	}
+	return &contracts.SyntheticJudgment{Addressee: d.Addressee, Relation: d.Relation, ResponseNeed: d.ResponseNeed, ReplyPath: string(d.ReplyPath), Control: d.Control, EvidenceMessageIDs: syntheticAliases(d.Refs, aliases)}
+}
+
+func syntheticModelFailure(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, contracts.ErrParticipationInvalidAnswer):
+		return "invalid_answer"
+	default:
+		return "model_unavailable"
+	}
+}
+
+func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.SyntheticCase) (contracts.SyntheticReply, error) {
+	in, err := PrepareSyntheticParticipation(sample, s.role, s.engine)
+	if err != nil {
+		return contracts.SyntheticReply{}, err
+	}
+	decision, err := s.evaluate(ctx, sample.ID, in)
+	if err != nil {
+		return contracts.SyntheticReply{}, err
+	}
+	out := contracts.SyntheticReply{Decision: decision, Status: "silent", ToolLimit: syntheticToolLimit}
+	if decision.Status == "failed" {
+		out.Status = "decision_failed"
+		return out, nil
+	}
+	if decision.Outcome != string(domain.DecisionReply) {
+		return out, nil
+	}
+	if decision.ReplyPath == string(domain.ReplyPathToolMedia) {
+		out.Status = "tool_limited"
+		return out, nil
+	}
+	if s.generate == nil {
+		return contracts.SyntheticReply{}, contracts.ErrSyntheticUnavailable
+	}
+	in.Task.ReplyPath = domain.ReplyPath(decision.ReplyPath)
+	reply := contracts.SyntheticReplyInput{Task: in.Task, BotName: in.BotName, Participant: in.participant, ImageDescription: in.imageDescription, MentionNames: in.mentionNames}
+	if in.Task.ReplyPath != domain.ReplyPathOrdinary {
+		for _, message := range in.Recent {
+			if in.Task.Kind != "private" || message.IsSelf(in.Task.BotID) || message.SenderID == in.Task.TargetID {
+				reply.History = append(reply.History, message)
+			}
+		}
+	}
+	generated, err := s.generate(ctx, reply)
+	if ctx.Err() != nil {
+		return contracts.SyntheticReply{}, ctx.Err()
+	}
+	out.Generation = &generated.Call
+	if err != nil || strings.TrimSpace(generated.Text) == "" {
+		out.Status = "generation_failed"
+		if out.Generation.Failure == "" {
+			out.Generation.Failure = "empty_reply"
+		}
+		if err != nil {
+			out.Generation.Failure = syntheticModelFailure(err)
+		}
+		return out, nil
+	}
+	out.Status, out.Text = "generated", strings.TrimSpace(generated.Text)
+	return out, nil
+}
+
+func applySyntheticAudit(out *contracts.SyntheticDecision, audit domain.DialogueAudit, aliases map[string]string) {
+	out.DecisionSource, out.FinalStage, out.ConversationState = audit.DecisionSource, audit.FinalStage, audit.ConversationState
+	out.ResponseObligation, out.ObligationBlock = audit.ResponseObligation, audit.ObligationBlock
+	out.ObligationRefs = syntheticAliases(audit.ObligationRefs, aliases)
+	out.ReviewVeto = audit.ReviewVeto
+	out.ReviewEvidence = syntheticAliases(audit.EvidenceRefs, aliases)
+	if out.FirstCall != nil && audit.First == nil && out.FirstCall.Failure == "" {
+		out.FirstCall.Failure = "invalid_answer"
+	}
+	if out.ReviewCall != nil && audit.ReviewStatus == "invalid_answer" && out.ReviewCall.Failure == "" {
+		out.ReviewCall.Failure = "invalid_answer"
+	}
+}

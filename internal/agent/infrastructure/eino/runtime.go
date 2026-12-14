@@ -72,6 +72,9 @@ type Config struct {
 	SensitiveHandlers []callbacks.Handler
 
 	PlainReplyReasoningEffort string
+	// BeforeDispatch can restrict model HTTP attempts for a dedicated runtime.
+	// BeforeDispatch 可限制专用运行时的模型 HTTP 尝试。
+	BeforeDispatch func() bool
 }
 
 // maxCachedModels bounds the per-token-budget model cache. A request may set
@@ -136,6 +139,9 @@ func NewRuntime(ctx context.Context, cfg Config) (*Runtime, error) {
 			// Disable transport replay before handing the guarded body to the native transport.
 			// 将受守卫的请求体交给原生传输前，禁止传输层重放。
 			request.GetBody = nil
+			if cfg.BeforeDispatch != nil && !cfg.BeforeDispatch() {
+				return errors.New("agent: generation request limit reached")
+			}
 			return memorycontracts.ValidateRunReads(request.Context())
 		},
 	}
@@ -420,6 +426,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			result.Text = message.Content
 		}
 		if usage := message.ResponseMeta; usage != nil && usage.Usage != nil {
+			result.UsageKnown = true
 			result.InputUsage += int64(usage.Usage.PromptTokens)
 			result.OutputUsage += int64(usage.Usage.CompletionTokens)
 		}

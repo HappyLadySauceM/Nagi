@@ -19,6 +19,7 @@ import (
 	botapp "github.com/HappyLadySauceM/Nagi/internal/bot/application"
 	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/internal/nagimcp"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 
@@ -171,7 +172,15 @@ func Run(ctx context.Context, opts options.Options) error {
 	apiDone := make(chan struct{})
 	apiErrs := make(chan error, 1)
 	if cfg.Server.Enabled {
-		server := NewAPIServer(cfg.Server.Listen, router.New(svcCtx, logger), logger)
+		handler := router.New(svcCtx, logger)
+		if token := os.Getenv(nagimcp.TokenEnv); token != "" {
+			handler, err = nagimcp.Mount(handler, nagimcp.NewServer(assembly.BuildSyntheticPreview(cfg, rt.SettingsProvider)),
+				token, os.Getenv(nagimcp.OriginEnv), cfg.Server.AdminToken, cfg.Memory.ResearchToken)
+			if err != nil {
+				return err
+			}
+		}
+		server := NewAPIServer(cfg.Server.Listen, handler, logger)
 		go func() {
 			defer close(apiDone)
 			if err := server.Run(runCtx); err != nil {
