@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/types/common"
 	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
+	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
@@ -305,6 +306,10 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 			if len(fields) > 0 {
 				event.Output, _ = json.Marshal(fields)
 			}
+		case "agent.material_use":
+			if fields := replySubjectMetadata(output, retained); len(fields) > 0 {
+				event.Output, _ = json.Marshal(fields)
+			}
 		case "tool.execute":
 			event.Input = auditMetadata(input, "tool")
 		}
@@ -331,7 +336,7 @@ type replyMemoryAudit struct {
 }
 
 func replyContextMetadata(input, output map[string]json.RawMessage, retained bool) map[string]any {
-	fields := map[string]any{}
+	fields := replySubjectMetadata(output, retained)
 	if output["history_requested"] != nil {
 		var requested, allowed bool
 		if json.Unmarshal(output["history_requested"], &requested) == nil && json.Unmarshal(input["history_allowed"], &allowed) == nil {
@@ -371,6 +376,62 @@ func replyContextMetadata(input, output map[string]json.RawMessage, retained boo
 	if len(reads) > 0 {
 		fields["memory_reads"] = reads
 		fields["evidence_retained"] = retained
+	}
+	return fields
+}
+
+func replySubjectMetadata(output map[string]json.RawMessage, retained bool) map[string]any {
+	fields := map[string]any{}
+	var subjects []agentcontracts.ReplySubjectAudit
+	if json.Unmarshal(output["subject_materials"], &subjects) != nil || len(subjects) == 0 || len(subjects) > 4 {
+		return fields
+	}
+	subjects = slices.DeleteFunc(subjects, func(subject agentcontracts.ReplySubjectAudit) bool {
+		switch subject.Source {
+		case agentcontracts.MaterialSpeaker, agentcontracts.MaterialSameGroup, agentcontracts.MaterialGroup, "unresolved":
+		default:
+			return true
+		}
+		return subject.Adopted < 0 || subject.Adopted > 3 || subject.LiteralReuse < 0 || subject.LiteralReuse > subject.Adopted
+	})
+	for i := range subjects {
+		subject := &subjects[i]
+		if subject.Alias != "当前群" {
+			number, ok := strings.CutPrefix(subject.Alias, "member_")
+			id, err := strconv.Atoi(number)
+			if !ok || err != nil || id < 0 || strconv.Itoa(id) != number {
+				subject.Alias = ""
+			}
+		}
+		switch subject.Category {
+		case "game", "hobby", "food", "drink", "general":
+		default:
+			subject.Category = ""
+		}
+		switch subject.EvidenceKind {
+		case "self", "mention", "quote", "continuation":
+		default:
+			subject.EvidenceKind = ""
+		}
+		switch subject.Outcome {
+		case agentcontracts.MaterialDenied, agentcontracts.MaterialNoMatch, agentcontracts.MaterialUnverified,
+			agentcontracts.MaterialMatched, agentcontracts.MaterialError, agentcontracts.MaterialNotQueried:
+		default:
+			subject.Outcome = agentcontracts.MaterialNotQueried
+		}
+		if !retained {
+			subject.Alias, subject.Adopted, subject.LiteralReuse = "", 0, 0
+			if subject.Outcome == agentcontracts.MaterialMatched {
+				subject.Outcome = agentcontracts.MaterialUnverified
+			}
+		}
+	}
+	if len(subjects) > 0 {
+		fields["subject_materials"], fields["evidence_retained"] = subjects, retained
+	}
+	var draft int
+	if json.Unmarshal(output["draft"], &draft) == nil && draft >= 1 && draft <= 2 {
+		fields["draft"] = draft
 	}
 	return fields
 }

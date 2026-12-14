@@ -783,3 +783,26 @@ func TestMergedInputGenerationRechecksPolicyAfterDial(t *testing.T) {
 		t.Fatalf("request reached upstream after revocation: hits=%d err=%v", hits.Load(), err)
 	}
 }
+
+func TestGenerationDiscardsInvalidSubjectEvidenceAtFirstWrite(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	runtime, err := NewRuntime(t.Context(), Config{BaseURL: server.URL, Model: "fixture", APIKey: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := intentcontracts.WithReplyInputDisclosure(t.Context(), func(context.Context, func() error) error {
+		return intentcontracts.ErrReplyInputPolicyChanged
+	})
+	_, err = runtime.Run(ctx, contracts.Request{PlainReply: true, Messages: []contracts.Message{
+		{Role: "system", Content: "虚构主体资料"},
+		{Role: "user", Content: "你知道她喜欢什么吗？"},
+	}})
+	if !errors.Is(err, intentcontracts.ErrReplyInputPolicyChanged) || calls.Load() != 0 {
+		t.Fatalf("generation accepted withdrawn proof: err=%v upstream calls=%d", err, calls.Load())
+	}
+}

@@ -14,6 +14,7 @@ import (
 	scopecontracts "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent"
 	eo "github.com/HappyLadySauceM/Nagi/pkg/db/ent/agentoutboundmessage"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -483,7 +484,7 @@ func (r *Repo) Reserve(ctx context.Context, in domain.ReserveInput) (domain.Reco
 		if sealed.RowsAffected() != 1 {
 			return domain.Record{}, domain.ErrInvalidSettlement
 		}
-	} else if !control && record.ToolCallID != "" && record.ToolCallID != "final" {
+	} else if !control && record.ToolCallID != "" && record.ToolCallID != "final" && !strings.HasPrefix(record.ToolCallID, "final:draft:2") {
 		if _, err := tx.Exec(ctx, `UPDATE agent_outbound_messages o SET resume_digest=`+resumeDigestSQL+`
  WHERE o.id=$1 AND EXISTS(SELECT 1 FROM message_jobs j JOIN group_topic_inputs i ON i.route_id=j.incoming_message_id WHERE j.id=o.job_id)`, record.ID); err != nil {
 			return domain.Record{}, err
@@ -859,7 +860,7 @@ func (r *Repo) cancelPrepared(ctx context.Context, id, claim string, pendingRepl
 	result, err := tx.Exec(ctx, `WITH cancelled AS (
  UPDATE agent_outbound_messages o SET status='cancelled',updated_at=clock_timestamp(),
  error_code=CASE WHEN $3 AND o.platform_message_id IS NULL AND o.target_kind='group' AND NOT (o.payload ? 'cross_group_fact')
-  AND (o.action='send_group_msg' AND o.tool_call_id ~ '^final(:part:1)?(:inputs:[1-9][0-9]*)?$' AND NOT (o.payload ? 'params')
+  AND (o.action='send_group_msg' AND o.tool_call_id ~ '^final(:part:1|:draft:2)?(:inputs:[1-9][0-9]*)?$' AND NOT (o.payload ? 'params')
    OR o.action IN ('send_msg','send_group_msg') AND o.tool_call_id ~ '^explicit:v1:[0-9a-f]{64}(:inputs:[1-9][0-9]*)?$' AND o.payload ? 'params')
   AND NOT EXISTS(SELECT 1 FROM messages WHERE outbound_id=o.id)
   AND EXISTS(SELECT 1 FROM conversations c WHERE c.id=o.conversation_id AND c.kind='group' AND c.target_id=o.target_id)

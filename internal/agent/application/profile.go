@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,27 +27,6 @@ func (r *Replier) replyCore(ctx context.Context, task intentdomain.Task, policy 
 	defer span.End()
 	loadCtx, cancel := context.WithTimeout(loadCtx, 50*time.Millisecond)
 	defer cancel()
-	if task.ReplyPlan != nil {
-		reader, ok := r.memory.(memory.ProfileReader)
-		if !ok || !task.ReplyPlan.NeedsInformation("personal_memory") {
-			return memory.CoreSnapshot{}
-		}
-		items, err := reader.PersonalProfile(loadCtx, in)
-		if err != nil || loadCtx.Err() != nil {
-			span.SetStatus(codes.Error, "personal profile unavailable")
-			return memory.CoreSnapshot{}
-		}
-		memory.TrackProfile(ctx, reader, in, items)
-		if merged {
-			items = slices.DeleteFunc(slices.Clone(items), func(item memory.ProfileItem) bool { return item.Portable })
-		}
-		if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
-			for _, item := range items {
-				usage.NoteMemoryRead(item.ID)
-			}
-		}
-		return memory.CoreSnapshot{Personal: items}
-	}
 	reader, ok := r.memory.(memory.CoreReader)
 	if !ok || merged {
 		return memory.CoreSnapshot{}

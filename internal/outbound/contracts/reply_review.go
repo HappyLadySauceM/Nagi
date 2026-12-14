@@ -35,3 +35,16 @@ func BeforeOtherWrite(ctx context.Context) func(context.Context) error {
 	fence, _ := ctx.Value(beforeOtherWriteKey{}).(func(context.Context) error)
 	return fence
 }
+
+type draftRevalidationKey struct{}
+
+// WithDraftRevalidation tells the ledger that the live caller can replace an unwritten stale draft.
+// WithDraftRevalidation 告知台账当前调用方可以替换尚未写出的失效草稿。
+func WithDraftRevalidation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, draftRevalidationKey{}, true)
+}
+
+func DraftRevalidation(ctx context.Context) bool {
+	enabled, _ := ctx.Value(draftRevalidationKey{}).(bool)
+	return enabled
+}

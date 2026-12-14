@@ -237,3 +237,33 @@ func TestV3UnavailableDirectRequiresStructuredRecipient(t *testing.T) {
 		})
 	}
 }
+
+func TestAmbiguousPreferenceRequiresDirectQuestionForClarification(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, addressee, relation, participation string
+		want                                           Decision
+	}{
+		{"open group question", "group", "group", GroupRelationOpen, ParticipationOptional, DecisionSilent},
+		{"direct group question", "group", "bot", GroupRelationDirected, ParticipationRequired, DecisionReply},
+		{"private question", "private", "unknown", GroupRelationDirected, ParticipationRequired, DecisionReply},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := withEngine(testInput(tc.kind, testPolicy()), testEngine())
+			in.GroupParticipation, in.Policy.StoreMessages, in.Policy.AllowHistoryRead, in.Policy.AllowProactive = true, true, true, true
+			in.Task.BotID, in.Task.TargetID = 100, 9
+			in.Task.Message = Message{SenderID: 9, MessageID: 10, Text: "小青喜欢玩什么？"}
+			classification := Classification{Available: true, GroupParticipation: &GroupParticipationResult{
+				Status: "complete", DialogueVersion: DialogueVersion, SubjectResolution: SubjectAmbiguous,
+				Addressee: tc.addressee, Relation: tc.relation, Participation: tc.participation,
+				MessageState: MessageStateComplete, IncrementalValue: "useful", Resolution: "unresolved",
+			}}
+			rule := EvaluateHardRules(in, classification, MetadataSignals{PrivateQuestion: tc.kind == "private"})
+			if rule.Action != tc.want {
+				t.Fatalf("ambiguous subject got %s/%s, want %s", rule.Action, rule.ReasonCode, tc.want)
+			}
+			if rule.Action == DecisionReply && PlanReply(rule.Action, classification.GroupParticipation).ReplyStyle != ReplyStyleClarify {
+				t.Fatal("ambiguous subject must ask for clarification")
+			}
+		})
+	}
+}

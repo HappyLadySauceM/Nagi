@@ -192,11 +192,41 @@ func (r *Replier) currentBotName(ctx context.Context) string {
 // ExecuteReply 复核作用域、构建上下文、生成、净化，经投递台账发送并记录回复。
 // 采用关闭式失败：生成出错或台账不可用就不发送；预算拒绝则直接结束任务而不发送。
 func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, history []intentdomain.Message) error {
-	if task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationSilent {
+	plan := task.ReplyPlan
+	if plan != nil && (plan.Participation == intentdomain.ParticipationSilent ||
+		task.Kind == "group" && (plan.Addressee == "unknown" || plan.Addressee == "other" ||
+			plan.SubjectResolution == intentdomain.SubjectAmbiguous && plan.Addressee != "bot")) {
 		return nil
 	}
-	ctx, cancelMedia := context.WithTimeout(ctx, 180*time.Second)
-	defer cancelMedia()
+	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+	ctx = auditcontracts.WithSideEffectState(ctx)
+	for draft := 0; ; draft++ {
+		err := r.executeDraft(ctx, task, history, draft)
+		if !replyDraftInvalid(err) {
+			return err
+		}
+		if auditcontracts.SideEffectOccurred(ctx) {
+			return errors.Join(outbounddomain.ErrPartialDelivery, err)
+		}
+		if draft == 1 || ctx.Err() != nil || plan == nil {
+			return errors.Join(intentcontracts.ErrReplyDraftInvalid, err)
+		}
+	}
+}
+
+func replyDraftInvalid(err error) bool {
+	return errors.Is(err, memorycontracts.ErrReadChanged) || errors.Is(err, intentcontracts.ErrReplyInputPolicyChanged)
+}
+
+func validateReplyDraft(ctx context.Context) error {
+	if err := intentcontracts.CheckReplyPlan(ctx); err != nil {
+		return err
+	}
+	return memorycontracts.ValidateRunReads(ctx)
+}
+
+func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, draft int) error {
 	ctx = observability.WithContentState(ctx)
 	ctx = memorycontracts.WithReplyJob(ctx, task.JobID, task.ClaimToken)
 	ctx = outboundcontracts.WithDecisionReplyMode(ctx, string(task.ReplyMode))
@@ -223,9 +253,13 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}
 		history = nil
 	}
+	unplannedGroup := task.ReplyPlan == nil && task.Kind == "group" && (task.ReplyParticipation || task.ReplyMode != "")
 	history = plannedHistory(task, history)
+	if unplannedGroup || restrictedSubjectReply(task) {
+		history = nil
+	}
 	plainReply := ordinaryGroupReply(task)
-	disableTools := task.ReplyPlan != nil && !planTools(task.ReplyPlan)
+	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan)
 	contextEvent, auditErr := auditcontracts.StartEvent(ctx, "agent.context", map[string]any{
 		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead, "reply_path": task.ReplyPath, "plain_reply": plainReply,
 	})
@@ -238,10 +272,11 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	phaseStart := time.Now()
 	ctx = memorycontracts.WithRunReads(ctx)
 	if task.ReplyPlan != nil {
+		ctx = outboundcontracts.WithDraftRevalidation(ctx)
 		firstSend := outboundcontracts.FirstSendReview(ctx)
 		otherWrite := outboundcontracts.BeforeOtherWrite(ctx)
 		ctx = outboundcontracts.WithFirstSendReview(ctx, func(sendCtx context.Context) error {
-			if err := memorycontracts.ValidateRunReads(sendCtx); err != nil {
+			if err := validateReplyDraft(sendCtx); err != nil {
 				return err
 			}
 			if firstSend != nil {
@@ -250,7 +285,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			return nil
 		})
 		ctx = outboundcontracts.WithBeforeOtherWrite(ctx, func(sendCtx context.Context) error {
-			if err := memorycontracts.ValidateRunReads(sendCtx); err != nil {
+			if err := validateReplyDraft(sendCtx); err != nil {
 				return err
 			}
 			if otherWrite != nil {
@@ -259,34 +294,31 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			return nil
 		})
 	}
-	core := r.replyCore(ctx, task, policy, merged)
-	memories := core.Memories
-	var evidence []replyMemoryEvidence
+	var core memorycontracts.CoreSnapshot
+	var materials agentcontracts.ReplyMaterials
+	var memories []memorycontracts.RecallItem
+	var profile []memorycontracts.ProfileItem
 	if task.ReplyPlan != nil {
-		var recalled []memorycontracts.RecallItem
-		recalled, evidence = r.recallPlannedMemories(ctx, task, policy, history, merged)
-		memories = append(recalled, memories...)
-	} else if task.ReplyPath != intentdomain.ReplyPathOrdinary && !task.IndependentQuestion && !merged {
-		for _, recalled := range r.recallMemories(ctx, task, policy, history) {
-			if !slices.ContainsFunc(memories, func(item memorycontracts.RecallItem) bool { return item.MemoryID == recalled.MemoryID }) {
-				memories = append(memories, recalled)
-			}
+		materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged)
+		if len(materials.Subjects) > 0 && materials.Subjects[0].Source == "unresolved" {
+			updated := *task.ReplyPlan
+			updated.ReplyStyle, updated.SubjectResolution = intentdomain.ReplyStyleClarify, intentdomain.SubjectAmbiguous
+			updated.MemorySubjects = nil
+			task.ReplyPlan = &updated
+			disableTools = true
+			history = nil
 		}
-	}
-	memories = boundMemories(memories)
-	for i := range evidence {
-		for _, item := range memories {
-			if item.SubjectType == evidence[i].SubjectType && item.SubjectID == evidence[i].subjectID {
-				evidence[i].Usable++
-				strength := string(item.Memory.EvidenceKind)
-				if strength == "" {
-					strength = "unspecified"
-				}
-				if !slices.Contains(evidence[i].Strength, strength) {
-					evidence[i].Strength = append(evidence[i].Strength, strength)
+	} else if !unplannedGroup {
+		core = r.replyCore(ctx, task, policy, merged)
+		memories, profile = core.Memories, core.Personal
+		if task.ReplyPath != intentdomain.ReplyPathOrdinary && !task.IndependentQuestion && !merged {
+			for _, recalled := range r.recallMemories(ctx, task, policy, history) {
+				if !slices.ContainsFunc(memories, func(item memorycontracts.RecallItem) bool { return item.MemoryID == recalled.MemoryID }) {
+					memories = append(memories, recalled)
 				}
 			}
 		}
+		memories = boundMemories(memories)
 	}
 	if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
 		for _, item := range memories {
@@ -301,16 +333,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			break
 		}
 	}
-	profile := core.Personal
 	if plan := task.ReplyPlan; plan != nil && plan.ReplyStyle == intentdomain.ReplyStyleAnswerQuestion &&
-		!planTools(plan) && len(memories)+len(profile)+len(history) == 0 &&
+		!planTools(plan) && len(materials.Subjects)+len(history) == 0 &&
 		(plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory") || plan.NeedsInformation("history")) {
 		updated := *plan
 		updated.ReplyStyle = intentdomain.ReplyStyleAdmitUnknown
 		task.ReplyPlan = &updated
 	}
 	phaseMS["memory_recall"] = time.Since(phaseStart).Milliseconds()
-	if len(profile) > 0 || len(core.Memories) > 0 {
+	if len(profile) > 0 || len(core.Memories) > 0 || len(materials.Subjects) > 0 {
 		observability.SuppressContent(ctx)
 	}
 	reader, _ := r.memory.(memorycontracts.DetailReader)
@@ -328,6 +359,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 				return memorycontracts.ErrReadChanged
 			}
 			return nil
+		})
+	}
+
+	if len(memorycontracts.ReadDependencies(ctx)) > 0 && intentcontracts.ReplyInputDisclosure(ctx) == nil && task.ReplyPlan != nil {
+		ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(call context.Context, write func() error) error {
+			if err := validateReplyDraft(call); err != nil {
+				return err
+			}
+			return write()
 		})
 	}
 
@@ -352,14 +392,22 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			}
 		}
 		ids := obdomain.MentionIDs(segments...)
+		if task.ReplyPlan != nil {
+			for _, subject := range task.ReplyPlan.MemorySubjects {
+				if !slices.Contains(ids, subject.UserID) {
+					ids = append(ids, subject.UserID)
+				}
+			}
+		}
 		sender := task.Message.SenderID
-		if sender > 0 && sender != task.BotID && !slices.Contains(ids, sender) {
+		useSpeakerName := !unplannedGroup && !restrictedSubjectReply(task) && sender > 0 && sender != task.BotID
+		if useSpeakerName && !slices.Contains(ids, sender) {
 			ids = append(ids, sender)
 		}
 		if len(ids) > 0 {
 			names, err := r.mentionNames(ctx, task.BotID, task.TargetID, ids)
 			mentionNames = names
-			if err == nil && sender > 0 && sender != task.BotID {
+			if err == nil && useSpeakerName {
 				rawName := names[sender]
 				senderDisplayName = replyDisplayName(rawName)
 				if senderDisplayName != rawName {
@@ -372,11 +420,15 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	if senderDisplayName != "" {
 		observability.SuppressContent(ctx)
 	}
-	messages, replyPrompt := r.buildMessages(ctx, task, history, memories, marker, currentSegments, mentionNames, profile, senderDisplayName)
+	promptMemories, promptProfile := memories, profile
+	if task.ReplyPlan != nil {
+		promptMemories, promptProfile = nil, nil
+	}
+	messages, replyPrompt := r.buildMessages(ctx, task, history, promptMemories, marker, currentSegments, mentionNames, promptProfile, senderDisplayName, materials)
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
-	if !plainReply && r.media != nil && !memorycontracts.CrossGroupReadUsed(ctx) {
+	if !plainReply && r.media != nil && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) {
 		remaining := 8
 		prepare := func(mediaCtx context.Context, segments []obdomain.Segment, text string) ([]media.Part, error) {
 			bounded := make([]obdomain.Segment, 0, len(segments))
@@ -465,13 +517,13 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	if task.ReplyPlan != nil {
-		if err := memorycontracts.ValidateRunReads(ctx); err != nil {
-			return errors.Join(err, auditcontracts.FinishEvent(ctx, contextEvent, "failed", "memory_authorization_changed", map[string]any{"memory_reads": evidence}))
+		if err := validateReplyDraft(ctx); err != nil {
+			return errors.Join(err, auditcontracts.FinishEvent(ctx, contextEvent, "failed", "memory_authorization_changed", map[string]any{"subject_materials": materials.Audit("", "")}))
 		}
 	}
 	if err := auditcontracts.FinishEvent(ctx, contextEvent, "succeeded", "", map[string]any{
 		"history_message_ids": historyIDs, "memory_hits": memoryHitMetadata(memories), "phase_ms": phaseMS,
-		"memory_snapshot_version": core.Version, "memory_reads": evidence,
+		"memory_snapshot_version": core.Version, "subject_materials": materials.Audit("", ""), "draft": draft + 1,
 		"history_requested": task.ReplyPlan.NeedsInformation("history"), "core_profile_usable": len(profile),
 	}); err != nil {
 		return err
@@ -551,7 +603,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
-	if plainReply && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
+	if plainReply && len(materials.Subjects) == 0 && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
 		task.ReplyPlan.Binding == nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.Participation != intentdomain.ParticipationOptional) {
 		limits := r.limitsFor(ctx, task)
 		if canSplitReply(limits) {
@@ -599,9 +651,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		ClaimToken:          task.ClaimToken,
 		Messages:            runtimeMessages,
 		PermissionOverrides: policy.ToolPermissions,
-		AllowHistoryRead:    policy.AllowHistoryRead,
-		AllowMemoryRead:     policy.AllowMemoryRead,
-		AllowMemoryWrite:    policy.AllowMemoryWrite,
+		AllowHistoryRead:    policy.AllowHistoryRead && !unplannedGroup && !restrictedSubjectReply(task),
+		AllowMemoryRead:     policy.AllowMemoryRead && !unplannedGroup && !restrictedSubjectReply(task),
+		AllowMemoryWrite:    policy.AllowMemoryWrite && !unplannedGroup && !restrictedSubjectReply(task),
 		MaxOutputTokens:     r.currentMaxTokens(ctx),
 		OnToolRun: func(run agentcontracts.ToolRun) {
 			toolMu.Lock()
@@ -636,6 +688,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	ctx = genCtx
+	if err == nil && task.ReplyPlan != nil {
+		err = validateReplyDraft(ctx)
+	}
 	if err == nil {
 		err = memorycontracts.ValidateCrossGroupOutput(ctx)
 	}
@@ -658,7 +713,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			failure["first_text_at"] = result.FirstTextAt
 		}
 		if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "generation_failed", failure); auditErr != nil {
-			return auditErr
+			return errors.Join(err, auditErr)
 		}
 		if firstSent {
 			err = errors.Join(outbounddomain.ErrPartialDelivery, err)
@@ -864,9 +919,23 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
-	sent, err := r.deliverReply(ctx, task, reply, suggestion, "final", policy.AllowHistoryRead)
+	slot := "final"
+	if draft > 0 {
+		slot = "final:draft:2"
+	}
+	sent, err := r.deliverReply(ctx, task, reply, suggestion, slot, policy.AllowHistoryRead)
 	if sent && err == nil {
 		r.noteDeliveredMemoryUse(reply, task.Message.Text, memories, profile)
+		if len(materials.Subjects) > 0 {
+			fields := map[string]any{"subject_materials": materials.Audit(reply, task.Message.Text), "draft": draft + 1}
+			event, auditErr := auditcontracts.StartEvent(ctx, "agent.material_use", nil)
+			if auditErr == nil {
+				auditErr = auditcontracts.FinishEvent(ctx, event, "succeeded", "", fields)
+			}
+			if auditErr != nil {
+				return auditcontracts.UnsafeToRetry("agent.material_use", auditErr)
+			}
+		}
 	}
 	return err
 }
@@ -876,7 +945,7 @@ func ordinaryGroupReply(task intentdomain.Task) bool {
 		return false
 	}
 	if p := task.ReplyPlan; p != nil {
-		if planTools(p) {
+		if planTools(p) && !restrictedSubjectReply(task) {
 			return false
 		}
 	} else if task.ReplyPath != intentdomain.ReplyPathOrdinary {
@@ -962,6 +1031,12 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 		Limits: r.limitsFor(ctx, task),
 	})
 	if err != nil {
+		if task.ReplyPlan != nil && len(memorycontracts.ReadDependencies(ctx)) > 0 {
+			if checkErr := validateReplyDraft(ctx); checkErr != nil {
+				reserveSpan.End()
+				return false, checkErr
+			}
+		}
 		var budget *outbounddomain.BudgetError
 		if errors.As(err, &budget) {
 			// A denied reservation is a policy outcome, not a job failure: the
@@ -1086,6 +1161,9 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 	}, record.ClaimToken)
 	status, messageID := outcome.Status, outcome.PlatformMessageID
 	if !status.Settleable() {
+		if task.ReplyPlan != nil && len(memorycontracts.ReadDependencies(ctx)) > 0 {
+			deliveryErr = errors.Join(deliveryErr, validateReplyDraft(ctx))
+		}
 		eventStatus, code := "failed", "delivery_unsettled"
 		var gate *outbounddomain.GateError
 		if errors.As(deliveryErr, &gate) && gate.Reason == outbounddomain.GateAddressCorrected {
@@ -1103,7 +1181,7 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 		if auditErr := auditcontracts.FinishEvent(ctx, deliveryEvent, eventStatus, code, map[string]any{
 			"status": status, "error": errorText(deliveryErr),
 		}); auditErr != nil {
-			return false, auditErr
+			return false, errors.Join(deliveryErr, auditErr)
 		}
 		if errors.Is(deliveryErr, authorizationRevoked) || errors.Is(deliveryErr, oneMessageOnly) {
 			return false, nil
@@ -1127,7 +1205,7 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 		r.logger.Warn("record outgoing reply failed", "error", err, "job_id", task.JobID)
 	}
 	r.logger.Info("reply executed", "job_id", task.JobID, "sent_status", status)
-	if slot != "final" && status != outbounddomain.StatusSent {
+	if strings.HasPrefix(slot, "final:part:") && status != outbounddomain.StatusSent {
 		if slot == "final:part:2" && status == outbounddomain.StatusFailed {
 			deliveryErr = errors.Join(outbounddomain.ErrPartialDelivery, deliveryErr)
 		}
@@ -1173,7 +1251,7 @@ func splitFinalFocus(text, marker string) (string, string) {
 // buildMessages assembles the system prompt, approved long-term memory,
 // authorized history and the current message.
 // buildMessages 组装系统提示、已批准长期记忆、授权历史与当前消息。
-func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, memories []memorycontracts.RecallItem, marker string, currentSegments []obdomain.Segment, mentionNames map[int64]string, profile []memorycontracts.ProfileItem, senderDisplayName string) ([]domain.ChatMessage, intentdomain.Prompt) {
+func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, memories []memorycontracts.RecallItem, marker string, currentSegments []obdomain.Segment, mentionNames map[int64]string, profile []memorycontracts.ProfileItem, senderDisplayName string, subjectMaterial ...agentcontracts.ReplyMaterials) ([]domain.ChatMessage, intentdomain.Prompt) {
 	name := r.currentBotName(ctx)
 	if name == "" {
 		name = "助手"
@@ -1199,6 +1277,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		writeReplyPlan(&runtimeText, task.ReplyPlan)
 	}
 	runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
+	for _, materials := range subjectMaterial {
+		runtimeText.WriteString(materials.Prompt())
+	}
 	if marker != "" && task.ReplyPlan.SocialTurn() && task.ReplyPlan.ReplyStyle != intentdomain.ReplyStyleListen {
 		fmt.Fprintf(&runtimeText, "只有在可见正文确实邀请当前发言人以后带回某条消息时，可另起末行，以 %s 加空格开头，紧跟 kind 为 invitation 的 JSON 对象。anchor 是正文连续原文，expected_slots 是其中一至四个被邀请分享的短语。以实际送达正文确认社交邀请。\n", marker)
 	} else if marker != "" && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || task.ReplyPlan.Participation != intentdomain.ParticipationOptional) {
@@ -1223,7 +1304,7 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		runtimeText.WriteString("\n")
 	}
 	prompt.TargetType = task.Kind
-	if ordinaryGroupReply(task) || task.Kind == "group" && task.ReplyPlan != nil && !planTools(task.ReplyPlan) {
+	if ordinaryGroupReply(task) || task.Kind == "group" && task.ReplyPlan != nil && (!planTools(task.ReplyPlan) || restrictedSubjectReply(task)) {
 		prompt = intentdomain.ReplySystemForPath(prompt, runtimeText.String(), intentdomain.ReplyPathOrdinary)
 	} else {
 		prompt = intentdomain.ReplySystem(prompt, runtimeText.String())
@@ -1244,10 +1325,23 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		}
 		messages = append(messages, domain.ChatMessage{
 			Role:    "user",
-			Content: markPlanMessage(task, m, fmt.Sprintf("[用户%d] %s", m.SenderID, obdomain.MentionText(replyMentionSegments(m), m.Text, mentionNames))),
+			Content: markPlanMessage(task, m, replySpeakerLabel(task, m.SenderID)+" "+subjectMentionText(task, replyMentionSegments(m), m.Text, mentionNames)),
 		})
 	}
-	currentText := fmt.Sprintf("[用户%d] %s", task.Message.SenderID, obdomain.MentionText(currentSegments, task.Message.Text, mentionNames))
+	currentText := replySpeakerLabel(task, task.Message.SenderID) + " " + subjectMentionText(task, currentSegments, task.Message.Text, mentionNames)
+	if task.ReplyPlan != nil {
+		for _, subject := range task.ReplyPlan.MemorySubjects {
+			if subject.EvidenceKind != intentdomain.SubjectQuote && subject.EvidenceKind != intentdomain.SubjectContinuation {
+				continue
+			}
+			label := "本轮引用的发言人"
+			if subject.EvidenceKind == intentdomain.SubjectContinuation {
+				label = "原请求查询的对象"
+			}
+			name := replyDisplayName(mentionNames[subject.UserID])
+			currentText += fmt.Sprintf("\n%s %s %s", label, subjectAlias(task, subject.UserID), name)
+		}
+	}
 	if senderDisplayName != "" {
 		name, _ := json.Marshal(senderDisplayName)
 		currentText += "\n群名片数据 " + string(name)
