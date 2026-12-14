@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
@@ -591,6 +592,9 @@ func privateRuntimeError(err error) error {
 	}
 	if errors.Is(err, memorycontracts.ErrReadChanged) {
 		return memorycontracts.ErrReadChanged
+	}
+	if errors.Is(err, intentcontracts.ErrReplyInputPolicyChanged) {
+		return intentcontracts.ErrReplyInputPolicyChanged
 	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled

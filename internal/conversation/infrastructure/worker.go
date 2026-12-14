@@ -494,6 +494,8 @@ func (w *Worker) process(ctx, shutdown context.Context, job domain.Job) {
 		var uncertain *auditcontracts.SideEffectUncertainError
 		if errors.Is(err, intentcontracts.ErrReplyResultUnknown) {
 			failureCode, maxAttempts = intentcontracts.ReplyResultUnknownCode, 1
+		} else if errors.Is(err, intentcontracts.ErrReplyDraftInvalid) {
+			failureCode, maxAttempts = "reply_draft_invalidated", 1
 		} else if errors.Is(err, outbound.ErrPartialDelivery) {
 			failureCode, maxAttempts = "partial", 1
 		} else if errors.Is(err, auditcontracts.ErrModelMediaStart) {

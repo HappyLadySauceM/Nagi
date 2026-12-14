@@ -2238,6 +2238,8 @@ func TestReplyPlanMemoryQueriesAreIndependentOfRouteAndMerge(t *testing.T) {
 			task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleAnswerQuestion, Action: "new"}
 			if tc.need {
 				task.ReplyPlan.InformationNeeds = []string{"personal_memory"}
+				task.ReplyPlan.SubjectResolution = intentdomain.SubjectResolved
+				task.ReplyPlan.MemorySubjects = []intentdomain.MemorySubject{{UserID: 200, Alias: "member_1", Category: "general", EvidenceKind: intentdomain.SubjectSelf}}
 			} else {
 				task.Message.Text = "帮我把上回这句改短：明天早上在 C 门右边路灯下见"
 			}
@@ -2275,7 +2277,7 @@ func TestReplyPlanMemoryQueriesAreIndependentOfRouteAndMerge(t *testing.T) {
 			}
 			err := r.ExecuteReply(ctx, task, nil)
 			if tc.revoke {
-				if !errors.Is(err, memorycontracts.ErrReadChanged) || runtime.calls != 0 || len(sender.group) != 0 {
+				if err != nil || runtime.calls != 1 || strings.Contains(runtime.req.Messages[0].Content, personal) || len(sender.group) != 1 {
 					t.Fatalf("revoked evidence reached generation or send: %v, %d, %v", err, runtime.calls, sender.group)
 				}
 				return
@@ -2293,7 +2295,7 @@ func TestReplyPlanMemoryQueriesAreIndependentOfRouteAndMerge(t *testing.T) {
 				t.Fatalf("unexpected generation request: %+v", runtime.req)
 			}
 			var output struct {
-				MemoryReads []replyMemoryEvidence `json:"memory_reads"`
+				MemoryReads []agentcontracts.ReplySubjectAudit `json:"subject_materials"`
 			}
 			if err := json.Unmarshal(audit.finished[0].Output, &output); err != nil {
 				t.Fatal(err)
@@ -2303,8 +2305,8 @@ func TestReplyPlanMemoryQueriesAreIndependentOfRouteAndMerge(t *testing.T) {
 					t.Fatalf("missing requested memory audit: %+v", output)
 				}
 				evidence := output.MemoryReads[0]
-				if evidence.Allowed != tc.allowed || evidence.Queried != tc.allowed ||
-					(evidence.Usable == 1) != tc.hit || (evidence.SubjectHits == 1) != tc.hit {
+				if evidence.Queried != tc.allowed || (evidence.Outcome == agentcontracts.MaterialDenied) == tc.allowed ||
+					(evidence.Adopted == 1) != tc.hit {
 					t.Fatalf("incorrect evidence audit: %+v", evidence)
 				}
 			} else if len(output.MemoryReads) != 0 {
@@ -2415,46 +2417,78 @@ func TestSocialReplyGuidanceAndReceiptFocus(t *testing.T) {
 type plannedPreferenceMemoryReader struct {
 	*fakeMemoryReader
 	replierMemoryDetailReader
+	shared      memorycontracts.SharedPreferenceResult
+	request     memorycontracts.SharedPreferenceRequest
+	callsShared int
+	validate    func() error
+}
+
+func (r *plannedPreferenceMemoryReader) SharedPreferences(_ context.Context, req memorycontracts.SharedPreferenceRequest) (memorycontracts.SharedPreferenceResult, error) {
+	r.callsShared++
+	r.request = req
+	return r.shared, nil
+}
+
+func (r *plannedPreferenceMemoryReader) ValidateSharedPreferences(_ context.Context, _ memorycontracts.SharedPreferenceRequest, items []memorycontracts.SharedPreference) error {
+	if r.validate != nil {
+		return r.validate()
+	}
+	if !slices.Equal(items, r.shared.Items) {
+		return memorycontracts.ErrReadChanged
+	}
+	return nil
 }
 
 func TestV41PreferenceDiagnosticUsesOnlyResolvedSubject(t *testing.T) {
 	for _, tc := range []struct {
-		name, question, subject, wanted, extraneous string
-		mention                                     obdomain.UserID
+		name, question, category, wanted, extraneous string
+		userID                                       int64
 	}{
-		{"general-107", "你知道 @甲 喜欢玩什么嘛？", "201", "纸桥竞速", "雪夜采灯", 201},
-		{"general-108", "aa 你知道 @甲 喜欢玩什么嘛？", "201", "纸桥竞速", "雪夜采灯", 201},
-		{"general-110", "aa 你知道我喜欢吃什么嘛？", "200", "紫苏糯米团", "蜂蜜脆藕", 0},
+		{"general-107", "你知道她喜欢玩什么嘛？", "game", "纸桥竞速", "雪夜采灯", 201},
+		{"general-108", "aa 你知道她喜欢玩什么嘛？", "game", "纸桥竞速", "雪夜采灯", 201},
+		{"general-110", "aa 你知道我喜欢吃什么嘛？", "food", "紫苏糯米团", "蜂蜜脆藕", 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := groupTaskForAgent()
-			task.Message.Text = tc.question
-			if tc.mention > 0 {
-				task.Segments = []obdomain.Segment{obdomain.At(tc.mention), obdomain.Text(tc.question)}
+			task.Message.RowID, task.Message.Text = 77, tc.question
+			kind := intentdomain.SubjectSelf
+			if tc.userID != task.Message.SenderID {
+				kind = intentdomain.SubjectMention
+				task.Segments = []obdomain.Segment{obdomain.At(obdomain.UserID(tc.userID)), obdomain.Text(tc.question)}
 			}
 			task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, &intentdomain.GroupParticipationResult{
 				Status: "complete", Action: "new_to_bot", Addressee: "bot", InformationNeeds: []string{"personal_memory"},
+				SubjectResolution: intentdomain.SubjectResolved,
+				MemorySubjects: []intentdomain.MemorySubject{{UserID: tc.userID, Alias: "member_1", Category: tc.category,
+					EvidenceKind: kind, OriginalEvidenceKind: kind, EvidenceRowID: 77, EvidenceTriggerRowID: 77,
+					EvidenceMessageID: task.Message.MessageID, EvidenceTriggerMessageID: task.Message.MessageID}},
 			})
 			task.ReplyPath = task.ReplyPlan.Path()
-			runtime := &fakeRuntime{text: "我暂时没有可用的记录。"}
+			runtime := &fakeRuntime{text: "我暂时不知道。"}
 			runtime.onRun = func(req agentcontracts.Request) {
 				if strings.Contains(req.Messages[0].Content, tc.wanted) {
 					runtime.text = "我记得是" + tc.wanted + "。"
 				}
 			}
 			sender := &fakeSender{}
-			approved := memorycontracts.Memory{
-				ID: "approved", Content: tc.wanted, Visibility: "group", SubjectType: "user", SubjectID: tc.subject,
-				UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
-			}
+			approved := memorycontracts.Memory{ID: "approved", Content: tc.wanted, Visibility: "group", SubjectType: "user", SubjectID: "200",
+				UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 			other := approved
 			other.ID, other.Content, other.SubjectID = "other-person", tc.extraneous, "202"
-			memory := &plannedPreferenceMemoryReader{
+			reader := &plannedPreferenceMemoryReader{
 				fakeMemoryReader:          &fakeMemoryReader{items: []memorycontracts.Memory{other, approved}},
 				replierMemoryDetailReader: replierMemoryDetailReader{item: approved},
+				shared: memorycontracts.SharedPreferenceResult{
+					Items:    []memorycontracts.SharedPreference{{UserID: tc.userID, Category: tc.category, Value: tc.wanted}},
+					Statuses: []memorycontracts.SharedPreferenceStatus{{UserID: tc.userID, Category: tc.category, Reason: "matched"}},
+				},
+			}
+			if tc.userID == 200 {
+				reader.result.Items = recallItemsFromMemories(reader.items)
+				reader.result.Items[1].Memory.Category = "食物偏好"
 			}
 			replier := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
-			replier.memory = memory
+			replier.memory = reader
 			if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -2463,15 +2497,200 @@ func TestV41PreferenceDiagnosticUsesOnlyResolvedSubject(t *testing.T) {
 			}
 			prompt := runtime.req.Messages[0].Content
 			if strings.Contains(prompt, tc.extraneous) || strings.Contains(sender.texts[0], tc.extraneous) ||
-				memory.calls > 0 && (memory.req.SpeakerID != "200" || memory.req.SubjectID != tc.subject) {
-				t.Fatalf("another person's preference used: recall=%+v", memory.req)
+				!strings.Contains(prompt, tc.wanted) || !strings.Contains(sender.texts[0], tc.wanted) ||
+				!strings.Contains(runtime.req.Messages[len(runtime.req.Messages)-1].Content, "〔主体 member_1〕") {
+				t.Fatalf("requested subject did not reach prompt and output: messages=%+v sent=%v", runtime.req.Messages, sender.texts)
 			}
-			if memory.calls != 1 || !strings.Contains(prompt, tc.wanted) || !strings.Contains(sender.texts[0], tc.wanted) {
-				if tc.name == "general-110" {
-					t.Fatalf("approved self preference missing after planned recall: %+v", memory.req)
+			if tc.userID == 200 {
+				if reader.callsShared != 0 || reader.calls != 1 || reader.req.SubjectID != "200" {
+					t.Fatalf("self lookup not isolated: %+v", reader)
 				}
-				t.Logf("baseline recall gap: calls=%d source=%s subject=%s", memory.calls, memory.req.SubjectSource, memory.req.SubjectID)
+			} else if reader.callsShared != 1 || reader.calls != 0 || len(reader.request.Subjects) != 1 ||
+				reader.request.Subjects[0].UserID != tc.userID || reader.request.Subjects[0].Category != tc.category {
+				t.Fatalf("third-party lookup not isolated: %+v", reader)
 			}
 		})
+	}
+}
+
+func TestV41MultiplePreferenceSubjectsDoNotReadSpeakerOrHistory(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "你知道这两个人喜欢吃什么吗？"
+	task.Segments = []obdomain.Segment{obdomain.At(201), obdomain.At(202), obdomain.Text(task.Message.Text)}
+	task.ReplyPlan = &intentdomain.ReplyPlan{Addressee: "bot", Participation: intentdomain.ParticipationRequired,
+		SubjectResolution: intentdomain.SubjectResolved, InformationNeeds: []string{"personal_memory", "history"},
+		CapabilityNeeds: []string{"tool"},
+		MemorySubjects: []intentdomain.MemorySubject{
+			{UserID: 201, Alias: "member_1", Category: "food", EvidenceKind: intentdomain.SubjectMention},
+			{UserID: 202, Alias: "member_2", Category: "food", EvidenceKind: intentdomain.SubjectMention},
+		},
+	}
+	history := intentdomain.Message{RowID: 20, MessageID: 19, SenderID: 202, Text: "未采用的历史正文"}
+	task.ReplyPlan.HistoryMaterials = []intentdomain.ReplyMaterial{{RowID: 20, MessageID: 19, SenderID: 202}}
+	reader := &plannedPreferenceMemoryReader{
+		fakeMemoryReader: &fakeMemoryReader{items: []memorycontracts.Memory{{Content: "第三者问题不能查到发言人"}}},
+		shared: memorycontracts.SharedPreferenceResult{
+			Items: []memorycontracts.SharedPreference{{UserID: 201, Category: "food", Value: "合成松果点心"}},
+			Statuses: []memorycontracts.SharedPreferenceStatus{
+				{UserID: 201, Category: "food", Reason: "matched"},
+				{UserID: 202, Category: "food", Reason: "no_match"},
+			},
+		},
+	}
+	reader.validate = func() error { return nil }
+	runtime := &fakeRuntime{text: "第一位喜欢合成松果点心，第二位我还不知道。"}
+	sender := &fakeSender{}
+	r := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+	r.memory = reader
+	audit := &fakeRunAudit{}
+	if err := r.ExecuteReply(auditcontracts.WithRun(t.Context(), audit, "example"), task, []intentdomain.Message{history}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := runtime.req.Messages[0].Content
+	if reader.calls != 0 || reader.callsShared != 1 || !runtime.req.DisableTools || runtime.req.AllowHistoryRead ||
+		len(runtime.req.Messages) != 2 || len(sender.texts) != 1 ||
+		!strings.Contains(prompt, `"alias":"member_2"`) || !strings.Contains(prompt, "合成松果点心") ||
+		strings.Contains(prompt, "第三者问题不能查到发言人") || strings.Contains(prompt, history.Text) ||
+		!strings.Contains(runtime.req.Messages[1].Content, "提及〔主体 member_1〕提及〔主体 member_2〕") {
+		t.Fatalf("unsupported inputs reached multi-subject reply: %+v", runtime.req)
+	}
+	var auditOutput struct {
+		Materials []agentcontracts.ReplySubjectAudit `json:"subject_materials"`
+	}
+	if err := json.Unmarshal(audit.finished[0].Output, &auditOutput); err != nil || len(auditOutput.Materials) != 2 ||
+		auditOutput.Materials[0].Adopted != 1 || auditOutput.Materials[1].Outcome != agentcontracts.MaterialNoMatch ||
+		strings.Contains(string(audit.finished[0].Output), "合成松果点心") {
+		t.Fatalf("invalid subject audit: %+v, %v", auditOutput, err)
+	}
+}
+
+func TestV41DraftInvalidationRetriesOnlyBeforeSideEffects(t *testing.T) {
+	for _, mode := range []string{"replace", "twice", "side_effect", "before_transport"} {
+		t.Run(mode, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.ReplyPlan = &intentdomain.ReplyPlan{Addressee: "bot", Participation: intentdomain.ParticipationRequired,
+				SubjectResolution: intentdomain.SubjectResolved, InformationNeeds: []string{"personal_memory"},
+				MemorySubjects: []intentdomain.MemorySubject{{UserID: 201, Alias: "member_1", Category: "game", EvidenceKind: intentdomain.SubjectMention}},
+			}
+			ctx := auditcontracts.WithSideEffectState(t.Context())
+			item := memorycontracts.SharedPreference{UserID: 201, Category: "game", Value: "旧版的虚构游戏"}
+			reader := &plannedPreferenceMemoryReader{
+				fakeMemoryReader: &fakeMemoryReader{},
+				shared: memorycontracts.SharedPreferenceResult{
+					Items:    []memorycontracts.SharedPreference{item},
+					Statuses: []memorycontracts.SharedPreferenceStatus{{UserID: 201, Category: "game", Reason: "matched"}},
+				},
+			}
+			valid := true
+			reader.validate = func() error {
+				if !valid {
+					valid = true
+					return memorycontracts.ErrReadChanged
+				}
+				return nil
+			}
+			runtime := &fakeRuntime{}
+			runtime.onRun = func(req agentcontracts.Request) {
+				runtime.text = item.Value
+				if (runtime.calls == 1 || mode == "twice") && mode != "before_transport" {
+					valid = false
+				}
+				if mode == "side_effect" {
+					auditcontracts.MarkSideEffect(ctx)
+				}
+				item.Value = "新版的虚构游戏"
+				reader.shared.Items[0] = item
+			}
+			if mode == "before_transport" {
+				first := true
+				ctx = outboundcontracts.WithFirstSendReview(ctx, func(context.Context) error {
+					if first {
+						first = false
+						return memorycontracts.ErrReadChanged
+					}
+					return nil
+				})
+			}
+			sender := &fakeSender{}
+			r := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+			r.memory = reader
+			err := r.ExecuteReply(ctx, task, nil)
+			switch mode {
+			case "replace", "before_transport":
+				if err != nil || runtime.calls != 2 || !slices.Equal(sender.texts, []string{"新版的虚构游戏"}) {
+					t.Fatalf("new draft did not replace invalid draft: calls=%d sent=%v err=%v", runtime.calls, sender.texts, err)
+				}
+			case "twice":
+				if !errors.Is(err, intentcontracts.ErrReplyDraftInvalid) || runtime.calls != 2 || len(sender.texts) != 0 {
+					t.Fatalf("second invalidation did not halt: calls=%d sent=%v err=%v", runtime.calls, sender.texts, err)
+				}
+			case "side_effect":
+				if !errors.Is(err, outbounddomain.ErrPartialDelivery) || runtime.calls != 1 || len(sender.texts) != 0 {
+					t.Fatalf("side-effectful draft was replayed: calls=%d sent=%v err=%v", runtime.calls, sender.texts, err)
+				}
+			}
+		})
+	}
+}
+
+func TestV41UnresolvedSubjectOnlyClarifiesWhenAddressed(t *testing.T) {
+	for _, addressee := range []string{"bot", "group", "unknown"} {
+		t.Run(addressee, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.Text = "小青喜欢玩什么？"
+			task.ReplyPlan = &intentdomain.ReplyPlan{Addressee: addressee, Participation: intentdomain.ParticipationRequired,
+				SubjectResolution: intentdomain.SubjectAmbiguous, InformationNeeds: []string{"personal_memory"},
+				CapabilityNeeds: []string{"tool"},
+			}
+			reader := &plannedPreferenceMemoryReader{fakeMemoryReader: &fakeMemoryReader{}}
+			runtime, sender := &fakeRuntime{text: "小青是哪一位？可以提及一下吗？"}, &fakeSender{}
+			r := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+			r.memory = reader
+			if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if reader.calls != 0 || reader.callsShared != 0 {
+				t.Fatalf("ambiguous subject caused a query: %+v", reader)
+			}
+			if addressee == "bot" {
+				if runtime.calls != 1 || len(sender.texts) != 1 || !runtime.req.DisableTools ||
+					!strings.Contains(runtime.req.Messages[0].Content, "只向发言人澄清指的是谁") {
+					t.Fatalf("expected a clarification, got %+v and %v", runtime.req, sender.texts)
+				}
+			} else if runtime.calls != 0 || len(sender.texts) != 0 {
+				t.Fatal("unclear addressee reached generation")
+			}
+		})
+	}
+}
+
+func TestV41GroupMentionOnlyWithoutPlanUsesCurrentMessage(t *testing.T) {
+	policies := memoryReadGroupPolicy()
+	key := scopeKey(100, "group", 700)
+	policy := policies[key]
+	policy.ReplyMode = scopedomain.ModeMentionOnly
+	policy.AllowMemoryWrite = true
+	policies[key] = policy
+	task := groupTaskForAgent()
+	task.ReplyMode, task.ReplyPath = policy.ReplyMode, intentdomain.ReplyPathHistory
+	task.Message.Text = "你知道这位群友喜欢玩什么吗？"
+	task.Segments = []obdomain.Segment{obdomain.At(100), obdomain.At(201), obdomain.Text(task.Message.Text)}
+	const prior = "旧群聊中出现的个人偏好"
+	history := []intentdomain.Message{{RowID: 10, MessageID: 20, SenderID: 201, Text: prior}}
+	reader := &plannedPreferenceMemoryReader{fakeMemoryReader: &fakeMemoryReader{}}
+	runtime, sender := &fakeRuntime{text: "我暂时不知道这位群友喜欢玩什么。"}, &fakeSender{}
+	r := newReplier(t, runtime, sender, &fakeRecorder{}, policies)
+	r.memory = reader
+	if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.calls != 1 || len(sender.texts) != 1 || len(runtime.req.Messages) != 2 ||
+		!runtime.req.DisableTools || runtime.req.AllowMemoryRead || runtime.req.AllowMemoryWrite ||
+		runtime.req.AllowHistoryRead || reader.calls != 0 || reader.callsShared != 0 {
+		t.Fatalf("mention-only reply used unverified context or skipped the reply: request=%+v sent=%v", runtime.req, sender.texts)
+	}
+	if !strings.Contains(runtime.req.Messages[1].Content, task.Message.Text) ||
+		strings.Contains(runtime.req.Messages[0].Content, prior) {
+		t.Fatalf("unexpected mention-only generation context %+v", runtime.req.Messages)
 	}
 }

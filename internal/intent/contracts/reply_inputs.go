@@ -43,6 +43,10 @@ type ReplyInputStore interface {
 
 var ErrReplyInputPolicyChanged = errors.New("intent: reply input policy changed")
 
+// ErrReplyDraftInvalid ends the job after its bounded draft revalidation attempts.
+// ErrReplyDraftInvalid 表示回复草稿复核达到上限后结束任务。
+var ErrReplyDraftInvalid = errors.New("intent: reply draft evidence invalidated")
+
 // ErrReplyInputDeferred tells the worker that the job released its claim pending another inbound decision.
 // ErrReplyInputDeferred 通知工作器任务已释放认领，待另一条入站完成决策后继续。
 var ErrReplyInputDeferred = errors.New("intent: deferred until the next reply input is decided")

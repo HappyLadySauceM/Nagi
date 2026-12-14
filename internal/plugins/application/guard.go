@@ -205,7 +205,10 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 
 		var result string
 		var err error
-		if !descriptor.ReadOnly && !ConsentReplyTool(descriptor.ID) && descriptor.ID != "qq.send_private_msg" && !descriptor.ReplyCurrent {
+		if !descriptor.ReadOnly && outboundcontracts.DraftRevalidation(runCtx) {
+			err = memory.ValidateRunReads(runCtx)
+		}
+		if err == nil && !descriptor.ReadOnly && !ConsentReplyTool(descriptor.ID) && descriptor.ID != "qq.send_private_msg" && !descriptor.ReplyCurrent {
 			if fence := outboundcontracts.BeforeOtherWrite(runCtx); fence != nil {
 				err = fence(runCtx)
 			}
@@ -216,6 +219,12 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 				auditcontracts.MarkSideEffect(ctx)
 			}
 			result, err = invokeReplyTool(runCtx, descriptor, argumentsInJSON, invoke)
+		}
+		if errors.Is(err, memory.ErrReadChanged) && outboundcontracts.DraftRevalidation(runCtx) {
+			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "failed", "memory_authorization_changed", nil); auditErr != nil {
+				return "", errors.Join(err, auditErr)
+			}
+			return "", err
 		}
 		if errors.Is(err, outbound.ErrReplyInputsChanged) {
 			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "done", "reply_inputs_changed", nil); auditErr != nil {

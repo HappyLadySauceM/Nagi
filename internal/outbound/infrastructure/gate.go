@@ -14,6 +14,7 @@ import (
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	plugins "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	pluginc "github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
@@ -204,7 +205,8 @@ func (r *Repo) markSending(ctx context.Context, id, claim string) error {
 				reason = domain.GateStale
 			}
 		}
-		if reason == "" && (toolCallID == "final" || strings.HasPrefix(toolCallID, "final:inputs:")) && !derived {
+		baseSlot, _, _ := strings.Cut(toolCallID, ":inputs:")
+		if reason == "" && (baseSlot == "final" || baseSlot == "final:draft:2") && !derived {
 			// The final text is the fallback reply for a run whose agent never
 			// called the send tool. It is a duplicate only when this job
 			// already delivered in the source conversation; otherwise it must
@@ -540,6 +542,9 @@ func (r *Repo) currentSendingPolicy(ctx context.Context, tx *db.Tx, scope delive
 	if err != nil {
 		return nil, limits, err
 	}
+	if (scope.hasMemoryReads || scope.derived) && !src.AllowMemoryRead && outboundcontracts.DraftRevalidation(ctx) {
+		return nil, limits, memory.ErrReadChanged
+	}
 	if !src.Enabled || !src.StoreMessages || src.ReplyMode == scoped.ModeObserveOnly || (d.topic != 0 && !src.AllowHistoryRead) || (scope.derived && !src.AllowMemoryRead) {
 		return nil, limits, nil
 	}
@@ -581,8 +586,14 @@ func (r *Repo) currentSendingPolicy(ctx context.Context, tx *db.Tx, scope delive
 			BotID: scope.botID, Kind: scope.sourceKind, TargetID: scope.sourceTarget,
 			ConversationID: scope.sourceID, AllowHistoryRead: src.AllowHistoryRead, InboundMessageID: d.input,
 		}, refs)
-		if err != nil || !valid {
+		if err != nil {
 			return nil, limits, err
+		}
+		if !valid {
+			if outboundcontracts.DraftRevalidation(ctx) {
+				return nil, limits, memory.ErrReadChanged
+			}
+			return nil, limits, nil
 		}
 		source.Capabilities[":memory"] = src.generations[":memory"]
 		for _, ref := range refs {

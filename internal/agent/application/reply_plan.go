@@ -2,13 +2,16 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
@@ -49,7 +52,7 @@ func matchesPlanMaterial(material intentdomain.ReplyMaterial, m intentdomain.Mes
 }
 
 func planTools(p *intentdomain.ReplyPlan) bool {
-	return !p.SocialTurn() && (p.NeedsCapability("tool") || p.NeedsCapability("media"))
+	return p.SubjectResolution != intentdomain.SubjectAmbiguous && !p.SocialTurn() && (p.NeedsCapability("tool") || p.NeedsCapability("media"))
 }
 
 func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
@@ -87,7 +90,7 @@ func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
 		w.WriteString("以当前发言人明确纠正的原话为准，旧答复和记忆与之冲突时采用最新更正。没有确认写入时不要声称已经保存。\n")
 	}
 	if p.NeedsInformation("history") || p.NeedsInformation("personal_memory") || p.NeedsInformation("group_memory") {
-		w.WriteString("仅凭现有证据回答额外事实。个人事实必须属于当前发言人，区分本人自述、观察和推断。证据缺失、主体不明或事实无法核实时，简洁说明这一点。\n")
+		w.WriteString("仅凭现有证据回答额外事实。个人事实必须与当前询问的主体对应，区分本人自述、观察和推断。证据缺失、主体不明或事实无法核实时，简洁说明这一点。\n")
 	}
 	if planTools(p) {
 		w.WriteString("只有当前模型实际获得并成功调用的能力及已提供的媒体资料可以支持结论。能力不可用或调用失败时，如实说明。\n")
@@ -116,84 +119,182 @@ func markPlanMessage(task intentdomain.Task, message intentdomain.Message, text 
 	}
 }
 
-type replyMemoryEvidence struct {
-	Need        string   `json:"need"`
-	SubjectType string   `json:"subject_type,omitempty"`
-	Allowed     bool     `json:"allowed"`
-	Queried     bool     `json:"queried"`
-	Hits        int      `json:"hits"`
-	SubjectHits int      `json:"subject_hits"`
-	Usable      int      `json:"usable"`
-	Strength    []string `json:"evidence_strength,omitempty"`
-	Outcome     string   `json:"outcome"`
-	subjectID   string
-}
+func (r *Replier) recallPlannedMemories(ctx context.Context, task intentdomain.Task, policy scopedomain.Policy, history []intentdomain.Message, merged bool) (agentcontracts.ReplyMaterials, []memorycontracts.RecallItem, []memorycontracts.ProfileItem) {
+	materials, sharedRequest := agentcontracts.PlanReplyMaterials(task)
+	if len(materials.Subjects) == 0 || materials.Subjects[0].Source == "unresolved" {
+		return materials, nil, nil
+	}
 
-func (r *Replier) recallPlannedMemories(ctx context.Context, task intentdomain.Task, policy scopedomain.Policy, history []intentdomain.Message, merged bool) ([]memorycontracts.RecallItem, []replyMemoryEvidence) {
 	var memories []memorycontracts.RecallItem
-	var audits []replyMemoryEvidence
-	for _, need := range []string{"personal_memory", "group_memory"} {
-		if !task.ReplyPlan.NeedsInformation(need) {
+	var profile []memorycontracts.ProfileItem
+	for i := range materials.Subjects {
+		subject := &materials.Subjects[i]
+		if !policy.AllowMemoryRead {
+			subject.Outcome = agentcontracts.MaterialDenied
 			continue
 		}
-		items, audit := r.recallPlannedMemory(ctx, task, policy, history, need, merged)
-		memories = append(memories, items...)
-		audits = append(audits, audit)
+		switch subject.Source {
+		case agentcontracts.MaterialSpeaker, agentcontracts.MaterialGroup:
+			items, personal := r.recallOwnOrGroup(ctx, task, history, merged || len(sharedRequest.Subjects) > 0, subject)
+			memories = append(memories, items...)
+			profile = append(profile, personal...)
+		}
 	}
-	return memories, audits
+	if shared, ok := r.memory.(memorycontracts.SharedPreferenceReader); ok && policy.AllowMemoryRead && len(sharedRequest.Subjects) > 0 {
+		lookup, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		result, err := shared.SharedPreferences(lookup, sharedRequest)
+		cancel()
+		if err != nil {
+			for i := range materials.Subjects {
+				subject := &materials.Subjects[i]
+				if subject.Source == agentcontracts.MaterialSameGroup {
+					subject.Queried, subject.Outcome = true, agentcontracts.MaterialError
+				}
+			}
+		} else {
+			slices.SortStableFunc(result.Items, func(a, b memorycontracts.SharedPreference) int {
+				query := strings.ToLower(task.Message.Text)
+				relevantA := strings.Contains(query, strings.ToLower(a.Value))
+				relevantB := strings.Contains(query, strings.ToLower(b.Value))
+				if relevantA == relevantB {
+					return 0
+				}
+				if relevantA {
+					return -1
+				}
+				return 1
+			})
+			adopted := materials.ApplySharedPreferences(result)
+			memorycontracts.TrackSharedPreferences(ctx, shared, sharedRequest, adopted)
+		}
+	}
+	return materials, memories, profile
 }
 
-func (r *Replier) recallPlannedMemory(ctx context.Context, task intentdomain.Task, policy scopedomain.Policy, history []intentdomain.Message, need string, merged bool) ([]memorycontracts.RecallItem, replyMemoryEvidence) {
-	audit := replyMemoryEvidence{Need: need, Allowed: policy.AllowMemoryRead, Outcome: "authorization_denied"}
-	if !audit.Allowed {
-		return nil, audit
-	}
-	if _, ok := r.memory.(memorycontracts.DetailReader); !ok {
-		audit.Outcome = "unavailable"
-		return nil, audit
-	}
+func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, history []intentdomain.Message, localOnly bool, subject *agentcontracts.ReplySubjectMaterials) ([]memorycontracts.RecallItem, []memorycontracts.ProfileItem) {
 	req := recallRequest(task, history)
-	req.LocalOnly = merged
-	switch need {
-	case "personal_memory":
-		if task.Message.SenderID <= 0 || task.Message.SenderID == task.BotID || req.SubjectAmbiguous ||
-			req.SubjectType == "user" && req.SubjectID != req.SpeakerID {
-			audit.Outcome = "subject_unresolved"
-			return nil, audit
-		}
+	req.LocalOnly, req.SubjectAmbiguous = localOnly, false
+	if subject.Source == agentcontracts.MaterialSpeaker {
 		req.SubjectType, req.SubjectID, req.SubjectSource, req.SubjectEvidence = "user", req.SpeakerID, "self", "self"
-	case "group_memory":
-		if task.Kind != "group" || task.TargetID <= 0 {
-			audit.Outcome = "subject_unresolved"
-			return nil, audit
-		}
+	} else {
 		req.SubjectType, req.SubjectID, req.SubjectSource, req.SubjectEvidence = "group", strconv.FormatInt(task.TargetID, 10), "explicit_group", ""
-		req.SubjectAmbiguous = false
 	}
-	audit.SubjectType, audit.subjectID, audit.Queried = req.SubjectType, req.SubjectID, true
-	lookupCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
-	defer cancel()
-	result, err := r.memory.Recall(lookupCtx, req)
-	if err != nil || lookupCtx.Err() != nil {
-		audit.Outcome = "lookup_failed"
-		return nil, audit
-	}
-	audit.Hits, audit.Outcome = len(result.Items), "no_usable_evidence"
+
 	var items []memorycontracts.RecallItem
-	for _, item := range result.Items {
-		if item.SubjectType != req.SubjectType || item.SubjectID != req.SubjectID {
-			continue
+	if _, ok := r.memory.(memorycontracts.DetailReader); ok {
+		subject.Queried = true
+		lookup, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		result, err := r.memory.Recall(lookup, req)
+		cancel()
+		subject.Outcome = agentcontracts.MaterialNoMatch
+		if err != nil {
+			subject.Outcome = agentcontracts.MaterialError
 		}
-		audit.SubjectHits++
-		if item.MemoryID == "" || item.UpdatedAt.IsZero() || req.LocalOnly && item.ConsentIdentity != "" {
-			continue
+		for _, item := range result.Items {
+			if err != nil || item.SubjectType != req.SubjectType || item.SubjectID != req.SubjectID ||
+				item.MemoryID == "" || item.UpdatedAt.IsZero() || req.LocalOnly && item.ConsentIdentity != "" {
+				continue
+			}
+			if matchesMaterialCategory(subject.Category, item.Memory.Category) {
+				items = append(items, item)
+			}
 		}
-		items = append(items, item)
 	}
-	if len(items) > 0 {
-		audit.Outcome = "matched"
+	items = boundMemories(items)
+	for _, item := range items {
+		subject.Values = append(subject.Values, agentcontracts.ReplyMaterialValue{
+			Category: item.Memory.Category, Value: item.Content, EvidenceKind: string(item.Memory.EvidenceKind),
+		})
 	}
-	return items, audit
+
+	var profile []memorycontracts.ProfileItem
+	if subject.Source == agentcontracts.MaterialSpeaker && len(subject.Values) < maxMemoryEntries {
+		if reader, ok := r.memory.(memorycontracts.ProfileReader); ok {
+			subject.Queried = true
+			request := memorycontracts.ProfileRequest{BotID: task.BotID, Kind: task.Kind, TargetID: task.TargetID,
+				ConversationID: task.ConversationID, UserID: task.Message.SenderID}
+			lookup, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			current, err := reader.PersonalProfile(lookup, request)
+			cancel()
+			if err != nil {
+				subject.Outcome = agentcontracts.MaterialError
+			} else {
+				if subject.Outcome == agentcontracts.MaterialNotQueried {
+					subject.Outcome = agentcontracts.MaterialNoMatch
+				}
+				for _, item := range current {
+					if len(subject.Values) >= maxMemoryEntries {
+						break
+					}
+					if localOnly && item.Portable || strings.TrimSpace(item.Value) == "" ||
+						!matchesMaterialCategory(subject.Category, item.Predicate) {
+						continue
+					}
+					profile = append(profile, item)
+					subject.Values = append(subject.Values, agentcontracts.ReplyMaterialValue{
+						Category: item.Predicate, Value: item.Value, EvidenceKind: item.EvidenceKind,
+					})
+				}
+				memorycontracts.TrackSelectedProfile(ctx, reader, request, profile)
+			}
+		}
+	}
+	if len(subject.Values) > 0 {
+		subject.Outcome = agentcontracts.MaterialMatched
+	}
+	return items, profile
+}
+
+func matchesMaterialCategory(category, predicate string) bool {
+	predicate = strings.ToLower(strings.TrimSpace(predicate))
+	if category == "" || category == "general" || category == predicate {
+		return true
+	}
+	var markers []string
+	switch category {
+	case "game":
+		markers = []string{"game", "游戏", "电玩", "桌游", "电竞"}
+	case "hobby":
+		markers = []string{"hobby", "hobbies", "爱好", "业余", "兴趣"}
+	case "food":
+		markers = []string{"food", "cuisine", "餐", "食", "菜", "点心", "吃"}
+	case "drink":
+		markers = []string{"drink", "beverage", "饮", "酒", "茶", "咖啡", "喝"}
+	}
+	return slices.ContainsFunc(markers, func(marker string) bool { return strings.Contains(predicate, marker) })
+}
+
+func restrictedSubjectReply(task intentdomain.Task) bool {
+	plan := task.ReplyPlan
+	if plan == nil {
+		return false
+	}
+	if plan.SubjectResolution == intentdomain.SubjectAmbiguous {
+		return true
+	}
+	return plan.NeedsInformation("personal_memory") && (plan.SubjectResolution != intentdomain.SubjectResolved ||
+		len(plan.MemorySubjects) != 1 || plan.MemorySubjects[0].UserID != task.Message.SenderID)
+}
+
+func replySpeakerLabel(task intentdomain.Task, userID int64) string {
+	if alias := subjectAlias(task, userID); alias != "" {
+		return alias
+	}
+	if restrictedSubjectReply(task) && userID == task.Message.SenderID {
+		return "[当前发言人]"
+	}
+	return fmt.Sprintf("[用户%d]", userID)
+}
+
+func subjectAlias(task intentdomain.Task, userID int64) string {
+	if task.ReplyPlan != nil {
+		for _, subject := range task.ReplyPlan.MemorySubjects {
+			if subject.UserID == userID {
+				return fmt.Sprintf("〔主体 %s〕", subject.Alias)
+			}
+		}
+	}
+	return ""
 }
 
 func replyInteractionFocus(plan *intentdomain.ReplyPlan, suggestion, text string) (outboundcontracts.InteractionFocus, bool) {
@@ -209,4 +310,38 @@ func replyInteractionFocus(plan *intentdomain.ReplyPlan, suggestion, text string
 			plan.Binding == nil && len(plan.TaskMaterials) == 0
 	}
 	return focus, !plan.SocialTurn()
+}
+
+func subjectMentionText(task intentdomain.Task, segments []obdomain.Segment, text string, names map[int64]string) string {
+	if task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) == 0 {
+		return obdomain.MentionText(segments, text, names)
+	}
+	tagged := slices.Clone(segments)
+	for i, segment := range tagged {
+		if segment.Type != obdomain.SegAt {
+			continue
+		}
+		userID, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
+		if alias := subjectAlias(task, userID); err == nil && alias != "" {
+			label := "提及" + alias
+			if name := names[userID]; name != "" {
+				label += "（@" + name + "）"
+			}
+			tagged[i] = obdomain.Text(label)
+		}
+	}
+	literal := obdomain.PlainText(segments)
+	if suffix, ok := strings.CutPrefix(text, literal); ok {
+		return obdomain.MentionText(tagged, obdomain.PlainText(tagged), names) + suffix
+	}
+	// The original text can be transformed by ingress. Keep it and list only
+	// subjects actually present in its verified at segments.
+	// 入站可能转换正文。保留正文，仅列出真实提及中的主体。
+	var references strings.Builder
+	for i, segment := range segments {
+		if segment.Type == obdomain.SegAt && tagged[i].Type == obdomain.SegText {
+			references.WriteString(tagged[i].Data["text"])
+		}
+	}
+	return obdomain.MentionText(segments, text, names) + references.String()
 }

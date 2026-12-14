@@ -952,6 +952,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 					return fence.WithReplyPlanDisclosure(ctx, task, use)
 				}
 				if err := check(ctx, func() error { return nil }); err != nil {
+					if errors.Is(err, contracts.ErrReplyInputPolicyChanged) {
+						return errors.Join(contracts.ErrReplyDraftInvalid, err)
+					}
 					return err
 				}
 				ctx = contracts.WithReplyInputDisclosure(ctx, check)
@@ -960,7 +963,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				ctx = outboundcontracts.WithFirstSendReview(ctx, review)
 				ctx = outboundcontracts.WithBeforeOtherWrite(ctx, review)
 			} else {
-				return contracts.ErrReplyInputPolicyChanged
+				return errors.Join(contracts.ErrReplyDraftInvalid, contracts.ErrReplyInputPolicyChanged)
 			}
 		}
 		return d.executor.ExecuteReply(ctx, task, history)

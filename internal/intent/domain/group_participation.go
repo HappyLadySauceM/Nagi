@@ -153,6 +153,8 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonTurnClosed)
 	case p.Relation == GroupRelationOther:
 		return silent(ReasonFocusOther)
+	case p.SubjectResolution == SubjectAmbiguous && p.Addressee != "bot":
+		return silent(ReasonNoResponseNeeded)
 	case cls.FailureCode == ReasonParticipationUncertain:
 		return silent(ReasonParticipationUncertain)
 	case p.Relation == GroupRelationOpen && (p.Resolution == "resolved" || p.IncrementalValue == "redundant"),
