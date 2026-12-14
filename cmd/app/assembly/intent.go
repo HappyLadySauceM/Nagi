@@ -28,6 +28,7 @@ import (
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	directoryapp "github.com/HappyLadySauceM/Nagi/internal/directory/application"
+	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	directoryinfra "github.com/HappyLadySauceM/Nagi/internal/directory/infrastructure"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -380,7 +381,8 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	promptService *intentapp.PromptService,
 	mediaService media.MessageReader,
 	attachments *conversationinfra.Repo,
-	mentionNames func(context.Context, int64, int64, []int64) (map[int64]string, error),
+	memberIdentities func(context.Context, int64, int64, []int64) (map[int64]directorycontracts.MemberIdentity, error),
+	contactNickname func(context.Context, int64, int64) (string, error),
 	scope *scopeapp.Service, conv *conversationapp.Service, memory memorycontracts.Reader, senders agentapp.SenderResolver,
 	handler callbacks.Handler, sensitiveHandler callbacks.Handler, ledger *outboundapp.Coordinator,
 	limits func(ctx context.Context, botID int64, kind string, targetID int64) outbounddomain.Limits,
@@ -417,7 +419,7 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			}
 			return true
 		},
-		Media: mediaService, HistoryImages: attachments.HistoryImages, MentionNames: mentionNames, Memory: memory, Runtime: runtime,
+		Media: mediaService, HistoryImages: attachments.HistoryImages, GroupMemberIdentities: memberIdentities, PrivatePeerName: contactNickname, Memory: memory, Runtime: runtime,
 		Scopes:   scope,
 		Senders:  senders,
 		Recorder: conv,
@@ -528,7 +530,8 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	semantic.background = intentapp.IntentBackground{Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts, MemberNames: directory.GroupMemberNames}
+	semantic.background = intentapp.IntentBackground{Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts,
+		MemberIdentities: directory.GroupMemberIdentities, ContactNickname: directory.ContactNickname}
 	semantic.imageBackground = imageBackground(catalog, semantic.background)
 	decisionsRepo, err := intentinfra.NewDecisionsRepo(pool)
 	if err != nil {

@@ -169,7 +169,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	if protocol == modelhttp.OpenAIDecisionsProtocol {
 		router.transport = fixtureDecisionsTransport(t, server)
 	}
-	router.background = intentapp.IntentBackground{Facts: memoryRepo, Profiles: memoryRepo, Core: memoryRepo, MemberNames: directory.GroupMemberNames, Scopes: scopes, Grants: catalog}
+	router.background = intentapp.IntentBackground{Facts: memoryRepo, Profiles: memoryRepo, Core: memoryRepo, MemberIdentities: directory.GroupMemberIdentities, Scopes: scopes, Grants: catalog}
 	router.participationReplaySource = decisions.WithParticipationReplaySource
 	_, err = pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES ($1)`, bot)
 	must(err)
@@ -260,6 +260,11 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 					t.Fatalf("unrelated identity or memory present: %s", value)
 				}
 			}
+			withIdentities := allowed && reviewParticipationProtocol(protocol) &&
+				(in.FrozenParticipation == nil || in.FrozenParticipation.First.IdentityContextHash != "")
+			if strings.Contains(state, "participant_identities") != withIdentities {
+				t.Fatal("live identity projection did not match the configured grant and replay context")
+			}
 		default:
 			t.Fatal("expected one model request")
 		}
@@ -281,6 +286,9 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	}
 	live := input(task, true)
 	out := run(live, true)
+	if (out.ParticipationFreeze.First.IdentityContextHash != "") != reviewParticipationProtocol(protocol) {
+		t.Fatal("live identity projection did not record comparable evidence")
+	}
 	ambiguous := ingest(group, sender, 740014, "那地图呢？")
 	ambiguousAnswer := run(input(ambiguous, true), true)
 	if p := ambiguousAnswer.GroupParticipation; p == nil || p.Relation != intentdomain.GroupRelationNoResponse || ambiguousAnswer.FailureCode != intentdomain.ReasonParticipationUncertain {

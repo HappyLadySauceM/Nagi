@@ -16,6 +16,9 @@ func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticip
 		NameAddress: window.NameAddress, SubjectUsers: maps.Clone(window.subjectUsers),
 	}
 	freeze.Window, _ = json.Marshal(window)
+	if index := participationTrigger(window); index >= 0 {
+		freeze.MentionSpans = slices.Clone(window.Messages[index].mentionSpans)
+	}
 	rows := make(map[string]int64, len(window.Messages))
 	for _, m := range window.Messages {
 		rows[m.ID] = m.rowID
@@ -37,8 +40,8 @@ func FreezeParticipationWindow(window RelationShadowInput) *domain.GroupParticip
 	return freeze
 }
 
-// RestoreParticipationWindow restores private bindings without sending them to the model.
-// RestoreParticipationWindow 恢复供规则核验的私有绑定，模型仍只接收会话别名。
+// RestoreParticipationWindow restores internal bindings for verification before model dispatch.
+// RestoreParticipationWindow 恢复内部绑定，供模型分发前核验。
 func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (RelationShadowInput, bool) {
 	var window RelationShadowInput
 	if freeze == nil || freeze.Version != domain.GroupParticipationFreezeVersion ||
@@ -58,6 +61,7 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 	if rows[window.TriggerID] == 0 {
 		return window, false
 	}
+	window.Messages[participationTrigger(window)].mentionSpans = slices.Clone(freeze.MentionSpans)
 	window.NameAddress = freeze.NameAddress
 	window.subjectUsers = maps.Clone(freeze.SubjectUsers)
 	index := 0

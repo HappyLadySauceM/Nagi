@@ -14,6 +14,7 @@ import (
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components"
 	"github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -164,6 +165,13 @@ func (h *LangfuseHandler) generationOutput(span trace.Span, output callbacks.Cal
 
 type privateErrorHandler struct{ callbacks.Handler }
 
+// privateInterrupt keeps Eino's control signal recognizable without exporting its contents.
+// privateInterrupt 保留 Eino 控制信号的类型供识别，同时隐藏其内容。
+type privateInterrupt struct{ cause error }
+
+func (e privateInterrupt) Error() string { return "operation interrupted" }
+func (e privateInterrupt) Unwrap() error { return e.cause }
+
 func (h privateErrorHandler) OnStart(ctx context.Context, info *callbacks.RunInfo, input callbacks.CallbackInput) context.Context {
 	return h.Handler.OnStart(privateCallbackContext{ctx}, info, input)
 }
@@ -173,6 +181,10 @@ func (h privateErrorHandler) OnError(ctx context.Context, info *callbacks.RunInf
 		safe = context.DeadlineExceeded
 	} else if errors.Is(err, context.Canceled) {
 		safe = context.Canceled
+	} else if _, interrupted := compose.IsInterruptRerunError(err); interrupted {
+		safe = privateInterrupt{cause: err}
+	} else if _, interrupted := compose.ExtractInterruptInfo(err); interrupted {
+		safe = privateInterrupt{cause: err}
 	}
 	return h.Handler.OnError(privateCallbackContext{ctx}, info, safe)
 }

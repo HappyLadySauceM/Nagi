@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -24,13 +25,15 @@ type intentBackgroundRoles interface {
 }
 
 type IntentBackground struct {
-	Roles       intentBackgroundRoles
-	Facts       memorycontracts.IntentFactReader
-	Grants      settingscontracts.IntentMemoryDisclosure
-	Scopes      scopecontracts.Authorizer
-	Profiles    memorycontracts.ProfileReader
-	Core        memorycontracts.IntentCoreReader
-	MemberNames func(context.Context, int64, int64, []int64) (map[int64]string, error)
+	Roles            intentBackgroundRoles
+	Facts            memorycontracts.IntentFactReader
+	Grants           settingscontracts.IntentMemoryDisclosure
+	Scopes           scopecontracts.Authorizer
+	Profiles         memorycontracts.ProfileReader
+	Core             memorycontracts.IntentCoreReader
+	MemberNames      func(context.Context, int64, int64, []int64) (map[int64]string, error)
+	MemberIdentities func(context.Context, int64, int64, []int64) (map[int64]directorycontracts.MemberIdentity, error)
+	ContactNickname  func(context.Context, int64, int64) (string, error)
 }
 
 func (b IntentBackground) CheckRoute(ctx context.Context, dest settingscontracts.IntentDestination) string {
@@ -298,6 +301,9 @@ func (b IntentBackground) CheckDispatch(ctx context.Context, in intentdomain.Inp
 	}
 	if reason != "" {
 		return reason
+	}
+	if len(in.Background.Identities) > 0 && !b.RecheckIdentities(ctx, in.Task, in.Background.Identities) {
+		return "background_participant_changed"
 	}
 	if reason := b.CheckRoute(ctx, dest); reason != "" {
 		return reason

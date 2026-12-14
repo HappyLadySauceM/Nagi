@@ -78,3 +78,36 @@ func TestGroupReplyHistoryDoesNotInheritAddressOnlyTurn(t *testing.T) {
 		t.Fatalf("history-dependent task lost its evidence: %+v", history)
 	}
 }
+
+func TestBoundReplyKeepsExplicitThirdPartyQuoteIdentity(t *testing.T) {
+	task := domain.Task{Kind: "group", BotID: 9, Message: domain.Message{RowID: 8, MessageID: 108, SenderID: 3},
+		Segments: []ob.Segment{ob.Reply(105)}}
+	messages := []domain.Message{
+		{RowID: 1, MessageID: 101, SenderID: 3, Text: "原任务"},
+		{RowID: 2, MessageID: 102, SenderID: 9, Text: "已送达回复"},
+		{RowID: 5, MessageID: 105, SenderID: 4, Text: "被引用者原文", Segments: []ob.Segment{ob.Text("被引用者原文")}},
+		{RowID: 6, MessageID: 106, SenderID: 5, Text: "旁观者原文"},
+	}
+	participation := &domain.GroupParticipationResult{
+		DialogueVersion: domain.DialogueVersion, Status: "complete", Relation: domain.GroupRelationContinuation, CandidateBound: true,
+		TaskMaterials: []domain.ReplyMaterial{
+			{RowID: 1, MessageID: 101, SenderID: 3, Role: "source"},
+			{RowID: 2, MessageID: 102, SenderID: 9, Role: "reply"},
+		},
+	}
+	decision := domain.FinalDecision{Decision: domain.DecisionReply, Snapshot: &domain.DecisionSnapshot{
+		Classification: domain.Classification{GroupParticipation: participation},
+	}}
+	in := domain.Input{Task: task, Recent: messages}
+	in.Policy.AllowHistoryRead = true
+	got := replyHistory(in, decision)
+	if len(got) != 3 || got[0].Text != "原任务" || got[1].Text != "已送达回复" ||
+		got[2].SenderID != 4 || got[2].MessageID != 105 || !got[2].QuoteIdentityOnly || got[2].Text != "" || len(got[2].Segments) != 0 ||
+		!slices.Equal(domain.ReplyParticipantIDs(task, got), []int64{3, 4}) {
+		t.Fatalf("unexpected reply history: %+v", got)
+	}
+	in.Policy.AllowHistoryRead = false
+	if denied := replyHistory(in, decision); len(denied) != 0 {
+		t.Fatalf("quote identity survived history revocation: %+v", denied)
+	}
+}

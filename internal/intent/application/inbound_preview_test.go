@@ -10,6 +10,7 @@ import (
 	"time"
 
 	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	directory "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
@@ -118,6 +119,107 @@ func TestInboundPreviewAuthorizationAndProjection(t *testing.T) {
 	principal.Permissions = append(principal.Permissions, access.RealContextReply)
 	result, recheck, err := preview.EvaluateInbound(ctx, principal, inboundCallFixture{grants: principal}, tuple, trigger.RowID, true)
 	if err != nil || !dispatched || result.Reply != "完整回复" || result.Usage.Requests != 1 || source.historyAllowed || recheck == nil {
+		t.Fatalf("authorized preview: %+v %v", result, err)
+	}
+	source.revoked = true
+	if err := recheck(ctx); !errors.Is(err, access.ErrDenied) {
+		t.Fatalf("revoked context after generation: %v", err)
+	}
+}
+
+func TestInboundPreviewProjectsOnlyScopedGroupIdentities(t *testing.T) {
+	const bot, sender, group = 10001, 20001, 30001
+	tuple := access.Scope{BotID: bot, Kind: "group", TargetID: group, SenderID: sender}
+	trigger := domain.Message{RowID: 42, SenderID: sender, MessageID: -114, Text: "来说明一下", CreatedAt: time.Now()}
+	trigger.Segments = []ob.Segment{
+		{Type: ob.SegAt, Data: map[string]string{"qq": "10001"}},
+		{Type: ob.SegImage, Data: map[string]string{"url": "https://private.invalid/hidden"}},
+		ob.Text(trigger.Text),
+		ob.At(20002),
+		ob.Text("和"),
+		ob.At(20003),
+		ob.Text("的事"),
+	}
+	source := &inboundSourceFixture{snapshot: intent.InboundContext{Scope: tuple, Input: domain.Input{
+		Task:   domain.Task{Message: trigger, BotID: bot, TargetID: group, Kind: tuple.Kind, Segments: trigger.Segments, ConversationID: "protected"},
+		Policy: scope.Policy{Enabled: true, StoreMessages: true, AllowMemoryRead: true, ReplyMode: scope.ModeIntentBased},
+	}}}
+	principal := access.Principal{Permissions: []access.Permission{access.RealInbound, access.GenerateReply}, Scopes: []access.Scope{
+		tuple, {BotID: bot, Kind: "group", TargetID: group, SenderID: 20002},
+		{BotID: bot, Kind: "group", TargetID: group + 1, SenderID: 20003},
+	}}
+	var dispatched bool
+	preview := NewInboundPreview(InboundPreviewOptions{
+		Source: source,
+		Background: IntentBackground{Grants: &inboundDisclosureFixture{t: t}, MemberIdentities: func(_ context.Context, botID, groupID int64, ids []int64) (map[int64]directory.MemberIdentity, error) {
+			if botID != bot || groupID != group || !reflect.DeepEqual(ids, []int64{sender, 20002}) {
+				t.Fatalf("unexpected directory lookup: %d/%d/%v", botID, groupID, ids)
+			}
+			return map[int64]directory.MemberIdentity{sender: {DisplayName: "发言者"}, 20002: {DisplayName: "群名片", Nickname: "平台昵称"}}, nil
+		}},
+		WithSemanticDisclosure: func(_ context.Context, _ InboundSemanticDisclosure, send func() error) error { return send() },
+		ReplyMemory: func(context.Context, memory.ProfileRequest, int64, bool, bool) (memory.CoreSnapshot, error) {
+			t.Fatal("model requested ungranted memory")
+			return memory.CoreSnapshot{}, nil
+		},
+		Models: func(_ context.Context, got access.Scope) (InboundPreviewModels, error) {
+			if got != tuple {
+				t.Fatalf("model route scope = %+v", got)
+			}
+			return InboundPreviewModels{
+				BotName: "助手",
+				Decide: func(ctx context.Context, req intent.GroupParticipationRequest, guard intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
+					if len(req.Identities) != 0 || req.Participant != nil {
+						t.Fatal("intent route received identity without the applicable grant")
+					}
+					roles := map[string]string{}
+					for key := range req.Choices {
+						if alias, ok := strings.CutPrefix(key, "mention_roles."); ok {
+							roles[alias] = "referent"
+							if alias == "agent" {
+								roles[alias] = "addressee"
+							}
+						}
+					}
+					answer := v4Answer(req.TriggerID, "new_to_bot", map[string]any{
+						"memory_category": "general", "memory_subjects": []string{}, "mention_roles": roles,
+					})
+					err := guard(ctx, func() error { return nil })
+					return answer, access.Usage{}, err
+				},
+				CheckGenerationRoute: func(context.Context) error { return nil },
+				Generate: func(ctx context.Context, args intent.InboundReplyInput, guard intent.InboundDispatchGuard) (string, access.Usage, error) {
+					raw, err := json.Marshal(args)
+					if err != nil {
+						t.Fatal(err)
+					}
+					s := string(raw)
+					for _, sensitive := range []string{"10001", "20001", "20002", "20003", "30001", "protected", "private.invalid", "-114"} {
+						if strings.Contains(s, sensitive) {
+							t.Fatalf("generation projection disclosed %q: %s", sensitive, s)
+						}
+					}
+					if len(args.Identities) != 2 || args.Identities[0].QQID != "20001" || args.Identities[0].Source != "speaker" ||
+						args.Identities[1].QQID != "20002" || args.Identities[1].Source != "mention" || args.Identities[1].DisplayName != "群名片" ||
+						args.Identities[1].Nickname != "平台昵称" || args.Identities[1].ProjectedUserID == 0 {
+						t.Fatalf("unexpected model identities: %+v", args.Identities)
+					}
+					err = guard(ctx, func() error {
+						dispatched = true
+						return nil
+					})
+					return "完整回复 20002", access.Usage{Requests: 1}, err
+				},
+			}, nil
+		},
+	})
+	ctx := t.Context()
+	if _, _, err := preview.EvaluateInbound(ctx, principal, inboundCallFixture{grants: principal}, tuple, trigger.RowID, true); !errors.Is(err, access.ErrDenied) || dispatched {
+		t.Fatalf("missing real context reply permission: %v, dispatched=%v", err, dispatched)
+	}
+	principal.Permissions = append(principal.Permissions, access.RealContextReply)
+	result, recheck, err := preview.EvaluateInbound(ctx, principal, inboundCallFixture{grants: principal}, tuple, trigger.RowID, true)
+	if err != nil || !dispatched || result.Reply != "完整回复 [已隐去]" || result.Usage.Requests != 1 || source.historyAllowed || recheck == nil {
 		t.Fatalf("authorized preview: %+v %v", result, err)
 	}
 	source.revoked = true

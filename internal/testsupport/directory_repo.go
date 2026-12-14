@@ -5,6 +5,7 @@ package testsupport
 import (
 	"context"
 
+	"github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 )
 
@@ -71,10 +72,18 @@ func (f *DirectoryRepo) ListContacts(_ context.Context, botID int64, q domain.Pa
 	f.PageBot, f.Page = botID, q
 	return domain.ContactPage{}, nil
 }
+func (f *DirectoryRepo) ContactNickname(_ context.Context, botID, userID int64) (string, error) {
+	for _, contact := range f.Contacts[botID] {
+		if contact.UserID == userID {
+			return contact.Nickname, nil
+		}
+	}
+	return "", nil
+}
 func (f *DirectoryRepo) ListGroups(context.Context, int64, domain.PageQuery) (domain.GroupPage, error) {
 	return domain.GroupPage{}, nil
 }
-func (f *DirectoryRepo) GroupMemberNames(context.Context, int64, int64, []int64) (map[int64]string, error) {
+func (f *DirectoryRepo) GroupMemberIdentities(context.Context, int64, int64, []int64) (map[int64]contracts.MemberIdentity, error) {
 	return nil, nil
 }
 

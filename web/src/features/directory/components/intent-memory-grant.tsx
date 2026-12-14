@@ -126,7 +126,10 @@ export function IntentMemoryGrant({ botId, groupId, groupName }: {
         {grant.isSuccess ? <Badge variant={current?.Allow && !blocked ? 'success' : stale ? 'warning' : 'secondary'}>{status}</Badge> : null}
       </div>
       <p className="text-meta leading-relaxed text-muted-foreground">
-        授权仅适用于当前机器人账号、此群和当前意图模型。获准后，意图模型可收到当前发言人的 QQ 号，以及本群已获准读取且与当前发言相关的个人画像、关系和群记忆。聊天历史及长期记忆的读写权限仍由群策略控制。
+        授权适用于当前机器人账号、此群和当前意图模型。首判和冲突复核可收到当前发言人以及本轮经 @、引用或续问证据核验的相关群友的 QQ 号和名称。名称优先显示群名片，QQ 昵称可同时提供，排除私人备注。回复模型按本群的回复配置和有效权限使用这些身份。模型请求会展开本轮的真实 @，群聊原文保持原样。
+      </p>
+      <p className="mt-2 text-meta leading-relaxed text-muted-foreground">
+        历史中无关群友的身份继续使用别名。意图模型只能读取本群已获准使用的相关个人画像、关系和群记忆。聊天历史及长期记忆的读写权限由群策略控制。
       </p>
       {grant.isPending ? <FeedbackState variant="loading" compact /> : null}
       {grant.isError ? (
@@ -151,7 +154,7 @@ export function IntentMemoryGrant({ botId, groupId, groupName }: {
         onOpenChange={(open) => { if (!open && !update.isPending) setConfirmation(null) }}
         title={confirmation?.change.Allow ? '授权当前意图模型？' : '撤销本群的意图记忆授权？'}
         description={confirmation?.change.Allow
-          ? `允许「${confirmation.destinationName}」在「${groupName}」的意图判断中接收当前发言人的 QQ 号及已经获准读取的相关长期记忆。`
+          ? `允许「${confirmation.destinationName}」在「${groupName}」的首判和冲突复核中接收当前发言人以及本轮经 @、引用或续问证据核验的相关群友的 QQ 号、群名片和 QQ 昵称，以及已经获准读取的相关长期记忆。`
           : `撤销「${groupName}」的意图记忆授权后，意图模型将失去这项许可。群策略中的聊天历史和长期记忆读写权限仍各自生效。`}
         confirmLabel={confirmation?.change.Allow ? '确认授权' : '确认撤销'}
         destructive={confirmation?.change.Allow === false}

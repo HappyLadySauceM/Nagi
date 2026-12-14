@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/directory/domain"
 )
 
@@ -107,6 +108,22 @@ func (r *Repo) UpsertGroupMembers(ctx context.Context, botID, groupID int64, mem
 		}
 	}
 	return tx.Commit()
+}
+
+// ContactNickname reads only the stored nickname of a single contact within the account.
+// ContactNickname 仅读取指定账号内单个联系人的已存昵称。
+func (r *Repo) ContactNickname(ctx context.Context, botID, userID int64) (string, error) {
+	row, err := r.pool.Client.Contact.Query().
+		Where(contact.BotID(botID), contact.UserID(userID)).
+		Select(contact.FieldNickname).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return row.Nickname, nil
 }
 
 // ListContacts returns one page of the account's contacts matching the search text.
@@ -231,7 +248,9 @@ func (r *Repo) ListGroupMembers(ctx context.Context, botID, groupID int64, q dom
 	return page, err
 }
 
-func (r *Repo) GroupMemberNames(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]string, error) {
+// GroupMemberIdentities looks up names for each existing requested member within the account and group.
+// GroupMemberIdentities 查询指定账号和群内请求的已有成员名称。
+func (r *Repo) GroupMemberIdentities(ctx context.Context, botID, groupID int64, userIDs []int64) (map[int64]contracts.MemberIdentity, error) {
 	rows, err := r.pool.Client.GroupMember.Query().
 		Where(groupmember.BotID(botID), groupmember.GroupID(groupID), groupmember.UserIDIn(userIDs...)).
 		Select(groupmember.FieldUserID, groupmember.FieldCard, groupmember.FieldNickname).
@@ -239,13 +258,14 @@ func (r *Repo) GroupMemberNames(ctx context.Context, botID, groupID int64, userI
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[int64]string, len(rows))
+	names := make(map[int64]contracts.MemberIdentity, len(rows))
 	for _, row := range rows {
+		nickname := strings.Join(strings.Fields(row.Nickname), " ")
 		name := strings.Join(strings.Fields(row.Card), " ")
 		if name == "" {
-			name = strings.Join(strings.Fields(row.Nickname), " ")
+			name = nickname
 		}
-		names[row.UserID] = name
+		names[row.UserID] = contracts.MemberIdentity{DisplayName: name, Nickname: nickname}
 	}
 	return names, nil
 }

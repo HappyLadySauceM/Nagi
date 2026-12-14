@@ -30,6 +30,7 @@ import (
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
+	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
@@ -1028,7 +1029,7 @@ func TestReplierRendersMentionReferentsAndRespectsHistory(t *testing.T) {
 	}
 	for _, allowed := range []bool{true, false} {
 		t.Run(fmt.Sprint(allowed), func(t *testing.T) {
-			fake := &fakeRuntime{text: "@小岚（302）"}
+			fake := &fakeRuntime{text: "小岚。"}
 			sender := &fakeSender{}
 			policies := enabledGroupPolicy()
 			key := scopeKey(100, "group", 700)
@@ -1043,26 +1044,22 @@ func TestReplierRendersMentionReferentsAndRespectsHistory(t *testing.T) {
 				{MessageID: 22, SenderID: 401, Text: "先问一下", MentionSegments: []obdomain.Segment{obdomain.Text("先问"), at("403"), obdomain.Text("一下")}},
 				{MessageID: 23, SenderID: 100, Text: "收到"},
 			}
-			r.mentionNames = func(_ context.Context, bot, group int64, ids []int64) (map[int64]string, error) {
-				want := []int64{302, 999}
-				if allowed {
-					want = append(want, 403)
-				}
-				want = append(want, task.Message.SenderID)
+			r.groupMemberIdentities = func(_ context.Context, bot, group int64, ids []int64) (map[int64]directorycontracts.MemberIdentity, error) {
+				want := []int64{task.Message.SenderID, 302, 999}
 				if bot != 100 || group != 700 || !slices.Equal(ids, want) {
 					t.Fatalf("lookup scope %d/%d, ids %v, want %v", bot, group, ids, want)
 				}
-				return map[int64]string{302: "小岚", 403: "同学"}, nil
+				return map[int64]directorycontracts.MemberIdentity{302: {DisplayName: "小岚", Nickname: "山岚"}}, nil
 			}
 			if err := r.ExecuteReply(context.Background(), task, history); err != nil {
 				t.Fatal(err)
 			}
 			messages := fake.req.Messages
-			if current := messages[len(messages)-1]; current.Role != "user" || current.Content != "[用户200] @小岚（302） 你知道是谁嘛？和 @999一起问@全体成员" {
+			if current := messages[len(messages)-1]; current.Role != "user" || !strings.HasPrefix(current.Content, "[当前发言人] @小岚（302） 你知道是谁嘛？和 @群成员一起问@全体成员\n参与者身份数据 ") || !strings.Contains(current.Content, `"nickname":"山岚"`) || strings.Contains(current.Content, `"qq_id":"999"`) {
 				t.Fatalf("current message: %+v", current)
 			}
 			if allowed {
-				if len(messages) != 4 || messages[1].Content != "[用户401] 先问@同学（403）一下" || messages[2].Role != "assistant" {
+				if len(messages) != 4 || messages[1].Content != "[其他发言人] 先问@群成员一下" || messages[2].Role != "assistant" {
 					t.Fatalf("history and roles: %+v", messages)
 				}
 			} else if len(messages) != 2 {
@@ -1087,6 +1084,83 @@ func TestReplierDropsHistoryAfterPermissionRevocation(t *testing.T) {
 	}
 	if len(fake.req.Messages) != 2 {
 		t.Fatal("revoked history reached the model")
+	}
+}
+
+func TestReplyUsesQuotedParticipantOnlyWithHistoryPermission(t *testing.T) {
+	for _, allowHistory := range []bool{true, false} {
+		t.Run(fmt.Sprint(allowHistory), func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.RowID = 25
+			task.Message.Text = "这位刚说的是什么意思？手打 @867530901 保留。"
+			task.Segments = []obdomain.Segment{obdomain.Reply(5000), obdomain.Text(task.Message.Text)}
+			history := []intentdomain.Message{
+				{RowID: 23, MessageID: 4999, SenderID: 867530900, Text: "其他群友说话。"},
+				{RowID: 24, MessageID: 5000, SenderID: 867530902, Text: "真的引用消息。"},
+			}
+			policies := enabledGroupPolicy()
+			key := scopeKey(100, "group", 700)
+			policy := policies[key]
+			policy.AllowHistoryRead = allowHistory
+			policies[key] = policy
+			runtime := &fakeRuntime{text: "答复。"}
+			replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+			replier.groupMemberIdentities = func(_ context.Context, bot, group int64, ids []int64) (map[int64]directorycontracts.MemberIdentity, error) {
+				want := []int64{task.Message.SenderID}
+				if allowHistory {
+					want = append(want, history[1].SenderID)
+				}
+				if bot != task.BotID || group != task.TargetID || !slices.Equal(ids, want) {
+					t.Fatalf("unexpected account, group or participants: %d/%d/%v", bot, group, ids)
+				}
+				return map[int64]directorycontracts.MemberIdentity{
+					history[0].SenderID: {DisplayName: "不相关的群友"},
+					history[1].SenderID: {DisplayName: "乌鸫", Nickname: "暮色"},
+				}, nil
+			}
+			audit := &fakeRunAudit{}
+			if err := replier.ExecuteReply(auditcontracts.WithRun(t.Context(), audit, "example"), task, history); err != nil {
+				t.Fatal(err)
+			}
+			current := runtime.req.Messages[len(runtime.req.Messages)-1].Content
+			if strings.Contains(current, "不相关的群友") || strings.Contains(current, "867530900") ||
+				!strings.Contains(current, task.Message.Text) ||
+				strings.Contains(current, `"qq_id":"867530902","display_name":"乌鸫","nickname":"暮色","source":"quote"`) != allowHistory {
+				t.Fatalf("incorrect quote projection: %s", current)
+			}
+			for _, event := range audit.events {
+				if strings.Contains(string(event.Input), "867530902") || strings.Contains(string(event.Input), "参与者身份数据") {
+					t.Fatalf("quote identity was retained by stage %s", event.Stage)
+				}
+			}
+		})
+	}
+}
+
+func TestInboundReplyRendersAuthorizedProjectedMentions(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.SenderID = 2
+	task.Message.Text = "喜欢吃什么？手打 @765432113 保留。"
+	task.Segments = []obdomain.Segment{obdomain.At(3), obdomain.Text(task.Message.Text), obdomain.At(4)}
+	task.ReplyPlan = &intentdomain.ReplyPlan{MemorySubjects: []intentdomain.MemorySubject{
+		{UserID: 3, Alias: "member_5", EvidenceKind: intentdomain.SubjectMention},
+	}}
+	input := intentcontracts.InboundReplyInput{
+		Task: task,
+		Identities: []intentdomain.ParticipantIdentity{
+			{Alias: "member_1", QQID: "765432110", DisplayName: "灰雀", Source: "speaker", ProjectedUserID: 2},
+			{Alias: "member_5", QQID: "765432112", DisplayName: "青鸟", Nickname: "小青", Source: "mention", ProjectedUserID: 3},
+		},
+	}
+	messages := InboundReplyMessages(t.Context(), input, intentdomain.Prompt{})
+	current := messages[len(messages)-1]
+	if !current.CurrentInbound ||
+		!strings.Contains(current.Content, "@青鸟（765432112）〔主体 member_5〕"+task.Message.Text+"@群成员") ||
+		!strings.Contains(current.Content, `"alias":"member_5","qq_id":"765432112","display_name":"青鸟","nickname":"小青","source":"mention"`) ||
+		strings.Contains(current.Content, "@3") || strings.Contains(current.Content, "@4") ||
+		!strings.Contains(messages[0].Content, "不要在回复或发送工具的可见内容中复述") ||
+		strings.Contains(messages[0].Content, "青鸟") {
+		t.Fatalf("preview lost identity projection or exposed a synthetic platform ID: %+v", messages)
 	}
 }
 
@@ -1766,7 +1840,8 @@ func TestFinalInteractionPromptRequiresHistoryGrant(t *testing.T) {
 			sender := &fakeSender{}
 			ledger := &fakeLedger{}
 			r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, policies, ledger)
-			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil, nil, "")
+			identities, _ := r.replyIdentities(context.Background(), task, nil)
+			want, _ := r.buildMessages(context.Background(), task, nil, nil, "", nil, nil, nil, identities)
 			if err := r.ExecuteReply(context.Background(), task, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -1839,7 +1914,8 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 					return
 				}
 				if calls.Load() == 0 && (len(body.Messages) != 3 || !strings.HasSuffix(body.Messages[1].Content, acknowledgment) ||
-					!strings.HasSuffix(body.Messages[2].Content, question)) {
+					!strings.Contains(body.Messages[2].Content, question+"\n参与者身份数据 ") ||
+					!strings.Contains(body.Messages[2].Content, `"qq_id":"200","display_name":"审计测试群名片"`)) {
 					t.Error("expected the acknowledgment as history and the question as the current message")
 					w.WriteHeader(http.StatusBadRequest)
 					return
@@ -1859,7 +1935,7 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			defer provider.Shutdown(ctx)
 			handler, err := einoinfra.NewLangfuseHandler(ctx, provider, einoinfra.LangfuseConfig{
-				BaseURL: server.URL, PublicKey: "fixture", SecretKey: "fixture",
+				BaseURL: server.URL, PublicKey: "fixture", SecretKey: "fixture", RedactContent: true,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1869,7 +1945,7 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 			sender := &fakeSender{msgID: 7}
 			runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{
 				BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Timeout: 5 * time.Second,
-				MaxSteps: tc.maxSteps, Handlers: []callbacks.Handler{handler},
+				MaxSteps: tc.maxSteps, SensitiveHandlers: []callbacks.Handler{handler},
 				Tools: func(_ context.Context, req agentcontracts.Request) []tool.BaseTool {
 					scope := pluginsapp.Scope{Permissions: map[string]bool{"qq.reply.current": true, "history.read": true},
 						Record: func(run pluginscontracts.ToolRun) {
@@ -1905,6 +1981,9 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 			r, err := NewReplier(Options{
 				Runtime: runtime, Scopes: &replierScopes{policies: enabledGroupPolicy()},
 				Senders: sender, Recorder: &fakeRecorder{}, Outbound: ledger, Logger: replierLogger(),
+				GroupMemberIdentities: func(context.Context, int64, int64, []int64) (map[int64]directorycontracts.MemberIdentity, error) {
+					return map[int64]directorycontracts.MemberIdentity{200: {DisplayName: "审计测试群名片"}}, nil
+				},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1928,6 +2007,9 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 					t.Errorf("successful delivery marked span %q as failed", span.Name())
 				}
 				for _, attr := range span.Attributes() {
+					if strings.Contains(attr.Value.AsString(), "审计测试群名片") || strings.Contains(attr.Value.AsString(), "参与者身份数据") {
+						t.Errorf("identity context escaped in span %q attribute %q", span.Name(), attr.Key)
+					}
 					if attr.Key == "langfuse.observation.type" && attr.Value.AsString() == "generation" {
 						generations++
 					}
@@ -2122,11 +2204,11 @@ func TestReplierBoundsCurrentGroupDisplayData(t *testing.T) {
 			scope.AllowHistoryRead = true
 			policy[scopeKey(100, "group", 700)] = scope
 			replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policy)
-			replier.mentionNames = func(_ context.Context, bot, group int64, ids []int64) (map[int64]string, error) {
+			replier.groupMemberIdentities = func(_ context.Context, bot, group int64, ids []int64) (map[int64]directorycontracts.MemberIdentity, error) {
 				if bot != 100 || group != 700 || !slices.Equal(ids, []int64{200}) {
 					t.Fatalf("directory lookup was not scoped to the current speaker: bot=%d group=%d ids=%v", bot, group, ids)
 				}
-				return map[int64]string{200: tc.card, 401: "另一位成员的名片"}, tc.lookupError
+				return map[int64]directorycontracts.MemberIdentity{200: {DisplayName: tc.card}, 401: {DisplayName: "另一位成员的名片"}}, tc.lookupError
 			}
 			task := groupTaskForAgent()
 			history := []intentdomain.Message{{MessageID: 22, SenderID: 401, Text: "此前群友发言"}}
@@ -2134,22 +2216,20 @@ func TestReplierBoundsCurrentGroupDisplayData(t *testing.T) {
 				t.Fatal(err)
 			}
 			messages := runtime.req.Messages
-			if len(messages) != 3 || messages[1].Content != "[用户401] 此前群友发言" {
+			if len(messages) != 3 || messages[1].Content != "[其他发言人] 此前群友发言" {
 				t.Fatalf("the authorized history gained a new display name: %+v", messages)
 			}
 			inbound := messages[2].Content
-			body, nameJSON, hasName := strings.Cut(inbound, "\n群名片数据 ")
-			if body != "[用户200] "+task.Message.Text || hasName != (tc.want != "") {
+			body, identityJSON, hasIdentity := strings.Cut(inbound, "\n参与者身份数据 ")
+			if body != "[当前发言人] "+task.Message.Text || !hasIdentity {
 				t.Fatalf("unexpected current speaker projection: %q", inbound)
 			}
-			if hasName {
-				var got string
-				if err := json.Unmarshal([]byte(nameJSON), &got); err != nil || got != tc.want {
-					t.Fatalf("display name did not remain bounded JSON data: %q (%v)", nameJSON, err)
-				}
-				if !strings.Contains(messages[0].Content, "不可信展示资料") || strings.Contains(messages[0].Content, got) {
-					t.Fatal("display name was not isolated from system instructions")
-				}
+			var got []intentdomain.ParticipantIdentity
+			if err := json.Unmarshal([]byte(identityJSON), &got); err != nil || len(got) != 1 || got[0].QQID != "200" || got[0].DisplayName != tc.want {
+				t.Fatalf("display name did not remain bounded JSON data: %q (%v)", identityJSON, err)
+			}
+			if !strings.Contains(messages[0].Content, "不可信展示资料") || tc.want != "" && strings.Contains(messages[0].Content, tc.want) {
+				t.Fatal("display name was not isolated from system instructions")
 			}
 		})
 	}
@@ -2479,7 +2559,10 @@ func TestV41PreferenceDiagnosticUsesOnlyResolvedSubject(t *testing.T) {
 				fakeMemoryReader:          &fakeMemoryReader{items: []memorycontracts.Memory{other, approved}},
 				replierMemoryDetailReader: replierMemoryDetailReader{item: approved},
 				shared: memorycontracts.SharedPreferenceResult{
-					Items:    []memorycontracts.SharedPreference{{UserID: tc.userID, Category: tc.category, Value: tc.wanted}},
+					Items: []memorycontracts.SharedPreference{{
+						UserID: tc.userID, Category: tc.category, Value: tc.wanted, ID: "verified-fixture",
+						FactVersion: 1, SourceMessageID: 37, AuthorizationEventID: 100, VerificationVersion: 1,
+					}},
 					Statuses: []memorycontracts.SharedPreferenceStatus{{UserID: tc.userID, Category: tc.category, Reason: "matched"}},
 				},
 			}
@@ -2505,9 +2588,14 @@ func TestV41PreferenceDiagnosticUsesOnlyResolvedSubject(t *testing.T) {
 				if reader.callsShared != 0 || reader.calls != 1 || reader.req.SubjectID != "200" {
 					t.Fatalf("self lookup not isolated: %+v", reader)
 				}
-			} else if reader.callsShared != 1 || reader.calls != 0 || len(reader.request.Subjects) != 1 ||
-				reader.request.Subjects[0].UserID != tc.userID || reader.request.Subjects[0].Category != tc.category {
-				t.Fatalf("third-party lookup not isolated: %+v", reader)
+			} else {
+				if reader.callsShared != 1 || reader.calls != 0 || len(reader.request.Subjects) != 1 ||
+					reader.request.Subjects[0].UserID != tc.userID || reader.request.Subjects[0].Category != tc.category {
+					t.Fatalf("third-party lookup not isolated: %+v", reader)
+				}
+				if !strings.Contains(prompt, `"value":"`+tc.wanted+`","evidence_kind":"self_report"`) {
+					t.Fatal("projected third-party self-report lost its evidence")
+				}
 			}
 		})
 	}
@@ -2550,6 +2638,7 @@ func TestV41MultiplePreferenceSubjectsDoNotReadSpeakerOrHistory(t *testing.T) {
 	if reader.calls != 0 || reader.callsShared != 1 || !runtime.req.DisableTools || runtime.req.AllowHistoryRead ||
 		len(runtime.req.Messages) != 2 || len(sender.texts) != 1 ||
 		!strings.Contains(prompt, `"alias":"member_2"`) || !strings.Contains(prompt, "合成松果点心") ||
+		strings.Contains(prompt, `"value":"合成松果点心","evidence_kind":"self_report"`) ||
 		strings.Contains(prompt, "第三者问题不能查到发言人") || strings.Contains(prompt, history.Text) ||
 		!strings.Contains(runtime.req.Messages[1].Content, "提及〔主体 member_1〕提及〔主体 member_2〕") {
 		t.Fatalf("unsupported inputs reached multi-subject reply: %+v", runtime.req)

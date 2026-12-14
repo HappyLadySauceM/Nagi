@@ -42,7 +42,8 @@ type SemanticUsage struct {
 type SemanticBackground struct {
 	Role        *PromptIntentContext
 	Memories    []string
-	Participant *ParticipantContext `json:"-"`
+	Participant *ParticipantContext   `json:"-"`
+	Identities  []ParticipantIdentity `json:"-"`
 }
 
 type ParticipantContext struct {
@@ -50,6 +51,15 @@ type ParticipantContext struct {
 	QQID        string              `json:"qq_id"`
 	DisplayName string              `json:"display_name,omitempty"`
 	Memories    []ParticipantMemory `json:"memories,omitempty"`
+}
+
+type ParticipantIdentity struct {
+	Alias           string `json:"alias"`
+	QQID            string `json:"qq_id"`
+	DisplayName     string `json:"display_name,omitempty"`
+	Nickname        string `json:"nickname,omitempty"`
+	Source          string `json:"source,omitempty"`
+	ProjectedUserID int64  `json:"-"`
 }
 
 type ParticipantMemory struct {

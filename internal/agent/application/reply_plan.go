@@ -9,6 +9,7 @@ import (
 	"time"
 
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
+	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -23,7 +24,7 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 	}
 	var selected []intentdomain.Message
 	for _, m := range history {
-		if m.MessageID != 0 && m.MessageID == task.Message.MessageID || m.RowID != 0 && m.RowID == task.Message.RowID {
+		if m.QuoteIdentityOnly || m.MessageID != 0 && m.MessageID == task.Message.MessageID || m.RowID != 0 && m.RowID == task.Message.RowID {
 			continue
 		}
 		if plannedMaterial(p, m) != "" || slices.ContainsFunc(p.HistoryMaterials, func(material intentdomain.ReplyMaterial) bool {
@@ -257,14 +258,19 @@ func restrictedSubjectReply(task intentdomain.Task) bool {
 		len(plan.MemorySubjects) != 1 || plan.MemorySubjects[0].UserID != task.Message.SenderID)
 }
 
-func replySpeakerLabel(task intentdomain.Task, userID int64) string {
+func replySpeakerLabel(task intentdomain.Task, userID int64, identities []intentdomain.ParticipantIdentity) string {
 	if alias := subjectAlias(task, userID); alias != "" {
 		return alias
 	}
-	if restrictedSubjectReply(task) && userID == task.Message.SenderID {
+	if userID == task.Message.SenderID {
 		return "[当前发言人]"
 	}
-	return fmt.Sprintf("[用户%d]", userID)
+	for _, identity := range identities {
+		if identity.ProjectedUserID == userID {
+			return "〔主体 " + identity.Alias + "〕"
+		}
+	}
+	return "[其他发言人]"
 }
 
 func subjectAlias(task intentdomain.Task, userID int64) string {
@@ -276,6 +282,99 @@ func subjectAlias(task intentdomain.Task, userID int64) string {
 		}
 	}
 	return ""
+}
+
+func (r *Replier) replyIdentities(ctx context.Context, task intentdomain.Task, history []intentdomain.Message) ([]intentdomain.ParticipantIdentity, bool) {
+	if task.Kind != "group" && !task.HasPrivatePeer() {
+		return nil, false
+	}
+	if len(task.Segments) == 0 {
+		task.Segments = task.Message.Segments
+	}
+	ids := intentdomain.ReplyParticipantIDs(task, history)
+	if len(ids) == 0 {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	var identities []intentdomain.ParticipantIdentity
+	var names map[int64]directorycontracts.MemberIdentity
+	if task.Kind == "group" && r.groupMemberIdentities != nil {
+		if current, err := r.groupMemberIdentities(ctx, task.BotID, task.TargetID, ids); err == nil {
+			names = current
+		}
+	}
+	if task.HasPrivatePeer() && r.privatePeerName != nil {
+		if name, err := r.privatePeerName(ctx, task.BotID, task.Message.SenderID); err == nil {
+			names = map[int64]directorycontracts.MemberIdentity{task.Message.SenderID: {DisplayName: name}}
+		}
+	}
+	usesHistory := false
+	for _, id := range ids {
+		name, recognizedMember := names[id]
+		if id != task.Message.SenderID && !recognizedMember {
+			continue
+		}
+		alias := "participant_" + strconv.Itoa(len(identities)+1)
+		if plan := task.ReplyPlan; plan != nil {
+			for _, subject := range plan.MemorySubjects {
+				if subject.UserID == id && subject.Alias != "" {
+					alias = subject.Alias
+					break
+				}
+			}
+		}
+		source := intentdomain.ReplyParticipantSource(task, history, id)
+		identities = append(identities, intentdomain.ParticipantIdentity{
+			Alias: alias, QQID: strconv.FormatInt(id, 10), DisplayName: replyDisplayName(name.DisplayName),
+			Nickname: name.Nickname, Source: source, ProjectedUserID: id,
+		})
+		usesHistory = usesHistory || source == "quote"
+	}
+	return identities, usesHistory
+}
+
+func projectReplyMentions(task intentdomain.Task, segments []obdomain.Segment, names map[int64]string, identities []intentdomain.ParticipantIdentity) []obdomain.Segment {
+	var projected []obdomain.Segment
+	for i, segment := range segments {
+		if segment.Type != obdomain.SegAt {
+			continue
+		}
+		if projected == nil {
+			projected = slices.Clone(segments)
+		}
+		if segment.Data["qq"] == "all" {
+			projected[i] = obdomain.Text("@全体成员")
+			continue
+		}
+		id, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
+		label := "@群成员"
+		if err == nil {
+			if id == task.BotID {
+				label = "@助手"
+			} else if name := replyDisplayName(names[id]); name != "" {
+				label = "@" + name
+			}
+			for _, identity := range identities {
+				if identity.ProjectedUserID != id || identity.QQID == "" {
+					continue
+				}
+				label = "@" + identity.QQID
+				if identity.DisplayName != "" {
+					label = "@" + identity.DisplayName + "（" + identity.QQID + "）"
+				}
+				break
+			}
+			if alias := subjectAlias(task, id); alias != "" {
+				if label == "@群成员" {
+					label = "提及"
+				}
+				label += alias
+			}
+		}
+		projected[i] = obdomain.Text(label)
+	}
+	return projected
 }
 
 func replyInteractionFocus(plan *intentdomain.ReplyPlan, suggestion, text string) (outboundcontracts.InteractionFocus, bool) {
@@ -293,36 +392,37 @@ func replyInteractionFocus(plan *intentdomain.ReplyPlan, suggestion, text string
 	return focus, !plan.SocialTurn()
 }
 
-func subjectMentionText(task intentdomain.Task, segments []obdomain.Segment, text string, names map[int64]string) string {
-	if task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) == 0 {
-		return obdomain.MentionText(segments, text, names)
-	}
-	tagged := slices.Clone(segments)
-	for i, segment := range tagged {
-		if segment.Type != obdomain.SegAt {
-			continue
-		}
-		userID, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
-		if alias := subjectAlias(task, userID); err == nil && alias != "" {
-			label := "提及" + alias
-			if name := names[userID]; name != "" {
-				label += "（@" + name + "）"
-			}
-			tagged[i] = obdomain.Text(label)
-		}
+func subjectMentionText(task intentdomain.Task, segments []obdomain.Segment, text string, names map[int64]string, identities []intentdomain.ParticipantIdentity) string {
+	projected := projectReplyMentions(task, segments, names, identities)
+	if projected == nil {
+		return text
 	}
 	literal := obdomain.PlainText(segments)
 	if suffix, ok := strings.CutPrefix(text, literal); ok {
-		return obdomain.MentionText(tagged, obdomain.PlainText(tagged), names) + suffix
+		return obdomain.PlainText(projected) + suffix
 	}
-	// The original text can be transformed by ingress. Keep it and list only
-	// subjects actually present in its verified at segments.
-	// 入站可能转换正文。保留正文，仅列出真实提及中的主体。
-	var references strings.Builder
-	for i, segment := range segments {
-		if segment.Type == obdomain.SegAt && tagged[i].Type == obdomain.SegText {
-			references.WriteString(tagged[i].Data["text"])
+	var mentions strings.Builder
+	if strings.HasPrefix(literal, text) {
+		left := len(text)
+		for i, segment := range segments {
+			switch segment.Type {
+			case obdomain.SegAt:
+				mentions.WriteString(projected[i].Data["text"])
+			case obdomain.SegText:
+				part := segment.Data["text"]
+				take := min(left, len(part))
+				mentions.WriteString(part[:take])
+				left -= take
+				if left == 0 {
+					return mentions.String()
+				}
+			}
 		}
 	}
-	return obdomain.MentionText(segments, text, names) + references.String()
+	for i, segment := range segments {
+		if segment.Type == obdomain.SegAt {
+			mentions.WriteString(projected[i].Data["text"])
+		}
+	}
+	return mentions.String() + text
 }

@@ -4,17 +4,98 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 type decisionsTransport func(*http.Request) (*http.Response, error)
+
+func TestParticipationIdentityWireOnFirstAndReview(t *testing.T) {
+	const text = "手写 member_2 和 member_20。问 member_2"
+	makeReq := func(review bool) contracts.GroupParticipationRequest {
+		req := contracts.GroupParticipationRequest{
+			State:     json.RawMessage(`{"trigger_id":"m2","messages":[{"id":"m1","sender":"member_20","text":"旁观消息"},{"id":"m2","sender":"member_1","text":"` + text + `"}]}`),
+			TriggerID: "m2", Refs: []string{"m2"}, Choices: map[string][]string{
+				"action": {"new_to_bot", "to_other"}, "memory_subjects": {"member_1", "member_2"},
+			},
+			MentionSpans: []domain.ParticipationMentionSpan{{Alias: "member_2", Offset: strings.LastIndex(text, "member_2")}},
+		}
+		if review {
+			req.ReviewReasons = []string{"address_conflict"}
+		}
+		req.SetIdentities([]domain.ParticipantIdentity{
+			{Alias: "member_1", QQID: "9007199254740993", DisplayName: "发言者"},
+			{Alias: "member_2", QQID: "9007199254740994", DisplayName: "群名片", Nickname: "平台昵称"},
+			{Alias: "member_20", QQID: "9007199254740995", DisplayName: "旁观者"},
+		})
+		return req
+	}
+	check := func(state, prompt string, review bool) {
+		t.Helper()
+		var value struct {
+			Identities []domain.ParticipantIdentity `json:"participant_identities"`
+			Messages   []struct{ Text string }
+		}
+		if json.Unmarshal([]byte(state), &value) != nil || len(value.Identities) != 2 ||
+			value.Identities[0].QQID != "9007199254740993" ||
+			value.Identities[1].Nickname != "平台昵称" || strings.Contains(state, "9007199254740995") ||
+			len(value.Messages) != 2 || value.Messages[1].Text != "手写 member_2 和 member_20。问 @群名片（9007199254740994） [member_2]" ||
+			!strings.Contains(prompt, "participant_identities") || strings.Contains(prompt, "这是小窗复核") != review {
+			t.Errorf("unexpected request state=%s prompt=%s", state, prompt)
+		}
+	}
+	for _, review := range []bool{false, true} {
+		req := makeReq(review)
+		raw, err := json.Marshal(req)
+		if err != nil || strings.Contains(string(raw), "900719925474099") || strings.Contains(string(raw), "participant_identities") {
+			t.Fatalf("captured request contained live identities: %s, %v", raw, err)
+		}
+		systemone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var wire struct{ State, Questions json.RawMessage }
+			if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+				t.Error(err)
+				return
+			}
+			check(string(wire.State), string(wire.Questions), review)
+			_, _ = io.WriteString(w, `{"answers":{"action":{"choice":"new_to_bot"},"refs":{"choice":"m2"},"memory_subjects.member_1":{"choice":"no"},"memory_subjects.member_2":{"choice":"no"}}}`)
+		}))
+		defer systemone.Close()
+		sys, err := NewSystemOneClient(SystemOneConfig{Endpoint: systemone.URL, Model: "fixture"}, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := sys.GroupParticipation(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		transport := decisionsTransport(func(r *http.Request) (*http.Response, error) {
+			var wire struct {
+				Input     string
+				Questions json.RawMessage
+			}
+			if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+				t.Fatal(err)
+			}
+			check(wire.Input, string(wire.Questions), review)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"answers":[{"name":"action","type":"choice","choice":"new_to_bot"},{"name":"memory_subjects.member_1","type":"choice","choice":"no"},{"name":"memory_subjects.member_2","type":"choice","choice":"no"}]}`))}, nil
+		})
+		decisions, err := NewOpenAIDecisionsClient(modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel, "fixture", time.Second, transport, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := decisions.GroupParticipation(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func (f decisionsTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 

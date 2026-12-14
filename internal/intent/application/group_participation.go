@@ -222,6 +222,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 		EvidenceInstructions: "refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	req.Turns = make(map[string]string)
 	if index >= 0 {
+		req.MentionSpans = in.Messages[index].mentionSpans
 		req.Instructions += "\n" + subjectInstructions
 		req.SubjectInstructions = subjectInstructions
 		req.Choices["memory_category"] = []string{"general", memory.PreferenceLeisure, "game", "hobby", "food", "drink"}

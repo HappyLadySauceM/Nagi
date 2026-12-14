@@ -38,6 +38,8 @@ type Message struct {
 	IsBot           bool
 	Text            string
 	CreatedAt       time.Time
+
+	QuoteIdentityOnly bool `json:"-"`
 }
 
 // IsSelf identifies the receiving account by ID, even when a stored role flag is stale.
