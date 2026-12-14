@@ -66,6 +66,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -180,6 +181,8 @@ type Client struct {
 	MessageJob *MessageJobClient
 	// PersonalProfileObservation is the client for interacting with the PersonalProfileObservation builders.
 	PersonalProfileObservation *PersonalProfileObservationClient
+	// PrivateSourceRecall is the client for interacting with the PrivateSourceRecall builders.
+	PrivateSourceRecall *PrivateSourceRecallClient
 	// QQGroup is the client for interacting with the QQGroup builders.
 	QQGroup *QQGroupClient
 	// ScopeMemoryAuthorizationEvent is the client for interacting with the ScopeMemoryAuthorizationEvent builders.
@@ -251,6 +254,7 @@ func (c *Client) init() {
 	c.Message = NewMessageClient(c.config)
 	c.MessageJob = NewMessageJobClient(c.config)
 	c.PersonalProfileObservation = NewPersonalProfileObservationClient(c.config)
+	c.PrivateSourceRecall = NewPrivateSourceRecallClient(c.config)
 	c.QQGroup = NewQQGroupClient(c.config)
 	c.ScopeMemoryAuthorizationEvent = NewScopeMemoryAuthorizationEventClient(c.config)
 	c.ScopePolicy = NewScopePolicyClient(c.config)
@@ -398,6 +402,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
+		PrivateSourceRecall:           NewPrivateSourceRecallClient(cfg),
 		QQGroup:                       NewQQGroupClient(cfg),
 		ScopeMemoryAuthorizationEvent: NewScopeMemoryAuthorizationEventClient(cfg),
 		ScopePolicy:                   NewScopePolicyClient(cfg),
@@ -472,6 +477,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Message:                       NewMessageClient(cfg),
 		MessageJob:                    NewMessageJobClient(cfg),
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
+		PrivateSourceRecall:           NewPrivateSourceRecallClient(cfg),
 		QQGroup:                       NewQQGroupClient(cfg),
 		ScopeMemoryAuthorizationEvent: NewScopeMemoryAuthorizationEventClient(cfg),
 		ScopePolicy:                   NewScopePolicyClient(cfg),
@@ -520,8 +526,9 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
 		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
 		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.QQGroup, c.ScopeMemoryAuthorizationEvent,
-		c.ScopePolicy, c.SendScopeSelection, c.SystemSetting,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -545,8 +552,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
 		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
 		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.QQGroup, c.ScopeMemoryAuthorizationEvent,
-		c.ScopePolicy, c.SendScopeSelection, c.SystemSetting,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -655,6 +663,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MessageJob.mutate(ctx, m)
 	case *PersonalProfileObservationMutation:
 		return c.PersonalProfileObservation.mutate(ctx, m)
+	case *PrivateSourceRecallMutation:
+		return c.PrivateSourceRecall.mutate(ctx, m)
 	case *QQGroupMutation:
 		return c.QQGroup.mutate(ctx, m)
 	case *ScopeMemoryAuthorizationEventMutation:
@@ -8952,6 +8962,139 @@ func (c *PersonalProfileObservationClient) mutate(ctx context.Context, m *Person
 	}
 }
 
+// PrivateSourceRecallClient is a client for the PrivateSourceRecall schema.
+type PrivateSourceRecallClient struct {
+	config
+}
+
+// NewPrivateSourceRecallClient returns a client for the PrivateSourceRecall from the given config.
+func NewPrivateSourceRecallClient(c config) *PrivateSourceRecallClient {
+	return &PrivateSourceRecallClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `privatesourcerecall.Hooks(f(g(h())))`.
+func (c *PrivateSourceRecallClient) Use(hooks ...Hook) {
+	c.hooks.PrivateSourceRecall = append(c.hooks.PrivateSourceRecall, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `privatesourcerecall.Intercept(f(g(h())))`.
+func (c *PrivateSourceRecallClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PrivateSourceRecall = append(c.inters.PrivateSourceRecall, interceptors...)
+}
+
+// Create returns a builder for creating a PrivateSourceRecall entity.
+func (c *PrivateSourceRecallClient) Create() *PrivateSourceRecallCreate {
+	mutation := newPrivateSourceRecallMutation(c.config, OpCreate)
+	return &PrivateSourceRecallCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PrivateSourceRecall entities.
+func (c *PrivateSourceRecallClient) CreateBulk(builders ...*PrivateSourceRecallCreate) *PrivateSourceRecallCreateBulk {
+	return &PrivateSourceRecallCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PrivateSourceRecallClient) MapCreateBulk(slice any, setFunc func(*PrivateSourceRecallCreate, int)) *PrivateSourceRecallCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PrivateSourceRecallCreateBulk{err: fmt.Errorf("calling to PrivateSourceRecallClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PrivateSourceRecallCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PrivateSourceRecallCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PrivateSourceRecall.
+func (c *PrivateSourceRecallClient) Update() *PrivateSourceRecallUpdate {
+	mutation := newPrivateSourceRecallMutation(c.config, OpUpdate)
+	return &PrivateSourceRecallUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PrivateSourceRecallClient) UpdateOne(_m *PrivateSourceRecall) *PrivateSourceRecallUpdateOne {
+	mutation := newPrivateSourceRecallMutation(c.config, OpUpdateOne, withPrivateSourceRecall(_m))
+	return &PrivateSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PrivateSourceRecallClient) UpdateOneID(id int64) *PrivateSourceRecallUpdateOne {
+	mutation := newPrivateSourceRecallMutation(c.config, OpUpdateOne, withPrivateSourceRecallID(id))
+	return &PrivateSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PrivateSourceRecall.
+func (c *PrivateSourceRecallClient) Delete() *PrivateSourceRecallDelete {
+	mutation := newPrivateSourceRecallMutation(c.config, OpDelete)
+	return &PrivateSourceRecallDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PrivateSourceRecallClient) DeleteOne(_m *PrivateSourceRecall) *PrivateSourceRecallDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PrivateSourceRecallClient) DeleteOneID(id int64) *PrivateSourceRecallDeleteOne {
+	builder := c.Delete().Where(privatesourcerecall.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PrivateSourceRecallDeleteOne{builder}
+}
+
+// Query returns a query builder for PrivateSourceRecall.
+func (c *PrivateSourceRecallClient) Query() *PrivateSourceRecallQuery {
+	return &PrivateSourceRecallQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePrivateSourceRecall},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PrivateSourceRecall entity by its id.
+func (c *PrivateSourceRecallClient) Get(ctx context.Context, id int64) (*PrivateSourceRecall, error) {
+	return c.Query().Where(privatesourcerecall.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PrivateSourceRecallClient) GetX(ctx context.Context, id int64) *PrivateSourceRecall {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *PrivateSourceRecallClient) Hooks() []Hook {
+	return c.hooks.PrivateSourceRecall
+}
+
+// Interceptors returns the client interceptors.
+func (c *PrivateSourceRecallClient) Interceptors() []Interceptor {
+	return c.inters.PrivateSourceRecall
+}
+
+func (c *PrivateSourceRecallClient) mutate(ctx context.Context, m *PrivateSourceRecallMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PrivateSourceRecallCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PrivateSourceRecallUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PrivateSourceRecallUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PrivateSourceRecallDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown PrivateSourceRecall mutation op: %q", m.Op())
+	}
+}
+
 // QQGroupClient is a client for the QQGroup schema.
 type QQGroupClient struct {
 	config
@@ -9696,9 +9839,9 @@ type (
 		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
 		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
 		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
-		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation, QQGroup,
-		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Hook
+		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation,
+		PrivateSourceRecall, QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy,
+		SendScopeSelection, SystemSetting []ent.Hook
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
@@ -9713,9 +9856,9 @@ type (
 		MemoryConsentGrant, MemoryConsentProposal, MemoryEvent, MemoryExtractionCursor,
 		MemoryExtractionJob, MemoryFactSource, MemoryMaintenanceJob,
 		MemoryMaintenanceRun, MemoryReplacement, MemoryResearchParticipant,
-		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation, QQGroup,
-		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
-		SystemSetting []ent.Interceptor
+		MemoryResearchStudy, Message, MessageJob, PersonalProfileObservation,
+		PrivateSourceRecall, QQGroup, ScopeMemoryAuthorizationEvent, ScopePolicy,
+		SendScopeSelection, SystemSetting []ent.Interceptor
 	}
 )
 

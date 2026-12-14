@@ -15,6 +15,16 @@ const livePolicyJoin = ` FROM conversations c JOIN LATERAL (
  ORDER BY p.scope_id DESC LIMIT 1
  ) p ON p.enabled AND p.store_messages WHERE c.bot_id=`
 
+const sourceRecallJoins = `
+ LEFT JOIN group_source_recalls recall ON m.direction='incoming' AND c.kind='group' AND recall.bot_id=m.bot_id
+  AND recall.group_id=c.target_id AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id
+ LEFT JOIN private_source_recalls private_recall ON m.direction='incoming' AND c.kind='private' AND private_recall.bot_id=m.bot_id
+  AND private_recall.peer_id=c.target_id AND private_recall.peer_id=m.sender_id AND private_recall.platform_message_id=m.platform_message_id`
+
+const sourceRecalled = `(recall.id IS NOT NULL OR private_recall.id IS NOT NULL OR EXISTS (
+ SELECT 1 FROM message_jobs recalled_job WHERE recalled_job.incoming_message_id=m.id AND recalled_job.source_recalled
+ ))`
+
 const liveScope = `WITH visible AS MATERIALIZED (SELECT c.id,p.allow_history_read` + livePolicyJoin + `$1) `
 
 // The account policy stamp covers overrides and template fallback.
@@ -41,15 +51,17 @@ func (r *DecisionsRepo) DecisionJobAccess(ctx context.Context, bot, job int64) (
 	return allowed, err
 }
 
-// DecisionHistorySources resolves platform IDs only within their recorded conversation.
-// DecisionHistorySources 仅从原会话内定位平台消息 ID。
+// DecisionHistorySources authorizes a platform ID only if it unambiguously identifies a retained, unrecalled row.
+// DecisionHistorySources 仅在平台消息 id 唯一绑定仍留存且未撤回的消息行时授权读取。
 func (r *DecisionsRepo) DecisionHistorySources(ctx context.Context, bot int64, conversation string, platformIDs []int64) (map[int64]bool, error) {
 	raw, err := json.Marshal(platformIDs)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.pool.Query(ctx, liveScope+`SELECT DISTINCT m.platform_message_id FROM messages m JOIN visible v ON v.id=m.conversation_id
- WHERE m.bot_id=$1 AND m.conversation_id=$2::uuid AND m.platform_message_id IN(SELECT value::bigint FROM jsonb_array_elements_text($3::jsonb)) AND v.allow_history_read`, bot, conversation, raw)
+	rows, err := r.pool.Query(ctx, liveScope+`SELECT m.platform_message_id FROM messages m
+ JOIN visible v ON v.id=m.conversation_id JOIN conversations c ON c.id=m.conversation_id`+sourceRecallJoins+`
+ WHERE m.bot_id=$1 AND m.conversation_id=$2::uuid AND m.platform_message_id IN(SELECT value::bigint FROM jsonb_array_elements_text($3::jsonb)) AND v.allow_history_read
+ GROUP BY m.platform_message_id HAVING count(*)=1 AND NOT bool_or(`+sourceRecalled+`)`, bot, conversation, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +81,10 @@ func (r *DecisionsRepo) DecisionHistorySources(ctx context.Context, bot int64, c
 // DecisionSourceAccess 核对仍留存的消息属于获准读取的来源。
 func (r *DecisionsRepo) DecisionSourceAccess(ctx context.Context, bot int64, conversation string, message int64) (bool, error) {
 	var allowed bool
-	err := r.pool.QueryRow(ctx, liveScope+`SELECT EXISTS(SELECT 1 FROM messages m JOIN visible v ON v.id=m.conversation_id
-	 WHERE m.bot_id=$1 AND m.id=$2 AND (NULLIF($3,'')::uuid IS NULL OR m.conversation_id=NULLIF($3,'')::uuid) AND v.allow_history_read)`, bot, message, conversation).Scan(&allowed)
+	err := r.pool.QueryRow(ctx, liveScope+`SELECT EXISTS(SELECT 1 FROM messages m
+	 JOIN visible v ON v.id=m.conversation_id JOIN conversations c ON c.id=m.conversation_id`+sourceRecallJoins+`
+	 WHERE m.bot_id=$1 AND m.id=$2 AND (NULLIF($3,'')::uuid IS NULL OR m.conversation_id=NULLIF($3,'')::uuid)
+	 AND v.allow_history_read AND NOT `+sourceRecalled+`)`, bot, message, conversation).Scan(&allowed)
 	return allowed, err
 }
 

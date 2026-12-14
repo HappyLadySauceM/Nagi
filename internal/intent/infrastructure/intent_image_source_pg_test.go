@@ -21,6 +21,9 @@ func TestIntentImageSourcePG(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := t.Context()
 			bot, target, sender, platform := time.Now().UnixNano(), int64(700), int64(800), int64(900)
+			if kind == "private" {
+				sender = target
+			}
 			exec := func(query string, args ...any) {
 				t.Helper()
 				if _, err := pool.Exec(ctx, query, args...); err != nil {
@@ -75,6 +78,10 @@ func TestIntentImageSourcePG(t *testing.T) {
  VALUES($1,$2,$3,$4,$4,now())`, bot, target, platform, sender)
 				deny(input)
 				exec("DELETE FROM group_source_recalls WHERE bot_id=$1", bot)
+			} else {
+				exec("INSERT INTO private_source_recalls(bot_id,peer_id,platform_message_id) VALUES($1,$2,$3)", bot, target, platform)
+				deny(input)
+				exec("DELETE FROM private_source_recalls WHERE bot_id=$1", bot)
 			}
 			exec("DELETE FROM messages WHERE bot_id=$1", bot)
 			deny(input)

@@ -493,10 +493,10 @@ func decisionModel(v *ent.IntentDecision) (contracts.DecisionRecord, error) {
 func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuery) ([]contracts.InboundRecord, error) {
 	rows, err := r.pool.Client.QueryContext(ctx, liveScope+`
 		SELECT m.id, COALESCE(m.platform_message_id, 0), m.sender_id, m.conversation_id::text,
-		       CASE WHEN NOT $6 OR v.allow_history_read THEN left(m.text_content,801) ELSE '' END, m.created_at,
-		       CASE WHEN NOT $6 OR v.allow_history_read THEN jsonb_path_query_array(m.segments, '$[*].type') ELSE '[]'::jsonb END,
+		       CASE WHEN access.body THEN left(m.text_content,801) ELSE '' END, m.created_at,
+		       CASE WHEN access.body THEN jsonb_path_query_array(m.segments, '$[*].type') ELSE '[]'::jsonb END,
 		       CASE WHEN c.kind='group' THEN c.target_id ELSE 0 END,
-		       CASE WHEN (NOT $6 OR v.allow_history_read) AND m.segments @> '[{"type":"at"}]'::jsonb THEN (
+		       CASE WHEN access.body AND m.segments @> '[{"type":"at"}]'::jsonb THEN (
 		           SELECT jsonb_agg(jsonb_build_object('type',s.value->>'type','data',
 		                  CASE WHEN s.value->>'type'='at' THEN jsonb_build_object('qq',s.value->'data'->>'qq')
 		                       ELSE jsonb_build_object('text',left(s.value->'data'->>'text',801)) END) ORDER BY s.ordinality)
@@ -504,7 +504,7 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 		           WHERE s.value->>'type' IN ('text','at')
 		       ) ELSE '[]'::jsonb END,
 		       COALESCE(j.id, 0), COALESCE(j.traceparent, ''), COALESCE(j.status, ''),
-		       CASE WHEN recall.id IS NOT NULL OR j.source_recalled THEN 'source_recalled' ELSE COALESCE(j.last_error_code, '') END,
+		       CASE WHEN `+sourceRecalled+` THEN 'source_recalled' ELSE COALESCE(j.last_error_code, '') END,
 		       CASE WHEN NOT $6 OR v.allow_history_read THEN COALESCE(recall.operator_id,0) ELSE 0 END, COALESCE(d.id, 0), COALESCE(d.decision, ''),
 		       COALESCE(d.reason_code, ''), COALESCE(d.model, ''),
 		       CASE WHEN $4::bigint > 0 THEN to_jsonb(ARRAY(
@@ -512,8 +512,8 @@ func (r *DecisionsRepo) ListInbound(ctx context.Context, q contracts.InboundQuer
 		       )) ELSE '[]'::jsonb END
 		FROM messages m JOIN conversations c ON c.id=m.conversation_id LEFT JOIN visible v ON v.id=m.conversation_id
 		LEFT JOIN message_jobs j ON j.incoming_message_id=m.id
-		LEFT JOIN group_source_recalls recall ON c.kind='group' AND recall.bot_id=m.bot_id AND recall.group_id=c.target_id
-		  AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id
+		`+sourceRecallJoins+`
+		CROSS JOIN LATERAL (SELECT (NOT $6 OR v.allow_history_read) AND NOT `+sourceRecalled+` AS body) access
 		LEFT JOIN LATERAL (
 		    SELECT id, decision, reason_code, model FROM intent_decisions
 		    WHERE job_id=j.id ORDER BY id DESC LIMIT 1

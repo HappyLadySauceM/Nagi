@@ -97,6 +97,7 @@ type IngestResult struct {
 	MessageID      int64
 	JobID          int64
 	Duplicate      bool
+	SourceRecalled bool
 }
 
 // JobIngress links a stored inbound message to the job that processes it.

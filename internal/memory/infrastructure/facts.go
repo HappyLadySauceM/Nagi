@@ -31,6 +31,7 @@ const currentFactSourceConditions = `
  AND jsonb_typeof(s.segments)='array' AND jsonb_array_length(s.segments)>0
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s.segments) part WHERE part->>'type' IS DISTINCT FROM 'text')
  AND s.sender_id>0 AND s.sender_id<>s.bot_id
+ AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=s.id AND j.source_recalled))
  AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recall
    WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id AND recall.platform_message_id=s.platform_message_id AND recall.sender_id=s.sender_id))
  AND (f.expires_at IS NULL OR f.expires_at>statement_timestamp())
