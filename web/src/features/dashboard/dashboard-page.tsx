@@ -145,7 +145,7 @@ export function DashboardPage() {
       <div className="grid gap-3 lg:grid-cols-2">
         <DistributionCard
           title="意图决策原因（24h）"
-          description="Jev 判定分布，近 24 小时内按原因聚合"
+          description="SystemOne 判定分布，近 24 小时内按原因聚合"
           rows={decisionRows}
           isLoading={metrics.isLoading}
           error={metrics.error ?? undefined}

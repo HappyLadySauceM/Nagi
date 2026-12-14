@@ -33,7 +33,7 @@
     "enabled": false,
     "endpoint": "https://api.typesafe.ai/v1/systemone",
     "model": "jev-latest",
-    "provider": "jev",
+    "provider": "systemone",
     "timeout": "3s"
   },
   "log": {

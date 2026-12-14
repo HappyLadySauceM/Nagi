@@ -22,7 +22,7 @@ func (modelTester) TestModel(ctx context.Context, m models.Resolved) error {
 		return (modelinfra.HTTPTester{}).TestModel(ctx, m)
 	}
 	p := m.Profile
-	cfg := intentinfra.JevConfig{HTTPHeaders: p.HTTPHeaders, Endpoint: p.BaseURL, Model: p.Model, APIKey: m.APIKey, Timeout: time.Minute, BotName: "TestBot", Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, MaxOutputTokens: p.MaxOutputTokens}
+	cfg := intentinfra.SystemOneConfig{HTTPHeaders: p.HTTPHeaders, Endpoint: p.BaseURL, Model: p.Model, APIKey: m.APIKey, Timeout: time.Minute, BotName: "TestBot", Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, MaxOutputTokens: p.MaxOutputTokens}
 	input := intentdomain.Input{Task: intentdomain.Task{Kind: "private", Message: intentdomain.Message{Text: "Hello TestBot"}}}
 	if p.Protocol == "openai" {
 		cfg.Endpoint = strings.TrimRight(p.BaseURL, "/") + "/chat/completions"
@@ -32,7 +32,7 @@ func (modelTester) TestModel(ctx context.Context, m models.Resolved) error {
 		}
 		return nil
 	}
-	client, err := intentinfra.NewJevClient(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	client, err := intentinfra.NewSystemOneClient(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		return fmt.Errorf("SystemOne接口配置无效")
 	}

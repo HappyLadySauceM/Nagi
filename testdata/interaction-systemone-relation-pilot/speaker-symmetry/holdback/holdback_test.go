@@ -19,7 +19,7 @@ const holdbackDir = pilotDir + "speaker-symmetry/holdback/"
 const holdbackInputHash = "98e71cecc8c8c9625be7b36da6671340c25dcd3502fc7bd18547d7498a561bc7"
 const holdbackGoldHash = "23e6b35760da6b9f61ef913dad64598b2dbdc6cd7cc53297b7fabb653583ac03"
 
-func TestInteractionJevSpeakerHoldback(t *testing.T) {
+func TestInteractionSystemOneSpeakerHoldback(t *testing.T) {
 	read := func(name string) []byte {
 		b, err := os.ReadFile(name)
 		if err != nil {
@@ -140,8 +140,8 @@ func TestInteractionJevSpeakerHoldback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	live := os.Getenv("NAGI_JEV_SPEAKER_LIVE") == "1"
-	if os.Getenv("NAGI_JEV_HOLDBACK_FREEZE") == "1" {
+	live := os.Getenv("NAGI_SYSTEMONE_SPEAKER_LIVE") == "1"
+	if os.Getenv("NAGI_SYSTEMONE_HOLDBACK_FREEZE") == "1" {
 		if live {
 			t.Fatal("freeze and live are mutually exclusive")
 		}
@@ -166,7 +166,7 @@ func TestInteractionJevSpeakerHoldback(t *testing.T) {
 	if !live {
 		return
 	}
-	sealCommit := os.Getenv("NAGI_JEV_HOLDBACK_SEAL")
+	sealCommit := os.Getenv("NAGI_SYSTEMONE_HOLDBACK_SEAL")
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(sealCommit) {
 		t.Fatal("requires committed holdback seal")
 	}

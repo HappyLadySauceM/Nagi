@@ -29,9 +29,9 @@ function settingsView(overrides: Record<string, unknown> = {}) {
     },
     Intent: {
       Enabled: true,
-      Provider: 'jev',
+      Provider: 'systemone',
       Endpoint: 'https://api.example/v1/systemone',
-      Model: 'jev-latest',
+      Model: 'decision-model-preview',
       TimeoutSeconds: 3,
     },
     Agent: {
@@ -106,7 +106,7 @@ describe('SettingsPage', () => {
       candidate,
       { ...candidate, ID: 'text', Name: '文本模型', Images: false },
       { ...candidate, ID: 'stale', Name: '待验证模型', VerifiedVersion: 2 },
-      { ...candidate, ID: 'invalid-protocol', Name: '非兼容模型', Protocol: 'jev' },
+      { ...candidate, ID: 'invalid-protocol', Name: '非兼容模型', Protocol: 'systemone' },
       { ...candidate, ID: 'intent', Name: '判断模型', Usage: 'intent' },
     ]
     const original = { generation: 'text', intent: 'intent' }

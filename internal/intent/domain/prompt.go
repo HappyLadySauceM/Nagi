@@ -15,8 +15,8 @@ import (
 // Prompt provider values mirror the model protocol names.
 // Prompt 提供方取值与模型协议名一致。
 const (
-	PromptProviderJev    = "jev"
-	PromptProviderOpenAI = "openai"
+	PromptProviderSystemOne = "systemone"
+	PromptProviderOpenAI    = "openai"
 
 	PromptSourceBuiltin        = "builtin"
 	PromptSourceLocal          = "local"
@@ -163,7 +163,7 @@ func BuiltinPrompt(provider string) Prompt {
 // PromptHash returns a stable SHA-256 over the provider-specific content.
 // PromptHash 返回提供方专属内容的稳定 SHA-256。
 func PromptHash(p Prompt) string {
-	data, _ := json.Marshal(promptContentMap(p))
+	data, _ := json.Marshal(promptHashContent(p))
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -201,6 +201,15 @@ func promptContentMap(p Prompt) map[string]any {
 	return raw
 }
 
+func promptHashContent(p Prompt) map[string]any {
+	if p.Provider == PromptProviderSystemOne {
+		// Published prompts and Langfuse versions compare the original content hashes.
+		// 已发布 Prompt 与 Langfuse 版本仍使用原有内容摘要比较。
+		p.Provider = "jev"
+	}
+	return promptContentMap(p)
+}
+
 // PromptFinalHash returns the stable hash of the composed template, editable
 // layer hashes and server constraint version. Runtime variables are excluded.
 // PromptFinalHash 返回合成模板、可编辑层 Hash 与服务端约束版本的稳定 Hash；
@@ -214,7 +223,7 @@ func PromptFinalHash(p Prompt) string {
 		})
 	}
 	raw := map[string]any{
-		"Layers": layers, "Content": promptContentMap(p),
+		"Layers": layers, "Content": promptHashContent(p),
 		"ServerConstraints": map[string]string{"Version": PromptServerConstraintsVersion, "Text": PromptServerConstraintsText},
 	}
 	data, _ := json.Marshal(raw)
@@ -232,6 +241,9 @@ func PromptTextHash(text string) string {
 // ParsePromptContent parses stored prompt content into the typed provider shape.
 // ParsePromptContent 将已存储的 Prompt 内容解析为提供方类型。
 func ParsePromptContent(provider string, content json.RawMessage) (Prompt, error) {
+	if provider != PromptProviderSystemOne && provider != PromptProviderOpenAI {
+		return Prompt{}, errInvalidPrompt("unsupported prompt provider")
+	}
 	var raw struct {
 		Provider  string
 		SystemOne *SystemOnePrompt
@@ -240,7 +252,7 @@ func ParsePromptContent(provider string, content json.RawMessage) (Prompt, error
 	if err := json.Unmarshal(content, &raw); err != nil {
 		return Prompt{}, errInvalidPrompt("invalid prompt content")
 	}
-	if provider == PromptProviderJev && raw.SystemOne == nil {
+	if provider == PromptProviderSystemOne && raw.SystemOne == nil {
 		var direct SystemOnePrompt
 		if err := json.Unmarshal(content, &direct); err == nil && len(direct.Questions) > 0 {
 			raw.SystemOne = &direct

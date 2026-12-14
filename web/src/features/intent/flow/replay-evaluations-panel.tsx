@@ -7,7 +7,7 @@ import { Card } from '../../../components/ui/card'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table'
 import type { IntentRun, ReplayEvaluation, ReplayEvaluationSummary, ReplayReproduction } from '../../../lib/api/contracts'
-import { formatRelativeTime } from '../../../lib/format'
+import { formatModelProvider, formatRelativeTime } from '../../../lib/format'
 import { useReplayComparison, useReplayEvaluation, useReplayEvaluations } from './queries'
 import { ReplayUsagePanel } from './replay-source-panel'
 
@@ -57,7 +57,7 @@ function EvaluationSummary({ evaluation }: { evaluation: ReplayEvaluation }) {
       {evaluation.name ? <p className="font-medium">{evaluation.name}</p> : null}
       {evaluation.parameters ? (
         <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-          <span>模型：{evaluation.parameters.provider} / {evaluation.parameters.model}</span>
+          <span>模型：{formatModelProvider(evaluation.parameters.provider)} / {evaluation.parameters.model}</span>
           <span>
             Prompt：{evaluation.parameters.promptId || '—'} v{evaluation.parameters.promptVersion}
             {evaluation.parameters.promptHash ? ` · ${evaluation.parameters.promptHash.slice(0, 12)}` : ''}

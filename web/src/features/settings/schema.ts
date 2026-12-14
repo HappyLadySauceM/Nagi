@@ -69,8 +69,8 @@ export function validateSettings(
   checkRange(errors, 'AI.GenerationTimeoutSeconds', draft.ai.generationTimeoutSeconds)
   checkRange(errors, 'Context.HistoryLimit', draft.context.historyLimit)
 
-  if (draft.intent.provider !== 'jev' && draft.intent.provider !== 'openai') {
-    add(errors, 'Intent.Provider', '仅支持 jev 或 openai')
+  if (draft.intent.provider !== 'systemone' && draft.intent.provider !== 'openai') {
+    add(errors, 'Intent.Provider', '仅支持 SystemOne 或 OpenAI')
   }
   if (draft.intent.enabled) {
     if (!isHttpURL(draft.intent.endpoint)) {

@@ -45,7 +45,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 	picture, err := os.ReadFile("../../../internal/models/infrastructure/testdata/probe.png")
 	must(err)
 	caption := "合成图片说明"
-	var visionCalls, jevCalls atomic.Int32
+	var visionCalls, systemOneCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -60,10 +60,10 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				t.Error("image model received incorrect input")
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": caption}}}})
-		case "/jev":
-			jevCalls.Add(1)
+		case "/systemone":
+			systemOneCalls.Add(1)
 			if strings.Contains(string(body), "base64,") || !strings.Contains(string(body), caption) || !strings.Contains(string(body), "SYNTH_TEXT") {
-				t.Error("Jev did not receive the caption and text separately")
+				t.Error("SystemOne did not receive the caption and text separately")
 			}
 			answers := map[string]any{
 				"primary_scene": map[string]string{"choice": "A01"}, "target": map[string]string{"choice": "self_agent"},
@@ -77,7 +77,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				Questions map[string]json.RawMessage
 			}
 			if err := json.Unmarshal(body, &wire); err != nil {
-				t.Error("invalid Jev request")
+				t.Error("invalid SystemOne request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -103,10 +103,10 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	jev := models.Profile{ID: "jev", Usage: "intent", Protocol: "jev", Model: "fixture-jev", BaseURL: upstream.URL + "/jev", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 5}
+	systemOne := models.Profile{ID: "systemone", Usage: "intent", Protocol: "systemone", Model: "fixture-systemone", BaseURL: upstream.URL + "/systemone", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 5}
 	vision := models.Profile{ID: "vision", Usage: "generation", Protocol: "openai", Model: "fixture-vision", BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), Images: true, TimeoutSeconds: 5}
 	stored := settingsdomain.Settings{Intent: settingsdomain.Intent{Enabled: true}, Models: models.Catalog{Initialized: true,
-		Defaults: map[string]string{"intent": jev.ID, models.IntentImageDefault: vision.ID}, Profiles: []models.Profile{jev, vision}}}
+		Defaults: map[string]string{"intent": systemOne.ID, models.IntentImageDefault: vision.ID}, Profiles: []models.Profile{systemOne, vision}}}
 	settingsRepo, err := settingsinfra.NewRepo(pool)
 	must(err)
 	_, err = settingsRepo.Insert(ctx, stored, "fixture")
@@ -123,7 +123,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 	must(err)
 	decisions, err := intentinfra.NewDecisionsRepo(pool)
 	must(err)
-	router := newSemanticRouter(provider, intentImageFixtureModels{"intent": {Profile: jev}, models.IntentImageDefault: {Profile: vision}}, logger)
+	router := newSemanticRouter(provider, intentImageFixtureModels{"intent": {Profile: systemOne}, models.IntentImageDefault: {Profile: vision}}, logger)
 	router.background = intentapp.IntentBackground{Scopes: scopes, Grants: settings}
 	router.imageBackground = imageBackground(settings, router.background)
 	router.imageSource = decisions.WithIntentImageSource
@@ -169,7 +169,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			answer, err := router.Decide(ctx, in)
 			must(err)
 			if !answer.Available || answer.IntentImage == nil || answer.IntentImage.Description != caption || answer.IntentImage.Requests != 1 || answer.ExternalRequests != 1 {
-				t.Fatalf("expected two successful, separately accounted requests: available=%t vision=%v Jev=%d", answer.Available, answer.IntentImage != nil, answer.ExternalRequests)
+				t.Fatalf("expected two successful, separately accounted requests: available=%t vision=%v SystemOne=%d", answer.Available, answer.IntentImage != nil, answer.ExternalRequests)
 			}
 			run, created, err := decisions.StartDecisionRun(ctx, task)
 			if err != nil || !created {
@@ -220,7 +220,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			}
 		})
 	}
-	if visionCalls.Load() != 4 || jevCalls.Load() != 4 {
-		t.Fatalf("unexpected physical requests: image=%d Jev=%d", visionCalls.Load(), jevCalls.Load())
+	if visionCalls.Load() != 4 || systemOneCalls.Load() != 4 {
+		t.Fatalf("unexpected physical requests: image=%d SystemOne=%d", visionCalls.Load(), systemOneCalls.Load())
 	}
 }

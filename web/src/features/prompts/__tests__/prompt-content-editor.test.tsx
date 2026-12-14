@@ -5,10 +5,10 @@ import { CLASSIFICATION_CONTRACT_NOTE, PromptEditor, PromptContentView, type Ins
 import type { ManagedPromptContent } from '../../../lib/api/contracts'
 
 describe('PromptEditor', () => {
-  it('shows the fixed classification contract instead of a question editor for intent Jev prompts', () => {
+  it('shows the fixed classification contract instead of a question editor for intent SystemOne prompts', () => {
     const onChange = vi.fn()
     const content: ManagedPromptContent = {
-      provider: 'jev',
+      provider: 'systemone',
       systemOne: {
         questions: { directed_to_bot: { type: 'noul', instructions: '是否对机器人说' } },
       },
@@ -16,7 +16,7 @@ describe('PromptEditor', () => {
     render(
       <PromptEditor
         kind="intent_participation"
-        provider="jev"
+        provider="systemone"
         scope="account"
         content={content}
         onChange={onChange}
@@ -91,9 +91,9 @@ describe('PromptContentView', () => {
     render(
       <PromptContentView
         kind="intent_participation"
-        provider="jev"
+        provider="systemone"
         content={{
-          provider: 'jev',
+          provider: 'systemone',
           systemOne: {
             questions: {
               directed_to_bot: { type: 'noul', instructions: '是否对机器人说' },

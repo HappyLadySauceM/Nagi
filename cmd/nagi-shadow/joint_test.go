@@ -59,7 +59,7 @@ func TestJointSyntheticCrossTopic(t *testing.T) {
 
 func TestJointReplayArchivedSyn02Selection(t *testing.T) {
 	const id = "syn-02"
-	archive, err := os.ReadFile("../../testdata/interaction-jevrelation-pilot/results.jsonl")
+	archive, err := os.ReadFile("../../testdata/interaction-systemone-relation-pilot/results.jsonl")
 	if err != nil || jointSHA(archive) != "5eba92142c32086b2ba89aceba591ba86ba40cfa575fc721e6a5161298be5acf" {
 		t.Fatalf("archived categorical results mismatch: %v", err)
 	}

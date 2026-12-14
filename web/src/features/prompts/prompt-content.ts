@@ -54,12 +54,12 @@ export const PROMPT_SOURCE_LABELS: Record<ManagedPromptSource | 'builtin', strin
 
 export const PROMPT_PROVIDER_LABELS: Record<ManagedPromptProvider, string> = {
   openai: 'OpenAI 协议',
-  jev: 'Jev 协议',
+  systemone: 'SystemOne 协议',
 }
 
 export function emptyPromptContent(kind: ManagedPromptKind, provider: ManagedPromptProvider): ManagedPromptContent {
-  if (kind === 'intent_participation' && provider === 'jev') {
-    return { provider: 'jev', systemOne: { questions: {} } }
+  if (kind === 'intent_participation' && provider === 'systemone') {
+    return { provider: 'systemone', systemOne: { questions: {} } }
   }
   return { provider: 'openai', openai: { systemPrompt: '' } }
 }
@@ -207,7 +207,7 @@ export function normaliseContentForScope(
   const content: ManagedPromptContent = {
     provider,
     ...(provider === 'openai' ? { openai: { ...(source?.openai ?? {}) } } : {}),
-    ...(kind === 'intent_participation' && provider === 'jev'
+    ...(kind === 'intent_participation' && provider === 'systemone'
       ? { systemOne: { questions: { ...(source?.systemOne?.questions ?? {}) } } }
       : {}),
   }

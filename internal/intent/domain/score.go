@@ -38,7 +38,7 @@ const (
 	ReasonPrivateClosing   = "private_closing"
 	ReasonRateLimited      = "proactive_rate_limited"
 	ReasonUnknownScene     = "unknown_scene"
-	ReasonClassifierDown   = "jev_unavailable"
+	ReasonClassifierDown   = "systemone_unavailable"
 	ReasonPrivateNoAnswer  = "private_semantic_unavailable"
 )
 

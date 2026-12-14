@@ -51,7 +51,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
-func TestGroupReplyInputUsesOneCommittedJevDecision(t *testing.T) {
+func TestGroupReplyInputUsesOneCommittedSystemOneDecision(t *testing.T) {
 	for _, mode := range []string{"supplement", "interleaved", "picture", "independent", "redirect", "quoted_redirect", "quoted_other_comment",
 		"failed", "recalled", "stop", "closure", "closure_other", "unaddressed_stop", "rejected_redirect", "rejected_closure", "explicit_fallback", "explicit_resume", "explicit_cross_group"} {
 		t.Run(mode, func(t *testing.T) { testCommittedReplyInput(t, mode) })
@@ -127,13 +127,13 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	var rootCalls, updateCalls, otherCalls, visionCalls, generations atomic.Int32
-	jev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	systemOne := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			State     intentapp.RelationShadowInput
 			Questions map[string]json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Error("invalid Jev request")
+			t.Error("invalid SystemOne request")
 			return
 		}
 		window := request.State
@@ -192,7 +192,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 				path = "tool_or_media"
 				refs = window.TriggerID
 				if window.CurrentImage["description"] != pictureDescription {
-					t.Error("Jev did not receive the screenshot description")
+					t.Error("SystemOne did not receive the screenshot description")
 				}
 			}
 			if mode == "recalled" {
@@ -210,7 +210,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 	}))
-	defer jev.Close()
+	defer systemOne.Close()
 	vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		visionCalls.Add(1)
 		body, err := io.ReadAll(r.Body)
@@ -220,12 +220,12 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"`+pictureDescription+`"}}]}`)
 	}))
 	defer vision.Close()
-	jevProfile := models.Profile{ID: "fixture-jev", Usage: "intent", Protocol: "jev", Model: "fixture-jev", BaseURL: jev.URL, Version: 1, TimeoutSeconds: 5}
+	systemOneProfile := models.Profile{ID: "fixture-systemone", Usage: "intent", Protocol: "systemone", Model: "fixture-systemone", BaseURL: systemOne.URL, Version: 1, TimeoutSeconds: 5}
 	visionProfile := models.Profile{ID: "fixture-vision", Usage: "generation", Protocol: "openai", Model: "fixture-vision",
 		BaseURL: vision.URL, Images: true, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 5}
-	modelCatalog := models.Catalog{Defaults: map[string]string{"intent": jevProfile.ID}, Profiles: []models.Profile{jevProfile}}
+	modelCatalog := models.Catalog{Defaults: map[string]string{"intent": systemOneProfile.ID}, Profiles: []models.Profile{systemOneProfile}}
 	router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsdomain.Settings{Models: modelCatalog}}),
-		intentImageFixtureModels{"intent": {Profile: jevProfile}, models.IntentImageDefault: {Profile: visionProfile}}, logger)
+		intentImageFixtureModels{"intent": {Profile: systemOneProfile}, models.IntentImageDefault: {Profile: visionProfile}}, logger)
 	probe := &backgroundProbe{policy: policy}
 	router.background = intentapp.IntentBackground{Grants: probe, Scopes: scopes}
 	router.imageBackground = router.background

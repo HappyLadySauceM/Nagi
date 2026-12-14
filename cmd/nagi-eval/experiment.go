@@ -336,7 +336,7 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	outputLimit := flags.Int("max-output-tokens", 512, "OpenAI compatible output token budget per request (1..4096)")
 	noThink := flags.Bool("hy4-no-think", false, "request HY4 flash direct responses for the frozen image experiment")
 	allowInternalHTTP := flags.Bool("allow-internal-http", false, "use an explicitly approved .local HTTP gateway for the frozen synthetic image pair")
-	provider := flags.String("provider", "openai-compatible", "openai-compatible or jev")
+	provider := flags.String("provider", "openai-compatible", "openai-compatible or systemone")
 	endpoint := flags.String("endpoint", "", "authorized OpenAI-compatible chat completions URL")
 	model := flags.String("model", "", "provider model identifier")
 	mode := flags.String("mode", "", "stub or model")
@@ -357,10 +357,10 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	if *noThink && (*imageDir == "" || *provider != "openai-compatible" || !strings.HasSuffix(*model, "hy4-flash")) {
 		return errors.New("HY4 direct mode requires the HY4 flash image experiment")
 	}
-	if *outputLimit < 1 || *outputLimit > 4096 || *provider == "jev" && *outputLimit != 512 {
+	if *outputLimit < 1 || *outputLimit > 4096 || *provider == "systemone" && *outputLimit != 512 {
 		return errors.New("unsupported output limit")
 	}
-	if *provider != "openai-compatible" && *provider != "jev" {
+	if *provider != "openai-compatible" && *provider != "systemone" {
 		return errors.New("invalid experiment provider")
 	}
 	if *variant != "E0" && *variant != "E2" && *variant != "E3" {
@@ -417,15 +417,15 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 		dataHash = fmt.Sprintf("%x", hash.Sum(nil))
 	}
 	transport := &pilotTransport{limit: *limit, noThink: *noThink, endpoint: u.String()}
-	cfg := infra.JevConfig{Endpoint: u.String(), Model: *model, BotName: "Nagi", Timeout: 30 * time.Second, MaxOutputTokens: *outputLimit}
+	cfg := infra.SystemOneConfig{Endpoint: u.String(), Model: *model, BotName: "Nagi", Timeout: 30 * time.Second, MaxOutputTokens: *outputLimit}
 	if *mode == "model" {
 		cfg.APIKey = os.Getenv("NAGI_EVAL_MODEL_API_KEY")
 	}
 	classifier := &pilotClassifier{client: &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if *provider == "jev" {
+	if *provider == "systemone" {
 		cfg.Transport = transport
-		classifier.client, err = infra.NewJevClient(cfg, logger)
+		classifier.client, err = infra.NewSystemOneClient(cfg, logger)
 		if err != nil {
 			return err
 		}
@@ -475,16 +475,16 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 		if *noThink {
 			row["reasoningEffort"] = "no_think"
 		}
-		if *provider == "jev" {
-			row["prompt"] = "JevClient/default"
+		if *provider == "systemone" {
+			row["prompt"] = "SystemOneClient/default"
 			delete(row, "maxOutputTokens")
 		}
 		if *variant == "E2" {
 			classifier.input = &s.semantic
 			row["prompt"] = domain.SemanticV3Schema
 			row["promptHash"] = infra.SemanticV3PromptHash()
-			if *provider == "jev" {
-				row["promptHash"] = infra.SemanticV3JevPromptHash(s.semantic)
+			if *provider == "systemone" {
+				row["promptHash"] = infra.SemanticV3SystemOnePromptHash(s.semantic)
 			}
 		}
 		if *variant == "E3" {

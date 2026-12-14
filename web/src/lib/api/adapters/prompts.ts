@@ -40,7 +40,7 @@ const PROMPT_KINDS: ManagedPromptKind[] = [
   'memory_recall_rewrite',
 ]
 const PROMPT_SCOPES: ManagedPromptScope[] = ['account', 'group', 'private']
-const PROMPT_PROVIDERS: ManagedPromptProvider[] = ['openai', 'jev']
+const PROMPT_PROVIDERS: ManagedPromptProvider[] = ['openai', 'systemone']
 const PROMPT_STATUSES: ManagedPromptStatus[] = ['draft', 'published', 'archived']
 const PROMPT_SOURCES: ManagedPromptSource[] = ['builtin', 'local', 'langfuse']
 const QUESTION_TYPES: ManagedPromptQuestion['type'][] = ['noul', 'choice']

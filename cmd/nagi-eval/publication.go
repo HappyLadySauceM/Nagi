@@ -104,7 +104,7 @@ func readPublication(pred, metrics []byte) ([]publicationRow, publicationReport,
 		if !slices.Contains([]string{"E0", "E2", "E3"}, r.Variant) || (r.Variant != "E0" && !publicationHash.MatchString(r.PromptHash)) {
 			return nil, report, nil, errors.New("invalid experiment variant or prompt digest")
 		}
-		if !slices.Contains([]string{"complete", "partial", "invalid_answer", "request_failed", "budget_skipped", "cancelled", "policy_unavailable"}, r.Status) || r.MaxRequests < 1 || (r.MaxOutputTokens < 0 || r.MaxOutputTokens == 0 && r.Provider != "jev") || r.Requests < 0 || r.Requests > r.MaxRequests || (r.Requests > 0 && !publicationHash.MatchString(r.PayloadSHA256)) || (r.Requests == 0 && r.PayloadSHA256 != "") {
+		if !slices.Contains([]string{"complete", "partial", "invalid_answer", "request_failed", "budget_skipped", "cancelled", "policy_unavailable"}, r.Status) || r.MaxRequests < 1 || (r.MaxOutputTokens < 0 || r.MaxOutputTokens == 0 && r.Provider != "systemone") || r.Requests < 0 || r.Requests > r.MaxRequests || (r.Requests > 0 && !publicationHash.MatchString(r.PayloadSHA256)) || (r.Requests == 0 && r.PayloadSHA256 != "") {
 			return nil, report, nil, errors.New("invalid experiment status, budget or payload digest")
 		}
 		seen[r.ID] = true

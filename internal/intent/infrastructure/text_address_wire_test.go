@@ -19,7 +19,7 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
-func TestTextAddressJevWire(t *testing.T) {
+func TestTextAddressSystemOneWire(t *testing.T) {
 	f, err := os.Open("testdata/text-address/cases.jsonl")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestTextAddressJevWire(t *testing.T) {
 				calls++
 				var wire struct {
 					State     domain.SemanticV3Input
-					Questions map[string]jevQuestion
+					Questions map[string]systemOneQuestion
 				}
 				body, err := io.ReadAll(r.Body)
 				if err != nil {
@@ -109,7 +109,7 @@ func TestTextAddressJevWire(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
 			}))
 			defer server.Close()
-			client, err := NewJevClient(JevConfig{Endpoint: server.URL, Model: "decision-model-preview"}, slog.Default())
+			client, err := NewSystemOneClient(SystemOneConfig{Endpoint: server.URL, Model: "decision-model-preview"}, slog.Default())
 			if err != nil {
 				t.Fatal(err)
 			}

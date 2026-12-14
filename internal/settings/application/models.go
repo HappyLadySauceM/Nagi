@@ -157,10 +157,10 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	if p.Protocol == "" {
 		p.Protocol = "openai"
 		if p.Usage == "intent" {
-			p.Protocol = "jev"
+			p.Protocol = "systemone"
 		}
 	}
-	if p.Protocol != "openai" && (p.Protocol != "jev" || p.Usage != "intent") && (p.Protocol != "ark-plan" || (p.Usage != "asr" && p.Usage != "tts")) {
+	if p.Protocol != "openai" && (p.Protocol != "systemone" || p.Usage != "intent") && (p.Protocol != "ark-plan" || (p.Usage != "asr" && p.Usage != "tts")) {
 		return ModelsView{}, fmt.Errorf("invalid model protocol")
 	}
 

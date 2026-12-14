@@ -158,7 +158,7 @@ func prepareTurnLink(t *testing.T, input pilotInput, mentions [][]string) turnLi
 		row.Options[key] = pilotOption{}
 	}
 	row.WireState = map[string]any{"trigger_id": in.TriggerID, "messages": messages, "options": options}
-	row.Questions = map[string]jevQuestion{turnLinkQuestion: {Type: "choice", Instructions: turnLinkInstructions, Criteria: criteria}}
+	row.Questions = map[string]systemOneQuestion{turnLinkQuestion: {Type: "choice", Instructions: turnLinkInstructions, Criteria: criteria}}
 	return row
 }
 

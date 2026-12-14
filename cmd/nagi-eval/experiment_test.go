@@ -247,7 +247,7 @@ func TestNativeExperimentAndImagePair(t *testing.T) {
 		image                    bool
 		shape                    string
 		calls                    int
-	}{{"E0", "jev", "test", false, "systemone", 1}, {"E2", "jev", "test", false, "systemone", 1}, {"E2", "jev", "decision-model-preview", true, "", 0}, {"E2", "openai-compatible", "test", true, "openai_image_url", 1}} {
+	}{{"E0", "systemone", "test", false, "systemone", 1}, {"E2", "systemone", "test", false, "systemone", 1}, {"E2", "systemone", "decision-model-preview", true, "", 0}, {"E2", "openai-compatible", "test", true, "openai_image_url", 1}} {
 		shape = ""
 		args := []string{"--variant", tc.variant, "--mode", "stub", "--provider", tc.provider, "--model", tc.model, "--endpoint", srv.URL, "--max-requests", "1"}
 		if tc.image {

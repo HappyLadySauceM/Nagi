@@ -27,7 +27,7 @@ export function PromptContentView({
   content: ManagedPromptContent
   scope?: ManagedPromptScope
 }) {
-  if (kind === 'intent_participation' && provider === 'jev') {
+  if (kind === 'intent_participation' && provider === 'systemone') {
     return (
       <p className="rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
         {CLASSIFICATION_CONTRACT_NOTE}
@@ -113,7 +113,7 @@ function updateOpenAI(
  */
 export function PromptEditor({ kind, provider, scope, content, onChange, insertRef }: PromptEditorProps) {
   const account = scope === 'account'
-  const isJev = kind === 'intent_participation' && provider === 'jev'
+  const isSystemOne = kind === 'intent_participation' && provider === 'systemone'
   // Keep the latest props reachable from the stable insert callback.
   // 让稳定的插入回调始终能读到最新的 props。
   const latest = useRef({ content, onChange, defaultField: 'systemPrompt' })
@@ -169,7 +169,7 @@ export function PromptEditor({ kind, provider, scope, content, onChange, insertR
     },
   })
 
-  if (isJev) {
+  if (isSystemOne) {
     return (
       <p className="rounded-md border border-border bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
         {CLASSIFICATION_CONTRACT_NOTE}

@@ -152,10 +152,31 @@ func (f *fakeRemotePrompts) Fetch(context.Context, string, int, string) (domain.
 
 func remotePromptForTest(t *testing.T, version int) domain.RemotePrompt {
 	t.Helper()
-	content := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderJev))
+	content := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderSystemOne))
 	return domain.RemotePrompt{
 		Name: domain.BuiltinPromptID, Version: version, Type: "text", Prompt: content,
 		UpdatedAt: "2026-11-12T00:00:00Z",
+	}
+}
+
+func TestSystemOnePromptPreservesPublishedHashes(t *testing.T) {
+	prompt := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
+	previous := prompt
+	previous.Provider = "jev"
+	if current, stored := domain.PromptHash(prompt), domain.PromptHash(previous); current != stored {
+		t.Fatalf("content hash = %s, want stored hash %s", current, stored)
+	}
+	if current, stored := domain.PromptFinalHash(prompt), domain.PromptFinalHash(previous); current != stored {
+		t.Fatalf("composed hash = %s, want stored hash %s", current, stored)
+	}
+
+	content := domain.PromptContentJSON(prompt)
+	var wire struct{ Provider string }
+	if err := json.Unmarshal(content, &wire); err != nil || wire.Provider != "systemone" {
+		t.Fatalf("stored content provider = %q, error = %v", wire.Provider, err)
+	}
+	if _, err := domain.ParsePromptContent(wire.Provider, content); err != nil {
+		t.Fatalf("read migrated prompt: %v", err)
 	}
 }
 
@@ -177,7 +198,7 @@ func TestPromptSyncRemoteCreatesCandidateWithoutActivating(t *testing.T) {
 	repo := &promptSyncRepo{}
 	remote := &fakeRemotePrompts{configured: true, remote: remotePromptForTest(t, 3)}
 	svc := NewPromptService(repo, slog.Default(), intentinfra.PromptCodec{}, remote)
-	result, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, "")
+	result, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 3, "")
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -187,10 +208,10 @@ func TestPromptSyncRemoteCreatesCandidateWithoutActivating(t *testing.T) {
 	if result.Candidate.SourceRef != "langfuse:intent.participation@3" {
 		t.Fatalf("source ref = %q", result.Candidate.SourceRef)
 	}
-	if active, found, err := repo.Active(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev); err != nil || found {
+	if active, found, err := repo.Active(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne); err != nil || found {
 		t.Fatalf("candidate must not activate: active=%+v found=%v err=%v", active, found, err)
 	}
-	status, err := svc.SyncStatus(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev)
+	status, err := svc.SyncStatus(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -205,7 +226,7 @@ func TestPromptSyncRemoteRejectsInvalidContent(t *testing.T) {
 		Name: domain.BuiltinPromptID, Version: 2, Prompt: json.RawMessage(`"plain text"`),
 	}}
 	svc := NewPromptService(repo, slog.Default(), intentinfra.PromptCodec{}, remote)
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 2, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 2, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
 		t.Fatalf("err = %v, want invalid", err)
 	}
 	if records, _ := repo.Versions(context.Background(), domain.BuiltinPromptID); len(records) != 0 {
@@ -217,10 +238,10 @@ func TestPromptSyncRemoteSameVersionIsIdempotent(t *testing.T) {
 	repo := &promptSyncRepo{}
 	remote := &fakeRemotePrompts{configured: true, remote: remotePromptForTest(t, 3)}
 	svc := NewPromptService(repo, slog.Default(), intentinfra.PromptCodec{}, remote)
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); err != nil {
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 3, ""); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
-	result, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, "")
+	result, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 3, "")
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
@@ -236,20 +257,20 @@ func TestPromptSyncRemoteVersionConflict(t *testing.T) {
 	repo := &promptSyncRepo{}
 	remote := &fakeRemotePrompts{configured: true, remote: remotePromptForTest(t, 3)}
 	svc := NewPromptService(repo, slog.Default(), intentinfra.PromptCodec{}, remote)
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); err != nil {
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 3, ""); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
 	// The classification contract is exact: any content drift at the same
 	// remote version is rejected as invalid before a conflict can be judged.
 	// 分类契约是精确的：同一远端版本上的任何内容漂移都会先被判为无效。
-	changed := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderJev))
+	changed := domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderSystemOne))
 	var parsed map[string]any
 	_ = json.Unmarshal(changed, &parsed)
-	parsed["Provider"] = "jev"
+	parsed["Provider"] = "systemone"
 	parsed["SystemOne"].(map[string]any)["Questions"].(map[string]any)["primary_scene"].(map[string]any)["Instructions"] = "changed"
 	raw, _ := json.Marshal(parsed)
 	remote.remote.Prompt = raw
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 3, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 3, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
 		t.Fatalf("err = %v, want remote invalid", err)
 	}
 }
@@ -257,10 +278,10 @@ func TestPromptSyncRemoteVersionConflict(t *testing.T) {
 func TestPromptSyncRemoteRejectsNameMismatch(t *testing.T) {
 	repo := &promptSyncRepo{}
 	remote := &fakeRemotePrompts{configured: true, remote: domain.RemotePrompt{
-		Name: "other.prompt", Version: 2, Prompt: domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderJev)),
+		Name: "other.prompt", Version: 2, Prompt: domain.PromptContentJSON(domain.BuiltinPrompt(domain.PromptProviderSystemOne)),
 	}}
 	svc := NewPromptService(repo, slog.Default(), intentinfra.PromptCodec{}, remote)
-	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderJev, 2, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
+	if _, err := svc.SyncRemote(context.Background(), domain.BuiltinPromptID, domain.PromptProviderSystemOne, 2, ""); !errors.Is(err, domain.ErrPromptRemoteInvalid) {
 		t.Fatalf("err = %v, want invalid", err)
 	}
 }

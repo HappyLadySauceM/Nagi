@@ -10,6 +10,10 @@ export function formatCount(value: number | undefined): string {
 
 export const UNAVAILABLE_TEXT = UNAVAILABLE
 
+export function formatModelProvider(provider: string): string {
+  return provider === 'systemone' ? 'SystemOne' : provider
+}
+
 /** Formats an uptime in seconds into a compact Chinese duration. */
 export function formatUptime(seconds: number | undefined): string {
   if (seconds === undefined || Number.isNaN(seconds)) {

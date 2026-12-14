@@ -24,11 +24,11 @@ func TestReplayEvaluationsRepoRoundTrip(t *testing.T) {
 		t.Fatalf("new decisions repo: %v", err)
 	}
 	if err := decisions.Record(ctx, jobID, domain.FinalDecision{
-		Decision: domain.DecisionSilent, ReasonCode: "jev_unavailable", Provider: "jev", Model: "jev-latest",
+		Decision: domain.DecisionSilent, ReasonCode: "systemone_unavailable", Provider: "systemone", Model: "fixture-systemone",
 		Snapshot: &domain.DecisionSnapshot{
 			Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: "run-replay-1",
 			Input:    domain.SnapshotInput{Task: domain.Task{JobID: jobID, BotID: botID}, Now: time.Now().UTC()},
-			Prompt:   domain.BuiltinPrompt(domain.PromptProviderJev),
+			Prompt:   domain.BuiltinPrompt(domain.PromptProviderSystemOne),
 			HardRule: domain.HardRule{RuleID: "R08", Action: domain.DecisionReply},
 		},
 	}, dbtest.Claim(t, pool, jobID)); err != nil {
@@ -49,9 +49,9 @@ func TestReplayEvaluationsRepoRoundTrip(t *testing.T) {
 	evaluation := contracts.ReplayEvaluation{
 		DecisionID: decisionID, BotID: botID, Mode: contracts.ReplayModeModel, Name: "saved", Note: "note",
 		Changed:      true,
-		Before:       contracts.Run{Summary: contracts.RunSummary{Decision: "silent", ReasonCode: "jev_unavailable"}, Prompt: contracts.PromptInfo{ID: domain.BuiltinPromptID, Version: 1}},
-		After:        contracts.Run{Summary: contracts.RunSummary{Decision: "reply", ReasonCode: "jev_reply"}, Prompt: contracts.PromptInfo{ID: domain.BuiltinPromptID, Version: 2}},
-		Parameters:   contracts.ReplayParameters{Provider: "jev", Model: "jev-latest", PromptID: domain.BuiltinPromptID, PromptVersion: 1, SampleCount: 1, EstimatedExternalRequests: 1},
+		Before:       contracts.Run{Summary: contracts.RunSummary{Decision: "silent", ReasonCode: "systemone_unavailable"}, Prompt: contracts.PromptInfo{ID: domain.BuiltinPromptID, Version: 1}},
+		After:        contracts.Run{Summary: contracts.RunSummary{Decision: "reply", ReasonCode: "systemone_reply"}, Prompt: contracts.PromptInfo{ID: domain.BuiltinPromptID, Version: 2}},
+		Parameters:   contracts.ReplayParameters{Provider: "systemone", Model: "fixture-systemone", PromptID: domain.BuiltinPromptID, PromptVersion: 1, SampleCount: 1, EstimatedExternalRequests: 1},
 		Cost:         contracts.ReplayCost{MayIncur: true, Known: false, Text: "费用未知：未配置模型价格信息"},
 		Reproduction: contracts.ReplayReproduction{FullyReproduced: false, Reasons: []string{"semantic_current"}},
 	}

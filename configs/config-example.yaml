@@ -162,12 +162,13 @@ context:
   history-limit: 30
 
 intent:
-  # 意图决策（TypeSafe Jev / SystemOne）。密钥直接填写，留空时降级为
+  # 意图决策（TypeSafe SystemOne）。密钥直接填写，留空时降级为
   # 仅响应明确 @/引用，绝不自动插话。
   enabled: false
-  provider: jev
+  provider: systemone
   endpoint: "https://api.typesafe.ai/v1/systemone"
   api-key: ""
+  # TypeSafe 端点使用服务端提供的模型 ID。
   model: "jev-latest"
   timeout: 3s
   # 参与决策已切换为场景分类引擎（场景表 + 强制规则 R01-R13 + 评分

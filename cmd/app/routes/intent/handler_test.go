@@ -77,7 +77,7 @@ func TestListRejectsInvalidLimit(t *testing.T) {
 func TestListPassesFiltersAndReturnsItems(t *testing.T) {
 	reader := &fakeReader{rows: []intentcontracts.DecisionRecord{{
 		ID: 7, JobID: 9, BotID: 42, ConversationID: "conv-1",
-		Decision: "reply", ReasonCode: "always_reply", Provider: "jev", Model: "jev-latest",
+		Decision: "reply", ReasonCode: "always_reply", Provider: "systemone", Model: "fixture-systemone",
 		LatencyMS: 12, CreatedAt: time.Unix(0, 0).UTC(),
 	}}}
 	mux := newServer(reader)

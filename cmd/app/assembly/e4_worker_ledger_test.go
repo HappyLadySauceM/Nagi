@@ -266,7 +266,7 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	must(err)
 	ar, err := audit.NewAIRecorder(pool)
 	must(err)
-	classifier := &ii.LocalClient{Config: ii.JevConfig{Endpoint: server.URL, Model: "fixture-intent", Timeout: time.Second}}
+	classifier := &ii.LocalClient{Config: ii.SystemOneConfig{Endpoint: server.URL, Model: "fixture-intent", Timeout: time.Second}}
 	decider, err := intent.NewDecider(intent.Options{Scopes: scopes, Focus: decisions, History: historyReader{svc: conversation}, Recorder: decisions, Executor: replier, Semantic: classifier, Logger: logger})
 	must(err)
 	runtime := intent.RuntimeConfig{Enabled: true, AIEnabled: true, Provider: "openai", Model: "fixture-intent", SemanticV3: true, Engine: engineConfig(cfg.Settings{})}
@@ -524,9 +524,9 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 	must(err)
 	live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
 	live.Role.CallNames = map[int64]string{bot: "Nagi"}
-	live.Intent.Enabled, live.Intent.Provider, live.Intent.Model, live.AI.Enabled = true, "jev", model, true
+	live.Intent.Enabled, live.Intent.Provider, live.Intent.Model, live.AI.Enabled = true, "systemone", model, true
 	live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
-		{ID: "fixture-intent", Usage: "intent", Protocol: "jev", Model: model, BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
+		{ID: "fixture-intent", Usage: "intent", Protocol: "systemone", Model: model, BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()},
 	}, Defaults: map[string]string{"intent": "fixture-intent"}}
 	settingsRepo, err := settingsinfra.NewRepo(pool)
 	must(err)

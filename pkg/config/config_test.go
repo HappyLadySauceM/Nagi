@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,6 +159,27 @@ func TestLoadRejectsAIEnabledWithoutIntent(t *testing.T) {
 	file := writeTempConfig(t, "ai:\n  enabled: true\n  base-url: https://llm.example/v1\n  api-key: test-key\n  model: test-model\nintent:\n  enabled: false\n")
 	if _, err := Load(Options{File: file, LookupEnv: noEnv}); err == nil {
 		t.Fatal("expected error for ai.enabled without intent.enabled")
+	}
+}
+
+func TestLoadRejectsRetiredIntentProvider(t *testing.T) {
+	for _, enabled := range []string{"true", "false"} {
+		file := writeTempConfig(t, "intent:\n  enabled: "+enabled+"\n  provider: jev\n")
+		_, err := Load(Options{File: file, LookupEnv: noEnv})
+		if err == nil || !strings.Contains(err.Error(), "intent.provider must be systemone or openai") {
+			t.Fatalf("load with retired intent provider (enabled=%s): %v", enabled, err)
+		}
+	}
+}
+
+func TestLoadDefaultsEmptyIntentProviderWhileDisabled(t *testing.T) {
+	file := writeTempConfig(t, "intent:\n  enabled: false\n  provider: \"\"\n  endpoint: \"\"\n  model: \"\"\n  timeout: 0s\n")
+	cfg, err := Load(Options{File: file, LookupEnv: noEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Intent.Enabled || cfg.Intent.Provider != "systemone" {
+		t.Fatalf("intent enabled=%t, provider=%q", cfg.Intent.Enabled, cfg.Intent.Provider)
 	}
 }
 

@@ -1,7 +1,7 @@
 # Nagi
 
 接入 [SnowLuma](https://github.com/SnowLuma/SnowLuma)（QQ → OneBot v11 桥接运行时）的 Go 智能 QQ 助手。
-硬性规则决定能否回复，Jev 语义模型判断是否该参与，LLM 负责生成，PostgreSQL 负责会话与记忆。
+硬性规则决定能否回复，SystemOne 语义模型判断是否该参与，LLM 负责生成，PostgreSQL 负责会话与记忆。
 
 - 协议层：OneBot v11 正向 WebSocket，38 个标准动作，CQ 码/段数组双形态
 - 账号层：多个 SnowLuma 端点并行连接，启动后用 `get_login_info` 自动识别 QQ 号并按账号隔离数据
@@ -34,7 +34,7 @@ just init-config
 #    onebot.endpoints[]：每项一个 SnowLuma OneBot 实例，含 access-token；账号身份启动后自动识别
 #    database.dsn：postgres://nagi:nagi-local@127.0.0.1:5434/nagi_v2?sslmode=disable
 #    ai.api-key：LLM 密钥（ai.enabled=true 时必填）
-#    intent.api-key：Jev 密钥（留空则降级为仅响应 @/引用）
+#    intent.api-key：SystemOne 密钥（留空则降级为仅响应 @/引用）
 #    observability.{base-url,public-key,secret-key}：Langfuse 地址与项目凭据
 #    server.admin-token：本机可留空；非回环监听必须填写
 #    configs/config.yaml 已被 gitignore，明文密钥不会入库
@@ -109,7 +109,7 @@ curl -s -X PUT "http://$BOT/api/v1/scopes/group/123456789?bot_id=10001" \
        "max_messages_per_run":0,"max_chars_per_message":4500,"max_total_chars_per_run":0}'
 ```
 
-`reply_mode` 可选 `mention_only`（只回 @/引用，最可控）、`intent_based`（Jev 判定是否插话）、
+`reply_mode` 可选 `mention_only`（只回 @/引用，最可控）、`intent_based`（SystemOne 判定是否插话）、
 `always_reply`、`observe_only`（只记录不回复）。消息留存改为 `messages.retention-days`
 （系统配置 → 消息与留存），不再按会话配置。
 
@@ -183,7 +183,7 @@ observability:
 凭据缺失或导出失败只影响追踪，不影响聊天链路。
 
 一条消息的每个业务节点都会写入 `langfuse.observation.input/output`：入站判定、作用域结果、规则结论、
-Jev 分数、最终决策与原因、Agent 提示与回复、输出净化、发送状态、任务终态，因此详情页可以直接阅读，
+SystemOne 分数、最终决策与原因、Agent 提示与回复、输出净化、发送状态、任务终态，因此详情页可以直接阅读，
 不需要展开 Attributes。Eino 内部 `Init`/`Lambda`/`ReAct` 包装已收敛，trace 保持 `agent → 模型/工具` 的结构。
 
 ## Agent 运行时与工具
@@ -221,6 +221,8 @@ tools:
 模型在「系统配置 → 模型配置」中逐项打开右侧抽屉，管理生成、意图、语音识别和语音合成模型，
 并选择各用途的全局默认值。OpenAI 兼容配置填写基础地址（例如 `https://example.com/v1`），
 SystemOne 配置填写完整判定地址。Token 留空保留，填入新值则替换；所有读取接口只显示凭证状态。
+SystemOne 的 YAML 配置 `intent.provider`、模型 `Protocol` 和管理 API 的 `provider` 参数均使用 `systemone`。
+从旧版升级时，更新自定义 YAML 中 SystemOne 模型的 `intent.provider`，并沿用供应商提供的模型 ID 和密钥。
 提交按钮为“测试保存模型”，真实调用成功后才持久化，可能产生少量模型费用；旧模型需要重新测试。
 高级配置支持多组自定义 HTTP 请求头，值加密保存且不回显。
 已有 `ai.api-key`、`intent.api-key` 和模型连接配置仅在模型目录初始化时导入一次，之后以数据库为准。

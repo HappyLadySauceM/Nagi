@@ -30,7 +30,7 @@ const classificationSystemPrompt = "你是群聊场景分类器。只输出一�
 type LocalClient struct {
 	gateOnce sync.Once
 	gate     chan struct{}
-	Config   JevConfig
+	Config   SystemOneConfig
 	Client   *http.Client
 }
 

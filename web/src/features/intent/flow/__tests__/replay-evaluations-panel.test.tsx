@@ -13,7 +13,7 @@ const run = {
   JobID: 9,
   RunID: 'run-1',
   FlowVersion: 'intent-flow-v1',
-  Provider: 'jev',
+  Provider: 'systemone',
   Model: 'decision-model',
   RulesetVersion: 'scope:1@1',
   SnapshotStatus: 'complete',

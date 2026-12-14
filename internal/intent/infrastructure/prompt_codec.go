@@ -40,7 +40,7 @@ func (PromptCodec) Decode(kind, provider string, content []byte, extra []string)
 	if raw.Provider != "" && raw.Provider != provider {
 		return domain.Prompt{}, fmt.Errorf("intent: invalid prompt: prompt provider mismatch")
 	}
-	if provider == domain.PromptProviderJev && raw.SystemOne == nil {
+	if provider == domain.PromptProviderSystemOne && raw.SystemOne == nil {
 		var direct domain.SystemOnePrompt
 		if err := json.Unmarshal(content, &direct); err == nil && len(direct.Questions) > 0 {
 			raw.SystemOne = &direct

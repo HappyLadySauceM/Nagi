@@ -45,7 +45,7 @@ func (*fakePromptRepo) Rollback(context.Context, string, int) error { return nil
 
 func TestPromptServiceFallsBackToBuiltinWithoutLocalVersion(t *testing.T) {
 	service := NewPromptService(&fakePromptRepo{}, testLogger(), intentinfra.PromptCodec{})
-	got := service.Resolve(context.Background(), domain.PromptProviderJev)
+	got := service.Resolve(context.Background(), domain.PromptProviderSystemOne)
 	if got.Source != domain.PromptSourceBuiltin || got.Version != 1 || got.SystemOne == nil {
 		t.Fatalf("fallback prompt = %+v", got)
 	}
@@ -55,16 +55,16 @@ func TestPromptServiceFallsBackToBuiltinWithoutLocalVersion(t *testing.T) {
 }
 
 func TestPromptServiceUsesPublishedLocalVersion(t *testing.T) {
-	builtin := domain.BuiltinPrompt(domain.PromptProviderJev)
+	builtin := domain.BuiltinPrompt(domain.PromptProviderSystemOne)
 	service := NewPromptService(&fakePromptRepo{
 		found: true,
 		active: domain.PromptRecord{
-			PromptID: builtin.ID, Name: "local prompt", Provider: domain.PromptProviderJev,
+			PromptID: builtin.ID, Name: "local prompt", Provider: domain.PromptProviderSystemOne,
 			Version: 3, Status: domain.PromptStatusPublished, Source: domain.PromptSourceLocal,
 			Hash: builtin.Hash, Content: domain.PromptContentJSON(builtin),
 		},
 	}, testLogger(), intentinfra.PromptCodec{})
-	got := service.Resolve(context.Background(), domain.PromptProviderJev)
+	got := service.Resolve(context.Background(), domain.PromptProviderSystemOne)
 	if got.Source != domain.PromptSourceLocal || got.Version != 3 || got.Name != "local prompt" {
 		t.Fatalf("local prompt = %+v", got)
 	}
@@ -74,12 +74,12 @@ func TestPromptServiceFallsBackOnInvalidLocalContent(t *testing.T) {
 	service := NewPromptService(&fakePromptRepo{
 		found: true,
 		active: domain.PromptRecord{
-			PromptID: domain.BuiltinPromptID, Name: "bad", Provider: domain.PromptProviderJev,
+			PromptID: domain.BuiltinPromptID, Name: "bad", Provider: domain.PromptProviderSystemOne,
 			Version: 2, Status: domain.PromptStatusPublished, Source: domain.PromptSourceLocal,
-			Content: json.RawMessage(`{"Provider":"jev"}`),
+			Content: json.RawMessage(`{"Provider":"systemone"}`),
 		},
 	}, testLogger(), intentinfra.PromptCodec{})
-	got := service.Resolve(context.Background(), domain.PromptProviderJev)
+	got := service.Resolve(context.Background(), domain.PromptProviderSystemOne)
 	if got.Source != domain.PromptSourceBuiltin || got.FallbackReason != "invalid_local_prompt" {
 		t.Fatalf("invalid fallback = %+v", got)
 	}
@@ -87,7 +87,7 @@ func TestPromptServiceFallsBackOnInvalidLocalContent(t *testing.T) {
 
 func TestPromptServiceFallsBackOnRepositoryError(t *testing.T) {
 	service := NewPromptService(&fakePromptRepo{activeErr: errors.New("db down")}, testLogger(), intentinfra.PromptCodec{})
-	got := service.Resolve(context.Background(), domain.PromptProviderJev)
+	got := service.Resolve(context.Background(), domain.PromptProviderSystemOne)
 	if got.Source != domain.PromptSourceBuiltin || got.FallbackReason != "prompt_store_error" {
 		t.Fatalf("error fallback = %+v", got)
 	}

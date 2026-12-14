@@ -45,7 +45,7 @@ function settingsView(role: { BotName: string; Variables: { Name: string; Value:
     AI: { Enabled: true, BaseURL: '', Model: '', MaxOutputTokens: 1024, GenerationTimeoutSeconds: 30 },
     Intent: {
       Enabled: true,
-      Provider: 'jev',
+      Provider: 'systemone',
       Endpoint: '',
       Model: '',
       TimeoutSeconds: 3,
@@ -96,7 +96,7 @@ const catalog = {
       PromptID: 'intent.participation',
       Kind: 'intent_participation',
       Name: '意图判断',
-      Provider: 'jev',
+      Provider: 'systemone',
       BuiltinVersion: 1,
       Layers: [],
     },
@@ -169,13 +169,13 @@ const emptySupplement = {
 const intentDetail = {
   PromptID: 'intent.participation',
   Kind: 'intent_participation',
-  Provider: 'jev',
+  Provider: 'systemone',
   Builtin: {
     Version: 1,
     Status: 'builtin',
     Source: 'builtin',
     Hash: 'sha256:intent',
-    Content: { Provider: 'jev', SystemOne: { Questions: {} } },
+    Content: { Provider: 'systemone', SystemOne: { Questions: {} } },
   },
   Active: null,
   Versions: [],

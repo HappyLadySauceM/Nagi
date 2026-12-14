@@ -13,7 +13,7 @@ const settingsFixture = vi.hoisted(() => {
     Context: { HistoryLimit: 30 },
     AI: { Enabled: true, BaseURL: 'https://llm.example/v1', Model: 'test-model', MaxOutputTokens: 400, GenerationTimeoutSeconds: 25 },
     Intent: {
-      Enabled: true, Provider: 'jev', Endpoint: 'https://api.example/v1/systemone', Model: 'jev-latest', TimeoutSeconds: 3,
+      Enabled: true, Provider: 'systemone', Endpoint: 'https://api.example/v1/systemone', Model: 'decision-model-preview', TimeoutSeconds: 3,
       TopicContinuationEnabled: false, TopicIdleSeconds: 300,
     },
     Agent: { MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30, Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 } },

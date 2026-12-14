@@ -177,11 +177,11 @@ func TestContinuationIngressWorker(t *testing.T) {
 
 			live := cfg.Settings{SemanticV3Groups: []cfg.SemanticV3Group{{BotID: bot, GroupID: group}}}
 			live.Role.CallNames = map[int64]string{bot: "Nagi"}
-			live.Intent.Enabled, live.Intent.Provider, live.Intent.Model = true, "jev", primaryModel
+			live.Intent.Enabled, live.Intent.Provider, live.Intent.Model = true, "systemone", primaryModel
 			live.AI.Enabled = true
 			now := time.Now()
 			live.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{
-				{ID: "fixture-intent", Usage: "intent", Protocol: "jev", Model: primaryModel, BaseURL: upstream.URL + "/systemone", Version: 1, VerifiedVersion: 1, VerifiedAt: now},
+				{ID: "fixture-intent", Usage: "intent", Protocol: "systemone", Model: primaryModel, BaseURL: upstream.URL + "/systemone", Version: 1, VerifiedVersion: 1, VerifiedAt: now},
 				{ID: "fixture-generation", Usage: "generation", Protocol: "openai", Model: "fixture-generation", BaseURL: upstream.URL, Version: 1, VerifiedVersion: 1, VerifiedAt: now},
 			}, Defaults: map[string]string{"intent": "fixture-intent", "generation": "fixture-generation"}}
 			settingsRepo, err := settingsinfra.NewRepo(pool)

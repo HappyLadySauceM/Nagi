@@ -58,7 +58,7 @@ func TestSemanticV3OpenAI(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": v3Answer}}}, "usage": map[string]int{"prompt_tokens": 300, "completion_tokens": 40}})
 	}))
 	defer server.Close()
-	client := LocalClient{Client: server.Client(), Config: JevConfig{Model: "fixture", Endpoint: server.URL}}
+	client := LocalClient{Client: server.Client(), Config: SystemOneConfig{Model: "fixture", Endpoint: server.URL}}
 	r, err := client.DecideV3(context.Background(), in)
 	p := r.Prediction
 	if err != nil || r.Status != "complete" || p.FocusCandidateID != "f1" || p.Target != domain.TargetSelfAgent || p.FocusRelation != domain.FocusRelationChoiceAnswer || p.Confidence == nil || *p.Confidence != 0 || len(p.EvidenceMessageIDs) != 2 || r.Usage.InputTokens != 300 || r.Usage.OutputTokens != 40 {
@@ -205,7 +205,7 @@ func TestV3SystemOneWireProvenance(t *testing.T) {
 		_, _ = w.Write([]byte(`{"answers":{"target":{"choice":"self_agent"}}}`))
 	}))
 	defer srv.Close()
-	client, err := NewJevClient(JevConfig{Endpoint: srv.URL, Model: "fixture"}, slog.Default())
+	client, err := NewSystemOneClient(SystemOneConfig{Endpoint: srv.URL, Model: "fixture"}, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,14 +231,14 @@ func TestV3SystemOneWireProvenance(t *testing.T) {
 	}
 }
 
-func TestJevSemanticV3SingleRequest(t *testing.T) {
+func TestSystemOneSemanticV3SingleRequest(t *testing.T) {
 	in := v3Fixture()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var req struct {
 			State     domain.SemanticV3Input
-			Questions map[string]jevQuestion
+			Questions map[string]systemOneQuestion
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -274,7 +274,7 @@ func TestJevSemanticV3SingleRequest(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 12, "output_tokens": 6}})
 	}))
 	defer server.Close()
-	client, err := NewJevClient(JevConfig{Endpoint: server.URL, Model: "fixture"}, slog.Default())
+	client, err := NewSystemOneClient(SystemOneConfig{Endpoint: server.URL, Model: "fixture"}, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestProductionV3OptIn(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := LocalClient{Config: JevConfig{Endpoint: server.URL, Model: "fixture"}, Client: server.Client()}
+	client := LocalClient{Config: SystemOneConfig{Endpoint: server.URL, Model: "fixture"}, Client: server.Client()}
 	for _, allow := range []bool{true, false} {
 		in.Policy.AllowHistoryRead = allow
 		answer, err := client.Decide(context.Background(), in)
@@ -463,7 +463,7 @@ func TestV3CurrentPictureWire(t *testing.T) {
 						Image     struct{ URL string }
 						State     domain.SemanticV3Input
 						Messages  []struct{ Content json.RawMessage }
-						Questions map[string]jevQuestion
+						Questions map[string]systemOneQuestion
 					}
 					if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
 						t.Error(err)
@@ -508,10 +508,10 @@ func TestV3CurrentPictureWire(t *testing.T) {
 				in.Task.Message.CreatedAt = in.Now.Add(-time.Second)
 				in.Policy.StoreMessages = true
 				in.GroupContext = &domain.GroupContext{Current: domain.GroupEvidence{MessageID: in.Task.Message.MessageID, SenderID: in.Task.Message.SenderID, Text: "这个够了吗？"}}
-				cfg := JevConfig{Model: "decision-model", Endpoint: server.URL, CurrentImageReader: fixtureImageReader(picture)}
+				cfg := SystemOneConfig{Model: "decision-model", Endpoint: server.URL, CurrentImageReader: fixtureImageReader(picture)}
 				call := (&LocalClient{Config: cfg, Client: server.Client()}).Decide
 				if protocol == "systemone" {
-					client, err := NewJevClient(cfg, slog.Default())
+					client, err := NewSystemOneClient(cfg, slog.Default())
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -708,13 +708,13 @@ func TestStandaloneV3RequestRequiresTrigger(t *testing.T) {
 	}
 }
 
-func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
+func TestGroupParticipationSystemOneCarriesSpecificQuotedRedirectEvidence(t *testing.T) {
 	const triggerText = "蓝鹭，你觉得这个答案对吗？"
 	requests := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
 		var wire struct {
-			Questions map[string]jevQuestion
+			Questions map[string]systemOneQuestion
 			State     struct {
 				Speakers     map[string]domain.ParticipantContext `json:"speaker_background_untrusted"`
 				Legacy       json.RawMessage                      `json:"current_participant"`
@@ -748,7 +748,7 @@ func TestGroupParticipationJevCarriesSpecificQuotedRedirectEvidence(t *testing.T
 		_, _ = w.Write([]byte(`{"answers":{"addressee":{"choice":"directed_to_other_person"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m4,m2,m3"}}}`))
 	}))
 	defer upstream.Close()
-	client, err := NewJevClient(JevConfig{Endpoint: upstream.URL, Model: "decision-model"}, slog.Default())
+	client, err := NewSystemOneClient(SystemOneConfig{Endpoint: upstream.URL, Model: "decision-model"}, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,8 +20,12 @@ var ErrIntentMemoryDestination = errors.New("settings: intent memory destination
 
 func IntentModelDestination(profile models.Profile) (settingscontracts.IntentDestination, error) {
 	endpoint := profile.BaseURL
-	if profile.Protocol == "openai" {
+	switch profile.Protocol {
+	case "openai":
 		endpoint = strings.TrimRight(endpoint, "/") + "/chat/completions"
+	case "systemone":
+	default:
+		return settingscontracts.IntentDestination{}, ErrIntentMemoryDestination
 	}
 	fingerprint, err := intentDestinationFingerprint(profile, endpoint)
 	return settingscontracts.IntentDestination{Endpoint: endpoint, Fingerprint: fingerprint}, err
@@ -32,7 +36,13 @@ func intentDestinationFingerprint(profile models.Profile, endpoint string) (stri
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") || profile.ID == "" || profile.Version < 1 || profile.Model == "" {
 		return "", ErrIntentMemoryDestination
 	}
-	key, err := json.Marshal([]any{profile.ID, profile.Version, profile.Protocol, profile.Model, u.Scheme, u.Host, u.EscapedPath()})
+	protocolKey := profile.Protocol
+	if protocolKey == "systemone" {
+		// Retain the original hash input for existing disclosure grants and replay snapshots.
+		// 沿用原有哈希输入，以保留已有的披露授权和回放快照。
+		protocolKey = "jev"
+	}
+	key, err := json.Marshal([]any{profile.ID, profile.Version, protocolKey, profile.Model, u.Scheme, u.Host, u.EscapedPath()})
 	if err != nil {
 		return "", ErrIntentMemoryDestination
 	}

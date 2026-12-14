@@ -65,7 +65,7 @@ func defaults() settingsdomain.Settings {
 		Context: settingsdomain.Context{HistoryLimit: 30},
 		AI:      settingsdomain.AI{MaxOutputTokens: 400, GenerationTimeoutSeconds: 25},
 		Intent: settingsdomain.Intent{
-			Provider: "jev", Endpoint: "https://api.example/v1/systemone", Model: "jev",
+			Provider: "systemone", Endpoint: "https://api.example/v1/systemone", Model: "fixture",
 			TimeoutSeconds: 3,
 		},
 		Agent: settingsdomain.Agent{

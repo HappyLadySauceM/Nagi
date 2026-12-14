@@ -987,7 +987,7 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 		counts[r.URL.Path]++
 		semMu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/jev" {
+		if r.URL.Path == "/systemone" {
 			fmt.Fprint(w, `{"answers":{"primary_scene":{"choice":"A01"},"target":{"choice":"self_agent"},"message_state":{"choice":"complete"},"control":{"choice":"none"},"already_resolved":{"noul":0},"confidence":{"noul":0.9}},"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
 			return
 		}

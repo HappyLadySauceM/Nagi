@@ -255,9 +255,9 @@ func modelFingerprint(settings settingsdomain.Settings) string {
 		settings.Agent.MaxSteps)
 }
 
-// semanticRouter chooses the jev or openai client from the live settings and
+// semanticRouter chooses the systemone or openai client from the live settings and
 // rebuilds it when the endpoint, model or timeout changes.
-// semanticRouter 依据实时配置选择 jev 或 openai 客户端，
+// semanticRouter 依据实时配置选择 systemone 或 openai 客户端，
 // 端点、模型或超时变化时重建。
 type semanticRouter struct {
 	imageSource               func(context.Context, intentdomain.Input, func([]obdomain.Segment) error) error
@@ -384,12 +384,12 @@ func (r *semanticRouter) clientFor(ctx context.Context, resolved models.Resolved
 		return r.current, dest, nil
 	}
 	timeout := time.Duration(p.TimeoutSeconds) * time.Second
-	cfg := intentinfra.JevConfig{Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
+	cfg := intentinfra.SystemOneConfig{Transport: r.transport, HTTPHeaders: p.HTTPHeaders, MaxOutputTokens: p.MaxOutputTokens, Thinking: p.Thinking, ReasoningEffort: p.ReasoningEffort, ContextWindow: p.ContextWindow, Endpoint: dest.Endpoint, APIKey: resolved.APIKey, Model: p.Model, BotName: botName, Timeout: timeout}
 	var decider intentapp.SemanticDecider
 	if p.Protocol == "openai" {
 		decider = &intentinfra.LocalClient{Config: cfg, Client: &http.Client{Timeout: timeout, Transport: r.transport}}
 	} else {
-		decider, err = intentinfra.NewJevClient(cfg, r.logger)
+		decider, err = intentinfra.NewSystemOneClient(cfg, r.logger)
 		if err != nil {
 			return nil, dest, err
 		}

@@ -21,7 +21,7 @@ const run: IntentRun = {
   jobId: 1,
   runId: 'run-1',
   flowVersion: 'intent-flow-v1',
-  provider: 'jev',
+  provider: 'systemone',
   model: 'model',
   rulesetVersion: 'v1',
   snapshotStatus: 'complete',

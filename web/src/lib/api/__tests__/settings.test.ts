@@ -14,9 +14,9 @@ const SETTINGS = {
   },
   Intent: {
     Enabled: true,
-    Provider: 'jev',
+    Provider: 'systemone',
     Endpoint: 'https://api.example/v1/systemone',
-    Model: 'jev-latest',
+    Model: 'decision-model-preview',
     TimeoutSeconds: 3,
     BotName: 'legacy-name',
     HistoryLimit: 45,

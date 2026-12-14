@@ -7,8 +7,8 @@ import {
 } from '../prompt-content'
 import type { ManagedPromptContent } from '../../../lib/api/contracts'
 
-const jevContent: ManagedPromptContent = {
-  provider: 'jev',
+const systemOneContent: ManagedPromptContent = {
+  provider: 'systemone',
   systemOne: {
     questions: {
       directed_to_bot: { type: 'noul', instructions: '是否对机器人说', role: 'directed_to_bot', weight: 1 },
@@ -26,29 +26,29 @@ describe('prompt content helpers', () => {
     ])
   })
 
-  it('serialises supplement Jev content without Type or Criteria', () => {
-    const supplement = normaliseContentForScope('intent_participation', 'jev', 'group', jevContent)
+  it('serialises supplement SystemOne content without Type or Criteria', () => {
+    const supplement = normaliseContentForScope('intent_participation', 'systemone', 'group', systemOneContent)
     const wire = promptContentToWire(supplement, 'group')
     const systemOne = wire.SystemOne as { Questions: Record<string, Record<string, unknown>> }
-    const source = jevContent.systemOne?.questions ?? {}
+    const source = systemOneContent.systemOne?.questions ?? {}
     for (const [key, question] of Object.entries(source)) {
       expect(systemOne.Questions[key]).toEqual({ Instructions: question.instructions })
     }
   })
 
   it('round-trips stored account questions untouched instead of seeding a template', () => {
-    const normalised = normaliseContentForScope('intent_participation', 'jev', 'account', {
-      provider: 'jev',
+    const normalised = normaliseContentForScope('intent_participation', 'systemone', 'account', {
+      provider: 'systemone',
       systemOne: { questions: {} },
     })
     expect(normalised.systemOne?.questions).toEqual({})
 
-    const stored = normaliseContentForScope('intent_participation', 'jev', 'account', jevContent)
-    expect(stored.systemOne?.questions).toEqual(jevContent.systemOne?.questions)
+    const stored = normaliseContentForScope('intent_participation', 'systemone', 'account', systemOneContent)
+    expect(stored.systemOne?.questions).toEqual(systemOneContent.systemOne?.questions)
   })
 
   it('keeps stored account question fields in the wire shape without inventing values', () => {
-    const wire = promptContentToWire(jevContent, 'account')
+    const wire = promptContentToWire(systemOneContent, 'account')
     const systemOne = wire.SystemOne as { Questions: Record<string, Record<string, unknown>> }
     expect(systemOne.Questions.directed_to_bot).toEqual({
       Instructions: '是否对机器人说',
@@ -63,7 +63,7 @@ describe('prompt content helpers', () => {
       Criteria: { closing: '告别' },
     })
     const bare = promptContentToWire(
-      { provider: 'jev', systemOne: { questions: { my_topic: { type: 'noul', instructions: 'x' } } } },
+      { provider: 'systemone', systemOne: { questions: { my_topic: { type: 'noul', instructions: 'x' } } } },
       'account',
     )
     const bareQuestions = bare.SystemOne as { Questions: Record<string, Record<string, unknown>> }
@@ -73,22 +73,22 @@ describe('prompt content helpers', () => {
   })
 
   it('no longer validates the server-owned question set', () => {
-    expect(validatePromptContent('intent_participation', 'jev', 'account', {
-      provider: 'jev',
+    expect(validatePromptContent('intent_participation', 'systemone', 'account', {
+      provider: 'systemone',
       systemOne: { questions: {} },
     })).toEqual([])
   })
 
   it('rejects forbidden variables in supplement text, including stored questions', () => {
     const supplement: ManagedPromptContent = {
-      provider: 'jev',
+      provider: 'systemone',
       systemOne: {
         questions: {
           directed_to_bot: { type: 'noul', instructions: '{{state}} 不应出现在补充层' },
         },
       },
     }
-    expect(validatePromptContent('intent_participation', 'jev', 'group', supplement)).toEqual(
+    expect(validatePromptContent('intent_participation', 'systemone', 'group', supplement)).toEqual(
       expect.arrayContaining(['补充层不能使用 {{state}}']),
     )
   })

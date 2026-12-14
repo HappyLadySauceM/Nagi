@@ -8,7 +8,7 @@ const run = {
   JobID: 9,
   RunID: 'run-1',
   FlowVersion: 'intent-flow-v1',
-  Provider: 'jev',
+  Provider: 'systemone',
   Model: 'decision-model',
   RulesetVersion: 'scope:1@1',
   SnapshotStatus: 'complete',
@@ -58,7 +58,7 @@ it('quotes model cost and requires confirmation before replaying', async () => {
         return Promise.resolve(
           response({
             DecisionID: 7,
-            Provider: 'jev',
+            Provider: 'systemone',
             Model: 'decision-model',
             SampleCount: 1,
             EstimatedExternalRequests: 1,
@@ -98,7 +98,7 @@ it('quotes model cost and requires confirmation before replaying', async () => {
 
   await screen.findByText('重新调用模型？')
   const dialogText = await screen.findByRole('alertdialog').then((dialog) => dialog.textContent ?? '')
-  expect(dialogText).toContain('模型：jev / decision-model')
+  expect(dialogText).toContain('模型：SystemOne / decision-model')
   expect(dialogText).toContain('样本数：1')
   expect(dialogText).toContain('预计外部请求：1 次')
   expect(dialogText).toContain('费用：费用未知')

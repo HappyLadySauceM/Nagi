@@ -8,7 +8,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 corpus = root / 'cmd/nagi-eval/testdata/interaction-regression-v1'
-speaker = root / 'testdata/interaction-jevrelation-pilot/speaker-symmetry'
+speaker = root / 'testdata/interaction-systemone-relation-pilot/speaker-symmetry'
 
 
 def verified(path, expected):
