@@ -15,6 +15,8 @@ SystemOne 和 OpenAI Decisions 用候选选项判断当前动作，信息与能�
 
 在意图模型档案中选择「OpenAI Decisions」，填入 OpenAI API Key 后保存并验证。该协议标识为 `openai-decisions`，固定使用 `gpt-6-luna` 和 `https://api.openai.com/v1/decisions`。各问题的答案按名称对应，多选需求拆为独立问题，只有一个可选值的字段由服务端补齐。语义模型收到的图片证据来自另行配置的图片描述模型。真实上下文及记忆继续按模型目的地校验授权，切换协议会改变目的地指纹。 [OpenAI Decisions 接口](https://developers.openai.com/api/reference/resources/decisions/methods/create)
 
+OpenAI Decisions 读取进程的 `HTTPS_PROXY` 和 `NO_PROXY`。配置无需认证的 HTTP 或 HTTPS 代理后，进程通过 CONNECT 建立到 `api.openai.com:443` 的隧道，再校验目标 TLS 证书并发送获授权的请求。代理连接失败时，本次模型请求失败。
+
 | 字段 | 取值与用途 |
 |---|---|
 | `action` | `answer@候选` 回答追问或补交材料，`revise@候选` 订正同一任务，`follow_up@候选` 继续追问，`new_to_bot` 提出新请求。另有改问他人、面向全群、社交接续、确认收尾和不确定 |

@@ -190,7 +190,9 @@ func TestSyntheticDispatchAuthorization(t *testing.T) {
 	}
 }
 
-func fixtureDecisionsTransport(server *httptest.Server) intentinfra.RequestTransport {
+func fixtureDecisionsTransport(t *testing.T, server *httptest.Server) intentinfra.RequestTransport {
+	t.Helper()
+	t.Setenv("NO_PROXY", "api.openai.com")
 	transport := intentinfra.NewRequestTransport()
 	transport.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
@@ -263,7 +265,7 @@ func TestSyntheticOpenAIDecisionsDispatch(t *testing.T) {
 		Role: config.Role{BotName: "Nagi"},
 	}
 	preview := BuildSyntheticPreview(cfg, settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsapp.FromConfig(cfg)})).(*configuredSyntheticPreview)
-	preview.transport = fixtureDecisionsTransport(upstream)
+	preview.transport = fixtureDecisionsTransport(t, upstream)
 	fixture := intent.SyntheticCase{ID: "opaque-fixture-id", State: intent.SyntheticDialogueState{SelfSender: "bot", TriggerID: "msg", DecisionAtMS: 1000,
 		Messages: []intent.SyntheticMessage{{ID: "msg", Sender: "speaker", Text: "请解释一下？", AtMS: 1000, Mentions: []string{"bot"}, ImageDescription: "纸画南瓜"}},
 	}}
