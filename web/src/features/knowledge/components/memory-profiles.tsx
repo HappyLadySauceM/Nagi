@@ -29,7 +29,7 @@ const profileKind = z.enum(['personal', 'group'])
 type ProfileKind = z.infer<typeof profileKind>
 
 const profilePage = z.object({
-  items: z.array(z.object({ id: z.string(), active: z.number(), archived: z.number() })),
+  items: z.array(z.object({ id: z.string(), active: z.number(), archived: z.number(), candidate: z.number().default(0) })),
   total: z.number(),
 })
 const entry = z.object({
@@ -40,9 +40,10 @@ const entry = z.object({
   source_id: z.string(),
   source_conversation_id: z.string(),
   evidence_kind: z.string(),
-  evidence: z.array(z.object({ message_id: z.string(), snippet: z.string().nullish() })),
+  evidence: z.array(z.object({ message_id: z.string(), snippet: z.string().nullish(), explicit_request: z.boolean().optional() })),
   editable: z.boolean(),
-  portable: z.boolean(),
+  state: z.enum(['active', 'archived', 'candidate', 'disputed']).optional(),
+  corrected: z.boolean().optional(),
   pinned: z.boolean(),
   protected: z.boolean(),
   archived: z.boolean(),
@@ -56,6 +57,7 @@ type ProfileEntry = z.infer<typeof entry>
 const detailPage = z.object({
   active: z.number(),
   archived: z.number(),
+  candidate: z.number().default(0),
   capacity: z.number(),
   items: z.array(entry),
   total: z.number(),
@@ -155,7 +157,7 @@ function ProfileBrowser({ botId }: { botId: number }) {
                     <li key={profile.id} className="px-4 py-2">
                       <Button variant="ghost" className="h-auto w-full justify-between gap-2 py-2" onClick={() => setId(profile.id)}>
                         <span>{kind === 'personal' ? 'QQ' : '群'} {profile.id}</span>
-                        <span className="text-meta text-muted-foreground">{profile.active} 条活跃 · {profile.archived} 条归档</span>
+                        <span className="text-meta text-muted-foreground">{profile.active} 条生效 · {profile.candidate} 条候选 · {profile.archived} 条归档</span>
                       </Button>
                     </li>
                   ))}
@@ -245,26 +247,31 @@ function ProfileDetails({ botId, kind, id, onBack }: {
         <>
           {profile.data.total > 0 ? (
             <p className="text-meta text-muted-foreground">
-              可见活跃条目 {profile.data.active} · 容量阈值 {profile.data.capacity} 条 · 已归档 {profile.data.archived} 条
+              已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 已归档 {profile.data.archived} 条 · 容量 {profile.data.capacity} 条
             </p>
           ) : null}
           {profile.data.items.length === 0 ? (
             <FeedbackState variant="empty" title="此页没有可见条目" />
           ) : (
             <ul className="divide-y divide-border/60">
-              {profile.data.items.map((item) => (
-                <li key={item.id} className="space-y-2 py-3">
+              {profile.data.items.map((item) => {
+                const candidate = item.state === 'candidate' || item.state === 'disputed'
+                return <li key={item.id} className="space-y-2 py-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={item.archived ? 'secondary' : 'success'}>{item.archived ? '已归档' : '活跃'}</Badge>
+                    <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
+                      {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
+                    </Badge>
+                    {item.corrected && <Badge variant="secondary">已纠正</Badge>}
                     {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
                     {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
                     {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
                     {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
                     {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
                   </div>
-                  <p className="break-words text-body">{item.content}</p>
+                  {candidate ? <p className="text-meta text-muted-foreground">候选暂不参与召回。</p>
+                    : <p className="break-words text-body">{item.content}</p>}
                   <p className="text-meta text-muted-foreground">
-                    {kind === 'group' ? '适用群' : item.source_kind === 'group' ? '来源群' : '来源私聊'} {item.source_id}
+                    {kind === 'group' ? '来源群' : item.source_kind === 'group' ? '发言人 · 来源群' : '来源私聊'} {item.source_id}
                     {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
                     {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
                   </p>
@@ -279,6 +286,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                         {item.evidence.map((source) => (
                           <li key={source.message_id}>
                             <span>消息 {source.message_id}</span>
+                            {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
                             {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
                           </li>
                         ))}
@@ -286,11 +294,11 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                     </details>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>
+                    {!candidate && <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>}
                     {item.editable && (
                       <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
                     )}
-                    <Button
+                    {!candidate && <Button
                       size="sm"
                       variant="outline"
                       disabled={change.isPending || (item.archived ? !item.restorable : item.pinned || item.protected)}
@@ -298,8 +306,8 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                       onClick={() => setPending({ action: item.archived ? 'restore' : 'archive', entry: item })}
                     >
                       {item.archived ? '恢复' : '归档'}
-                    </Button>
-                    {!item.archived && (
+                    </Button>}
+                    {!candidate && !item.archived && (
                       <Button size="sm" variant="outline" disabled={change.isPending}
                         onClick={() => setPending({ action: item.pinned ? 'unpin' : 'pin', entry: item })}>
                         {item.pinned ? '取消固定' : '固定'}
@@ -311,7 +319,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                     </Button>
                   </div>
                 </li>
-              ))}
+              })}
             </ul>
           )}
           {profile.data.total > 0 || page > 1 ? (

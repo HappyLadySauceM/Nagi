@@ -13,9 +13,9 @@ func memoryHasReadableFactSources(alias string) string {
  AND s.bot_id=` + alias + `.bot_id` + factSourceConditions + `)`
 }
 
-// AfterGroupSourceRecall reapplies memory state after a recalled group message.
-// AfterGroupSourceRecall 在群消息撤回后重新核对关联记忆的状态。
-func (r *Repo) AfterGroupSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMessageID int64) error {
+// AfterSourceRecall reapplies memory state after a recalled message.
+// AfterSourceRecall 在消息撤回后重新核对关联记忆的状态。
+func (r *Repo) AfterSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMessageID int64) error {
 	if err := LockMemoryMutation(ctx, tx, botID); err != nil {
 		return err
 	}
@@ -182,7 +182,10 @@ func markLearningConflict(ctx context.Context, tx *db.Tx, id, other string) erro
     'learning_before_conflict',COALESCE(m.structured_content->>'learning_before_conflict',m.status),
     'learning_conflicts',COALESCE(m.structured_content->'learning_conflicts','{}'::jsonb)
       || jsonb_build_object(CASE WHEN m.memory_id::text=$1 THEN $2::text ELSE $1::text END,true))
- WHERE m.memory_id::text IN ($1,$2) AND m.status IN ('active','candidate') RETURNING m.memory_id::text`, id, other)
+ WHERE m.memory_id::text IN ($1,$2) AND m.status IN ('active','candidate') AND NOT m.pinned
+ AND NOT COALESCE(m.structured_content->'learning_conflicts' ?
+    CASE WHEN m.memory_id::text=$1 THEN $2::text ELSE $1::text END,false)
+ RETURNING m.memory_id::text`, id, other)
 	if err != nil {
 		return err
 	}

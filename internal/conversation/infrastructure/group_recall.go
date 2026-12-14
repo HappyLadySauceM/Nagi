@@ -74,7 +74,7 @@ func (r *Repo) RecallGroupSource(ctx context.Context, in domain.GroupRecall) err
 			return err
 		}
 		if r.sourceRecallMemory != nil {
-			if err := r.sourceRecallMemory.AfterGroupSourceRecall(ctx, tx, in.BotID, source); err != nil {
+			if err := r.sourceRecallMemory.AfterSourceRecall(ctx, tx, in.BotID, source); err != nil {
 				return err
 			}
 		}
@@ -158,6 +158,11 @@ func (r *Repo) RecallPrivateSource(ctx context.Context, in domain.PrivateRecall)
 	}
 	if _, err := tx.Exec(ctx, recallSourceSQL, conversation, source, in.PeerID, in.PeerID, in.ReceivedAt, ordering.SourceRecalled); err != nil {
 		return err
+	}
+	if r.sourceRecallMemory != nil {
+		if err := r.sourceRecallMemory.AfterSourceRecall(ctx, tx, in.BotID, source); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, recallAuditRevisionSQL, in.BotID); err != nil {
 		return err

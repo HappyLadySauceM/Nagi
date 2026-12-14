@@ -46,8 +46,9 @@ type ProfileEntryWrite struct {
 }
 
 type ProfileConsoleCounts struct {
-	Active   int64 `json:"active"`
-	Archived int64 `json:"archived"`
+	Active    int64 `json:"active"`
+	Archived  int64 `json:"archived"`
+	Candidate int64 `json:"candidate"`
 }
 
 type ProfileConsoleRecord struct {
@@ -56,8 +57,9 @@ type ProfileConsoleRecord struct {
 }
 
 type ProfileEntryEvidence struct {
-	MessageID string  `json:"message_id"`
-	Snippet   *string `json:"snippet,omitempty"`
+	MessageID       string  `json:"message_id"`
+	ExplicitRequest bool    `json:"explicit_request,omitempty"`
+	Snippet         *string `json:"snippet,omitempty"`
 }
 
 type ProfileConsoleEntry struct {
@@ -69,6 +71,8 @@ type ProfileConsoleEntry struct {
 	SourceConversationID  string                 `json:"source_conversation_id"`
 	EvidenceKind          string                 `json:"evidence_kind"`
 	Evidence              []ProfileEntryEvidence `json:"evidence"`
+	State                 string                 `json:"state"`
+	Corrected             bool                   `json:"corrected"`
 	Editable              bool                   `json:"editable"`
 	Portable              bool                   `json:"portable"`
 	Protected             bool                   `json:"protected"`

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -144,6 +145,9 @@ type Options struct {
 	Scopes      scopecontracts.Authorizer
 	Recorder    DecisionRecorder
 	Executor    ReplyExecutor // 可为 nil / may be nil
+	// QueueLearning prioritizes the authorized inbound source for asynchronous extraction.
+	// QueueLearning 把已授权的入站原文加入异步提取的优先队列。
+	QueueLearning func(context.Context, memorycontracts.LearningRequest) error
 	// Silences is optional; without it personal silence is never active.
 	// Silences 可选；缺失时个人静默永不生效。
 	Silences     SilenceStore
@@ -174,6 +178,7 @@ type Decider struct {
 	semantic      SemanticDecider
 	recorder      DecisionRecorder
 	executor      ReplyExecutor
+	queueLearning func(context.Context, memorycontracts.LearningRequest) error
 	silences      SilenceStore
 	engine        domain.EngineConfig
 	historyLimit  int
@@ -197,7 +202,7 @@ func NewDecider(opts Options) (*Decider, error) {
 		logger: opts.Logger, scopes: opts.Scopes, recorder: opts.Recorder,
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
 		history: opts.History, activity: opts.Activity,
-		executor: opts.Executor, silences: opts.Silences,
+		executor: opts.Executor, queueLearning: opts.QueueLearning, silences: opts.Silences,
 		engine: opts.Engine, historyLimit: opts.HistoryLimit,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
 		callName: opts.CallName, botNickname: opts.BotNickname, groupNickname: opts.GroupNickname, dynamic: opts.Dynamic,
@@ -320,6 +325,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			if decision.Snapshot == nil || decision.Snapshot.Input.DialogueVersion != domain.DialogueVersion {
 				return nil
 			}
+			d.prioritizeLearning(ctx, task, decision)
 			if err := d.applyCommittedReplyInput(ctx, task, decision); err != nil {
 				return err
 			}
@@ -486,6 +492,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 	if err := d.commitDecision(ctx, task, in, runtime, &decision, cls, meta, hard, asked, pictures, latency, runID, journal, persist, step); err != nil {
 		return err
 	}
+	d.prioritizeLearning(ctx, task, decision)
 	if err := d.applyCommittedReplyInput(ctx, task, decision); err != nil {
 		return err
 	}
@@ -493,6 +500,25 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 		"job_id", task.JobID, "decision", string(decision.Decision),
 		"reason", decision.ReasonCode, "latency_ms", latency)
 	return d.executeDecidedReply(ctx, task, decision, runtime, recovery, replyHistory(in, decision))
+}
+
+func (d *Decider) prioritizeLearning(ctx context.Context, task domain.Task, decision domain.FinalDecision) {
+	if d.queueLearning == nil || decision.Snapshot == nil || !decision.Snapshot.Input.IntentAsked {
+		return
+	}
+	classification := decision.Snapshot.Classification
+	participation := classification.GroupParticipation
+	if !classification.Available || classification.BackgroundFailure != "" || classification.FailureCode != "" ||
+		classification.Control != domain.ControlNone || participation == nil || participation.Status != "complete" ||
+		participation.DialogueVersion != domain.DialogueVersion || participation.Addressee != "bot" ||
+		participation.MessageState != domain.MessageStateComplete ||
+		participation.MemoryAction != "remember" && participation.MemoryAction != "correct" {
+		return
+	}
+	if err := d.queueLearning(ctx, memorycontracts.LearningRequest{BotID: task.BotID, TargetID: task.TargetID, UserID: task.Message.SenderID,
+		JobID: task.JobID, Kind: task.Kind, ConversationID: task.ConversationID, ClaimToken: task.ClaimToken}); err != nil {
+		d.logger.Warn("prioritize memory extraction failed", "job_id", task.JobID, "error", err)
+	}
 }
 
 // finishSimple records a decision that ended before classification.

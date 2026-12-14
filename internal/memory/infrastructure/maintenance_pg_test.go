@@ -452,7 +452,7 @@ func TestProfileCorrectionPreservesIndependentGroupCopies(t *testing.T) {
 	candidate := domain.Memory{BotID: f.bot, Visibility: domain.VisibilityGroup, OwnerKey: strconv.FormatInt(f.group, 10), SourceMessageID: source,
 		SourceSenderID: f.user, SubjectType: domain.SubjectUser, SubjectID: strconv.FormatInt(f.user, 10),
 		Content: body, Origin: domain.OriginExtraction, Confidence: .95,
-		Learning: &domain.LearningProposal{Category: "interest", Value: newValue, Previous: value, Evidence: body,
+		Learning: &domain.LearningProposal{Category: "interest", Value: newValue, Previous: value, PreviousQuoted: true, Evidence: body,
 			Action: "correct", Kind: domain.EvidenceSelfReport, Verified: true, Explicit: true}}
 	if _, _, _, err = repo.storeLearnedMemory(f.ctx, tx, scope,
 		domain.ExtractionSourceMessage{ID: candidate.SourceMessageID, SenderID: f.user, ProfileLearning: true}, candidate); err != nil {

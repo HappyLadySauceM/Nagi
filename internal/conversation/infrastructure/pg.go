@@ -47,7 +47,7 @@ type Repo struct {
 // SourceRecallMemory reapplies memory state after a group message recall.
 // SourceRecallMemory 在群消息撤回时重新核对关联记忆的状态。
 type SourceRecallMemory interface {
-	AfterGroupSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMessageID int64) error
+	AfterSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMessageID int64) error
 }
 
 // MemoryAuthorizationStamper stamps the effective memory authorization event

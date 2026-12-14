@@ -376,3 +376,111 @@ func TestLearningFinalizesSameSubjectBatchWithEmptyHistory(t *testing.T) {
 		t.Fatalf("grouped sources=%d: %v", evidence, err)
 	}
 }
+
+func TestVerifiedProfileAdmissionKeepsIndependentFactsAndExplicitEvidence(t *testing.T) {
+	f := newMaintenanceFixture(t, 998796)
+	repo, _ := NewRepo(f.pool)
+	legacyCandidate := f.profile(t, f.message(t, "我的旧候选"), "旧分类", "旧候选", domain.StatusCandidate)
+	legacyActive := f.profile(t, f.message(t, "我的旧事实"), "旧分类", "旧事实", domain.StatusActive)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE memories SET structured_content=structured_content || '{"explicit":true,"admissible":true}' WHERE memory_id IN ($1,$2)`, legacyCandidate, legacyActive); err != nil {
+		t.Fatal(err)
+	}
+
+	collect := f.learningPreference(t, "我长期收藏地图", "地图")
+	collect.Learning.Evidence = "我长期收藏地图"
+	collect.Learning.Explicit = false
+	collect.SourceMessageID = f.message(t, collect.Learning.Evidence)
+	collectID := f.storeLearningPreference(t, repo, collect)
+	draw := f.learningPreference(t, "我长期绘制地图", "地图")
+	drawID := f.storeLearningPreference(t, repo, draw)
+	if collectID == drawID {
+		t.Fatal("independent facts with the same short value were folded together")
+	}
+
+	correction := f.learningPreference(t, "我以后不再使用地图，改用星盘", "星盘")
+	correction.Learning.Action = "correct"
+	correction.Learning.Explicit = false
+	correction.Learning.Previous = "地图"
+	correction.Learning.PreviousQuoted = true
+	correction.LearningReview = f.learningMatch(t, repo, correction, collectID, domain.LearningChange)
+	correctionID := f.storeLearningPreference(t, repo, correction)
+	pending, found, err := repo.Get(f.ctx, correctionID)
+	if err != nil || !found || pending.Status != domain.StatusCandidate {
+		t.Fatalf("ambiguous correction became usable: %+v %v", pending, err)
+	}
+
+	oldHobby := f.learningPreference(t, "我喜欢拉小提琴", "拉小提琴")
+	oldHobbyID := f.storeLearningPreference(t, repo, oldHobby)
+	temporary := f.learningPreference(t, "今天不想拉小提琴", "今天不拉小提琴")
+	temporary.Learning.Kind = domain.EvidenceObservation
+	temporary.Learning.Action = "observe"
+	inferred := f.learningPreference(t, "我正在看吉他演出", "喜欢弹吉他")
+	inferred.Learning.Kind = domain.EvidenceInference
+	inferred.Learning.Action = "observe"
+	for _, proposal := range []domain.Memory{temporary, inferred} {
+		id := f.storeLearningPreference(t, repo, proposal)
+		row, ok, err := repo.Get(f.ctx, id)
+		if err != nil || !ok || row.Status != domain.StatusCandidate {
+			t.Fatalf("non-asserted proposal became usable: %+v: %v", row, err)
+		}
+	}
+	old, _, err := repo.Get(f.ctx, oldHobbyID)
+	if err != nil || old.Status != domain.StatusActive {
+		t.Fatalf("temporary exception replaced lasting preference: %+v: %v", old, err)
+	}
+	denial := f.learningPreference(t, "我以后不再拉小提琴", "不再拉小提琴")
+	denial.Learning.Action = "correct"
+	denial.Learning.Previous = "拉小提琴"
+	denial.Learning.PreviousQuoted = true
+	denial.Learning.Explicit = false
+	denial.LearningReview = f.learningMatch(t, repo, denial, oldHobbyID, domain.LearningChange)
+	denialID := f.storeLearningPreference(t, repo, denial)
+	old, _, err = repo.Get(f.ctx, oldHobbyID)
+	if err != nil || old.Status != domain.StatusSuperseded {
+		t.Fatalf("lasting denial did not supersede old claim: %+v: %v", old, err)
+	}
+	t.Cleanup(func() {
+		if _, err := f.pool.Exec(context.Background(), "DELETE FROM memory_replacements WHERE bot_id=$1", f.bot); err != nil {
+			t.Error(err)
+		}
+	})
+	f.recallLearningSource(t, repo, denial.SourceMessageID)
+
+	detail, err := repo.ProfileDetail(f.ctx, domain.ProfileConsoleQuery{
+		BotID: f.bot, ID: f.user, Kind: "personal", Page: 1, Limit: 20,
+	})
+	if err != nil || detail.Active != 3 || detail.Candidate != 5 || len(detail.Items) != 8 {
+		t.Fatalf("profile console = %+v: %v", detail, err)
+	}
+	want := map[string]struct {
+		content string
+		request bool
+	}{legacyActive: {"旧事实", false}, collectID: {collect.Content, false}, drawID: {draw.Content, true}}
+	for _, item := range detail.Items {
+		if item.State == "candidate" || item.State == "disputed" {
+			if item.Content != "" || item.Category != "" || item.SourceConversationID != "" ||
+				len(item.Evidence) != 0 || item.Editable {
+				t.Fatalf("candidate disclosed protected content: %+v", item)
+			}
+			if item.ID == legacyCandidate {
+				if err := repo.ProfileLifecycle(f.ctx, f.bot, f.user, "group", f.group, item.ID, item.UpdatedAt, domain.MemoryForget); err != nil {
+					t.Fatal(err)
+				}
+			}
+			continue
+		}
+		expected, ok := want[item.ID]
+		if !ok || item.Content != expected.content || len(item.Evidence) != 1 || item.Evidence[0].ExplicitRequest != expected.request {
+			t.Fatalf("unexpected profile evidence: %+v", item)
+		}
+	}
+	if _, found, err := repo.Get(f.ctx, legacyCandidate); err != nil || found {
+		t.Fatalf("forgotten candidate remains: %v %v", found, err)
+	}
+
+	var ambiguous, valid int
+	if err := f.pool.QueryRow(f.ctx, `SELECT COUNT(*) FILTER (WHERE new_memory_id=$1), COUNT(*) FILTER (WHERE new_memory_id=$2)
+ FROM memory_replacements WHERE bot_id=$3 AND reason='subject_correction'`, correctionID, denialID, f.bot).Scan(&ambiguous, &valid); err != nil || ambiguous != 0 || valid != 1 {
+		t.Fatalf("replacement edges for ambiguous and valid corrections = %d and %d: %v", ambiguous, valid, err)
+	}
+}

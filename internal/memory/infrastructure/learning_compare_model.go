@@ -18,7 +18,7 @@ const compareLearningInstructions = `
 只输出一个 JSON 对象 {"relation":"same","index":0}。index 是最相关的已有条目的零基下标，完全无关时使用 {"relation":"independent"}。
 same：` + equivalentLearningRule + `
 refinement：新旧一侧确实保留较宽泛一侧的事实，并且证据支持额外条件、时间、范围、目的、偏好强度或对象。必须同时输出 "more_specific":"new" 或 "more_specific":"existing"，标明更具体的一侧。事实不包含对方，或无法判断哪方更具体时，选 independent。
-change：来源证据明确说现在改变了过去的状态或偏好。conflict：陈述不兼容，但证据没有明确变化。
+change：证据明确、持久地否定或替换同一维度的一项旧事实，且 previous 逐字对应唯一的旧条目。周期内或临时变化、两项可并存、旧对象含糊时均不可选 change。若同一维度确实不兼容但无法唯一确认替换目标，选 conflict。
 independent：可独立成立的事实，或证据不足以判断。提及一个名字、事物或活动的角色不同，就可能是独立事实。
 没有证据证明同一事实时，不得输出 same。`
 

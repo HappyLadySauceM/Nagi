@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
@@ -635,4 +636,67 @@ func TestClaimMarksSourceMissingAndSkipsBlockedConversation(t *testing.T) {
 		t.Fatalf("blocked job status=%s code=%s, want failed/source_missing", status, code)
 	}
 	_ = repo.CancelExtractionBatch(ctx, batch, "test_cleanup")
+}
+
+func TestExplicitLearningIsClaimedBeforeRecentAndRebuildJobs(t *testing.T) {
+	f := newMaintenanceFixture(t, 998838)
+	repo, err := NewRepo(f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := f.message(t, "之前的历史消息")
+	latest := f.message(t, "已经明确的本人近况")
+	incoming := seedPersonalRecallJob(t, f.pool, f.conversation.String(), f.bot, f.user)
+	var explicit int64
+	must(f.pool.QueryRow(f.ctx, `UPDATE messages SET memory_authorization_event_id=$2,text_content='更正一下，我周四有空'
+	 WHERE id=(SELECT incoming_message_id FROM message_jobs WHERE id=$1) RETURNING id`, incoming.ID, f.event).Scan(&explicit))
+	t.Cleanup(func() {
+		_, err := f.pool.Exec(context.Background(), `DELETE FROM memory_extraction_jobs WHERE bot_id=$1`, f.bot)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	_, err = f.pool.Exec(f.ctx, `UPDATE messages SET created_at=clock_timestamp()-interval '1 hour' WHERE id=$1`, old)
+	must(err)
+	seeds := []struct {
+		row     int64
+		due     string
+		retries int
+	}{
+		{old, "-1 hour", 1}, {latest, "-30 minutes", 0}, {explicit, "+30 minutes", 0},
+	}
+	for _, seed := range seeds {
+		_, err := f.pool.Exec(f.ctx, `INSERT INTO memory_extraction_jobs(id,bot_id,conversation_id,scope_type,scope_id,message_id,
+		 authorization_event_id,next_run_at,manual_retries) VALUES(gen_random_uuid(),$1,$2,'group',$3,$4,$5,clock_timestamp()+$6::interval,$7)`,
+			f.bot, f.conversation, f.group, seed.row, f.event, seed.due, seed.retries)
+		must(err)
+	}
+	request := contracts.LearningRequest{BotID: f.bot, TargetID: f.group, UserID: f.user, JobID: incoming.ID,
+		Kind: "group", ConversationID: f.conversation.String(), ClaimToken: incoming.Claim}
+	for range 2 {
+		queued, err := repo.QueueCurrentLearning(f.ctx, request)
+		if err != nil || !queued {
+			t.Fatalf("promote authored request: queued=%t err=%v", queued, err)
+		}
+	}
+	options := domain.ExtractionClaimOptions{MaxMessages: 1, MaxRunes: 1000, Lease: time.Minute}
+	for _, want := range []int64{explicit, latest, old} {
+		batch, found, err := repo.ClaimReadyExtractionBatch(f.ctx, options)
+		if err != nil || !found || len(batch.Messages) != 1 || batch.Messages[0].ID != want {
+			t.Fatalf("claim priority: want=%d found=%t err=%v job=%+v", want, found, err, batch.Jobs)
+		}
+		if want == explicit && (len(batch.Messages[0].PriorAuthorText) != 1 || batch.Messages[0].PriorAuthorText[0] != "已经明确的本人近况") {
+			t.Fatalf("explicit request did not carry only recent authorized personal context: %+v", batch.Messages[0].PriorAuthorText)
+		}
+		must(repo.CancelExtractionBatch(f.ctx, batch, "test_cleanup"))
+	}
+	if batch, found, err := repo.ClaimReadyExtractionBatch(f.ctx, options); err != nil || found {
+		t.Fatalf("repeat request or scan created a duplicate: found=%t err=%v batch=%+v", found, err, batch)
+	}
 }

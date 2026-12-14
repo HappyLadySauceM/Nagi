@@ -98,6 +98,8 @@ type ExtractionClaimOptions struct {
 	Lease            time.Duration
 }
 
+// LearningProposal carries a model proposal and the independent source review.
+// LearningProposal 携带模型提案与独立的来源审核结论。
 type LearningProposal struct {
 	Category       string       `json:"category"`
 	Value          string       `json:"value,omitempty"`

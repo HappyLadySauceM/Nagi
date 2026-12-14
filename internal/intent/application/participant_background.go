@@ -154,7 +154,11 @@ func (b IntentBackground) RestoreParticipant(ctx context.Context, in intentdomai
 			return nil, "background_memory_unavailable"
 		}
 		for _, item := range rows {
-			visible[participantProfileRef(item)] = participantMemory(item.Predicate, item.Value)
+			content := item.Content
+			if content == "" {
+				content = item.Value
+			}
+			visible[participantProfileRef(item)] = participantMemory(item.Predicate, content)
 		}
 	}
 	if len(proof.Core) > 0 && b.Core != nil {

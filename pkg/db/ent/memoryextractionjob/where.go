@@ -101,6 +101,11 @@ func RoundAttempts(v int) predicate.MemoryExtractionJob {
 	return predicate.MemoryExtractionJob(sql.FieldEQ(FieldRoundAttempts, v))
 }
 
+// Expedited applies equality check predicate on the "expedited" field. It's identical to ExpeditedEQ.
+func Expedited(v bool) predicate.MemoryExtractionJob {
+	return predicate.MemoryExtractionJob(sql.FieldEQ(FieldExpedited, v))
+}
+
 // NextRunAt applies equality check predicate on the "next_run_at" field. It's identical to NextRunAtEQ.
 func NextRunAt(v time.Time) predicate.MemoryExtractionJob {
 	return predicate.MemoryExtractionJob(sql.FieldEQ(FieldNextRunAt, v))
@@ -494,6 +499,16 @@ func RoundAttemptsLT(v int) predicate.MemoryExtractionJob {
 // RoundAttemptsLTE applies the LTE predicate on the "round_attempts" field.
 func RoundAttemptsLTE(v int) predicate.MemoryExtractionJob {
 	return predicate.MemoryExtractionJob(sql.FieldLTE(FieldRoundAttempts, v))
+}
+
+// ExpeditedEQ applies the EQ predicate on the "expedited" field.
+func ExpeditedEQ(v bool) predicate.MemoryExtractionJob {
+	return predicate.MemoryExtractionJob(sql.FieldEQ(FieldExpedited, v))
+}
+
+// ExpeditedNEQ applies the NEQ predicate on the "expedited" field.
+func ExpeditedNEQ(v bool) predicate.MemoryExtractionJob {
+	return predicate.MemoryExtractionJob(sql.FieldNEQ(FieldExpedited, v))
 }
 
 // NextRunAtEQ applies the EQ predicate on the "next_run_at" field.

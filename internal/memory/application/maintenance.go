@@ -135,7 +135,8 @@ func validateMaintenanceDecisions(batch domain.MaintenanceBatch, decisions []dom
 				item.EvidenceKind == target.EvidenceKind && item.Profile == target.Profile &&
 				target.State == string(domain.StatusActive) && decision.Content == "" && decision.Reason == "" &&
 				(decision.Operation == domain.DreamMerge && (item.State == string(domain.StatusActive) || item.State == string(domain.StatusCandidate)) ||
-					decision.Operation == domain.DreamUpdate && item.Category == target.Category && target.UpdatedAt.After(item.UpdatedAt)) {
+					decision.Operation == domain.DreamUpdate && item.SubjectType != domain.SubjectUser &&
+						item.SubjectType != domain.SubjectRelationship && item.Category == target.Category && target.UpdatedAt.After(item.UpdatedAt)) {
 				continue
 			}
 		}

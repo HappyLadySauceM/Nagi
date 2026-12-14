@@ -34,7 +34,7 @@ func (r *Repo) ListUnregisteredMessages(ctx context.Context, botID int64, conver
 			AND m.memory_authorization_event_id=$3
 			AND e.authorized = true
 			AND NOT EXISTS (SELECT 1 FROM memory_extraction_jobs j WHERE j.message_id=m.id)
-		ORDER BY m.id
+		ORDER BY (m.created_at >= statement_timestamp()-interval '5 minutes') DESC, m.id
 		LIMIT $4`, botID, conversationID, authorizationEventID, limit)
 	if err != nil {
 		return nil, err

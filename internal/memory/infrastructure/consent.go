@@ -24,10 +24,9 @@ const consentSourceScope = `c.bot_id=m.bot_id AND c.kind='group'
  AND ((m.visibility='group' AND m.owner_key=c.target_id::text) OR (m.visibility='conversation' AND m.owner_key=c.id::text))`
 
 var consentSourceValid = `m.status='active'
- AND (m.approved_by<>'' OR EXISTS(SELECT 1 FROM ` + profileRows + ` f` + profileEvidenceJoins + `
- WHERE f.id=m.memory_id AND s.id=src.id AND s.sender_id=f.user_id
- ` + factSourceConditions + `
- AND (f.explicit OR ` + profileAdmission("f.bot_id", "f.user_id", "'group'", "s.conversation_id") + `))) AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
+ AND COALESCE(m.structured_content->>'confirmation','')<>'pending'
+ AND (m.approved_by<>'' OR (m.evidence_kind='self_report' AND m.structured_content @> '{"profile":true}'
+ AND ` + learningSupport("m", factSourceConditions+learningDisplaySourceAllowed("m")+" AND f.message_id=src.id", "") + `)) AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
  AND src.bot_id=m.bot_id AND src.conversation_id=c.id AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id<>0
  AND m.subject_type='user' AND src.sender_id>0 AND src.sender_id<>m.bot_id AND m.subject_id=src.sender_id::text
  AND ` + consentSourceScope + `

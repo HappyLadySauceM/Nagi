@@ -41,6 +41,8 @@ type MemoryExtractionJob struct {
 	Attempts int `json:"attempts,omitempty"`
 	// RoundAttempts holds the value of the "round_attempts" field.
 	RoundAttempts int `json:"round_attempts,omitempty"`
+	// Expedited holds the value of the "expedited" field.
+	Expedited bool `json:"expedited,omitempty"`
 	// NextRunAt holds the value of the "next_run_at" field.
 	NextRunAt time.Time `json:"next_run_at,omitempty"`
 	// ClaimToken holds the value of the "claim_token" field.
@@ -118,6 +120,8 @@ func (*MemoryExtractionJob) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case memoryextractionjob.FieldExtractionPayload:
 			values[i] = new([]byte)
+		case memoryextractionjob.FieldExpedited:
+			values[i] = new(sql.NullBool)
 		case memoryextractionjob.FieldBotID, memoryextractionjob.FieldScopeID, memoryextractionjob.FieldMessageID, memoryextractionjob.FieldAuthorizationEventID, memoryextractionjob.FieldAttempts, memoryextractionjob.FieldRoundAttempts, memoryextractionjob.FieldManualRetries:
 			values[i] = new(sql.NullInt64)
 		case memoryextractionjob.FieldScopeType, memoryextractionjob.FieldStatus, memoryextractionjob.FieldLastErrorCode:
@@ -201,6 +205,12 @@ func (_m *MemoryExtractionJob) assignValues(columns []string, values []any) erro
 				return fmt.Errorf("unexpected type %T for field round_attempts", values[i])
 			} else if value.Valid {
 				_m.RoundAttempts = int(value.Int64)
+			}
+		case memoryextractionjob.FieldExpedited:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field expedited", values[i])
+			} else if value.Valid {
+				_m.Expedited = value.Bool
 			}
 		case memoryextractionjob.FieldNextRunAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -334,6 +344,9 @@ func (_m *MemoryExtractionJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("round_attempts=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RoundAttempts))
+	builder.WriteString(", ")
+	builder.WriteString("expedited=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Expedited))
 	builder.WriteString(", ")
 	builder.WriteString("next_run_at=")
 	builder.WriteString(_m.NextRunAt.Format(time.ANSIC))

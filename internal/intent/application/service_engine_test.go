@@ -16,6 +16,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -686,6 +687,54 @@ func TestGroupParticipationActsOnCurrentMessage(t *testing.T) {
 			got := h.recorder.decisions[0]
 			if got.Decision != tc.want || got.ReasonCode != tc.reason {
 				t.Fatalf("decision=%s/%s; want %s/%s", got.Decision, got.ReasonCode, tc.want, tc.reason)
+			}
+		})
+	}
+}
+
+func TestCommittedMemoryActionsCanQueueWhetherReplyOrSilence(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, addressee, memory string
+		silenced                        bool
+		want                            domain.Decision
+		queued                          bool
+	}{
+		{"remember request", "new_to_bot", "bot", "remember", false, domain.DecisionReply, true},
+		{"correction under reply silence", "new_to_bot", "bot", "correct", true, domain.DecisionSilent, true},
+		{"remember request spoken to another person", "to_other", "other", "remember", false, domain.DecisionSilent, false},
+		{"personal recall is a read", "new_to_bot", "bot", "recall", false, domain.DecisionReply, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newEngineHarness(t)
+			task := groupTask(900)
+			task.Message.Text = "我现在用周五这个安排。"
+			h.silences.active[task.Message.SenderID] = tc.silenced
+			var queueCalls int
+			h.decider.queueLearning = func(_ context.Context, request memorycontracts.LearningRequest) error {
+				queueCalls++
+				if len(h.recorder.decisions) != 1 || request.JobID != task.JobID || request.UserID != task.Message.SenderID ||
+					request.ClaimToken != task.ClaimToken || request.ConversationID != task.ConversationID {
+					t.Fatalf("queue did not receive the committed source: %+v", request)
+				}
+				return nil
+			}
+			h.decider.semantic = participationTestClassifier(func(_ domain.Input) domain.Classification {
+				cls := participationAnswer(domain.GroupRelationDirected, domain.ControlNone)
+				p := cls.GroupParticipation
+				p.Action, p.Addressee, p.MemoryAction = tc.action, tc.addressee, tc.memory
+				if p.Addressee == "other" {
+					p.Relation, p.Participation = domain.GroupRelationOther, domain.ParticipationSilent
+				}
+				return cls
+			})
+			cfg := h.decider.runtimeFor(t.Context())
+			cfg.Enabled = true
+			if err := h.decider.ProcessTask(WithRuntimeConfig(t.Context(), cfg), task); err != nil {
+				t.Fatal(err)
+			}
+			if len(h.recorder.decisions) != 1 || h.recorder.decisions[0].Decision != tc.want ||
+				(queueCalls == 1) != tc.queued || queueCalls > 1 {
+				t.Fatalf("decision=%+v queue calls=%d", h.recorder.decisions, queueCalls)
 			}
 		})
 	}

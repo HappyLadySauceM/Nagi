@@ -145,6 +145,7 @@ func factSourceState(ctx context.Context, tx *db.Tx, botID, messageID int64) (do
  LEFT JOIN LATERAL(SELECT (payload #>> '{Messages,RetentionDays}')::int days FROM system_settings WHERE id=1) cfg ON true
  WHERE s.id=$1 AND s.bot_id=$2 AND s.direction='incoming' AND s.control_kind='' AND s.sender_id>0 AND s.sender_id<>s.bot_id
  AND s.memory_authorization_event_id IS NOT NULL AND (c.kind<>'private' OR c.target_id=s.sender_id)
+ AND (c.kind<>'private' OR NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=s.id AND j.source_recalled))
  AND jsonb_typeof(s.segments)='array' AND jsonb_array_length(s.segments)>0
  AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s.segments) part WHERE part->>'type' IS DISTINCT FROM 'text')
  AND (COALESCE(cfg.days,0)=0 OR s.created_at+make_interval(days=>cfg.days)>statement_timestamp())`+profileRecallCheck, messageID, botID).Scan(&scope.ConversationID, &scope.ScopeType, &scope.ScopeID, &scope.AuthorizationEventID, &sender, &text, &expires)

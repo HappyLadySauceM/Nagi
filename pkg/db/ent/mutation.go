@@ -43165,6 +43165,7 @@ type MemoryExtractionJobMutation struct {
 	addattempts                *int
 	round_attempts             *int
 	addround_attempts          *int
+	expedited                  *bool
 	next_run_at                *time.Time
 	claim_token                *uuid.UUID
 	lease_expires_at           *time.Time
@@ -43708,6 +43709,42 @@ func (m *MemoryExtractionJobMutation) ResetRoundAttempts() {
 	m.addround_attempts = nil
 }
 
+// SetExpedited sets the "expedited" field.
+func (m *MemoryExtractionJobMutation) SetExpedited(b bool) {
+	m.expedited = &b
+}
+
+// Expedited returns the value of the "expedited" field in the mutation.
+func (m *MemoryExtractionJobMutation) Expedited() (r bool, exists bool) {
+	v := m.expedited
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpedited returns the old "expedited" field's value of the MemoryExtractionJob entity.
+// If the MemoryExtractionJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryExtractionJobMutation) OldExpedited(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpedited is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpedited requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpedited: %w", err)
+	}
+	return oldValue.Expedited, nil
+}
+
+// ResetExpedited resets all changes to the "expedited" field.
+func (m *MemoryExtractionJobMutation) ResetExpedited() {
+	m.expedited = nil
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (m *MemoryExtractionJobMutation) SetNextRunAt(t time.Time) {
 	m.next_run_at = &t
@@ -44238,7 +44275,7 @@ func (m *MemoryExtractionJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryExtractionJobMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.bot_id_ref != nil {
 		fields = append(fields, memoryextractionjob.FieldBotID)
 	}
@@ -44265,6 +44302,9 @@ func (m *MemoryExtractionJobMutation) Fields() []string {
 	}
 	if m.round_attempts != nil {
 		fields = append(fields, memoryextractionjob.FieldRoundAttempts)
+	}
+	if m.expedited != nil {
+		fields = append(fields, memoryextractionjob.FieldExpedited)
 	}
 	if m.next_run_at != nil {
 		fields = append(fields, memoryextractionjob.FieldNextRunAt)
@@ -44316,6 +44356,8 @@ func (m *MemoryExtractionJobMutation) Field(name string) (ent.Value, bool) {
 		return m.Attempts()
 	case memoryextractionjob.FieldRoundAttempts:
 		return m.RoundAttempts()
+	case memoryextractionjob.FieldExpedited:
+		return m.Expedited()
 	case memoryextractionjob.FieldNextRunAt:
 		return m.NextRunAt()
 	case memoryextractionjob.FieldClaimToken:
@@ -44359,6 +44401,8 @@ func (m *MemoryExtractionJobMutation) OldField(ctx context.Context, name string)
 		return m.OldAttempts(ctx)
 	case memoryextractionjob.FieldRoundAttempts:
 		return m.OldRoundAttempts(ctx)
+	case memoryextractionjob.FieldExpedited:
+		return m.OldExpedited(ctx)
 	case memoryextractionjob.FieldNextRunAt:
 		return m.OldNextRunAt(ctx)
 	case memoryextractionjob.FieldClaimToken:
@@ -44446,6 +44490,13 @@ func (m *MemoryExtractionJobMutation) SetField(name string, value ent.Value) err
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRoundAttempts(v)
+		return nil
+	case memoryextractionjob.FieldExpedited:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpedited(v)
 		return nil
 	case memoryextractionjob.FieldNextRunAt:
 		v, ok := value.(time.Time)
@@ -44674,6 +44725,9 @@ func (m *MemoryExtractionJobMutation) ResetField(name string) error {
 		return nil
 	case memoryextractionjob.FieldRoundAttempts:
 		m.ResetRoundAttempts()
+		return nil
+	case memoryextractionjob.FieldExpedited:
+		m.ResetExpedited()
 		return nil
 	case memoryextractionjob.FieldNextRunAt:
 		m.ResetNextRunAt()

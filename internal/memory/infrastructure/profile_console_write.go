@@ -109,7 +109,7 @@ func (r *Repo) WriteProfileEntry(ctx context.Context, write domain.ProfileEntryW
  memory_id,bot_id,visibility,owner_key,content,category,evidence_kind,structured_content,
  source,source_conversation_id,source_message_id,source_sender_id,origin,subject_type,subject_id,
  dedupe_key,status,approved_by,expires_at,pinned)
- VALUES($1::uuid,$2,$3,$4,$5,$6,'observation',jsonb_build_object('profile',$7::boolean,'explicit',true),
+ VALUES($1::uuid,$2,$3,$4,$5,$6,'observation',jsonb_build_object('profile',$7::boolean),
    $8,$9::uuid,$10,$11,'manual',$12,$13,$14,'active',$15,$16,$17)`,
 		id, write.BotID, visibility, owner, write.Content, write.Category, write.Kind == "personal",
 		profileConsoleSource, scope.ConversationID, write.SourceMessageID, sender, subject, subjectID,

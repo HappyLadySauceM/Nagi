@@ -577,8 +577,10 @@ func (w *ExtractionWorker) scanLearningGroup(ctx context.Context, repo learningC
 
 func extractionLearningMatch(action string, relation domain.LearningRelation) bool {
 	switch relation {
-	case domain.LearningSame, domain.LearningRefinement, domain.LearningConflict:
+	case domain.LearningSame, domain.LearningRefinement:
 		return action == "remember"
+	case domain.LearningConflict:
+		return action == "remember" || action == "correct"
 	case domain.LearningChange:
 		return action == "correct"
 	default:
