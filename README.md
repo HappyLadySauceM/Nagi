@@ -54,6 +54,10 @@ SnowLuma 的 WS 服务端强制校验 token，不带或填错会被拒绝握手�
 - WebUI（默认 <http://127.0.0.1:5099>）→ 网络 → WebSocket 服务端 → Access Token
 - 容器内配置文件：`/app/data/config/onebot_*.json` 的 `wsServers[].accessToken`
 
+## MCP 意图评估与回复预览
+
+通过 Streamable HTTP 或本机 stdio 对虚构会话运行 Nagi 的意图模型与回复预览。见 [Nagi MCP](docs/nagi-mcp.md)。
+
 ## 管理 API
 
 默认监听 `127.0.0.1:5080`，响应统一为 `{code,message,data}`。配置 `server.admin-token` 后，

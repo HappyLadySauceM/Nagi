@@ -82,6 +82,7 @@ type Result struct {
 	Model       string
 	InputUsage  int64
 	OutputUsage int64
+	UsageKnown  bool
 	ToolRuns    []ToolRun
 	// ToolsExposed is how many tools the model could choose from in this run.
 	// ToolsExposed 是本次运行中模型可选择的工具数量。

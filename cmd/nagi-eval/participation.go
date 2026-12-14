@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	infra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/syntheticdata"
 )
 
 type participationModel interface {
@@ -23,8 +24,8 @@ type participationModel interface {
 }
 
 const (
-	experimentFirstTimeout  = 8 * time.Second
-	experimentReviewTimeout = 2 * time.Second
+	experimentFirstTimeout  = app.SyntheticFirstTimeout
+	experimentReviewTimeout = app.SyntheticReviewTimeout
 )
 
 func classifySyntheticParticipation(ctx context.Context, model participationModel, sample experimentCase, engine domain.EngineConfig, transport *pilotTransport, row map[string]any) (domain.Classification, domain.HardRule, error) {
@@ -34,7 +35,18 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 		Recent: sample.Input.Recent, Policy: sample.Input.Policy, Now: sample.Input.Now, Engine: engine,
 		Activity: sample.Input.Activity, GroupParticipation: true, HistoryWindowSkipped: sample.historyGap,
 	}
-	window, err := app.BuildRelationShadowInput(in, participationTurns(in, sample.semantic))
+	var window app.RelationShadowInput
+	var prepared app.SyntheticParticipationInput
+	var err error
+	if sample.synthetic != nil {
+		prepared, err = app.PrepareSyntheticParticipation(*sample.synthetic, domain.CallIdentity{CallName: "Nagi"}, engine)
+		if err == nil {
+			in = prepared.Input
+			window, err = prepared.Window()
+		}
+	} else {
+		window, err = app.BuildRelationShadowInput(in, participationTurns(in, sample.semantic))
+	}
 	if err != nil {
 		return domain.Unavailable("participation_input_unavailable", 0, 0), domain.HardRule{}, nil
 	}
@@ -43,16 +55,8 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 	firstRequest, reviewRequest := map[string]any{"status": "not_called", "requests": 0}, map[string]any{"status": "not_called", "requests": 0}
 	var usage domain.SemanticUsage
 	send := func(req contracts.GroupParticipationRequest, timeout time.Duration, call map[string]any) ([]byte, error) {
-		if sample.participant != nil {
-			for _, message := range window.Messages {
-				if message.ID == window.TriggerID {
-					participant := *sample.participant
-					participant.Alias = message.Sender
-					req.SpeakerBackgroundByAlias, req.UsesParticipantContext = true, true
-					req.Participant = &participant
-					break
-				}
-			}
+		if sample.synthetic != nil {
+			req = prepared.WithParticipant(window, req)
 		}
 		call["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(infra.GroupParticipationPrompt(req, "systemone"))))
 		if transport.calls >= transport.limit {
@@ -235,13 +239,17 @@ func writeParticipationObservation(row map[string]any, sample experimentCase, wi
 }
 
 func participationTurnBatch(path, approved string) ([]experimentCase, string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, "", err
+	input := syntheticdata.DialogueInputs()
+	if path != syntheticdata.DialogueConsistency {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, "", err
+		}
+		defer f.Close()
+		input = f
 	}
-	defer f.Close()
 	const maxBytes = 64 << 20
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(input, maxBytes+1))
 	if err != nil {
 		return nil, "", err
 	}
@@ -249,7 +257,7 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		return nil, "", errors.New("turn input exceeds 64 MiB")
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
-	if digest != approved {
+	if (path != syntheticdata.DialogueConsistency || approved != "") && digest != approved {
 		return nil, "", errors.New("turn input differs from approved SHA-256")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -259,16 +267,9 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		var envelope struct {
 			ID, Source string
 			State      struct {
-				domain.SemanticV3Input
-				AllowProactive   *bool  `json:"allow_proactive"`
-				Truncated        *bool  `json:"truncated"`
-				ReplyMode        string `json:"reply_mode"`
-				ConversationKind string `json:"conversation_kind"`
-				AllowHistoryRead *bool  `json:"allow_history_read"`
-				Participant      *struct {
-					DisplayName string                     `json:"display_name"`
-					Memories    []domain.ParticipantMemory `json:"memories"`
-				} `json:"synthetic_participant"`
+				contracts.SyntheticDialogueState
+				AllowProactive *bool `json:"allow_proactive"`
+				Truncated      *bool `json:"truncated"`
 			}
 		}
 		if err := dec.Decode(&envelope); err == io.EOF {
@@ -276,49 +277,28 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		} else if err != nil {
 			return nil, "", fmt.Errorf("row %d: invalid turn input", len(batch)+1)
 		}
-		s := envelope.State
-		if envelope.Source != "synthetic" || envelope.ID == "" || seen[envelope.ID] ||
-			(s.ConversationKind != "" && s.ConversationKind != "group" && s.ConversationKind != "private") ||
-			s.SelfSender == "" || s.AllowProactive == nil || s.Truncated == nil || s.ReplyMode != "intent_based" {
+		st := envelope.State.SyntheticDialogueState
+		if envelope.Source != "synthetic" || seen[envelope.ID] ||
+			envelope.State.AllowProactive == nil || envelope.State.Truncated == nil || st.ReplyMode != "intent_based" {
 			return nil, "", fmt.Errorf("row %d: unsupported turn input", len(batch)+1)
 		}
-		msgs := make([]map[string]any, 0, len(s.Messages))
-		for _, m := range s.Messages {
-			sender := m.Sender
-			if sender == s.SelfSender {
-				sender = "Nagi"
-			} else if sender == "Nagi" {
-				return nil, "", fmt.Errorf("row %d: conflicting speaker alias", len(batch)+1)
-			}
-			mentions := slices.Clone(m.Mentions)
-			for i, mention := range mentions {
-				if mention == s.SelfSender {
-					mentions[i] = "Nagi"
-				}
-			}
-			msgs = append(msgs, map[string]any{"id": m.ID, "sender": sender, "text": m.Text, "atMs": m.AtMS, "replyTo": m.ReplyTo, "mentions": mentions})
-		}
-		input, err := json.Marshal(map[string]any{"id": envelope.ID, "triggerId": s.TriggerID, "decisionAtMs": s.DecisionAtMS, "messages": msgs, "candidates": s.Candidates})
+		st.AllowProactive, st.Truncated = *envelope.State.AllowProactive, *envelope.State.Truncated
+		fixture := contracts.SyntheticCase{ID: envelope.ID, Source: envelope.Source, State: st}
+		in, err := app.PrepareSyntheticParticipation(fixture, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
 		if err != nil {
-			return nil, "", err
+			return nil, "", fmt.Errorf("row %d: invalid turn input", len(batch)+1)
 		}
-		cases, err := pilotSnapshots(input)
-		if err != nil {
-			return nil, "", fmt.Errorf("row %d: %w", len(batch)+1, err)
+		sample := experimentCase{
+			DecisionSnapshot: domain.DecisionSnapshot{RunID: envelope.ID, Input: domain.SnapshotInput{Task: in.Task}},
+			synthetic:        &fixture, proactive: envelope.State.AllowProactive, source: "synthetic", split: "regression",
 		}
-		sample := cases[0]
-		sample.proactive, sample.historyGap = s.AllowProactive, *s.Truncated
-		if s.Participant != nil {
-			sample.participant = &domain.ParticipantContext{
-				QQID: "1000000000", DisplayName: s.Participant.DisplayName, Memories: s.Participant.Memories,
-			}
+		for _, msg := range st.Messages {
+			sample.semantic.Messages = append(sample.semantic.Messages, domain.SemanticV3Message{ID: msg.ID})
 		}
-		if s.ConversationKind == "private" {
-			sample.Input.Task.Kind = s.ConversationKind
-			sample.Input.Task.TargetID = sample.Input.Task.Message.SenderID
-		}
-		if s.AllowHistoryRead != nil {
-			sample.Input.Policy.AllowHistoryRead = *s.AllowHistoryRead
+		for _, c := range st.Candidates {
+			sample.semantic.Candidates = append(sample.semantic.Candidates, domain.SemanticV3Candidate{
+				ID: c.ID, SourceID: c.SourceID, ReplyID: c.ReplyID,
+			})
 		}
 		batch = append(batch, sample)
 		seen[envelope.ID] = true

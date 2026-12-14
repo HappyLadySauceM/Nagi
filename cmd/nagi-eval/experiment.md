@@ -72,7 +72,7 @@ E3 复用生产的有界窗口、SystemOne 适配器、复核计划、证据校�
 
 ### 普通已送达回合
 
-合成批次包含 32 个独立场景及单独冻结的金标。第 85、93 条保留相对时钟和机器人回复对来源消息的协议引用。两条都是 `general` 回合，第 93 条使用虚构昵称和偏好。其他场景覆盖同人换题、插话、改向人类、未确认送达、过期、反问、转述、收尾和私聊。输入和金标可独立导入，输入文件不包括预期动作、收话人或路径。[合成输入](testdata/dialogue-consistency/inputs.jsonl) · [金标](testdata/dialogue-consistency/gold.jsonl)
+合成批次包含 32 个独立场景及单独冻结的金标。第 85、93 条保留相对时钟和机器人回复对来源消息的协议引用。两条都是 `general` 回合，第 93 条使用虚构昵称和偏好。其他场景覆盖同人换题、插话、改向人类、未确认送达、过期、反问、转述、收尾和私聊。输入和金标可独立导入，输入文件不包括预期动作、收话人或路径。[合成输入](../../internal/intent/syntheticdata/inputs.jsonl) · [金标](../../internal/intent/syntheticdata/gold.jsonl)。在 E3 命令中用 `--turn-inputs dialogue-consistency` 选择此内置批次。
 
 ```bash
 go test -count=1 -run '^TestDialogueGeneralE3Offline$' ./cmd/nagi-eval

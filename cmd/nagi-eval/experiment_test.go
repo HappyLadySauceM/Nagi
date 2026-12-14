@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,11 @@ import (
 	"testing"
 	"time"
 
+	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	infra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/syntheticdata"
 )
 
 func TestExperimentRetiredBaselineDoesNotDispatch(t *testing.T) {
@@ -331,7 +336,7 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, addressee,
 }
 
 func TestDialogueGeneralE3Offline(t *testing.T) {
-	data, err := os.ReadFile("testdata/dialogue-consistency/inputs.jsonl")
+	data, err := io.ReadAll(syntheticdata.DialogueInputs())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,5 +553,79 @@ func TestDialogue85E3Offline(t *testing.T) {
 			t.Errorf("case %d: got %+v, expected %+v", i, row, tc)
 		}
 		t.Logf("E3_OBSERVATION %s", lines[i])
+	}
+}
+
+func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
+	payloads := make(chan string, 128)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var req struct {
+			State struct {
+				Trigger string `json:"trigger_id"`
+			}
+		}
+		if json.Unmarshal(raw, &req) != nil || req.State.Trigger == "" {
+			t.Error("missing trigger in SystemOne request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		payloads <- string(raw)
+		writeSystemOneParticipation(t, w, "directed_to_other_person", "new", "none", "ordinary", req.State.Trigger)
+	}))
+	defer server.Close()
+	collect := func() []string {
+		var calls []string
+		for len(payloads) > 0 {
+			calls = append(calls, <-payloads)
+		}
+		return calls
+	}
+	var out bytes.Buffer
+	args := []string{"--variant", "E3", "--mode", "stub", "--model", "fixture", "--endpoint", server.URL,
+		"--max-requests", "64", "--turn-inputs", syntheticdata.DialogueConsistency}
+	if err := runExperiment(t.Context(), args, &out); err != nil {
+		t.Fatalf("E3: %v", err)
+	}
+	e3Requests := collect()
+	model, err := infra.NewSystemOneClient(infra.SystemOneConfig{Endpoint: server.URL, Model: "fixture"}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := app.NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+	regression, err := preview.Regression(t.Context(), contracts.SyntheticRegressionRequest{Dataset: syntheticdata.DialogueConsistency})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewRequests := collect()
+	if !slices.Equal(e3Requests, previewRequests) {
+		t.Fatalf("the E3 and preview SystemOne payloads differ (%d and %d requests)", len(e3Requests), len(previewRequests))
+	}
+	if len(regression.Results) != 32 {
+		t.Fatalf("preview returned %d cases", len(regression.Results))
+	}
+	cli := json.NewDecoder(&out)
+	for _, result := range regression.Results {
+		var row struct {
+			ID, Action, Addressee, ReplyPath, BoundSourceID, BoundReplyID string
+			Dialogue                                                      domain.DialogueAudit
+		}
+		if err := cli.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row.ID != result.ID || row.Action != result.Outcome || row.Addressee != result.Target ||
+			row.ReplyPath != result.ReplyPath || row.BoundSourceID != result.BoundSourceID || row.BoundReplyID != result.BoundReplyID ||
+			row.Dialogue.DecisionSource != result.DecisionSource || row.Dialogue.ResponseObligation != result.ResponseObligation ||
+			row.Dialogue.ReviewVeto != result.ReviewVeto {
+			t.Fatalf("E3 and preview decisions differ for %s", result.ID)
+		}
+	}
+	if cli.More() {
+		t.Fatal("unexpected extra E3 rows")
 	}
 }

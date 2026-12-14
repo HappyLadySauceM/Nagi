@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	infra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -36,7 +37,7 @@ type experimentCase struct {
 	semantic      domain.SemanticV3Input
 	proactive     *bool
 	historyGap    bool
-	participant   *domain.ParticipantContext
+	synthetic     *contracts.SyntheticCase
 	source, split string
 }
 
@@ -302,7 +303,7 @@ func runExperimentWithSystemOne(ctx context.Context, args []string, out io.Write
 	mode := flags.String("mode", "", "stub or model")
 	variant := flags.String("variant", "E0", "E0 retired, E2 V3 diagnostics or E3 dialogue")
 	settingsRevision := flags.Int64("settings-revision", 0, "saved settings revision used to select the E3 model, if known")
-	turnInputs := flags.String("turn-inputs", "", "frozen synthetic turn-link input JSONL; E3 only")
+	turnInputs := flags.String("turn-inputs", "", "built-in dialogue-consistency or approved synthetic turn-link JSONL; E3 only")
 	dataset := flags.String("dataset-file", "", "frozen dataset JSONL")
 	manifest := flags.String("manifest", "", "freeze manifest")
 	imageDir := flags.String("image-pair", "", "directory with frozen synthetic pair a.png/b.png; E2 only")
