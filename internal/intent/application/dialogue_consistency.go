@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 )
 
 const (
@@ -51,7 +52,8 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	bound := participationCandidateByID(candidates, id)
 	humanRef := first.HumanRecipientEvidence
 	humanEvidence := slices.Contains(humanRecipientCandidates(in, index, candidates), humanRef)
-	concreteOther := first.Action == "to_other" && humanEvidence
+	concreteOther := first.Action == "to_other" && (humanEvidence ||
+		!address.self && !address.group && hasRecentHumanAddress(in, index, candidates))
 	if first.Addressee == "bot" && humanEvidence && !address.self && !address.other && !address.group {
 		plan.Reasons = append(plan.Reasons, DialogueConflictHumanRecipient)
 		plan.HumanRecipientEvidence = humanRef
@@ -128,4 +130,50 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	plan.Window = in
 	plan.Window.Messages = slices.DeleteFunc(slices.Clone(in.Messages[:index+1]), func(message RelationShadowMessage) bool { return !keep[message.ID] })
 	return plan
+}
+
+// hasRecentHumanAddress validates the speaker's latest explicit QQ address after a verified bot turn.
+// hasRecentHumanAddress 核对已验证机器人回合之后，同一发言者最近一次明确的 QQ 寻址。
+func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []participationCandidate) bool {
+	trigger := in.Messages[index]
+	if in.ConversationKind != "group" || !in.HistoryAllowed || in.HistoryGap || trigger.QQ.Incomplete || trigger.TextTruncated {
+		return false
+	}
+	lastBotReply := -1
+	for i, message := range slices.Backward(in.Messages[:index]) {
+		if slices.ContainsFunc(candidates, func(candidate participationCandidate) bool {
+			return candidate.recent && candidate.ReplyID == message.ID
+		}) {
+			lastBotReply = i
+			break
+		}
+	}
+	if lastBotReply < 0 {
+		return false
+	}
+	for i := index - 1; i > lastBotReply; i-- {
+		message := in.Messages[i]
+		if message.Sender != trigger.Sender {
+			continue
+		}
+		if message.PlatformMessageID == 0 || message.TextTruncated || message.QQ.Incomplete ||
+			inspectParticipationName(message.Text, in.SelfNames, true).Reason == domain.AddressDirectName {
+			return false
+		}
+		if len(message.QQ.Replies)+len(message.QQ.Mentions) == 0 {
+			continue
+		}
+		in.TriggerID = message.ID
+		observed := observeProtocolAddressee(in)
+		if observed == nil || observed.Recipient == in.SelfSender {
+			return false
+		}
+		if observed.Source == "reply" {
+			return participationMessageByID(in.Messages[:i], observed.Refs[1]).PlatformMessageID != 0
+		}
+		return slices.ContainsFunc(in.Messages[:i], func(previous RelationShadowMessage) bool {
+			return previous.Sender == observed.Recipient && previous.PlatformMessageID != 0 && previous.AtMS <= message.AtMS
+		})
+	}
+	return false
 }
