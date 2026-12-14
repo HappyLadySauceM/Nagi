@@ -256,9 +256,9 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if err != nil {
 		return contracts.SyntheticDecision{}, err
 	}
-	modelName := ""
+	var modelName, protocol string
 	if identity, ok := s.model.(interface{ ParticipationModelIdentity() (string, string) }); ok {
-		_, modelName = identity.ParticipationModelIdentity()
+		protocol, modelName = identity.ParticipationModelIdentity()
 	}
 	if in.Policy.AllowMemoryRead && in.participant != nil {
 		out.MemoryHits = len(in.participant.Memories)
@@ -279,7 +279,7 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 		} else {
 			raw, usage, err = s.model.GroupParticipation(stage, req)
 		}
-		info := &contracts.SyntheticModelCall{Model: modelName, Requests: requests, InputTokens: usage.InputValue(), OutputTokens: usage.OutputValue(), LatencyMS: time.Since(started).Milliseconds()}
+		info := &contracts.SyntheticModelCall{Model: modelName, Protocol: protocol, Requests: requests, InputTokens: usage.InputValue(), OutputTokens: usage.OutputValue(), LatencyMS: time.Since(started).Milliseconds()}
 		if err != nil {
 			info.Failure = syntheticModelFailure(err)
 			if errors.Is(stage.Err(), context.DeadlineExceeded) {

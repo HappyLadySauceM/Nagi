@@ -3,13 +3,13 @@ package application
 import (
 	"context"
 	"fmt"
-	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"net/url"
 	"strings"
 	"time"
 
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"github.com/google/uuid"
 )
 
@@ -160,7 +160,15 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 			p.Protocol = "systemone"
 		}
 	}
-	if p.Protocol != "openai" && (p.Protocol != "systemone" || p.Usage != "intent") && (p.Protocol != "ark-plan" || (p.Usage != "asr" && p.Usage != "tts")) {
+	switch {
+	case p.Protocol == "openai":
+	case p.Protocol == "systemone" && p.Usage == "intent":
+	case p.Protocol == modelhttp.OpenAIDecisionsProtocol && p.Usage == "intent":
+		if p.BaseURL != modelhttp.OpenAIDecisionsEndpoint || p.Model != modelhttp.OpenAIDecisionsModel {
+			return ModelsView{}, fmt.Errorf("OpenAI Decisions 需要官方 /v1/decisions 接口地址及 gpt-6-luna 模型")
+		}
+	case p.Protocol == "ark-plan" && (p.Usage == "asr" || p.Usage == "tts"):
+	default:
 		return ModelsView{}, fmt.Errorf("invalid model protocol")
 	}
 

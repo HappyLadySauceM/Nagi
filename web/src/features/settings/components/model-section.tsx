@@ -42,6 +42,10 @@ const LABELS: Record<Usage, string> = {
   asr: '语音识别',
   tts: '语音合成',
 }
+const decisionsProtocol = 'openai-decisions'
+const decisionsEndpoint = 'https://api.openai.com/v1/decisions'
+const decisionsModel = 'gpt-6-luna'
+
 const emptyProfile = (): ModelProfile => ({
   ID: '',
   Name: '',
@@ -263,10 +267,10 @@ export function ModelSection(_props: SectionProps) {
                     语音合成
                   </span>
                 )}
-                {p.Protocol === 'systemone' && (
+                {(p.Protocol === 'systemone' || p.Protocol === decisionsProtocol) && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-violet-500">
                     <Brain size={14} className="text-violet-400" />
-                    SystemOne
+                    {p.Protocol === decisionsProtocol ? 'OpenAI Decisions' : 'SystemOne'}
                   </span>
                 )}
               </div>
@@ -488,8 +492,15 @@ export function ModelSection(_props: SectionProps) {
                       value={editing.Protocol}
                       onChange={(e) => {
                         const protocol = e.target.value
+                        if (protocol === decisionsProtocol) {
+                          patch({ Protocol: protocol, BaseURL: decisionsEndpoint, Model: decisionsModel })
+                          return
+                        }
                         patch({
                           Protocol: protocol,
+                          ...(editing.Protocol === decisionsProtocol
+                            ? { BaseURL: '', Model: '' }
+                            : {}),
                           ...(protocol === 'ark-plan'
                             ? {
                                 BaseURL:
@@ -511,7 +522,10 @@ export function ModelSection(_props: SectionProps) {
                     >
                       <option value="openai">OpenAI 兼容接口</option>
                       {editing.Usage === 'intent' ? (
-                        <option value="systemone">SystemOne</option>
+                        <>
+                          <option value="systemone">SystemOne</option>
+                          <option value={decisionsProtocol}>OpenAI Decisions</option>
+                        </>
                       ) : (
                         <option value="ark-plan">
                           火山 Agent Plan 语音协议
@@ -542,6 +556,7 @@ export function ModelSection(_props: SectionProps) {
                     required
                     placeholder="https://example.com/v1"
                     value={editing.BaseURL}
+                    readOnly={editing.Protocol === decisionsProtocol}
                     onChange={(e) => patch({ BaseURL: e.target.value })}
                   />
                 </label>
@@ -550,6 +565,7 @@ export function ModelSection(_props: SectionProps) {
                   <Input
                     required
                     value={editing.Model}
+                    readOnly={editing.Protocol === decisionsProtocol}
                     onChange={(e) => patch({ Model: e.target.value })}
                   />
                 </label>
@@ -561,7 +577,9 @@ export function ModelSection(_props: SectionProps) {
                     placeholder={
                       editing.HasCredential
                         ? '已配置，留空保留'
-                        : '可留空用于无需认证的本地服务'
+                        : editing.Protocol === decisionsProtocol
+                          ? 'OpenAI API Key'
+                          : '可留空用于无需认证的本地服务'
                     }
                     value={token}
                     onChange={(e) => {

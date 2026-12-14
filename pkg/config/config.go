@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/HappyLadySauceM/Nagi/pkg/logging"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"github.com/HappyLadySauceM/Nagi/pkg/qq"
 )
 
@@ -747,8 +748,12 @@ func (c *Config) Validate() error {
 	if !c.Intent.Enabled && c.Intent.Provider == "" {
 		c.Intent.Provider = defaultIntentProvider
 	}
-	if c.Intent.Provider != defaultIntentProvider && c.Intent.Provider != "openai" {
-		return fmt.Errorf("config: intent.provider must be systemone or openai")
+	if c.Intent.Provider != defaultIntentProvider && c.Intent.Provider != "openai" && c.Intent.Provider != modelhttp.OpenAIDecisionsProtocol {
+		return fmt.Errorf("config: intent.provider must be systemone, openai or openai-decisions")
+	}
+	if c.Intent.Provider == modelhttp.OpenAIDecisionsProtocol &&
+		(c.Intent.Endpoint != modelhttp.OpenAIDecisionsEndpoint || c.Intent.Model != modelhttp.OpenAIDecisionsModel) {
+		return fmt.Errorf("config: OpenAI Decisions requires %s and %s", modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel)
 	}
 	if c.Intent.Enabled {
 		if strings.TrimSpace(c.Intent.Endpoint) == "" || strings.TrimSpace(c.Intent.Model) == "" {

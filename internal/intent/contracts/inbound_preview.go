@@ -44,6 +44,7 @@ type InboundRecheck func(context.Context) error
 
 type InboundModelCall struct {
 	Model        string `json:"model,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
 	Requests     int64  `json:"requests"`
 	InputTokens  *int64 `json:"input_tokens,omitempty"`
 	OutputTokens *int64 `json:"output_tokens,omitempty"`

@@ -73,12 +73,12 @@ func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.P
 		return nil
 	}}
 	semantic, err := rt.Settings.ResolveCurrentIntent(ctx)
-	if err == nil && semantic.Profile.Protocol == "systemone" {
+	if err == nil && reviewParticipationProtocol(semantic.Profile.Protocol) {
 		dest, err := settingsapp.IntentModelDestination(semantic.Profile)
 		if err == nil {
-			model, err := newPreviewSemantic(semantic, nil)
+			model, err := newPreviewSemantic(semantic, nil, intentinfra.NewRequestTransport())
 			if err == nil {
-				out.IntentModel, out.Destination = semantic.Profile.Model, dest
+				out.IntentModel, out.IntentProtocol, out.Destination = semantic.Profile.Model, semantic.Profile.Protocol, dest
 				out.Decide = func(call context.Context, request intent.GroupParticipationRequest, check intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
 					invocation := *model
 					invocation.guard = check
@@ -108,7 +108,7 @@ func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.P
 	if !inboundReplyPromptAvailable(prompt) {
 		return out, nil
 	}
-	out.GenerationModel = profile.Model
+	out.GenerationModel, out.GenerationProtocol = profile.Model, profile.Protocol
 	out.CheckGenerationRoute = func(ctx context.Context) error {
 		current, err := resolve(ctx)
 		currentPrompt := resolvePrompt(ctx)

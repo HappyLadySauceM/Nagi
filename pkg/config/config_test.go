@@ -166,7 +166,7 @@ func TestLoadRejectsRetiredIntentProvider(t *testing.T) {
 	for _, enabled := range []string{"true", "false"} {
 		file := writeTempConfig(t, "intent:\n  enabled: "+enabled+"\n  provider: jev\n")
 		_, err := Load(Options{File: file, LookupEnv: noEnv})
-		if err == nil || !strings.Contains(err.Error(), "intent.provider must be systemone or openai") {
+		if err == nil || !strings.Contains(err.Error(), "intent.provider must be systemone, openai or openai-decisions") {
 			t.Fatalf("load with retired intent provider (enabled=%s): %v", enabled, err)
 		}
 	}

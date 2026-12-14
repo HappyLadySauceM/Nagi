@@ -16,6 +16,7 @@ import (
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 var errParticipationReplayChanged = errors.New("intent: participation replay input changed")
@@ -198,7 +199,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 		var replayChanged bool
 		var review func(intentapp.ParticipationReview) ([]byte, error)
-		if protocol == "systemone" && (frozen == nil || frozen.Review != nil) {
+		if reviewParticipationProtocol(protocol) && (frozen == nil || frozen.Review != nil) {
 			review = func(plan intentapp.ParticipationReview) ([]byte, error) {
 				req := plan.Request()
 				addParticipationContext(&req, in.Background.Participant)
@@ -224,7 +225,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			return answer, sourceReadErr
 		}
 		if errors.Is(err, errParticipationReplayChanged) || replayChanged ||
-			frozen != nil && protocol == "systemone" && (frozen.Review != nil) != (len(audit.ConflictReasons) > 0) {
+			frozen != nil && reviewParticipationProtocol(protocol) && (frozen.Review != nil) != (len(audit.ConflictReasons) > 0) {
 			answer.Available = false
 			answer.BackgroundFailure = "participation_replay_call_changed"
 			return answer, nil
@@ -359,7 +360,7 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 	}
 	if frozen.Review != nil {
 		recorded, valid := intentapp.DecodeGroupParticipation(window, []byte(frozen.First.Response))
-		if !valid || protocol != "systemone" {
+		if !valid || !reviewParticipationProtocol(protocol) {
 			return "participation_prompt_changed"
 		}
 		plan := intentapp.PlanParticipationReview(window, recorded)
@@ -377,4 +378,8 @@ func (r *semanticRouter) CheckGroupParticipationReplay(ctx context.Context, in i
 		return "participation_replay_source_unavailable"
 	}
 	return ""
+}
+
+func reviewParticipationProtocol(protocol string) bool {
+	return protocol == "systemone" || protocol == modelhttp.OpenAIDecisionsProtocol
 }
