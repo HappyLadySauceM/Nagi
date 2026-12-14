@@ -44,6 +44,7 @@ const entry = z.object({
   editable: z.boolean(),
   state: z.enum(['active', 'archived', 'candidate', 'disputed']).optional(),
   corrected: z.boolean().optional(),
+  sharing_state: z.enum(['', 'shared', 'disabled', 'unavailable']).optional(),
   pinned: z.boolean(),
   protected: z.boolean(),
   archived: z.boolean(),
@@ -73,7 +74,7 @@ const archiveReasons: Record<string, string> = {
   low_value: '价值较低', duplicate: '内容重复', expired: '已过期', low_use: '近期使用较少', manual: '手动归档',
   source_unavailable: '来源不可用', superseded: '已被替代',
 }
-const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除' }
+const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除', disable_sharing: '关闭同群分享' }
 type Action = keyof typeof actionLabels
 const actionDescriptions: Record<Action, string> = {
   archive: '归档后将停止使用该来源的这条记忆，可在清理前恢复。',
@@ -81,6 +82,11 @@ const actionDescriptions: Record<Action, string> = {
   pin: '固定后，自动维护将保留这条记忆。',
   unpin: '取消固定后，自动维护可按当前规则评估这条记忆。',
   delete: '永久删除该来源里的这条记忆后将无法恢复。',
+  disable_sharing: '关闭后，同群成员无法再通过机器人查询这条偏好。重新核验也不会开启分享。',
+}
+
+const sharingLabels = {
+  shared: '可同群分享', disabled: '同群分享已关闭', unavailable: '暂不可同群分享',
 }
 
 function decode<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -261,6 +267,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                     <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
                       {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
                     </Badge>
+                    {item.sharing_state && <Badge variant="secondary">{sharingLabels[item.sharing_state]}</Badge>}
                     {item.corrected && <Badge variant="secondary">已纠正</Badge>}
                     {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
                     {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
@@ -313,6 +320,12 @@ function ProfileDetails({ botId, kind, id, onBack }: {
                         {item.pinned ? '取消固定' : '固定'}
                       </Button>
                     )}
+                    {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
+                      <Button size="sm" variant="outline" disabled={change.isPending}
+                        onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
+                        关闭同群分享
+                      </Button>
+                    )}
                     <Button size="sm" variant="ghost" disabled={change.isPending}
                       onClick={() => setPending({ action: 'delete', entry: item })}>
                       永久删除
@@ -337,7 +350,7 @@ function ProfileDetails({ botId, kind, id, onBack }: {
       <ConfirmDialog
         open={!!pending}
         onOpenChange={(open) => { if (!open) setPending(undefined) }}
-        title={pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
+        title={pending?.action === 'disable_sharing' ? '关闭这条记忆的同群分享？' : pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
         description={pending ? actionDescriptions[pending.action] : undefined}
         destructive={pending?.action === 'delete'}
         confirmLabel={pending ? actionLabels[pending.action] : undefined}

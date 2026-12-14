@@ -34,7 +34,7 @@ func TestMigrateAppliesAndReverses(t *testing.T) {
 	for _, table := range []string{
 		"bot_accounts", "contacts", "qq_groups", "group_members", "scope_policies", "admin_audit_logs",
 		"conversations", "messages", "message_jobs", "intent_decisions", "memories", "private_source_recalls",
-		"memory_replacements", "agent_outbound_messages", "agent_run_budgets",
+		"memory_replacements", "memory_shared_preferences", "agent_outbound_messages", "agent_run_budgets",
 		"ai_audit_runs", "ai_audit_events", "ai_audit_artifacts",
 	} {
 		var exists bool
@@ -51,7 +51,7 @@ func TestMigrateAppliesAndReverses(t *testing.T) {
 	if err := db.Down(ctx, pool, migrations.FS); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	for _, table := range []string{"messages", "conversations", "scope_policies", "bot_accounts", "private_source_recalls"} {
+	for _, table := range []string{"messages", "conversations", "scope_policies", "bot_accounts", "private_source_recalls", "memory_shared_preferences"} {
 		var exists bool
 		if err := pool.QueryRow(ctx,
 			`SELECT to_regclass($1) IS NOT NULL`, "public."+table,

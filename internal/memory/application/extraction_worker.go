@@ -165,6 +165,7 @@ func (w *ExtractionWorker) Run(ctx context.Context) error {
 	defer wg.Wait()
 	var lastPoll time.Duration
 	var nextSweep time.Time
+	var nextPreferenceReview time.Time
 	for ctx.Err() == nil {
 		opts := w.runtimeOptions()
 		if !opts.Enabled() {
@@ -192,6 +193,18 @@ func (w *ExtractionWorker) Run(ctx context.Context) error {
 					break
 				}
 				if !found {
+					if active.Load() == 0 && time.Now().After(nextPreferenceReview) {
+						nextPreferenceReview = time.Now().Add(time.Minute)
+						active.Add(1)
+						wg.Add(1)
+						go func(revision int64) {
+							defer wg.Done()
+							defer active.Add(-1)
+							if err := w.reviewSharedPreference(ctx, revision); err != nil && ctx.Err() == nil && !errors.Is(err, ErrExtractionLeaseLost) {
+								w.logger.Warn("review shared preference failed")
+							}
+						}(claimOpts.SettingsRevision)
+					}
 					break
 				}
 				active.Add(1)

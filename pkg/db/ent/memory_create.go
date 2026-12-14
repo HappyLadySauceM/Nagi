@@ -16,6 +16,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/google/uuid"
 )
@@ -478,6 +479,25 @@ func (_c *MemoryCreate) SetID(v uuid.UUID) *MemoryCreate {
 	return _c
 }
 
+// SetSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID.
+func (_c *MemoryCreate) SetSharedPreferenceID(id uuid.UUID) *MemoryCreate {
+	_c.mutation.SetSharedPreferenceID(id)
+	return _c
+}
+
+// SetNillableSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by ID if the given value is not nil.
+func (_c *MemoryCreate) SetNillableSharedPreferenceID(id *uuid.UUID) *MemoryCreate {
+	if id != nil {
+		_c = _c.SetSharedPreferenceID(*id)
+	}
+	return _c
+}
+
+// SetSharedPreference sets the "shared_preference" edge to the MemorySharedPreference entity.
+func (_c *MemoryCreate) SetSharedPreference(v *MemorySharedPreference) *MemoryCreate {
+	return _c.SetSharedPreferenceID(v.ID)
+}
+
 // SetSourceConversation sets the "source_conversation" edge to the Conversation entity.
 func (_c *MemoryCreate) SetSourceConversation(v *Conversation) *MemoryCreate {
 	return _c.SetSourceConversationID(v.ID)
@@ -790,6 +810,22 @@ func (_c *MemoryCreate) createSpec() (*Memory, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(memory.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if nodes := _c.mutation.SharedPreferenceIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   memory.SharedPreferenceTable,
+			Columns: []string{memory.SharedPreferenceColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(memorysharedpreference.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.SourceConversationIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

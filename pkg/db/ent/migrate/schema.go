@@ -1840,6 +1840,34 @@ var (
 		Columns:    MemoryResearchStudiesColumns,
 		PrimaryKey: []*schema.Column{MemoryResearchStudiesColumns[0]},
 	}
+	// MemorySharedPreferencesColumns holds the columns for the "memory_shared_preferences" table.
+	MemorySharedPreferencesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "fact_version", Type: field.TypeInt64, Default: 0},
+		{Name: "source_message_id", Type: field.TypeInt64, Default: 0},
+		{Name: "authorization_event_id", Type: field.TypeInt64, Default: 0},
+		{Name: "verification_version", Type: field.TypeInt, Default: 0},
+		{Name: "category", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "value", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "source_digest", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "disabled", Type: field.TypeBool, Default: false},
+		{Name: "retry_after", Type: field.TypeTime, Default: "CURRENT_TIMESTAMP"},
+		{Name: "memory_id", Type: field.TypeUUID, Unique: true},
+	}
+	// MemorySharedPreferencesTable holds the schema information for the "memory_shared_preferences" table.
+	MemorySharedPreferencesTable = &schema.Table{
+		Name:       "memory_shared_preferences",
+		Columns:    MemorySharedPreferencesColumns,
+		PrimaryKey: []*schema.Column{MemorySharedPreferencesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "memory_shared_preferences_memories_shared_preference",
+				Columns:    []*schema.Column{MemorySharedPreferencesColumns[10]},
+				RefColumns: []*schema.Column{MemoriesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+	}
 	// MessagesColumns holds the columns for the "messages" table.
 	MessagesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true, SchemaType: map[string]string{"postgres": "bigint"}},
@@ -2305,6 +2333,7 @@ var (
 		MemoryReplacementsTable,
 		MemoryResearchParticipantsTable,
 		MemoryResearchStudiesTable,
+		MemorySharedPreferencesTable,
 		MessagesTable,
 		MessageJobsTable,
 		PersonalProfileObservationsTable,
@@ -2604,6 +2633,10 @@ func init() {
 	}
 	MemoryResearchStudiesTable.Annotation.Checks = map[string]string{
 		"memory_research_study_bounds_check": "(bot_id > 0 AND length(protocol_hash) = 64 AND starts_at < ends_at)",
+	}
+	MemorySharedPreferencesTable.ForeignKeys[0].RefTable = MemoriesTable
+	MemorySharedPreferencesTable.Annotation = &entsql.Annotation{
+		Table: "memory_shared_preferences",
 	}
 	MessagesTable.ForeignKeys[0].RefTable = AgentOutboundMessagesTable
 	MessagesTable.ForeignKeys[1].RefTable = BotAccountsTable

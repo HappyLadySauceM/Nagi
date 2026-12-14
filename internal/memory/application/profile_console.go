@@ -35,6 +35,15 @@ func (s *Service) ChangeProfileEntry(ctx context.Context, change domain.ProfileC
 	if !ok {
 		return domain.ErrProfileConsoleUnavailable
 	}
+	if change.Action == domain.MemoryDisableSharing {
+		repo, ok := s.repo.(interface {
+			DisableSharedPreference(context.Context, domain.ProfileConsoleChange) error
+		})
+		if !ok || change.Kind != "personal" || change.SourceKind != "group" {
+			return domain.ErrProfileConsoleUnavailable
+		}
+		return repo.DisableSharedPreference(ctx, change)
+	}
 	if change.Kind == "group" {
 		return repo.GroupMemoryLifecycle(ctx, change.BotID, change.ProfileID, change.EntryID, change.ExpectedUpdatedAt, change.Action)
 	}

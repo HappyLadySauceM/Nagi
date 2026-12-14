@@ -266,6 +266,13 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 	}
 	local := make([]contracts.ReadDependency, 0, len(reads))
 	for _, read := range reads {
+		if read.SharedPreference != nil {
+			valid, err := validateDeliverySharedPreference(ctx, tx, scope, read)
+			if err != nil || !valid {
+				return false, err
+			}
+			continue
+		}
 		if read.ProfileUserID == 0 {
 			local = append(local, read)
 			continue

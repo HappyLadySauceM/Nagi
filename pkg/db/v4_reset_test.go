@@ -27,8 +27,17 @@ import (
 func TestV4ResetRetainsDeliveryAndRebuildsAuthorizedHistory(t *testing.T) {
 	const version = "20261214190000_v4_reset_derived_state"
 	migration := fstest.MapFS{}
-	for _, suffix := range []string{".up.sql", ".down.sql"} {
-		name := version + suffix
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the historical boundary before later migrations can depend on its tables.
+	// 按历史版本边界重放，避免后续迁移创建的表依赖影响测试。
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || name < version {
+			continue
+		}
 		data, err := fs.ReadFile(migrations.FS, name)
 		if err != nil {
 			t.Fatal(err)
@@ -166,10 +175,14 @@ func TestV4ResetRetainsDeliveryAndRebuildsAuthorizedHistory(t *testing.T) {
 	scan(&reply, `INSERT INTO messages(conversation_id,bot_id,direction,sender_id,platform_message_id,text_content,sent_status,outbound_id,created_at)
 		VALUES($1,$2,'outgoing',$2,110,'reply','sent',$3,$4) RETURNING id`, room, bot, oldSend, old.Add(5*time.Second))
 
-	applied, err := db.Migrate(ctx, pool, migrations.FS)
-	if err != nil || len(applied) != 1 || applied[0] != 20261214190000 {
-		t.Fatalf("apply cutover: versions=%v err=%v", applied, err)
+	applyCutover := func() {
+		t.Helper()
+		applied, err := db.Migrate(ctx, pool, migration)
+		if err != nil || len(applied) != len(migration)/2 || len(applied) == 0 || applied[0] != 20261214190000 {
+			t.Fatalf("apply cutover: versions=%v err=%v", applied, err)
+		}
 	}
+	applyCutover()
 	assert(`SELECT count(*)=5 FROM messages WHERE bot_id=$1`, bot)
 	assert(`SELECT status='cancelled' AND attempts=3 AND claim_token IS NULL AND lease_expires_at IS NULL
 		AND last_error_code='v4_reset' AND NOT delivery_continuation AND reply_input_state='{}' FROM message_jobs WHERE id=$1`, job)
@@ -296,9 +309,7 @@ func TestV4ResetRetainsDeliveryAndRebuildsAuthorizedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert(`SELECT count(*)=0 FROM memories WHERE bot_id=$1`, bot)
-	if applied, err := db.Migrate(ctx, pool, migration); err != nil || len(applied) != 1 {
-		t.Fatalf("reapply cutover: applied=%v err=%v", applied, err)
-	}
+	applyCutover()
 	assert(`SELECT count(*)=6 FROM messages WHERE bot_id=$1`, bot)
 	assert(`SELECT count(*)=0 FROM memory_extraction_jobs WHERE bot_id=$1`, bot)
 	assert(`SELECT state_version=2 FROM memory_consent_grants WHERE proposal_id=$1`, proposal)

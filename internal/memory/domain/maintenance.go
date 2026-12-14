@@ -5,11 +5,12 @@ import "time"
 type MemoryAction string
 
 const (
-	MemoryArchive MemoryAction = "archive"
-	MemoryRestore MemoryAction = "restore"
-	MemoryPin     MemoryAction = "pin"
-	MemoryUnpin   MemoryAction = "unpin"
-	MemoryForget  MemoryAction = "delete"
+	MemoryArchive        MemoryAction = "archive"
+	MemoryRestore        MemoryAction = "restore"
+	MemoryPin            MemoryAction = "pin"
+	MemoryUnpin          MemoryAction = "unpin"
+	MemoryForget         MemoryAction = "delete"
+	MemoryDisableSharing MemoryAction = "disable_sharing"
 )
 
 type MaintenanceScope struct {

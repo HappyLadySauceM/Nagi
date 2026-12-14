@@ -13,6 +13,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/google/uuid"
 )
@@ -98,6 +99,8 @@ type Memory struct {
 
 // MemoryEdges holds the relations/edges for other nodes in the graph.
 type MemoryEdges struct {
+	// SharedPreference holds the value of the shared_preference edge.
+	SharedPreference *MemorySharedPreference `json:"shared_preference,omitempty"`
 	// SourceConversation holds the value of the source_conversation edge.
 	SourceConversation *Conversation `json:"source_conversation,omitempty"`
 	// FactSources holds the value of the fact_sources edge.
@@ -108,7 +111,18 @@ type MemoryEdges struct {
 	SourceMessageIDRef *Message `json:"source_message_id_ref,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [4]bool
+	loadedTypes [5]bool
+}
+
+// SharedPreferenceOrErr returns the SharedPreference value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e MemoryEdges) SharedPreferenceOrErr() (*MemorySharedPreference, error) {
+	if e.SharedPreference != nil {
+		return e.SharedPreference, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: memorysharedpreference.Label}
+	}
+	return nil, &NotLoadedError{edge: "shared_preference"}
 }
 
 // SourceConversationOrErr returns the SourceConversation value or an error if the edge
@@ -116,7 +130,7 @@ type MemoryEdges struct {
 func (e MemoryEdges) SourceConversationOrErr() (*Conversation, error) {
 	if e.SourceConversation != nil {
 		return e.SourceConversation, nil
-	} else if e.loadedTypes[0] {
+	} else if e.loadedTypes[1] {
 		return nil, &NotFoundError{label: conversation.Label}
 	}
 	return nil, &NotLoadedError{edge: "source_conversation"}
@@ -125,7 +139,7 @@ func (e MemoryEdges) SourceConversationOrErr() (*Conversation, error) {
 // FactSourcesOrErr returns the FactSources value or an error if the edge
 // was not loaded in eager-loading.
 func (e MemoryEdges) FactSourcesOrErr() ([]*MemoryFactSource, error) {
-	if e.loadedTypes[1] {
+	if e.loadedTypes[2] {
 		return e.FactSources, nil
 	}
 	return nil, &NotLoadedError{edge: "fact_sources"}
@@ -136,7 +150,7 @@ func (e MemoryEdges) FactSourcesOrErr() ([]*MemoryFactSource, error) {
 func (e MemoryEdges) BotIDRefOrErr() (*BotAccount, error) {
 	if e.BotIDRef != nil {
 		return e.BotIDRef, nil
-	} else if e.loadedTypes[2] {
+	} else if e.loadedTypes[3] {
 		return nil, &NotFoundError{label: botaccount.Label}
 	}
 	return nil, &NotLoadedError{edge: "bot_id_ref"}
@@ -147,7 +161,7 @@ func (e MemoryEdges) BotIDRefOrErr() (*BotAccount, error) {
 func (e MemoryEdges) SourceMessageIDRefOrErr() (*Message, error) {
 	if e.SourceMessageIDRef != nil {
 		return e.SourceMessageIDRef, nil
-	} else if e.loadedTypes[3] {
+	} else if e.loadedTypes[4] {
 		return nil, &NotFoundError{label: message.Label}
 	}
 	return nil, &NotLoadedError{edge: "source_message_id_ref"}
@@ -429,6 +443,11 @@ func (_m *Memory) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Memory) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QuerySharedPreference queries the "shared_preference" edge of the Memory entity.
+func (_m *Memory) QuerySharedPreference() *MemorySharedPreferenceQuery {
+	return NewMemoryClient(_m.config).QuerySharedPreference(_m)
 }
 
 // QuerySourceConversation queries the "source_conversation" edge of the Memory entity.

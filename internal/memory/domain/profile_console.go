@@ -63,6 +63,7 @@ type ProfileEntryEvidence struct {
 }
 
 type ProfileConsoleEntry struct {
+	SharingState          string                 `json:"sharing_state,omitempty"`
 	ID                    string                 `json:"id"`
 	Content               string                 `json:"content"`
 	Category              string                 `json:"category"`

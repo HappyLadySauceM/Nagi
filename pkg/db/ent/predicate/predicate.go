@@ -153,6 +153,9 @@ type MemoryResearchParticipant func(*sql.Selector)
 // MemoryResearchStudy is the predicate function for memoryresearchstudy builders.
 type MemoryResearchStudy func(*sql.Selector)
 
+// MemorySharedPreference is the predicate function for memorysharedpreference builders.
+type MemorySharedPreference func(*sql.Selector)
+
 // Message is the predicate function for message builders.
 type Message func(*sql.Selector)
 

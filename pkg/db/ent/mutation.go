@@ -61,6 +61,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
@@ -132,6 +133,7 @@ const (
 	TypeMemoryReplacement             = "MemoryReplacement"
 	TypeMemoryResearchParticipant     = "MemoryResearchParticipant"
 	TypeMemoryResearchStudy           = "MemoryResearchStudy"
+	TypeMemorySharedPreference        = "MemorySharedPreference"
 	TypeMessage                       = "Message"
 	TypeMessageJob                    = "MessageJob"
 	TypePersonalProfileObservation    = "PersonalProfileObservation"
@@ -35038,6 +35040,8 @@ type MemoryMutation struct {
 	created_at                   *time.Time
 	updated_at                   *time.Time
 	clearedFields                map[string]struct{}
+	shared_preference            *uuid.UUID
+	clearedshared_preference     bool
 	source_conversation          *uuid.UUID
 	clearedsource_conversation   bool
 	fact_sources                 map[uuid.UUID]struct{}
@@ -36715,6 +36719,45 @@ func (m *MemoryMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
+// SetSharedPreferenceID sets the "shared_preference" edge to the MemorySharedPreference entity by id.
+func (m *MemoryMutation) SetSharedPreferenceID(id uuid.UUID) {
+	m.shared_preference = &id
+}
+
+// ClearSharedPreference clears the "shared_preference" edge to the MemorySharedPreference entity.
+func (m *MemoryMutation) ClearSharedPreference() {
+	m.clearedshared_preference = true
+}
+
+// SharedPreferenceCleared reports if the "shared_preference" edge to the MemorySharedPreference entity was cleared.
+func (m *MemoryMutation) SharedPreferenceCleared() bool {
+	return m.clearedshared_preference
+}
+
+// SharedPreferenceID returns the "shared_preference" edge ID in the mutation.
+func (m *MemoryMutation) SharedPreferenceID() (id uuid.UUID, exists bool) {
+	if m.shared_preference != nil {
+		return *m.shared_preference, true
+	}
+	return
+}
+
+// SharedPreferenceIDs returns the "shared_preference" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SharedPreferenceID instead. It exists only for internal usage by the builders.
+func (m *MemoryMutation) SharedPreferenceIDs() (ids []uuid.UUID) {
+	if id := m.shared_preference; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSharedPreference resets all changes to the "shared_preference" edge.
+func (m *MemoryMutation) ResetSharedPreference() {
+	m.shared_preference = nil
+	m.clearedshared_preference = false
+}
+
 // ClearSourceConversation clears the "source_conversation" edge to the Conversation entity.
 func (m *MemoryMutation) ClearSourceConversation() {
 	m.clearedsource_conversation = true
@@ -37744,7 +37787,10 @@ func (m *MemoryMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MemoryMutation) AddedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
+	if m.shared_preference != nil {
+		edges = append(edges, memory.EdgeSharedPreference)
+	}
 	if m.source_conversation != nil {
 		edges = append(edges, memory.EdgeSourceConversation)
 	}
@@ -37764,6 +37810,10 @@ func (m *MemoryMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *MemoryMutation) AddedIDs(name string) []ent.Value {
 	switch name {
+	case memory.EdgeSharedPreference:
+		if id := m.shared_preference; id != nil {
+			return []ent.Value{*id}
+		}
 	case memory.EdgeSourceConversation:
 		if id := m.source_conversation; id != nil {
 			return []ent.Value{*id}
@@ -37788,7 +37838,7 @@ func (m *MemoryMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MemoryMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
 	if m.removedfact_sources != nil {
 		edges = append(edges, memory.EdgeFactSources)
 	}
@@ -37811,7 +37861,10 @@ func (m *MemoryMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MemoryMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
+	if m.clearedshared_preference {
+		edges = append(edges, memory.EdgeSharedPreference)
+	}
 	if m.clearedsource_conversation {
 		edges = append(edges, memory.EdgeSourceConversation)
 	}
@@ -37831,6 +37884,8 @@ func (m *MemoryMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *MemoryMutation) EdgeCleared(name string) bool {
 	switch name {
+	case memory.EdgeSharedPreference:
+		return m.clearedshared_preference
 	case memory.EdgeSourceConversation:
 		return m.clearedsource_conversation
 	case memory.EdgeFactSources:
@@ -37847,6 +37902,9 @@ func (m *MemoryMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *MemoryMutation) ClearEdge(name string) error {
 	switch name {
+	case memory.EdgeSharedPreference:
+		m.ClearSharedPreference()
+		return nil
 	case memory.EdgeSourceConversation:
 		m.ClearSourceConversation()
 		return nil
@@ -37864,6 +37922,9 @@ func (m *MemoryMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MemoryMutation) ResetEdge(name string) error {
 	switch name {
+	case memory.EdgeSharedPreference:
+		m.ResetSharedPreference()
+		return nil
 	case memory.EdgeSourceConversation:
 		m.ResetSourceConversation()
 		return nil
@@ -50597,6 +50658,1013 @@ func (m *MemoryResearchStudyMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown MemoryResearchStudy edge %s", name)
+}
+
+// MemorySharedPreferenceMutation represents an operation that mutates the MemorySharedPreference nodes in the graph.
+type MemorySharedPreferenceMutation struct {
+	config
+	op                        Op
+	typ                       string
+	id                        *uuid.UUID
+	fact_version              *int64
+	addfact_version           *int64
+	source_message_id         *int64
+	addsource_message_id      *int64
+	authorization_event_id    *int64
+	addauthorization_event_id *int64
+	verification_version      *int
+	addverification_version   *int
+	category                  *string
+	value                     *string
+	source_digest             *string
+	disabled                  *bool
+	retry_after               *time.Time
+	clearedFields             map[string]struct{}
+	memory                    *uuid.UUID
+	clearedmemory             bool
+	done                      bool
+	oldValue                  func(context.Context) (*MemorySharedPreference, error)
+	predicates                []predicate.MemorySharedPreference
+}
+
+var _ ent.Mutation = (*MemorySharedPreferenceMutation)(nil)
+
+// memorysharedpreferenceOption allows management of the mutation configuration using functional options.
+type memorysharedpreferenceOption func(*MemorySharedPreferenceMutation)
+
+// newMemorySharedPreferenceMutation creates new mutation for the MemorySharedPreference entity.
+func newMemorySharedPreferenceMutation(c config, op Op, opts ...memorysharedpreferenceOption) *MemorySharedPreferenceMutation {
+	m := &MemorySharedPreferenceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMemorySharedPreference,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMemorySharedPreferenceID sets the ID field of the mutation.
+func withMemorySharedPreferenceID(id uuid.UUID) memorysharedpreferenceOption {
+	return func(m *MemorySharedPreferenceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MemorySharedPreference
+		)
+		m.oldValue = func(ctx context.Context) (*MemorySharedPreference, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MemorySharedPreference.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMemorySharedPreference sets the old MemorySharedPreference of the mutation.
+func withMemorySharedPreference(node *MemorySharedPreference) memorysharedpreferenceOption {
+	return func(m *MemorySharedPreferenceMutation) {
+		m.oldValue = func(context.Context) (*MemorySharedPreference, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MemorySharedPreferenceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MemorySharedPreferenceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MemorySharedPreference entities.
+func (m *MemorySharedPreferenceMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MemorySharedPreferenceMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MemorySharedPreferenceMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MemorySharedPreference.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetMemoryID sets the "memory_id" field.
+func (m *MemorySharedPreferenceMutation) SetMemoryID(u uuid.UUID) {
+	m.memory = &u
+}
+
+// MemoryID returns the value of the "memory_id" field in the mutation.
+func (m *MemorySharedPreferenceMutation) MemoryID() (r uuid.UUID, exists bool) {
+	v := m.memory
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMemoryID returns the old "memory_id" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldMemoryID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMemoryID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMemoryID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMemoryID: %w", err)
+	}
+	return oldValue.MemoryID, nil
+}
+
+// ResetMemoryID resets all changes to the "memory_id" field.
+func (m *MemorySharedPreferenceMutation) ResetMemoryID() {
+	m.memory = nil
+}
+
+// SetFactVersion sets the "fact_version" field.
+func (m *MemorySharedPreferenceMutation) SetFactVersion(i int64) {
+	m.fact_version = &i
+	m.addfact_version = nil
+}
+
+// FactVersion returns the value of the "fact_version" field in the mutation.
+func (m *MemorySharedPreferenceMutation) FactVersion() (r int64, exists bool) {
+	v := m.fact_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFactVersion returns the old "fact_version" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldFactVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFactVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFactVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFactVersion: %w", err)
+	}
+	return oldValue.FactVersion, nil
+}
+
+// AddFactVersion adds i to the "fact_version" field.
+func (m *MemorySharedPreferenceMutation) AddFactVersion(i int64) {
+	if m.addfact_version != nil {
+		*m.addfact_version += i
+	} else {
+		m.addfact_version = &i
+	}
+}
+
+// AddedFactVersion returns the value that was added to the "fact_version" field in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedFactVersion() (r int64, exists bool) {
+	v := m.addfact_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetFactVersion resets all changes to the "fact_version" field.
+func (m *MemorySharedPreferenceMutation) ResetFactVersion() {
+	m.fact_version = nil
+	m.addfact_version = nil
+}
+
+// SetSourceMessageID sets the "source_message_id" field.
+func (m *MemorySharedPreferenceMutation) SetSourceMessageID(i int64) {
+	m.source_message_id = &i
+	m.addsource_message_id = nil
+}
+
+// SourceMessageID returns the value of the "source_message_id" field in the mutation.
+func (m *MemorySharedPreferenceMutation) SourceMessageID() (r int64, exists bool) {
+	v := m.source_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceMessageID returns the old "source_message_id" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldSourceMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceMessageID: %w", err)
+	}
+	return oldValue.SourceMessageID, nil
+}
+
+// AddSourceMessageID adds i to the "source_message_id" field.
+func (m *MemorySharedPreferenceMutation) AddSourceMessageID(i int64) {
+	if m.addsource_message_id != nil {
+		*m.addsource_message_id += i
+	} else {
+		m.addsource_message_id = &i
+	}
+}
+
+// AddedSourceMessageID returns the value that was added to the "source_message_id" field in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedSourceMessageID() (r int64, exists bool) {
+	v := m.addsource_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSourceMessageID resets all changes to the "source_message_id" field.
+func (m *MemorySharedPreferenceMutation) ResetSourceMessageID() {
+	m.source_message_id = nil
+	m.addsource_message_id = nil
+}
+
+// SetAuthorizationEventID sets the "authorization_event_id" field.
+func (m *MemorySharedPreferenceMutation) SetAuthorizationEventID(i int64) {
+	m.authorization_event_id = &i
+	m.addauthorization_event_id = nil
+}
+
+// AuthorizationEventID returns the value of the "authorization_event_id" field in the mutation.
+func (m *MemorySharedPreferenceMutation) AuthorizationEventID() (r int64, exists bool) {
+	v := m.authorization_event_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationEventID returns the old "authorization_event_id" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldAuthorizationEventID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationEventID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationEventID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationEventID: %w", err)
+	}
+	return oldValue.AuthorizationEventID, nil
+}
+
+// AddAuthorizationEventID adds i to the "authorization_event_id" field.
+func (m *MemorySharedPreferenceMutation) AddAuthorizationEventID(i int64) {
+	if m.addauthorization_event_id != nil {
+		*m.addauthorization_event_id += i
+	} else {
+		m.addauthorization_event_id = &i
+	}
+}
+
+// AddedAuthorizationEventID returns the value that was added to the "authorization_event_id" field in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedAuthorizationEventID() (r int64, exists bool) {
+	v := m.addauthorization_event_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAuthorizationEventID resets all changes to the "authorization_event_id" field.
+func (m *MemorySharedPreferenceMutation) ResetAuthorizationEventID() {
+	m.authorization_event_id = nil
+	m.addauthorization_event_id = nil
+}
+
+// SetVerificationVersion sets the "verification_version" field.
+func (m *MemorySharedPreferenceMutation) SetVerificationVersion(i int) {
+	m.verification_version = &i
+	m.addverification_version = nil
+}
+
+// VerificationVersion returns the value of the "verification_version" field in the mutation.
+func (m *MemorySharedPreferenceMutation) VerificationVersion() (r int, exists bool) {
+	v := m.verification_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerificationVersion returns the old "verification_version" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldVerificationVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerificationVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerificationVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerificationVersion: %w", err)
+	}
+	return oldValue.VerificationVersion, nil
+}
+
+// AddVerificationVersion adds i to the "verification_version" field.
+func (m *MemorySharedPreferenceMutation) AddVerificationVersion(i int) {
+	if m.addverification_version != nil {
+		*m.addverification_version += i
+	} else {
+		m.addverification_version = &i
+	}
+}
+
+// AddedVerificationVersion returns the value that was added to the "verification_version" field in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedVerificationVersion() (r int, exists bool) {
+	v := m.addverification_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVerificationVersion resets all changes to the "verification_version" field.
+func (m *MemorySharedPreferenceMutation) ResetVerificationVersion() {
+	m.verification_version = nil
+	m.addverification_version = nil
+}
+
+// SetCategory sets the "category" field.
+func (m *MemorySharedPreferenceMutation) SetCategory(s string) {
+	m.category = &s
+}
+
+// Category returns the value of the "category" field in the mutation.
+func (m *MemorySharedPreferenceMutation) Category() (r string, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategory returns the old "category" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldCategory(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategory requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategory: %w", err)
+	}
+	return oldValue.Category, nil
+}
+
+// ResetCategory resets all changes to the "category" field.
+func (m *MemorySharedPreferenceMutation) ResetCategory() {
+	m.category = nil
+}
+
+// SetValue sets the "value" field.
+func (m *MemorySharedPreferenceMutation) SetValue(s string) {
+	m.value = &s
+}
+
+// Value returns the value of the "value" field in the mutation.
+func (m *MemorySharedPreferenceMutation) Value() (r string, exists bool) {
+	v := m.value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldValue returns the old "value" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldValue(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldValue: %w", err)
+	}
+	return oldValue.Value, nil
+}
+
+// ResetValue resets all changes to the "value" field.
+func (m *MemorySharedPreferenceMutation) ResetValue() {
+	m.value = nil
+}
+
+// SetSourceDigest sets the "source_digest" field.
+func (m *MemorySharedPreferenceMutation) SetSourceDigest(s string) {
+	m.source_digest = &s
+}
+
+// SourceDigest returns the value of the "source_digest" field in the mutation.
+func (m *MemorySharedPreferenceMutation) SourceDigest() (r string, exists bool) {
+	v := m.source_digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceDigest returns the old "source_digest" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldSourceDigest(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceDigest: %w", err)
+	}
+	return oldValue.SourceDigest, nil
+}
+
+// ResetSourceDigest resets all changes to the "source_digest" field.
+func (m *MemorySharedPreferenceMutation) ResetSourceDigest() {
+	m.source_digest = nil
+}
+
+// SetDisabled sets the "disabled" field.
+func (m *MemorySharedPreferenceMutation) SetDisabled(b bool) {
+	m.disabled = &b
+}
+
+// Disabled returns the value of the "disabled" field in the mutation.
+func (m *MemorySharedPreferenceMutation) Disabled() (r bool, exists bool) {
+	v := m.disabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDisabled returns the old "disabled" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldDisabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDisabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDisabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDisabled: %w", err)
+	}
+	return oldValue.Disabled, nil
+}
+
+// ResetDisabled resets all changes to the "disabled" field.
+func (m *MemorySharedPreferenceMutation) ResetDisabled() {
+	m.disabled = nil
+}
+
+// SetRetryAfter sets the "retry_after" field.
+func (m *MemorySharedPreferenceMutation) SetRetryAfter(t time.Time) {
+	m.retry_after = &t
+}
+
+// RetryAfter returns the value of the "retry_after" field in the mutation.
+func (m *MemorySharedPreferenceMutation) RetryAfter() (r time.Time, exists bool) {
+	v := m.retry_after
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRetryAfter returns the old "retry_after" field's value of the MemorySharedPreference entity.
+// If the MemorySharedPreference object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemorySharedPreferenceMutation) OldRetryAfter(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRetryAfter is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRetryAfter requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRetryAfter: %w", err)
+	}
+	return oldValue.RetryAfter, nil
+}
+
+// ResetRetryAfter resets all changes to the "retry_after" field.
+func (m *MemorySharedPreferenceMutation) ResetRetryAfter() {
+	m.retry_after = nil
+}
+
+// ClearMemory clears the "memory" edge to the Memory entity.
+func (m *MemorySharedPreferenceMutation) ClearMemory() {
+	m.clearedmemory = true
+	m.clearedFields[memorysharedpreference.FieldMemoryID] = struct{}{}
+}
+
+// MemoryCleared reports if the "memory" edge to the Memory entity was cleared.
+func (m *MemorySharedPreferenceMutation) MemoryCleared() bool {
+	return m.clearedmemory
+}
+
+// MemoryIDs returns the "memory" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// MemoryID instead. It exists only for internal usage by the builders.
+func (m *MemorySharedPreferenceMutation) MemoryIDs() (ids []uuid.UUID) {
+	if id := m.memory; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetMemory resets all changes to the "memory" edge.
+func (m *MemorySharedPreferenceMutation) ResetMemory() {
+	m.memory = nil
+	m.clearedmemory = false
+}
+
+// Where appends a list predicates to the MemorySharedPreferenceMutation builder.
+func (m *MemorySharedPreferenceMutation) Where(ps ...predicate.MemorySharedPreference) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MemorySharedPreferenceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MemorySharedPreferenceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MemorySharedPreference, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MemorySharedPreferenceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MemorySharedPreferenceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MemorySharedPreference).
+func (m *MemorySharedPreferenceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MemorySharedPreferenceMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.memory != nil {
+		fields = append(fields, memorysharedpreference.FieldMemoryID)
+	}
+	if m.fact_version != nil {
+		fields = append(fields, memorysharedpreference.FieldFactVersion)
+	}
+	if m.source_message_id != nil {
+		fields = append(fields, memorysharedpreference.FieldSourceMessageID)
+	}
+	if m.authorization_event_id != nil {
+		fields = append(fields, memorysharedpreference.FieldAuthorizationEventID)
+	}
+	if m.verification_version != nil {
+		fields = append(fields, memorysharedpreference.FieldVerificationVersion)
+	}
+	if m.category != nil {
+		fields = append(fields, memorysharedpreference.FieldCategory)
+	}
+	if m.value != nil {
+		fields = append(fields, memorysharedpreference.FieldValue)
+	}
+	if m.source_digest != nil {
+		fields = append(fields, memorysharedpreference.FieldSourceDigest)
+	}
+	if m.disabled != nil {
+		fields = append(fields, memorysharedpreference.FieldDisabled)
+	}
+	if m.retry_after != nil {
+		fields = append(fields, memorysharedpreference.FieldRetryAfter)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MemorySharedPreferenceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case memorysharedpreference.FieldMemoryID:
+		return m.MemoryID()
+	case memorysharedpreference.FieldFactVersion:
+		return m.FactVersion()
+	case memorysharedpreference.FieldSourceMessageID:
+		return m.SourceMessageID()
+	case memorysharedpreference.FieldAuthorizationEventID:
+		return m.AuthorizationEventID()
+	case memorysharedpreference.FieldVerificationVersion:
+		return m.VerificationVersion()
+	case memorysharedpreference.FieldCategory:
+		return m.Category()
+	case memorysharedpreference.FieldValue:
+		return m.Value()
+	case memorysharedpreference.FieldSourceDigest:
+		return m.SourceDigest()
+	case memorysharedpreference.FieldDisabled:
+		return m.Disabled()
+	case memorysharedpreference.FieldRetryAfter:
+		return m.RetryAfter()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MemorySharedPreferenceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case memorysharedpreference.FieldMemoryID:
+		return m.OldMemoryID(ctx)
+	case memorysharedpreference.FieldFactVersion:
+		return m.OldFactVersion(ctx)
+	case memorysharedpreference.FieldSourceMessageID:
+		return m.OldSourceMessageID(ctx)
+	case memorysharedpreference.FieldAuthorizationEventID:
+		return m.OldAuthorizationEventID(ctx)
+	case memorysharedpreference.FieldVerificationVersion:
+		return m.OldVerificationVersion(ctx)
+	case memorysharedpreference.FieldCategory:
+		return m.OldCategory(ctx)
+	case memorysharedpreference.FieldValue:
+		return m.OldValue(ctx)
+	case memorysharedpreference.FieldSourceDigest:
+		return m.OldSourceDigest(ctx)
+	case memorysharedpreference.FieldDisabled:
+		return m.OldDisabled(ctx)
+	case memorysharedpreference.FieldRetryAfter:
+		return m.OldRetryAfter(ctx)
+	}
+	return nil, fmt.Errorf("unknown MemorySharedPreference field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemorySharedPreferenceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case memorysharedpreference.FieldMemoryID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMemoryID(v)
+		return nil
+	case memorysharedpreference.FieldFactVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFactVersion(v)
+		return nil
+	case memorysharedpreference.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceMessageID(v)
+		return nil
+	case memorysharedpreference.FieldAuthorizationEventID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationEventID(v)
+		return nil
+	case memorysharedpreference.FieldVerificationVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerificationVersion(v)
+		return nil
+	case memorysharedpreference.FieldCategory:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategory(v)
+		return nil
+	case memorysharedpreference.FieldValue:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetValue(v)
+		return nil
+	case memorysharedpreference.FieldSourceDigest:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceDigest(v)
+		return nil
+	case memorysharedpreference.FieldDisabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDisabled(v)
+		return nil
+	case memorysharedpreference.FieldRetryAfter:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRetryAfter(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemorySharedPreference field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MemorySharedPreferenceMutation) AddedFields() []string {
+	var fields []string
+	if m.addfact_version != nil {
+		fields = append(fields, memorysharedpreference.FieldFactVersion)
+	}
+	if m.addsource_message_id != nil {
+		fields = append(fields, memorysharedpreference.FieldSourceMessageID)
+	}
+	if m.addauthorization_event_id != nil {
+		fields = append(fields, memorysharedpreference.FieldAuthorizationEventID)
+	}
+	if m.addverification_version != nil {
+		fields = append(fields, memorysharedpreference.FieldVerificationVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MemorySharedPreferenceMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case memorysharedpreference.FieldFactVersion:
+		return m.AddedFactVersion()
+	case memorysharedpreference.FieldSourceMessageID:
+		return m.AddedSourceMessageID()
+	case memorysharedpreference.FieldAuthorizationEventID:
+		return m.AddedAuthorizationEventID()
+	case memorysharedpreference.FieldVerificationVersion:
+		return m.AddedVerificationVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MemorySharedPreferenceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case memorysharedpreference.FieldFactVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddFactVersion(v)
+		return nil
+	case memorysharedpreference.FieldSourceMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSourceMessageID(v)
+		return nil
+	case memorysharedpreference.FieldAuthorizationEventID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAuthorizationEventID(v)
+		return nil
+	case memorysharedpreference.FieldVerificationVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVerificationVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MemorySharedPreference numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MemorySharedPreferenceMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MemorySharedPreferenceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MemorySharedPreferenceMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown MemorySharedPreference nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MemorySharedPreferenceMutation) ResetField(name string) error {
+	switch name {
+	case memorysharedpreference.FieldMemoryID:
+		m.ResetMemoryID()
+		return nil
+	case memorysharedpreference.FieldFactVersion:
+		m.ResetFactVersion()
+		return nil
+	case memorysharedpreference.FieldSourceMessageID:
+		m.ResetSourceMessageID()
+		return nil
+	case memorysharedpreference.FieldAuthorizationEventID:
+		m.ResetAuthorizationEventID()
+		return nil
+	case memorysharedpreference.FieldVerificationVersion:
+		m.ResetVerificationVersion()
+		return nil
+	case memorysharedpreference.FieldCategory:
+		m.ResetCategory()
+		return nil
+	case memorysharedpreference.FieldValue:
+		m.ResetValue()
+		return nil
+	case memorysharedpreference.FieldSourceDigest:
+		m.ResetSourceDigest()
+		return nil
+	case memorysharedpreference.FieldDisabled:
+		m.ResetDisabled()
+		return nil
+	case memorysharedpreference.FieldRetryAfter:
+		m.ResetRetryAfter()
+		return nil
+	}
+	return fmt.Errorf("unknown MemorySharedPreference field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.memory != nil {
+		edges = append(edges, memorysharedpreference.EdgeMemory)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MemorySharedPreferenceMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case memorysharedpreference.EdgeMemory:
+		if id := m.memory; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MemorySharedPreferenceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MemorySharedPreferenceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MemorySharedPreferenceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedmemory {
+		edges = append(edges, memorysharedpreference.EdgeMemory)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MemorySharedPreferenceMutation) EdgeCleared(name string) bool {
+	switch name {
+	case memorysharedpreference.EdgeMemory:
+		return m.clearedmemory
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MemorySharedPreferenceMutation) ClearEdge(name string) error {
+	switch name {
+	case memorysharedpreference.EdgeMemory:
+		m.ClearMemory()
+		return nil
+	}
+	return fmt.Errorf("unknown MemorySharedPreference unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MemorySharedPreferenceMutation) ResetEdge(name string) error {
+	switch name {
+	case memorysharedpreference.EdgeMemory:
+		m.ResetMemory()
+		return nil
+	}
+	return fmt.Errorf("unknown MemorySharedPreference edge %s", name)
 }
 
 // MessageMutation represents an operation that mutates the Message nodes in the graph.

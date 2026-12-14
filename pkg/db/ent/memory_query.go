@@ -17,6 +17,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorysharedpreference"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/google/uuid"
@@ -29,6 +30,7 @@ type MemoryQuery struct {
 	order                  []memory.OrderOption
 	inters                 []Interceptor
 	predicates             []predicate.Memory
+	withSharedPreference   *MemorySharedPreferenceQuery
 	withSourceConversation *ConversationQuery
 	withFactSources        *MemoryFactSourceQuery
 	withBotIDRef           *BotAccountQuery
@@ -68,6 +70,28 @@ func (_q *MemoryQuery) Unique(unique bool) *MemoryQuery {
 func (_q *MemoryQuery) Order(o ...memory.OrderOption) *MemoryQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QuerySharedPreference chains the current query on the "shared_preference" edge.
+func (_q *MemoryQuery) QuerySharedPreference() *MemorySharedPreferenceQuery {
+	query := (&MemorySharedPreferenceClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(memory.Table, memory.FieldID, selector),
+			sqlgraph.To(memorysharedpreference.Table, memorysharedpreference.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, memory.SharedPreferenceTable, memory.SharedPreferenceColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // QuerySourceConversation chains the current query on the "source_conversation" edge.
@@ -350,6 +374,7 @@ func (_q *MemoryQuery) Clone() *MemoryQuery {
 		order:                  append([]memory.OrderOption{}, _q.order...),
 		inters:                 append([]Interceptor{}, _q.inters...),
 		predicates:             append([]predicate.Memory{}, _q.predicates...),
+		withSharedPreference:   _q.withSharedPreference.Clone(),
 		withSourceConversation: _q.withSourceConversation.Clone(),
 		withFactSources:        _q.withFactSources.Clone(),
 		withBotIDRef:           _q.withBotIDRef.Clone(),
@@ -358,6 +383,17 @@ func (_q *MemoryQuery) Clone() *MemoryQuery {
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithSharedPreference tells the query-builder to eager-load the nodes that are connected to
+// the "shared_preference" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *MemoryQuery) WithSharedPreference(opts ...func(*MemorySharedPreferenceQuery)) *MemoryQuery {
+	query := (&MemorySharedPreferenceClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withSharedPreference = query
+	return _q
 }
 
 // WithSourceConversation tells the query-builder to eager-load the nodes that are connected to
@@ -482,7 +518,8 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	var (
 		nodes       = []*Memory{}
 		_spec       = _q.querySpec()
-		loadedTypes = [4]bool{
+		loadedTypes = [5]bool{
+			_q.withSharedPreference != nil,
 			_q.withSourceConversation != nil,
 			_q.withFactSources != nil,
 			_q.withBotIDRef != nil,
@@ -509,6 +546,12 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	}
 	if len(nodes) == 0 {
 		return nodes, nil
+	}
+	if query := _q.withSharedPreference; query != nil {
+		if err := _q.loadSharedPreference(ctx, query, nodes, nil,
+			func(n *Memory, e *MemorySharedPreference) { n.Edges.SharedPreference = e }); err != nil {
+			return nil, err
+		}
 	}
 	if query := _q.withSourceConversation; query != nil {
 		if err := _q.loadSourceConversation(ctx, query, nodes, nil,
@@ -538,6 +581,33 @@ func (_q *MemoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Memor
 	return nodes, nil
 }
 
+func (_q *MemoryQuery) loadSharedPreference(ctx context.Context, query *MemorySharedPreferenceQuery, nodes []*Memory, init func(*Memory), assign func(*Memory, *MemorySharedPreference)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Memory)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(memorysharedpreference.FieldMemoryID)
+	}
+	query.Where(predicate.MemorySharedPreference(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(memory.SharedPreferenceColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.MemoryID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "memory_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
 func (_q *MemoryQuery) loadSourceConversation(ctx context.Context, query *ConversationQuery, nodes []*Memory, init func(*Memory), assign func(*Memory, *Conversation)) error {
 	ids := make([]uuid.UUID, 0, len(nodes))
 	nodeids := make(map[uuid.UUID][]*Memory)

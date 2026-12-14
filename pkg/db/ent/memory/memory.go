@@ -82,6 +82,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
+	// EdgeSharedPreference holds the string denoting the shared_preference edge name in mutations.
+	EdgeSharedPreference = "shared_preference"
 	// EdgeSourceConversation holds the string denoting the source_conversation edge name in mutations.
 	EdgeSourceConversation = "source_conversation"
 	// EdgeFactSources holds the string denoting the fact_sources edge name in mutations.
@@ -90,6 +92,8 @@ const (
 	EdgeBotIDRef = "bot_id_ref"
 	// EdgeSourceMessageIDRef holds the string denoting the source_message_id_ref edge name in mutations.
 	EdgeSourceMessageIDRef = "source_message_id_ref"
+	// MemorySharedPreferenceFieldID holds the string denoting the ID field of the MemorySharedPreference.
+	MemorySharedPreferenceFieldID = "id"
 	// ConversationFieldID holds the string denoting the ID field of the Conversation.
 	ConversationFieldID = "id"
 	// MemoryFactSourceFieldID holds the string denoting the ID field of the MemoryFactSource.
@@ -100,6 +104,13 @@ const (
 	MessageFieldID = "id"
 	// Table holds the table name of the memory in the database.
 	Table = "memories"
+	// SharedPreferenceTable is the table that holds the shared_preference relation/edge.
+	SharedPreferenceTable = "memory_shared_preferences"
+	// SharedPreferenceInverseTable is the table name for the MemorySharedPreference entity.
+	// It exists in this package in order to avoid circular dependency with the "memorysharedpreference" package.
+	SharedPreferenceInverseTable = "memory_shared_preferences"
+	// SharedPreferenceColumn is the table column denoting the shared_preference relation/edge.
+	SharedPreferenceColumn = "memory_id"
 	// SourceConversationTable is the table that holds the source_conversation relation/edge.
 	SourceConversationTable = "memories"
 	// SourceConversationInverseTable is the table name for the Conversation entity.
@@ -381,6 +392,13 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
 }
 
+// BySharedPreferenceField orders the results by shared_preference field.
+func BySharedPreferenceField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newSharedPreferenceStep(), sql.OrderByField(field, opts...))
+	}
+}
+
 // BySourceConversationField orders the results by source_conversation field.
 func BySourceConversationField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -414,6 +432,13 @@ func BySourceMessageIDRefField(field string, opts ...sql.OrderTermOption) OrderO
 	return func(s *sql.Selector) {
 		sqlgraph.OrderByNeighborTerms(s, newSourceMessageIDRefStep(), sql.OrderByField(field, opts...))
 	}
+}
+func newSharedPreferenceStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(SharedPreferenceInverseTable, MemorySharedPreferenceFieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, SharedPreferenceTable, SharedPreferenceColumn),
+	)
 }
 func newSourceConversationStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
