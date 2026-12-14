@@ -160,6 +160,7 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 		},
 		Classification: intentdomain.Classification{GroupParticipation: &intentdomain.GroupParticipationResult{
 			Status: "complete", Relation: intentdomain.GroupRelationContinuation,
+			Action: "answer@t2", Participation: "required", InformationNeeds: []string{"task_context"},
 			CandidateBound: true, CandidateID: "i2",
 			Addressee: "bot", SemanticRelation: "supplement", ResponseNeed: "needed",
 			ReplyPath: intentdomain.ReplyPathHistory, SemanticControl: intentdomain.ControlNone,
@@ -172,9 +173,21 @@ func TestGroupParticipationDetailOnlyShowsRetainedVerifiedEvidence(t *testing.T)
 		}
 		return messages[1:]
 	}
+	p := snapshot.Classification.GroupParticipation
+	p.PreviousTaskEffect.Effect = "pause"
+	p.PreviousTaskEffect.CandidateID = "internal-task-effect-candidate"
+	p.TaskEffectTarget = &intentdomain.GroupTurnBinding{InteractionID: "internal-task-effect-binding"}
 	out := groupParticipationDetail(snapshot, filter)
 	if out == nil || out.Relation != intentdomain.GroupRelationContinuation || out.CandidateID != "i2" {
 		t.Fatalf("participation detail lost verified metadata: %+v", out)
+	}
+	if action := out.DialogueAction; action == nil || action.Action != "answer" || action.Participation != "required" ||
+		action.PreviousTaskEffect != "pause" || !action.TaskEffectTargetBound {
+		t.Fatalf("public dialogue action = %+v", action)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil || strings.Contains(string(raw), "internal-task-effect-") || strings.Contains(string(raw), "answer@t2") {
+		t.Fatalf("public detail disclosed an internal action identity: %s (%v)", raw, err)
 	}
 	if out.BotName != "群名片" || out.Addressee != "bot" || out.SemanticRelation != "supplement" ||
 		out.ResponseNeed != "needed" || out.ReplyPath != string(intentdomain.ReplyPathHistory) || out.Control != "none" {

@@ -76,6 +76,7 @@ func BuildRunFromDecision(final domain.FinalDecision, delivery contracts.Deliver
 			if judgment, ok := detail["Judgment"].(*domain.ParticipationDecision); ok && judgment != nil {
 				judgment := *judgment
 				judgment.Refs = nil
+				judgment.TaskEffectEvidence = ""
 				detail["Judgment"] = &judgment
 			}
 		}
@@ -317,6 +318,9 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	if p := cls.GroupParticipation; p != nil && audit.Final != nil {
 		final.Detail["TaskScope"], final.Detail["AddressReason"] = p.TaskScope, p.AddressReason
 		final.Detail["ParticipationRelation"] = p.Relation
+		if action := contracts.ProjectDialogueAction(p); action != nil {
+			final.Detail["DialogueAction"] = action
+		}
 	}
 	return steps
 }

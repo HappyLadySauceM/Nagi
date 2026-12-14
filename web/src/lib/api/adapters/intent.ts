@@ -1,5 +1,6 @@
 import type {
   DecisionDetailEntry,
+  DialogueAction,
   DecisionEntry,
   DecisionStepEntry,
   IntentDecisionKind,
@@ -13,6 +14,23 @@ import { toIntentRun } from './flow'
 const DECISIONS_ENDPOINT = '/api/v1/intent/decisions'
 
 const DECISION_KINDS: IntentDecisionKind[] = ['reply', 'silent', 'defer']
+
+export function toDialogueAction(raw: unknown): DialogueAction | undefined {
+  if (raw == null) return undefined
+  const record = asRecord(raw, DECISIONS_ENDPOINT, 'DialogueAction')
+  const needs = (key: string) =>
+    asArray(record[key] ?? [], DECISIONS_ENDPOINT, key).filter((value): value is string => typeof value === 'string')
+  return {
+    action: readString(record, 'action', DECISIONS_ENDPOINT),
+    participation: readOptionalString(record, 'participation', DECISIONS_ENDPOINT),
+    previousTaskEffect: readOptionalString(record, 'previous_task_effect', DECISIONS_ENDPOINT),
+    taskEffectTargetBound: record.task_effect_target_bound === true,
+    informationNeeds: needs('information_needs'),
+    capabilityNeeds: needs('capability_needs'),
+    socialIntent: readOptionalString(record, 'social_intent', DECISIONS_ENDPOINT),
+    memoryAction: readOptionalString(record, 'memory_action', DECISIONS_ENDPOINT),
+  }
+}
 
 /**
  * Parses one page of decisions. The list endpoint returns `{Items, Limit}`
@@ -95,6 +113,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
       }
     }),
     groupParticipation: participation && {
+      dialogueAction: toDialogueAction(participation.DialogueAction),
       expiredCandidateId: readOptionalString(participation, 'ExpiredCandidateID', DECISIONS_ENDPOINT),
       addressee: readOptionalString(participation, 'Addressee', DECISIONS_ENDPOINT),
       modelAddressee: readOptionalString(participation, 'ModelAddressee', DECISIONS_ENDPOINT),

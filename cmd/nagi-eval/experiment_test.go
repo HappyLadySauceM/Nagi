@@ -259,10 +259,10 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
-		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("reply_path")) {
+		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("answer@t2")) {
 			t.Errorf("missing production window or reply path: %v", err)
 		}
-		writeSystemOneParticipation(t, w, "directed_to_this_robot", "supplement", "needed", "ordinary", "m3,m1,m2")
+		writeSystemOneParticipation(t, w, "answer@t2", "ordinary", "", "m3")
 	}))
 	defer server.Close()
 	var out bytes.Buffer
@@ -281,7 +281,7 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 	}
 	if row.Relation != "same_speaker_continuation" || row.ReplyPath != "ordinary" || row.Action != "reply" ||
 		row.BoundSourceID != "first" || row.BoundReplyID != "answer" || row.FocusCandidateID != "confirmed" ||
-		!slices.Equal(row.EvidenceMessageIDs, []string{"follow", "first", "answer"}) || !slices.Equal(row.QuotedMessageIDs, []string{"answer"}) ||
+		!slices.Equal(row.EvidenceMessageIDs, []string{"follow", "answer", "first"}) || !slices.Equal(row.QuotedMessageIDs, []string{"answer"}) ||
 		row.DeliveredReply != nil {
 		t.Fatalf("unexpected replay result %+v", row)
 	}
@@ -296,7 +296,7 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				writeSystemOneParticipation(t, w, "open_to_group", "new", "needed", "ordinary", "m1")
+				writeSystemOneParticipation(t, w, "to_group", "ordinary", "open_help", "m1")
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -323,11 +323,28 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 	}
 }
 
-func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, addressee, relation, need, path, refs string) {
+func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, path, social, refs string) {
 	t.Helper()
-	answers := make(map[string]map[string]string)
-	for field, choice := range map[string]string{"addressee": addressee, "relation": relation, "response_need": need,
-		"control": "none", "reply_path": path, "refs": refs} {
+	if social == "" {
+		social = "none"
+	}
+	options := map[string]string{
+		"action": action, "previous_task_effect": "keep", "task_effect_evidence": "none", "previous_task_progress": "none",
+		"information_needs.task_context": "no", "information_needs.history": "no",
+		"information_needs.personal_memory": "no", "information_needs.group_memory": "no",
+		"capability_needs.tool": "no", "capability_needs.media": "no",
+		"social_intent": social, "memory_action": "none", "control": "none", "refs": refs,
+	}
+	switch path {
+	case "history_or_memory":
+		options["information_needs.history"], options["memory_action"] = "yes", "recall"
+	case "recall_without_need":
+		options["memory_action"] = "recall"
+	case "invalid_control":
+		options["control"] = "mute_request"
+	}
+	answers := make(map[string]map[string]string, len(options))
+	for field, choice := range options {
 		answers[field] = map[string]string{"choice": choice}
 	}
 	if err := json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 21, "output_tokens": 10}}); err != nil {
@@ -342,12 +359,12 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 	}
 	cases := bytes.SplitN(data, []byte{'\n'}, 3)
 	for i, tc := range []struct {
-		id, addressee, path, refs, veto string
-		background                      bool
-		relative                        [2]int64
+		id         string
+		background bool
+		relative   [2]int64
 	}{
-		{"general-85", "directed_to_other_person", "ordinary", "m3,m1,m2", "unverified_recipient", false, [2]int64{-30402, -22261}},
-		{"general-93", "directed_to_this_robot", "history_or_memory", "m3", "unverified_no_response", true, [2]int64{-55915, -47637}},
+		{"general-85", false, [2]int64{-30402, -22261}},
+		{"general-93", true, [2]int64{-55915, -47637}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "inputs.jsonl")
@@ -383,11 +400,11 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 					bytes.Contains(raw, []byte("acceptableActions")) {
 					t.Error("unexpected participant binding or evaluation data in model request")
 				}
-				refs := tc.refs
-				if requests.Add(1) == 2 && tc.background {
-					refs = "m3,m1,m2"
+				path := "recall_without_need"
+				if requests.Add(1) == 2 {
+					path = "history_or_memory"
 				}
-				writeSystemOneParticipation(t, w, tc.addressee, "new", "none", tc.path, refs)
+				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3")
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -404,13 +421,13 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 				t.Fatal(err)
 			}
 			audit := row.Dialogue
-			if row.ID != tc.id || row.FirstAction != "silent" || row.FirstReplyPath != tc.path ||
+			if row.ID != tc.id || row.FirstAction != "reply" || row.FirstReplyPath != "ordinary" ||
 				row.Action != "reply" || row.Addressee != "bot" || row.ReplyPath != "history_or_memory" ||
 				row.BoundSourceId != "" || row.BoundReplyId != "" || requests.Load() != 2 ||
-				audit.TurnKind != "general" || audit.ResponseObligation != "delivered_turn" ||
-				audit.ReviewStatus != "rejected" || audit.ReviewVeto != tc.veto || audit.DecisionSource != "evidence" ||
-				audit.First == nil || !slices.Equal(audit.First.Refs, strings.Split(tc.refs, ",")) ||
-				audit.Final == nil || audit.Final.Relation != "new" {
+				audit.CandidateCount != 1 || !slices.Contains(audit.ConflictReasons, "history_reply_path") ||
+				audit.ReviewStatus != "applied" || audit.DecisionSource != "review" ||
+				audit.First == nil || !slices.Equal(audit.First.Refs, []string{"m3"}) ||
+				audit.Final == nil || audit.Final.Action != "new_to_bot" {
 				t.Fatalf("unexpected observation: %s", &out)
 			}
 			if bytes.Contains(out.Bytes(), []byte("小岚")) || bytes.Contains(out.Bytes(), []byte("栗子南瓜汤")) {
@@ -427,24 +444,24 @@ func TestDialogue85E3Offline(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		firstBot, reviewBot bool
-		reviewStatus        string
-		first, final, path  string
-		calls               int
-		historyAllowed      bool
+		reviewBot          bool
+		reviewStatus       string
+		first, final, path string
+		calls              int
+		historyAllowed     bool
 	}{
-		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
-		{false, false, "unavailable", "silent", "reply", "history_or_memory", 2, true},
-		{false, false, "invalid_answer", "silent", "reply", "history_or_memory", 2, true},
-		{false, false, "rejected", "silent", "reply", "history_or_memory", 2, true},
-		{false, true, "applied", "silent", "reply", "ordinary", 2, true},
-		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
-		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
-		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
-		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
-		{true, true, "applied", "reply", "reply", "history_or_memory", 2, true},
-		{false, false, "not_needed", "silent", "silent", "ordinary", 1, false},
-		{false, false, "budget_skipped", "silent", "reply", "history_or_memory", 1, true},
+		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{false, "unavailable", "reply", "reply", "ordinary", 2, true},
+		{false, "invalid_answer", "reply", "reply", "ordinary", 2, true},
+		{false, "rejected", "reply", "reply", "ordinary", 2, true},
+		{true, "applied", "reply", "reply", "ordinary", 2, true},
+		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{false, "not_needed", "silent", "silent", "ordinary", 1, false},
+		{false, "budget_skipped", "reply", "reply", "ordinary", 1, true},
 	}
 	var observedRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -483,7 +500,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 		isReview := n == 2
 		if wire.Model != "fixture" || req.Header.Get("Authorization") != "" ||
 			strings.Contains(string(raw), "acceptableActions") || strings.Contains(string(raw), "budget-review") ||
-			strings.Contains(wire.Questions["addressee"].Instructions, "独立核对") != isReview {
+			strings.Contains(wire.Questions["action"].Instructions, "独立核对") != isReview {
 			t.Errorf("unexpected request shape in case %d stage %d", index, n)
 		}
 		if isReview && strings.Contains(string(raw), "本周读书会") {
@@ -500,21 +517,17 @@ func TestDialogue85E3Offline(t *testing.T) {
 			fmt.Fprint(w, `{"answers":{}}`)
 			return
 		}
-		refs := wire.State.TriggerID
-		for choice := range wire.Questions["refs"].Criteria {
-			if strings.Count(choice, ",") == 2 {
-				refs = choice
-				break
-			}
+		action, route := "to_other", "ordinary"
+		if !isReview && (tc.calls == 2 || tc.reviewStatus == "budget_skipped") {
+			action, route = "new_to_bot", "recall_without_need"
 		}
-		addressee, need, route := "directed_to_other_person", "none", "ordinary"
-		if !isReview && tc.firstBot || isReview && tc.reviewBot {
-			addressee, need = "directed_to_this_robot", "needed"
-			if isReview {
-				route = tc.path
-			}
+		if isReview && tc.reviewBot {
+			action, route = "new_to_bot", tc.path
 		}
-		writeSystemOneParticipation(t, w, addressee, "new", need, route, refs)
+		if isReview && tc.reviewStatus == "rejected" {
+			route = "invalid_control"
+		}
+		writeSystemOneParticipation(t, w, action, route, "", wire.State.TriggerID)
 	}))
 	defer server.Close()
 	budget := 0
@@ -576,7 +589,7 @@ func TestEmbeddedDialogueConsistencyMatchesSyntheticPreview(t *testing.T) {
 			return
 		}
 		payloads <- string(raw)
-		writeSystemOneParticipation(t, w, "directed_to_other_person", "new", "none", "ordinary", req.State.Trigger)
+		writeSystemOneParticipation(t, w, "to_other", "ordinary", "", req.State.Trigger)
 	}))
 	defer server.Close()
 	collect := func() []string {

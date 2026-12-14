@@ -30,7 +30,7 @@ func TestSyntheticRegressionUsesFictionalCasesWithoutLabels(t *testing.T) {
 		if bytes.Contains(state, []byte("栗子南瓜汤")) {
 			withMemory++
 		}
-		return []byte(`{"addressee":"other","relation":"new","response_need":"none","reply_path":"ordinary","control":"none","refs":["` + r.TriggerID + `"]}`), domain.SemanticUsage{}, nil
+		return v4Answer(r.TriggerID, "to_other", nil), domain.SemanticUsage{}, nil
 	})
 	preview := NewSyntheticPreview(model, nil, domain.CallIdentity{}, domain.EngineConfig{})
 	result, err := preview.Regression(context.Background(), contracts.SyntheticRegressionRequest{Dataset: "dialogue-consistency"})
@@ -55,7 +55,11 @@ func TestSyntheticPreviewDisablesGenerationForSilentAndToolPaths(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-				return []byte(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"` + tc.replyPath + `","control":"none","refs":["` + r.TriggerID + `"]}`), domain.SemanticUsage{}, nil
+				fields := map[string]any{}
+				if tc.replyPath == string(domain.ReplyPathToolMedia) {
+					fields["capability_needs"] = []string{"tool"}
+				}
+				return v4Answer(r.TriggerID, "new_to_bot", fields), domain.SemanticUsage{}, nil
 			})
 			preview := NewSyntheticPreview(model, func(context.Context, contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
 				t.Error("unexpected generation")
@@ -71,5 +75,42 @@ func TestSyntheticPreviewDisablesGenerationForSilentAndToolPaths(t *testing.T) {
 				t.Fatalf("reply %+v, err %v", reply, err)
 			}
 		})
+	}
+}
+
+func TestSyntheticParticipationProjectsPausedTaskAndSeparateInvitation(t *testing.T) {
+	const minute = int64(60_000)
+	var sample contracts.SyntheticCase
+	sample.ID = "task-and-invitation"
+	sample.State = contracts.SyntheticDialogueState{SelfSender: "bot", TriggerID: "trigger", DecisionAtMS: 22 * minute,
+		Messages: []contracts.SyntheticMessage{
+			{ID: "task", Sender: "a", AtMS: minute, Text: "帮我排查"},
+			{ID: "request", Sender: "bot", AtMS: 2 * minute, Text: "把最近一段日志发过来"},
+			{ID: "social", Sender: "a", AtMS: 19 * minute, Text: "我快要考试了"},
+			{ID: "invite", Sender: "bot", AtMS: 20 * minute, Text: "考完告诉我考得怎么样"},
+			{ID: "trigger", Sender: "a", AtMS: 22 * minute, Text: "这是刚才说的日志"},
+		},
+		Candidates: []contracts.SyntheticTurn{
+			{ID: "pending-task", SourceID: "task", ReplyID: "request", InteractionKind: "material", ExpectedSlots: []string{"日志"}},
+			{ID: "social-invite", SourceID: "social", ReplyID: "invite", InteractionKind: "invitation"},
+		},
+	}
+	prepared, err := PrepareSyntheticParticipation(sample, domain.CallIdentity{}, domain.EngineConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window, err := prepared.Window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.Activity.RepliesLastHour != 2 || prepared.Activity.LastReplyAt.UnixMilli() != 20*minute {
+		t.Fatalf("unstable fictional frequency input: %+v", prepared.Activity)
+	}
+	frozen, ok := RestoreParticipationWindow(FreezeParticipationWindow(window))
+	if !ok || len(frozen.Interactions) != 2 || frozen.Interactions[0].Paused ||
+		frozen.Interactions[0].Turns[0].Kind != "invitation" || !frozen.Interactions[1].Paused ||
+		frozen.Interactions[1].TaskState != contracts.InteractionAwaitingInput ||
+		frozen.Interactions[1].Turns[0].Kind != "material" {
+		t.Fatalf("lost task or invitation state during replay: %+v (restored=%t)", frozen.Interactions, ok)
 	}
 }

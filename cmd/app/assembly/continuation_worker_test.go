@@ -179,10 +179,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "model state", 400)
 						return
 					}
-					choices := map[string]string{
-						"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed",
-						"reply_path": "ordinary", "control": "none", "refs": state.TriggerID,
-					}
+					choices := fixtureParticipationOptions(state.TriggerID, "new_to_bot")
 					if turn >= 2 {
 						sourceText := firstAddressedQuestion
 						if tc.truncated {
@@ -212,27 +209,28 @@ func TestContinuationIngressWorker(t *testing.T) {
 							}
 						}
 						switch {
-						case tc.trigger != "":
-							choices["relation"] = tc.relation
-							if tc.relation != "new" {
-								choices["refs"] = "m3,m1,m2"
+						case tc.truncated:
+							choices["action"] = "uncertain"
+							if _, present := req.Questions["action"].Criteria["follow_up@t2"]; present {
+								t.Error("truncated turn was offered as a bindable action")
 							}
-							if tc.relation == "closure" {
-								choices["response_need"] = "none"
-							}
-						case tc.review:
-							choices["refs"] = "m3,m1,m2"
-							if strings.Contains(req.Questions["addressee"].Instructions, "独立核对") {
-								choices["reply_path"] = "history_or_memory"
-							} else {
-								choices["addressee"], choices["response_need"] = "directed_to_other_person", "none"
+						case tc.relation == "continuation":
+							choices["action"] = "follow_up@t2"
+						case tc.relation == "supplement":
+							choices["action"], choices["previous_task_progress"] = "answer@t2", "awaiting_input@t2"
+						case tc.relation == "correction":
+							choices["action"] = "revise@t2"
+						case tc.relation == "closure":
+							choices["action"], choices["previous_task_effect"], choices["task_effect_evidence"] = "ack", "complete@t2", state.TriggerID
+						case tc.review || tc.ambiguous && tc.reply:
+							choices["memory_action"] = "recall"
+							if strings.Contains(req.Questions["action"].Instructions, "独立核对") {
+								choices["information_needs.personal_memory"] = "yes"
 							}
 						case tc.ambiguous || tc.otherOwner:
-							choices["addressee"], choices["response_need"] = "address_unclear", "none"
-						case tc.reply:
-							choices["relation"], choices["refs"] = tc.relation, "m3,m1,m2"
+							choices["action"] = "uncertain"
 						case tc.foreign:
-							choices["addressee"] = "directed_to_other_person"
+							choices["action"] = "to_other"
 						}
 					}
 					answers := map[string]any{}
@@ -242,7 +240,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						}
 						field := "choice"
 						switch key {
-						case "addressee":
+						case "action":
 							field = "label"
 						case "refs":
 							field = "category"
@@ -392,7 +390,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 			freeze := snapshot.Input.GroupParticipationFreeze
 			if freeze == nil || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
-				!strings.Contains(freeze.First.Response, `"relation":"`+tc.relation+`"`) {
+				!strings.Contains(freeze.First.Response, `"action":`) {
 				t.Fatalf("classification snapshot: %+v", freeze)
 			}
 			if tc.trigger != "" {
@@ -411,24 +409,31 @@ func TestContinuationIngressWorker(t *testing.T) {
 					must(err)
 					expected, err := json.Marshal(recorded.Questions)
 					must(err)
-					if !bytes.Equal(actual, expected) || len(got.Questions) != 6 {
+					if !bytes.Equal(actual, expected) || len(got.Questions) != 14 {
 						t.Fatal("HTTP questions differ from the frozen options")
 					}
 				default:
 					t.Fatal("missing captured HTTP ModelState")
 				}
 				audit, result := freeze.Dialogue, snapshot.Classification.GroupParticipation
-				wantRefs := []string{"m3"}
-				if !independent {
-					wantRefs = append(wantRefs, "m1", "m2")
+				wantFirstRefs := []string{"m3"}
+				wantRefs := wantFirstRefs
+				if !independent && !tc.truncated {
+					wantRefs = []string{"m3", "m1", "m2"}
+					if tc.relation == "closure" {
+						wantRefs = []string{"m3", "m2", "m1"}
+					}
 				}
-				wantTruncated := 0
+				wantCandidates, wantTruncated := 1, 0
+				wantAction := map[string]string{
+					"continuation": "follow_up@t2", "supplement": "answer@t2", "correction": "revise@t2",
+					"closure": "ack", "new": "new_to_bot",
+				}[tc.relation]
 				if tc.truncated {
-					wantTruncated = 1
+					wantCandidates, wantTruncated, wantAction = 0, 1, "uncertain"
 				}
-				if audit == nil || audit.CandidateCount != 1 || audit.TruncatedMessages != wantTruncated ||
-					audit.First == nil || audit.Final == nil || audit.First.Addressee != "bot" ||
-					audit.First.Relation != tc.relation || !slices.Equal(audit.First.Refs, wantRefs) || !slices.Equal(audit.Final.Refs, wantRefs) {
+				if audit == nil || audit.CandidateCount != wantCandidates || audit.TruncatedMessages != wantTruncated ||
+					audit.First == nil || audit.Final == nil || audit.First.Action != wantAction || audit.Final.Action != wantAction || !slices.Equal(audit.First.Refs, wantFirstRefs) || !slices.Equal(audit.Final.Refs, wantRefs) {
 					t.Fatalf("decoded and applied selections: %+v", audit)
 				}
 				switch {
@@ -438,7 +443,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					}
 					return
 				case independent:
-					if audit.BindingKind != "address_only" || result.Binding != nil || result.BoundSourceMessageID != 0 || result.BoundReplyMessageID != 0 {
+					if audit.BindingKind != "none" || result.Binding != nil || result.BoundSourceMessageID != 0 || result.BoundReplyMessageID != 0 {
 						t.Fatalf("independent request retained a task binding: %+v", result)
 					}
 				case tc.relation == "closure":
@@ -465,13 +470,12 @@ func TestContinuationIngressWorker(t *testing.T) {
 				}
 			}
 
-			if tc.review && (freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.First.Addressee != "other" ||
+			if tc.review && (freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.First.ReplyPath != id.ReplyPathOrdinary ||
 				freeze.Dialogue.Final.Addressee != "bot" || freeze.Dialogue.ReviewStatus != "applied" ||
-				snapshot.Classification.GroupParticipation.ConversationBinding == nil) {
+				snapshot.Classification.GroupParticipation.Binding != nil) {
 				t.Fatalf("review decision snapshot: %+v", freeze)
 			}
-			if tc.ambiguous && (freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "rejected" ||
-				freeze.Dialogue.DecisionSource != "evidence" || freeze.Dialogue.ResponseObligation != "delivered_turn") {
+			if tc.ambiguous && (freeze.Dialogue == nil || freeze.Dialogue.Final == nil || freeze.Dialogue.Final.Action != "new_to_bot") {
 				t.Fatalf("server did not resolve the verified question: %+v", freeze.Dialogue)
 			}
 			replay.WithReplayBudgetPlanner(func(_ context.Context, params intentcontracts.ReplayParameters) intentcontracts.ReplayBudgetPlan {

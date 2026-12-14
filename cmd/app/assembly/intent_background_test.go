@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"io"
@@ -31,7 +32,7 @@ import (
 
 type backgroundResolver struct{ profile models.Profile }
 
-func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedObligation(t *testing.T) {
+func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedAddress(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
@@ -44,7 +45,10 @@ func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedObligation(t *testing.T) {
 			if strings.Contains(string(raw), "独立核对") {
 				t.Error("review instructions in the first request")
 			}
-			_, _ = io.WriteString(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"none"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`)
+			answer := fixtureParticipationOptions("m1", "to_other")
+			answer["information_needs.personal_memory"] = "yes"
+			answer["memory_action"] = "recall"
+			writeFixtureParticipation(w, answer)
 		case 2:
 			if !strings.Contains(string(raw), "独立核对") {
 				t.Error("the second request did not carry review instructions")
@@ -69,14 +73,17 @@ func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedObligation(t *testing.T) {
 	}
 	freeze := answer.ParticipationFreeze
 	if freeze == nil || freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "timeout" ||
-		freeze.Dialogue.FinalStage != "evidence" || freeze.Dialogue.ResponseObligation != "protocol" ||
+		freeze.Dialogue.FinalStage != "first" || freeze.Dialogue.DecisionSource != "evidence" ||
 		freeze.Dialogue.Final == nil || freeze.Dialogue.Final.ResponseNeed != "needed" || freeze.Dialogue.Final.ReplyPath != intentdomain.ReplyPathHistory || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
 		t.Fatalf("missing timed-out review in the decision snapshot: %+v", freeze)
 	}
 }
 
 func TestParticipationNameCaptureKeepsOriginalModelAnswer(t *testing.T) {
-	const raw = `{"addressee":"other","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m1"]}`
+	raw, err := json.Marshal(fixtureParticipationJSON("m1", "to_other"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	in := intentdomain.Input{GroupParticipation: true,
 		CallIdentity: &intentdomain.CallIdentity{BotID: 21, CallName: "nagi"},
 		Task: intentdomain.Task{BotID: 21, TargetID: 45, Kind: "group", ConversationID: "group-test",
@@ -92,9 +99,14 @@ func TestParticipationNameCaptureKeepsOriginalModelAnswer(t *testing.T) {
 		t.Run(protocol, func(t *testing.T) {
 			request := participationCallRequest(window, nil, nil)
 			original := captureParticipationCall(request, "test-fingerprint", protocol, "test-model")
-			captureParticipationResponse(&original, request, []byte(raw))
-			answer := intentapp.ParseGroupParticipation(window, []byte(original.Response))
-			if original.Response != raw || original.ResponseHash != fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) ||
+			captureParticipationResponse(&original, window, raw)
+			answer, _, err := intentapp.RunDialogueParticipation(window, func() ([]byte, error) {
+				return []byte(original.Response), nil
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if original.Response != string(raw) || original.ResponseHash != fmt.Sprintf("%x", sha256.Sum256(raw)) ||
 				answer.GroupParticipation.Addressee != "bot" || answer.GroupParticipation.ModelAddressee != "other" {
 				t.Fatalf("冻结响应或最终收话人错误: %+v / %+v", original, answer.GroupParticipation)
 			}
@@ -222,11 +234,11 @@ const backgroundOpenAIAnswer = `{"choices":[{"message":{"content":"{\"primary_sc
 
 func writeParticipationFixture(w io.Writer, protocol, triggerID string) {
 	if protocol == "systemone" {
-		_, _ = fmt.Fprintf(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":%q}}}`, triggerID)
+		writeFixtureParticipation(w, fixtureParticipationOptions(triggerID, "new_to_bot"))
 		return
 	}
-	content := fmt.Sprintf(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":[%q]}`, triggerID)
-	_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
+	content, _ := json.Marshal(fixtureParticipationJSON(triggerID, "new_to_bot"))
+	_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, string(content))
 }
 
 func newBackgroundFixture(protocol, endpoint string) (*semanticRouter, *backgroundProbe, intentdomain.Input) {

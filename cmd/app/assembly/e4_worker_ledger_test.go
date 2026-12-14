@@ -244,8 +244,9 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 			refs = append(refs, source.ID, reply.ID)
 			secondWindow <- state
 		}
-		answer, err := json.Marshal(map[string]any{"addressee": "bot", "relation": "new", "response_need": "needed",
-			"reply_path": "ordinary", "control": "none", "refs": refs})
+		selection := fixtureParticipationJSON(state.TriggerID, "new_to_bot")
+		selection["refs"] = refs
+		answer, err := json.Marshal(selection)
 		if err != nil {
 			t.Error(err)
 			return
@@ -357,11 +358,13 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 	var bound bool
 	var rawSnapshot []byte
 	must(pool.QueryRow(ctx, `SELECT d.decision='reply' AND s.semantic#>>'{group_participation,task_scope}'='new_request'
-	AND s.semantic#>'{group_participation,conversation_binding}' IS NOT NULL
-	AND s.semantic#>'{group_participation,binding}' IS NULL, s.input->'group_participation_freeze'
+	AND s.semantic#>>'{group_participation,action}'='new_to_bot'
+	AND s.semantic#>'{group_participation,binding}' IS NULL
+	AND COALESCE(s.semantic#>>'{group_participation,bound_source_message_id}','0')='0'
+	AND COALESCE(s.semantic#>>'{group_participation,bound_reply_message_id}','0')='0', s.input->'group_participation_freeze'
 	FROM intent_decisions d JOIN intent_decision_snapshots s ON s.decision_id=d.id WHERE d.job_id=$1`, next).Scan(&bound, &rawSnapshot))
 	if !bound || calls.Load() != 2 || gen.calls.Load() != 2 || len(wire.actions) != 2 {
-		t.Fatalf("conversation bound=%t classify=%d generate=%d send=%d", bound, calls.Load(), gen.calls.Load(), len(wire.actions))
+		t.Fatalf("independent reply=%t classify=%d generate=%d send=%d", bound, calls.Load(), gen.calls.Load(), len(wire.actions))
 	}
 	var frozen id.GroupParticipationFreeze
 	must(json.Unmarshal(rawSnapshot, &frozen))
@@ -462,11 +465,11 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			return
 		}
 		state := req.State
-		if state.TriggerID == "" || len(req.Questions) != 6 {
+		if state.TriggerID == "" || len(req.Questions) != 14 {
 			http.Error(w, "missing trigger or questions", http.StatusBadRequest)
 			return
 		}
-		relation, refs := "new", []string{state.TriggerID}
+		action, refs := "new_to_bot", []string{state.TriggerID}
 		for _, trigger := range state.Messages {
 			if trigger.ID != state.TriggerID || len(trigger.QQ.Replies) != 1 {
 				continue
@@ -475,17 +478,14 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			for _, candidate := range state.Interactions {
 				for _, turn := range candidate.Turns {
 					if turn.ReplyID == trigger.QQ.Replies[0] {
-						relation, refs = "continuation", []string{state.TriggerID, turn.SourceID, turn.ReplyID}
+						action = "follow_up@" + fixtureTurn(turn.ReplyID)
 					}
 				}
 			}
 			break
 		}
-		answers := make(map[string]any)
-		for key, choice := range map[string]string{"addressee": "directed_to_this_robot", "relation": relation, "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": strings.Join(refs, ",")} {
-			answers[key] = map[string]string{"choice": choice}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+		choices := fixtureParticipationOptions(strings.Join(refs, ","), action)
+		writeFixtureParticipation(w, choices)
 	}))
 	defer upstream.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

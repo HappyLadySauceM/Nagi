@@ -75,9 +75,7 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 					return window, false
 				}
 				c.interactionID, c.version = b.InteractionID, b.Version
-				if t.Current {
-					t.sourceRowID, t.replyRowID = b.SourceRowID, b.ReplyRowID
-				}
+				t.sourceRowID, t.replyRowID = b.SourceRowID, b.ReplyRowID
 			}
 		}
 	}
@@ -94,27 +92,25 @@ func ParticipationImageRefs(images []domain.SemanticV3Image) []domain.Participat
 }
 
 func frozenParticipationAnswer(freeze *domain.GroupParticipationFreeze, window RelationShadowInput) (GroupParticipationWire, bool) {
-	if freeze.Dialogue == nil {
+	if freeze.Dialogue == nil || freeze.Dialogue.Final == nil {
+		return GroupParticipationWire{}, false
+	}
+	initial, valid := DecodeGroupParticipation(window, []byte(freeze.First.Response))
+	if !valid {
 		return GroupParticipationWire{}, false
 	}
 	switch freeze.Dialogue.FinalStage {
 	case "first":
-		return DecodeGroupParticipation(window, []byte(freeze.First.Response))
-	case "evidence":
-		if freeze.Version == domain.GroupParticipationFreezeVersion && freeze.Dialogue.Final != nil {
-			raw, err := json.Marshal(freeze.Dialogue.Final)
-			if err == nil {
-				return DecodeGroupParticipation(window, raw)
-			}
-		}
 	case "review":
-		if freeze.Review != nil {
-			initial, ok := DecodeGroupParticipation(window, []byte(freeze.First.Response))
-			if ok {
-				plan := PlanParticipationReview(window, initial)
-				return DecodeGroupParticipation(plan.Window, []byte(freeze.Review.Response))
-			}
+		if freeze.Review == nil {
+			return GroupParticipationWire{}, false
 		}
+		plan := PlanParticipationReview(window, initial)
+		if _, valid := DecodeGroupParticipation(plan.Window, []byte(freeze.Review.Response)); !valid {
+			return GroupParticipationWire{}, false
+		}
+	default:
+		return GroupParticipationWire{}, false
 	}
-	return GroupParticipationWire{}, false
+	return *freeze.Dialogue.Final, true
 }

@@ -5,7 +5,6 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -164,8 +163,13 @@ func groupTask(rowID int64) domain.Task {
 }
 
 func participationAnswer(relation string, control domain.ControlIntent) domain.Classification {
+	participation, action := domain.ParticipationSilent, "to_other"
+	if relation == domain.GroupRelationDirected {
+		participation, action = domain.ParticipationRequired, "new_to_bot"
+	}
 	return domain.Classification{Available: true, Control: control, GroupParticipation: &domain.GroupParticipationResult{
 		Status: "complete", Relation: relation, MessageState: domain.MessageStateComplete, SemanticControl: control,
+		DialogueVersion: domain.DialogueVersion, Action: action, Participation: participation,
 	}}
 }
 
@@ -309,12 +313,12 @@ func TestGroupParticipationDispatchesQuestionAfterSilentAcknowledgment(t *testin
 	h.classifier.answer = []domain.Classification{
 		{Available: true, GroupParticipation: &domain.GroupParticipationResult{
 			Status: "complete", Relation: domain.GroupRelationNoResponse, ResponseNeed: "none",
-			MessageState: domain.MessageStateComplete,
+			Action: "ack", Participation: domain.ParticipationSilent, MessageState: domain.MessageStateComplete,
 		}},
 		{Available: true, GroupParticipationHistory: []domain.Message{ack.Message},
 			GroupParticipation: &domain.GroupParticipationResult{
 				Status: "complete", Relation: domain.GroupRelationDirected, TaskScope: "new_request", ResponseNeed: "needed",
-				MessageState: domain.MessageStateComplete, ReplyPath: domain.ReplyPathHistory,
+				Action: "new_to_bot", Participation: domain.ParticipationRequired, MessageState: domain.MessageStateComplete, ReplyPath: domain.ReplyPathHistory,
 				HistoricalReplyID: 1056, EvidenceMessageIDs: []int64{ack.Message.MessageID},
 			}},
 	}
@@ -662,12 +666,15 @@ func TestGroupParticipationActsOnCurrentMessage(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				raw, err := json.Marshal(GroupParticipationWire{Addressee: tc.addressee, Relation: "new", ResponseNeed: tc.need,
-					ReplyPath: domain.ReplyPathOrdinary, Control: "none", Refs: []string{window.TriggerID}})
-				if err != nil {
-					t.Fatal(err)
+				action := map[string]string{"bot": "new_to_bot", "group": "to_group", "other": "to_other"}[tc.addressee]
+				fields := map[string]any{}
+				switch {
+				case tc.need == "none":
+					action = "ack"
+				case action == "to_group":
+					fields["social_intent"] = "open_help"
 				}
-				return ParseGroupParticipation(window, raw)
+				return ParseGroupParticipation(window, v4Answer(window.TriggerID, action, fields))
 			})
 			if err := h.decider.ProcessTask(WithRuntimeConfig(t.Context(), cfg), task); err != nil {
 				t.Fatal(err)

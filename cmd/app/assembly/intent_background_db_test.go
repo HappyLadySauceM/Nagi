@@ -82,15 +82,15 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		switch protocol {
 		case "systemone":
-			if len(wire.Questions) != 6 {
-				t.Error("SystemOne must receive exactly six questions")
+			if len(wire.Questions) != 14 {
+				t.Error("SystemOne must receive the V4 questions")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		case "openai":
 			if r.URL.Path != "/chat/completions" || len(wire.Messages) != 2 || wire.Messages[0].Role != "system" || wire.Messages[1].Role != "user" ||
-				!strings.Contains(wire.Messages[0].Content, "response_need") || !strings.Contains(wire.Messages[0].Content, "refs") {
-				t.Error("OpenAI-compatible provider must receive the six-field classification prompt")
+				!strings.Contains(wire.Messages[0].Content, "previous_task_effect") || !strings.Contains(wire.Messages[0].Content, "refs") {
+				t.Error("OpenAI-compatible provider must receive the V4 classification prompt")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -104,16 +104,11 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		requests <- string(wire.State)
 		if protocol == "openai" {
-			raw, _ := json.Marshal(intentapp.GroupParticipationWire{Addressee: "bot", Relation: "new", ResponseNeed: "needed",
-				ReplyPath: intentdomain.ReplyPathOrdinary, Control: "none", Refs: []string{window.TriggerID}})
+			raw, _ := json.Marshal(fixtureParticipationJSON(window.TriggerID, "new_to_bot"))
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(raw)}}}})
 			return
 		}
-		answers := make(map[string]any)
-		for key, choice := range map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": window.TriggerID} {
-			answers[key] = map[string]string{"choice": choice}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers})
+		writeFixtureParticipation(w, fixtureParticipationOptions(window.TriggerID, "new_to_bot"))
 	}))
 	defer server.Close()
 
@@ -661,15 +656,18 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 					}
 				}
 				if protocol == "systemone" {
-					path := "ordinary"
-					if strings.Contains(string(body), "独立核对") {
-						path = "history_or_memory"
+					choices := fixtureParticipationOptions("m1", "new_to_bot")
+					if tc.review {
+						choices["memory_action"] = "recall"
 					}
-					_, _ = fmt.Fprintf(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":%q},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`, path)
+					if strings.Contains(string(body), "独立核对") {
+						choices["information_needs.history"] = "yes"
+					}
+					writeFixtureParticipation(w, choices)
 					return
 				}
-				const answer = `{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m1"]}`
-				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
+				answer, _ := json.Marshal(fixtureParticipationJSON("m1", "new_to_bot"))
+				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, string(answer))
 			}))
 			defer server.Close()
 			router, probe, in := newBackgroundFixture(protocol, server.URL)

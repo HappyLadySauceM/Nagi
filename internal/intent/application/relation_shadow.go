@@ -61,6 +61,8 @@ type RelationShadowInteraction struct {
 	ExpectedSlots            []string             `json:"expected_slots,omitempty"`
 	ValidUntilMS             int64                `json:"valid_until_ms,omitempty"`
 	EvidenceIncomplete       bool                 `json:"evidence_incomplete,omitempty"`
+	Paused                   bool                 `json:"paused,omitempty"`
+	TaskState                string               `json:"task_state,omitempty"`
 	ConversationSuperseded   bool                 `json:"conversation_superseded,omitempty"`
 	ConversationExpired      bool                 `json:"conversation_expired,omitempty"`
 	ConversationValidUntilMS int64                `json:"conversation_valid_until_ms,omitempty"`
@@ -228,7 +230,15 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 	}
 
+	platformSenders := map[string]int64{}
+	for _, msg := range in.Recent {
+		if msg.MessageID != 0 && idCounts[msg.MessageID] == 1 && shadowBefore(msg, trigger) {
+			platformSenders[strconv.FormatInt(msg.MessageID, 10)] = msg.SenderID
+		}
+	}
+
 	seen := map[string]bool{}
+	candidateCounts := map[string]int{}
 	for _, interaction := range active {
 		if !interactionMatchesTask(interaction, task) {
 			continue
@@ -241,7 +251,20 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			continue
 		}
 		seen[interaction.ID] = true
-		if !interaction.Expired && len(out.Interactions) == 3 || interaction.Expired && len(out.RecentExpired) == 3 {
+		bucket, capacity := "task", 3
+		if in.GroupParticipation {
+			capacity = 1
+			if interaction.Paused {
+				bucket, capacity = "paused_task", 2
+			}
+			for _, turn := range interaction.CompletedTurns {
+				if turn.SourceMessageRowID == interaction.CurrentSourceMessageRowID && (turn.Kind == "invitation" || turn.Kind == "social") {
+					bucket, capacity = turn.Kind, 1
+					break
+				}
+			}
+		}
+		if !interaction.Expired && candidateCounts[bucket] >= capacity || interaction.Expired && len(out.RecentExpired) == 3 {
 			out.HistoryGap = true
 			continue
 		}
@@ -251,6 +274,10 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 		if in.GroupParticipation {
 			candidate.interactionID, candidate.version = interaction.ID, interaction.Version
+			candidate.Paused, candidate.TaskState = interaction.Paused, interaction.TaskState
+			if candidate.TaskState == "" {
+				candidate.TaskState = contracts.InteractionDelivered
+			}
 			candidate.ValidUntilMS = interaction.ExpiresAt.Sub(trigger.CreatedAt).Milliseconds()
 			candidate.ConversationSuperseded = interaction.ConversationSuperseded
 			if !interaction.ConversationValidUntil.IsZero() {
@@ -277,12 +304,29 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				if projection.Kind == "" {
 					projection.Kind = "general"
 				}
+				if interaction.TaskState == "" && interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID {
+					switch projection.Kind {
+					case "clarification", "confirmation", "material":
+						candidate.TaskState = contracts.InteractionAwaitingInput
+					}
+				}
 				projection.ExpectedSlots = slices.Clone(turn.ExpectedSlots)
 				projection.TopicSwitchAllowed = turn.TopicSwitchAllowed
 				projection.Current = interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID && !interaction.Expired
 				aside := func(msg domain.Message) bool {
-					return msg.SenderID > 0 && msg.SenderID != task.BotID && msg.SenderID != trigger.SenderID &&
-						shadowBefore(messages[reply], msg) && shadowBefore(msg, trigger)
+					if msg.SenderID <= 0 || msg.SenderID == task.BotID || !shadowBefore(messages[reply], msg) || !shadowBefore(msg, trigger) {
+						return false
+					}
+					return msg.SenderID != trigger.SenderID || slices.ContainsFunc(msg.Segments, func(seg ob.Segment) bool {
+						switch seg.Type {
+						case ob.SegAt:
+							return seg.Data["qq"] != strconv.FormatInt(task.BotID, 10)
+						case ob.SegReply:
+							sender := platformSenders[seg.Data["id"]]
+							return sender > 0 && sender != task.BotID && sender != trigger.SenderID
+						}
+						return false
+					})
 				}
 				if task.Kind == "group" {
 					total, visible := turn.InterruptionCount, 0
@@ -316,6 +360,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				out.RecentExpired = append(out.RecentExpired, candidate)
 			} else {
 				out.Interactions = append(out.Interactions, candidate)
+				candidateCounts[bucket]++
 			}
 		} else {
 			out.HistoryGap = true

@@ -56,14 +56,14 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			State     intent.RelationShadowInput
 			Questions map[string]struct{ Criteria map[string]string }
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Questions) != 6 {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Questions) != 14 {
 			t.Errorf("invalid single technical call: %v", err)
 			http.Error(w, "invalid fixture", http.StatusBadRequest)
 			return
 		}
 		window := request.State
 		trigger := window.Messages[len(window.Messages)-1]
-		fields := map[string]string{"addressee": "directed_to_this_robot", "relation": "new", "response_need": "needed", "reply_path": "ordinary", "control": "none", "refs": window.TriggerID}
+		fields := fixtureParticipationOptions(window.TriggerID, "new_to_bot")
 		switch n {
 		case 2, 3, 5, 6:
 			var picked *intent.RelationShadowTurn
@@ -82,14 +82,14 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				t.Errorf("case %d missing verified source and reply", n)
 				break
 			}
-			fields["refs"] = strings.Join([]string{window.TriggerID, picked.SourceID, picked.ReplyID}, ",")
+			turn := fixtureTurn(picked.ReplyID)
 			switch n {
 			case 2:
-				fields["relation"] = "continuation"
+				fields["action"] = "follow_up@" + turn
 			case 3:
-				fields["relation"] = "correction"
+				fields["action"] = "revise@" + turn
 			case 5, 6:
-				fields["relation"], fields["response_need"] = "closure", "none"
+				fields["action"], fields["previous_task_effect"], fields["task_effect_evidence"] = "ack", "complete@"+turn, window.TriggerID
 				if n == 5 {
 					if _, err := pool.Exec(r.Context(), `UPDATE intent_interactions i SET version=version+1
 					 FROM intent_interaction_turns t JOIN messages h ON h.id=t.reply_message_id
@@ -99,23 +99,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				}
 			}
 		case 9, 10, 12, 13:
-			if n == 9 || n == 10 {
-				fields["addressee"], fields["reply_path"] = "directed_to_other_person", "ordinary"
-			} else {
-				fields["reply_path"] = "history_or_memory"
-			}
-			fields["response_need"] = "none"
-			if n == 9 {
-				for _, candidate := range window.Interactions {
-					for _, turn := range candidate.Turns {
-						if turn.Current {
-							fields["refs"] = strings.Join([]string{window.TriggerID, turn.SourceID, turn.ReplyID}, ",")
-						}
-					}
-				}
+			fields["memory_action"] = "recall"
+			if n == 10 || n == 13 {
+				fields["information_needs.history"] = "yes"
 			}
 		case 7:
-			fields["addressee"], fields["response_need"] = "address_unclear", "none"
+			fields["action"] = "uncertain"
 			if len(window.Interactions) != 0 {
 				t.Error("another sender received a turn it did not own")
 			}
@@ -263,7 +252,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	  AND s.semantic @> '{"group_participation":{"semantic_relation":"closure","evidence_message_ids":[7512,7502,-103]}}'`, closure, id.ReasonTurnClosed).Scan(&closureDecision))
 	changes, err := decisions.InteractionChanges(ctx, closureDecision)
 	must(err)
-	if len(changes) != 1 || changes[0].State != "closed" || changes[0].Reason != id.ReasonTurnClosed || changes[0].OutboundID == "" {
+	if len(changes) != 1 || changes[0].State != "closed" || changes[0].Reason != "task_completed" || changes[0].OutboundID == "" {
 		t.Fatalf("closure ledger = %+v", changes)
 	}
 	job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+1, 7513, []ob.Segment{ob.Text("原来如此。")}, 0)
@@ -271,9 +260,9 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		t.Fatalf("unsupported turn produced a delivery or extra request: job=%d requests=%d deliveries=%d", job, requests.Load(), len(wire.actions))
 	}
 
-	for i, scenario := range []struct{ topic, question, addressee string }{
-		{"金属的热膨胀", "你知道我平时喜欢哪种运动吗？", "other"},
-		{"木材的纹理", "你还知道我的家乡在哪里吗？", "bot"},
+	for i, scenario := range []struct{ topic, question string }{
+		{"金属的热膨胀", "你知道我平时喜欢哪种运动吗？"},
+		{"木材的纹理", "你还知道我的家乡在哪里吗？"},
 	} {
 		sender := owner + 2
 		startID := int64(7520 + 2*i)
@@ -294,12 +283,13 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		must(json.Unmarshal(snapshot, &freeze))
 		must(json.Unmarshal(semantic, &participation))
 		audit := freeze.Dialogue
-		if decision != "reply" || status != "sent" || audit == nil || audit.TurnKind != "general" ||
-			audit.ResponseObligation != "delivered_turn" || audit.DecisionSource != "evidence" || audit.ReviewStatus != "rejected" ||
-			audit.First == nil || audit.First.Addressee != scenario.addressee || audit.First.ResponseNeed != "none" ||
-			audit.Final == nil || audit.Final.ResponseNeed != "needed" || audit.SemanticRequests != 2 ||
+		wantCandidates := 1 + 2*i
+		if decision != "reply" || status != "sent" || audit == nil || audit.CandidateCount != wantCandidates ||
+			audit.DecisionSource != "review" || audit.ReviewStatus != "applied" ||
+			audit.First == nil || audit.First.Action != "new_to_bot" || audit.First.ReplyPath != id.ReplyPathOrdinary ||
+			audit.Final == nil || audit.Final.Action != "new_to_bot" || audit.SemanticRequests != 2 ||
 			participation.ReplyPath != id.ReplyPathHistory || participation.TaskScope != "new_request" ||
-			participation.Binding != nil || participation.ConversationBinding == nil ||
+			participation.Binding != nil || participation.BoundSourceMessageID != 0 || participation.BoundReplyMessageID != 0 ||
 			!slices.Equal(participation.EvidenceMessageIDs, []int64{startID + 1}) {
 			t.Fatalf("independent personal question: decision=%s status=%s audit=%+v participation=%+v", decision, status, audit, participation)
 		}

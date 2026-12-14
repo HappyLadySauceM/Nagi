@@ -41,7 +41,7 @@ const GroupQuotedInteraction = `
   JOIN messages src ON src.id=turn.source_message_id AND src.bot_id=m.bot_id AND src.conversation_id=m.conversation_id
    AND src.control_kind='' AND src.direction='incoming' AND src.sender_id=m.sender_id
   JOIN message_jobs source_job ON source_job.id=o.job_id AND source_job.incoming_message_id=src.id AND source_job.source_kind='incoming'
-   AND source_job.status IN ('processing','done','failed')
+   AND NOT source_job.source_recalled AND source_job.status IN ('processing','done','failed')
   LEFT JOIN intent_interactions active ON active.id=turn.interaction_id
   JOIN intent_interaction_turns current ON current.source_message_id=COALESCE(active.current_source_message_id,turn.source_message_id)
    AND current.interaction_id=turn.interaction_id
@@ -57,11 +57,13 @@ const GroupQuotedInteraction = `
    AND o.conversation_id=m.conversation_id AND o.bot_id=m.bot_id AND o.target_kind='group' AND o.target_id=c.target_id
    AND quote.count=1 AND h.platform_message_id=quote.id AND h.id<m.id AND h.created_at<=m.created_at
    AND h.created_at=receipt.replied_at AND current.source_message_id<m.id
-   AND m.created_at<turn.opened_at+interval '10 minutes'
    AND (active.id IS NULL OR (active.conversation_id=m.conversation_id AND active.owner_sender_id=m.sender_id
-     AND active.state='open' AND active.hard_deadline>m.created_at))
-   AND current.state IN ('open','collecting','claimed')
-   AND COALESCE(current.expires_at,current.replied_at+interval '90 seconds')>m.created_at
+     AND active.state IN ('open','expired')))
+   AND current.kind<>'social' AND current.state IN ('open','collecting','claimed','expired')
+   AND COALESCE(active.last_activity_at,current.replied_at)+
+     CASE WHEN current.kind='invitation' THEN interval '5 minutes' ELSE interval '30 minutes' END>m.created_at
+   AND NOT EXISTS (SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=m.bot_id AND recall.group_id=c.target_id
+     AND (recall.platform_message_id,recall.sender_id) IN ((h.platform_message_id,h.sender_id),(src.platform_message_id,src.sender_id)))
    AND NOT EXISTS (SELECT 1 FROM messages ambiguous WHERE ambiguous.conversation_id=m.conversation_id
      AND ambiguous.bot_id=m.bot_id AND ambiguous.platform_message_id=h.platform_message_id AND ambiguous.id<>h.id)`
 

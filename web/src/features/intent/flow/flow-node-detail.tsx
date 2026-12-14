@@ -1,3 +1,4 @@
+import { toDialogueAction } from '../../../lib/api/adapters/intent'
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, CircleHelp, MinusCircle, XCircle } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
@@ -34,6 +35,7 @@ import {
   SCOPE_KIND_TEXT,
   SCORE_TEXT,
   SCORE_V2_TEXT,
+  dialogueActionRows,
   reasonText,
 } from './reason-text'
 
@@ -783,12 +785,20 @@ function DialogueEvidence({ node }: { node: IntentRunNode }) {
 
 function DialogueJudgment({ value, title }: { value: unknown; title: string }) {
   if (!isRecord(value)) return null
+  const previous = isRecord(value.previous_task_effect) ? value.previous_task_effect : undefined
+  const action = typeof value.action === 'string' ? toDialogueAction({
+    ...value,
+    action: value.action.split('@')[0],
+    previous_task_effect: previous?.effect,
+  }) : undefined
   return (
     <Section title={title}>
       <FieldGrid rows={[
         ['收话人', sceneLabel(PARTICIPATION_ADDRESSEES, value.addressee) ?? value.addressee],
-        ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, value.relation) ?? value.relation],
-        ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, value.response_need) ?? value.response_need],
+        ...(action ? dialogueActionRows(action) : [
+          ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, value.relation) ?? value.relation],
+          ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, value.response_need) ?? value.response_need],
+        ] as [string, unknown][]),
         ['回复路径', sceneLabel(PARTICIPATION_REPLY_PATHS, value.reply_path) ?? value.reply_path],
         ['控制意图', sceneLabel(PARTICIPATION_CONTROLS, value.control)],
       ]} />
@@ -861,11 +871,19 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
         </Section>
       )
     case 'decision': {
+      const action = toDialogueAction(detail.DialogueAction)
       const consistencyRecorded = typeof detail.ConsistencyChecked === 'boolean'
       return (
         <>
           <DecisionDetail detail={detail} sceneEngine />
-          <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" />
+          {action ? (
+            <Section title="最终采用的语义结论">
+              <FieldGrid rows={[
+                ['收话人', isRecord(detail.Judgment) ? sceneLabel(PARTICIPATION_ADDRESSEES, detail.Judgment.addressee) : undefined],
+                ...dialogueActionRows(action),
+              ]} />
+            </Section>
+          ) : <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" />}
           <Section title="决策依据与请求">
             {!consistencyRecorded && typeof detail.FinalStage === 'string' && (
               <p className="text-xs text-muted-foreground">此历史记录没有按当前一致性规则校验，无法直接比较。</p>

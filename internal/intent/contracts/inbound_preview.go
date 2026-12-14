@@ -51,6 +51,7 @@ type InboundModelCall struct {
 }
 
 type InboundEvaluation struct {
+	DialogueAction       *DialogueAction               `json:"dialogue_action,omitempty"`
 	DecisionSource       string                        `json:"decision_source,omitempty"`
 	ResponseObligation   string                        `json:"response_obligation,omitempty"`
 	ObligationBlock      string                        `json:"obligation_block,omitempty"`

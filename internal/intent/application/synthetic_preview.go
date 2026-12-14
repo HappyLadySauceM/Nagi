@@ -56,7 +56,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 	invalid := contracts.ErrInvalidSyntheticCase
 	if (sample.Source != "" && sample.Source != "synthetic") || strings.TrimSpace(sample.ID) == "" ||
 		strings.TrimSpace(st.SelfSender) == "" || st.SelfSender == "all" || st.DecisionAtMS < 0 ||
-		len(st.Messages) == 0 || len(st.Messages) > 128 || len(st.Candidates) > 3 ||
+		len(st.Messages) == 0 || len(st.Messages) > 128 || len(st.Candidates) > 6 ||
 		st.Messages[len(st.Messages)-1].ID != st.TriggerID {
 		return SyntheticParticipationInput{}, invalid
 	}
@@ -139,6 +139,14 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 	}
 	in.Task = domain.Task{BotID: 1, TargetID: target, Kind: kind, ConversationID: "synthetic", Message: trigger, Segments: trigger.Segments, ReplyMode: mode}
 	in.imageDescription = shadowClip(st.Messages[len(messages)-1].ImageDescription, 1500)
+	for _, message := range messages[:len(messages)-1] {
+		if message.IsSelf(in.Task.BotID) {
+			in.Activity.LastReplyAt = message.CreatedAt
+			if message.CreatedAt.After(in.Now.Add(-time.Hour)) {
+				in.Activity.RepliesLastHour++
+			}
+		}
+	}
 	if historyAllowed {
 		in.Recent = messages[:len(messages)-1]
 	}
@@ -151,20 +159,51 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		}
 		candidates[c.ID] = true
 		source, reply := messages[from-1], messages[to-1]
-		expiry := reply.CreatedAt.Add(domain.GroupParticipationFreshness)
-		if c.InteractionKind != "" && c.InteractionKind != "general" {
-			expiry = reply.CreatedAt.Add(5 * time.Minute)
+		activity := reply.CreatedAt
+		if c.LastActivityAtMS != 0 {
+			activity = time.UnixMilli(c.LastActivityAtMS).UTC()
+			if activity.Before(reply.CreatedAt) || activity.After(trigger.CreatedAt) {
+				return SyntheticParticipationInput{}, invalid
+			}
 		}
+		window := contracts.InteractionResumeWindow
+		if c.InteractionKind == "invitation" || c.InteractionKind == "social" {
+			window = contracts.InteractionActiveWindow
+		}
+		activeUntil, expiry := activity.Add(contracts.InteractionActiveWindow), activity.Add(window)
+		taskState := c.TaskState
+		switch taskState {
+		case "", contracts.InteractionAwaitingInput, contracts.InteractionDelivered, contracts.InteractionReady,
+			contracts.InteractionGenerating, contracts.InteractionCancelled, contracts.InteractionTransferred:
+		default:
+			return SyntheticParticipationInput{}, invalid
+		}
+		if !trigger.CreatedAt.Before(expiry) {
+			continue
+		}
+		closed := taskState == contracts.InteractionCancelled || taskState == contracts.InteractionTransferred
 		in.turns = append(in.turns, contracts.InteractionSnapshot{
 			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, Kind: kind, TargetID: target,
 			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1, OpenedAt: source.CreatedAt,
-			LastActivityAt: reply.CreatedAt, ExpiresAt: expiry, Expired: !trigger.CreatedAt.Before(expiry),
-			ConversationValidUntil: reply.CreatedAt.Add(10 * time.Minute), PendingObligations: c.ExpectedSlots,
+			LastActivityAt: activity, ExpiresAt: expiry, Expired: closed, TaskState: taskState,
+			Paused:                 c.InteractionKind != "invitation" && c.InteractionKind != "social" && !closed && (c.Paused || !trigger.CreatedAt.Before(activeUntil)),
+			ConversationValidUntil: activeUntil, PendingObligations: c.ExpectedSlots,
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
 				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID, Kind: c.InteractionKind, ExpectedSlots: c.ExpectedSlots}},
 		})
 	}
 	slices.SortStableFunc(in.turns, func(a, b contracts.InteractionSnapshot) int { return b.LastActivityAt.Compare(a.LastActivityAt) })
+	current := false
+	for i := range in.turns {
+		turn := &in.turns[i]
+		if turn.OwnerSenderID != trigger.SenderID || turn.Expired || (turn.CompletedTurns[0].Kind == "invitation" || turn.CompletedTurns[0].Kind == "social") {
+			continue
+		}
+		turn.Paused = turn.Paused || current
+		turn.ConversationSuperseded = turn.Paused
+		current = true
+	}
+
 	if p := in.participant; p != nil {
 		if len(p.Memories) > 8 {
 			return SyntheticParticipationInput{}, invalid
@@ -278,6 +317,7 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	}
 	if p := answer.GroupParticipation; p != nil {
 		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
+		out.DialogueAction = contracts.ProjectDialogueAction(p)
 		out.BoundSourceID, out.BoundReplyID = in.alias(p.BoundSourceMessageID), in.alias(p.BoundReplyMessageID)
 		if p.CandidateBound {
 			for _, c := range in.turns {

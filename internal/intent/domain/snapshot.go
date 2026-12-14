@@ -13,7 +13,7 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 5
+const GroupParticipationFreezeVersion = 6
 
 const RetiredIntentPolicy = "retired_intent_policy"
 
@@ -35,13 +35,26 @@ type GroupParticipationFreeze struct {
 	PendingReplyInputJobID int64                  `json:"pending_reply_input_job_id,omitempty"`
 }
 
+type PreviousTaskEffect struct {
+	Effect      string `json:"effect"`
+	CandidateID string `json:"candidate_id,omitempty"`
+}
+
 type ParticipationDecision struct {
-	Addressee    string    `json:"addressee"`
-	Relation     string    `json:"relation"`
-	ResponseNeed string    `json:"response_need"`
-	ReplyPath    ReplyPath `json:"reply_path"`
-	Control      string    `json:"control"`
-	Refs         []string  `json:"refs"`
+	TaskEffectEvidence   string             `json:"task_effect_evidence,omitempty"`
+	PreviousTaskProgress string             `json:"previous_task_progress,omitempty"`
+	Action               string             `json:"action,omitempty"`
+	PreviousTaskEffect   PreviousTaskEffect `json:"previous_task_effect,omitzero"`
+	InformationNeeds     []string           `json:"information_needs"`
+	CapabilityNeeds      []string           `json:"capability_needs"`
+	SocialIntent         string             `json:"social_intent,omitempty"`
+	MemoryAction         string             `json:"memory_action,omitempty"`
+	Addressee            string             `json:"addressee"`
+	Relation             string             `json:"relation"`
+	ResponseNeed         string             `json:"response_need"`
+	ReplyPath            ReplyPath          `json:"reply_path"`
+	Control              string             `json:"control"`
+	Refs                 []string           `json:"refs"`
 }
 
 type DialogueAudit struct {
