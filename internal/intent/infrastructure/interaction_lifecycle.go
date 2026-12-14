@@ -18,6 +18,8 @@ type projectedTurn struct {
 	slots                                       []byte
 	opened, replied                             time.Time
 	previous                                    sql.NullInt64
+	conversationPrevious                        sql.NullInt64
+	conversationDeadline                        sql.NullTime
 	extra                                       bool
 }
 
@@ -58,8 +60,10 @@ func writeProjectedTurn(ctx context.Context, tx liveWriter, conversationID, outb
  opened_at,replied_at,kind,expected_slots,expires_at,transitions)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::varchar,$10,LEAST($7::timestamptz+interval '10 minutes',$8::timestamptz+
  CASE WHEN $9::varchar='general' THEN interval '90 seconds' ELSE interval '5 minutes' END),
- jsonb_build_array(jsonb_build_object('State','open','Reason','confirmed_delivery','JobID',$11::bigint,'OutboundID',$12::uuid,'DecisionID',$13::bigint,'At',$8::timestamptz)))`,
-			turn.source, turn.root, turn.reply, turn.id, turn.policy, turn.version, turn.opened, turn.replied, turn.kind, turn.slots, turn.job, outboundID, turn.decision); err != nil {
+ jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('State','open','Reason','confirmed_delivery','JobID',$11::bigint,
+ 'OutboundID',$12::uuid,'DecisionID',$13::bigint,'At',$8::timestamptz,'ConversationPreviousSource',$14::bigint,'ConversationDeadline',$15::timestamptz))))`,
+			turn.source, turn.root, turn.reply, turn.id, turn.policy, turn.version, turn.opened, turn.replied, turn.kind, turn.slots,
+			turn.job, outboundID, turn.decision, turn.conversationPrevious, turn.conversationDeadline); err != nil {
 			return false, err
 		}
 	}
@@ -71,6 +75,47 @@ func writeProjectedTurn(ctx context.Context, tx liveWriter, conversationID, outb
 		turn.id, conversationID, turn.source, turn.replied, turn.opened)
 	return err == nil, err
 }
+
+const claimDialogueTurnSQL = `WITH claimed AS (
+ UPDATE intent_interaction_turns t SET state='claimed',claim_job_id=j.id,claim_anchor=o.id,transitions=t.transitions ||
+ jsonb_build_array(jsonb_build_object('Previous',t.state,'State','claimed','Reason','focus_followup','JobID',j.id,
+  'MessageRowID',cur.id,'OutboundID',o.id,'DecisionID',d.id,'At',clock_timestamp()))
+ FROM message_jobs j JOIN messages cur ON cur.id=j.incoming_message_id AND j.source_kind='incoming' AND NOT j.source_recalled
+ JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id
+  AND (c.kind='group' OR (c.kind='private' AND c.target_id=cur.sender_id))
+ ` + interactionPolicySQL + `
+ JOIN intent_decision_runs run ON run.id=$3 AND run.job_id=j.id AND run.bot_id=c.bot_id AND run.conversation_id=c.id
+ JOIN intent_decisions d ON d.id=run.decision_id
+ JOIN intent_decision_snapshots s ON s.decision_id=d.id
+ JOIN intent_interactions i ON i.conversation_id=c.id AND i.owner_sender_id=cur.sender_id AND i.state='open'
+ JOIN messages src ON src.id=i.current_source_message_id AND src.bot_id=c.bot_id AND src.conversation_id=c.id
+  AND src.direction='incoming' AND src.control_kind='' AND src.sender_id=cur.sender_id
+ JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.source_message_id=src.id
+ JOIN messages h ON h.id=receipt.reply_message_id AND h.bot_id=c.bot_id AND h.conversation_id=c.id AND h.sender_id=c.bot_id
+  AND h.direction='outgoing' AND h.sent_status='sent' AND h.control_kind='' AND h.created_at=receipt.replied_at
+ JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.bot_id=c.bot_id AND o.conversation_id=c.id
+  AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
+ JOIN message_jobs orig ON orig.id=o.job_id AND orig.incoming_message_id=src.id AND orig.source_kind='incoming' AND NOT orig.source_recalled
+ WHERE j.id=$1 AND $2::jsonb @> jsonb_build_object('InteractionID',i.id,'Version',i.version,'SourceRowID',src.id,'ReplyRowID',h.id)
+  AND s.semantic->'group_participation' @> jsonb_build_object('bound_source_message_id',src.platform_message_id,'bound_reply_message_id',h.platform_message_id)
+  AND src.platform_message_id<>0 AND h.platform_message_id<>0 AND p.reply_mode='intent_based'
+  AND cur.direction='incoming' AND cur.control_kind='' AND cur.sender_id<>c.bot_id
+  AND src.id<h.id AND h.id<cur.id AND src.created_at<=h.created_at AND h.created_at<=cur.created_at
+  AND t.source_message_id=src.id AND t.interaction_id=i.id AND t.state IN ('open','collecting')
+  AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
+  AND cur.created_at<LEAST(t.expires_at,i.hard_deadline) AND i.hard_deadline>statement_timestamp()
+  AND (c.kind<>'group' OR NOT EXISTS (SELECT 1 FROM group_source_recalls recall
+    WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id AND recall.sender_id=src.sender_id
+      AND recall.platform_message_id=src.platform_message_id))
+  AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.id AND dup.bot_id=c.bot_id
+    AND dup.platform_message_id IN (src.platform_message_id,h.platform_message_id) AND dup.id NOT IN (src.id,h.id))
+ RETURNING t.interaction_id,t.source_message_id
+), versioned AS (
+ UPDATE intent_interactions i SET version=i.version+1 FROM claimed
+ WHERE i.id=claimed.interaction_id AND i.current_source_message_id=claimed.source_message_id
+ RETURNING i.id
+)
+SELECT EXISTS(SELECT 1 FROM versioned)`
 
 // changeInteractionTurn records a transition only when the target and all its authority still match.
 // changeInteractionTurn 仅在目标及其全部授权仍匹配时记录状态变化。
@@ -132,10 +177,10 @@ SELECT EXISTS(SELECT 1 FROM changed)
 }
 
 func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationID string, job int64, d domain.FinalDecision) error {
-	if d.Snapshot == nil || d.Snapshot.Input.Task.Kind != "group" {
+	if d.Snapshot == nil || (d.Snapshot.Input.Task.Kind != "group" && d.Snapshot.Input.Task.Kind != "private") {
 		return nil
 	}
-	if d.ReasonCode == domain.ReasonFocusClosed || d.ReasonCode == domain.ReasonStopRequested && !d.Snapshot.Input.GroupParticipation {
+	if d.Snapshot.Input.Task.Kind == "group" && (d.ReasonCode == domain.ReasonFocusClosed || d.ReasonCode == domain.ReasonStopRequested && !d.Snapshot.Input.GroupParticipation) {
 		if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 			return err
 		}
@@ -150,49 +195,67 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 		return err
 	}
 	p := d.Snapshot.Classification.GroupParticipation
-	if d.ReasonCode == domain.ReasonTurnClosed && d.Decision == domain.DecisionSilent &&
-		d.Snapshot.Input.GroupParticipation && d.Snapshot.Input.IntentAsked && p != nil && p.Closure != nil {
-		if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
-			return err
-		}
-		target := p.Closure
-		_, err := tx.ExecContext(ctx, closeSelectedTurnSQL, job, d.ReasonCode, target.InteractionID, target.Version,
-			target.SourceRowID, target.ReplyRowID, p.BoundSourceMessageID, p.BoundReplyMessageID)
+	if d.Decision != domain.DecisionSilent || !d.Snapshot.Input.GroupParticipation || !d.Snapshot.Input.IntentAsked || p == nil {
+		return nil
+	}
+	var target *domain.GroupTurnBinding
+	reason := d.ReasonCode
+	exit := false
+	switch d.ReasonCode {
+	case domain.ReasonTurnClosed:
+		target = p.Closure
+	case domain.ReasonFocusOther, domain.ReasonPrivateClosing:
+		target, reason, exit = p.ConversationExit, "conversation_departed", true
+	}
+	if target == nil {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, contracts.LockInteractionSQL, conversationID); err != nil {
 		return err
 	}
-	return nil
+	_, err := tx.ExecContext(ctx, closeSelectedTurnSQL, job, reason, target.InteractionID, target.Version,
+		target.SourceRowID, target.ReplyRowID, p.BoundSourceMessageID, p.BoundReplyMessageID, exit)
+	return err
 }
 
 const closeSelectedTurnSQL = `WITH closed AS (
- UPDATE intent_interaction_turns t SET state='closed',claim_job_id=NULL,claim_anchor=NULL,transitions=t.transitions ||
- jsonb_build_array(jsonb_build_object('Previous',t.state,'State','closed','Reason',$2::text,'JobID',$1::bigint,
+ UPDATE intent_interaction_turns t SET
+ state=CASE WHEN $9 THEN t.state ELSE 'closed' END,
+ claim_job_id=CASE WHEN $9 THEN t.claim_job_id END,
+ claim_anchor=CASE WHEN $9 THEN t.claim_anchor END,
+ transitions=t.transitions ||
+ jsonb_build_array(jsonb_build_object('Previous',t.state,'State',CASE WHEN $9 THEN t.state ELSE 'closed' END,'Reason',$2::text,'JobID',$1::bigint,
  'MessageRowID',cur.id,'OutboundID',h.outbound_id,'DecisionID',(SELECT max(id) FROM intent_decisions WHERE job_id=$1),
  'At',clock_timestamp()))
  FROM message_jobs j
- JOIN messages cur ON cur.id=j.incoming_message_id AND j.source_kind='incoming'
- JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id AND c.kind='group'
+ JOIN messages cur ON cur.id=j.incoming_message_id AND j.source_kind='incoming' AND NOT j.source_recalled
+ JOIN conversations c ON c.id=cur.conversation_id AND c.bot_id=cur.bot_id
+  AND (c.kind='group' OR (c.kind='private' AND c.target_id=cur.sender_id))
  ` + interactionPolicySQL + `
  JOIN intent_interactions i ON i.id=$3 AND i.version=$4 AND i.current_source_message_id=$5 AND i.state='open'
    AND i.conversation_id=c.id AND i.owner_sender_id=cur.sender_id AND i.hard_deadline>statement_timestamp()
  JOIN messages src ON src.id=$5 AND src.conversation_id=c.id AND src.bot_id=c.bot_id AND src.sender_id=cur.sender_id
-   AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id=$7 AND $7<>0
+   AND src.direction='incoming' AND src.control_kind='' AND src.platform_message_id<>0 AND ($9 OR src.platform_message_id=$7)
  JOIN (` + contracts.InteractionReceiptSQL + `) receipt ON receipt.source_message_id=src.id AND receipt.reply_message_id=$6
  JOIN messages h ON h.id=receipt.reply_message_id AND h.conversation_id=c.id AND h.bot_id=c.bot_id AND h.sender_id=c.bot_id
-   AND h.direction='outgoing' AND h.control_kind='' AND h.sent_status='sent' AND h.platform_message_id=$8 AND $8<>0
+   AND h.direction='outgoing' AND h.control_kind='' AND h.sent_status='sent' AND h.platform_message_id<>0 AND ($9 OR h.platform_message_id=$8)
    AND h.created_at=receipt.replied_at
  JOIN agent_outbound_messages o ON o.id=h.outbound_id AND o.conversation_id=c.id AND o.bot_id=c.bot_id
-   AND o.target_kind='group' AND o.target_id=c.target_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
- JOIN message_jobs orig ON orig.id=o.job_id AND orig.incoming_message_id=src.id AND orig.source_kind='incoming'
+   AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status='sent' AND o.platform_message_id=h.platform_message_id
+ JOIN message_jobs orig ON orig.id=o.job_id AND orig.incoming_message_id=src.id AND orig.source_kind='incoming' AND NOT orig.source_recalled
  WHERE j.id=$1 AND p.reply_mode='intent_based' AND cur.direction='incoming' AND cur.control_kind='' AND cur.sender_id<>c.bot_id
    AND src.id<h.id AND h.id<cur.id AND src.created_at<=h.created_at AND h.created_at<=cur.created_at
    AND t.source_message_id=src.id AND t.interaction_id=i.id AND t.state IN ('open','collecting')
    AND t.policy_instance=p.send_permit_instance AND t.policy_version=p.version
    AND t.expires_at>statement_timestamp()
+   AND (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM group_source_recalls recall
+      WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id AND recall.sender_id=src.sender_id
+      AND recall.platform_message_id=src.platform_message_id))
    AND NOT EXISTS (SELECT 1 FROM messages dup WHERE dup.conversation_id=c.id AND dup.bot_id=c.bot_id
-     AND dup.platform_message_id=h.platform_message_id AND dup.id<>h.id)
+     AND dup.platform_message_id IN (src.platform_message_id,h.platform_message_id) AND dup.id NOT IN (src.id,h.id))
  RETURNING i.id
 )
-UPDATE intent_interactions i SET state='closed',version=version+1 FROM closed c WHERE i.id=c.id`
+UPDATE intent_interactions i SET state=CASE WHEN $9 THEN i.state ELSE 'closed' END,version=i.version+1 FROM closed c WHERE i.id=c.id`
 
 const closeInteractionSQL = `WITH closed AS (
  UPDATE intent_interaction_turns t SET state='closed',transitions=t.transitions ||
@@ -238,12 +301,13 @@ func (r *DecisionsRepo) recoverInteractionState(ctx context.Context, conversatio
  FROM intent_interaction_turns t JOIN messages m ON m.id=t.source_message_id
  JOIN messages reply ON reply.id=t.reply_message_id
  JOIN agent_outbound_messages o ON o.id=reply.outbound_id AND o.status='sent' AND o.platform_message_id=reply.platform_message_id
+ JOIN message_jobs j ON j.id=o.job_id AND j.incoming_message_id=m.id AND j.source_kind='incoming' AND NOT j.source_recalled
  WHERE t.opened_at>clock_timestamp()-interval '10 minutes'
   AND ($1='' OR (m.conversation_id=NULLIF($1,'')::uuid AND m.sender_id=$2))
   AND NOT EXISTS(SELECT 1 FROM intent_interactions i WHERE i.id=t.interaction_id)
   AND NOT EXISTS(SELECT 1 FROM intent_interaction_turns newer WHERE newer.interaction_id=t.interaction_id AND newer.source_message_id>t.source_message_id)
   AND NOT EXISTS(SELECT 1 FROM conversations c JOIN group_source_recalls recall ON recall.bot_id=c.bot_id AND recall.group_id=c.target_id
-   WHERE c.id=m.conversation_id AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id)
+   WHERE c.id=m.conversation_id AND c.kind='group' AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id)
  ORDER BY t.interaction_id,t.source_message_id DESC ON CONFLICT(id) DO NOTHING`, conversationID, owner); err != nil {
 		return err
 	}
@@ -259,11 +323,13 @@ func (r *DecisionsRepo) recoverInteractionReceipts(ctx context.Context, conversa
  JOIN message_jobs j ON j.id=o.job_id AND j.source_kind='incoming' AND NOT j.source_recalled
  JOIN messages src ON src.id=j.incoming_message_id
  JOIN messages h ON h.outbound_id=o.id AND h.sent_status='sent'
- WHERE o.status='sent' AND o.target_kind='group' AND o.platform_message_id<>0 AND o.updated_at>clock_timestamp()-interval '10 minutes'
+ WHERE o.status='sent' AND o.target_kind IN ('group','private') AND o.platform_message_id<>0 AND o.updated_at>clock_timestamp()-interval '10 minutes'
  AND ($1='' OR (o.conversation_id=NULLIF($1,'')::uuid AND src.sender_id=$2))
  AND EXISTS(SELECT 1 FROM intent_decision_runs run JOIN intent_decisions d ON d.id=run.decision_id
+   LEFT JOIN intent_decision_snapshots s ON s.decision_id=d.id
    WHERE run.job_id=j.id AND run.reply_started AND run.state='completed' AND d.decision='reply'
    AND (d.reason_code IN ('explicit_mention','focus_followup','scene_directed','direct_name_call')
+     OR `+dialogueDecisionSQL+`
      OR EXISTS(SELECT 1 FROM intent_interaction_turns t WHERE t.source_message_id=src.id)))
  AND NOT EXISTS(SELECT 1 FROM (`+contracts.InteractionReceiptSQL+`) receipt WHERE receipt.reply_message_id=h.id)
  ORDER BY h.created_at,h.id`, conversationID, owner)
@@ -297,23 +363,23 @@ const recoverInteractionStateSQL = `WITH next AS MATERIALIZED (
  CASE WHEN p.send_permit_instance IS DISTINCT FROM t.policy_instance OR p.version<>t.policy_version OR
             NOT (p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based') THEN 'closed'
       WHEN expired.deadline AND NOT timely.pending THEN 'expired'
-      WHEN EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id AND o.status IN ('unknown','sending')) THEN 'frozen'
+      WHEN EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status IN ('unknown','sending')) THEN 'frozen'
       WHEN t.claim_job_id IS NOT NULL
             AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=t.claim_job_id AND (j.status='processing' OR (j.status='pending' AND j.delivery_continuation))) AND
-            NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind='group' AND o.target_id=c.target_id AND o.status='sent') THEN
+            NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status='sent') THEN
         CASE WHEN COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp() AND NOT timely.pending
              THEN 'expired' ELSE 'open' END
       ELSE t.state END AS state
  FROM intent_interaction_turns t JOIN intent_interactions i ON i.current_source_message_id=t.source_message_id AND i.state='open'
  JOIN conversations c ON c.id=i.conversation_id
  LEFT JOIN LATERAL (SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version
-   FROM scope_policies WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN (0,c.target_id)
+   FROM scope_policies WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id)
    ORDER BY scope_id DESC LIMIT 1) p ON true
  CROSS JOIN LATERAL (SELECT i.hard_deadline<=statement_timestamp() OR
    (t.state IN ('open','collecting') AND COALESCE(t.expires_at,t.replied_at+interval '90 seconds')<=statement_timestamp()) AS deadline) expired
  CROSS JOIN LATERAL (SELECT EXISTS (
    SELECT 1 FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id
-   WHERE j.source_kind='incoming' AND j.status IN ('pending','processing') AND m.conversation_id=i.conversation_id
+   WHERE j.source_kind='incoming' AND NOT j.source_recalled AND j.status IN ('pending','processing') AND m.conversation_id=i.conversation_id
      AND m.bot_id=c.bot_id AND m.sender_id=i.owner_sender_id AND m.control_kind='' AND m.id>t.reply_message_id
      AND m.created_at>=t.replied_at AND m.created_at<LEAST(i.hard_deadline,COALESCE(t.expires_at,t.replied_at+interval '90 seconds'))
      AND (j.status='processing' AND j.id=t.claim_job_id AND j.lease_expires_at>statement_timestamp()

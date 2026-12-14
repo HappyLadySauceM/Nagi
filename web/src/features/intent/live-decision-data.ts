@@ -126,7 +126,7 @@ export function mergeRunEvents(rows: RunRow[], events: RunEvent[]) {
 
 const stages: Record<string, string> = {
   start: '开始意图判断', preprocess: '预处理已完成', context: '上下文已准备',
-  classify: '场景分类已开始', rules: '规则已判断', score: '评分已完成',
+  classify: '语义判断已开始', rules: '规则已判断', score: '评分已完成',
   semantic_started: '语义判断已开始', semantic: '语义阶段已结束',
   cooldown_resolved: '冷却规则已复核', end: '运行已结束',
 }

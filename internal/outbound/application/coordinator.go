@@ -153,6 +153,17 @@ func (c *Coordinator) RememberReceipt(ctx context.Context, id string, receipt in
 	return nil
 }
 
+// AttachStreamedFocus forwards a declaration for the confirmed first reply paragraph.
+// AttachStreamedFocus 为已确认送达的首段转交回合声明。
+func (c *Coordinator) AttachStreamedFocus(ctx context.Context, jobID int64, claim string, focus outboundcontracts.InteractionFocus) error {
+	if repo, ok := c.repo.(interface {
+		AttachStreamedFocus(context.Context, int64, string, outboundcontracts.InteractionFocus) error
+	}); ok {
+		return repo.AttachStreamedFocus(ctx, jobID, claim, focus)
+	}
+	return nil
+}
+
 // Settle records the terminal state of one sending record.
 // Settle 记录一条 sending 记录的终态。
 func (c *Coordinator) Settle(ctx context.Context, id string, outcome Outcome, claim ...string) error {

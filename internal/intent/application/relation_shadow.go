@@ -23,6 +23,7 @@ const (
 // RelationShadowInput is the evidence-only model input, with request-local aliases.
 // RelationShadowInput 是仅包含证据的模型输入，别名仅在本次请求内有效。
 type RelationShadowInput struct {
+	ConversationKind  string                      `json:"conversation_kind,omitempty"`
 	SelfSender        string                      `json:"self_sender"`
 	SelfNames         map[string]string           `json:"self_names,omitempty"`
 	TriggerID         string                      `json:"trigger_id"`
@@ -32,6 +33,7 @@ type RelationShadowInput struct {
 	RecentExpired     []RelationShadowInteraction `json:"recent_expired,omitempty"`
 	PendingRequestID  string                      `json:"pending_request_id,omitempty"`
 	HistoryGap        bool                        `json:"history_gap"`
+	HistoryAllowed    bool                        `json:"history_allowed"`
 	NameAddress       *domain.GroupNameAddress    `json:"-"`
 	legacyNameAddress bool
 }
@@ -42,6 +44,7 @@ type RelationShadowMessage struct {
 	Text              string                `json:"text"`
 	AtMS              int64                 `json:"at_ms"`
 	QQ                RelationShadowQQFacts `json:"qq"`
+	TextTruncated     bool                  `json:"text_truncated,omitempty"`
 	PlatformMessageID int64                 `json:"-"`
 	rowID, senderID   int64
 }
@@ -53,37 +56,50 @@ type RelationShadowQQFacts struct {
 }
 
 type RelationShadowInteraction struct {
-	ID            string               `json:"id"`
-	Turns         []RelationShadowTurn `json:"turns"`
-	ExpectedSlots []string             `json:"expected_slots,omitempty"`
-	interactionID string
-	version       int64
+	ID                       string               `json:"id"`
+	Turns                    []RelationShadowTurn `json:"turns"`
+	ExpectedSlots            []string             `json:"expected_slots,omitempty"`
+	ValidUntilMS             int64                `json:"valid_until_ms,omitempty"`
+	EvidenceIncomplete       bool                 `json:"evidence_incomplete,omitempty"`
+	ConversationSuperseded   bool                 `json:"conversation_superseded,omitempty"`
+	ConversationExpired      bool                 `json:"conversation_expired,omitempty"`
+	ConversationValidUntilMS int64                `json:"conversation_valid_until_ms,omitempty"`
+	interactionID            string
+	version                  int64
 }
 
 type RelationShadowTurn struct {
-	SourceID                string `json:"source_id"`
-	ReplyID                 string `json:"reply_id"`
-	Current                 bool   `json:"current,omitempty"`
+	SourceID                string   `json:"source_id"`
+	ReplyID                 string   `json:"reply_id"`
+	Current                 bool     `json:"current,omitempty"`
+	Kind                    string   `json:"kind,omitempty"`
+	ExpectedSlots           []string `json:"expected_slots,omitempty"`
+	TopicSwitchAllowed      bool     `json:"topic_switch_allowed,omitempty"`
+	Interrupted             bool     `json:"interrupted,omitempty"`
+	InterruptionOmitted     bool     `json:"interruption_omitted,omitempty"`
+	EvidenceIncomplete      bool     `json:"evidence_incomplete,omitempty"`
 	sourceRowID, replyRowID int64
 }
 
-// BuildRelationShadowInput projects the caller's authorized, chronological group
+// BuildRelationShadowInput projects the caller's authorized, chronological conversation
 // window (Input.Recent) and ActiveInteractions for the same persisted trigger.
 // Recent has no scope fields; the caller must bind its read to Task's account and conversation.
-// BuildRelationShadowInput 投影调用方已授权、按时间正序读取的群聊窗口及同一触发消息的 ActiveInteractions。
+// BuildRelationShadowInput 投影调用方已授权、按时间正序读取的会话窗口及同一触发消息的 ActiveInteractions。
 // Recent 没有作用域字段，调用方须按 Task 的账号和会话读取。
 func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSnapshot) (RelationShadowInput, error) {
 	task := in.Task
 	trigger := task.Message
-	if task.Kind != "group" || task.BotID <= 0 || task.TargetID <= 0 || task.ConversationID == "" ||
+	if (task.Kind != "group" && task.Kind != "private") || task.Kind == "private" && task.TargetID != trigger.SenderID ||
+		task.BotID <= 0 || task.TargetID <= 0 || task.ConversationID == "" ||
 		trigger.RowID <= 0 || trigger.SenderID <= 0 || trigger.IsSelf(task.BotID) || trigger.CreatedAt.IsZero() ||
 		!in.Policy.Enabled || !in.Policy.StoreMessages {
-		return RelationShadowInput{}, errors.New("relation shadow: unavailable group trigger")
+		return RelationShadowInput{}, errors.New("relation shadow: unavailable conversation trigger")
 	}
 	if len(task.Segments) > 0 {
 		trigger.Segments = task.Segments
 	}
-	out := RelationShadowInput{SelfSender: "agent", SelfNames: in.CallNames(), Interactions: []RelationShadowInteraction{}, HistoryGap: !in.Policy.AllowHistoryRead || in.HistoryWindowSkipped}
+	out := RelationShadowInput{ConversationKind: task.Kind, SelfSender: "agent", SelfNames: in.CallNames(), Interactions: []RelationShadowInteraction{},
+		HistoryAllowed: in.Policy.AllowHistoryRead, HistoryGap: !in.Policy.AllowHistoryRead || in.HistoryWindowSkipped}
 	for k, name := range out.SelfNames {
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
@@ -95,6 +111,10 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		rows := map[int64]bool{}
 		for _, msg := range in.Recent {
 			if msg.RowID >= trigger.RowID || msg.CreatedAt.After(trigger.CreatedAt) {
+				continue
+			}
+			if task.Kind == "private" && msg.SenderID != task.BotID && msg.SenderID != task.TargetID {
+				out.HistoryGap = true
 				continue
 			}
 			if msg.RowID <= 0 || msg.SenderID <= 0 || msg.CreatedAt.IsZero() || rows[msg.RowID] {
@@ -193,12 +213,13 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			facts.Incomplete = facts.Incomplete || len(shadowClip(text, shadowTextLimit)) < len(text)
 		}
 		item.Text = shadowClip(text, shadowTextLimit)
-		out.HistoryGap = out.HistoryGap || len(item.Text) < len(text)
-		if in.GroupParticipation && i == len(history) {
+		item.TextTruncated = len(item.Text) < len(text)
+		out.HistoryGap = out.HistoryGap || item.TextTruncated
+		if in.GroupParticipation && task.Kind == "group" && i == len(history) {
 			body := participationNameText(msg, task.BotID)
 			nameAddress := domain.GroupNameAddress{}
 			if len(item.Text) == len(text) && len(shadowClip(body, shadowTextLimit)) == len(body) {
-				nameAddress = inspectParticipationName(body, out.SelfNames)
+				nameAddress = inspectParticipationName(body, out.SelfNames, true)
 				if facts.Incomplete {
 					nameAddress = domain.GroupNameAddress{Weak: nameAddress.Weak}
 				}
@@ -209,7 +230,7 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 
 	seen := map[string]bool{}
 	for _, interaction := range active {
-		if interaction.BotID != task.BotID || interaction.GroupID != task.TargetID || interaction.ConversationID != task.ConversationID || interaction.OwnerSenderID != trigger.SenderID {
+		if !interactionMatchesTask(interaction, task) {
 			continue
 		}
 		if interaction.ID == "" || seen[interaction.ID] || interaction.OpenedAt.IsZero() || interaction.LastActivityAt.Before(interaction.OpenedAt) ||
@@ -229,8 +250,13 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			candidate.ID = "h" + strconv.Itoa(len(out.RecentExpired)+1)
 		}
 		if in.GroupParticipation {
-			candidate.ExpectedSlots = interaction.PendingObligations
 			candidate.interactionID, candidate.version = interaction.ID, interaction.Version
+			candidate.ValidUntilMS = interaction.ExpiresAt.Sub(trigger.CreatedAt).Milliseconds()
+			candidate.ConversationSuperseded = interaction.ConversationSuperseded
+			if !interaction.ConversationValidUntil.IsZero() {
+				candidate.ConversationValidUntilMS = interaction.ConversationValidUntil.Sub(trigger.CreatedAt).Milliseconds()
+				candidate.ConversationExpired = !trigger.CreatedAt.Before(interaction.ConversationValidUntil)
+			}
 		}
 		for _, turn := range interaction.CompletedTurns {
 			src, hasSource := byRow[turn.SourceMessageRowID]
@@ -240,16 +266,52 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				!shadowBefore(messages[src], messages[reply]) || !turn.SourceAt.Equal(messages[src].CreatedAt) || !turn.RepliedAt.Equal(messages[reply].CreatedAt) ||
 				turn.RepliedAt.Before(interaction.OpenedAt) || turn.RepliedAt.After(interaction.LastActivityAt) {
 				out.HistoryGap = true
+				if interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID {
+					candidate.EvidenceIncomplete = true
+				}
 				continue
 			}
 			projection := RelationShadowTurn{SourceID: out.Messages[src].ID, ReplyID: out.Messages[reply].ID}
-			if in.GroupParticipation && interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID {
-				projection.Current = true
+			if in.GroupParticipation {
+				projection.Kind = turn.Kind
+				if projection.Kind == "" {
+					projection.Kind = "general"
+				}
+				projection.ExpectedSlots = slices.Clone(turn.ExpectedSlots)
+				projection.TopicSwitchAllowed = turn.TopicSwitchAllowed
+				projection.Current = interaction.CurrentSourceMessageRowID == turn.SourceMessageRowID && !interaction.Expired
+				aside := func(msg domain.Message) bool {
+					return msg.SenderID > 0 && msg.SenderID != task.BotID && msg.SenderID != trigger.SenderID &&
+						shadowBefore(messages[reply], msg) && shadowBefore(msg, trigger)
+				}
+				if task.Kind == "group" {
+					total, visible := turn.InterruptionCount, 0
+					if total == 0 {
+						for _, msg := range in.Recent {
+							if aside(msg) {
+								total++
+							}
+						}
+					}
+					for _, msg := range history {
+						if aside(msg) {
+							visible++
+						}
+					}
+					projection.Interrupted = turn.Interrupted || total > 0
+					projection.InterruptionOmitted = total > visible || projection.Interrupted && visible == 0
+					out.HistoryGap = out.HistoryGap || projection.InterruptionOmitted
+				}
+				projection.EvidenceIncomplete = out.Messages[src].TextTruncated || out.Messages[reply].TextTruncated ||
+					out.Messages[src].PlatformMessageID == 0 || out.Messages[reply].PlatformMessageID == 0
+				if projection.Current && !projection.EvidenceIncomplete && len(projection.ExpectedSlots) > 0 {
+					candidate.ExpectedSlots = slices.Clone(projection.ExpectedSlots)
+				}
 				projection.sourceRowID, projection.replyRowID = turn.SourceMessageRowID, turn.ReplyMessageRowID
 			}
 			candidate.Turns = append(candidate.Turns, projection)
 		}
-		if len(candidate.Turns) > 0 {
+		if len(candidate.Turns) > 0 || in.GroupParticipation && candidate.EvidenceIncomplete {
 			if interaction.Expired {
 				out.RecentExpired = append(out.RecentExpired, candidate)
 			} else {
@@ -260,6 +322,11 @@ func BuildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		}
 	}
 	return out, nil
+}
+
+func interactionMatchesTask(interaction contracts.InteractionSnapshot, task domain.Task) bool {
+	return interaction.BotID == task.BotID && interaction.Kind == task.Kind && interaction.TargetID == task.TargetID &&
+		interaction.ConversationID == task.ConversationID && interaction.OwnerSenderID == task.Message.SenderID
 }
 
 func participationProtectedRows(in domain.Input, active []contracts.InteractionSnapshot, trigger domain.Message, limit int) map[int64]bool {
@@ -312,8 +379,7 @@ func participationProtectedRows(in domain.Input, active []contracts.InteractionS
 		}
 	}
 	valid := func(interaction contracts.InteractionSnapshot) bool {
-		return interaction.BotID == in.Task.BotID && interaction.GroupID == in.Task.TargetID && interaction.ConversationID == in.Task.ConversationID &&
-			interaction.OwnerSenderID == trigger.SenderID && (trigger.CreatedAt.Before(interaction.ExpiresAt) ||
+		return interactionMatchesTask(interaction, in.Task) && (trigger.CreatedAt.Before(interaction.ExpiresAt) ||
 			interaction.Expired && !interaction.LastActivityAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)))
 	}
 	for _, interaction := range active {

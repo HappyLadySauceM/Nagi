@@ -13,7 +13,7 @@ import (
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-const GroupParticipationFreezeVersion = 3
+const GroupParticipationFreezeVersion = 4
 
 const RetiredIntentPolicy = "retired_intent_policy"
 
@@ -27,10 +27,44 @@ type GroupParticipationFreeze struct {
 	Turns                  []ParticipationTurn    `json:"turns,omitempty"`
 	Images                 []ParticipationImage   `json:"images,omitempty"`
 	First                  ParticipationCall      `json:"first"`
+	Review                 *ParticipationCall     `json:"review,omitempty"`
+	Dialogue               *DialogueAudit         `json:"dialogue,omitempty"`
 	Metadata               *MetadataSignals       `json:"metadata,omitempty"`
 	NameAddress            *GroupNameAddress      `json:"name_address,omitempty"`
 	FinalRelation          string                 `json:"final_relation,omitempty"`
 	PendingReplyInputJobID int64                  `json:"pending_reply_input_job_id,omitempty"`
+}
+
+type ParticipationDecision struct {
+	Addressee    string    `json:"addressee"`
+	Relation     string    `json:"relation"`
+	ResponseNeed string    `json:"response_need"`
+	ReplyPath    ReplyPath `json:"reply_path"`
+	Control      string    `json:"control"`
+	Refs         []string  `json:"refs"`
+}
+
+type DialogueAudit struct {
+	ConversationState  string                 `json:"conversation_state,omitempty"`
+	TurnKind           string                 `json:"turn_kind,omitempty"`
+	TurnRefs           []string               `json:"turn_refs,omitempty"`
+	Interrupted        bool                   `json:"interrupted,omitempty"`
+	TopicSwitchAllowed bool                   `json:"topic_switch_allowed,omitempty"`
+	First              *ParticipationDecision `json:"first,omitempty"`
+	Reviewed           *ParticipationDecision `json:"reviewed,omitempty"`
+	Final              *ParticipationDecision `json:"final,omitempty"`
+	ConflictReasons    []string               `json:"conflict_reasons,omitempty"`
+	EvidenceRefs       []string               `json:"evidence_refs,omitempty"`
+	ReviewStatus       string                 `json:"review_status"`
+	FinalStage         string                 `json:"final_stage"`
+	FailureReason      string                 `json:"failure_reason,omitempty"`
+	FirstLatencyMS     int64                  `json:"first_latency_ms"`
+	ReviewLatencyMS    int64                  `json:"review_latency_ms,omitempty"`
+	SemanticLimit      int                    `json:"semantic_limit"`
+	SemanticRequests   int                    `json:"semantic_requests"`
+	SemanticUnknown    int                    `json:"semantic_unknown_requests"`
+	ImageRequests      int                    `json:"image_requests"`
+	ImageUnknown       int                    `json:"image_unknown_requests"`
 }
 
 type ParticipationMessage struct {
@@ -113,6 +147,8 @@ const (
 // SnapshotInput is the exact decision input needed by the replay paths.
 // SnapshotInput 是回放路径所需的精确决策输入。
 type SnapshotInput struct {
+	DialogueVersion      int                   `json:",omitempty"`
+	DialogueMetadata     *MetadataSignals      `json:",omitempty"`
 	IntentImage          *IntentImageEvidence  `json:",omitempty"`
 	Pictures             *media.PictureSummary `json:",omitempty"`
 	WorkerAuditRunID     string                `json:",omitempty"`

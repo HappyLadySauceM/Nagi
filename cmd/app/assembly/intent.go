@@ -554,19 +554,14 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		return nil, nil, nil, nil, nil, err
 	}
 	decider, err := intentapp.NewDecider(intentapp.Options{
-		Prompts: promptService,
-		Media:   mediaService, Transcripts: transcripts, Semantic: semantic,
-		History:  historyReader{svc: conv},
-		Focus:    decisionsRepo,
-		Activity: activityReader{svc: conv},
-		Scopes:   scope,
-		Recorder: decisionsRepo,
-		Executor: executor,
-		Silences: silencesRepo,
-		Engine: intentdomain.EngineConfig{
-
-			AllowProactive: true,
-		},
+		Media: mediaService, Transcripts: transcripts, Semantic: semantic,
+		History:      historyReader{svc: conv},
+		Activity:     activityReader{svc: conv},
+		Scopes:       scope,
+		Recorder:     decisionsRepo,
+		Executor:     executor,
+		Silences:     silencesRepo,
+		Engine:       engineConfig(live),
 		HistoryLimit: live.Context.HistoryLimit,
 		Provider:     live.Intent.Provider,
 		Model:        live.Intent.Model,
@@ -610,7 +605,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 				return shadowcapture.Capture(ctx, decisionsRepo, source)
 			}),
 		AfterJobDone: func(ctx context.Context, job conversationdomain.Job) error {
-			if job.ConsentProposalID != "" || job.Kind != conversationdomain.KindGroup {
+			if job.ConsentProposalID != "" {
 				return nil
 			}
 			ids, err := repo.ConfirmedJobOutboundIDs(ctx, job)
@@ -641,15 +636,6 @@ func intentRuntime(s settingsdomain.Settings) intentapp.RuntimeConfig {
 	return intentapp.RuntimeConfig{GroupParticipation: true, Enabled: s.Intent.Enabled, AIEnabled: s.AI.Enabled, HistoryLimit: s.Context.HistoryLimit, Provider: s.Intent.Provider, Model: s.Intent.Model, Engine: engineConfig(s)}
 }
 
-// engineConfig maps the editable settings onto the scene-engine configuration.
-// The mode/threshold/wait controls land with the settings console update;
-// until then the balanced preset with proactive participation applies.
-// engineConfig 把可编辑设置映射为场景引擎配置。
-// 模式/阈值/等待的设置控件随控制台改造上线；此前使用均衡预设并允许主动参与。
-func engineConfig(current settingsdomain.Settings) intentdomain.EngineConfig {
-	engine := intentdomain.EngineConfig{
-
-		AllowProactive: true,
-	}
-	return engine
+func engineConfig(settingsdomain.Settings) intentdomain.EngineConfig {
+	return intentdomain.EngineConfig{AllowProactive: true}
 }

@@ -328,3 +328,18 @@ func TestSearXNGSettingsURL(t *testing.T) {
 		})
 	}
 }
+
+func TestObsoleteTopicSettingsAreIgnored(t *testing.T) {
+	var intent Intent
+	if err := json.Unmarshal([]byte(`{"Enabled":true,"TopicContinuationEnabled":true,"TopicIdleSeconds":7,"BotName":"Nagi","HistoryLimit":20}`), &intent); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !intent.Enabled || intent.BotName != "Nagi" || intent.HistoryLimit != 20 ||
+		strings.Contains(string(encoded), "Topic") {
+		t.Fatalf("intent = %+v, JSON = %s", intent, encoded)
+	}
+}

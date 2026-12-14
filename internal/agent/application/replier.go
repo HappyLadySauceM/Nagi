@@ -196,11 +196,13 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	defer cancelMedia()
 	ctx = observability.WithContentState(ctx)
 	ctx = memorycontracts.WithReplyJob(ctx, task.JobID, task.ClaimToken)
+	ctx = outboundcontracts.WithDecisionReplyMode(ctx, string(task.ReplyMode))
 	policy, err := r.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
 	if err != nil {
 		return fmt.Errorf("agent: resolve policy: %w", err)
 	}
-	if !policy.Enabled || !policy.StoreMessages || policy.ReplyMode == scopedomain.ModeObserveOnly {
+	if !policy.Enabled || !policy.StoreMessages || policy.ReplyMode == scopedomain.ModeObserveOnly ||
+		task.ReplyMode != "" && task.ReplyMode != policy.ReplyMode {
 		// The admin may have disabled the scope while the reply was pending.
 		// 管理员可能在回复排队期间关闭了该作用域。
 		r.logger.Info("reply dropped: scope disabled",
@@ -268,7 +270,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 
 	phaseStart = time.Now()
 	marker := ""
-	if task.ReplySemanticV3 && task.Kind == "group" && task.Message.SenderID > 0 && task.Message.SenderID != task.BotID {
+	if task.ReplyParticipation && policy.AllowHistoryRead &&
+		(task.Kind == "group" || task.Kind == "private" && task.TargetID == task.Message.SenderID) &&
+		task.Message.SenderID > 0 && task.Message.SenderID != task.BotID {
 		marker = "NAGI_FOCUS_" + uuid.NewString()
 	}
 	currentSegments := task.Segments
@@ -384,6 +388,19 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 			historyIDs = append(historyIDs, message.MessageID)
 		}
 	}
+	if len(historyIDs) > 0 {
+		latest, err := r.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
+		if err != nil {
+			return errors.Join(err, auditcontracts.FinishEvent(ctx, contextEvent, "failed", "scope_resolve_failed", map[string]any{"phase_ms": phaseMS}))
+		}
+		if !latest.Enabled || !latest.StoreMessages || latest.ReplyMode != policy.ReplyMode ||
+			!latest.AllowHistoryRead || latest.Version != policy.Version || latest.TemplateVersion != policy.TemplateVersion {
+			if err := auditcontracts.FinishEvent(ctx, contextEvent, "failed", "authorization_revoked", map[string]any{"phase_ms": phaseMS}); err != nil {
+				return err
+			}
+			return r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken)
+		}
+	}
 	if err := auditcontracts.FinishEvent(ctx, contextEvent, "succeeded", "", map[string]any{
 		"history_message_ids": historyIDs, "memory_hits": memoryHitMetadata(memories), "phase_ms": phaseMS,
 		"memory_snapshot_version": core.Version,
@@ -447,7 +464,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	var firstSent, earlyAttempted bool
 	var finishAfterTools func(context.Context) (bool, error)
-	if task.Kind == "group" && !plainReply {
+	if !plainReply {
 		checked := 0
 		finishAfterTools = func(ctx context.Context) (bool, error) {
 			toolMu.Lock()
@@ -489,7 +506,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 				if err != nil || already {
 					return err
 				}
-				firstSent, err = r.deliverReply(genCtx, task, part, "", "final:part:1")
+				firstSent, err = r.deliverReply(genCtx, task, part, "", "final:part:1", policy.AllowHistoryRead)
 				if firstSent {
 					emittedPrefix = prefix
 				}
@@ -691,8 +708,20 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	if resolveErr != nil {
 		return resolveErr
 	}
-	if !latest.Enabled || !latest.StoreMessages || latest.ReplyMode == scopedomain.ModeObserveOnly || !r.sendingAllowed(latest) {
+	if !latest.Enabled || !latest.StoreMessages || latest.ReplyMode == scopedomain.ModeObserveOnly ||
+		task.ReplyMode != "" && task.ReplyMode != latest.ReplyMode || policy.AllowHistoryRead && !latest.AllowHistoryRead || !r.sendingAllowed(latest) {
 		return r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken)
+	}
+	if firstSent && latest.AllowHistoryRead && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
+		if hint, ok := outboundcontracts.ParseInteractionFocus([]byte(suggestion), strings.TrimSpace(emittedPrefix)); ok {
+			if ledger, ok := r.outbound.(interface {
+				AttachStreamedFocus(context.Context, int64, string, outboundcontracts.InteractionFocus) error
+			}); ok {
+				if err := ledger.AttachStreamedFocus(ctx, task.JobID, task.ClaimToken, hint); err != nil {
+					r.logger.Warn("record streamed interaction focus failed", "job_id", task.JobID)
+				}
+			}
+		}
 	}
 	if result.FinishedByTools {
 		return nil
@@ -747,7 +776,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	// 来源会话已有投递记录说明该任务已经或可能在该会话发过言；再次发送最终
 	// 文本会产生用户可见的重复消息。发往其它目标不计入。
 	if firstSent {
-		sent, err := r.deliverReply(ctx, task, reply, suggestion, "final:part:2")
+		sent, err := r.deliverReply(ctx, task, reply, suggestion, "final:part:2", policy.AllowHistoryRead)
 		if sent && err == nil {
 			r.noteDeliveredMemoryUse(emittedPrefix+reply, task.Message.Text, memories, profile)
 		}
@@ -763,7 +792,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 		return nil
 	}
 
-	sent, err := r.deliverReply(ctx, task, reply, suggestion, "final")
+	sent, err := r.deliverReply(ctx, task, reply, suggestion, "final", policy.AllowHistoryRead)
 	if sent && err == nil {
 		r.noteDeliveredMemoryUse(reply, task.Message.Text, memories, profile)
 	}
@@ -808,7 +837,7 @@ func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefi
 	return part, first + "\n\n"
 }
 
-func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, reply, suggestion, slot string) (bool, error) {
+func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, reply, suggestion, slot string, historyAllowed bool) (bool, error) {
 	tracer := otel.Tracer("github.com/HappyLadySauceM/Nagi/internal/agent")
 	reserveCtx, reserveSpan := tracer.Start(ctx, "nagi.outbound.reserve")
 	readyAt := time.Now()
@@ -899,7 +928,8 @@ func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, repl
 		if err != nil {
 			return err
 		}
-		if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly || !r.sendingAllowed(current) {
+		if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly ||
+			task.ReplyMode != "" && task.ReplyMode != current.ReplyMode || historyAllowed && !current.AllowHistoryRead || !r.sendingAllowed(current) {
 			if err := r.recordDenied(ctx, task.JobID, "authorization_revoked", task.ClaimToken); err != nil {
 				return err
 			}
@@ -1038,7 +1068,10 @@ func splitFinalFocus(text, marker string) (string, string) {
 			}
 			return strings.TrimRight(text[:offset], "\r\n"), ""
 		}
-		if !more && strings.HasPrefix(trimmed, "NAGI_FOCUS_") && strings.HasPrefix(marker, trimmed) {
+		if index := strings.Index(line, "NAGI_FOCUS_"); index >= 0 {
+			return strings.TrimSpace(text[:offset+index]), ""
+		}
+		if !more && strings.HasPrefix(trimmed, "NAGI_") && strings.HasPrefix(marker, trimmed) {
 			return strings.TrimRight(text[:offset], "\r\n"), ""
 		}
 		offset += len(line) + 1

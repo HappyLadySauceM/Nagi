@@ -64,16 +64,17 @@ func TestCommittedReplyInputRequiresSameSpeakerAndBothReferences(t *testing.T) {
 				t.Fatal(err)
 			}
 			freeze.First.Response = string(raw)
+			freeze.Dialogue = &d.DialogueAudit{FinalStage: "first"}
 			probe := &replyInputDecisionProbe{}
 			decider := &Decider{recorder: probe}
 			task := d.Task{BotID: 1, Message: d.Message{RowID: 110, MessageID: 111, SenderID: sender, Text: "更详细一点"}, Segments: tc.segments}
 			final := d.FinalDecision{RunID: "recorded", Snapshot: &d.DecisionSnapshot{
 				Input:          d.SnapshotInput{GroupParticipationFreeze: freeze},
-				Classification: d.Classification{Available: true},
+				Classification: ParseGroupParticipation(window, raw),
 			}}
 			if tc.name == "stop" || tc.name == "unbound stop" {
 				final.ReasonCode = d.ReasonStopRequested
-				final.Snapshot.Classification.GroupParticipation = &d.GroupParticipationResult{PendingRequestBound: tc.name == "stop"}
+				final.Snapshot.Classification.GroupParticipation.PendingRequestBound = tc.name == "stop"
 			}
 			if err := decider.applyCommittedReplyInput(t.Context(), task, final); err != nil {
 				t.Fatal(err)
@@ -100,10 +101,11 @@ func TestCommittedReplyInputUsesVerifiedNameWithoutChangingFrozenResponse(t *tes
 			{ID: "m1", Sender: "member_1", rowID: 100, PlatformMessageID: 101, senderID: 12},
 			{ID: "m2", Sender: "member_1", rowID: 110, PlatformMessageID: 111, senderID: 12, Text: text},
 		}}
-	name := inspectParticipationName(text, window.SelfNames)
+	name := inspectParticipationName(text, window.SelfNames, true)
 	window.NameAddress = &name
 	freeze := FreezeParticipationWindow(window)
 	freeze.PendingReplyInputJobID, freeze.First.Response = 71, raw
+	freeze.Dialogue = &d.DialogueAudit{FinalStage: "first"}
 	cls := ParseGroupParticipation(window, []byte(raw))
 	if !cls.GroupParticipation.PendingRequestBound || cls.GroupParticipation.Addressee != "bot" {
 		t.Fatalf("原请求或最终收话人未绑定: %+v", cls.GroupParticipation)
@@ -147,6 +149,7 @@ func TestCommittedReplyInputDoesNotCancelFromBareForeignMention(t *testing.T) {
 		}}
 	freeze := FreezeParticipationWindow(window)
 	freeze.PendingReplyInputJobID, freeze.First.Response = 71, raw
+	freeze.Dialogue = &d.DialogueAudit{FinalStage: "first"}
 	answer := ParseGroupParticipation(window, []byte(raw))
 	if p := answer.GroupParticipation; p.Addressee != "other" || p.ModelAddressee != "bot" || !p.PendingRequestBound {
 		t.Fatalf("缺少协议寻址与模型的分歧: %+v", p)

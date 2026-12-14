@@ -147,6 +147,9 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			bot, target, sender, platform := int64(7710+i), int64(90001), int64(90002), int64(90003)
+			if test.kind == "private" {
+				target = sender
+			}
 			scopeType := scopedomain.ScopeType(test.kind)
 			policy := scopedomain.Default(scopeType, target)
 			policy.Enabled, policy.StoreMessages, policy.ReplyMode = true, true, scopedomain.ModeIntentBased
@@ -164,7 +167,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				Scan(&message.RowID, &message.CreatedAt))
 			task := intentdomain.Task{BotID: bot, TargetID: target, Kind: test.kind, ConversationID: ingest.ConversationID, JobID: ingest.JobID,
 				Message: message, Segments: segments, ClaimToken: dbtest.Claim(t, pool, ingest.JobID)}
-			in := intentdomain.Input{Policy: policy, Task: task, Now: time.Now(), GroupParticipation: test.kind == "group",
+			in := intentdomain.Input{Policy: policy, Task: task, Now: time.Now(), GroupParticipation: true,
 				CallIdentity: &intentdomain.CallIdentity{BotID: bot, CallName: "测试助手"}}
 			answer, err := router.Decide(ctx, in)
 			must(err)

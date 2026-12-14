@@ -653,7 +653,7 @@ func (f rolloutClassifier) Decide(_ context.Context, in intentdomain.Input) (int
 	return intentdomain.Unavailable("classification_call_failed", 0, 0), nil
 }
 
-func TestWorkerUsesOnlyGroupParticipation(t *testing.T) {
+func TestWorkerUsesUnifiedParticipation(t *testing.T) {
 	live := settingsdomain.Settings{}
 	live.Intent.Enabled = true
 	live.AI.Enabled = true
@@ -663,7 +663,7 @@ func TestWorkerUsesOnlyGroupParticipation(t *testing.T) {
 		bot, group   int64
 		listed, want bool
 	}{
-		{"default", "group", 1, 20, false, true}, {"listed", "group", 1, 20, true, true}, {"other account", "group", 2, 20, true, true}, {"other group", "group", 1, 21, true, true}, {"private", "private", 1, 20, true, false}, {"legacy list removed", "group", 1, 20, false, true},
+		{"default", "group", 1, 20, false, true}, {"listed", "group", 1, 20, true, true}, {"other account", "group", 2, 20, true, true}, {"other group", "group", 1, 21, true, true}, {"private", "private", 1, 2, true, true}, {"legacy list removed", "group", 1, 20, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.listed {

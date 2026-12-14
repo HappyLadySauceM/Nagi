@@ -136,6 +136,9 @@ func SendPublic(ctx context.Context, opts Options, c ob.PublicCommand, send func
 		action.Params["message"] = ob.WireSegments(c.Segments)
 	}
 	text := ob.PlainText(segments)
+	if strings.Contains(text, "NAGI_FOCUS_") {
+		return pc.SendReceipt{}, pa.Denied("发送正文不能包含内部回合标记")
+	}
 	metadata := map[string]any{"params": action.Params, "segments": ob.WireSegments(segments)}
 	if kind == scope.Kind && target == scope.TargetID && c.Name == ob.ActionSendMessage && !mc.CrossGroupReadUsed(ctx) {
 		if focus, ok := oc.FocusSuggestion(ctx, text); ok {

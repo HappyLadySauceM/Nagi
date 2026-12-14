@@ -2,7 +2,6 @@ package application
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"os"
 	"testing"
@@ -34,52 +33,21 @@ type conversationCase struct {
 	Mention     int64
 	Resolved    float64
 }
-type replayPolicy struct{ fakeAuthorizer }
 
-func (r replayPolicy) Resolve(ctx context.Context, botID int64, scopeType scopedomain.ScopeType, scopeID int64) (scopedomain.Policy, error) {
-	policy, err := r.fakeAuthorizer.Resolve(ctx, botID, scopeType, scopeID)
-	policy.StoreMessages, policy.AllowHistoryRead = true, true
-	return policy, err
-}
-
-type replayReceipts struct {
-	turns []replayTurn
-	now   time.Time
-}
-
-func (r replayReceipts) ConfirmedFocus(_ context.Context, task domain.Task) (*domain.FocusTurn, error) {
-	for i := len(r.turns) - 1; i >= 0; i-- {
-		turn := r.turns[i]
-		if turn.Sender == task.BotID && turn.To == task.Message.SenderID && turn.Sent != nil && *turn.Sent {
-			return &domain.FocusTurn{Text: turn.Text, SentAt: r.now.Add(-time.Duration(turn.Age) * time.Second), MessageID: int64(i + 1)}, nil
-		}
+func historicalSceneInput(task domain.Task, history []domain.Message, allowReply bool) domain.Input {
+	return domain.Input{
+		Task: task, Recent: history, Now: task.Message.CreatedAt,
+		Engine: domain.EngineConfig{AllowProactive: true},
+		Policy: scopedomain.Policy{
+			Enabled: true, ReplyMode: scopedomain.ModeIntentBased, StoreMessages: true, AllowHistoryRead: true,
+			ToolPermissions: map[string]bool{"qq.reply.current": allowReply},
+		},
+		CallIdentity: &domain.CallIdentity{BotID: task.BotID, CallName: "小助手", QQNickname: "群机器人"},
 	}
-	return nil, nil
 }
 
-type replayMessages []domain.Message
-
-func (r replayMessages) RecentIntentMessages(context.Context, string, int) ([]domain.Message, error) {
-	return r, nil
-}
-func (r replayMessages) RecentGroupIntentMessages(context.Context, domain.Task, time.Duration, int) ([]domain.Message, error) {
-	return r, nil
-}
-
-func runConversationCase(t *testing.T, c conversationCase) domain.FinalDecision {
-	t.Helper()
-	h := newEngineHarness(t)
-	now := time.Now().UTC()
-	h.decider.scopes = replayPolicy{}
-	h.decider.focus = replayReceipts{turns: c.History, now: now}
-	history := replayMessages{}
-	for i, v := range c.History {
-		if v.Sent != nil && !*v.Sent {
-			continue
-		}
-		history = append(history, domain.Message{RowID: int64(i + 1), MessageID: int64(i + 1), SenderID: v.Sender, IsBot: v.Sender == 100, Text: v.Text, CreatedAt: now.Add(-time.Duration(v.Age) * time.Second)})
-	}
-	h.decider.history = history
+func runConversationCase(c conversationCase) domain.FinalDecision {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	task := groupTask(100)
 	task.Message.CreatedAt = now
 	task.Message.SenderID = c.Current.Sender
@@ -91,26 +59,38 @@ func runConversationCase(t *testing.T, c conversationCase) domain.FinalDecision 
 		task.Segments = append(task.Segments, ob.Segment{Type: ob.SegImage})
 	}
 	if c.Current.Text != "" {
-		task.Segments = append(task.Segments, ob.Segment{Type: ob.SegText, Data: map[string]string{"text": c.Current.Text}})
+		task.Segments = append(task.Segments, ob.Text(c.Current.Text))
 	}
+
+	var focus *domain.FocusTurn
+	var history []domain.Message
+	for i, turn := range c.History {
+		if turn.Sent != nil && !*turn.Sent {
+			continue
+		}
+		id := int64(i + 1)
+		sentAt := now.Add(-time.Duration(turn.Age) * time.Second)
+		isBot := turn.Sender == task.BotID
+		history = append(history, domain.Message{RowID: id, MessageID: id, SenderID: turn.Sender, IsBot: isBot, Text: turn.Text, CreatedAt: sentAt})
+		if isBot && turn.To == task.Message.SenderID && turn.Sent != nil {
+			focus = &domain.FocusTurn{Text: turn.Text, SentAt: sentAt, MessageID: id}
+		}
+	}
+	in := historicalSceneInput(task, history, false)
+	in.Focus = focus
 	classification := sceneAnswer(c.Classifier.Scene, func(s *domain.Classification) {
 		s.Target = c.Classifier.Target
 		s.FocusRelation = c.Classifier.Relation
 		s.AlreadyResolved = c.Resolved
 	})
-	h.classifier.answer = []domain.Classification{classification}
 	if c.Unavailable {
-		h.classifier.answer = nil
+		classification = domain.Classification{}
 	}
-	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
-		t.Fatal(err)
-	}
-	if len(h.recorder.decisions) == 0 {
-		t.Fatal("missing decision")
-	}
-	return h.recorder.decisions[len(h.recorder.decisions)-1]
+	return evaluateHistoricalScene(in, classification)
 }
 
+// TestConversationReplay checks historical scene rules against offline conversation fixtures.
+// TestConversationReplay 使用离线对话样例核对历史场景规则。
 func TestConversationReplay(t *testing.T) {
 	f, err := os.Open("testdata/conversation-replay/cases.jsonl")
 	if err != nil {
@@ -136,7 +116,7 @@ func TestConversationReplay(t *testing.T) {
 		seen[c.ID] = true
 		categories[c.Category] = true
 		t.Run(c.ID, func(t *testing.T) {
-			actual := runConversationCase(t, c)
+			actual := runConversationCase(c)
 			totals[c.Source]++
 			if c.Want == actual.Decision {
 				hits[c.Source]++
@@ -156,4 +136,16 @@ func TestConversationReplay(t *testing.T) {
 	for _, k := range []string{"reported_excerpt", "synthetic"} {
 		t.Logf("fixture agreement %s %d/%d", k, hits[k], totals[k])
 	}
+}
+
+// evaluateHistoricalScene applies the domain rules and their scoring fall-through to offline fixtures.
+// evaluateHistoricalScene 对离线样例应用领域规则，并在规则未给出结论时评分。
+func evaluateHistoricalScene(in domain.Input, cls domain.Classification) domain.FinalDecision {
+	meta := ParticipationMetadata(in)
+	rule := domain.EvaluateHardRules(in, cls, meta)
+	decision := domain.FinalDecision{Decision: rule.Action, ReasonCode: rule.ReasonCode, ControlTask: rule.TaskAction}
+	if rule.ReasonCode == "" && cls.Available {
+		_, decision.Decision, decision.ReasonCode = domain.ScoreDecision(in, cls, meta)
+	}
+	return decision
 }

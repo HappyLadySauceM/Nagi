@@ -21,7 +21,6 @@ import (
 	"strings"
 	"time"
 
-	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	infra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -78,7 +77,6 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 		senders := map[string]int64{"Nagi": 1}
 		messages := map[string]int64{}
 		prevMS := int64(0)
-		var replayMessages []domain.Message
 		for i, m := range c.Messages {
 			if m.ID == "" || messages[m.ID] != 0 || m.Sender == "" || m.Text == "" || m.AtMS == nil || *m.AtMS < prevMS || *m.AtMS > *c.DecisionAtMS {
 				return nil, errors.New("invalid pilot message or future context")
@@ -112,7 +110,6 @@ func pilotSnapshots(input []byte) ([]experimentCase, error) {
 			segments = append(segments, ob.Text(m.Text))
 			messages[m.ID] = int64(i + 1)
 			msg := domain.Message{RowID: messages[m.ID], MessageID: messages[m.ID], SenderID: senders[m.Sender], IsBot: m.Sender == "Nagi", Text: m.Text, CreatedAt: time.UnixMilli(*m.AtMS).UTC(), Segments: segments}
-			replayMessages = append(replayMessages, msg)
 			if m.ID == c.TriggerID {
 				in.Task = domain.Task{JobID: 1, BotID: 1, Kind: "group", TargetID: 1, ConversationID: c.ID, Message: msg, Segments: segments}
 			} else if in.Task.Message.MessageID == 0 {
@@ -199,59 +196,12 @@ func experimentBatch(path, manifest, approved string) ([]experimentCase, string,
 	return batch, digest, nil
 }
 
-// pilotReplay supplies frozen synthetic context and rejects business-state access.
-// pilotReplay 只提供冻结的合成上下文，拒绝读写业务状态。
-type pilotReplay struct{ snapshot domain.DecisionSnapshot }
-
-func (p *pilotReplay) Snapshot(context.Context, int64) (domain.DecisionSnapshot, error) {
-	return p.snapshot, nil
-}
-func (*pilotReplay) Resolve(context.Context, int64, scope.ScopeType, int64) (scope.Policy, error) {
-	return scope.Policy{}, errors.New("pilot cannot resolve live policy")
-}
-func (*pilotReplay) Record(context.Context, int64, domain.FinalDecision, ...string) error {
-	return errors.New("pilot cannot persist decisions")
+type experimentModel interface {
+	participationModel
+	DecideV3(context.Context, domain.SemanticV3Input) (domain.SemanticV3Result, error)
 }
 
-type pilotClassifier struct {
-	client interface {
-		participationModel
-		app.SemanticDecider
-		DecideV3(context.Context, domain.SemanticV3Input) (domain.SemanticV3Result, error)
-	}
-	answer domain.Classification
-	input  *domain.SemanticV3Input
-	v3     domain.SemanticV3Result
-}
-
-func (p *pilotClassifier) Decide(ctx context.Context, in domain.Input) (domain.Classification, error) {
-	if p.input != nil {
-		v, err := p.client.DecideV3(ctx, *p.input)
-		p.v3 = v
-		answer := domain.Classification{Usage: v.Usage, ModelEvidence: domain.ClassificationEvidence{Target: v.Prediction.Target, FocusRelation: v.Prediction.FocusRelation, Partial: v.Status == "partial", CallFailed: err != nil}}
-		p.answer = answer
-		if err != nil {
-			return answer, err
-		}
-		if v.Status != "complete" || v.Prediction.Resolution == "unknown" {
-			return answer, errors.New("unavailable V3 policy input")
-		}
-		q := v.Prediction
-		answer.Available = true
-		answer.PrimaryScene = q.PrimaryScene
-		answer.Target = q.Target
-		answer.FocusRelation = q.FocusRelation
-		answer.MessageState = q.MessageState
-		answer.Control = q.Control
-		answer.Confidence = *q.Confidence
-		answer.AlreadyResolved = map[string]float64{"resolved": 1, "partial": 0.5, "unresolved": 0}[q.Resolution]
-		p.answer = answer
-		return answer, nil
-	}
-	answer, err := p.client.Decide(ctx, in)
-	p.answer = answer
-	return answer, err
-}
+var errPilotBudget = errors.New("pilot request budget exhausted")
 
 // pilotTransport enforces the cap at HTTP dispatch and hashes the exact adapter payload.
 // pilotTransport 在 HTTP 分发处限制次数，记录实际适配器请求体的摘要。
@@ -269,7 +219,7 @@ func (t *pilotTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("dispatch differs from approved experiment endpoint")
 	}
 	if t.calls >= t.limit {
-		return nil, errors.New("pilot request budget exhausted")
+		return nil, errPilotBudget
 	}
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -336,11 +286,11 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	outputLimit := flags.Int("max-output-tokens", 512, "OpenAI compatible output token budget per request (1..4096)")
 	noThink := flags.Bool("hy4-no-think", false, "request HY4 flash direct responses for the frozen image experiment")
 	allowInternalHTTP := flags.Bool("allow-internal-http", false, "use an explicitly approved .local HTTP gateway for the frozen synthetic image pair")
-	provider := flags.String("provider", "openai-compatible", "openai-compatible or systemone")
+	provider := flags.String("provider", "", "systemone for E3, openai-compatible or systemone for E2")
 	endpoint := flags.String("endpoint", "", "authorized OpenAI-compatible chat completions URL")
 	model := flags.String("model", "", "provider model identifier")
 	mode := flags.String("mode", "", "stub or model")
-	variant := flags.String("variant", "E0", "E0 baseline, E2 semantic V3 or E3 GroupParticipation")
+	variant := flags.String("variant", "E0", "E0 retired, E2 V3 diagnostics or E3 dialogue")
 	settingsRevision := flags.Int64("settings-revision", 0, "saved settings revision used to select the E3 model, if known")
 	turnInputs := flags.String("turn-inputs", "", "frozen synthetic turn-link input JSONL; E3 only")
 	dataset := flags.String("dataset-file", "", "frozen dataset JSONL")
@@ -353,6 +303,15 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if flags.NArg() != 0 || strings.TrimSpace(*model) == "" || (*mode != "stub" && *mode != "model") || *limit <= 0 {
 		return errors.New("experiment requires --mode stub|model, --endpoint, --model and positive --max-requests")
+	}
+	if *provider == "" {
+		*provider = "openai-compatible"
+		if *variant == "E3" {
+			*provider = "systemone"
+		}
+	}
+	if *variant == "E3" && *provider != "systemone" {
+		return errors.New("E3 requires the production SystemOne protocol")
 	}
 	if *noThink && (*imageDir == "" || *provider != "openai-compatible" || !strings.HasSuffix(*model, "hy4-flash")) {
 		return errors.New("HY4 direct mode requires the HY4 flash image experiment")
@@ -421,22 +380,16 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	if *mode == "model" {
 		cfg.APIKey = os.Getenv("NAGI_EVAL_MODEL_API_KEY")
 	}
-	classifier := &pilotClassifier{client: &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
+	var client experimentModel = &infra.LocalClient{Config: cfg, Client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if *provider == "systemone" {
 		cfg.Transport = transport
-		classifier.client, err = infra.NewSystemOneClient(cfg, logger)
+		client, err = infra.NewSystemOneClient(cfg, logger)
 		if err != nil {
 			return err
 		}
 	}
-	store := &pilotReplay{}
 	engine := domain.EngineConfig{AllowProactive: true}
-	decider, err := app.NewDecider(app.Options{Logger: logger, Scopes: store, Recorder: store, Semantic: classifier, Engine: engine})
-	if err != nil {
-		return err
-	}
-	replay := app.NewReplayService(decider, nil, store)
 	runID := uuid.NewString()
 	startedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	destinationHash := fmt.Sprintf("%x", sha256.Sum256([]byte(u.String())))
@@ -455,13 +408,8 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	incomplete := 0
 	for _, s := range batch {
-		if s.proactive != nil && *s.proactive != engine.AllowProactive {
+		if s.proactive != nil {
 			engine.AllowProactive = *s.proactive
-			decider, err = app.NewDecider(app.Options{Logger: logger, Scopes: store, Recorder: store, Semantic: classifier, Engine: engine})
-			if err != nil {
-				return err
-			}
-			replay = app.NewReplayService(decider, nil, store)
 		}
 		row := map[string]any{
 			"id": s.RunID, "runId": runID, "startedAt": startedAt, "variant": *variant, "source": s.source, "split": s.split,
@@ -480,7 +428,6 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			delete(row, "maxOutputTokens")
 		}
 		if *variant == "E2" {
-			classifier.input = &s.semantic
 			row["prompt"] = domain.SemanticV3Schema
 			row["promptHash"] = infra.SemanticV3PromptHash()
 			if *provider == "systemone" {
@@ -494,24 +441,33 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			s.Input.Activity = domain.BotActivity{Known: true}
 			row["policy"] = domain.GroupParticipationVersion
 			row["allowProactive"] = engine.AllowProactive
-			row["prompt"] = "GroupParticipation"
-			row["decisionTimeoutMs"] = 8000
+			row["prompt"] = "DialogueParticipation/SystemOne"
+			row["observationKind"] = "model_rerun"
+			if *mode == "stub" {
+				row["observationKind"] = "stub"
+			}
+			row["conversationKind"] = s.Input.Task.Kind
+			row["firstTimeoutMs"] = experimentFirstTimeout.Milliseconds()
+			row["reviewTimeoutMs"] = experimentReviewTimeout.Milliseconds()
 			if *settingsRevision > 0 {
 				row["settingsRevision"] = *settingsRevision
 			}
-			row["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(app.GroupParticipationPrompt)))
+		}
+		if *variant != "E3" {
+			row["policy"], row["comparisonStatus"] = "unknown", "retired_policy"
 		}
 		if ctx.Err() != nil {
 			row["status"] = "cancelled"
-		} else if s.source == "real" && (*variant == "E0" || *variant == "E3") {
+		} else if (s.source == "real" && *variant == "E0") || (s.source != "synthetic" && *variant == "E3") {
 			row["status"] = "skipped"
 			row["skipReason"] = "missing_historical_decision_snapshot"
 			if *variant == "E0" {
 				row["policy"], row["prompt"] = "unknown", "unknown"
 			}
+		} else if *variant == "E0" {
+			row["status"], row["skipReason"] = "skipped", "retired_intent_policy"
+			row["prompt"] = "unknown"
 		} else if transport.calls < transport.limit {
-			store.snapshot = s.DecisionSnapshot
-			classifier.answer = domain.Classification{}
 			before := transport.calls
 			transport.payloadHash = ""
 			transport.shape = "not_dispatched"
@@ -522,25 +478,30 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 			var decision, reason string
 			var complete bool
 			var callErr error
-			var window app.RelationShadowInput
+			var v3 domain.SemanticV3Result
 			if *variant == "E3" {
-				answer, window, callErr = classifySyntheticParticipation(ctx, classifier.client, s)
-				if callErr == nil && answer.Available {
-					snapshot := s.DecisionSnapshot
-					snapshot.Classification = answer
-					snapshot.Input.Engine = engine
-					var action domain.Decision
-					action, reason, callErr = app.ShadowGroupDecision(s.Input.Task.BotID, s.Input.Task.TargetID, snapshot, domain.MetadataSignals{})
-					decision, complete = string(action), callErr == nil
-				}
+				var rule domain.HardRule
+				answer, rule, callErr = classifySyntheticParticipation(ctx, client, s, engine, transport, row)
+				decision, reason, complete = string(rule.Action), rule.ReasonCode, answer.Available
 			} else {
-				result, err := replay.ReplayModel(ctx, 1)
-				answer, callErr = classifier.answer, err
-				decision, reason = result.Summary.Decision, result.Summary.ReasonCode
-				complete = result.Replay != nil && result.Replay.Status == "completed"
+				v3, callErr = client.DecideV3(ctx, s.semantic)
+				answer.Usage = v3.Usage
+				answer.ModelEvidence = domain.ClassificationEvidence{
+					Target: v3.Prediction.Target, FocusRelation: v3.Prediction.FocusRelation,
+					Partial: v3.Status == "partial", CallFailed: callErr != nil && transport.status != http.StatusOK,
+				}
 			}
 			row["latencyMs"], row["requests"], row["payloadSHA256"], row["httpStatus"] = time.Since(start).Milliseconds(), transport.calls-before, transport.payloadHash, transport.status
 			row["inputTokens"], row["outputTokens"] = answer.Usage.InputValue(), answer.Usage.OutputValue()
+			if *variant == "E3" {
+				dispatched := int64(transport.calls - before)
+				if answer.Usage.InputResponses != dispatched {
+					row["inputTokens"] = nil
+				}
+				if answer.Usage.OutputResponses != dispatched {
+					row["outputTokens"] = nil
+				}
+			}
 			if answer.ModelEvidence.FocusRelation != "" {
 				row["focusRelation"] = answer.ModelEvidence.FocusRelation
 			}
@@ -548,12 +509,11 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				row["target"] = answer.ModelEvidence.Target
 			}
 			if *variant == "E2" {
-				row["semanticStatus"] = classifier.v3.Status
-				row["semantic"] = classifier.v3.Prediction
-				row["issues"] = classifier.v3.Issues
+				row["semanticStatus"] = v3.Status
+				row["semantic"] = v3.Prediction
+				row["issues"] = v3.Issues
 			}
 			if *variant == "E3" {
-				writeParticipationObservation(row, s, window, answer)
 				if answer.FailureCode != "" {
 					row["classificationFailure"] = answer.FailureCode
 				}
@@ -567,7 +527,7 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				}
 			}
 			switch {
-			case *variant == "E2" && classifier.v3.Status == "skipped":
+			case *variant == "E2" && v3.Status == "skipped":
 				row["status"] = "input_skipped"
 			case callErr == nil && answer.Available && complete:
 				switch domain.Decision(decision) {
@@ -578,8 +538,8 @@ func runExperiment(ctx context.Context, args []string, out io.Writer) error {
 				}
 			case ctx.Err() != nil:
 				row["status"] = "cancelled"
-			case *variant == "E2" && classifier.v3.Status == "complete" && !answer.Available:
-				row["status"] = "policy_unavailable"
+			case *variant == "E2" && v3.Status == "complete":
+				row["status"], row["failureReason"] = "policy_unavailable", domain.RetiredIntentPolicy
 			case answer.ModelEvidence.Partial:
 				row["status"] = "partial"
 			case answer.ModelEvidence.CallFailed:

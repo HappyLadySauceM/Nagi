@@ -152,16 +152,16 @@ func TestRelationShadowProjectedTurnChain(t *testing.T) {
 				return state
 			}
 			before := decisionState()
-			source := ii.RelationShadowSource{BotID: bot, GroupID: group, ConversationID: conversationID, OwnerSenderID: owner, CurrentMessageRowID: triggerID}
+			source := ii.RelationShadowSource{BotID: bot, Kind: "group", TargetID: group, ConversationID: conversationID, OwnerSenderID: owner, CurrentMessageRowID: triggerID}
 			input, err := shadowcapture.Capture(ctx, decisions, source)
 			must(err)
 			foreignSource := source
-			foreignSource.GroupID, foreignSource.ConversationID, foreignSource.OwnerSenderID, foreignSource.CurrentMessageRowID = group+1, foreign.ConversationID, other, foreign.MessageID
+			foreignSource.TargetID, foreignSource.ConversationID, foreignSource.OwnerSenderID, foreignSource.CurrentMessageRowID = group+1, foreign.ConversationID, other, foreign.MessageID
 			if _, err := shadowcapture.Capture(ctx, decisions, foreignSource); err == nil {
 				t.Fatal("capture admitted an unauthorized conversation")
 			}
 			want := intent.RelationShadowInput{
-				SelfSender: "agent", TriggerID: "m4",
+				ConversationKind: "group", HistoryAllowed: true, SelfSender: "agent", TriggerID: "m4",
 				Messages: []intent.RelationShadowMessage{
 					{ID: "m1", Sender: "member_1", Text: sourceText, AtMS: sourceAt.Sub(triggerAt).Milliseconds(), QQ: intent.RelationShadowQQFacts{Mentions: []string{"agent"}}},
 					{ID: "m2", Sender: "agent", Text: answerText, AtMS: replyAt.Sub(triggerAt).Milliseconds(), QQ: intent.RelationShadowQQFacts{Replies: []string{"m1"}}},

@@ -15,13 +15,17 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
+	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
+	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
@@ -330,7 +334,7 @@ func TestGroupSourceRecallFromOneBot(t *testing.T) {
 		t.Fatalf("recovered receipt=%s/%d", status, receipt)
 	}
 	check := ingest(group, sender, -108, "[CQ:reply,id=107] 看看是否复活")
-	active, err := freshJournal.ActiveInteractions(ctx, intentcontracts.InteractionQuery{BotID: bot, GroupID: group,
+	active, err := freshJournal.ActiveInteractions(ctx, intentcontracts.InteractionQuery{BotID: bot, Kind: "group", TargetID: group,
 		ConversationID: check.conversation, OwnerSenderID: sender, CurrentMessageRowID: check.row})
 	must(err)
 	if len(active) != 0 {
@@ -352,4 +356,116 @@ func TestGroupSourceRecallFromOneBot(t *testing.T) {
 	if started, err := freshJournal.BeginDecisionReply(ctx, followup, runID); err != nil || started {
 		t.Fatalf("late receipt authorized a new continuation: %t / %v", started, err)
 	}
+}
+
+func TestPrivateRecallBlocksPreparedReplyAndKeepsOtherScopes(t *testing.T) {
+	ctx := t.Context()
+	pool := isolatedE4WorkerPool(t, ctx)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
+	repo, err := conversationinfra.NewRepo(pool)
+	must(err)
+	conversations, err := conversationapp.NewService(repo, logger)
+	must(err)
+	scopesRepo, err := scopeinfra.NewRepo(pool)
+	must(err)
+	scopes, err := scopeapp.NewService(scopesRepo)
+	must(err)
+	ingress, err := conversationinfra.NewIngress(conversations, scopes, nil, logger)
+	must(err)
+	const bot, peer, sibling, platform = int64(6891), int64(6892), int64(6893), int64(-6894)
+	ingest := func(kind conversationdomain.Kind, target, sender int64) conversationdomain.IngestResult {
+		t.Helper()
+		result, err := conversations.Ingest(ctx, conversationdomain.IngestInput{
+			BotID: bot, Kind: kind, TargetID: target, SenderID: sender, PlatformMessageID: platform, Text: "fixture"})
+		must(err)
+		return result
+	}
+	private := ingest(conversationdomain.KindPrivate, peer, peer)
+	sameIDInGroup := ingest(conversationdomain.KindGroup, peer, peer)
+	sameIDFromOtherPeer := ingest(conversationdomain.KindPrivate, sibling, sibling)
+	otherSender, err := conversations.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.KindPrivate,
+		TargetID: sibling + 1, SenderID: peer, PlatformMessageID: platform - 1, Text: "a persisted inbound with no matching peer identity"})
+	if err != nil || otherSender.MessageID == 0 {
+		t.Fatalf("an unmatched peer should not inherit the failed dedup lookup: %+v %v", otherSender, err)
+	}
+
+	claim := dbtest.Claim(t, pool, private.JobID)
+	book, err := outboundinfra.NewRepo(pool)
+	must(err)
+	prepared, err := book.Reserve(ctx, outbound.ReserveInput{BotID: bot, JobID: private.JobID, ClaimToken: claim,
+		ConversationID: private.ConversationID, ToolCallID: "final", Text: "prepared", Limits: outbound.Limits{MaxMessages: 2}})
+	must(err)
+	notice := ob.Event{Post: ob.PostNotice, SelfID: ob.BotID(bot), UserID: ob.UserID(peer), MessageID: ob.MessageID(platform),
+		Extra: map[string]any{"notice_type": string(ob.NoticeFriendRecall)}}
+	if !ingress.Match(notice) {
+		t.Fatal("friend recall was not registered at ingress")
+	}
+	must(ingress.Handle(ctx, ob.BotID(bot), notice))
+	must(ingress.Handle(ctx, ob.BotID(bot), notice))
+
+	var gate *outbound.GateError
+	if err := book.MarkSending(ctx, prepared.ID, claim); !errors.As(err, &gate) || gate.Reason != "source_recalled" {
+		t.Fatalf("prepared private reply crossed the recall gate: %v", err)
+	}
+	var reserved int
+	must(pool.QueryRow(ctx, `SELECT reserved_messages FROM agent_run_budgets WHERE job_id=$1`, private.JobID).Scan(&reserved))
+	if reserved != 0 {
+		t.Fatalf("revoked reply kept %d pending reservations", reserved)
+	}
+	recent, err := conversations.RecentMessages(ctx, private.ConversationID, 5)
+	must(err)
+	if len(recent) != 0 {
+		t.Fatal("private recall remained in authorized history")
+	}
+	for _, job := range []int64{sameIDInGroup.JobID, sameIDFromOtherPeer.JobID} {
+		var recalled bool
+		var status string
+		must(pool.QueryRow(ctx, `SELECT source_recalled,status FROM message_jobs WHERE id=$1`, job).Scan(&recalled, &status))
+		if recalled || status != "pending" {
+			t.Fatalf("friend recall escaped the private peer: job=%d status=%s", job, status)
+		}
+	}
+	if duplicate := ingest(conversationdomain.KindPrivate, peer, peer); !duplicate.Duplicate {
+		t.Fatal("duplicate withdrawn input created a new job")
+	}
+	policy := scope.Default(scope.ScopePrivate, peer)
+	policy.Enabled, policy.StoreMessages = true, true
+	must(scopesRepo.Upsert(ctx, bot, policy))
+	early := notice
+	early.MessageID = ob.MessageID(platform - 1)
+	must(ingress.Handle(ctx, ob.BotID(bot), early))
+	must(ingress.Handle(ctx, ob.BotID(bot), early))
+	arrived, err := conversations.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.KindPrivate,
+		TargetID: peer, SenderID: peer, PlatformMessageID: int64(early.MessageID), Text: "withdrawn before ingest"})
+	must(err)
+	var text, status string
+	must(pool.QueryRow(ctx, `SELECT m.text_content,j.status FROM message_jobs j JOIN messages m ON j.incoming_message_id=m.id
+ WHERE j.id=$1 AND j.source_recalled`, arrived.JobID).Scan(&text, &status))
+	if !arrived.SourceRecalled || text != "" || status != "cancelled" {
+		t.Fatalf("late private event survived its recall: status=%s text_bytes=%d", status, len(text))
+	}
+	denied := early
+	denied.UserID = ob.UserID(sibling)
+	must(ingress.Handle(ctx, ob.BotID(bot), denied))
+	n, err := pool.Client.PrivateSourceRecall.Query().Count(ctx)
+	must(err)
+	if n != 1 {
+		t.Fatalf("duplicate or unapproved recall was stored: %d markers", n)
+	}
+	_, err = pool.Exec(ctx, `UPDATE private_source_recalls SET received_at=$1 WHERE bot_id=$2 AND peer_id=$3`, time.Now().AddDate(0, 0, -2), bot, peer)
+	must(err)
+	_, err = conversations.PurgeBefore(ctx, time.Now().AddDate(0, 0, -1), 10)
+	must(err)
+	markers, err := pool.Client.PrivateSourceRecall.Query().Count(ctx)
+	must(err)
+	if markers != 0 {
+		t.Fatal("expired private recall was retained")
+	}
+
 }

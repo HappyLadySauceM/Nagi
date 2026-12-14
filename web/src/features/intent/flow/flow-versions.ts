@@ -1,11 +1,8 @@
 import type { IntentFlow } from '../../../lib/api/contracts'
 
 /**
- * Front-end copy of the retired intent-flow-v1 definition. The flow endpoint
- * only serves intent-flow-v2 now, but historical decisions were recorded with
- * the v1 node set and must keep rendering faithfully.
- * 已退役的 intent-flow-v1 流程定义的前端副本。流程接口只返回 v2，
- * 但历史决策按 v1 节点集记录，必须继续如实渲染。
+ * Definition of the retired v1 flow for historical decisions.
+ * 历史决策使用的 v1 流程定义。
  */
 export const LEGACY_FLOW: IntentFlow = {
   flowVersion: 'intent-flow-v1',
@@ -25,6 +22,27 @@ export const LEGACY_FLOW: IntentFlow = {
   ],
 }
 
+export const SCENE_FLOW: IntentFlow = {
+  flowVersion: 'intent-flow-v2',
+  nodes: [
+    { nodeId: 'preprocess', kind: 'preprocess', title: '预处理', description: '事件去重、自身与机器人消息过滤、未决等待请求合并', stageIndex: 0, version: 1 },
+    { nodeId: 'context', kind: 'context', title: '上下文', description: '按授权读取历史与发言元数据，装配等待请求与群上下文', stageIndex: 1, version: 1 },
+    { nodeId: 'classify', kind: 'classify', title: '场景分类', description: '结构化语义调用输出场景、目标、消息状态与控制意图', stageIndex: 2, version: 1 },
+    { nodeId: 'rules', kind: 'rules', title: '强制规则', description: '执行强制规则，规则命中时直接结束', stageIndex: 3, version: 1 },
+    { nodeId: 'score', kind: 'score', title: '评分', description: '计算回复必要性分数', stageIndex: 4, version: 1 },
+    { nodeId: 'decision', kind: 'decision', title: '最终决策', description: '得出回复、等待、观察或忽略', stageIndex: 5, version: 1 },
+  ],
+  edges: [
+    { edgeId: 'e_preprocess_context', fromNodeId: 'preprocess', toNodeId: 'context', label: '继续', condition: '事件有效' },
+    { edgeId: 'e_context_classify', fromNodeId: 'context', toNodeId: 'classify', label: '需要分类', condition: '需要语义分类' },
+    { edgeId: 'e_context_decision', fromNodeId: 'context', toNodeId: 'decision', label: '跳过分类', condition: '确定性路径' },
+    { edgeId: 'e_classify_rules', fromNodeId: 'classify', toNodeId: 'rules', label: '继续', condition: '分类完成或降级' },
+    { edgeId: 'e_rules_score', fromNodeId: 'rules', toNodeId: 'score', label: '兜底评分', condition: '无强制规则命中' },
+    { edgeId: 'e_rules_decision', fromNodeId: 'rules', toNodeId: 'decision', label: '规则直接结束', condition: '强制规则命中' },
+    { edgeId: 'e_score_decision', fromNodeId: 'score', toNodeId: 'decision', label: '评分完成', condition: '评分已计算' },
+  ],
+}
+
 /** Node ids that only exist in the retired v1 flow.
  * 只存在于 v1 流程的节点标识。 */
 const LEGACY_ONLY_NODE_IDS = new Set(['policy', 'semantic'])
@@ -37,13 +55,13 @@ type DisplayedRun = {
 }
 
 /**
- * Picks the definition that matches the displayed run nodes: the stored v1
- * copy for legacy records, the fetched (v2) definition otherwise.
- * 依据展示的运行节点选择流程定义：v1 历史记录使用本地 v1 副本，其余使用接口返回的 v2 定义。
+ * Picks the definition for the recorded flow version.
+ * 选择与记录版本匹配的流程定义。
  */
 export function selectFlow(fetched: IntentFlow | undefined, displayed?: DisplayedRun): IntentFlow | undefined {
   if (displayed?.flowVersion === 'intent-flow-v1') return LEGACY_FLOW
   if (displayed?.nodes?.some((node) => LEGACY_ONLY_NODE_IDS.has(node.nodeId))) return LEGACY_FLOW
+  if (isSceneEngineRun(displayed)) return SCENE_FLOW
   return fetched
 }
 
@@ -55,7 +73,7 @@ export function selectFlow(fetched: IntentFlow | undefined, displayed?: Displaye
 export function isSceneEngineRun(displayed?: DisplayedRun): boolean {
   if (!displayed) return false
   if (displayed.nodes?.some((node) => LEGACY_ONLY_NODE_IDS.has(node.nodeId))) return false
-  if (displayed.flowVersion === 'intent-flow-v1') return false
+  if (displayed.flowVersion === 'intent-flow-v1' || displayed.flowVersion === 'intent-flow-v3') return false
   return displayed.flowVersion === 'intent-flow-v2'
     || Boolean(displayed.nodes?.some((node) => ['preprocess', 'classify', 'score'].includes(node.nodeId)))
 }

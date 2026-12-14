@@ -249,6 +249,13 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		task id.Task
 		run  string
 	}
+	var confirmed id.GroupTurnBinding
+	var confirmedSourceQQ int64
+	must(pool.QueryRow(ctx, `SELECT i.id,i.version,s.id,h.id,s.platform_message_id FROM intent_interactions i
+ JOIN intent_interaction_turns t ON t.source_message_id=i.current_source_message_id
+ JOIN messages s ON s.id=t.source_message_id JOIN messages h ON h.id=t.reply_message_id
+ WHERE i.owner_sender_id=$1 AND h.platform_message_id=-104`, owner).Scan(&confirmed.InteractionID, &confirmed.Version,
+		&confirmed.SourceRowID, &confirmed.ReplyRowID, &confirmedSourceQQ))
 	var pending []attempt
 	for i := range 3 {
 		incoming, err := repo.Ingest(ctx, cd.IngestInput{BotID: bot, TargetID: group, SenderID: owner, Kind: cd.KindGroup,
@@ -262,9 +269,10 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			t.Fatal("parallel fixture did not start")
 		}
 		snapshot := &id.DecisionSnapshot{Version: id.SnapshotVersion, RunID: run,
-			Input: id.SnapshotInput{Task: task, GroupParticipation: true, GenerationEligible: true, IntentAsked: true},
+			Input: id.SnapshotInput{DialogueVersion: id.DialogueVersion, Task: task, GroupParticipation: true, GenerationEligible: true, IntentAsked: true},
 			Classification: id.Classification{Available: true, GroupParticipation: &id.GroupParticipationResult{
-				Status: "complete", Relation: id.GroupRelationContinuation, CandidateBound: true, BoundReplyMessageID: -104, MessageState: "complete",
+				DialogueVersion: id.DialogueVersion, Status: "complete", Relation: id.GroupRelationContinuation, CandidateBound: true,
+				TaskScope: "same_request", Binding: &confirmed, BoundSourceMessageID: confirmedSourceQQ, BoundReplyMessageID: -104, MessageState: "complete",
 			}}}
 		must(decisions.RecordDecisionRun(ctx, task.JobID, id.FinalDecision{RunID: run, Decision: id.DecisionReply, ReasonCode: id.ReasonFocusFollowup, Snapshot: snapshot}, task.ClaimToken))
 		pending = append(pending, attempt{task, run})

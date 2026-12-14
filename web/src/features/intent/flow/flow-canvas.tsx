@@ -27,6 +27,7 @@ const KIND_ICONS: Record<string, string> = {
   preprocess: 'E',
   context: 'C',
   classify: 'S',
+  review: 'V',
   rules: 'R',
   semantic: 'S',
   score: 'V',
@@ -103,6 +104,10 @@ export function FlowCanvas({
                 : runNode?.branch === 'live_unknown' ? '结果未知'
                 : runNode ? meta?.label : displayed ? '未记录' : '待运行'
             const Icon = meta?.icon ?? CircleHelp
+            const dialogue = flow.flowVersion === 'intent-flow-v3'
+            const duration = runNode && (!dialogue || (['classify', 'review'].includes(node.nodeId) && runNode.status !== 'skipped'))
+              ? runNode.status === 'unknown' ? ' · 耗时未知' : ` · ${runNode.durationMs} ms`
+              : ''
             return (
               <button
                 key={node.nodeId}
@@ -135,7 +140,7 @@ export function FlowCanvas({
                 </span>
                 <span className="mt-auto flex items-center gap-1 pt-3 text-[10px] text-muted-foreground">
                   <Icon className="size-3" aria-hidden />
-                  {runNode ? `v${runNode.version} · ${(runNode.nodeId === 'semantic' || runNode.nodeId === 'classify') && runNode.status === 'unknown' ? '耗时未知' : `${runNode.durationMs} ms`}` : `第 ${node.stageIndex + 1} 步`}
+                  {runNode ? `v${runNode.version}${duration}` : `第 ${node.stageIndex + 1} 步`}
                 </span>
               </button>
             )

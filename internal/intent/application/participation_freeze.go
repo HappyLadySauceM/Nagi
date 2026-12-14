@@ -57,7 +57,6 @@ func RestoreParticipationWindow(freeze *domain.GroupParticipationFreeze) (Relati
 		return window, false
 	}
 	window.NameAddress = freeze.NameAddress
-	window.legacyNameAddress = freeze.NameAddress == nil
 	index := 0
 	for _, list := range [][]RelationShadowInteraction{window.Interactions, window.RecentExpired} {
 		for i := range list {
@@ -92,4 +91,23 @@ func ParticipationImageRefs(images []domain.SemanticV3Image) []domain.Participat
 		refs = append(refs, domain.ParticipationImage{Segment: image.Segment, MIME: image.MIME, SHA256: hex.EncodeToString(sum[:])})
 	}
 	return refs
+}
+
+func frozenParticipationAnswer(freeze *domain.GroupParticipationFreeze, window RelationShadowInput) (GroupParticipationWire, bool) {
+	if freeze.Dialogue == nil {
+		return GroupParticipationWire{}, false
+	}
+	switch freeze.Dialogue.FinalStage {
+	case "first":
+		return DecodeGroupParticipation(window, []byte(freeze.First.Response))
+	case "review":
+		if freeze.Review != nil {
+			initial, ok := DecodeGroupParticipation(window, []byte(freeze.First.Response))
+			if ok {
+				plan := PlanParticipationReview(window, initial)
+				return DecodeGroupParticipation(plan.Window, []byte(freeze.Review.Response))
+			}
+		}
+	}
+	return GroupParticipationWire{}, false
 }

@@ -111,7 +111,7 @@ func pilotProject(t *testing.T, fixture pilotInput) app.RelationShadowInput {
 	var active []contracts.InteractionSnapshot
 	for _, c := range fixture.State.Candidates {
 		src, reply := byID[c.SourceID], byID[c.ReplyID]
-		active = append(active, contracts.InteractionSnapshot{ID: c.ID, BotID: bot, GroupID: group, ConversationID: fixture.ID, OwnerSenderID: src.SenderID,
+		active = append(active, contracts.InteractionSnapshot{ID: c.ID, BotID: bot, Kind: "group", TargetID: group, ConversationID: fixture.ID, OwnerSenderID: src.SenderID,
 			OpenedAt: reply.CreatedAt, LastActivityAt: reply.CreatedAt, ExpiresAt: reply.CreatedAt.Add(time.Minute),
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: src.RowID, ReplyMessageRowID: reply.RowID, SourceAt: src.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: "synthetic-" + c.ID}}})
 	}
@@ -144,6 +144,48 @@ func pilotOptions(in app.RelationShadowInput) (map[string]pilotOption, map[strin
 		options[key] = pilotOption{app.RelationShadowSelection{Relation: "switch_recipient", AnchorID: m.ID, Refs: []string{in.TriggerID, m.ID}}, m.Sender}
 	}
 	return options, map[string]systemOneQuestion{pilotQuestion: {Type: "choice", Instructions: pilotInstructions, Criteria: criteria}}
+}
+
+// pilotRelationState encodes the historical experiment's wire schema from the projected evidence.
+// pilotRelationState 将投影证据编码为历史实验使用的请求结构。
+func pilotRelationState(in app.RelationShadowInput) any {
+	type message struct {
+		ID     string                    `json:"id"`
+		Sender string                    `json:"sender"`
+		Text   string                    `json:"text"`
+		AtMS   int64                     `json:"at_ms"`
+		QQ     app.RelationShadowQQFacts `json:"qq"`
+	}
+	type turn struct {
+		SourceID string `json:"source_id"`
+		ReplyID  string `json:"reply_id"`
+	}
+	type interaction struct {
+		ID    string `json:"id"`
+		Turns []turn `json:"turns"`
+	}
+	state := struct {
+		SelfSender   string            `json:"self_sender"`
+		SelfNames    map[string]string `json:"self_names,omitempty"`
+		TriggerID    string            `json:"trigger_id"`
+		Messages     []message         `json:"messages"`
+		Interactions []interaction     `json:"interactions"`
+		HistoryGap   bool              `json:"history_gap"`
+	}{
+		SelfSender: in.SelfSender, SelfNames: in.SelfNames, TriggerID: in.TriggerID, HistoryGap: in.HistoryGap,
+		Messages: make([]message, 0, len(in.Messages)), Interactions: make([]interaction, 0, len(in.Interactions)),
+	}
+	for _, m := range in.Messages {
+		state.Messages = append(state.Messages, message{ID: m.ID, Sender: m.Sender, Text: m.Text, AtMS: m.AtMS, QQ: m.QQ})
+	}
+	for _, candidate := range in.Interactions {
+		projected := interaction{ID: candidate.ID, Turns: make([]turn, 0, len(candidate.Turns))}
+		for _, t := range candidate.Turns {
+			projected.Turns = append(projected.Turns, turn{SourceID: t.SourceID, ReplyID: t.ReplyID})
+		}
+		state.Interactions = append(state.Interactions, projected)
+	}
+	return state
 }
 
 type pilotTransport func(*http.Request) (*http.Response, error)
@@ -199,7 +241,7 @@ func runInteractionSystemOnePilot(t *testing.T, symmetric bool) {
 		}
 		projected := pilotProject(t, input)
 		options, questions := pilotOptions(projected)
-		row := pilotRow{ID: input.ID, Input: projected, Options: options, Questions: questions}
+		row := pilotRow{ID: input.ID, Input: projected, Options: options, Questions: questions, WireState: pilotRelationState(projected)}
 		fallback := "abstain"
 		if symmetric {
 			speakerRows = append(speakerRows, pilotSpeakerState(t, &row, gold[i], i >= 2))

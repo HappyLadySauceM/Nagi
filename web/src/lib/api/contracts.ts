@@ -251,8 +251,6 @@ export interface SettingsIntent {
   endpoint: string
   model: string
   timeoutSeconds: number
-  topicContinuationEnabled: boolean
-  topicIdleSeconds: number
 }
 
 /** Outbound budget of one agent run; zero means unlimited. */

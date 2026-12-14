@@ -6,6 +6,7 @@
 package domain
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -72,6 +73,7 @@ const (
 	ReasonInvalidEvent        = "invalid_event"
 	ReasonBotSender           = "bot_sender"
 	ReasonPolicyDisabled      = "policy_disabled"
+	ReasonStorageDisabled     = "storage_disabled"
 	ReasonObserveOnly         = "observe_only"
 	ReasonStopRequested       = "stop_requested"
 	ReasonControlNotAddressed = "control_not_addressed"
@@ -106,28 +108,11 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	case meta.SelfMessage:
 		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: ReasonBotSender}
 	}
-	if cls.Available && (cls.Control == ControlStopTask || cls.Control == ControlMuteRequest || cls.Control == ControlUnmuteRequest) && !controlAddressed(in) {
-		rule := "R04"
-		if cls.Control == ControlStopTask {
-			rule = "R03"
-		}
-		return HardRule{RuleID: rule, Action: DecisionSilent, ReasonCode: ReasonControlNotAddressed}
+	if in.GroupParticipation {
+		return EvaluateParticipationRules(in, cls, meta)
 	}
-	// R03: an addressed stop command itself stays silent.
-	// R03：明确发出的停止指令本身保持静默。
-	if cls.Available && cls.Control == ControlStopTask {
-		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
-	}
-	// R04: silence commands update the silence state without speaking.
-	// R04：静默指令更新静默状态，不发言。
-	if cls.Available && cls.Control == ControlMuteRequest {
-		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonMuteRequested, TaskAction: TaskActionMute}
-	}
-	if cls.Available && cls.Control == ControlUnmuteRequest {
-		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonUnmuteRequested, TaskAction: TaskActionUnmute}
-	}
-	if in.Task.Kind == "group" && in.GroupParticipation {
-		return groupParticipation(in, cls, meta)
+	if rule := controlRule(in, cls); rule.RuleID != "" {
+		return rule
 	}
 	// R05: an active personal silence suppresses directed interaction with its
 	// issuer while group-level observation keeps working.
@@ -201,12 +186,152 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: ""}
 }
 
+// ParticipationTriggerReason checks the policy and inbound owner before loading context.
+// ParticipationTriggerReason 在装配上下文前校验策略及入站发言人。
+func ParticipationTriggerReason(in Input, meta MetadataSignals) string {
+	switch {
+	case !in.Policy.Enabled:
+		return ReasonPolicyDisabled
+	case in.Policy.ReplyMode == scopedomain.ModeObserveOnly:
+		return ReasonObserveOnly
+	case meta.SelfMessage:
+		return ReasonBotSender
+	case meta.Duplicate || in.Task.Kind == "private" && !in.Task.HasPrivatePeer():
+		return ReasonInvalidEvent
+	case !in.Policy.StoreMessages:
+		return ReasonStorageDisabled
+	}
+	return ""
+}
+
+// EvaluateParticipationRules resolves the live reply decision after semantic classification.
+// EvaluateParticipationRules 在语义判定后确定在线回复结论。
+func EvaluateParticipationRules(in Input, cls Classification, meta MetadataSignals) HardRule {
+	silent := func(reason string) HardRule {
+		return HardRule{RuleID: "R13", Action: DecisionSilent, ReasonCode: reason}
+	}
+	if reason := ParticipationTriggerReason(in, meta); reason != "" {
+		return HardRule{RuleID: "R01", Action: DecisionSilent, ReasonCode: reason}
+	}
+	if in.Policy.AllowHistoryRead {
+		in.Recent = slices.Concat(in.Recent, cls.GroupParticipationHistory)
+	}
+	if in.Policy.ReplyMode == scopedomain.ModeMentionOnly {
+		if meta.Silenced || meta.SilenceUnknown {
+			return silent(ReasonSilenced)
+		}
+		if direct, foreign := protocolAddress(in, false); direct && !foreign {
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonExplicitMention}
+		}
+		return silent(ReasonNotAddressed)
+	}
+	if cls.BackgroundFailure != "" {
+		return silent(cls.BackgroundFailure)
+	}
+	if rule := controlRule(in, cls); rule.RuleID != "" {
+		return rule
+	}
+	if meta.Silenced || meta.SilenceUnknown {
+		return silent(ReasonSilenced)
+	}
+	if in.Task.Kind == "group" {
+		participation := cls.GroupParticipation
+		verifiedReferents := cls.Available && participation != nil && participation.Status == "complete" &&
+			participation.AddressReason == AddressDirectName && participation.ForeignMentionsAreReferents
+		if meta.NameReferenceOnly && !verifiedReferents && !in.MentionsBot() && !in.RepliesToBot() {
+			return silent("name_reference_only")
+		}
+		rule := groupParticipation(in, cls, meta)
+		if rule.ReasonCode == ReasonClassifierDown && meta.NameCalled {
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
+		}
+		return rule
+	}
+	if cls.FailureCode == ReasonParticipationTriggerStale {
+		return silent(ReasonNoResponseNeeded)
+	}
+	if p := cls.GroupParticipation; cls.Available && p != nil && p.Status == "complete" {
+		switch {
+		case p.Closure != nil && in.Policy.AllowHistoryRead:
+			return silent(ReasonTurnClosed)
+		case p.Relation == GroupRelationOther && p.AddressReason == AddressRedirect:
+			return silent(ReasonFocusOther)
+		case p.SemanticRelation == "closure" && p.ResponseNeed == "none" && !meta.PrivateQuestion,
+			p.SemanticControl != "" && p.SemanticControl != ControlNone:
+			return silent(ReasonPrivateClosing)
+		case p.Relation == GroupRelationContinuation && p.CandidateBound && in.Policy.AllowHistoryRead:
+			return HardRule{RuleID: "R09", Action: DecisionReply, ReasonCode: ReasonFocusFollowup}
+		case !meta.PrivateQuestion && privateClosing(in.Task, true):
+			return silent(ReasonPrivateClosing)
+		default:
+			return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonPrivateNormal}
+		}
+	}
+	if !meta.PrivateQuestion && privateClosing(in.Task, true) {
+		return silent(ReasonPrivateClosing)
+	}
+	return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonPrivateNoAnswer}
+}
+
+// EndsPrivateConversation reports a conventional closing spoken by the private peer.
+// EndsPrivateConversation 判断私聊对端是否说了明确的惯常收尾语。
+func EndsPrivateConversation(task Task) bool {
+	return privateClosing(task, false)
+}
+
+func privateClosing(task Task, allowAcknowledgment bool) bool {
+	text := strings.ToLower(strings.TrimRightFunc(strings.TrimSpace(task.Message.Text), func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(".。!！", r)
+	}))
+	switch text {
+	case "不用回", "不用回了", "不用回复", "不用回复了", "不需要回复", "不必回复", "别回", "别回了", "别回复",
+		"别回复了", "别回复我", "请别回复", "不要回", "不要回复", "不要回复我", "请不要回复", "请不要回复我", "停止回复", "先别回复":
+		return true
+	}
+	if slices.ContainsFunc(task.Segments, func(segment obdomain.Segment) bool {
+		return segment.Type != obdomain.SegText && segment.Type != obdomain.SegReply
+	}) {
+		return false
+	}
+	switch text {
+	case "谢谢", "谢谢你", "谢了", "多谢", "再见", "拜拜", "晚安":
+		return true
+	case "好的", "好", "嗯", "嗯嗯", "收到", "了解", "明白", "明白了", "知道了", "ok":
+		return allowAcknowledgment
+	}
+	return false
+}
+
+func controlRule(in Input, cls Classification) HardRule {
+	if cls.Available && (cls.Control == ControlStopTask || cls.Control == ControlMuteRequest || cls.Control == ControlUnmuteRequest) && !controlAddressed(in) {
+		rule := "R04"
+		if cls.Control == ControlStopTask {
+			rule = "R03"
+		}
+		return HardRule{RuleID: rule, Action: DecisionSilent, ReasonCode: ReasonControlNotAddressed}
+	}
+	// R03: an addressed stop command itself stays silent.
+	// R03：明确发出的停止指令本身保持静默。
+	if cls.Available && cls.Control == ControlStopTask {
+		return HardRule{RuleID: "R03", Action: DecisionSilent, ReasonCode: ReasonStopRequested}
+	}
+	// R04: silence commands update the silence state without speaking.
+	// R04：静默指令更新静默状态，不发言。
+	if cls.Available && cls.Control == ControlMuteRequest {
+		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonMuteRequested, TaskAction: TaskActionMute}
+	}
+	if cls.Available && cls.Control == ControlUnmuteRequest {
+		return HardRule{RuleID: "R04", Action: DecisionSilent, ReasonCode: ReasonUnmuteRequested, TaskAction: TaskActionUnmute}
+	}
+	return HardRule{}
+}
+
 func controlAddressed(in Input) bool {
 	if in.Task.Message.SenderID <= 0 || in.Task.BotID <= 0 || in.Task.TargetID <= 0 {
 		return false
 	}
 	if in.Task.Kind == "private" {
-		return in.Task.TargetID == in.Task.Message.SenderID
+		return in.Task.HasPrivatePeer()
 	}
 	if in.Task.Kind != "group" {
 		return false

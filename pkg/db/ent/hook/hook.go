@@ -609,6 +609,18 @@ func (f PersonalProfileObservationFunc) Mutate(ctx context.Context, m ent.Mutati
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PersonalProfileObservationMutation", m)
 }
 
+// The PrivateSourceRecallFunc type is an adapter to allow the use of ordinary
+// function as PrivateSourceRecall mutator.
+type PrivateSourceRecallFunc func(context.Context, *ent.PrivateSourceRecallMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PrivateSourceRecallFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PrivateSourceRecallMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PrivateSourceRecallMutation", m)
+}
+
 // The QQGroupFunc type is an adapter to allow the use of ordinary
 // function as QQGroup mutator.
 type QQGroupFunc func(context.Context, *ent.QQGroupMutation) (ent.Value, error)

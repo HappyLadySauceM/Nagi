@@ -28,11 +28,32 @@ type RelationShadowSource = contracts.InteractionQuery
 // ReadRelationShadowSource reads one explicitly authorized group window in a
 // single snapshot and fences it against policy changes before handing it back.
 func (r *DecisionsRepo) ReadRelationShadowSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int) (domain.Input, []contracts.InteractionSnapshot, error) {
+	if source.Kind != "group" {
+		return domain.Input{}, nil, ErrRelationShadowUnavailable
+	}
 	return r.readRelationSource(ctx, source, age, limit, relationShadowScopeSQL)
 }
 
 func (r *DecisionsRepo) ReadGroupParticipationSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int) (domain.Input, []contracts.InteractionSnapshot, error) {
-	if _, err := uuid.Parse(source.ConversationID); err == nil && source.OwnerSenderID > 0 {
+	return r.readRelationSource(ctx, source, age, limit, groupParticipationScopeSQL)
+}
+
+func (r *DecisionsRepo) readRelationSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int, scopeSQL string) (domain.Input, []contracts.InteractionSnapshot, error) {
+	id, err := uuid.Parse(source.ConversationID)
+	if err != nil || !validInteractionQuery(source) || age <= 0 || age > 10*time.Minute || limit <= 0 || limit > 25 {
+		return domain.Input{}, nil, ErrRelationShadowUnavailable
+	}
+	source.ConversationID = id.String()
+	if scopeSQL == groupParticipationScopeSQL {
+		var authorized bool
+		err := r.pool.QueryRow(ctx, "SELECT true"+scopeSQL, source.CurrentMessageRowID, source.ConversationID,
+			source.BotID, source.TargetID, source.OwnerSenderID, source.Kind).Scan(&authorized)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Input{}, nil, ErrRelationShadowUnavailable
+		}
+		if err != nil {
+			return domain.Input{}, nil, err
+		}
 		if err := r.recoverInteractionReceipts(ctx, source.ConversationID, source.OwnerSenderID); err != nil {
 			return domain.Input{}, nil, err
 		}
@@ -40,15 +61,6 @@ func (r *DecisionsRepo) ReadGroupParticipationSource(ctx context.Context, source
 			return domain.Input{}, nil, err
 		}
 	}
-	return r.readRelationSource(ctx, source, age, limit, groupParticipationScopeSQL)
-}
-
-func (r *DecisionsRepo) readRelationSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int, scopeSQL string) (domain.Input, []contracts.InteractionSnapshot, error) {
-	id, err := uuid.Parse(source.ConversationID)
-	if err != nil || source.BotID <= 0 || source.GroupID <= 0 || source.OwnerSenderID <= 0 || source.OwnerSenderID == source.BotID || source.CurrentMessageRowID <= 0 || age <= 0 || age > 10*time.Minute || limit <= 0 || limit > 25 {
-		return domain.Input{}, nil, ErrRelationShadowUnavailable
-	}
-	source.ConversationID = id.String()
 	in, active, fence, err := r.readRelationShadowSource(ctx, source, age, limit, scopeSQL)
 	if err != nil {
 		return domain.Input{}, nil, err
@@ -69,19 +81,17 @@ type relationShadowFence struct {
 const relationShadowScopeSQL = ` FROM messages m
  JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
  JOIN scope_policies p ON p.bot_id=c.bot_id AND p.scope_type='group' AND p.scope_id=c.target_id
- WHERE m.id=$1 AND m.conversation_id=$2 AND m.bot_id=$3 AND c.target_id=$4 AND c.kind='group'
+ WHERE m.id=$1 AND m.conversation_id=$2 AND m.bot_id=$3 AND c.target_id=$4 AND c.kind=$6 AND c.kind='group'
  AND m.sender_id=$5 AND m.direction='incoming' AND m.control_kind=''
  AND p.enabled AND p.store_messages AND p.allow_history_read AND p.updated_at<=m.created_at`
 
 const groupParticipationScopeSQL = ` FROM messages m
  JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
- JOIN LATERAL (
-  SELECT enabled,store_messages,allow_history_read,reply_mode,send_permit_instance,version,updated_at
-  FROM scope_policies WHERE bot_id=c.bot_id AND scope_type='group' AND scope_id IN (0,c.target_id)
-  ORDER BY scope_id DESC LIMIT 1
- ) p ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
- WHERE m.id=$1 AND m.conversation_id=$2 AND m.bot_id=$3 AND c.target_id=$4 AND c.kind='group'
- AND m.sender_id=$5 AND m.direction='incoming' AND m.control_kind='' AND p.updated_at<=m.created_at`
+ ` + interactionPolicySQL + `
+ WHERE m.id=$1 AND m.conversation_id=$2 AND m.bot_id=$3 AND c.target_id=$4 AND c.kind=$6
+ AND (c.kind='group' OR c.target_id=m.sender_id) AND p.reply_mode='intent_based'
+ AND m.sender_id=$5 AND m.direction='incoming' AND m.control_kind='' AND p.updated_at<=m.created_at
+ AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)`
 
 const relationShadowRetentionSQL = `COALESCE((SELECT retention_revision FROM intent_stream_heads WHERE bot_id=m.bot_id),0)`
 
@@ -104,7 +114,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	defer tx.Rollback()
 	var dbNow time.Time
 	err = tx.QueryRowContext(ctx, `SELECT m.created_at,statement_timestamp(),p.send_permit_instance,p.version,`+relationShadowRetentionSQL+scopeSQL,
-		source.CurrentMessageRowID, source.ConversationID, source.BotID, source.GroupID, source.OwnerSenderID).
+		source.CurrentMessageRowID, source.ConversationID, source.BotID, source.TargetID, source.OwnerSenderID, source.Kind).
 		Scan(&fence.triggerAt, &dbNow, &fence.permit, &fence.version, &fence.retention)
 	if errors.Is(err, sql.ErrNoRows) {
 		return in, nil, fence, ErrRelationShadowUnavailable
@@ -151,6 +161,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
  LEFT JOIN LATERAL jsonb_each_text($7::jsonb) anchor ON anchor.key=reply.id::text
  WHERE trigger.id=$1 AND reply.id<trigger.id AND reply.created_at<=trigger.created_at
    AND reply.control_kind='' AND (reply.direction='incoming' OR reply.sent_status='sent')
+   AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=reply.id AND j.source_recalled)
    AND ($8 OR anchor.key IS NOT NULL)
    AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=reply.conversation_id
     AND duplicate.bot_id=reply.bot_id AND duplicate.platform_message_id=reply.platform_message_id AND duplicate.id<>reply.id)
@@ -164,15 +175,18 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
  UNION SELECT value::bigint FROM jsonb_each_text($7::jsonb)
  UNION (SELECT id FROM messages WHERE conversation_id=$2 AND bot_id=$3 AND id<$1 AND created_at BETWEEN $4 AND $5
   AND control_kind='' AND (direction='incoming' OR sent_status='sent')
+  AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=messages.id AND j.source_recalled)
   ORDER BY created_at DESC,id DESC LIMIT $6)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,m.text_content,`+relationShadowSegmentsSQL+`
- FROM selected JOIN messages m USING(id) ORDER BY m.created_at,m.id`, source.CurrentMessageRowID, source.ConversationID, source.BotID,
-		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted, scopeSQL == groupParticipationScopeSQL)
+ FROM selected JOIN messages m USING(id)
+ WHERE m.conversation_id=$2 AND m.bot_id=$3 AND ($9::bigint=0 OR m.sender_id IN ($3,$9))
+ ORDER BY m.created_at,m.id`, source.CurrentMessageRowID, source.ConversationID, source.BotID,
+		fence.triggerAt.Add(-age), fence.triggerAt, limit, quoted, scopeSQL == groupParticipationScopeSQL, privateInteractionPeer(source))
 	if err != nil {
 		return in, nil, fence, err
 	}
 	defer rows.Close()
-	in.Task = domain.Task{BotID: source.BotID, Kind: "group", TargetID: source.GroupID, ConversationID: source.ConversationID}
+	in.Task = domain.Task{BotID: source.BotID, Kind: source.Kind, TargetID: source.TargetID, ConversationID: source.ConversationID}
 	in.Policy = scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true}
 	for rows.Next() {
 		var msg domain.Message
@@ -217,9 +231,9 @@ func minTime(a, b time.Time) time.Time {
 
 func (r *DecisionsRepo) verifyRelationShadowSource(ctx context.Context, source RelationShadowSource, fence relationShadowFence, scopeSQL string) error {
 	var fresh bool
-	err := r.pool.QueryRow(ctx, `SELECT statement_timestamp()<$10`+scopeSQL+`
- AND p.send_permit_instance=$6 AND p.version=$7 AND `+relationShadowRetentionSQL+`=$8 AND m.created_at=$9`,
-		source.CurrentMessageRowID, source.ConversationID, source.BotID, source.GroupID, source.OwnerSenderID,
+	err := r.pool.QueryRow(ctx, `SELECT statement_timestamp()<$11`+scopeSQL+`
+ AND p.send_permit_instance=$7 AND p.version=$8 AND `+relationShadowRetentionSQL+`=$9 AND m.created_at=$10`,
+		source.CurrentMessageRowID, source.ConversationID, source.BotID, source.TargetID, source.OwnerSenderID, source.Kind,
 		fence.permit, fence.version, fence.retention, fence.triggerAt, fence.expiresAt).Scan(&fresh)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationShadowUnavailable
@@ -228,4 +242,11 @@ func (r *DecisionsRepo) verifyRelationShadowSource(ctx context.Context, source R
 		return ErrRelationShadowStale
 	}
 	return err
+}
+
+func privateInteractionPeer(source RelationShadowSource) int64 {
+	if source.Kind == "private" {
+		return source.TargetID
+	}
+	return 0
 }

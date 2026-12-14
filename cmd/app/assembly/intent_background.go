@@ -4,39 +4,11 @@ import (
 	"context"
 	"errors"
 
-	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
-	settingscontracts "github.com/HappyLadySauceM/Nagi/internal/settings/contracts"
 )
-
-func (r *semanticRouter) dispatch(ctx context.Context, decider intentapp.SemanticDecider, in intentdomain.Input, dest settingscontracts.IntentDestination, evidence *intentdomain.BackgroundEvidence) (intentdomain.Classification, error) {
-	return r.background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
-		guard := makeGuard(runCtx)
-		answer, err := decider.Decide(intentinfra.WithRequestGuard(runCtx, guard), in)
-		if accountErr := account(0, guard, answer.Usage, err); accountErr != nil {
-			return answer, accountErr
-		}
-		// 单请求回放也必须携带预算尝试行，供 held 统计与审计。
-		// Single-request replays still carry one budget attempt row for held
-		// accounting and audit.
-		if len(answer.Attempts) == 0 {
-			row := intentdomain.SemanticAttempt{Outcome: "response_unusable", CostBasis: "unknown", ReservationHeld: true}
-			if err == nil {
-				row.Outcome = "sent"
-			}
-			if result, reserved := guard.SettledBudget(err == nil); reserved {
-				budget := intentdomain.SemanticAttemptBudget(result)
-				row.Budget = &budget
-				row.ReservationHeld = budget.RequestHeld
-			}
-			answer.Attempts = append(answer.Attempts, row)
-		}
-		return answer, nil
-	})
-}
 
 func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain.Input, answer intentdomain.Classification, use func() error) (string, error) {
 	_, dest, _ := r.resolve(ctx)
@@ -59,7 +31,8 @@ func (r *semanticRouter) WithSemanticResult(ctx context.Context, in intentdomain
 		}
 		return reason, err
 	}
-	if answer.Available && answer.BackgroundEvidence != nil && answer.BackgroundEvidence.Participant != nil && r.participationReplaySource != nil {
+	if answer.Available && r.participationReplaySource != nil && (in.GroupParticipation && (in.Task.ClaimToken != "" || in.Policy.AllowHistoryRead) ||
+		answer.BackgroundEvidence != nil && answer.BackgroundEvidence.Participant != nil) {
 		if answer.ParticipationFreeze == nil {
 			return "background_evidence_missing", nil
 		}

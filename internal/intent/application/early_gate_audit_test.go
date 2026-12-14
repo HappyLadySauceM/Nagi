@@ -76,33 +76,32 @@ func (a *gateAudit) FinishEvent(_ context.Context, id, status, code string, b []
 func TestLiveEarlyGateAudit(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason                                    string
-		pipeline, selected, owned, audited              bool
+		pipeline, owned, audited                        bool
 		mode                                            scopedomain.ReplyMode
 		enabled, bot, failRecord, failStart, failFinish bool
 	}{
-		{name: "observe", reason: domain.ReasonObserveOnly, pipeline: true, selected: true, owned: true, audited: true, mode: scopedomain.ModeObserveOnly, enabled: true},
-		{name: "policy", reason: domain.ReasonPolicyDisabled, pipeline: true, selected: true, owned: true, audited: true},
-		{name: "bot", reason: domain.ReasonBotSender, pipeline: true, selected: true, owned: true, audited: true, enabled: true, bot: true},
-		{name: "pipeline disabled", reason: "pipeline_disabled", selected: true, owned: true, audited: true},
-		{name: "not opted in", owned: true, audited: true},
-		{name: "no worker audit", selected: true, owned: true},
-		{name: "claim rejected", selected: true, audited: true},
-		{name: "decision write rejected", reason: "pipeline_disabled", selected: true, owned: true, audited: true, failRecord: true},
-		{name: "audit start rejected", reason: "pipeline_disabled", selected: true, owned: true, audited: true, failStart: true},
-		{name: "audit finish rejected", reason: "pipeline_disabled", selected: true, owned: true, audited: true, failFinish: true},
+		{name: "observe", reason: domain.ReasonObserveOnly, pipeline: true, owned: true, audited: true, mode: scopedomain.ModeObserveOnly, enabled: true},
+		{name: "policy", reason: domain.ReasonPolicyDisabled, pipeline: true, owned: true, audited: true},
+		{name: "bot", reason: domain.ReasonBotSender, pipeline: true, owned: true, audited: true, enabled: true, bot: true},
+		{name: "pipeline disabled", reason: "pipeline_disabled", owned: true, audited: true},
+		{name: "no worker audit", owned: true},
+		{name: "claim rejected", audited: true},
+		{name: "decision write rejected", reason: "pipeline_disabled", owned: true, audited: true, failRecord: true},
+		{name: "audit start rejected", reason: "pipeline_disabled", owned: true, audited: true, failStart: true},
+		{name: "audit finish rejected", reason: "pipeline_disabled", owned: true, audited: true, failFinish: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEngineHarness(t)
 			journal := &gateJournal{owned: tc.owned, fail: tc.failRecord}
 			a := &gateAudit{failStart: tc.failStart, failFinish: tc.failFinish}
 			h.decider.recorder = journal
-			h.decider.scopes = focusPolicy{scopedomain.Policy{Enabled: tc.enabled, ReplyMode: tc.mode}}
+			h.decider.scopes = focusPolicy{scopedomain.Policy{Enabled: tc.enabled, StoreMessages: true, ReplyMode: tc.mode}}
 			ctx := context.Background()
 			if tc.audited {
 				ctx = audit.WithRun(ctx, a, "worker-run")
 			}
 			cfg := h.decider.runtimeFor(ctx)
-			cfg.Enabled, cfg.SemanticV3 = tc.pipeline, tc.selected
+			cfg.Enabled = tc.pipeline
 			cfg.Provider, cfg.Model = "fixture-provider", "configured-model"
 			task := groupTask(71)
 			task.Message.Text = "synthetic-sensitive-body"
@@ -115,7 +114,7 @@ func TestLiveEarlyGateAudit(t *testing.T) {
 			}
 			if tc.reason == "" {
 				if len(a.starts) != 0 || len(journal.decisions) != 0 {
-					t.Fatal("skip evidence without ownership, opt-in or worker audit")
+					t.Fatal("skip evidence without ownership or worker audit")
 				}
 				return
 			}
@@ -133,7 +132,7 @@ func TestLiveEarlyGateAudit(t *testing.T) {
 			}
 			d := journal.decisions[0]
 			snap := d.Snapshot
-			if d.Decision != domain.DecisionSilent || d.Provider != cfg.Provider || d.Model != cfg.Model || d.ReasonCode != tc.reason || snap == nil || snap.RunID != d.RunID || snap.Input.WorkerAuditRunID != "worker-run" || snap.Input.GenerationEligible || snap.Input.IntentAsked || !snap.Input.SemanticV3 || snap.Classification.ExternalRequests != 0 || snap.Classification.SemanticV3.Status != "skipped" || len(snap.Classification.SemanticV3.Issues) != 1 || snap.Classification.SemanticV3.Issues[0] != tc.reason {
+			if d.Decision != domain.DecisionSilent || d.Provider != cfg.Provider || d.Model != cfg.Model || d.ReasonCode != tc.reason || snap == nil || snap.RunID != d.RunID || snap.Input.WorkerAuditRunID != "worker-run" || snap.Input.GenerationEligible || snap.Input.IntentAsked || snap.Classification.ExternalRequests != 0 || snap.Classification.FailureCode != tc.reason {
 				t.Fatalf("unexpected skip snapshot %+v", snap)
 			}
 			if _, reason := frozenInput(*snap); reason != "snapshot_partial" {

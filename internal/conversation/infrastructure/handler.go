@@ -61,7 +61,8 @@ func (h *Ingress) Name() string { return "ai_ingress" }
 // Match selects messages and supported notices without side effects.
 // Match 无副作用地匹配消息及受支持的通知。
 func (h *Ingress) Match(event obdomain.Event) bool {
-	return event.IsMessage() || event.NoticeType() == obdomain.NoticeGroupRecall || h.fileNotices && isFileNotice(event)
+	notice := event.NoticeType()
+	return event.IsMessage() || notice == obdomain.NoticeGroupRecall || notice == obdomain.NoticeFriendRecall || h.fileNotices && isFileNotice(event)
 }
 
 func (h *Ingress) EnableFileNotices() {
@@ -106,8 +107,11 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	if botID <= 0 {
 		return nil
 	}
-	if event.NoticeType() == obdomain.NoticeGroupRecall {
+	switch event.NoticeType() {
+	case obdomain.NoticeGroupRecall:
 		return h.recallGroupSource(ctx, botID, event, receivedAt)
+	case obdomain.NoticeFriendRecall:
+		return h.recallPrivateSource(ctx, botID, event, receivedAt)
 	}
 	archiveOnly := !event.IsMessage()
 	var scopeType scopedomain.ScopeType
@@ -134,6 +138,9 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		case obdomain.TypeGroup:
 			scopeType, targetID = scopedomain.ScopeGroup, int64(event.GroupID)
 		case obdomain.TypePrivate:
+			if event.Sender.ID != event.UserID {
+				return nil
+			}
 			scopeType, targetID = scopedomain.ScopePrivate, int64(event.UserID)
 		}
 	}
@@ -265,7 +272,7 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		"duplicate":  result.Duplicate,
 	})
 	persistSpan.End()
-	if !result.Duplicate && !archiveOnly && observability.ContentEnabled() {
+	if !result.Duplicate && !result.SourceRecalled && !archiveOnly && observability.ContentEnabled() {
 		// Export text without CQ metadata such as inline attachments.
 		// 仅导出文本，排除内联附件等 CQ 元数据。
 		if len(event.Segments) > 0 {
@@ -309,6 +316,20 @@ func (h *Ingress) recallGroupSource(ctx context.Context, botID int64, event obdo
 	return recaller.RecallGroupSource(ctx, domain.GroupRecall{
 		BotID: botID, GroupID: int64(event.GroupID), PlatformMessageID: int64(event.MessageID),
 		SenderID: int64(event.UserID), OperatorID: int64(event.OperatorID()), ReceivedAt: receivedAt,
+	})
+}
+
+func (h *Ingress) recallPrivateSource(ctx context.Context, botID int64, event obdomain.Event, receivedAt time.Time) error {
+	peer := int64(event.UserID)
+	if peer <= 0 || peer == botID || event.GroupID != 0 || event.MessageID == 0 {
+		return nil
+	}
+	recaller, ok := h.ingest.(application.PrivateSourceRecaller)
+	if !ok {
+		return fmt.Errorf("conversation: private recall ingress unavailable")
+	}
+	return recaller.RecallPrivateSource(ctx, domain.PrivateRecall{
+		BotID: botID, PeerID: peer, PlatformMessageID: int64(event.MessageID), ReceivedAt: receivedAt,
 	})
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	"github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 )
 
@@ -698,6 +699,63 @@ func (r *Repo) Settle(ctx context.Context, id string, outcome application.Outcom
 // HasDelivered 报告该任务是否已有 sent 或 unknown 记录。
 func (r *Repo) HasDelivered(ctx context.Context, jobID int64) (bool, error) {
 	return r.pool.Client.AgentOutboundMessage.Query().Where(eo.JobID(jobID), eo.StatusIn("sent", "unknown")).Exist(ctx)
+}
+
+// AttachStreamedFocus records a declaration discovered after the first reply
+// paragraph was already delivered, under the same scope and source job lease.
+// AttachStreamedFocus 将首段已送达后才读到的声明写入原回执，沿用来源会话权限与任务租约。
+func (r *Repo) AttachStreamedFocus(ctx context.Context, jobID int64, claim string, focus contracts.InteractionFocus) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var id, text string
+	err = tx.QueryRow(ctx, `SELECT id,text_content FROM agent_outbound_messages
+ WHERE job_id=$1 AND claim_token=$2::uuid AND tool_call_id='final:part:1' AND status='sent' AND platform_message_id<>0`, jobID, claim).Scan(&id, &text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(focus)
+	if err != nil {
+		return err
+	}
+	if _, ok := contracts.ParseInteractionFocus(raw, text); !ok {
+		return nil
+	}
+	if err := r.lockScopedDelivery(ctx, tx, id, claim); err != nil {
+		return err
+	}
+	result, err := tx.Exec(ctx, `UPDATE agent_outbound_messages o SET payload=jsonb_set(o.payload,'{interaction_focus}',$2::jsonb)
+ FROM conversations c JOIN LATERAL (
+   SELECT enabled,store_messages,allow_history_read,reply_mode,updated_at FROM scope_policies
+   WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id) ORDER BY scope_id DESC LIMIT 1
+ ) p ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
+ JOIN messages h ON h.conversation_id=c.id AND h.bot_id=c.bot_id AND h.sender_id=c.bot_id
+  AND h.direction='outgoing' AND h.sent_status='sent' AND h.control_kind=''
+ JOIN message_jobs j ON j.id=$4 AND j.source_kind='incoming' AND NOT j.source_recalled
+ JOIN messages src ON src.id=j.incoming_message_id AND src.conversation_id=c.id AND src.bot_id=c.bot_id
+  AND src.direction='incoming' AND src.control_kind='' AND src.sender_id<>c.bot_id
+ WHERE o.id=$1 AND o.conversation_id=c.id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id
+  AND (c.kind='group' OR (c.kind='private' AND c.target_id=src.sender_id))
+  AND o.status='sent' AND h.outbound_id=o.id AND h.platform_message_id=o.platform_message_id
+  AND h.text_content=o.text_content AND h.text_content=$3 AND src.created_at>=p.updated_at
+  AND NOT (o.payload ?| ARRAY['interaction_focus','cross_group_fact','consent_read_digest'])
+  AND EXISTS(SELECT 1 FROM jsonb_array_elements(h.segments) seg WHERE seg->>'type'='text'
+    AND strpos(seg#>>'{data,text}',$2::jsonb->>'anchor')>0)`, id, raw, text, jobID)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if r.observeConfirmed != nil && result.RowsAffected() == 1 {
+		r.observeConfirmed(ctx, id)
+	}
+	return nil
 }
 
 // HasDeliveredTo reports whether this job delivered to one conversation target.

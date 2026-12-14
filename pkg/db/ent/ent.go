@@ -62,6 +62,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -177,6 +178,7 @@ func checkColumn(t, c string) error {
 			message.Table:                       message.ValidColumn,
 			messagejob.Table:                    messagejob.ValidColumn,
 			personalprofileobservation.Table:    personalprofileobservation.ValidColumn,
+			privatesourcerecall.Table:           privatesourcerecall.ValidColumn,
 			qqgroup.Table:                       qqgroup.ValidColumn,
 			scopememoryauthorizationevent.Table: scopememoryauthorizationevent.ValidColumn,
 			scopepolicy.Table:                   scopepolicy.ValidColumn,

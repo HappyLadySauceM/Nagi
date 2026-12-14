@@ -17,8 +17,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
-	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -165,20 +163,10 @@ func groupTask(rowID int64) domain.Task {
 		ConversationID: "conv-engine", Message: domain.Message{RowID: rowID, MessageID: 1000 + rowID, SenderID: 9}}
 }
 
-// T01: an explicit question replies through the scene gate.
-// T01：明确提问经场景闸门后回复。
-func TestEngineExplicitQuestionReplies(t *testing.T) {
-	h := newEngineHarness(t)
-	task := groupTask(1)
-	task.Segments = atSegment(100)
-	h.classifier.answer = []domain.Classification{sceneAnswer("A01", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent })}
-	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
-		t.Fatalf("process: %v", err)
-	}
-	last := h.recorder.decisions[len(h.recorder.decisions)-1]
-	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonSceneDirected || last.SceneID != "A01" {
-		t.Fatalf("decision = %+v", last)
-	}
+func participationAnswer(relation string, control domain.ControlIntent) domain.Classification {
+	return domain.Classification{Available: true, Control: control, GroupParticipation: &domain.GroupParticipationResult{
+		Status: "complete", Relation: relation, MessageState: domain.MessageStateComplete, SemanticControl: control,
+	}}
 }
 
 func TestEngineAtTargetConflict(t *testing.T) {
@@ -186,7 +174,6 @@ func TestEngineAtTargetConflict(t *testing.T) {
 		name       string
 		mentions   []int64
 		text       string
-		scene      string
 		trailing   bool
 		incomplete bool
 		control    domain.ControlIntent
@@ -199,11 +186,11 @@ func TestEngineAtTargetConflict(t *testing.T) {
 		{name: "ambiguous", mentions: []int64{100, 200}, want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
 		{name: "incomplete", mentions: []int64{100}, incomplete: true, want: domain.DecisionReply, reason: domain.ReasonExplicitMention},
 		{name: "stop", mentions: []int64{100}, control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonStopRequested},
-		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
-		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
-		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
-		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
-		{name: "thanks", text: "@TestGroupCard 谢谢", scene: "H01", want: domain.DecisionSilent, reason: domain.ReasonTargetOther},
+		{name: "QQ plain text", text: "@TestGroupCard \n看看这个视频 https://example.test/video", want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "longer name", text: "@TestGroupCard2 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "shortened name", text: "@TestGroup 看看这个视频", want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "no request", text: "@TestGroupCard", want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
+		{name: "thanks", text: "@TestGroupCard 谢谢", want: domain.DecisionSilent, reason: domain.ReasonFocusOther},
 		{name: "text stop", text: "@TestGroupCard 停一下", control: domain.ControlStopTask, want: domain.DecisionSilent, reason: domain.ReasonControlNotAddressed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,25 +210,21 @@ func TestEngineAtTargetConflict(t *testing.T) {
 			} else {
 				task.Segments = append(task.Segments, text)
 			}
-			scene := tc.scene
-			if scene == "" {
-				scene = "D01"
+			relation := domain.GroupRelationOther
+			if len(tc.mentions) > 0 && tc.mentions[0] == task.BotID {
+				relation = domain.GroupRelationDirected
 			}
-			h.classifier.answer = []domain.Classification{sceneAnswer(scene, func(c *domain.Classification) {
-				c.Target = domain.TargetHuman
-				if tc.incomplete {
-					c.MessageState = domain.MessageStateIncomplete
-				}
-				if tc.control != "" {
-					c.Control = tc.control
-				}
-			})}
+			answer := participationAnswer(relation, tc.control)
+			if tc.incomplete {
+				answer.GroupParticipation.MessageState = domain.MessageStateIncomplete
+			}
+			h.classifier.answer = []domain.Classification{answer}
 			err := h.decider.ProcessTask(context.Background(), task)
 			if err != nil {
 				t.Fatalf("process: %v", err)
 			}
 			last := h.recorder.decisions[len(h.recorder.decisions)-1]
-			if last.Decision != tc.want || last.ReasonCode != tc.reason || last.SceneID != scene {
+			if last.Decision != tc.want || last.ReasonCode != tc.reason {
 				t.Fatalf("decision = %+v", last)
 			}
 		})
@@ -254,12 +237,12 @@ func TestEngineExplicitThanksStaysSilent(t *testing.T) {
 	h := newEngineHarness(t)
 	task := groupTask(2)
 	task.Segments = atSegment(100)
-	h.classifier.answer = []domain.Classification{sceneAnswer("H01", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent })}
+	h.classifier.answer = []domain.Classification{participationAnswer(domain.GroupRelationNoResponse, domain.ControlNone)}
 	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 		t.Fatalf("process: %v", err)
 	}
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
-	if last.Decision != domain.DecisionSilent || last.ScoreBreakdown.Total != 20 {
+	if last.Decision != domain.DecisionSilent || last.ReasonCode != domain.ReasonNoResponseNeeded || len(last.Scores) != 0 {
 		t.Fatalf("decision = %+v", last)
 	}
 }
@@ -268,7 +251,7 @@ func TestEngineExplicitThanksStaysSilent(t *testing.T) {
 // T04：指向其他人类成员的消息保持沉默。
 func TestEngineDirectedAtHumanStaysSilent(t *testing.T) {
 	h := newEngineHarness(t)
-	h.classifier.answer = []domain.Classification{sceneAnswer("D01", func(c *domain.Classification) { c.Target = domain.TargetHuman })}
+	h.classifier.answer = []domain.Classification{participationAnswer(domain.GroupRelationOther, domain.ControlNone)}
 	if err := h.decider.ProcessTask(context.Background(), groupTask(4)); err != nil {
 		t.Fatalf("process: %v", err)
 	}
@@ -278,8 +261,6 @@ func TestEngineDirectedAtHumanStaysSilent(t *testing.T) {
 	}
 }
 
-// T09: a group-open question waits and creates a request.
-// T09：群体开放问题进入等待并创建请求。
 type participationTestClassifier func(domain.Input) domain.Classification
 
 func (f participationTestClassifier) Decide(_ context.Context, in domain.Input) (domain.Classification, error) {
@@ -321,6 +302,7 @@ func TestGroupParticipationDispatchesQuestionAfterSilentAcknowledgment(t *testin
 	ctx := WithRuntimeConfig(t.Context(), cfg)
 	capture := &focusReplyCapture{}
 	h.decider.executor = capture
+	h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
 	ack, question := groupTask(57), groupTask(58)
 	ack.Message.Text, ack.Message.CreatedAt = "哈哈，我也是这么想的", time.Now().Add(-time.Second)
 	question.Message.Text, question.Message.CreatedAt = "那你想不想吃呀？", time.Now()
@@ -362,7 +344,7 @@ func TestEngineControlIntents(t *testing.T) {
 	h := newEngineHarness(t)
 	stop := groupTask(21)
 	stop.Segments = atSegment(100)
-	h.classifier.answer = []domain.Classification{sceneAnswer("C01", func(c *domain.Classification) { c.Control = domain.ControlStopTask })}
+	h.classifier.answer = []domain.Classification{participationAnswer(domain.GroupRelationNoResponse, domain.ControlStopTask)}
 	if err := h.decider.ProcessTask(context.Background(), stop); err != nil {
 		t.Fatalf("stop pass: %v", err)
 	}
@@ -373,7 +355,7 @@ func TestEngineControlIntents(t *testing.T) {
 
 	mute := groupTask(22)
 	mute.Segments = atSegment(100)
-	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C04", func(c *domain.Classification) { c.Control = domain.ControlMuteRequest }))
+	h.classifier.answer = append(h.classifier.answer, participationAnswer(domain.GroupRelationNoResponse, domain.ControlMuteRequest))
 	if err := h.decider.ProcessTask(context.Background(), mute); err != nil {
 		t.Fatalf("mute pass: %v", err)
 	}
@@ -384,7 +366,7 @@ func TestEngineControlIntents(t *testing.T) {
 	// T15：被静默用户的明确召唤被抑制。
 	silenced := groupTask(23)
 	silenced.Segments = atSegment(100)
-	h.classifier.answer = append(h.classifier.answer, sceneAnswer("A01", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent }))
+	h.classifier.answer = append(h.classifier.answer, participationAnswer(domain.GroupRelationDirected, domain.ControlNone))
 	if err := h.decider.ProcessTask(context.Background(), silenced); err != nil {
 		t.Fatalf("silenced pass: %v", err)
 	}
@@ -395,7 +377,7 @@ func TestEngineControlIntents(t *testing.T) {
 
 	unmute := groupTask(24)
 	unmute.Segments = atSegment(100)
-	h.classifier.answer = append(h.classifier.answer, sceneAnswer("C04", func(c *domain.Classification) { c.Control = domain.ControlUnmuteRequest }))
+	h.classifier.answer = append(h.classifier.answer, participationAnswer(domain.GroupRelationNoResponse, domain.ControlUnmuteRequest))
 	if err := h.decider.ProcessTask(context.Background(), unmute); err != nil {
 		t.Fatalf("unmute pass: %v", err)
 	}
@@ -427,7 +409,7 @@ func TestEngineClassifierUnavailableDegrades(t *testing.T) {
 		t.Fatalf("explicit decision = %+v", last)
 	}
 	private := groupTask(32)
-	private.Kind = "private"
+	private.Kind, private.TargetID = "private", private.Message.SenderID
 	if err := h.decider.ProcessTask(context.Background(), private); err != nil {
 		t.Fatalf("private degrade: %v", err)
 	}
@@ -460,7 +442,7 @@ func TestEngineExplicitBypassesRateLimit(t *testing.T) {
 	task.Segments = atSegment(100)
 	h.activity.lastReplyAt = time.Now()
 	h.activity.repliesLastHour = 99
-	h.classifier.answer = []domain.Classification{sceneAnswer("G03", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent })}
+	h.classifier.answer = []domain.Classification{participationAnswer(domain.GroupRelationDirected, domain.ControlNone)}
 	if err := h.decider.ProcessTask(context.Background(), task); err != nil {
 		t.Fatalf("process: %v", err)
 	}
@@ -486,7 +468,7 @@ func TestStopRequiresAddress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newEngineHarness(t)
-			h.classifier.answer = []domain.Classification{sceneAnswer("C04", func(c *domain.Classification) { c.Target = domain.TargetSelfAgent; c.Control = domain.ControlStopTask })}
+			h.classifier.answer = []domain.Classification{participationAnswer(domain.GroupRelationNoResponse, domain.ControlStopTask)}
 			task := groupTask(402)
 			task.Message.SenderID = tc.sender
 			if tc.mention != 0 {
@@ -506,7 +488,7 @@ func TestStopRequiresAddress(t *testing.T) {
 func TestClassifierSkipReasons(t *testing.T) {
 	h := newEngineHarness(t)
 	ctx := context.Background()
-	in := domain.Input{Task: groupTask(420), Policy: scopedomain.Policy{Enabled: true, ReplyMode: scopedomain.ModeMentionOnly}}
+	in := domain.Input{Task: groupTask(420), Policy: scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeMentionOnly}}
 	_, steps := h.decider.EvaluateSimulation(ctx, in, true)
 	if h.classifier.calls != 0 || steps[2].ReasonCode != "mention_only" {
 		t.Fatalf("calls=%d step=%+v", h.classifier.calls, steps[2])
@@ -561,9 +543,6 @@ func TestClassificationTrace(t *testing.T) {
 				}
 				return tc.answer, nil
 			})
-			h.decider.focus = focusReaderFunc(func(context.Context, domain.Task) (*domain.FocusTurn, error) {
-				return &domain.FocusTurn{SentAt: task.Message.CreatedAt.Add(-time.Second)}, nil
-			})
 			ctx := context.Background()
 			if tc.name == "rules only" {
 				cfg := h.decider.runtimeFor(ctx)
@@ -588,11 +567,11 @@ func TestClassificationTrace(t *testing.T) {
 					}
 					attrs[strings.TrimPrefix(string(attr.Key), classifyMetadata)] = value
 				}
-				target, relation := tc.answer.ModelEvidence.Target, tc.answer.ModelEvidence.FocusRelation
+				target := tc.answer.ModelEvidence.Target
 				if tc.name == "untrusted codes" {
-					target, relation = "", ""
+					target = ""
 				}
-				for key, want := range map[string]string{"model_status": tc.status, "background_failure": tc.background, "skip_reason": tc.skip, "failure_code": tc.failure, "target": string(target), "focus_relation": string(relation)} {
+				for key, want := range map[string]string{"model_status": tc.status, "background_failure": tc.background, "skip_reason": tc.skip, "failure_code": tc.failure, "target": string(target), "focus_relation": ""} {
 					if got, ok := attrs[key]; got != want || ok != (want != "") {
 						t.Errorf("%s = %q (present=%t), want %q", key, got, ok, want)
 					}
@@ -615,69 +594,31 @@ func (c *lateDenialClassifier) WithSemanticResult(_ context.Context, _ domain.In
 	return "background_destination_changed", nil
 }
 
-func TestV3WindowSurvivesLateDisclosureDenial(t *testing.T) {
-	h := newEngineHarness(t)
-	classifier := &lateDenialClassifier{fakeClassifier: h.classifier}
-	h.decider.semantic = classifier
-	window := &domain.SemanticV3WindowEvidence{SchemaVersion: domain.SemanticV3Schema, Outcome: "answered", TriggerID: "m1", Candidates: []domain.SemanticV3CandidateAlias{}}
-	classifier.answer = []domain.Classification{sceneAnswer("E01", func(c *domain.Classification) {
-		c.BackgroundEvidence = &domain.BackgroundEvidence{}
-		c.SemanticV3 = &domain.SemanticV3Result{Status: "partial"}
-		c.SemanticV3Window = window
-	})}
-	cfg := h.decider.runtimeFor(context.Background())
-	cfg.SemanticV3 = true
-	if err := h.decider.ProcessTask(WithRuntimeConfig(context.Background(), cfg), groupTask(7)); err != nil {
-		t.Fatal(err)
+func TestParticipationRechecksDisclosureBeforeCommit(t *testing.T) {
+	for _, control := range []domain.ControlIntent{domain.ControlNone, domain.ControlMuteRequest} {
+		h := newEngineHarness(t)
+		classifier := &lateDenialClassifier{fakeClassifier: h.classifier}
+		h.decider.semantic = classifier
+		h.decider.scopes = &fakeAuthorizer{allowHistoryRead: true, allowReply: true}
+		capture := &focusReplyCapture{}
+		h.decider.executor = capture
+		answer := participationAnswer(domain.GroupRelationDirected, control)
+		answer.BackgroundEvidence = &domain.BackgroundEvidence{}
+		classifier.answer = []domain.Classification{answer}
+		task := groupTask(7)
+		task.Segments = atSegment(task.BotID)
+		if err := h.decider.ProcessTask(t.Context(), task); err != nil {
+			t.Fatal(err)
+		}
+		if !classifier.checked || len(h.recorder.decisions) != 1 || len(capture.tasks) != 0 || len(h.silences.mutes) != 0 {
+			t.Fatal("revoked semantic result affected sending or control")
+		}
+		got := h.recorder.decisions[0]
+		if got.Decision != domain.DecisionSilent || got.ReasonCode != "background_destination_changed" ||
+			got.Snapshot == nil || got.Snapshot.Classification.Available || got.Snapshot.Classification.BackgroundEvidence != nil {
+			t.Fatalf("decision after denial = %+v", got)
+		}
 	}
-	if !classifier.checked || len(h.recorder.decisions) != 1 || h.recorder.decisions[0].Snapshot == nil {
-		t.Fatal("expected a decision snapshot after the disclosure fence refused the answer")
-	}
-	got := h.recorder.decisions[0].Snapshot.Classification
-	if got.SemanticV3Window != window || got.Available || got.SemanticV3 != nil || got.BackgroundEvidence != nil || got.FailureCode != "background_destination_changed" {
-		t.Fatalf("classification after denial = %+v", got)
-	}
-}
-
-func TestV3QuestionProvenanceReachesDecision(t *testing.T) {
-	h := newEngineHarness(t)
-	wire := &domain.SystemOneWire{QuestionHash: strings.Repeat("a", 64), CallNamePresent: true}
-	h.classifier.answer = []domain.Classification{sceneAnswer("E01", func(c *domain.Classification) {
-		c.SemanticV3 = &domain.SemanticV3Result{Status: "partial", SystemOneWire: wire}
-	})}
-	a := &decisionOutputAudit{}
-	ctx := audit.WithRun(context.Background(), a, "worker-audit")
-	cfg := h.decider.runtimeFor(ctx)
-	cfg.SemanticV3 = true
-	if err := h.decider.ProcessTask(WithRuntimeConfig(ctx, cfg), groupTask(7)); err != nil {
-		t.Fatal(err)
-	}
-	var out struct {
-		Decision struct{ SystemOneWire *domain.SystemOneWire }
-	}
-	if err := json.Unmarshal(a.output, &out); err != nil {
-		t.Fatal(err)
-	}
-	snapshot := h.recorder.decisions[0].Snapshot
-	if out.Decision.SystemOneWire == nil || *out.Decision.SystemOneWire != *wire || snapshot.Classification.SemanticV3.SystemOneWire == nil || *snapshot.Classification.SemanticV3.SystemOneWire != *wire {
-		t.Fatal("lost effective SystemOne question provenance")
-	}
-}
-
-type decisionOutputAudit struct {
-	audit.AIRecorder
-	output []byte
-}
-
-func (r *decisionOutputAudit) RecordEvent(_ context.Context, e auditdomain.AIEvent) (auditdomain.AIEvent, error) {
-	e.ID = e.Stage
-	return e, nil
-}
-func (r *decisionOutputAudit) FinishEvent(_ context.Context, id, status, code string, b []byte) error {
-	if id == "intent.decision" {
-		r.output = b
-	}
-	return nil
 }
 
 func TestGroupParticipationActsOnCurrentMessage(t *testing.T) {

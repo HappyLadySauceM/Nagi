@@ -1,0 +1,12 @@
+{"id":"preference","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"failed-review","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"invalid-review","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"still-other","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"new-topic","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["ordinary"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"interruption","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"misreview","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["silent"],"acceptableReplyPaths":["ordinary"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"named-other","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["silent"],"acceptableReplyPaths":["ordinary"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"different-speaker","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["silent"],"acceptableReplyPaths":["ordinary"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"private-preference","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"history-denied","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["silent"],"acceptableReplyPaths":["ordinary"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}
+{"id":"budget-review","source":"synthetic","split":"regression","expectedOutput":{"acceptableActions":["reply"],"acceptableReplyPaths":["history_or_memory"],"expectedBoundTurn":{"sourceId":"","replyId":""}}}

@@ -28,10 +28,10 @@ func main() {
 func run(args []string, out, stderr io.Writer) error {
 	flags := flag.NewFlagSet("nagi-shadow-capture", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	var source intentinfra.RelationShadowSource
+	source := intentinfra.RelationShadowSource{Kind: "group"}
 	enable := flags.Bool("enable", false, "explicitly authorize the specified group for this capture")
 	flags.Int64Var(&source.BotID, "bot", 0, "bot account ID")
-	flags.Int64Var(&source.GroupID, "group", 0, "exact group ID")
+	flags.Int64Var(&source.TargetID, "group", 0, "exact group ID")
 	flags.StringVar(&source.ConversationID, "conversation", "", "conversation UUID")
 	flags.Int64Var(&source.OwnerSenderID, "sender", 0, "trigger sender ID")
 	flags.Int64Var(&source.CurrentMessageRowID, "row", 0, "persisted inbound message row ID")
@@ -41,7 +41,7 @@ func run(args []string, out, stderr io.Writer) error {
 		}
 		return err
 	}
-	if !*enable || flags.NArg() != 0 || source.BotID <= 0 || source.GroupID <= 0 || source.ConversationID == "" || source.OwnerSenderID <= 0 || source.CurrentMessageRowID <= 0 {
+	if !*enable || flags.NArg() != 0 || source.BotID <= 0 || source.TargetID <= 0 || source.ConversationID == "" || source.OwnerSenderID <= 0 || source.CurrentMessageRowID <= 0 {
 		return errors.New("capture requires -enable, -bot, -group, -conversation, -sender, and -row")
 	}
 	dsn := os.Getenv("NAGI_SHADOW_CAPTURE_DSN")

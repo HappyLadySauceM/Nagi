@@ -47,13 +47,14 @@ func (m Message) IsSelf(botID int64) bool { return botID > 0 && m.SenderID == bo
 // Task is one decision task derived from an inbound message job.
 // Task 是从入站消息任务派生的决策任务。
 type Task struct {
-	// ReplySemanticV3 is copied from the committed decision snapshot at reply dispatch.
-	// ReplySemanticV3 在分发回复时取自已提交的决策快照。
-	ReplySemanticV3           bool      `json:"-"`
-	ReplyPath                 ReplyPath `json:"-"`
-	MergeBeforeSend           bool      `json:"-"`
-	ProvisionalReplyRecipient bool      `json:"-"`
-	IndependentQuestion       bool      `json:"-"`
+	// ReplyParticipation is copied from the committed decision at dispatch.
+	// ReplyParticipation 在分发时取自已提交的决策。
+	ReplyParticipation        bool                  `json:"-"`
+	ReplyMode                 scopedomain.ReplyMode `json:"-"`
+	ReplyPath                 ReplyPath             `json:"-"`
+	MergeBeforeSend           bool                  `json:"-"`
+	ProvisionalReplyRecipient bool                  `json:"-"`
+	IndependentQuestion       bool                  `json:"-"`
 	ClaimToken                string
 	JobID                     int64
 	BotID                     int64
@@ -62,6 +63,13 @@ type Task struct {
 	ConversationID            string
 	Message                   Message
 	Segments                  []obdomain.Segment
+}
+
+// HasPrivatePeer verifies that the target is this inbound message's one-to-one peer.
+// HasPrivatePeer 校验私聊目标是这条入站消息的对端账号。
+func (task Task) HasPrivatePeer() bool {
+	return task.Kind == "private" && task.BotID > 0 && task.TargetID > 0 &&
+		task.Message.SenderID == task.TargetID && task.Message.SenderID != task.BotID
 }
 
 // QuotesMessage reports whether the incoming protocol payload quotes this platform ID.

@@ -63,6 +63,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -130,6 +131,7 @@ const (
 	TypeMessage                       = "Message"
 	TypeMessageJob                    = "MessageJob"
 	TypePersonalProfileObservation    = "PersonalProfileObservation"
+	TypePrivateSourceRecall           = "PrivateSourceRecall"
 	TypeQQGroup                       = "QQGroup"
 	TypeScopeMemoryAuthorizationEvent = "ScopeMemoryAuthorizationEvent"
 	TypeScopePolicy                   = "ScopePolicy"
@@ -54630,6 +54632,602 @@ func (m *PersonalProfileObservationMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown PersonalProfileObservation edge %s", name)
+}
+
+// PrivateSourceRecallMutation represents an operation that mutates the PrivateSourceRecall nodes in the graph.
+type PrivateSourceRecallMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *int64
+	bot_id                 *int64
+	addbot_id              *int64
+	peer_id                *int64
+	addpeer_id             *int64
+	platform_message_id    *int64
+	addplatform_message_id *int64
+	received_at            *time.Time
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*PrivateSourceRecall, error)
+	predicates             []predicate.PrivateSourceRecall
+}
+
+var _ ent.Mutation = (*PrivateSourceRecallMutation)(nil)
+
+// privatesourcerecallOption allows management of the mutation configuration using functional options.
+type privatesourcerecallOption func(*PrivateSourceRecallMutation)
+
+// newPrivateSourceRecallMutation creates new mutation for the PrivateSourceRecall entity.
+func newPrivateSourceRecallMutation(c config, op Op, opts ...privatesourcerecallOption) *PrivateSourceRecallMutation {
+	m := &PrivateSourceRecallMutation{
+		config:        c,
+		op:            op,
+		typ:           TypePrivateSourceRecall,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withPrivateSourceRecallID sets the ID field of the mutation.
+func withPrivateSourceRecallID(id int64) privatesourcerecallOption {
+	return func(m *PrivateSourceRecallMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *PrivateSourceRecall
+		)
+		m.oldValue = func(ctx context.Context) (*PrivateSourceRecall, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().PrivateSourceRecall.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPrivateSourceRecall sets the old PrivateSourceRecall of the mutation.
+func withPrivateSourceRecall(node *PrivateSourceRecall) privatesourcerecallOption {
+	return func(m *PrivateSourceRecallMutation) {
+		m.oldValue = func(context.Context) (*PrivateSourceRecall, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PrivateSourceRecallMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PrivateSourceRecallMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of PrivateSourceRecall entities.
+func (m *PrivateSourceRecallMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PrivateSourceRecallMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PrivateSourceRecallMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().PrivateSourceRecall.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *PrivateSourceRecallMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *PrivateSourceRecallMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the PrivateSourceRecall entity.
+// If the PrivateSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrivateSourceRecallMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *PrivateSourceRecallMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *PrivateSourceRecallMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *PrivateSourceRecallMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetPeerID sets the "peer_id" field.
+func (m *PrivateSourceRecallMutation) SetPeerID(i int64) {
+	m.peer_id = &i
+	m.addpeer_id = nil
+}
+
+// PeerID returns the value of the "peer_id" field in the mutation.
+func (m *PrivateSourceRecallMutation) PeerID() (r int64, exists bool) {
+	v := m.peer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPeerID returns the old "peer_id" field's value of the PrivateSourceRecall entity.
+// If the PrivateSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrivateSourceRecallMutation) OldPeerID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPeerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPeerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPeerID: %w", err)
+	}
+	return oldValue.PeerID, nil
+}
+
+// AddPeerID adds i to the "peer_id" field.
+func (m *PrivateSourceRecallMutation) AddPeerID(i int64) {
+	if m.addpeer_id != nil {
+		*m.addpeer_id += i
+	} else {
+		m.addpeer_id = &i
+	}
+}
+
+// AddedPeerID returns the value that was added to the "peer_id" field in this mutation.
+func (m *PrivateSourceRecallMutation) AddedPeerID() (r int64, exists bool) {
+	v := m.addpeer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPeerID resets all changes to the "peer_id" field.
+func (m *PrivateSourceRecallMutation) ResetPeerID() {
+	m.peer_id = nil
+	m.addpeer_id = nil
+}
+
+// SetPlatformMessageID sets the "platform_message_id" field.
+func (m *PrivateSourceRecallMutation) SetPlatformMessageID(i int64) {
+	m.platform_message_id = &i
+	m.addplatform_message_id = nil
+}
+
+// PlatformMessageID returns the value of the "platform_message_id" field in the mutation.
+func (m *PrivateSourceRecallMutation) PlatformMessageID() (r int64, exists bool) {
+	v := m.platform_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlatformMessageID returns the old "platform_message_id" field's value of the PrivateSourceRecall entity.
+// If the PrivateSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrivateSourceRecallMutation) OldPlatformMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlatformMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlatformMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlatformMessageID: %w", err)
+	}
+	return oldValue.PlatformMessageID, nil
+}
+
+// AddPlatformMessageID adds i to the "platform_message_id" field.
+func (m *PrivateSourceRecallMutation) AddPlatformMessageID(i int64) {
+	if m.addplatform_message_id != nil {
+		*m.addplatform_message_id += i
+	} else {
+		m.addplatform_message_id = &i
+	}
+}
+
+// AddedPlatformMessageID returns the value that was added to the "platform_message_id" field in this mutation.
+func (m *PrivateSourceRecallMutation) AddedPlatformMessageID() (r int64, exists bool) {
+	v := m.addplatform_message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPlatformMessageID resets all changes to the "platform_message_id" field.
+func (m *PrivateSourceRecallMutation) ResetPlatformMessageID() {
+	m.platform_message_id = nil
+	m.addplatform_message_id = nil
+}
+
+// SetReceivedAt sets the "received_at" field.
+func (m *PrivateSourceRecallMutation) SetReceivedAt(t time.Time) {
+	m.received_at = &t
+}
+
+// ReceivedAt returns the value of the "received_at" field in the mutation.
+func (m *PrivateSourceRecallMutation) ReceivedAt() (r time.Time, exists bool) {
+	v := m.received_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceivedAt returns the old "received_at" field's value of the PrivateSourceRecall entity.
+// If the PrivateSourceRecall object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PrivateSourceRecallMutation) OldReceivedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceivedAt: %w", err)
+	}
+	return oldValue.ReceivedAt, nil
+}
+
+// ResetReceivedAt resets all changes to the "received_at" field.
+func (m *PrivateSourceRecallMutation) ResetReceivedAt() {
+	m.received_at = nil
+}
+
+// Where appends a list predicates to the PrivateSourceRecallMutation builder.
+func (m *PrivateSourceRecallMutation) Where(ps ...predicate.PrivateSourceRecall) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the PrivateSourceRecallMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *PrivateSourceRecallMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.PrivateSourceRecall, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *PrivateSourceRecallMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *PrivateSourceRecallMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (PrivateSourceRecall).
+func (m *PrivateSourceRecallMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *PrivateSourceRecallMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.bot_id != nil {
+		fields = append(fields, privatesourcerecall.FieldBotID)
+	}
+	if m.peer_id != nil {
+		fields = append(fields, privatesourcerecall.FieldPeerID)
+	}
+	if m.platform_message_id != nil {
+		fields = append(fields, privatesourcerecall.FieldPlatformMessageID)
+	}
+	if m.received_at != nil {
+		fields = append(fields, privatesourcerecall.FieldReceivedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *PrivateSourceRecallMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		return m.BotID()
+	case privatesourcerecall.FieldPeerID:
+		return m.PeerID()
+	case privatesourcerecall.FieldPlatformMessageID:
+		return m.PlatformMessageID()
+	case privatesourcerecall.FieldReceivedAt:
+		return m.ReceivedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PrivateSourceRecallMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		return m.OldBotID(ctx)
+	case privatesourcerecall.FieldPeerID:
+		return m.OldPeerID(ctx)
+	case privatesourcerecall.FieldPlatformMessageID:
+		return m.OldPlatformMessageID(ctx)
+	case privatesourcerecall.FieldReceivedAt:
+		return m.OldReceivedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown PrivateSourceRecall field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PrivateSourceRecallMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case privatesourcerecall.FieldPeerID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPeerID(v)
+		return nil
+	case privatesourcerecall.FieldPlatformMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlatformMessageID(v)
+		return nil
+	case privatesourcerecall.FieldReceivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceivedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PrivateSourceRecall field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *PrivateSourceRecallMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, privatesourcerecall.FieldBotID)
+	}
+	if m.addpeer_id != nil {
+		fields = append(fields, privatesourcerecall.FieldPeerID)
+	}
+	if m.addplatform_message_id != nil {
+		fields = append(fields, privatesourcerecall.FieldPlatformMessageID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *PrivateSourceRecallMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		return m.AddedBotID()
+	case privatesourcerecall.FieldPeerID:
+		return m.AddedPeerID()
+	case privatesourcerecall.FieldPlatformMessageID:
+		return m.AddedPlatformMessageID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PrivateSourceRecallMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case privatesourcerecall.FieldPeerID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPeerID(v)
+		return nil
+	case privatesourcerecall.FieldPlatformMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPlatformMessageID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PrivateSourceRecall numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *PrivateSourceRecallMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *PrivateSourceRecallMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *PrivateSourceRecallMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown PrivateSourceRecall nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *PrivateSourceRecallMutation) ResetField(name string) error {
+	switch name {
+	case privatesourcerecall.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case privatesourcerecall.FieldPeerID:
+		m.ResetPeerID()
+		return nil
+	case privatesourcerecall.FieldPlatformMessageID:
+		m.ResetPlatformMessageID()
+		return nil
+	case privatesourcerecall.FieldReceivedAt:
+		m.ResetReceivedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown PrivateSourceRecall field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *PrivateSourceRecallMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *PrivateSourceRecallMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *PrivateSourceRecallMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *PrivateSourceRecallMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *PrivateSourceRecallMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *PrivateSourceRecallMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *PrivateSourceRecallMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown PrivateSourceRecall unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *PrivateSourceRecallMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown PrivateSourceRecall edge %s", name)
 }
 
 // QQGroupMutation represents an operation that mutates the QQGroup nodes in the graph.

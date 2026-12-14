@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -35,7 +36,7 @@ func TestGroupParticipationFreezeRestoresPrivateBindings(t *testing.T) {
 	if !ok ||
 		got.Messages[1].PlatformMessageID != window.Messages[1].PlatformMessageID ||
 		got.Interactions[0].interactionID != candidate.interactionID || got.Interactions[0].version != candidate.version ||
-		got.Interactions[0].Turns[0] != candidate.Turns[0] {
+		!reflect.DeepEqual(got.Interactions[0].Turns[0], candidate.Turns[0]) {
 		t.Fatalf("restored window = %+v, valid=%v", got, ok)
 	}
 	loaded.Turns[0].ReplyRowID++
@@ -65,7 +66,7 @@ func TestRetiredGroupParticipationFreezeCannotReplay(t *testing.T) {
 	snapshot := domain.DecisionSnapshot{Input: domain.SnapshotInput{
 		Task: domain.Task{Kind: "group"}, GroupParticipation: true,
 	}}
-	for _, version := range []int{1, 2} {
+	for _, version := range []int{1, 2, 3} {
 		snapshot.Input.GroupParticipationFreeze = &domain.GroupParticipationFreeze{Version: version}
 		for _, model := range []bool{false, true} {
 			// A retired freeze must stop before resolving the live model or its budget.

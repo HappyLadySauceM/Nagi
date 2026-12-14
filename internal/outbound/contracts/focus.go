@@ -45,6 +45,18 @@ func ParseInteractionFocus(raw []byte, text string) (InteractionFocus, bool) {
 }
 
 type focusSuggestionKey struct{}
+type replyModeKey struct{}
+
+// WithDecisionReplyMode carries the committed reply policy to tool sends.
+// WithDecisionReplyMode 将已提交的回复策略传给工具发送链路。
+func WithDecisionReplyMode(ctx context.Context, mode string) context.Context {
+	return context.WithValue(ctx, replyModeKey{}, mode)
+}
+
+func DecisionReplyMode(ctx context.Context) string {
+	mode, _ := ctx.Value(replyModeKey{}).(string)
+	return mode
+}
 
 // WithFocusSuggestion carries optional model metadata for one send call outside the protocol command.
 // WithFocusSuggestion 为单次发送携带可选模型建议，与协议命令隔离。

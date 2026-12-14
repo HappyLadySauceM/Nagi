@@ -43,6 +43,7 @@ import (
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	obinfra "github.com/HappyLadySauceM/Nagi/internal/onebot/infrastructure"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbounddomain "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
@@ -333,7 +334,9 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			if err != nil {
 				return outbounddomain.Limits{}, err
 			}
-			if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly {
+			mode := outboundcontracts.DecisionReplyMode(ctx)
+			if !current.Enabled || !current.StoreMessages || current.ReplyMode == scopedomain.ModeObserveOnly ||
+				mode != "" && mode != string(current.ReplyMode) || run.AllowHistoryRead && !current.AllowHistoryRead {
 				return outbounddomain.Limits{}, fmt.Errorf("source scope disabled")
 			}
 			permissions := pluginsapp.ResolvePermissions(rt.Tools.Snapshot(), rt.SettingsProvider.Settings().Tools.PermissionDefaults, current.ToolPermissions)

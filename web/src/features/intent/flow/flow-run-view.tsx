@@ -26,9 +26,6 @@ export function FlowRunView({
   const displayed = recording ?? run
   const flowData = selectFlow(flow.data, displayed)
   if (!flowData) {
-    // Only the fetched (v2) definition can still be loading or failing; legacy
-    // records render from the stored v1 copy without any request.
-    // 只有接口返回的 v2 定义会加载或失败；v1 历史记录用本地副本渲染，不发请求。
     if (flow.isError) {
       return <FeedbackState variant="error" error={flow.error} onRetry={() => void flow.refetch()} />
     }

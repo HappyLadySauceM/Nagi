@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"io"
@@ -13,14 +12,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -31,7 +31,50 @@ import (
 
 type backgroundResolver struct{ profile models.Profile }
 
-func TestParticipationNameCaptureKeepsOriginalModelAnswerAndOldPrompt(t *testing.T) {
+func TestDialogueReviewTimeoutOverHTTPKeepsFirstAnswer(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read intent request: %v", err)
+			return
+		}
+		switch calls.Add(1) {
+		case 1:
+			if strings.Contains(string(raw), "独立核对") {
+				t.Error("review instructions in the first request")
+			}
+			_, _ = io.WriteString(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":"m1"}}}`)
+		case 2:
+			if !strings.Contains(string(raw), "独立核对") {
+				t.Error("the second request did not carry review instructions")
+			}
+			<-r.Context().Done()
+		default:
+			t.Error("an expired review was retried")
+		}
+	}))
+	defer upstream.Close()
+	router, probe, in := newBackgroundFixture("systemone", upstream.URL)
+	probe.policy.AllowHistoryRead = false
+	in.Policy = probe.policy
+	in.UseParticipantContext = false
+	in.Task.Message.Text = "你知道我喜欢什么嘛？"
+	in.Task.Segments = []ob.Segment{ob.At(ob.UserID(in.Task.BotID)), ob.Text(in.Task.Message.Text)}
+	answer, err := router.Decide(t.Context(), in)
+	if err != nil || !answer.Available || answer.BackgroundFailure != "" || answer.GroupParticipation == nil ||
+		answer.GroupParticipation.ReplyPath != intentdomain.ReplyPathOrdinary || answer.ExternalRequests != 2 ||
+		answer.UnknownRequests != 0 || calls.Load() != 2 {
+		t.Fatalf("classification=%+v calls=%d err=%v", answer, calls.Load(), err)
+	}
+	freeze := answer.ParticipationFreeze
+	if freeze == nil || freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "timeout" ||
+		freeze.Dialogue.FinalStage != "first" || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
+		t.Fatalf("missing timed-out review in the decision snapshot: %+v", freeze)
+	}
+}
+
+func TestParticipationNameCaptureKeepsOriginalModelAnswer(t *testing.T) {
 	const raw = `{"addressee":"other","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":["m1"]}`
 	in := intentdomain.Input{GroupParticipation: true,
 		CallIdentity: &intentdomain.CallIdentity{BotID: 21, CallName: "nagi"},
@@ -62,12 +105,9 @@ func TestParticipationNameCaptureKeepsOriginalModelAnswerAndOldPrompt(t *testing
 			}
 
 			legacy := current
-			legacy.NameAddress = nil
-			request.NamePosition, request.AddressReason, request.LeadingNameCall = "", "", true
-			legacy.First = captureParticipationCall(request, "test-fingerprint", protocol, "test-model")
-			oldWindow, ok := intentapp.RestoreParticipationWindow(&legacy)
-			if !ok || !sameParticipationCall(&legacy.First, captureParticipationCall(participationCallRequest(oldWindow, nil, &legacy), "test-fingerprint", protocol, "test-model")) {
-				t.Fatal("旧快照未复现既有的句首称呼请求")
+			legacy.Version = intentdomain.GroupParticipationFreezeVersion - 1
+			if _, ok := intentapp.RestoreParticipationWindow(&legacy); ok {
+				t.Fatal("已替换的语义快照仍可回放")
 			}
 			if strings.Contains(string(request.State), "name_address") || strings.Contains(string(request.State), `"weak"`) {
 				t.Fatal("服务端私有点名证据进入了模型状态")
@@ -124,79 +164,54 @@ func (p *backgroundProbe) Resolve(context.Context, int64, scopedomain.ScopeType,
 	return p.policy, nil
 }
 
-func TestSemanticBackgroundPhysicalRequests(t *testing.T) {
+func TestPrivateParticipationModelReceivesOnlyAuthorizedHistory(t *testing.T) {
 	for _, protocol := range []string{"systemone", "openai"} {
 		for _, history := range []bool{false, true} {
-			for _, memory := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/history=%v/memory=%v", protocol, history, memory), func(t *testing.T) {
-					probe := &backgroundProbe{policy: scopedomain.Policy{Enabled: true, AllowMemoryRead: memory, AllowHistoryRead: history}, fact: memorycontracts.IntentFact{ID: "fixture", SourceMessageID: 21, Content: "SYNTH_FACT", UpdatedAt: time.Now()}}
-					probe.allowed.Store(true)
-					var count atomic.Int32
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-						count.Add(1)
-						body, err := io.ReadAll(req.Body)
-						if err != nil {
-							t.Error(err)
-						}
-						s := string(body)
-						if !strings.Contains(s, "SYNTH_ROLE") || strings.Contains(s, "SYNTH_FACT") != memory || strings.Contains(s, "SYNTH_HISTORY") != history {
-							t.Errorf("projection history=%v memory=%v: %s", history, memory, s)
-						}
-						if protocol == "systemone" {
-							_, _ = io.WriteString(w, `{"answers":{},"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
-							return
-						}
-						_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}],"usage":{"prompt_tokens":7,"completion_tokens":2}}`)
-					}))
-					defer server.Close()
-					profile := models.Profile{ID: "fixture", Version: 1, Protocol: protocol, Model: "fixture", BaseURL: server.URL + "/intent", TimeoutSeconds: 5}
-					router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{}), backgroundResolver{profile}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-					router.background = intentapp.IntentBackground{Roles: probe, Facts: probe, Grants: probe, Scopes: probe}
-					in := intentdomain.Input{Task: intentdomain.Task{JobID: 1, BotID: 1, Kind: "group", TargetID: 22, ConversationID: "fixture", Message: intentdomain.Message{MessageID: 12, Text: "message"}}, Policy: probe.policy}
+			t.Run(fmt.Sprintf("%s/history=%v", protocol, history), func(t *testing.T) {
+				const peer = int64(991199564)
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					body, _ := io.ReadAll(r.Body)
+					wire := string(body)
+					if !strings.Contains(wire, "SYNTH_PRIVATE_TRIGGER") || strings.Contains(wire, "SYNTH_PRIVATE_HISTORY") != history ||
+						strings.Contains(wire, "991199564") || strings.Contains(wire, "SYNTH_FACT") || strings.Contains(wire, "SYNTH_ROLE") {
+						t.Error("private model request projected unauthorized or incomplete context")
+					}
+					triggerID := "m1"
 					if history {
-						in.Recent = []intentdomain.Message{{MessageID: 11, Text: "SYNTH_HISTORY"}}
+						triggerID = "m2"
 					}
-					answer, _ := router.Decide(context.Background(), in)
-					// Both protocols issue exactly one classification request.
-					// 两种协议各只发出一次分类请求。
-					want := int32(1)
-					if count.Load() != want || answer.ExternalRequests != int(want) || answer.Usage.Responses != int64(want) {
-						t.Fatalf("requests got=%d accounted=%d usage=%+v want=%d", count.Load(), answer.ExternalRequests, answer.Usage, want)
+					writeParticipationFixture(w, protocol, triggerID)
+				}))
+				defer server.Close()
+				router, probe, in := newBackgroundFixture(protocol, server.URL)
+				in.Task.Kind, in.Task.TargetID, in.Task.Message.SenderID = "private", peer, peer
+				in.Task.Message.Text = "SYNTH_PRIVATE_TRIGGER"
+				in.Policy.AllowHistoryRead = history
+				probe.policy = in.Policy
+				historyReads := 0
+				router.relationSource = func(_ context.Context, source intentinfra.RelationShadowSource, _ time.Duration, _ int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+					historyReads++
+					if source.Kind != "private" || source.TargetID != peer || source.OwnerSenderID != peer ||
+						source.BotID != in.Task.BotID || source.ConversationID != in.Task.ConversationID || source.CurrentMessageRowID != in.Task.Message.RowID {
+						t.Fatal("private history read was not bound to the exact incoming peer")
 					}
-					if (probe.reads.Load() != 0) != memory || answer.BackgroundEvidence == nil || (len(answer.BackgroundEvidence.Memories) != 0) != memory {
-						t.Fatalf("reads=%d evidence=%+v", probe.reads.Load(), answer.BackgroundEvidence)
-					}
-				})
-			}
+					return intentdomain.Input{Recent: []intentdomain.Message{{RowID: 1, MessageID: 11, SenderID: peer,
+						Text: "SYNTH_PRIVATE_HISTORY", CreatedAt: in.Task.Message.CreatedAt.Add(-time.Second)}}}, nil, nil
+				}
+				out, err := router.Decide(t.Context(), in)
+				if err != nil || !out.Available || out.ExternalRequests != 1 || requests.Load() != 1 ||
+					(historyReads == 1) != history || probe.reads.Load() != 0 || out.BackgroundEvidence == nil || out.BackgroundEvidence.Participant != nil {
+					t.Fatalf("requests=%d history=%d memory=%d answer=%+v err=%v", requests.Load(), historyReads, probe.reads.Load(), out, err)
+				}
+				_, err = router.Decide(t.Context(), intentdomain.Input{GroupParticipation: true, Policy: in.Policy,
+					Task: intentdomain.Task{BotID: in.Task.BotID, Kind: "private", TargetID: peer + 1, Message: in.Task.Message}})
+				if err != nil || requests.Load() != 1 {
+					t.Fatalf("mismatched peer crossed the model boundary: requests=%d err=%v", requests.Load(), err)
+				}
+			})
 		}
-	}
-}
-
-func TestFixedIntentBackgroundStopsAfterRevocation(t *testing.T) {
-	probe := &backgroundProbe{policy: scopedomain.Policy{Enabled: true, AllowMemoryRead: true}, fact: memorycontracts.IntentFact{ID: "fixture", SourceMessageID: 1, Content: "SYNTH_FACT", UpdatedAt: time.Now()}}
-	var sent atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		sent.Add(1)
-		probe.allowed.Store(false)
-		_, _ = io.WriteString(w, backgroundOpenAIAnswer)
-	}))
-	defer server.Close()
-	profile := models.Profile{ID: "fixture", Version: 1, Protocol: "openai", Model: "fixture", BaseURL: server.URL + "/intent", TimeoutSeconds: 5}
-	route, _ := settingsapp.IntentModelDestination(profile)
-	router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{}), backgroundResolver{profile}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	router.background = intentapp.IntentBackground{Roles: probe, Facts: probe, Grants: probe, Scopes: probe}
-	role, _, _ := probe.IntentRoleBackground(context.Background(), intentdomain.Input{})
-	in := intentdomain.Input{Task: intentdomain.Task{BotID: 1, TargetID: 22, Kind: "group", ConversationID: "fixture"}, Policy: probe.policy, FixedBackground: true, FrozenBackground: &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: route.Fingerprint, RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}}
-	if got := router.CheckFrozenBackground(context.Background(), in); got != "background_disclosure_denied" {
-		t.Fatalf("preflight without grant: %s", got)
-	}
-	probe.allowed.Store(true)
-	if got := router.CheckFrozenBackground(context.Background(), in); got != "" {
-		t.Fatalf("preflight with grant: %s", got)
-	}
-	result, err := router.Decide(context.Background(), in)
-	if err != nil || result.Available || result.BackgroundFailure != "background_disclosure_denied" || result.ExternalRequests != int(sent.Load()) || sent.Load() < 1 || sent.Load() > 2 || result.Usage.Responses > int64(sent.Load()) {
-		t.Fatalf("answer=%+v sent=%d err=%v", result, sent.Load(), err)
 	}
 }
 
@@ -204,14 +219,30 @@ func (backgroundResolver) BilibiliCredential(context.Context) (string, error) { 
 
 const backgroundOpenAIAnswer = `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":0.9}"}}],"usage":{"prompt_tokens":0,"completion_tokens":"unknown"}}`
 
+func writeParticipationFixture(w io.Writer, protocol, triggerID string) {
+	if protocol == "systemone" {
+		_, _ = fmt.Fprintf(w, `{"answers":{"addressee":{"choice":"directed_to_this_robot"},"relation":{"choice":"new"},"response_need":{"choice":"needed"},"reply_path":{"choice":"ordinary"},"control":{"choice":"none"},"refs":{"choice":%q}}}`, triggerID)
+		return
+	}
+	content := fmt.Sprintf(`{"addressee":"bot","relation":"new","response_need":"needed","reply_path":"ordinary","control":"none","refs":[%q]}`, triggerID)
+	_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
+}
+
 func newBackgroundFixture(protocol, endpoint string) (*semanticRouter, *backgroundProbe, intentdomain.Input) {
-	policy := scopedomain.Policy{Enabled: true, AllowMemoryRead: true}
+	policy := scopedomain.Policy{Enabled: true, AllowMemoryRead: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}
 	probe := &backgroundProbe{policy: policy, fact: memorycontracts.IntentFact{ID: "sample", SourceMessageID: 21, Content: "SYNTH_FACT", UpdatedAt: time.Now()}}
 	probe.allowed.Store(true)
-	profile := models.Profile{ID: "fixture", Version: 1, Protocol: protocol, Model: "fixture", BaseURL: endpoint, TimeoutSeconds: 8}
-	router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{}), backgroundResolver{profile}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	profile := models.Profile{ID: "fixture", Version: 1, Protocol: protocol, Model: "fixture", BaseURL: endpoint, TimeoutSeconds: 8, Usage: "intent"}
+	provider := settingsapp.NewProvider(settingsapp.Snapshot{})
+	router := newSemanticRouter(provider, backgroundResolver{profile}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	router.background = intentapp.IntentBackground{Roles: probe, Facts: probe, Grants: probe, Scopes: probe}
-	in := intentdomain.Input{Task: intentdomain.Task{JobID: 1, BotID: 1, Kind: "group", TargetID: 22, ConversationID: "fixture", Message: intentdomain.Message{MessageID: 12, Text: "message"}}, Policy: policy}
+	router.participationReplaySource = func(_ context.Context, in intentdomain.Input, use func([]ob.Segment) error) error {
+		return use(in.Task.Segments)
+	}
+	now := time.Now()
+	in := intentdomain.Input{Task: intentdomain.Task{JobID: 1, BotID: 1, Kind: "group", TargetID: 22, ConversationID: "fixture",
+		Message: intentdomain.Message{RowID: 12, MessageID: 12, SenderID: 42, CreatedAt: now, Text: "message"}},
+		Policy: policy, Now: now, GroupParticipation: true, UseParticipantContext: true}
 	return router, probe, in
 }
 
@@ -249,7 +280,7 @@ func TestIntentMemoryRevokedDuringConnect(t *testing.T) {
 	}
 }
 
-func TestLiveIntentRevocationDiscardsInFlightScores(t *testing.T) {
+func TestLiveIntentRevocationDiscardsInFlightDecisions(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		t.Run(fmt.Sprint(partial), func(t *testing.T) {
 			var total atomic.Int32
@@ -263,7 +294,7 @@ func TestLiveIntentRevocationDiscardsInFlightScores(t *testing.T) {
 				if partial && n == 1 {
 					select {
 					case <-respond:
-						_, _ = io.WriteString(w, backgroundOpenAIAnswer)
+						writeParticipationFixture(w, "openai", "m1")
 					case <-r.Context().Done():
 					}
 					return
@@ -354,128 +385,40 @@ func (r *changingIntentRoute) ResolveCurrentIntent(context.Context) (models.Reso
 	return models.Resolved{Profile: *r.current.Load()}, nil
 }
 
-func TestLiveIntentRemainingQuestionsUseCurrentRoute(t *testing.T) {
-	for _, fixed := range []bool{false, true} {
-		t.Run(fmt.Sprint(fixed), func(t *testing.T) {
-			var oldCount, newCount atomic.Int32
-			var probe *backgroundProbe
-			var route *changingIntentRoute
-			newServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				newCount.Add(1)
-				body, _ := io.ReadAll(r.Body)
-				if strings.Contains(string(body), "SYNTH_FACT") {
-					t.Error("old fact disclosed to the new destination")
-				}
-				_, _ = io.WriteString(w, backgroundOpenAIAnswer)
-			}))
-			defer newServer.Close()
-			oldServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				oldCount.Add(1)
-				body, _ := io.ReadAll(r.Body)
-				if !strings.Contains(string(body), "SYNTH_FACT") {
-					t.Error("first request missing approved fact")
-				}
-				current := route.profile
-				current.BaseURL = newServer.URL
-				current.Version++
-				changed, _ := settingsapp.IntentModelDestination(current)
-				route.current.Store(&current)
-				probe.route.Store(&changed)
-				_, _ = io.WriteString(w, backgroundOpenAIAnswer)
-			}))
-			defer oldServer.Close()
-			router, p, in := newBackgroundFixture("openai", oldServer.URL)
-			probe = p
-			route = &changingIntentRoute{backgroundResolver: router.models.(backgroundResolver)}
-			route.current.Store(&route.profile)
-			router.models = route
-			if fixed {
-				_, dest, _ := router.resolve(context.Background())
-				role, _, _ := probe.IntentRoleBackground(context.Background(), in)
-				in.FixedBackground = true
-				in.FrozenBackground = &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: dest.Fingerprint, RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}
-			}
-			out, err := router.Decide(context.Background(), in)
-			if (err == nil) != fixed || oldCount.Load() < 1 || oldCount.Load() > 2 || newCount.Load() != 0 || out.ExternalRequests != int(oldCount.Load()) || out.Available || out.BackgroundFailure != "background_destination_changed" {
-				t.Fatalf("old=%d new=%d out=%+v err=%v", oldCount.Load(), newCount.Load(), out, err)
-			}
-		})
+func TestLiveIntentRejectsAnswerFromChangedRoute(t *testing.T) {
+	var oldCount, newCount atomic.Int32
+	var probe *backgroundProbe
+	var route *changingIntentRoute
+	newServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		newCount.Add(1)
+	}))
+	defer newServer.Close()
+	oldServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		oldCount.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "SYNTH_FACT") {
+			t.Error("first request missing approved fact")
+		}
+		current := route.profile
+		current.BaseURL = newServer.URL
+		current.Version++
+		changed, _ := settingsapp.IntentModelDestination(current)
+		route.current.Store(&current)
+		probe.route.Store(&changed)
+		writeParticipationFixture(w, "openai", "m1")
+	}))
+	defer oldServer.Close()
+	router, p, in := newBackgroundFixture("openai", oldServer.URL)
+	probe = p
+	route = &changingIntentRoute{backgroundResolver: router.models.(backgroundResolver)}
+	route.current.Store(&route.profile)
+	router.models = route
+	out, err := router.Decide(t.Context(), in)
+	if err == nil || oldCount.Load() != 1 || newCount.Load() != 0 || out.ExternalRequests != 1 || out.Available || out.BackgroundFailure != "background_destination_changed" {
+		t.Fatalf("old=%d new=%d out=%+v err=%v", oldCount.Load(), newCount.Load(), out, err)
 	}
 }
 
-func TestIntentAdaptersDoNotProjectPrivateBackground(t *testing.T) {
-	for _, protocol := range []string{"systemone", "openai"} {
-		t.Run(protocol, func(t *testing.T) {
-			var count atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				count.Add(1)
-				body, _ := io.ReadAll(r.Body)
-				if strings.Contains(string(body), "SYNTH_ROLE") || strings.Contains(string(body), "SYNTH_FACT") {
-					t.Error("private request disclosed group-only background")
-				}
-				if protocol == "systemone" {
-					_, _ = io.WriteString(w, `{"answers":{}}`)
-					return
-				}
-				_, _ = io.WriteString(w, backgroundOpenAIAnswer)
-			}))
-			defer server.Close()
-			router, probe, in := newBackgroundFixture(protocol, server.URL)
-			in.Task.Kind = "private"
-			out, _ := router.Decide(context.Background(), in)
-			// Both protocols issue exactly one classification request for a
-			// private chat and disclose no group background.
-			// 两种协议对私聊各只发出一次分类请求，且不披露群聊背景。
-			want := 1
-			if out.ExternalRequests != want || count.Load() != int32(want) || probe.reads.Load() != 0 || out.BackgroundEvidence.MemoryOutcome != "not_applicable" {
-				t.Fatalf("requests=%d answer=%+v", count.Load(), out)
-			}
-			t.Logf("requests=%d memory_reads=0 private_background=empty", count.Load())
-		})
-	}
-}
-
-func TestFixedIntentMalformedProbabilityStopsDispatch(t *testing.T) {
-	// The classification contract keeps two noul answers (already_resolved and
-	// confidence); any malformed value must fail the whole answer closed.
-	// 分类契约保留两个 noul 回答（already_resolved 与 confidence）；
-	// 任何畸形值都必须使整个回答关闭式失败。
-	cases := []struct {
-		name   string
-		answer string
-	}{
-		{"null", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":null,"confidence":0.9}`},
-		{"missing", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","confidence":0.9}`},
-		{"1", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":1,"confidence":0.9}`},
-		{"0", `{"primary_scene":"A01","target":"self_agent","message_state":"complete","control":"none","already_resolved":0,"confidence":0.9}`},
-	}
-	for _, mutate := range cases {
-		t.Run(mutate.name, func(t *testing.T) {
-			var count atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.Copy(io.Discard, r.Body)
-				count.Add(1)
-				content := mutate.answer
-				payload := `{"choices":[{"message":{"content":` + strconv.Quote(content) + `}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`
-				if !json.Valid([]byte(payload)) {
-					t.Fatal("invalid fixture")
-				}
-				_, _ = io.WriteString(w, payload)
-			}))
-			defer server.Close()
-			router, probe, in := newBackgroundFixture("openai", server.URL)
-			_, dest, _ := router.resolve(context.Background())
-			role, _, _ := probe.IntentRoleBackground(context.Background(), in)
-			in.FixedBackground = true
-			in.FrozenBackground = &intentdomain.BackgroundEvidence{Version: intentapp.BackgroundVersion, Destination: dest.Fingerprint, RoleHash: intentapp.RoleBackgroundHash(role), MemoryOutcome: "matched", Memories: []intentdomain.BackgroundMemoryRef{intentapp.IntentFactRef(probe.fact)}}
-			out, err := router.Decide(context.Background(), in)
-			valid := mutate.name == "1" || mutate.name == "0"
-			if out.Available != valid || (err == nil) != valid || out.ExternalRequests != int(count.Load()) || count.Load() != 1 {
-				t.Fatalf("value=%s requests=%d answer=%+v err=%v", mutate.name, count.Load(), out, err)
-			}
-		})
-	}
-}
 func TestIntentBackgroundRedirectLeavesTargetUntouched(t *testing.T) {
 	for _, protocol := range []string{"systemone", "openai"} {
 		t.Run(protocol, func(t *testing.T) {
@@ -544,7 +487,7 @@ func (f *currentPictureFixture) Parts(context.Context, int64, string, []ob.Segme
 	return []media.Part{{MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(f.data), PictureSegment: &index}}, nil
 }
 
-func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
+func TestParticipationImageDisclosureRevokedDuringConnect(t *testing.T) {
 	picture, err := os.ReadFile("../../../internal/intent/infrastructure/testdata/v3-image/a.png")
 	if err != nil {
 		t.Fatal(err)
@@ -572,13 +515,11 @@ func TestV3ImageDisclosureRevokedDuringConnect(t *testing.T) {
 			router.imageSource = func(_ context.Context, in intentdomain.Input, use func([]ob.Segment) error) error {
 				return use(in.Task.Segments)
 			}
-			in.SemanticV3 = true
 			in.Policy = scopedomain.Policy{Enabled: true, StoreMessages: true, ReplyMode: scopedomain.ModeIntentBased}
 			probe.policy = in.Policy
 			in.Now = time.Now()
 			in.Task.Message.CreatedAt = in.Now
 			in.Task.Segments = []ob.Segment{{Type: ob.SegImage}}
-			in.GroupContext = &intentdomain.GroupContext{Current: intentdomain.GroupEvidence{MessageID: in.Task.Message.MessageID, SenderID: in.Task.Message.SenderID}}
 			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 				if err == nil {

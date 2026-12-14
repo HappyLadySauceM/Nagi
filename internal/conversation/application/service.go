@@ -42,6 +42,10 @@ type GroupSourceRecaller interface {
 	RecallGroupSource(context.Context, domain.GroupRecall) error
 }
 
+type PrivateSourceRecaller interface {
+	RecallPrivateSource(context.Context, domain.PrivateRecall) error
+}
+
 // Service provides ingest validation and history queries.
 // Service 提供入库校验与历史查询。
 type Service struct {
@@ -114,6 +118,14 @@ func (s *Service) RecallGroupSource(ctx context.Context, in domain.GroupRecall) 
 		return fmt.Errorf("conversation: group source recall unavailable")
 	}
 	return repo.RecallGroupSource(ctx, in)
+}
+
+func (s *Service) RecallPrivateSource(ctx context.Context, in domain.PrivateRecall) error {
+	repo, ok := s.repo.(PrivateSourceRecaller)
+	if !ok {
+		return fmt.Errorf("conversation: private recall repository unavailable")
+	}
+	return repo.RecallPrivateSource(ctx, in)
 }
 
 func (s *Service) RecentGroupMessagesBefore(ctx context.Context, botID int64, conversationID string, rowID int64, at time.Time, window time.Duration, limit int) ([]domain.Message, error) {

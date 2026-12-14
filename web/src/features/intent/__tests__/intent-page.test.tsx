@@ -14,7 +14,6 @@ const settingsFixture = vi.hoisted(() => {
     AI: { Enabled: true, BaseURL: 'https://llm.example/v1', Model: 'test-model', MaxOutputTokens: 400, GenerationTimeoutSeconds: 25 },
     Intent: {
       Enabled: true, Provider: 'systemone', Endpoint: 'https://api.example/v1/systemone', Model: 'decision-model-preview', TimeoutSeconds: 3,
-      TopicContinuationEnabled: false, TopicIdleSeconds: 300,
     },
     Agent: { MaxSteps: 6, MaxToolCalls: 5, MaxRunDurationSeconds: 30, Sending: { MaxMessagesPerRun: 0, MaxCharsPerMessage: 4500, MaxTotalCharsPerRun: 0 } },
     Messages: { RetentionDays: 30 },

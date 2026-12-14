@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
 
@@ -299,5 +301,107 @@ func TestPurgeInvalidatesHistoricalOnlyAccount(t *testing.T) {
 	var revision, progress int64
 	if err := pool.QueryRow(ctx, `SELECT retention_revision,position FROM intent_stream_heads WHERE bot_id=$1`, bot).Scan(&revision, &progress); err != nil || revision != 1 || progress != 0 {
 		t.Fatalf("historical-only head %d %d %v", revision, progress, err)
+	}
+}
+
+func TestDecisionAuditHidesRecalledSourcesAndKeepsDecisions(t *testing.T) {
+	for _, kind := range []conversationdomain.Kind{conversationdomain.KindGroup, conversationdomain.KindPrivate} {
+		t.Run(string(kind), func(t *testing.T) {
+			pool := dbtest.Open(t)
+			ctx := context.Background()
+			conversations, err := conversationinfra.NewRepo(pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo, err := NewDecisionsRepo(pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bot, target := time.Now().UnixNano(), int64(54321)
+			now := time.Now()
+			if _, err := pool.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES($1)`, bot); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read)
+ VALUES($1,$2,$3,true,true,true)`, bot, string(kind), target); err != nil {
+				t.Fatal(err)
+			}
+			ingest := func(platform int64, body string) conversationdomain.IngestResult {
+				t.Helper()
+				in, err := conversations.Ingest(ctx, conversationdomain.IngestInput{
+					BotID: bot, Kind: kind, TargetID: target, SenderID: target, PlatformMessageID: platform, ReceivedAt: now,
+					Text: body, Segments: []ob.Segment{{Type: ob.SegText, Data: map[string]string{"text": body}}, {Type: ob.SegImage, Data: map[string]string{"file": "image-token"}}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return in
+			}
+			source := ingest(8200, "recalled body")
+			kept := ingest(8201, "retained body")
+			claim := dbtest.Claim(t, pool, source.JobID)
+			if err := repo.Record(ctx, source.JobID, domain.FinalDecision{Decision: domain.DecisionSilent, ReasonCode: "observe_only"}, claim); err != nil {
+				t.Fatal(err)
+			}
+			if err := conversations.CompleteJob(ctx, source.JobID, claim); err != nil {
+				t.Fatal(err)
+			}
+			before, err := repo.DecisionRunSnapshot(ctx, bot, contracts.LiveHistoryKey{})
+			if err != nil || len(before.Rows) != 1 {
+				t.Fatalf("before recall = %+v, %v", before, err)
+			}
+			if allowed, err := repo.DecisionSourceAccess(ctx, bot, source.ConversationID, source.MessageID); err != nil || !allowed {
+				t.Fatalf("original row denied = %v, %v", allowed, err)
+			}
+			legacyAllowed, err := repo.DecisionHistorySources(ctx, bot, source.ConversationID, []int64{8200, 8201})
+			if err != nil || !legacyAllowed[8200] || !legacyAllowed[8201] {
+				t.Fatalf("original platform references = %+v, %v", legacyAllowed, err)
+			}
+			var unrelated int64
+			if err := pool.QueryRow(ctx, `INSERT INTO messages(bot_id,conversation_id,direction,platform_message_id,sender_id,text_content,segments)
+ VALUES($1,$2,'outgoing',8200,$1,'different message','[]'::jsonb) RETURNING id`, bot, source.ConversationID).Scan(&unrelated); err != nil {
+				t.Fatal(err)
+			}
+			if kind == conversationdomain.KindGroup {
+				err = conversations.RecallGroupSource(ctx, conversationdomain.GroupRecall{
+					BotID: bot, GroupID: target, SenderID: target, OperatorID: target, PlatformMessageID: 8200, ReceivedAt: now.Add(time.Second),
+				})
+			} else {
+				err = conversations.RecallPrivateSource(ctx, conversationdomain.PrivateRecall{
+					BotID: bot, PeerID: target, PlatformMessageID: 8200, ReceivedAt: now.Add(time.Second),
+				})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sourceRow := range []int64{source.MessageID, kept.MessageID, unrelated} {
+				allowed, err := repo.DecisionSourceAccess(ctx, bot, source.ConversationID, sourceRow)
+				if err != nil || allowed != (sourceRow != source.MessageID) {
+					t.Fatalf("source row %d access = %v, %v", sourceRow, allowed, err)
+				}
+			}
+			legacyAllowed, err = repo.DecisionHistorySources(ctx, bot, source.ConversationID, []int64{8200, 8201})
+			if err != nil || legacyAllowed[8200] || !legacyAllowed[8201] {
+				t.Fatalf("platform references after recall = %+v, %v", legacyAllowed, err)
+			}
+			inbound, err := repo.ListInbound(ctx, contracts.InboundQuery{BotID: bot, Limit: 5, AuditVisibleOnly: true})
+			if err != nil || len(inbound) != 2 || inbound[0].Text != "retained body" || len(inbound[0].SegmentTypes) != 2 ||
+				inbound[1].Text != "" || len(inbound[1].MentionSegments) != 0 || len(inbound[1].SegmentTypes) != 0 ||
+				inbound[1].JobError != "source_recalled" || inbound[1].DecisionID != before.Rows[0].DecisionID {
+				t.Fatalf("inbound after recall = %+v, %v", inbound, err)
+			}
+			batch, err := repo.DecisionRunBatch(ctx, bot, before.Position, before.Scope)
+			if err != nil || !batch.Reset {
+				t.Fatalf("previous stream lease = %+v, %v", batch, err)
+			}
+			after, err := repo.DecisionRunSnapshot(ctx, bot, contracts.LiveHistoryKey{})
+			if err != nil || after.Scope == before.Scope || len(after.Rows) != 1 || after.Rows[0].DecisionID != before.Rows[0].DecisionID {
+				t.Fatalf("decision after recall = %+v, %v", after, err)
+			}
+			var persisted string
+			if err := pool.QueryRow(ctx, `SELECT text_content FROM messages WHERE id=$1`, source.MessageID).Scan(&persisted); err != nil || persisted != "recalled body" {
+				t.Fatalf("audit read changed stored text = %q, %v", persisted, err)
+			}
+		})
 	}
 }

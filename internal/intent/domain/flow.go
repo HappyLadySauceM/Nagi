@@ -8,11 +8,13 @@ package domain
 // 固定执行流程版本与稳定节点标识。这些字符串属于管理 API 契约；
 // 修改任何一个都必须发布新的流程版本并明确更新前端。
 const (
-	FlowVersion = "intent-flow-v2"
+	FlowVersion      = "intent-flow-v3"
+	SceneFlowVersion = "intent-flow-v2"
 
 	NodePreprocess = "preprocess"
 	NodeContext    = "context"
 	NodeClassify   = "classify"
+	NodeReview     = "review"
 	NodeRules      = "rules"
 	NodeScore      = "score"
 	NodeDecision   = "decision"
@@ -61,13 +63,39 @@ type FlowDefinition struct {
 	Edges       []FlowEdgeDefinition
 }
 
-// FixedFlow returns the immutable execution flow of the scene engine:
-// preprocess → context → classify → rules → score → decision.
-// FixedFlow 返回场景引擎的不可变执行流程：
-// 预处理 → 上下文 → 分类 → 规则 → 评分 → 决策。
+// FixedFlow returns the dialogue decision flow.
+// FixedFlow 返回交谈决策流程。
 func FixedFlow() FlowDefinition {
 	return FlowDefinition{
 		FlowVersion: FlowVersion,
+		Nodes: []FlowNodeDefinition{
+			{NodeID: NodePreprocess, Kind: NodePreprocess, Title: "预处理", Description: "检查事件、权限与固定约束", StageIndex: 0, Version: 1},
+			{NodeID: NodeContext, Kind: NodeContext, Title: "交谈状态", Description: "按授权读取上下文与当前发言者的已送达回合", StageIndex: 1, Version: 2},
+			{NodeID: NodeClassify, Kind: NodeClassify, Title: "语义首判", Description: "判定收话人、回合关系、回复需求及路径", StageIndex: 2, Version: 2},
+			{NodeID: NodeReview, Kind: NodeReview, Title: "条件复核", Description: "仅在证据与首判冲突时，请同一模型核实局部证据", StageIndex: 3, Version: 1},
+			{NodeID: NodeRules, Kind: NodeRules, Title: "规则核实", Description: "以协议事实、授权、冷却等规则核实语义判断", StageIndex: 4, Version: 2},
+			{NodeID: NodeDecision, Kind: NodeDecision, Title: "最终决策", Description: "记录核实后的判断与是否回复", StageIndex: 5, Version: 2},
+		},
+		Edges: []FlowEdgeDefinition{
+			{EdgeID: "e_preprocess_context", FromNodeID: NodePreprocess, ToNodeID: NodeContext, Label: "继续", Condition: "事件有效"},
+			{EdgeID: "e_preprocess_decision", FromNodeID: NodePreprocess, ToNodeID: NodeDecision, Label: "提前结束", Condition: "预处理已作出决策"},
+			{EdgeID: "e_context_classify", FromNodeID: NodeContext, ToNodeID: NodeClassify, Label: "需要语义", Condition: "允许语义判定"},
+			{EdgeID: "e_context_rules", FromNodeID: NodeContext, ToNodeID: NodeRules, Label: "跳过首判", Condition: "确定性路径"},
+			{EdgeID: "e_classify_review", FromNodeID: NodeClassify, ToNodeID: NodeReview, Label: "需要复核", Condition: "首判与局部证据冲突"},
+			{EdgeID: "e_classify_rules", FromNodeID: NodeClassify, ToNodeID: NodeRules, Label: "不经复核", Condition: "未启动复核"},
+			{EdgeID: "e_review_rules", FromNodeID: NodeReview, ToNodeID: NodeRules, Label: "继续", Condition: "复核返回或降级"},
+			{EdgeID: "e_rules_decision", FromNodeID: NodeRules, ToNodeID: NodeDecision, Label: "确定动作", Condition: "规则核实完成"},
+		},
+	}
+}
+
+// SceneFlow returns the immutable execution flow of the scene engine:
+// preprocess → context → classify → rules → score → decision.
+// SceneFlow 返回场景引擎的不可变执行流程：
+// 预处理 → 上下文 → 分类 → 规则 → 评分 → 决策。
+func SceneFlow() FlowDefinition {
+	return FlowDefinition{
+		FlowVersion: SceneFlowVersion,
 		Nodes: []FlowNodeDefinition{
 			{NodeID: NodePreprocess, Kind: "preprocess", Title: "预处理", Description: "事件去重、自身与机器人消息过滤、未决等待请求合并", StageIndex: 0, Version: 1},
 			{NodeID: NodeContext, Kind: "context", Title: "上下文", Description: "按授权读取历史与发言元数据，装配等待请求与群上下文", StageIndex: 1, Version: 1},

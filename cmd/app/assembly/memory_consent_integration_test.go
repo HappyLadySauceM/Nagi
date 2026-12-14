@@ -2090,7 +2090,7 @@ func TestReplyReadsEachPersistedHistoryPictureWithCurrentPolicy(t *testing.T) {
 			if err := policy(ctx, true); err != nil {
 				t.Fatal(err)
 			}
-			var currentDownloads, firstDownloads, secondDownloads, picturesInModel atomic.Int32
+			var currentDownloads, firstDownloads, secondDownloads, modelRequests, picturesInModel atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/current.png":
@@ -2105,6 +2105,7 @@ func TestReplyReadsEachPersistedHistoryPictureWithCurrentPolicy(t *testing.T) {
 				case "/two.png":
 					secondDownloads.Add(1)
 				case "/chat/completions":
+					modelRequests.Add(1)
 					var payload struct {
 						Messages []struct{ Content json.RawMessage }
 					}
@@ -2173,19 +2174,17 @@ func TestReplyReadsEachPersistedHistoryPictureWithCurrentPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantLookups, wantFirst, wantSecond, wantModel := "one,two", int32(1), int32(1), int32(3)
-			// 群聊兜底：agent 未调用发送工具时最终文本仍要投递一次；
-			// 中途撤权只限制历史读取（下载/进模型数量），不撤回复权限。
-			wantSends := 1
+			wantModelRequests, wantSends := int32(1), 1
 			switch mode {
 			case "after-first-picture":
-				wantLookups, wantSecond, wantModel = "one", 0, 2
+				wantLookups, wantSecond, wantModel, wantModelRequests, wantSends = "one", 0, 0, 0, 0
 			case "after-first-lookup":
-				wantLookups, wantFirst, wantSecond, wantModel = "one", 0, 0, 1
+				wantLookups, wantFirst, wantSecond, wantModel, wantModelRequests, wantSends = "one", 0, 0, 0, 0, 0
 			}
-			if strings.Join(lookups, ",") != wantLookups || firstDownloads.Load() != wantFirst || secondDownloads.Load() != wantSecond || currentDownloads.Load() != 1 || picturesInModel.Load() != wantModel || len(wire.actions)-before != wantSends {
-				t.Fatalf("lookups=%v downloads current/first/second=%d/%d/%d model pictures=%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), picturesInModel.Load(), len(wire.actions)-before)
+			if strings.Join(lookups, ",") != wantLookups || firstDownloads.Load() != wantFirst || secondDownloads.Load() != wantSecond || currentDownloads.Load() != 1 || picturesInModel.Load() != wantModel || modelRequests.Load() != wantModelRequests || len(wire.actions)-before != wantSends {
+				t.Fatalf("lookups=%v downloads current/first/second=%d/%d/%d model requests/pictures=%d/%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), modelRequests.Load(), picturesInModel.Load(), len(wire.actions)-before)
 			}
-			t.Logf("lookups=%v downloads current/first/second=%d/%d/%d model pictures=%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), picturesInModel.Load(), len(wire.actions)-before)
+			t.Logf("lookups=%v downloads current/first/second=%d/%d/%d model requests/pictures=%d/%d sends=%d", lookups, currentDownloads.Load(), firstDownloads.Load(), secondDownloads.Load(), modelRequests.Load(), picturesInModel.Load(), len(wire.actions)-before)
 		})
 	}
 }

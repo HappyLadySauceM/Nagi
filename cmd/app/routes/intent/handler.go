@@ -157,6 +157,24 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	} else {
 		for i := range record.Steps {
 			step := &record.Steps[i]
+			if record.FlowVersion == intentdomain.FlowVersion {
+				switch step.NodeID {
+				case intentdomain.NodeDecision:
+					detail := map[string]any{"Decision": record.Decision, "ReasonCode": record.ReasonCode}
+					for _, key := range []string{"SemanticRequests", "SemanticUnknown", "SemanticLimit", "ImageRequests", "ImageUnknown"} {
+						if value, ok := step.Detail[key]; ok {
+							detail[key] = value
+						}
+					}
+					step.Detail = detail
+				case intentdomain.NodeContext:
+					step.Detail = map[string]any{"ConversationKind": step.Detail["ConversationKind"], "HistoryAllowed": false}
+				default:
+					step.Detail = nil
+				}
+				step.Evidence = nil
+				continue
+			}
 			if step.Phase != intentdomain.StepFinal {
 				if step.Phase == intentdomain.StepRules && step.Detail["RuleEvents"] != nil {
 					step.Detail = map[string]any{"RuleEvents": step.Detail["RuleEvents"]}
@@ -284,17 +302,36 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 	if snapshot.Input.Task.Kind == "group" {
 		groupID = snapshot.Input.Task.TargetID
 	}
+	sourceAllowed := func(row int64) bool {
+		return h.auditSourceAllowed(ctx, record.BotID, record.ConversationID, row)
+	}
 	filter := func(messages []map[string]any) []map[string]any {
-		allowed := h.allowedHistorySources(ctx, record, messages)
+		var allowed []map[string]any
+		if record.FlowVersion == intentdomain.FlowVersion {
+			for _, row := range messages {
+				if id, ok := row["sourceRowID"].(int64); ok && id > 0 && sourceAllowed(id) {
+					allowed = append(allowed, row)
+				}
+			}
+		} else {
+			allowed = h.allowedHistorySources(ctx, record, messages)
+		}
 		for _, row := range allowed {
 			segments, _ := row["mentionSegments"].([]ob.Segment)
 			text, _ := row["Text"].(string)
 			row["Text"] = h.mentionText(ctx, record.BotID, groupID, text, segments)
 			delete(row, "mentionSegments")
+			if record.FlowVersion != intentdomain.FlowVersion {
+				delete(row, "sourceRowID")
+			}
 		}
 		return allowed
 	}
 	messages := filter(snapshotContextMessages(snapshot.Input))
+	if record.FlowVersion == intentdomain.FlowVersion {
+		attachDialogueEvidence(record, snapshot.Input, messages, sourceAllowed)
+		return nil
+	}
 	for i := range record.Steps {
 		step := &record.Steps[i]
 		if snapshot.Input.GroupParticipation && step.Status != intentdomain.NodeStatusSkipped &&
@@ -317,6 +354,85 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 		participation.MatchedName, participation.NamePosition = "", ""
 	}
 	return participation
+}
+
+// attachDialogueEvidence resolves request-local aliases against the retained source policy.
+// attachDialogueEvidence 按留存来源策略解析仅本次请求有效的证据别名。
+func attachDialogueEvidence(record intentcontracts.DecisionRecord, in intentdomain.SnapshotInput, messages []map[string]any, sourceAllowed func(int64) bool) {
+	visible := make(map[int64]string, len(messages))
+	for _, message := range messages {
+		row, _ := message["sourceRowID"].(int64)
+		text, _ := message["Text"].(string)
+		visible[row] = boundContextText(text)
+		delete(message, "sourceRowID")
+		if in.Task.Kind == "private" {
+			delete(message, "SenderID")
+			delete(message, "MessageID")
+		}
+	}
+	aliases := map[string]string{}
+	checked := map[string]bool{}
+	window, restored := intentapp.RestoreParticipationWindow(in.GroupParticipationFreeze)
+	if in.Policy.AllowHistoryRead && restored {
+		for i, message := range window.Messages {
+			text := message.Text
+			if retained, ok := visible[in.GroupParticipationFreeze.Messages[i].RowID]; ok {
+				text = retained
+				checked[message.ID] = true
+			}
+			aliases[message.ID] = boundContextText(text)
+		}
+	}
+	for i := range record.Steps {
+		step := &record.Steps[i]
+		if step.NodeID == intentdomain.NodeContext && step.Detail != nil {
+			step.Detail["Messages"] = messages
+		}
+		var refs []string
+		for _, field := range []string{"TurnRefs", "EvidenceRefs"} {
+			refs = append(refs, dialogueRefs(step.Detail[field])...)
+			delete(step.Detail, field)
+		}
+		if judgment, ok := step.Detail["Judgment"].(map[string]any); ok {
+			refs = append(refs, dialogueRefs(judgment["refs"])...)
+			delete(judgment, "refs")
+		}
+		seen := make(map[string]bool, len(refs))
+		for _, ref := range refs {
+			if _, ok := aliases[ref]; !ok || seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			if !checked[ref] {
+				checked[ref] = true
+				index := slices.IndexFunc(in.GroupParticipationFreeze.Messages, func(message intentdomain.ParticipationMessage) bool {
+					return message.Alias == ref
+				})
+				if index < 0 || !sourceAllowed(in.GroupParticipationFreeze.Messages[index].RowID) {
+					delete(aliases, ref)
+				}
+			}
+			if text, ok := aliases[ref]; ok {
+				step.Evidence = append(step.Evidence, intentcontracts.EvidenceItem{Kind: ref, Text: text})
+			}
+		}
+	}
+}
+
+func dialogueRefs(value any) []string {
+	switch refs := value.(type) {
+	case []string:
+		return refs
+	case []any:
+		out := make([]string, 0, len(refs))
+		for _, entry := range refs {
+			if ref, ok := entry.(string); ok {
+				out = append(out, ref)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func groupParticipationDetail(snapshot intentdomain.DecisionSnapshot, filter func([]map[string]any) []map[string]any) *v1.GroupParticipationDetail {
@@ -435,6 +551,7 @@ func contextMessageView(message intentdomain.Message, current bool) map[string]a
 	}
 	return map[string]any{
 		"mentionSegments": segments,
+		"sourceRowID":     message.RowID,
 		"MessageID":       message.MessageID,
 		"SenderID":        message.SenderID,
 		"IsBot":           message.IsBot,

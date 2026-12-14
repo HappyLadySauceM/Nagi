@@ -19,47 +19,22 @@ import (
 	"time"
 )
 
-func TestExperimentProductionReplay(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := calls.Add(1)
-		var req struct {
-			Model    string
-			Messages []struct{ Role, Content string }
-			Max      int `json:"max_tokens"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Error(err)
-			return
-		}
-		if r.Header.Get("Authorization") != "" || req.Model != "test-scene" || req.Max != 512 || len(req.Messages) != 2 || !strings.Contains(req.Messages[1].Content, "current_message") || (strings.Contains(req.Messages[1].Content, "acceptableTargets") || strings.Contains(req.Messages[1].Content, "expectedRecipient")) {
-			t.Error("unexpected request shape or credentials")
-		}
-		switch n {
-		case 1:
-			fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"primary_scene\":\"A01\",\"target\":\"self_agent\",\"message_state\":\"complete\",\"control\":\"none\",\"already_resolved\":0,\"confidence\":1}"}}],"usage":{"prompt_tokens":110,"completion_tokens":20}}`)
-		case 2:
-			fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"target\":\"human\"}"}}]}`)
-		case 3:
-			fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"target\":\"other_agent\"}"}}]}`)
-		default:
-			http.Error(w, "private reply body", http.StatusBadGateway)
-		}
+func TestExperimentRetiredBaselineDoesNotDispatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("retired baseline dispatched a request")
 	}))
-	defer srv.Close()
+	defer server.Close()
 	var out bytes.Buffer
-	args := []string{"--mode", "stub", "--model", "test-scene", "--endpoint", srv.URL, "--max-requests", "4"}
-	err := runExperiment(context.Background(), args, &out)
-	if err == nil || calls.Load() != 4 || strings.Contains(out.String(), "private reply body") || strings.Contains(out.String(), "蓝珠") {
-		t.Fatalf("unexpected run: %v", err)
+	args := []string{"--mode", "stub", "--model", "test-scene", "--endpoint", server.URL, "--max-requests", "4"}
+	if err := runExperiment(t.Context(), args, &out); err == nil {
+		t.Fatal("retired baseline reported success")
 	}
 	dec := json.NewDecoder(&out)
-	var total, dispatched int
+	var total int
 	for {
 		var row struct {
-			ID, RunID, Source, Split, Mode, Action, Target, Status, DatasetSHA256, PayloadSHA256 string
-			Requests                                                                             int
-			InputTokens                                                                          *int64
+			RunID, Source, Split, Mode, Action, Status, SkipReason, ComparisonStatus, DatasetSHA256 string
+			Requests                                                                                int
 		}
 		err := dec.Decode(&row)
 		if err == io.EOF {
@@ -69,35 +44,13 @@ func TestExperimentProductionReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		total++
-		dispatched += row.Requests
-		if row.RunID == "" || row.Source != "synthetic" || row.Split != "regression" || row.Mode != "stub" || len(row.DatasetSHA256) != 64 {
+		if row.RunID == "" || row.Source != "synthetic" || row.Split != "regression" || row.Mode != "stub" || len(row.DatasetSHA256) != 64 ||
+			row.Requests != 0 || row.Status != "skipped" || row.SkipReason != "retired_intent_policy" || row.ComparisonStatus != "retired_policy" || row.Action != "unavailable" {
 			t.Fatal(row)
 		}
-		switch total {
-		case 1:
-			if row.Target != "self_agent" || row.Action != "reply" || row.Status != "complete" || len(row.PayloadSHA256) != 64 || row.InputTokens == nil || *row.InputTokens != 110 {
-				t.Fatal(row)
-			}
-		case 2:
-			if row.Target != "human" || row.Action != "unavailable" || row.Status != "partial" {
-				t.Fatal(row)
-			}
-		case 3:
-			if row.Target != "unavailable" || row.Action != "unavailable" {
-				t.Fatal(row)
-			}
-		case 4:
-			if row.Status != "request_failed" || row.InputTokens != nil {
-				t.Fatal(row)
-			}
-		default:
-			if row.Status != "budget_skipped" || row.Requests != 0 {
-				t.Fatal(row)
-			}
-		}
 	}
-	if total != 12 || dispatched != 4 {
-		t.Fatal(total, dispatched)
+	if total != 12 || strings.Contains(out.String(), "蓝珠") {
+		t.Fatal("missing retired records or leaked input text")
 	}
 }
 
@@ -180,17 +133,17 @@ func TestExperimentFreezeAndV3(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
+		if err == nil {
+			t.Fatal("retired policy yielded a comparable decision")
 		}
-		var row struct{ ID, StartedAt, Variant, Source, Split, DatasetSHA256, Target, Action, PromptHash string }
+		var row struct{ ID, StartedAt, Variant, Source, Split, DatasetSHA256, Target, Action, PromptHash, Status, SemanticStatus, ComparisonStatus string }
 		if err := json.Unmarshal(out.Bytes(), &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := time.Parse(time.RFC3339Nano, row.StartedAt); err != nil || !strings.HasSuffix(row.StartedAt, "Z") {
 			t.Fatal(row.StartedAt)
 		}
-		if row.ID != id || row.Source != "real" || row.Split != "holdout" || row.Variant != variant || row.DatasetSHA256 != digest || row.Target != "self_agent" || row.Action != "reply" || variant == "E2" && row.PromptHash == "" {
+		if row.ID != id || row.Source != "real" || row.Split != "holdout" || row.Variant != variant || row.DatasetSHA256 != digest || row.Target != "self_agent" || row.Action != "unavailable" || row.PromptHash == "" || row.Status != "policy_unavailable" || row.SemanticStatus != "complete" || row.ComparisonStatus != "retired_policy" {
 			t.Fatal(row)
 		}
 	}
@@ -247,7 +200,7 @@ func TestNativeExperimentAndImagePair(t *testing.T) {
 		image                    bool
 		shape                    string
 		calls                    int
-	}{{"E0", "systemone", "test", false, "systemone", 1}, {"E2", "systemone", "test", false, "systemone", 1}, {"E2", "systemone", "decision-model-preview", true, "", 0}, {"E2", "openai-compatible", "test", true, "openai_image_url", 1}} {
+	}{{"E0", "systemone", "test", false, "", 0}, {"E2", "systemone", "test", false, "systemone", 1}, {"E2", "systemone", "decision-model-preview", true, "", 0}, {"E2", "openai-compatible", "test", true, "openai_image_url", 1}} {
 		shape = ""
 		args := []string{"--variant", tc.variant, "--mode", "stub", "--provider", tc.provider, "--model", tc.model, "--endpoint", srv.URL, "--max-requests", "1"}
 		if tc.image {
@@ -302,8 +255,7 @@ func TestParticipationExperimentBindsVerifiedTurn(t *testing.T) {
 		if err != nil || !bytes.Contains(body, []byte("source_id")) || !bytes.Contains(body, []byte("reply_path")) {
 			t.Errorf("missing production window or reply path: %v", err)
 		}
-		raw := `{"addressee":"bot","relation":"supplement","response_need":"needed","control":"none","refs":["m3","m1","m2"],"reply_path":"ordinary"}`
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, raw)
+		writeSystemOneParticipation(t, w, "directed_to_this_robot", "supplement", "needed", "ordinary", "m3,m1,m2")
 	}))
 	defer server.Close()
 	var out bytes.Buffer
@@ -337,8 +289,7 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				result := `{"addressee":"group","relation":"new","response_need":"needed","control":"none","refs":["m1"],"reply_path":"ordinary"}`
-				fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, result)
+				writeSystemOneParticipation(t, w, "open_to_group", "new", "needed", "ordinary", "m1")
 			}))
 			defer server.Close()
 			var out bytes.Buffer
@@ -362,5 +313,153 @@ func TestParticipationExperimentAnswersOpenRequestWithinBudget(t *testing.T) {
 				t.Fatalf("got %+v, want %s and one request", row, want)
 			}
 		})
+	}
+}
+
+func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, addressee, relation, need, path, refs string) {
+	t.Helper()
+	answers := make(map[string]map[string]string)
+	for field, choice := range map[string]string{"addressee": addressee, "relation": relation, "response_need": need,
+		"control": "none", "reply_path": path, "refs": refs} {
+		answers[field] = map[string]string{"choice": choice}
+	}
+	if err := json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 21, "output_tokens": 10}}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDialogue85E3Offline(t *testing.T) {
+	path := "testdata/dialogue-85/inputs.jsonl"
+	input, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		firstBot, reviewBot bool
+		reviewStatus        string
+		first, final, path  string
+		calls               int
+		historyAllowed      bool
+	}{
+		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
+		{false, false, "unavailable", "silent", "silent", "ordinary", 2, true},
+		{false, false, "invalid_answer", "silent", "silent", "ordinary", 2, true},
+		{false, false, "applied", "silent", "silent", "ordinary", 2, true},
+		{false, true, "applied", "silent", "reply", "ordinary", 2, true},
+		{false, true, "applied", "silent", "reply", "history_or_memory", 2, true},
+		{false, true, "applied", "silent", "reply", "ordinary", 2, true},
+		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{false, false, "not_needed", "silent", "silent", "ordinary", 1, true},
+		{true, true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{false, false, "not_needed", "silent", "silent", "ordinary", 1, false},
+		{false, false, "budget_skipped", "silent", "silent", "ordinary", 1, true},
+	}
+	var observedRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		n := int(observedRequests.Add(1))
+		index := 0
+		for index < len(cases) && n > cases[index].calls {
+			n -= cases[index].calls
+			index++
+		}
+		if index >= len(cases) {
+			t.Error("request exceeded budget")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		tc := cases[index]
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var wire struct {
+			Model string
+			State struct {
+				TriggerID string `json:"trigger_id"`
+				Messages  []struct{ ID, Text, Sender string }
+			}
+			Questions map[string]struct {
+				Instructions string
+				Criteria     map[string]string
+			}
+		}
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			t.Error(err)
+			return
+		}
+		isReview := n == 2
+		if wire.Model != "fixture" || req.Header.Get("Authorization") != "" ||
+			strings.Contains(string(raw), "acceptableActions") || strings.Contains(string(raw), "budget-review") ||
+			strings.Contains(wire.Questions["addressee"].Instructions, "独立核对") != isReview {
+			t.Errorf("unexpected request shape in case %d stage %d", index, n)
+		}
+		if isReview && strings.Contains(string(raw), "本周读书会") {
+			t.Error("review retained unrelated pre-turn text")
+		}
+		if !tc.historyAllowed && len(wire.State.Messages) != 1 {
+			t.Error("history authorization was bypassed")
+		}
+		if isReview && tc.reviewStatus == "unavailable" {
+			http.Error(w, "PRIVATE_TEST_ERROR", http.StatusBadGateway)
+			return
+		}
+		if isReview && tc.reviewStatus == "invalid_answer" {
+			fmt.Fprint(w, `{"answers":{}}`)
+			return
+		}
+		refs := wire.State.TriggerID
+		for choice := range wire.Questions["refs"].Criteria {
+			if strings.Count(choice, ",") == 2 {
+				refs = choice
+				break
+			}
+		}
+		addressee, need, route := "directed_to_other_person", "none", "ordinary"
+		if !isReview && tc.firstBot || isReview && tc.reviewBot {
+			addressee, need = "directed_to_this_robot", "needed"
+			if isReview {
+				route = tc.path
+			}
+		}
+		writeSystemOneParticipation(t, w, addressee, "new", need, route, refs)
+	}))
+	defer server.Close()
+	budget := 0
+	for _, tc := range cases {
+		budget += tc.calls
+	}
+	var out bytes.Buffer
+	err = runExperiment(t.Context(), []string{"--variant", "E3", "--mode", "stub", "--model", "fixture", "--endpoint", server.URL,
+		"--max-requests", strconv.Itoa(budget), "--turn-inputs", path, "--approved-dataset-sha256", fmt.Sprintf("%x", sha256.Sum256(input))}, &out)
+	if err != nil {
+		t.Fatalf("evaluate: %v\n%s", err, &out)
+	}
+	if strings.Contains(out.String(), "PRIVATE_TEST_ERROR") || strings.Contains(out.String(), "你知道我喜欢吃什么") {
+		t.Fatal("observation leaked model bodies or chat text")
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != len(cases) || int(observedRequests.Load()) != budget {
+		t.Fatalf("rows=%d, dispatched=%d, want %d and %d", len(lines), observedRequests.Load(), len(cases), budget)
+	}
+	for i, tc := range cases {
+		var row struct {
+			FirstAction, Action, ReplyPath, BoundReplyID, Policy, ObservationKind string
+			Requests                                                              int
+			Dialogue                                                              struct {
+				ReviewStatus string `json:"review_status"`
+				FinalStage   string `json:"final_stage"`
+			}
+		}
+		if err := json.Unmarshal([]byte(lines[i]), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Requests != tc.calls || row.Dialogue.ReviewStatus != tc.reviewStatus ||
+			row.FirstAction != tc.first || row.Action != tc.final || row.ReplyPath != tc.path ||
+			row.BoundReplyID != "" || row.Policy == "" || row.ObservationKind != "stub" ||
+			(row.Dialogue.FinalStage == "review") != (tc.reviewStatus == "applied") {
+			t.Fatalf("case %d: got %+v, expected %+v", i, row, tc)
+		}
+		t.Logf("E3_OBSERVATION %s", lines[i])
 	}
 }

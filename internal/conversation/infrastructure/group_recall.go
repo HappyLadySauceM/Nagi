@@ -79,8 +79,98 @@ func (r *Repo) RecallGroupSource(ctx context.Context, in domain.GroupRecall) err
 			}
 		}
 	}
+	if result.RowsAffected() > 0 {
+		if _, err := tx.Exec(ctx, recallAuditRevisionSQL, in.BotID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
+
+// RecallPrivateSource fences withdrawing the peer's stored inbound message against delivery.
+// RecallPrivateSource 将私聊对端已存入站消息的撤回与发送提交串行化。
+func (r *Repo) RecallPrivateSource(ctx context.Context, in domain.PrivateRecall) error {
+	if in.BotID <= 0 || in.PeerID <= 0 || in.BotID == in.PeerID || in.PlatformMessageID == 0 {
+		return nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := scope.LockPolicies(ctx, tx, false, scope.PolicyLockKey{BotID: in.BotID, Kind: "private"}); err != nil {
+		return err
+	}
+	var allowUnseen bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled AND store_messages FROM scope_policies
+ WHERE bot_id=$1 AND scope_type='private' AND scope_id IN (0,$2) ORDER BY scope_id DESC LIMIT 1),false)`,
+		in.BotID, in.PeerID).Scan(&allowUnseen); err != nil {
+		return err
+	}
+	if allowUnseen {
+		if _, err := tx.Exec(ctx, `INSERT INTO bot_accounts(bot_id) VALUES ($1) ON CONFLICT (bot_id) DO NOTHING`, in.BotID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO conversations(id,bot_id,kind,target_id,last_message_at)
+ VALUES(gen_random_uuid(),$1,'private',$2,$3) ON CONFLICT (bot_id,kind,target_id) DO NOTHING`,
+			in.BotID, in.PeerID, in.ReceivedAt); err != nil {
+			return err
+		}
+	}
+	var conversation string
+	err = tx.QueryRow(ctx, `SELECT id FROM conversations
+ WHERE bot_id=$1 AND kind='private' AND target_id=$2 FOR UPDATE`, in.BotID, in.PeerID).Scan(&conversation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var source int64
+	var alreadyRecalled bool
+	err = tx.QueryRow(ctx, `SELECT m.id,j.source_recalled FROM messages m
+ JOIN message_jobs j ON j.incoming_message_id=m.id AND j.source_kind='incoming'
+ WHERE m.conversation_id=$1 AND m.bot_id=$2 AND m.direction='incoming' AND m.sender_id=$3
+  AND m.platform_message_id=$4 AND m.control_kind=''
+  AND COALESCE(j.last_error_code,'')<>'archive_only'`, conversation, in.BotID, in.PeerID, in.PlatformMessageID).Scan(&source, &alreadyRecalled)
+	if errors.Is(err, sql.ErrNoRows) {
+		if !allowUnseen {
+			return nil
+		}
+		result, err := tx.Exec(ctx, `INSERT INTO private_source_recalls(bot_id,peer_id,platform_message_id,received_at)
+ VALUES($1,$2,$3,$4) ON CONFLICT (bot_id,peer_id,platform_message_id) DO NOTHING`,
+			in.BotID, in.PeerID, in.PlatformMessageID, in.ReceivedAt)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() > 0 {
+			if _, err := tx.Exec(ctx, recallAuditRevisionSQL, in.BotID); err != nil {
+				return err
+			}
+		}
+		return tx.Commit(ctx)
+	}
+	if err != nil || alreadyRecalled {
+		return err
+	}
+	if _, err := tx.Exec(ctx, intent.LockInteractionSQL, conversation); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, recallSourceSQL, conversation, source, in.PeerID, in.PeerID, in.ReceivedAt, ordering.SourceRecalled); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, recallAuditRevisionSQL, in.BotID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// recallAuditRevisionSQL invalidates cached source projections without removing decisions.
+// recallAuditRevisionSQL 使已缓存的来源投影失效，并保留原决策。
+const recallAuditRevisionSQL = `WITH changed AS (
+ INSERT INTO intent_stream_heads(bot_id,position,retained_after,retention_revision) VALUES($1,0,0,1)
+ ON CONFLICT(bot_id) DO UPDATE SET retention_revision=intent_stream_heads.retention_revision+1 RETURNING bot_id
+) SELECT pg_notify('intent_live',bot_id::text) FROM changed`
 
 // In-flight jobs keep their lease so a platform call already started can settle.
 // 在途任务保留其租约，让已开始的平台调用仍可按回执结算。

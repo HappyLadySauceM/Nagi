@@ -1654,16 +1654,19 @@ func TestReplierContextAuditPhaseTimings(t *testing.T) {
 	}
 }
 
-func TestGroupFinalInteraction(t *testing.T) {
+func TestFinalInteraction(t *testing.T) {
 	const body = "也可以换个话题。"
 	const valid = `{"kind":"invitation","anchor":"换个话题","expected_slots":["话题"],"topic_switch_allowed":true,"recipient_id":999,"bot_id":888}`
 	for _, tc := range []struct {
 		name, footer                     string
 		focus, duplicate, missingReceipt bool
+		private                          bool
 	}{
 		{name: "invitation", footer: "\n$ " + valid + "\n", focus: true},
+		{name: "private invitation", footer: "\n$ " + valid + "\n", focus: true, private: true},
 		{name: "plain"}, {name: "truncated JSON", footer: "\n$ {"},
 		{name: "truncated marker", footer: "\nPARTIAL"},
+		{name: "inline marker", footer: " $ " + valid},
 		{name: "nested declaration", footer: `
 $ {"interaction_focus":` + valid + `}`},
 		{name: "repeated footer", footer: "\n$ " + valid + "\n$ " + valid},
@@ -1683,11 +1686,16 @@ $ {"interaction_focus":` + valid + `}`},
 				runtime.text = body + strings.NewReplacer("$", marker, "PARTIAL", marker[:18]).Replace(tc.footer)
 			}
 			task := groupTaskForAgent()
-			task.ReplySemanticV3 = true
+			policy := enabledGroupPolicy()
+			if tc.private {
+				task.Kind, task.Message.SenderID = "private", task.TargetID
+				policy = enabledPrivatePolicy()
+			}
+			task.ReplyParticipation = true
 			sender := &fakeSender{msgID: 99}
 			rec := &fakeRecorder{}
 			ledger := &fakeLedger{delivered: tc.duplicate}
-			r := newReplierWithLedger(t, runtime, sender, rec, enabledGroupPolicy(), ledger)
+			r := newReplierWithLedger(t, runtime, sender, rec, policy, ledger)
 			if tc.missingReceipt {
 				sender.msgID = 0
 			}
@@ -1714,8 +1722,16 @@ $ {"interaction_focus":` + valid + `}`},
 				t.Fatalf("delivery %+v %+v %+v", ledger.reserved, sender.texts, rec.texts)
 			}
 			res := ledger.reserved[0]
-			if res.Text != body || res.BotID != task.BotID || res.ConversationID != task.ConversationID || res.JobID != task.JobID || int64(sender.group[0]) != task.TargetID || len(sender.groupSegments[0]) != 2 || sender.groupSegments[0][0].Type != obdomain.SegReply || sender.groupSegments[0][0].Data["id"] != "5001" {
+			if res.Text != body || res.BotID != task.BotID || res.ConversationID != task.ConversationID || res.JobID != task.JobID {
 				t.Fatalf("scope or wire %+v %+v", res, sender)
+			}
+			if tc.private {
+				if len(sender.group) != 0 || len(sender.private) != 1 || int64(sender.private[0]) != task.TargetID || runtime.req.PlainReply {
+					t.Fatalf("private generation and delivery %+v", sender)
+				}
+			} else if int64(sender.group[0]) != task.TargetID || len(sender.groupSegments[0]) != 2 ||
+				sender.groupSegments[0][0].Type != obdomain.SegReply || sender.groupSegments[0][0].Data["id"] != "5001" {
+				t.Fatalf("group delivery %+v", sender)
 			}
 			if strings.Contains(res.Payload, `"interaction_focus"`) != tc.focus {
 				t.Fatalf("payload %s", res.Payload)
@@ -1730,14 +1746,19 @@ $ {"interaction_focus":` + valid + `}`},
 	}
 }
 
-func TestLegacyFinalInteractionPrompt(t *testing.T) {
+func TestFinalInteractionPromptRequiresHistoryGrant(t *testing.T) {
 	for _, task := range []intentdomain.Task{groupTaskForAgent(), privateTaskForAgent()} {
 		t.Run(task.Kind, func(t *testing.T) {
 			policies := enabledGroupPolicy()
 			if task.Kind == "private" {
 				policies = enabledPrivatePolicy()
-				task.ReplySemanticV3 = true
+				task.Message.SenderID = task.TargetID
 			}
+			task.ReplyParticipation = true
+			key := scopeKey(task.BotID, task.Kind, task.TargetID)
+			policy := policies[key]
+			policy.AllowHistoryRead = false
+			policies[key] = policy
 			runtime := &fakeRuntime{text: "示例\nNAGI_FOCUS_literal"}
 			sender := &fakeSender{}
 			ledger := &fakeLedger{}

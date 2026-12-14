@@ -249,9 +249,14 @@ func TestWorkerFinalizesInterruptedReply(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			job, bot, conv := seedJob(t, pool)
-			task := domain.Task{JobID: job, BotID: bot, ConversationID: conv, Kind: "private", ClaimToken: dbtest.Claim(t, pool, job)}
-			must(pool.QueryRow(ctx, `SELECT target_id FROM conversations WHERE id=$1`, conv).Scan(&task.TargetID))
+			platform, bot := time.Now().UnixNano(), int64(992002)
+			peer := platform % 1_000_000_000
+			inserted, err := jobs.Ingest(ctx, conversation.IngestInput{Kind: conversation.KindPrivate, BotID: bot, TargetID: peer,
+				SenderID: peer, PlatformMessageID: platform, Text: "恢复前待处理的私聊"})
+			must(err)
+			job, conv := inserted.JobID, inserted.ConversationID
+			task := domain.Task{JobID: job, BotID: bot, ConversationID: conv, Kind: "private", ClaimToken: dbtest.Claim(t, pool, job),
+				TargetID: peer, Message: domain.Message{RowID: inserted.MessageID, MessageID: platform, SenderID: peer}}
 			mustExec := func(query string, args ...any) {
 				t.Helper()
 				_, err := pool.Exec(ctx, query, args...)
@@ -264,7 +269,7 @@ func TestWorkerFinalizesInterruptedReply(t *testing.T) {
 			}
 			decision := domain.FinalDecision{RunID: run, Decision: domain.DecisionReply, ReasonCode: "explicit_mention",
 				Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, FlowVersion: domain.FlowVersion, RunID: run,
-					Input: domain.SnapshotInput{Task: task, GenerationEligible: true}},
+					Input: domain.SnapshotInput{DialogueVersion: domain.DialogueVersion, Task: task, GenerationEligible: true}},
 			}
 			must(journal.RecordDecisionRun(ctx, job, decision, task.ClaimToken))
 			var calls, sends atomic.Int32
@@ -327,7 +332,7 @@ func TestWorkerFinalizesInterruptedReply(t *testing.T) {
 			mustExec(`UPDATE message_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, job)
 			decider, err := intentapp.NewDecider(intentapp.Options{Scopes: scopes, Recorder: journal, Logger: logger,
 				Dynamic: func() intentapp.RuntimeConfig {
-					return intentapp.RuntimeConfig{Enabled: true, AIEnabled: true, SemanticV3: true, Engine: domain.EngineConfig{AllowProactive: true}}
+					return intentapp.RuntimeConfig{Enabled: true, AIEnabled: true, GroupParticipation: true, Engine: domain.EngineConfig{AllowProactive: true}}
 				},
 				Executor: recoveryExecutor(func(ctx context.Context, task domain.Task, _ []domain.Message) error {
 					calls.Add(1)

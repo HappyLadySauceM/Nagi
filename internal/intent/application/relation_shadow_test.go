@@ -34,7 +34,7 @@ func shadowInputFixture() (domain.Input, []contracts.InteractionSnapshot) {
 	}
 	interaction := func(id string, src, reply domain.Message) contracts.InteractionSnapshot {
 		return contracts.InteractionSnapshot{
-			ID: id, BotID: 1, ConversationID: "room", GroupID: 2, OwnerSenderID: 10,
+			ID: id, BotID: 1, ConversationID: "room", Kind: "group", TargetID: 2, OwnerSenderID: 10,
 			OpenedAt: reply.CreatedAt, LastActivityAt: reply.CreatedAt, ExpiresAt: reply.CreatedAt.Add(90 * time.Second),
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: src.RowID, ReplyMessageRowID: reply.RowID, OutboundID: "receipt_" + id, SourceAt: src.CreatedAt, RepliedAt: reply.CreatedAt}},
 		}
@@ -218,7 +218,7 @@ func TestRelationShadowAuthorizationAndGaps(t *testing.T) {
 
 	in, active = shadowInputFixture()
 	in.Recent = in.Recent[1:]
-	active[0].GroupID++
+	active[0].TargetID++
 	window, err = BuildRelationShadowInput(in, active)
 	if err != nil || !window.HistoryGap || len(window.Interactions) != 0 {
 		t.Fatalf("candidate lacked current scope or visible proof: %+v, %v", window, err)

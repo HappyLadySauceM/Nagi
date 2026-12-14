@@ -41,8 +41,6 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       Endpoint: 'https://api.example/v1/systemone',
       Model: 'decision-model-preview',
       TimeoutSeconds: 3,
-      TopicContinuationEnabled: false,
-      TopicIdleSeconds: 300,
     },
     Agent: {
       MaxSteps: 6,
@@ -135,8 +133,6 @@ describe('IntentConfig', () => {
     expect(body.Sections.Context).toEqual({ HistoryLimit: 40 })
     expect(body.Sections.Intent).toMatchObject({
       Enabled: true,
-      TopicContinuationEnabled: false,
-      TopicIdleSeconds: 300,
     })
     expect(body.Sections.Intent).not.toHaveProperty('Provider')
     expect(body.Sections.Intent).not.toHaveProperty('Endpoint')

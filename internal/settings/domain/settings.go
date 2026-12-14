@@ -116,9 +116,7 @@ type Intent struct {
 	Model    string `json:"Model"`
 	// TimeoutSeconds bounds one semantic decision call.
 	// TimeoutSeconds 限制单次语义判定调用。
-	TimeoutSeconds           int  `json:"TimeoutSeconds"`
-	TopicContinuationEnabled bool `json:"TopicContinuationEnabled"`
-	TopicIdleSeconds         int  `json:"TopicIdleSeconds"`
+	TimeoutSeconds int `json:"TimeoutSeconds"`
 
 	// BotName and HistoryLimit are legacy persisted fields. UnmarshalJSON reads
 	// them for old rows, Normalize migrates them into Role/Context, and the
@@ -147,18 +145,6 @@ func (i *Intent) UnmarshalJSON(data []byte) error {
 	i.BotName = raw.BotName
 	i.HistoryLimit = raw.HistoryLimit
 	return nil
-}
-
-// ActiveTopicIdleSeconds returns zero while group topic continuation is disabled.
-// ActiveTopicIdleSeconds 在群聊话题续接关闭时返回零。
-func (i Intent) ActiveTopicIdleSeconds() int {
-	if !i.TopicContinuationEnabled {
-		return 0
-	}
-	if i.TopicIdleSeconds == 0 {
-		return 300
-	}
-	return i.TopicIdleSeconds
 }
 
 // Agent holds the limits of one reply run.
@@ -347,9 +333,6 @@ func (s *Settings) Normalize() {
 	s.Intent.Provider = strings.ToLower(strings.TrimSpace(s.Intent.Provider))
 	s.Intent.Endpoint = strings.TrimSpace(s.Intent.Endpoint)
 	s.Intent.Model = strings.TrimSpace(s.Intent.Model)
-	if s.Intent.TopicIdleSeconds == 0 {
-		s.Intent.TopicIdleSeconds = 300
-	}
 	s.Role.BotName = strings.TrimSpace(s.Role.BotName)
 	if s.Role.BotName == "" {
 		s.Role.BotName = strings.TrimSpace(s.Intent.BotName)
@@ -541,9 +524,6 @@ func (s Settings) validateIntent(problems *ValidationError) {
 			break
 		}
 		seen[group] = true
-	}
-	if s.Intent.TopicIdleSeconds != 0 && !inRange(s.Intent.TopicIdleSeconds, 30, 3600) {
-		problems.Add("Intent.TopicIdleSeconds", rangeHint(30, 3600))
 	}
 	if s.Intent.Provider != "systemone" && s.Intent.Provider != "openai" {
 		problems.Add("Intent.Provider", "仅支持 SystemOne 或 OpenAI")

@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "participation-group.6"
+	GroupParticipationVersion   = "dialogue.1"
 	GroupParticipationFreshness = 90 * time.Second
+	DialogueVersion             = 1
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -36,10 +37,12 @@ const (
 	ReplyPathToolMedia ReplyPath = "tool_or_media"
 )
 
-type GroupTurnClosure struct {
+type GroupTurnBinding struct {
 	InteractionID                    string
 	Version, SourceRowID, ReplyRowID int64
 }
+
+type GroupTurnClosure = GroupTurnBinding
 
 type GroupNameAddress struct {
 	Name          string `json:"name,omitempty"`
@@ -50,7 +53,12 @@ type GroupNameAddress struct {
 }
 
 type GroupParticipationResult struct {
-	Closure              *GroupTurnClosure `json:"closure,omitempty"`
+	Closure              *GroupTurnBinding `json:"closure,omitempty"`
+	Binding              *GroupTurnBinding `json:"binding,omitempty"`
+	ConversationBinding  *GroupTurnBinding `json:"conversation_binding,omitempty"`
+	ConversationExit     *GroupTurnBinding `json:"conversation_exit,omitempty"`
+	ConversationRestart  bool              `json:"conversation_restart,omitempty"`
+	DialogueVersion      int               `json:"dialogue_version,omitempty"`
 	ReplyPath            ReplyPath         `json:"reply_path,omitempty"`
 	Status               string            `json:"status"`
 	Relation             string            `json:"relation,omitempty"`

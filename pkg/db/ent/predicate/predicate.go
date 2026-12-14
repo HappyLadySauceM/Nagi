@@ -156,6 +156,9 @@ type MessageJob func(*sql.Selector)
 // PersonalProfileObservation is the predicate function for personalprofileobservation builders.
 type PersonalProfileObservation func(*sql.Selector)
 
+// PrivateSourceRecall is the predicate function for privatesourcerecall builders.
+type PrivateSourceRecall func(*sql.Selector)
+
 // QQGroup is the predicate function for qqgroup builders.
 type QQGroup func(*sql.Selector)
 

@@ -2026,6 +2026,32 @@ var (
 			},
 		},
 	}
+	// PrivateSourceRecallsColumns holds the columns for the "private_source_recalls" table.
+	PrivateSourceRecallsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "peer_id", Type: field.TypeInt64},
+		{Name: "platform_message_id", Type: field.TypeInt64},
+		{Name: "received_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+	}
+	// PrivateSourceRecallsTable holds the schema information for the "private_source_recalls" table.
+	PrivateSourceRecallsTable = &schema.Table{
+		Name:       "private_source_recalls",
+		Columns:    PrivateSourceRecallsColumns,
+		PrimaryKey: []*schema.Column{PrivateSourceRecallsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "private_source_recalls_identity",
+				Unique:  true,
+				Columns: []*schema.Column{PrivateSourceRecallsColumns[1], PrivateSourceRecallsColumns[2], PrivateSourceRecallsColumns[3]},
+			},
+			{
+				Name:    "private_source_recalls_received_at",
+				Unique:  false,
+				Columns: []*schema.Column{PrivateSourceRecallsColumns[4]},
+			},
+		},
+	}
 	// QqGroupsColumns holds the columns for the "qq_groups" table.
 	QqGroupsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -2223,6 +2249,7 @@ var (
 		MessagesTable,
 		MessageJobsTable,
 		PersonalProfileObservationsTable,
+		PrivateSourceRecallsTable,
 		QqGroupsTable,
 		ScopeMemoryAuthorizationEventsTable,
 		ScopePoliciesTable,
@@ -2536,6 +2563,9 @@ func init() {
 		"personal_profile_observations_predicate_check": "(predicate IN ('address', 'interest', 'reply_style'))",
 		"personal_profile_observations_user_id_check":   "(user_id > 0 AND user_id <> bot_id)",
 		"personal_profile_observations_value_check":     "(char_length(value) BETWEEN 1 AND 60)",
+	}
+	PrivateSourceRecallsTable.Annotation = &entsql.Annotation{
+		Table: "private_source_recalls",
 	}
 	QqGroupsTable.ForeignKeys[0].RefTable = BotAccountsTable
 	QqGroupsTable.Annotation = &entsql.Annotation{

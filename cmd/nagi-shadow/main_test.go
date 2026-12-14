@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const groupSnapshot = `{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"Task":{"BotID":1,"Kind":"group","TargetID":2,"Segments":[],"Message":{"SenderID":3,"Text":"private fixture text"}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true},"GroupParticipation":true},"Classification":{"Available":true,"group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}},"Metadata":{"Explicit":true}}`
+const groupSnapshot = `{"Snapshot":{"Version":"intent-decision-snapshot-v2","Input":{"DialogueVersion":1,"Task":{"BotID":1,"Kind":"group","TargetID":2,"Segments":[],"Message":{"SenderID":3,"Text":"private fixture text"}},"Now":"2026-01-01T00:00:00Z","Policy":{"Enabled":true,"StoreMessages":true,"ReplyMode":"intent_based"},"GroupParticipation":true},"Classification":{"Available":true,"group_participation":{"status":"complete","relation":"directed_to_nagi","message_state":"complete"}}},"Metadata":{"Explicit":true}}`
 
 func TestShadowProjectsDecisionOnly(t *testing.T) {
 	const atSelf = `[{"Type":"at","Data":{"qq":"1"}}]`
@@ -68,6 +68,7 @@ func TestShadowScopeAndInputGates(t *testing.T) {
 		{"different group", args, strings.Replace(groupSnapshot, `"TargetID":2`, `"TargetID":3`, 1)},
 		{"private", args, strings.Replace(groupSnapshot, `"group"`, `"private"`, 1)},
 		{"legacy", args, strings.Replace(groupSnapshot, "snapshot-v2", "snapshot-v1", 1)},
+		{"retired policy", args, strings.Replace(groupSnapshot, `"DialogueVersion":1,`, "", 1)},
 		{"partial", args, strings.Replace(groupSnapshot, `"Version"`, `"MissingFields":["history"],"Version"`, 1)},
 		{"missing metadata", args, strings.Replace(groupSnapshot, `,"Metadata":{"Explicit":true}`, ``, 1)},
 		{"extra snapshot", args, groupSnapshot + groupSnapshot},

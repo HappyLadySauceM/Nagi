@@ -16,6 +16,7 @@ import (
 	er "github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupsourcerecall"
 	em "github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	ej "github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
+	epr "github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 
 	"fmt"
 	"time"
@@ -29,6 +30,7 @@ import (
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 )
 
 // Repo is the Ent-backed conversation repository.
@@ -126,6 +128,11 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 	}
 	defer tx.Rollback()
 	c := tx.Client()
+	if in.Kind == domain.KindPrivate {
+		if err := scope.LockPolicies(ctx, c, false, scope.PolicyLockKey{BotID: in.BotID, Kind: string(in.Kind)}); err != nil {
+			return domain.IngestResult{}, err
+		}
+	}
 	if in.ConsentControl && in.Kind == domain.KindGroup && r.consentIngress != nil {
 		// Lock order is per-account mutation, then conversation, then message.
 		// 锁顺序为账号变更锁、会话锁、消息锁。
@@ -137,10 +144,6 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		return domain.IngestResult{}, err
 	}
 	conv, err := c.Conversation.Create().SetID(uuid.New()).SetBotID(in.BotID).SetKind(string(in.Kind)).SetTargetID(in.TargetID).SetLastMessageAt(time.Now()).OnConflict(entsql.ConflictColumns("bot_id", "kind", "target_id")).UpdateLastMessageAt().ID(ctx)
-	if err != nil {
-		return domain.IngestResult{}, err
-	}
-	segments, err := encodeSegments(in.Segments)
 	if err != nil {
 		return domain.IngestResult{}, err
 	}
@@ -158,14 +161,27 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 		return result, nil
 	}
 	var recalled bool
-	if in.Kind == domain.KindGroup && !in.ArchiveOnly {
-		recalled, err = c.GroupSourceRecall.Query().Where(er.BotID(in.BotID), er.GroupID(in.TargetID), er.PlatformMessageID(in.PlatformMessageID), er.SenderID(in.SenderID)).Exist(ctx)
+	if !in.ArchiveOnly {
+		var err error
+		switch {
+		case in.Kind == domain.KindGroup:
+			recalled, err = c.GroupSourceRecall.Query().Where(er.BotID(in.BotID), er.GroupID(in.TargetID), er.PlatformMessageID(in.PlatformMessageID), er.SenderID(in.SenderID)).Exist(ctx)
+		case in.Kind == domain.KindPrivate && in.SenderID == in.TargetID:
+			recalled, err = c.PrivateSourceRecall.Query().Where(epr.BotID(in.BotID), epr.PeerID(in.TargetID), epr.PlatformMessageID(in.PlatformMessageID)).Exist(ctx)
+		}
 		if err != nil {
 			return domain.IngestResult{}, err
 		}
 	}
+	if in.Kind == domain.KindPrivate && recalled {
+		in.Text, in.Segments = "", nil
+	}
+	segments, err := encodeSegments(in.Segments)
+	if err != nil {
+		return domain.IngestResult{}, err
+	}
 	var authorizationEventID *int64
-	if r.memoryAuthorization != nil && !in.ConsentControl {
+	if r.memoryAuthorization != nil && !in.ConsentControl && !(in.Kind == domain.KindPrivate && recalled) {
 		id, authorized, err := r.memoryAuthorization.StampMemoryAuthorization(ctx, tx, in.BotID, string(in.Kind), in.TargetID)
 		if err != nil {
 			return domain.IngestResult{}, err
@@ -229,7 +245,7 @@ func (r *Repo) Ingest(ctx context.Context, in domain.IngestInput) (domain.Ingest
 	if err := tx.Commit(); err != nil {
 		return domain.IngestResult{}, err
 	}
-	return domain.IngestResult{ConversationID: conv.String(), MessageID: message, JobID: job.ID}, nil
+	return domain.IngestResult{ConversationID: conv.String(), MessageID: message, JobID: job.ID, SourceRecalled: recalled}, nil
 }
 
 // RecentMessages returns up to limit newest messages of one conversation, oldest first.
@@ -264,7 +280,8 @@ func (r *Repo) RecentGroupMessagesBefore(ctx context.Context, botID int64, conve
 }
 
 func recentMessages(ctx context.Context, query *ent.MessageQuery, limit int) ([]domain.Message, error) {
-	rows, err := query.Order(ent.Desc(em.FieldCreatedAt, em.FieldID)).Limit(limit).All(ctx)
+	rows, err := query.Where(em.Not(em.HasMessageJobsIncomingMessageIDWith(ej.SourceRecalled(true)))).
+		Order(ent.Desc(em.FieldCreatedAt, em.FieldID)).Limit(limit).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -981,6 +998,10 @@ func (r *Repo) PurgeBefore(ctx context.Context, before time.Time, limit int) (in
   WHERE c.kind='group' AND c.bot_id=recall.bot_id AND c.target_id=recall.group_id AND m.direction='incoming'
     AND m.platform_message_id=recall.platform_message_id AND m.sender_id=recall.sender_id)
  ORDER BY recall.received_at,recall.id LIMIT $2)`, before, limit); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM private_source_recalls WHERE id IN (
+ SELECT id FROM private_source_recalls WHERE received_at<$1 ORDER BY received_at,id LIMIT $2)`, before, limit); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

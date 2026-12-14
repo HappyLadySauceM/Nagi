@@ -129,8 +129,6 @@ function toIntent(raw: unknown): SettingsIntent {
     endpoint: readString(record, 'Endpoint', SETTINGS_ENDPOINT, ''),
     model: readString(record, 'Model', SETTINGS_ENDPOINT, ''),
     timeoutSeconds: readNumber(record, 'TimeoutSeconds', SETTINGS_ENDPOINT),
-    topicContinuationEnabled: readBoolean(record, 'TopicContinuationEnabled', SETTINGS_ENDPOINT, false),
-    topicIdleSeconds: readNumber(record, 'TopicIdleSeconds', SETTINGS_ENDPOINT, 300),
   }
 }
 
@@ -245,8 +243,6 @@ export function toSettingsPutBody(
         Endpoint: settings.intent.endpoint,
         Model: settings.intent.model,
         TimeoutSeconds: settings.intent.timeoutSeconds,
-        TopicContinuationEnabled: settings.intent.topicContinuationEnabled,
-        TopicIdleSeconds: settings.intent.topicIdleSeconds,
       },
       Agent: {
         MaxSteps: settings.agent.maxSteps,

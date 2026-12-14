@@ -126,9 +126,10 @@ type Delivery struct {
 // stored snapshot and which were evaluated against current configuration.
 // ReplayInfo 标记临时回放结果中来自快照与来自当前配置的部分。
 type ReplayInfo struct {
-	Budget                 *ReplayBudgetBalance `json:",omitempty"`
-	Status                 string               `json:",omitempty"`
-	ReasonCode             string               `json:",omitempty"`
+	Dialogue               *domain.DialogueAudit `json:",omitempty"`
+	Budget                 *ReplayBudgetBalance  `json:",omitempty"`
+	Status                 string                `json:",omitempty"`
+	ReasonCode             string                `json:",omitempty"`
 	ExternalRequests       int
 	RequestCountUnknown    bool `json:",omitempty"`
 	UnresolvedReservations int  `json:",omitempty"`

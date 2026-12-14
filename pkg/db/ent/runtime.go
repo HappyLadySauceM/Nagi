@@ -51,6 +51,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/message"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/messagejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
@@ -962,6 +963,12 @@ func init() {
 	personalprofileobservationDescID := personalprofileobservationFields[0].Descriptor()
 	// personalprofileobservation.DefaultID holds the default value on creation for the id field.
 	personalprofileobservation.DefaultID = personalprofileobservationDescID.Default.(func() uuid.UUID)
+	privatesourcerecallFields := nagi.PrivateSourceRecall{}.Fields()
+	_ = privatesourcerecallFields
+	// privatesourcerecallDescReceivedAt is the schema descriptor for received_at field.
+	privatesourcerecallDescReceivedAt := privatesourcerecallFields[4].Descriptor()
+	// privatesourcerecall.DefaultReceivedAt holds the default value on creation for the received_at field.
+	privatesourcerecall.DefaultReceivedAt = privatesourcerecallDescReceivedAt.Default.(func() time.Time)
 	qqgroupFields := nagi.QQGroup{}.Fields()
 	_ = qqgroupFields
 	// qqgroupDescName is the schema descriptor for name field.

@@ -33,11 +33,15 @@ func (r *DecisionsRepo) WithIntentImageSource(ctx context.Context, in domain.Inp
 	err = tx.QueryRow(ctx, `SELECT m.segments FROM messages m
  WHERE m.id=$1 AND m.conversation_id=$2 AND m.bot_id=$3 AND m.direction='incoming' AND m.control_kind=''
  AND m.sender_id=$4 AND COALESCE(m.platform_message_id,0)=$5
+ AND ($6<>'private' OR $4=$7)
+ AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
  AND COALESCE((SELECT enabled AND store_messages AND reply_mode='intent_based'
   FROM scope_policies WHERE bot_id=$3 AND scope_type=$6 AND scope_id IN(0,$7)
   ORDER BY scope_id DESC LIMIT 1),false)
  AND ($6<>'group' OR NOT EXISTS (SELECT 1 FROM group_source_recalls g
   WHERE g.bot_id=$3 AND g.group_id=$7 AND g.sender_id=$4 AND g.platform_message_id=$5))
+ AND ($6<>'private' OR NOT EXISTS (SELECT 1 FROM private_source_recalls p
+  WHERE p.bot_id=$3 AND p.peer_id=$7 AND p.platform_message_id=$5))
  FOR SHARE OF m`, task.Message.RowID, conversationID, task.BotID, task.Message.SenderID,
 		task.Message.MessageID, task.Kind, task.TargetID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {

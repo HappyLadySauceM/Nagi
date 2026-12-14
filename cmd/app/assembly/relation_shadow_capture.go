@@ -38,7 +38,7 @@ func relationShadowObserver(pair *config.RelationShadowCapture, settings *settin
 		if !allows(live) || observability.ContentSuppressed(jobCtx) {
 			return
 		}
-		source := intentinfra.RelationShadowSource{BotID: botID, GroupID: groupID, ConversationID: job.ConversationID,
+		source := intentinfra.RelationShadowSource{BotID: botID, Kind: "group", TargetID: groupID, ConversationID: job.ConversationID,
 			CurrentMessageRowID: job.Message.ID, OwnerSenderID: job.Message.SenderID}
 		triggerAt := job.Message.CreatedAt
 		recordingContext := trace.ContextWithSpanContext(shutdown, parent.SpanContext())

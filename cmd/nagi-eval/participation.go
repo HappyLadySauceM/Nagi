@@ -15,38 +15,103 @@ import (
 	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	infra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 )
 
 type participationModel interface {
 	GroupParticipation(context.Context, contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error)
 }
 
-func classifySyntheticParticipation(ctx context.Context, model participationModel, sample experimentCase) (domain.Classification, app.RelationShadowInput, error) {
+const (
+	experimentFirstTimeout  = 8 * time.Second
+	experimentReviewTimeout = 2 * time.Second
+)
+
+func classifySyntheticParticipation(ctx context.Context, model participationModel, sample experimentCase, engine domain.EngineConfig, transport *pilotTransport, row map[string]any) (domain.Classification, domain.HardRule, error) {
+	start := time.Now()
 	in := domain.Input{
 		Task: sample.Input.Task, BotName: sample.Input.BotName, CallIdentity: sample.Input.CallIdentity,
-		Recent: sample.Input.Recent, Policy: sample.Input.Policy, Now: sample.Input.Now,
-		GroupParticipation: true, HistoryWindowSkipped: sample.historyGap,
+		Recent: sample.Input.Recent, Policy: sample.Input.Policy, Now: sample.Input.Now, Engine: engine,
+		Activity: sample.Input.Activity, GroupParticipation: true, HistoryWindowSkipped: sample.historyGap,
 	}
-	active := participationTurns(in, sample.semantic)
-	window, err := app.BuildRelationShadowInput(in, active)
+	window, err := app.BuildRelationShadowInput(in, participationTurns(in, sample.semantic))
 	if err != nil {
-		return domain.Unavailable("participation_input_unavailable", 0, 0), window, nil
+		return domain.Unavailable("participation_input_unavailable", 0, 0), domain.HardRule{}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
+	meta := app.ParticipationMetadata(in)
+	before := transport.calls
+	firstRequest, reviewRequest := map[string]any{"status": "not_called", "requests": 0}, map[string]any{"status": "not_called", "requests": 0}
+	var firstRaw []byte
 	var usage domain.SemanticUsage
-	answer, err := app.RunGroupParticipation(window, func() ([]byte, error) {
-		raw, observed, err := model.GroupParticipation(ctx, app.GroupParticipationRequest(window))
-		usage = observed
+	send := func(req contracts.GroupParticipationRequest, timeout time.Duration, call map[string]any) ([]byte, error) {
+		call["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(infra.GroupParticipationPrompt(req, "systemone"))))
+		if transport.calls >= transport.limit {
+			call["status"] = "budget_skipped"
+			return nil, errPilotBudget
+		}
+		count := transport.calls
+		transport.status, transport.payloadHash = 0, ""
+		stage, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		raw, observed, err := model.GroupParticipation(stage, req)
+		call["requests"] = transport.calls - count
+		call["status"] = "not_dispatched"
+		if transport.calls > count {
+			call["payloadSHA256"] = transport.payloadHash
+			call["status"] = "unknown"
+			if transport.status != 0 {
+				call["httpStatus"], call["status"] = transport.status, "responded"
+			}
+		}
+		call["inputTokens"], call["outputTokens"] = observed.InputValue(), observed.OutputValue()
+		usage.InputTokens += observed.InputTokens
+		usage.OutputTokens += observed.OutputTokens
+		usage.InputResponses += observed.InputResponses
+		usage.OutputResponses += observed.OutputResponses
+		usage.Responses += observed.Responses
 		return raw, err
+	}
+	answer, audit, err := app.RunDialogueParticipation(window, func() ([]byte, error) {
+		raw, err := send(app.GroupParticipationRequest(window), experimentFirstTimeout, firstRequest)
+		firstRaw = raw
+		return raw, err
+	}, func(plan app.ParticipationReview) ([]byte, error) {
+		return send(plan.Request(), experimentReviewTimeout, reviewRequest)
 	})
 	answer.Usage = usage
 	if err != nil {
 		answer.ModelEvidence.CallFailed = true
 	}
-	// The policy still evaluates protocol routing and fallback when the model is unavailable.
-	// 模型不可用时，策略仍会评估协议寻址与回退分支。
-	return answer, window, nil
+	if reviewRequest["status"] == "budget_skipped" {
+		audit.ReviewStatus = "budget_skipped"
+	}
+	audit.SemanticRequests = transport.calls - before
+	for _, call := range []map[string]any{firstRequest, reviewRequest} {
+		if call["status"] == "unknown" {
+			audit.SemanticUnknown++
+		}
+	}
+	row["firstRequest"], row["reviewRequest"], row["dialogue"] = firstRequest, reviewRequest, audit
+	row["promptHash"] = firstRequest["promptHash"]
+	if firstRequest["requests"] != 0 {
+		row["firstDecisionLatencyMs"] = audit.FirstLatencyMS
+	}
+	final := domain.EvaluateParticipationRules(in, answer, meta)
+	row["decisionLatencyMs"] = time.Since(start).Milliseconds()
+	if reviewRequest["requests"] != 0 {
+		row["reviewDecisionLatencyMs"] = audit.ReviewLatencyMS
+	}
+	if audit.First != nil {
+		first, _, _ := app.RunDialogueParticipation(window, func() ([]byte, error) { return firstRaw, nil }, nil)
+		if first.Available {
+			row["firstAction"] = domain.EvaluateParticipationRules(in, first, meta).Action
+			if first.GroupParticipation != nil {
+				row["firstReplyPath"] = first.GroupParticipation.ReplyPath
+			}
+		}
+	}
+	writeParticipationObservation(row, sample, window, answer)
+	return answer, final, err
 }
 
 func participationTurns(in domain.Input, semantic domain.SemanticV3Input) []contracts.InteractionSnapshot {
@@ -58,18 +123,19 @@ func participationTurns(in domain.Input, semantic domain.SemanticV3Input) []cont
 	for _, c := range semantic.Candidates {
 		source, reply := byID[c.SourceID], byID[c.ReplyID]
 		expires := reply.CreatedAt.Add(domain.GroupParticipationFreshness)
-		if deadline := source.CreatedAt.Add(10 * time.Minute); deadline.Before(expires) {
-			expires = deadline
+		if c.InteractionKind != "" && c.InteractionKind != "general" {
+			expires = reply.CreatedAt.Add(5 * time.Minute)
 		}
+		deadline := reply.CreatedAt.Add(10 * time.Minute)
 		// Synthetic candidates assert that their previous turns were delivered.
 		// 合成候选显式提供已送达的前序回合。
 		turns = append(turns, contracts.InteractionSnapshot{
-			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, GroupID: in.Task.TargetID,
+			ID: c.ID, ConversationID: in.Task.ConversationID, BotID: in.Task.BotID, Kind: in.Task.Kind, TargetID: in.Task.TargetID,
 			OwnerSenderID: source.SenderID, CurrentSourceMessageRowID: source.RowID, Version: 1,
 			OpenedAt: source.CreatedAt, LastActivityAt: reply.CreatedAt,
-			ExpiresAt: expires, PendingObligations: c.ExpectedSlots,
+			ExpiresAt: expires, PendingObligations: c.ExpectedSlots, ConversationValidUntil: deadline,
 			CompletedTurns: []contracts.InteractionTurn{{SourceMessageRowID: source.RowID, ReplyMessageRowID: reply.RowID,
-				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID}},
+				SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: c.ID, Kind: c.InteractionKind, ExpectedSlots: c.ExpectedSlots}},
 		})
 	}
 	for i := range turns {
@@ -84,7 +150,6 @@ func participationTurns(in domain.Input, semantic domain.SemanticV3Input) []cont
 func writeParticipationObservation(row map[string]any, sample experimentCase, window app.RelationShadowInput, answer domain.Classification) {
 	row["deliveredReply"] = nil
 	row["qqReceipt"] = nil
-	row["decisionLatencyMs"] = row["latencyMs"]
 	row["windowTruncated"] = window.HistoryGap
 	raw, _ := json.Marshal(app.GroupParticipationRequest(window))
 	row["windowSHA256"] = fmt.Sprintf("%x", sha256.Sum256(raw))
@@ -178,9 +243,11 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 			ID, Source string
 			State      struct {
 				domain.SemanticV3Input
-				AllowProactive *bool  `json:"allow_proactive"`
-				Truncated      *bool  `json:"truncated"`
-				ReplyMode      string `json:"reply_mode"`
+				AllowProactive   *bool  `json:"allow_proactive"`
+				Truncated        *bool  `json:"truncated"`
+				ReplyMode        string `json:"reply_mode"`
+				ConversationKind string `json:"conversation_kind"`
+				AllowHistoryRead *bool  `json:"allow_history_read"`
 			}
 		}
 		if err := dec.Decode(&envelope); err == io.EOF {
@@ -190,6 +257,7 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		}
 		s := envelope.State
 		if envelope.Source != "synthetic" || envelope.ID == "" || seen[envelope.ID] ||
+			(s.ConversationKind != "" && s.ConversationKind != "group" && s.ConversationKind != "private") ||
 			s.SelfSender == "" || s.AllowProactive == nil || s.Truncated == nil || s.ReplyMode != "intent_based" {
 			return nil, "", fmt.Errorf("row %d: unsupported turn input", len(batch)+1)
 		}
@@ -219,6 +287,13 @@ func participationTurnBatch(path, approved string) ([]experimentCase, string, er
 		}
 		sample := cases[0]
 		sample.proactive, sample.historyGap = s.AllowProactive, *s.Truncated
+		if s.ConversationKind == "private" {
+			sample.Input.Task.Kind = s.ConversationKind
+			sample.Input.Task.TargetID = sample.Input.Task.Message.SenderID
+		}
+		if s.AllowHistoryRead != nil {
+			sample.Input.Policy.AllowHistoryRead = *s.AllowHistoryRead
+		}
 		batch = append(batch, sample)
 		seen[envelope.ID] = true
 	}

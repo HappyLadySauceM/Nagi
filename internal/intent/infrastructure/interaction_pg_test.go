@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,11 +19,13 @@ import (
 	auditinfra "github.com/HappyLadySauceM/Nagi/internal/audit/infrastructure"
 	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
+	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
+	outboundcontracts "github.com/HappyLadySauceM/Nagi/internal/outbound/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	pluginapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
@@ -138,7 +141,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 			}
 			firstProbe := ingest(owner, ob.Reply(ob.MessageID(outcome.PlatformMessageID)))
 			exec(`UPDATE group_topic_routes SET status='resolved' WHERE id=$1`, firstProbe.MessageID)
-			active, err := journal.ActiveInteractions(ctx, contracts.InteractionQuery{BotID: bot, GroupID: group, ConversationID: conv,
+			active, err := journal.ActiveInteractions(ctx, contracts.InteractionQuery{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv,
 				OwnerSenderID: owner, CurrentMessageRowID: firstProbe.MessageID})
 			must(err)
 			if len(active) == 0 || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].OutboundID != record.ID {
@@ -167,7 +170,7 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 	}
 	read := func(current conversation.IngestResult, who int64) []contracts.InteractionSnapshot {
 		t.Helper()
-		got, err := journal.ActiveInteractions(ctx, contracts.InteractionQuery{BotID: bot, GroupID: group, ConversationID: conv, OwnerSenderID: who, CurrentMessageRowID: current.MessageID})
+		got, err := journal.ActiveInteractions(ctx, contracts.InteractionQuery{BotID: bot, Kind: "group", TargetID: group, ConversationID: conv, OwnerSenderID: who, CurrentMessageRowID: current.MessageID})
 		must(err)
 		return got
 	}
@@ -476,4 +479,307 @@ func TestConfirmedInteractionProjection(t *testing.T) {
 		t.Fatalf("stop left a frozen interaction %s", state)
 	}
 
+}
+
+func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := t.Context()
+	jobs, _ := conversationinfra.NewRepo(pool)
+	ledger, _ := outboundinfra.NewRepo(pool)
+	coordinator, _ := outboundapp.NewCoordinator(ledger)
+	journal, _ := NewDecisionsRepo(pool)
+	ledger.SetInteractionLifecycle(journal.CheckInteractionDelivery, func(ctx context.Context, id string) {
+		if _, err := journal.ProjectConfirmedInteraction(ctx, id); err != nil {
+			t.Error(err)
+		}
+	})
+	bot := time.Now().UnixNano()
+	const group, owner, peer = int64(200), int64(201), int64(202)
+	var platform int64 = -1000
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(ctx, q, args...)
+		must(err)
+	}
+	exec(`INSERT INTO bot_accounts(bot_id) VALUES($1)`, bot)
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`,
+			`DELETE FROM messages WHERE bot_id=$1`, `DELETE FROM conversations WHERE bot_id=$1`,
+			`DELETE FROM scope_policies WHERE bot_id=$1`, `DELETE FROM bot_accounts WHERE bot_id=$1`,
+		} {
+			if _, err := pool.Exec(context.Background(), q, bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,reply_mode,allow_history_read,store_messages,message_interval_ms)
+ VALUES($1,'group',$2,true,'intent_based',true,true,0),($1,'private',0,true,'intent_based',true,true,0)`, bot, group)
+	ingest := func(kind string, target, sender int64, body string) domain.Task {
+		t.Helper()
+		platform--
+		res, err := jobs.Ingest(ctx, conversation.IngestInput{BotID: bot, Kind: conversation.Kind(kind),
+			TargetID: target, SenderID: sender, PlatformMessageID: platform, Text: body, Segments: []ob.Segment{ob.Text(body)}})
+		must(err)
+		if kind == "group" {
+			exec(`UPDATE group_topic_routes SET status='unrelated' WHERE id=$1`, res.MessageID)
+		}
+		return domain.Task{BotID: bot, ConversationID: res.ConversationID, Kind: kind, TargetID: target, JobID: res.JobID,
+			Message: domain.Message{RowID: res.MessageID, MessageID: platform, SenderID: sender}}
+	}
+	decision := func(task domain.Task, p domain.GroupParticipationResult, action domain.Decision, reason string) (domain.Task, string) {
+		t.Helper()
+		task.ClaimToken = dbtest.Claim(t, pool, task.JobID)
+		run, ok, err := journal.StartDecisionRun(ctx, task)
+		if err != nil || !ok {
+			t.Fatalf("start decision: %v %v", ok, err)
+		}
+		p.Status, p.Addressee, p.MessageState, p.DialogueVersion = "complete", "bot", domain.MessageStateComplete, domain.DialogueVersion
+		must(journal.RecordDecisionRun(ctx, task.JobID, domain.FinalDecision{RunID: run, Decision: action, ReasonCode: reason,
+			Snapshot: &domain.DecisionSnapshot{Version: domain.SnapshotVersion, RunID: run,
+				Input:          domain.SnapshotInput{Task: task, GroupParticipation: true, IntentAsked: true, GenerationEligible: action == domain.DecisionReply},
+				Classification: domain.Classification{Available: true, Control: domain.ControlNone, GroupParticipation: &p},
+			}}, task.ClaimToken))
+		return task, run
+	}
+	deliver := func(task domain.Task, slot, body string, status outbound.Status, focus ...outboundcontracts.InteractionFocus) (string, int64) {
+		t.Helper()
+		segments := []ob.Segment{ob.Text(body)}
+		if task.Kind == "group" {
+			segments = append([]ob.Segment{ob.Reply(ob.MessageID(task.Message.MessageID))}, segments...)
+		}
+		metadata := map[string]any{"segments": ob.WireSegments(segments)}
+		if len(focus) > 0 {
+			metadata["interaction_focus"] = focus[0]
+		}
+		wire, err := json.Marshal(metadata)
+		must(err)
+		o, err := coordinator.Reserve(ctx, outboundapp.Request{BotID: task.BotID, ConversationID: task.ConversationID,
+			JobID: task.JobID, ClaimToken: task.ClaimToken, ToolCallID: slot, Text: body, Payload: string(wire),
+			Limits: outbound.Limits{MaxMessages: 2, MaxCharsPerMessage: 500, MaxTotalChars: 1000}})
+		must(err)
+		must(coordinator.MarkSending(ctx, o.ID, task.ClaimToken))
+		receipt := int64(0)
+		if status == outbound.StatusSent {
+			platform--
+			receipt = platform
+		}
+		must(coordinator.Settle(ctx, o.ID, outboundapp.Outcome{Status: status, PlatformMessageID: receipt}, task.ClaimToken))
+		return o.ID, receipt
+	}
+	read := func(task domain.Task) []contracts.InteractionSnapshot {
+		t.Helper()
+		_, active, err := journal.ReadGroupParticipationSource(ctx, contracts.InteractionQuery{Kind: task.Kind, TargetID: task.TargetID,
+			BotID: task.BotID, ConversationID: task.ConversationID, OwnerSenderID: task.Message.SenderID,
+			CurrentMessageRowID: task.Message.RowID}, 10*time.Minute, 25)
+		must(err)
+		return active
+	}
+	bind := func(interaction contracts.InteractionSnapshot) *domain.GroupTurnBinding {
+		t.Helper()
+		turn := interaction.CompletedTurns[0]
+		return &domain.GroupTurnBinding{InteractionID: interaction.ID, Version: interaction.Version, SourceRowID: turn.SourceMessageRowID, ReplyRowID: turn.ReplyMessageRowID}
+	}
+	start := func(task domain.Task, p domain.GroupParticipationResult) domain.Task {
+		t.Helper()
+		task, run := decision(task, p, domain.DecisionReply, domain.ReasonSceneDirected)
+		ok, err := journal.BeginDecisionReply(ctx, task, run)
+		if err != nil || !ok {
+			t.Fatalf("begin reply: %v %v", ok, err)
+		}
+		return task
+	}
+
+	t.Run("a confirmed explicit restart replaces the conversation head without consuming its task", func(t *testing.T) {
+		first := start(ingest("group", group, peer, "Nagi，能帮我核对资料吗？"),
+			domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, receipt := deliver(first, "final", "可以，请提供日志。", outbound.StatusSent,
+			outboundcontracts.InteractionFocus{Kind: "material", Anchor: "请提供日志。", ExpectedSlots: []string{"日志"}})
+		must(jobs.CompleteJob(ctx, first.JobID, first.ClaimToken))
+
+		uncertain := ingest("group", group, peer, "Nagi，今天是星期几？")
+		before := read(uncertain)
+		if len(before) != 1 || before[0].ConversationSuperseded || before[0].CompletedTurns[0].Kind != "material" {
+			t.Fatalf("initial confirmed conversation: %+v", before)
+		}
+		firstID, firstDeadline := before[0].ID, before[0].ConversationValidUntil
+		restart := domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request",
+			ConversationBinding: bind(before[0]), ConversationRestart: true}
+		uncertain = start(uncertain, restart)
+		_, _ = deliver(uncertain, "final", "今天是星期一。", outbound.StatusUnknown)
+		must(jobs.FailJob(ctx, uncertain.JobID, "delivery_unknown", time.Second, 1, uncertain.ClaimToken))
+
+		second := ingest("group", group, peer, "Nagi，你在不在？")
+		before = read(second)
+		if len(before) != 1 || before[0].ID != firstID || before[0].ConversationSuperseded {
+			t.Fatalf("unconfirmed restart advanced the conversation: %+v", before)
+		}
+		restart.ConversationBinding = bind(before[0])
+		second = start(second, restart)
+		_, _ = deliver(second, "final", "在，怎么啦？", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, second.JobID, second.ClaimToken))
+
+		after := read(ingest("group", group, peer, "你知道我喜欢吃什么嘛？"))
+		if len(after) != 2 || after[0].ID == firstID || after[0].ConversationSuperseded ||
+			after[0].CompletedTurns[0].Kind != "general" || !after[0].ConversationValidUntil.After(firstDeadline) ||
+			after[0].ConversationValidUntil.Sub(after[0].OpenedAt) != 10*time.Minute ||
+			after[1].ID != firstID || !after[1].ConversationSuperseded || after[1].State != "open" ||
+			!after[1].ConversationValidUntil.Equal(firstDeadline) ||
+			!slices.Equal(after[1].PendingObligations, []string{"日志"}) {
+			t.Fatalf("confirmed restart should leave one conversation head and both independent tasks: %+v", after)
+		}
+		followup := start(ingest("group", group, peer, "这是先前说的日志。"), domain.GroupParticipationResult{
+			Relation: domain.GroupRelationContinuation, TaskScope: "same_request", CandidateBound: true,
+			Binding: bind(after[1]), BoundSourceMessageID: first.Message.MessageID, BoundReplyMessageID: receipt,
+		})
+		_, _ = deliver(followup, "final", "我收到了。", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, followup.JobID, followup.ClaimToken))
+		var previousConsumed, latestOpen bool
+		must(pool.QueryRow(ctx, `SELECT a.state='consumed',b.state='open' FROM intent_interaction_turns a, intent_interaction_turns b
+ WHERE a.source_message_id=$1 AND b.source_message_id=$2`, first.Message.RowID, second.Message.RowID).Scan(&previousConsumed, &latestOpen))
+		if !previousConsumed || !latestOpen {
+			t.Fatalf("an explicit continuation should claim only its selected task: previous=%t latest=%t", previousConsumed, latestOpen)
+		}
+	})
+
+	opened := start(ingest("group", group, owner, "nagi 在不在？"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+	_, firstQQ := deliver(opened, "final", "在，怎么啦？", outbound.StatusSent)
+	must(jobs.CompleteJob(ctx, opened.JobID, opened.ClaimToken))
+	second := ingest("group", group, owner, "你知道我喜欢吃什么嘛？")
+	active := read(second)
+	if len(active) != 1 || active[0].ConversationSuperseded || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].Kind != "general" ||
+		active[0].ExpiresAt.Sub(active[0].LastActivityAt) != 90*time.Second {
+		t.Fatalf("ordinary delivered evidence: %+v", active)
+	}
+	firstID := active[0].ID
+	firstDeadline := active[0].ConversationValidUntil
+	if firstDeadline.Sub(active[0].OpenedAt) != 10*time.Minute {
+		t.Fatalf("conversation hard deadline was not set from the first receipt: %+v", active[0])
+	}
+	second = start(second, domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request", ConversationBinding: bind(active[0])})
+	_, secondQQ := deliver(second, "final", "你上次说过喜欢面条。", outbound.StatusSent)
+	must(jobs.CompleteJob(ctx, second.JobID, second.ClaimToken))
+	_ = ingest("group", group, peer, "有人下班了吗？")
+	third := ingest("group", group, owner, "那周末去哪里？")
+	active = read(third)
+	if len(active) != 2 || active[0].ID == firstID || active[0].ConversationSuperseded || !active[0].CompletedTurns[0].Interrupted ||
+		active[1].ID != firstID || !active[1].ConversationSuperseded || active[1].State != "open" {
+		t.Fatalf("new topic did not leave the original task independently addressable: %+v", active)
+	}
+	secondID := active[0].ID
+	third = start(third, domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request", ConversationBinding: bind(active[0])})
+	_, _ = deliver(third, "final:part:1", "如果想去周边，先告诉我你能接受的路程。", outbound.StatusSent)
+	must(coordinator.AttachStreamedFocus(ctx, third.JobID, third.ClaimToken, outboundcontracts.InteractionFocus{
+		Kind: "clarification", Anchor: "你能接受的路程", ExpectedSlots: []string{"路程"},
+	}))
+	_, _ = deliver(third, "final:part:2", "我们也可以先看一下天气。", outbound.StatusSent)
+	must(jobs.CompleteJob(ctx, third.JobID, third.ClaimToken))
+	fourth := ingest("group", group, owner, "还有一件事")
+	active = read(fourth)
+	if len(active) != 3 || active[0].ID == firstID || active[0].ID == secondID || active[0].ConversationSuperseded ||
+		!active[1].ConversationSuperseded || !active[2].ConversationSuperseded || len(active[0].CompletedTurns) != 2 ||
+		active[0].CompletedTurns[0].Kind != "clarification" || active[0].CompletedTurns[1].Kind != "general" ||
+		!active[0].ConversationValidUntil.Equal(firstDeadline) ||
+		active[0].ExpiresAt.Sub(active[0].CompletedTurns[0].RepliedAt) < 5*time.Minute {
+		t.Fatalf("conversation did not advance to one verified current head: %+v", active)
+	}
+	thirdID := active[0].ID
+	var boundary time.Time
+	must(pool.QueryRow(ctx, `SELECT created_at FROM messages WHERE id=$1`, fourth.Message.RowID).Scan(&boundary))
+	exec(`UPDATE intent_interaction_turns SET transitions=jsonb_set(transitions,'{0,ConversationDeadline}',to_jsonb($2::timestamptz))
+ WHERE source_message_id=$1`, third.Message.RowID, boundary)
+	query := contracts.InteractionQuery{Kind: fourth.Kind, TargetID: fourth.TargetID, BotID: fourth.BotID,
+		ConversationID: fourth.ConversationID, OwnerSenderID: fourth.Message.SenderID, CurrentMessageRowID: fourth.Message.RowID}
+	window, atBoundary, err := journal.ReadGroupParticipationSource(ctx, query, 10*time.Minute, 25)
+	must(err)
+	window.GroupParticipation = true
+	projected, err := intentapp.BuildRelationShadowInput(window, atBoundary)
+	must(err)
+	if !slices.ContainsFunc(atBoundary, func(i contracts.InteractionSnapshot) bool {
+		return i.ID == thirdID && i.State == "open" && i.ConversationValidUntil.Equal(boundary) && i.ExpiresAt.After(boundary)
+	}) || !slices.ContainsFunc(projected.Interactions, func(i intentapp.RelationShadowInteraction) bool {
+		return !i.ConversationSuperseded && i.ConversationExpired && i.ValidUntilMS > 0
+	}) {
+		t.Fatalf("exact conversation deadline should close inference only: %+v", projected.Interactions)
+	}
+	explicit := start(ingest("group", group, owner, "Nagi，再问你一个新问题"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+	_, _ = deliver(explicit, "final", "你说。", outbound.StatusSent)
+	must(jobs.CompleteJob(ctx, explicit.JobID, explicit.ClaimToken))
+	reopened := read(ingest("group", group, owner, "今天会下雨吗？"))
+	if len(reopened) == 0 || reopened[0].ConversationSuperseded || reopened[0].ConversationValidUntil.Sub(reopened[0].OpenedAt) != 10*time.Minute ||
+		!reopened[0].ConversationValidUntil.After(boundary) {
+		t.Fatalf("a new explicit contact did not start its own conversation deadline: %+v", reopened)
+	}
+
+	// An explicit follow-up still claims the selected older task and preserves the newer task.
+	// 明确接续仍可认领被选中的旧任务，并保留较新的任务。
+	old := active[2]
+	if old.ID != firstID {
+		old = active[1]
+	}
+	continuation := ingest("group", group, owner, "我来回答你刚才那个问题")
+	continuation = start(continuation, domain.GroupParticipationResult{Relation: domain.GroupRelationContinuation, TaskScope: "same_request",
+		CandidateBound: true, Binding: bind(old), BoundSourceMessageID: opened.Message.MessageID, BoundReplyMessageID: firstQQ})
+	_, _ = deliver(continuation, "final", "好的，接着说。", outbound.StatusSent)
+	must(jobs.CompleteJob(ctx, continuation.JobID, continuation.ClaimToken))
+	var consumed, untouched bool
+	must(pool.QueryRow(ctx, `SELECT a.state='consumed',b.state='open' FROM intent_interaction_turns a, intent_interaction_turns b
+ WHERE a.source_message_id=$1 AND b.source_message_id=$2`, opened.Message.RowID, second.Message.RowID).Scan(&consumed, &untouched))
+	if !consumed || !untouched || firstQQ >= 0 || secondQQ >= 0 {
+		t.Fatalf("only the explicitly bound older task should be consumed: %t %t", consumed, untouched)
+	}
+
+	private := start(ingest("private", owner, owner, "我们还缺什么？"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+	_, _ = deliver(private, "final", "要完成这次核对，请补充日志。", outbound.StatusSent, outboundcontracts.InteractionFocus{
+		Kind: "material", Anchor: "请补充日志", ExpectedSlots: []string{"日志"},
+	})
+	must(jobs.CompleteJob(ctx, private.JobID, private.ClaimToken))
+	probe := ingest("private", owner, owner, "你说的是这个吗？")
+	active = read(probe)
+	if len(active) != 1 || active[0].Kind != "private" || len(active[0].CompletedTurns) != 1 ||
+		active[0].CompletedTurns[0].Kind != "material" ||
+		len(active[0].PendingObligations) != 1 || active[0].PendingObligations[0] != "日志" ||
+		active[0].ExpiresAt.Sub(active[0].CompletedTurns[0].RepliedAt) < 5*time.Minute {
+		t.Fatalf("private receipt or confirmed focus unavailable: %+v", active)
+	}
+	stale := bind(active[0])
+	stale.Version++
+	_, _ = decision(ingest("private", owner, owner, "谢谢"), domain.GroupParticipationResult{
+		Relation: domain.GroupRelationNoResponse, ConversationExit: stale,
+	}, domain.DecisionSilent, domain.ReasonPrivateClosing)
+	exit := ingest("private", owner, owner, "谢谢")
+	active = read(exit)
+	if len(active) != 1 || active[0].ConversationSuperseded {
+		t.Fatalf("stale exit removed the active conversation: %+v", active)
+	}
+	_, _ = decision(exit, domain.GroupParticipationResult{
+		Relation: domain.GroupRelationNoResponse, ConversationExit: bind(active[0]),
+	}, domain.DecisionSilent, domain.ReasonPrivateClosing)
+	probe = ingest("private", owner, owner, "关于前面那件事")
+	active = read(probe)
+	if len(active) != 1 || !active[0].ConversationSuperseded || active[0].State != "open" {
+		t.Fatalf("departed conversation changed the independently referenceable task: %+v", active)
+	}
+	closed := domain.GroupParticipationResult{Relation: domain.GroupRelationNoResponse, Closure: bind(active[0]),
+		BoundSourceMessageID: private.Message.MessageID}
+	must(pool.QueryRow(ctx, `SELECT platform_message_id FROM messages WHERE id=$1`, active[0].CompletedTurns[0].ReplyMessageRowID).Scan(&closed.BoundReplyMessageID))
+	_, _ = decision(probe, closed, domain.DecisionSilent, domain.ReasonTurnClosed)
+	if active = read(ingest("private", owner, owner, "再问一件事")); len(active) != 0 {
+		t.Fatalf("closed private request reopened: %+v", active)
+	}
+	if active = read(ingest("private", peer, peer, "我来补材料")); len(active) != 0 {
+		t.Fatalf("another private peer can see the interaction: %+v", active)
+	}
+
+	unknown := start(ingest("private", peer, peer, "请核对一下"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+	_, _ = deliver(unknown, "final", "你想核对哪个文件？", outbound.StatusUnknown)
+	if active = read(ingest("private", peer, peer, "是这份")); len(active) != 0 {
+		t.Fatalf("unconfirmed delivery appeared as a private interaction: %+v", active)
+	}
 }

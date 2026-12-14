@@ -7,7 +7,7 @@ var reasonText = map[string]string{
 	// Scene engine codes.
 	// 场景引擎原因码。
 	"explicit_mention":       "明确 @ 或引用机器人",
-	"scene_directed":         "场景分类为指向本机器人",
+	"scene_directed":         "当前发言指向本机器人",
 	ReasonFocusConfirmation:  "回答了机器人上一轮的确认请求",
 	ReasonFocusChoice:        "回答了机器人上一轮提供的选项",
 	ReasonFocusMaterial:      "补充了机器人索取的材料",
@@ -63,8 +63,9 @@ var reasonText = map[string]string{
 
 	// Policy gates.
 	// 策略闸门。
-	"policy_disabled": "作用域未启用",
-	"observe_only":    "作用域处于仅观察模式",
+	"policy_disabled":  "作用域未启用",
+	"storage_disabled": "作用域未启用消息存储",
+	"observe_only":     "作用域处于仅观察模式",
 
 	// Legacy codes kept so historical decisions stay readable.
 	// 保留旧原因码，保证历史决策仍可读。
