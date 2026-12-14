@@ -83,6 +83,8 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	}
 	ownerReply := proof(conv, group, owner, 100, now.Add(-4*time.Second))
 	peerReply := proof(conv, group, peer, 200, now.Add(-3*time.Second))
+	exec(`UPDATE agent_outbound_messages SET memory_dependencies='[{"shared_preference":{"subject":{"user_id":102}}}]'
+ WHERE id=(SELECT outbound_id FROM messages WHERE id=$1)`, ownerReply)
 	row(otherConv, owner, 101, "incoming", "OTHER ROOM", `[]`, "", "", now.Add(-3*time.Second))
 	row(conv, bot, 300, "outgoing", "CONTROL", `[]`, "memory_consent_reply", "sent", now.Add(-3*time.Second))
 	row(conv, bot, 301, "outgoing", "NOT CONFIRMED", `[]`, "", "unknown", now.Add(-3*time.Second))
@@ -104,7 +106,12 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	if msg.RowID != trigger || msg.Text != "stored trigger" || len(msg.Segments) != 3 || msg.Segments[0].Data["id"] != "101" || msg.Segments[1].Data["qq"] != "102" || msg.Segments[2].Data["text"] != "trigger segment" || len(in.Recent) != 4 {
 		t.Fatalf("wrong row or history %+v / %+v", msg, in.Recent)
 	}
-	if len(active) != 1 || active[0].OwnerSenderID != owner || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].ReplyMessageRowID != ownerReply {
+	for _, prior := range in.Recent {
+		if prior.RowID == ownerReply && (prior.Text != "" || len(prior.Segments) != 0) {
+			t.Fatalf("quoted shared reply retains its body: %+v", prior)
+		}
+	}
+	if len(active) != 1 || active[0].OwnerSenderID != owner || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].ReplyMessageRowID != ownerReply || !active[0].CompletedTurns[0].WithheldSharedReply {
 		t.Fatalf("owner interaction %+v", active)
 	}
 	p := source

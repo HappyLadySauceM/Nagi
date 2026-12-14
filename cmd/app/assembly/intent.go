@@ -534,6 +534,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
+	decisionsRepo.SetReplyMemoryValidator(facts)
 	semantic.relationSource = decisionsRepo.ReadGroupParticipationSource
 	semantic.participationReplaySource = decisionsRepo.WithParticipationReplaySource
 	semantic.imageSource = decisionsRepo.WithIntentImageSource

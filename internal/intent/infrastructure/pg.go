@@ -22,6 +22,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/contracts"
 )
@@ -29,7 +30,8 @@ import (
 // DecisionsRepo persists final decisions into intent_decisions.
 // DecisionsRepo 将最终决策持久化到 intent_decisions。
 type DecisionsRepo struct {
-	pool *db.Pool
+	pool        *db.Pool
+	replyMemory memory.DeliveryReadValidator
 }
 
 // NewDecisionsRepo builds the repository; the pool must not be nil.
@@ -39,6 +41,12 @@ func NewDecisionsRepo(pool *db.Pool) (*DecisionsRepo, error) {
 		return nil, fmt.Errorf("intent: pool required")
 	}
 	return &DecisionsRepo{pool: pool}, nil
+}
+
+// SetReplyMemoryValidator binds atomic shared-memory review to the reply plan fence.
+// SetReplyMemoryValidator 将共享记忆的原子复核绑定到回复计划授权。
+func (r *DecisionsRepo) SetReplyMemoryValidator(validator memory.DeliveryReadValidator) {
+	r.replyMemory = validator
 }
 
 // Record inserts one decision row together with its explainable steps; both are

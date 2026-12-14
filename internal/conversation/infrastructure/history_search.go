@@ -9,6 +9,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 )
 
 const historyQuery = `
@@ -42,6 +43,7 @@ CROSS JOIN LATERAL (
 WHERE m.conversation_id = $1::uuid AND m.bot_id = $2
   AND m.created_at >= $3 AND (m.created_at, m.id) < ($4, $5) AND m.id < $5
   AND m.control_kind = '' AND (m.direction = 'incoming' OR (m.direction = 'outgoing' AND m.sent_status = 'sent'))
+  AND NOT EXISTS (SELECT 1 FROM agent_outbound_messages o WHERE o.id=m.outbound_id AND ` + memory.SharedPreferenceOutputSQL + `)
   AND ($9::bigint IS NULL OR m.sender_id = $9) AND score.matched > 0
 ORDER BY phrase.full_match DESC, score.matched DESC, m.created_at DESC, m.id DESC LIMIT $10`
 

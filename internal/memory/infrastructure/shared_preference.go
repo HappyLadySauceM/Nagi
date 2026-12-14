@@ -44,7 +44,17 @@ const sharedPreferenceProof = `
  AND origin.platform_message_id=subject.evidence_trigger_message_id
  AND origin.direction='incoming' AND origin.control_kind=''
  AND origin.sender_id=scope.sender_id AND origin.sender_id>0 AND origin.sender_id<>scope.bot_id
- AND (subject.evidence_kind IN ('mention','quote','self') AND origin.id=scope.trigger_id
+ AND (subject.evidence_kind IN ('mention','quote','self') AND (
+      origin.id=scope.trigger_id OR scope.allow_history_read AND origin.id>scope.trigger_id
+      AND origin.created_at BETWEEN scope.trigger_at AND scope.trigger_at+interval '90 seconds'
+      AND EXISTS(
+        SELECT 1 FROM message_jobs original
+        JOIN message_jobs member ON member.incoming_message_id=origin.id AND member.source_kind='incoming'
+          AND NOT member.source_recalled AND member.reply_input_state @> jsonb_build_object('merged_into',original.id)
+        WHERE original.incoming_message_id=scope.trigger_id AND original.source_kind='incoming' AND NOT original.source_recalled
+          AND original.reply_input_state->'members' @> jsonb_build_array(member.id)
+          AND original.reply_input_state @> jsonb_build_object('policy_instance',scope.policy_instance,'policy_version',scope.policy_version)
+      ))
     OR subject.evidence_kind='continuation' AND scope.allow_history_read AND origin.id<scope.trigger_id
        AND origin.created_at<=scope.trigger_at AND EXISTS (
        SELECT 1 FROM intent_interactions i

@@ -11,6 +11,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
@@ -243,9 +244,11 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
   AND ($7::timestamptz IS NULL OR m.created_at>=$7)
   ORDER BY m.id DESC LIMIT 16)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,
- CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL THEN m.text_content ELSE '' END,
- CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL THEN `+relationShadowSegmentsSQL+` ELSE '[]'::jsonb END
+ CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL AND NOT shared.blocked THEN m.text_content ELSE '' END,
+ CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL AND NOT shared.blocked THEN `+relationShadowSegmentsSQL+` ELSE '[]'::jsonb END
  FROM selected JOIN messages m USING(id)
+ CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM agent_outbound_messages o
+   WHERE o.id=m.outbound_id AND `+memory.SharedPreferenceOutputSQL+`) AS blocked) shared
  LEFT JOIN LATERAL (SELECT value::bigint id FROM jsonb_array_elements_text(COALESCE(NULLIF($9::jsonb,'null'),'[]'::jsonb))
   WHERE value=m.id::text LIMIT 1) withheld ON true
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND m.id<$5 AND m.created_at<=$6

@@ -30,6 +30,8 @@ func TestPostgresHistorySearchUsesOnlyVisiblePriorText(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			for _, statement := range []string{
+				`UPDATE messages SET outbound_id=NULL WHERE conversation_id=$1`,
+				`DELETE FROM agent_outbound_messages WHERE conversation_id=$1`,
 				`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE conversation_id=$1)`,
 				`DELETE FROM messages WHERE conversation_id=$1`,
 				`DELETE FROM conversations WHERE id=$1`,
@@ -80,6 +82,32 @@ func TestPostgresHistorySearchUsesOnlyVisiblePriorText(t *testing.T) {
 	anchor := insert(group, fixtureBot, 9, before, "incoming", nil, "蓝棚 EXCLUDE", "[]", "")
 	insert(group, fixtureBot, 9, before, "incoming", nil, "蓝棚 EXCLUDE", "[]", "")
 	insert(group, fixtureBot, 9, at, "incoming", nil, "蓝棚 EXCLUDE", "[]", "")
+	shared := insert(group, fixtureBot, fixtureBot, at, "outgoing", "sent", "旧回复猫咖", `[{"type":"text","data":{"text":"旧回复猫咖"}}]`, "")
+	if _, err := pool.Exec(ctx, `WITH outbound AS (
+ INSERT INTO agent_outbound_messages(id,job_id,conversation_id,bot_id,sequence,text_content,status,target_kind,target_id,memory_dependencies)
+ SELECT gen_random_uuid(),j.id,$1,$2,1,'旧回复猫咖','sent','group',$3,'[{"shared_preference":{"subject":{"user_id":12}}}]'
+ FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id WHERE m.conversation_id=$1 LIMIT 1
+ RETURNING id
+ ) UPDATE messages SET outbound_id=outbound.id FROM outbound WHERE messages.id=$4`, group, fixtureBot, target, shared); err != nil {
+		t.Fatal(err)
+	}
+	redactionAnchor := insert(group, fixtureBot, 9, before.Add(time.Microsecond), "incoming", nil, "withholding anchor", "[]", "")
+	recent, err := repo.RecentGroupMessagesBefore(ctx, fixtureBot, group, redactionAnchor, before, time.Hour, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawShared := false
+	for _, message := range recent {
+		if message.ID == shared {
+			sawShared = true
+			if message.Text != "" || len(message.Segments) != 0 {
+				t.Fatalf("prior model context retains shared body: %+v", message)
+			}
+		}
+	}
+	if !sawShared {
+		t.Fatal("shared output lost its reply identity")
+	}
 	query := domain.HistorySearch{BotID: fixtureBot, ConversationID: group, BeforeID: anchor, Before: before, After: before.Add(-30 * 24 * time.Hour), Limit: 8}
 	run := func(q domain.HistorySearch, keyword string, expected ...int64) []contracts.HistoryHit {
 		t.Helper()
@@ -97,6 +125,9 @@ func TestPostgresHistorySearchUsesOnlyVisiblePriorText(t *testing.T) {
 		}
 		return rows
 	}
+	sharedQuery := query
+	sharedQuery.BeforeID, sharedQuery.Before = redactionAnchor, before.Add(time.Microsecond)
+	run(sharedQuery, "旧回复猫咖")
 	rows := run(query, "蓝棚 open day", mixed, outgoing, voice, equalBefore, edit, old)
 	if rows[0].Text != "蓝棚 Open Day" || rows[2].Text != "[语音转写] 蓝棚 Open Day" {
 		t.Fatalf("unsafe or missing excerpts: %v", rows)
