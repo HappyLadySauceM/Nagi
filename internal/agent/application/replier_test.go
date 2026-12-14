@@ -2694,3 +2694,13 @@ func TestV41GroupMentionOnlyWithoutPlanUsesCurrentMessage(t *testing.T) {
 		t.Fatalf("unexpected mention-only generation context %+v", runtime.req.Messages)
 	}
 }
+
+func TestLeisureMaterialCategoryExcludesFoodAndDrinkPredicates(t *testing.T) {
+	for predicate, want := range map[string]bool{
+		"game": true, "桌游爱好": true, "兴趣": true, "food": false, "drink": false, "美食兴趣": false, "咖啡爱好": false,
+	} {
+		if got := agentcontracts.MatchesMaterialCategory(memorycontracts.PreferenceLeisure, predicate); got != want {
+			t.Errorf("leisure scope for %q = %t, want %t", predicate, got, want)
+		}
+	}
+}

@@ -125,7 +125,7 @@ const independentQuoteProofSQL = ` FROM messages anchor
 
 // 投影和发送恢复沿用已确认回执的绑定格式；决策回放另行要求当前策略版本。
 var dialogueDecisionSQL = `COALESCE(s.input @> '{"GroupParticipation":true}'::jsonb
- AND s.semantic#>'{group_participation,dialogue_version}' IN ('1'::jsonb,'2'::jsonb,'4'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb),false)`
+ AND s.semantic#>'{group_participation,dialogue_version}' IN ('1'::jsonb,'2'::jsonb,'4'::jsonb,'5'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb),false)`
 
 var projectInteractionSQL = `WITH proof AS (
  SELECT src.id AS source_id, src.sender_id, src.created_at AS source_at, src.segments, src.conversation_id, src.bot_id,
@@ -425,7 +425,7 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 	return out, rows.Err()
 }
 
-const activeInteractionsSQL = `WITH eligible AS (
+var activeInteractionsSQL = `WITH eligible AS (
  SELECT t.*, i.current_source_message_id, i.version, src.created_at AS source_at, h.outbound_id, x.topic_id, cur.created_at AS arrived_at,
         to_jsonb(ARRAY(SELECT material.id
          FROM jsonb_array_elements_text(COALESCE(source_job.reply_input_state->'members','[]'::jsonb)) member
@@ -519,7 +519,8 @@ const activeInteractionsSQL = `WITH eligible AS (
    JOIN intent_decisions decision ON to_jsonb(decision.id)=event->'DecisionID'
     AND decision.job_id=source_job.id AND decision.decision='reply'
    JOIN intent_decision_snapshots snapshot ON snapshot.decision_id=decision.id
-    AND snapshot.semantic @> '{"group_participation":{"dialogue_version":5,"subject_resolution":"resolved"}}'::jsonb
+    AND snapshot.semantic @> '{"group_participation":{"subject_resolution":"resolved"}}'::jsonb
+    AND snapshot.semantic#>'{group_participation,dialogue_version}' IN ('5'::jsonb,'` + strconv.Itoa(domain.DialogueVersion) + `'::jsonb)
    WHERE event->>'Reason'='confirmed_delivery' AND event->>'OutboundID'=o.id::text
    LIMIT 1
  ) accepted_subjects ON true

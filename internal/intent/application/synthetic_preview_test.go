@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
@@ -249,6 +250,314 @@ func TestSyntheticStructuredMentionsPreservePlacementAndLongAliases(t *testing.T
 	}
 }
 
+func TestSyntheticUnspacedMentionsKeepTheirTextPositions(t *testing.T) {
+	sample := contracts.SyntheticCase{ID: "unspaced-mentions", State: contracts.SyntheticDialogueState{
+		SelfSender: "bot", TriggerID: "question", DecisionAtMS: 2,
+		Messages: []contracts.SyntheticMessage{
+			{ID: "other", Sender: "阿梨子", AtMS: 1, Text: "在这里。"},
+			{ID: "question", Sender: "speaker", AtMS: 2,
+				Text:     "你听说 @阿梨在主持演出吗？@阿桐的节目呢？@阿梨子还来吗？邮件 @annex 和 @ann也到了。@阿梨早。",
+				Mentions: []string{"阿梨", "阿桐", "ann", "另一人"}},
+		},
+	}}
+	in, err := PrepareSyntheticParticipation(sample, domain.CallIdentity{}, domain.EngineConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window, err := in.Window()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trigger := window.Messages[len(window.Messages)-1]
+	alias := func(name string) string {
+		for alias, id := range window.subjectUsers {
+			if in.subjectNames[id] == name {
+				return alias
+			}
+		}
+		return ""
+	}
+	want := "你听说 " + alias("阿梨") + "在主持演出吗？" + alias("阿桐") + "的节目呢？@阿梨子还来吗？邮件 @annex 和 " + alias("ann") + "也到了。@阿梨早。"
+	if len(trigger.QQ.Mentions) != 4 || !slices.Contains(trigger.QQ.Mentions, alias("另一人")) || trigger.Text != want {
+		t.Fatalf("positioned evidence = %+v, want text %q with all four mentions", trigger, want)
+	}
+}
+
+func TestSyntheticRecipientEvidenceTakesPrecedenceOverDeliveredListener(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, quote, action string
+		mentions                  []string
+		want                      domain.Decision
+	}{
+		{"embedded referent keeps listener", "关于上次的活动，你知道 @阿梨参加哪个项目吗？", "", "to_other", []string{"阿梨"}, domain.DecisionReply},
+		{"human vocative overrides old listener", "@阿梨，你参加哪个项目？", "", "new_to_bot", []string{"阿梨"}, domain.DecisionSilent},
+		{"human reply overrides old listener", "那 @阿枫后来参加哪个项目？", "human", "new_to_bot", []string{"阿枫"}, domain.DecisionSilent},
+		{"direct bot vocative can discuss quoted person", "Nagi，你知道参加哪个项目吗？", "human", "new_to_bot", nil, domain.DecisionReply},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "recipient", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "trigger", DecisionAtMS: 4,
+				Messages: []contracts.SyntheticMessage{
+					{ID: "source", Sender: "speaker", Text: "Nagi，在吗？", AtMS: 1},
+					{ID: "delivered", Sender: "bot", Text: "在呀。", AtMS: 2},
+					{ID: "human", Sender: "阿梨", Text: "今天聊一下活动。", AtMS: 3},
+					{ID: "trigger", Sender: "speaker", Text: tc.text, AtMS: 4, ReplyTo: tc.quote, Mentions: tc.mentions},
+				},
+				Candidates: []contracts.SyntheticTurn{{ID: "receipt", SourceID: "source", ReplyID: "delivered"}},
+			}}
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				aliases := req.Choices["memory_subjects"]
+				roles := make(map[string]string)
+				for _, alias := range aliases[:len(aliases)-1] {
+					roles[alias] = "referent"
+				}
+				return v4Answer(req.TriggerID, tc.action, map[string]any{
+					"mention_roles": roles, "memory_subjects": aliases[:1], "memory_category": "general",
+					"memory_action": "recall", "information_needs": []string{"personal_memory"},
+				}), domain.SemanticUsage{}, nil
+			})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.Evaluate(t.Context(), sample)
+			if err != nil || got.Final == nil || got.Outcome != string(tc.want) {
+				t.Fatalf("expected %s, got %+v, %v", tc.want, got, err)
+			}
+			if tc.want == domain.DecisionSilent && (len(got.MemorySubjects) > 0 || got.Final.Addressee != "other") {
+				t.Fatalf("verified human address left recallable subjects or wrong recipient: %+v", got)
+			}
+		})
+	}
+}
+
+func TestSyntheticMissingRecallSubjectRequiresModelConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name, question string
+		reviewConfirm  bool
+	}{
+		{"confirmed preference", "Nagi，按你记得的，我平时选什么饮料？", true},
+		{"history with first person", "Nagi，帮我找找我上次问过哪些事。", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "missing-subject", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 1,
+				Messages: []contracts.SyntheticMessage{{ID: "ask", Sender: "speaker", Text: tc.question, AtMS: 1}},
+			}}
+			calls := 0
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				calls++
+				fields := map[string]any{
+					"memory_action": "recall", "information_needs": []string{"history"}, "mention_roles": map[string]string{},
+					"memory_subjects": []string{}, "memory_category": "general",
+				}
+				if calls == 2 {
+					if !slices.Contains(req.ReviewReasons, DialogueConflictSubject) {
+						t.Fatalf("review did not see missing subject evidence: %v", req.ReviewReasons)
+					}
+					if tc.reviewConfirm {
+						fields["memory_subjects"] = req.Choices["memory_subjects"]
+						fields["memory_category"] = "drink"
+					}
+				}
+				return v4Answer(req.TriggerID, "new_to_bot", fields), domain.SemanticUsage{}, nil
+			})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.Evaluate(t.Context(), sample)
+			if err != nil || calls != 2 || got.Outcome != "reply" {
+				t.Fatalf("unexpected review: calls=%d, decision=%+v, err=%v", calls, got, err)
+			}
+			if tc.reviewConfirm && !slices.Equal(got.MemorySubjects, []string{"speaker"}) || !tc.reviewConfirm && len(got.MemorySubjects) != 0 {
+				t.Fatalf("personal subject escaped verification: %+v", got)
+			}
+		})
+	}
+}
+
+func TestSyntheticReviewChecksReferencedSubjectsAcrossRecipientConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		initialSubjects, finalCount int
+	}{
+		{"omitted subject choices are reviewed", 0, 2},
+		{"unconfirmed referent is never auto-selected", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "subject-coverage", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 4,
+				Messages: []contracts.SyntheticMessage{
+					{ID: "source", Sender: "speaker", Text: "Nagi，在吗？", AtMS: 1},
+					{ID: "delivered", Sender: "bot", Text: "在呀。", AtMS: 2},
+					{ID: "aside", Sender: "onlooker", Text: "白板上有课程表。", AtMS: 3},
+					{ID: "ask", Sender: "speaker", Text: "你记得 @甲 和 @乙 各自喜欢哪项运动吗？", AtMS: 4, Mentions: []string{"甲", "乙"}},
+				},
+				Candidates: []contracts.SyntheticTurn{{ID: "receipt", SourceID: "source", ReplyID: "delivered"}},
+			}}
+			calls := 0
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				calls++
+				known := req.Choices["memory_subjects"][:2]
+				action, count := "to_other", tc.initialSubjects
+				needs := []string{"history"}
+				if count != 0 {
+					needs = append(needs, "personal_memory")
+				}
+				if calls == 2 {
+					if !slices.Contains(req.ReviewReasons, DialogueConflictSubject) || !slices.Contains(req.ReviewReasons, DialogueConflictAddress) {
+						t.Fatalf("missing subject or address conflict: %v", req.ReviewReasons)
+					}
+					action, count = "new_to_bot", tc.finalCount
+					needs = []string{"personal_memory"}
+				}
+				return v4Answer(req.TriggerID, action, map[string]any{
+					"refs": []string{req.TriggerID, "m3"}, "mention_roles": map[string]string{known[0]: "referent", known[1]: "referent"},
+					"information_needs": needs, "memory_subjects": known[:count], "memory_category": "hobby",
+				}), domain.SemanticUsage{}, nil
+			})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.Evaluate(t.Context(), sample)
+			if err != nil || calls != 2 || got.Outcome != "reply" || len(got.MemorySubjects) != tc.finalCount {
+				t.Fatalf("unexpected scoped review: calls=%d, decision=%+v, err=%v", calls, got, err)
+			}
+		})
+	}
+}
+
+func TestSyntheticContinuationRequiresEvidenceToReplaceAnotherPersonWithSpeaker(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, modelSubject, want string
+	}{
+		{"unsupported switch", "那还有别的偏好呢？", "speaker", ""},
+		{"explicit switch", "那我自己平常还有别的偏好吗？", "speaker", "speaker"},
+		{"verified continuity", "那还有别的偏好呢？", "friend", "friend"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "continuation-subject", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 3,
+				Messages: []contracts.SyntheticMessage{
+					{ID: "source", Sender: "speaker", Text: "Nagi，@friend 喜欢哪些户外活动？", Mentions: []string{"friend"}, AtMS: 1},
+					{ID: "delivered", Sender: "bot", Text: "我记得对方经常去露营。", AtMS: 2},
+					{ID: "ask", Sender: "speaker", Text: tc.text, AtMS: 3},
+				},
+				Candidates: []contracts.SyntheticTurn{{ID: "receipt", SourceID: "source", ReplyID: "delivered", MemorySubjects: []string{"friend"}}},
+			}}
+			calls := 0
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				calls++
+				subjects := []string{}
+				if calls > 1 {
+					known := req.Choices["memory_subjects"]
+					if len(known) != 2 || !slices.Contains(req.ReviewReasons, DialogueConflictSubject) {
+						t.Fatalf("continuation evidence missing: choices=%v, reasons=%v", known, req.ReviewReasons)
+					}
+					selected := known[0]
+					if tc.modelSubject == "friend" {
+						selected = known[1]
+					}
+					subjects = append(subjects, selected)
+				}
+				return v4Answer(req.TriggerID, "follow_up@t2", map[string]any{
+					"mention_roles": map[string]string{}, "memory_subjects": subjects,
+					"memory_category": "hobby", "memory_action": "recall", "information_needs": []string{"personal_memory", "task_context"},
+				}), domain.SemanticUsage{}, nil
+			})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.Evaluate(t.Context(), sample)
+			want := []string{}
+			if tc.want != "" {
+				want = append(want, tc.want)
+			}
+			if err != nil || calls != 2 || got.Outcome != "reply" || !slices.Equal(got.MemorySubjects, want) {
+				t.Fatalf("unexpected continuation: calls=%d, decision=%+v, err=%v", calls, got, err)
+			}
+		})
+	}
+}
+
+func TestSyntheticReviewSeparatesOldReceiptFromIndependentProfileQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		name, question string
+		reviewCitesOld bool
+	}{
+		{"independent question", "你还记得我现在更喜欢什么吗？", false},
+		{"dependent question", "刚才说的那几样里面，你还记得我更喜欢哪样吗？", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "personal-question", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 3,
+				Messages: []contracts.SyntheticMessage{
+					{ID: "source", Sender: "speaker", Text: "Nagi，工作台今天有哪些体验活动？", AtMS: 1},
+					{ID: "delivered", Sender: "bot", Text: "可以体验版画、绘图和手编。", AtMS: 2},
+					{ID: "ask", Sender: "speaker", Text: tc.question, AtMS: 3},
+				},
+				Candidates: []contracts.SyntheticTurn{{ID: "receipt", SourceID: "source", ReplyID: "delivered"}},
+			}}
+			calls := 0
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				calls++
+				refs := []string{req.TriggerID}
+				if calls > 1 {
+					if !slices.Contains(req.ReviewReasons, DialogueConflictTaskBinding) || !strings.Contains(req.EvidenceInstructions, "m1、m2") {
+						t.Fatalf("did not ask for explicit dependencies: %v, %q", req.ReviewReasons, req.EvidenceInstructions)
+					}
+					if tc.reviewCitesOld {
+						refs = append(refs, "m2")
+					}
+				}
+				return v4Answer(req.TriggerID, "follow_up@t2", map[string]any{
+					"refs": refs, "mention_roles": map[string]string{}, "memory_subjects": req.Choices["memory_subjects"],
+					"memory_action": "recall", "memory_category": "general", "information_needs": []string{"personal_memory", "task_context"},
+				}), domain.SemanticUsage{}, nil
+			})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.Evaluate(t.Context(), sample)
+			if err != nil || calls != 2 || got.Outcome != "reply" || !slices.Equal(got.MemorySubjects, []string{"speaker"}) ||
+				(got.BoundSourceID == "source" && got.BoundReplyID == "delivered") != tc.reviewCitesOld {
+				t.Fatalf("unexpected task material: calls=%d, decision=%+v, err=%v", calls, got, err)
+			}
+		})
+	}
+}
+
+func TestSyntheticOpenLeisureRecallUsesOnlyRelatedCategories(t *testing.T) {
+	for _, tc := range []struct {
+		question, category string
+		want               []string
+	}{
+		{"Nagi，@peer 有空时喜欢参加哪些消遣活动？", "leisure", []string{"game", "hobby"}},
+		{"Nagi，@peer 推荐过哪种合作类电子游戏？", "game", []string{"game"}},
+		{"Nagi，上回提到的 @peer 喜欢什么户外消遣？", "hobby", []string{"hobby"}},
+	} {
+		t.Run(tc.question, func(t *testing.T) {
+			sample := contracts.SyntheticCase{ID: "leisure-scope", State: contracts.SyntheticDialogueState{
+				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 1,
+				Messages: []contracts.SyntheticMessage{{ID: "ask", Sender: "speaker", Text: tc.question, AtMS: 1, Mentions: []string{"peer"}}},
+				SyntheticMemories: []contracts.SyntheticSubjectMemory{
+					{ID: "game", Subject: "peer", Kind: "game", Value: "模拟经营", Visibility: "conversation"},
+					{ID: "hobby", Subject: "peer", Kind: "hobby", Value: "徒步", Visibility: "conversation"},
+					{ID: "food", Subject: "peer", Kind: "food", Value: "姜汁汤圆", Visibility: "conversation"},
+					{ID: "denied", Subject: "peer", Kind: "hobby", Value: "海钓", Visibility: "self"},
+				},
+			}}
+			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+				peer := req.Choices["memory_subjects"][0]
+				return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
+					"mention_roles": map[string]string{peer: "referent"}, "memory_subjects": []string{peer},
+					"memory_action": "recall", "memory_category": tc.category, "information_needs": []string{"personal_memory"},
+				}), domain.SemanticUsage{}, nil
+			})
+			generator := func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+				if len(in.Materials.Subjects) != 1 || len(in.Materials.Subjects[0].Values) != len(tc.want) {
+					t.Fatalf("unexpected scoped materials: %+v", in.Materials)
+				}
+				return contracts.SyntheticGenerated{Text: "我找到了相关记录。"}, nil
+			}
+			preview := NewSyntheticPreview(model, generator, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			got, err := preview.ReplyPreview(t.Context(), sample)
+			if err != nil || got.Status != "generated" || !slices.Equal(got.ReplyEvidence.SelectedMemoryIDs, tc.want) {
+				t.Fatalf("expected %v, got %+v, %v", tc.want, got, err)
+			}
+		})
+	}
+}
+
 func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 	sample := contracts.SyntheticCase{ID: "shared-subjects", State: contracts.SyntheticDialogueState{
 		SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 20,
@@ -260,6 +569,7 @@ func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 			{ID: "denied", Subject: "peer", Kind: "game", Value: "冒险游戏", Visibility: "denied"},
 			{ID: "private", Subject: "peer", Kind: "game", Value: "竞速游戏", Visibility: "private"},
 			{ID: "self-only", Subject: "peer", Kind: "game", Value: "运动游戏", Visibility: "self"},
+			{ID: "unseen-namesake", Subject: "same-display-name", Kind: "game", Value: "滑雪竞速", Visibility: "conversation"},
 		},
 	}}
 	provider := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
@@ -278,8 +588,15 @@ func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 			"mention_roles": map[string]string{peer: "referent"},
 		}), domain.SemanticUsage{}, nil
 	})
-	preview := NewSyntheticPreview(provider, func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
-		prompt := in.Materials.Prompt()
+	preview := NewSyntheticPreview(provider, func(ctx context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+		messages := agentapp.SyntheticReplyMessages(ctx, in)
+		prompt := messages[0].Content
+		current := messages[len(messages)-1].Content
+		for _, subject := range in.Materials.Subjects {
+			if !strings.Contains(current, "〔主体 "+subject.Alias+"〕") {
+				t.Fatalf("generation material alias %q missing from current message %q", subject.Alias, current)
+			}
+		}
 		if !strings.Contains(prompt, "推理游戏") || !strings.Contains(prompt, "轻策略游戏") {
 			t.Fatalf("lookup lost grouped memory: %s", prompt)
 		}
@@ -295,6 +612,11 @@ func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 		!slices.Equal(result.Decision.MemorySubjects, []string{"peer", "sender"}) || result.Decision.MentionRoles["peer"] != domain.MentionReferent ||
 		!slices.Equal(result.ReplyEvidence.SelectedMemoryIDs, []string{"peer-visible", "own"}) || result.ReplyEvidence.MemoryHits != 2 {
 		t.Fatalf("reply=%+v err=%v", result, err)
+	}
+	for i, audit := range result.ReplyEvidence.SubjectMaterials {
+		if audit.Alias != result.Decision.MemorySubjects[i] {
+			t.Fatalf("public evidence uses an internal alias: %+v", audit)
+		}
 	}
 }
 

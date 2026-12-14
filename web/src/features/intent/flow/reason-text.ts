@@ -370,7 +370,7 @@ export function dialogueActionRows(action?: DialogueAction, includeReplyNeeds = 
 }
 
 export const SUBJECT_CATEGORIES: Readonly<Record<string, string>> = {
-  game: '游戏', hobby: '兴趣', food: '食物', drink: '饮品', general: '一般偏好',
+  game: '游戏', hobby: '兴趣', food: '食物', drink: '饮品', leisure: '休闲偏好', general: '一般偏好',
 }
 
 export const SUBJECT_EVIDENCE: Readonly<Record<string, string>> = {

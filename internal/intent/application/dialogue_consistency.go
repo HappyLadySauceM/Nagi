@@ -13,6 +13,7 @@ const (
 	DialogueConflictCandidate      = "candidate_ambiguous"
 	DialogueConflictAwaiting       = "awaiting_input_conflict"
 	DialogueConflictTaskEffect     = "task_effect_conflict"
+	DialogueConflictTaskBinding    = "task_binding_conflict"
 	DialogueConflictHistoryPath    = "history_reply_path"
 	DialogueConflictHumanRecipient = "human_recipient_conflict"
 	DialogueConflictSubject        = "subject_conflict"
@@ -22,6 +23,8 @@ type ParticipationReview struct {
 	Window                 RelationShadowInput
 	Reasons                []string
 	HumanRecipientEvidence string
+	VerifiedSubjectAliases []string
+	TaskBindingRefs        []string
 }
 
 func (review ParticipationReview) unresolvedRecipient() bool {
@@ -39,6 +42,24 @@ func (review ParticipationReview) Request() contracts.GroupParticipationRequest 
 		req.SubjectInstructions += addressReview
 		req.Instructions += addressReview
 	}
+	if slices.Contains(review.Reasons, DialogueConflictSubject) {
+		const subjectReview = "\n先核对当前问题客观上在问谁的事实，再判断是否还需要历史。历史能协助作答，不能代替明确的个人资料需求。逐一核对每个有证据的讨论对象是否被本轮询问。只被提及而未被问到的人不选；共同询问多人时，检查是否漏了其中任何人。当前发言者询问自己的偏好时选发言者别名和 personal_memory。已绑定的续问省略主语且未明确换人时，核对原任务的 continuation_subjects。当前发言者身份本身不能替换该任务的原主体。单纯问以前说过什么使用 history。无法确认时保持空主体。"
+		req.SubjectInstructions += subjectReview
+		req.Instructions += subjectReview
+	}
+	if slices.Contains(review.Reasons, DialogueConflictTaskBinding) {
+		const bindingReview = "\n本轮问的是已明确指向人物的个人资料。只有原请求或已送达答复确实提供当前所需的对象、范围、未答问题或其他条件时，才绑定原任务，并在 refs 选择该证据。普通交谈产生的已送达回执只能证实听者。无需原任务就能理解本轮问题时选 new_to_bot。"
+		req.EvidenceInstructions = "refs 必须包含当前触发。若仍绑定原任务，另一条优先选择实际提供当前所需条件的原请求或已送达答复（" +
+			strings.Join(review.TaskBindingRefs, "、") + "）。仅能证明机器人刚回过话的消息不能用作任务依赖。若没有原任务依赖，按新请求选择本轮证据。"
+		req.SubjectInstructions += bindingReview
+		req.Instructions += bindingReview
+	}
+	if len(review.VerifiedSubjectAliases) != 0 {
+		hint := "\n首判已核对的资料对象别名为 " + strings.Join(review.VerifiedSubjectAliases, "、") +
+			"。若本轮仍问相同对象的相同资料，请显式保留这些别名。只有范围、任务或对象改变时才重选。无法确认时留空。"
+		req.SubjectInstructions += hint
+		req.Instructions += hint
+	}
 	req.Instructions += "\n只复核当前发言与窗口内的竞争解释。找出当前最后一个实际需要行动的分句。核对发言是在回答待补内容、明确结束或转交、另起问题，还是短暂和其他群友说话。若去掉先前的事实无法可靠回答，在同一次判断中选择所需资料。没有唯一依据时选择 uncertain。"
 	return req
 }
@@ -51,26 +72,56 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	if index < 0 || first.Control != "none" {
 		return plan
 	}
+	roleConflict := mentionRoleConflicts(mentionRoleHints(in.Messages[index]), first.MentionRoles)
 	address := verifiedParticipationAddress(in, index, first)
 	_, id, _ := strings.Cut(first.Action, "@")
 	effect := first.PreviousTaskEffect
 	candidates := participationCandidates(in)
 	bound := participationCandidateByID(candidates, id)
 	humanRef := first.HumanRecipientEvidence
-	humanEvidence := slices.Contains(humanRecipientCandidates(in, index, candidates), humanRef)
-	concreteOther := first.Action == "to_other" && (address.other || humanEvidence ||
-		!address.self && !address.group && hasRecentHumanAddress(in, index, candidates))
-	if first.Addressee == "bot" && humanEvidence && !address.self && !address.other && !address.group {
+	humanIDs := humanRecipientCandidates(in, index, candidates)
+	humanEvidence := slices.Contains(humanIDs, humanRef)
+	if !humanEvidence && first.Action == "to_other" && !address.recentListener {
+		for _, ref := range first.Refs {
+			if slices.Contains(humanIDs, ref) {
+				humanRef, humanEvidence = ref, true
+				break
+			}
+		}
+	}
+	recentHuman := recentHumanAddress(in, index, candidates)
+	concreteOther := first.Action == "to_other" && (address.other || humanEvidence || !address.self && !address.group && recentHuman != "")
+	if first.Addressee == "bot" && (humanEvidence || recentHuman != "") && !address.self && !address.other && !address.group {
 		plan.Reasons = append(plan.Reasons, DialogueConflictHumanRecipient)
 		plan.HumanRecipientEvidence = humanRef
+		if !humanEvidence {
+			plan.HumanRecipientEvidence = recentHuman
+		}
 	}
-	unprovenRedirect := first.Action == "to_other" && !concreteOther && !address.group && recentParticipation(candidates)
-	if dialogueSubjectsConflict(in, index, first, bound) {
+	unprovenRedirect := first.Action == "to_other" && !address.group &&
+		(address.recentListener || !concreteOther && recentParticipation(candidates))
+	if dialogueSubjectsConflict(in, index, first, bound, address) {
 		plan.Reasons = append(plan.Reasons, DialogueConflictSubject)
+	} else if !address.other && !address.group {
+		if status, subjects := resolvedDialogueSubjects(in, index, first, bound); status == domain.SubjectResolved {
+			for _, subject := range subjects {
+				plan.VerifiedSubjectAliases = append(plan.VerifiedSubjectAliases, subject.Alias)
+			}
+		}
 	}
-	if unprovenRedirect || (address.other || address.foreignUnknown && !address.self) && first.Addressee == "bot" || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
+	if roleConflict || unprovenRedirect || (address.other || (address.foreignUnknown || address.botMentionConflict) && !address.self) && first.Addressee == "bot" || address.self && (first.Action == "to_other" || first.Action == "to_group" || first.Action == "uncertain") ||
 		bound != nil && address.quote != "" && !address.other && bound.ReplyID != address.quote && bound.SourceID != address.quote {
 		plan.Reasons = append(plan.Reasons, DialogueConflictAddress)
+	}
+	if bound != nil && bound.Kind == "general" && len(bound.ExpectedSlots) == 0 && len(bound.memorySubjects) == 0 &&
+		strings.HasPrefix(first.Action, "follow_up@") && address.quote == "" && !address.other && !address.group {
+		status, subjects := resolvedDialogueSubjects(in, index, first, bound)
+		if status == domain.SubjectResolved && !slices.ContainsFunc(subjects, func(subject domain.MemorySubject) bool {
+			return subject.EvidenceKind == domain.SubjectContinuation
+		}) {
+			plan.Reasons = append(plan.Reasons, DialogueConflictTaskBinding)
+			plan.TaskBindingRefs = []string{bound.SourceID, bound.ReplyID}
+		}
 	}
 	if effect.Effect != "keep" && (id != "" && effect.CandidateID == id || participationTaskEffect(in, first, candidates) == nil) {
 		plan.Reasons = append(plan.Reasons, DialogueConflictTaskEffect)
@@ -100,6 +151,12 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		return plan
 	}
 	keep := map[string]bool{in.TriggerID: true}
+	if recentHuman != "" {
+		keep[recentHuman] = true
+		for _, ref := range participationMessageByID(in.Messages[:index], recentHuman).QQ.Replies {
+			keep[ref] = true
+		}
+	}
 	if humanEvidence {
 		keep[humanRef] = true
 		message := participationMessageByID(in.Messages[:index], humanRef)
@@ -143,12 +200,12 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	return plan
 }
 
-// hasRecentHumanAddress validates the speaker's latest explicit QQ address after a verified bot turn.
-// hasRecentHumanAddress 核对已验证机器人回合之后，同一发言者最近一次明确的 QQ 寻址。
-func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []participationCandidate) bool {
+// recentHumanAddress validates the speaker's latest explicit QQ address after a verified bot turn.
+// recentHumanAddress 核对已验证机器人回合之后，同一发言者最近一次明确的 QQ 寻址。
+func recentHumanAddress(in RelationShadowInput, index int, candidates []participationCandidate) string {
 	trigger := in.Messages[index]
 	if in.ConversationKind != "group" || !in.HistoryAllowed || in.HistoryGap || trigger.QQ.Incomplete || trigger.TextTruncated {
-		return false
+		return ""
 	}
 	lastBotReply := -1
 	for i, message := range slices.Backward(in.Messages[:index]) {
@@ -160,7 +217,7 @@ func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []parti
 		}
 	}
 	if lastBotReply < 0 {
-		return false
+		return ""
 	}
 	for i := index - 1; i > lastBotReply; i-- {
 		message := in.Messages[i]
@@ -169,7 +226,7 @@ func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []parti
 		}
 		if message.PlatformMessageID == 0 || message.TextTruncated || message.QQ.Incomplete ||
 			inspectParticipationName(message.Text, in.SelfNames, true).Reason == domain.AddressDirectName {
-			return false
+			return ""
 		}
 		if len(message.QQ.Replies)+len(message.QQ.Mentions) == 0 {
 			continue
@@ -177,12 +234,48 @@ func hasRecentHumanAddress(in RelationShadowInput, index int, candidates []parti
 		in.TriggerID = message.ID
 		observed := observeProtocolAddressee(in)
 		if observed == nil || observed.Recipient == in.SelfSender {
-			return false
+			return ""
 		}
 		if observed.Source == "reply" {
-			return participationMessageByID(in.Messages[:i], observed.Refs[1]).PlatformMessageID != 0
+			if participationMessageByID(in.Messages[:i], observed.Refs[1]).PlatformMessageID != 0 {
+				return message.ID
+			}
+			return ""
 		}
-		return strings.TrimSpace(message.Text) == observed.Recipient
+		if strings.TrimSpace(message.Text) == "" || strings.TrimSpace(message.Text) == observed.Recipient {
+			return message.ID
+		}
+		return ""
 	}
-	return false
+	return ""
+}
+
+func verifiedHumanRecipient(in RelationShadowInput, wire GroupParticipationWire) bool {
+	index := participationTrigger(in)
+	if index < 0 || wire.Action != "to_other" {
+		return false
+	}
+	address := verifiedParticipationAddress(in, index, wire)
+	if address.self || address.group {
+		return false
+	}
+	if address.name.Reason == domain.AddressRedirect {
+		return true
+	}
+	if address.other {
+		hints := mentionRoleHints(in.Messages[index])
+		for alias, role := range wire.MentionRoles {
+			if alias != in.SelfSender && (role == domain.MentionAddressee || role == domain.MentionBoth) && hints[alias] != domain.MentionReferent {
+				return true
+			}
+		}
+	}
+	if address.recentListener {
+		return false
+	}
+	candidates := participationCandidates(in)
+	humanIDs := humanRecipientCandidates(in, index, candidates)
+	return slices.Contains(humanIDs, wire.HumanRecipientEvidence) ||
+		slices.ContainsFunc(wire.Refs, func(ref string) bool { return slices.Contains(humanIDs, ref) }) ||
+		recentHumanAddress(in, index, candidates) != ""
 }

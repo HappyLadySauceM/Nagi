@@ -106,7 +106,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 				choices = fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot")
 				selected := ""
 				for field := range fixtureQuestionSet(raw) {
-					if alias, ok := strings.CutPrefix(field, "mention_roles."); ok {
+					if alias, ok := strings.CutPrefix(field, "mention_roles."); ok && alias != "agent" {
 						selected = alias
 						choices[field] = "referent"
 						break

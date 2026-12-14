@@ -175,3 +175,16 @@ func TestReplyContextAuditProjectsMemoryCountsWithoutSourceContent(t *testing.T)
 		}
 	}
 }
+
+func TestReplySubjectAuditKeepsLeisureScope(t *testing.T) {
+	output := map[string]json.RawMessage{
+		"subject_materials": []byte(`[{"alias":"member_2","source":"same_group_member","category":"leisure",
+			"outcome":"matched","queried":true,"adopted":1,"value":"fixture memory body"},
+			{"alias":"member_3","source":"same_group_member","category":"private fixture category","adopted":0}]`),
+	}
+	raw, err := json.Marshal(replySubjectMetadata(output, true))
+	if err != nil || !strings.Contains(string(raw), `"category":"leisure"`) ||
+		strings.Contains(string(raw), "fixture memory body") || strings.Contains(string(raw), "private fixture category") {
+		t.Fatalf("unexpected sanitized subject materials: %s, %v", raw, err)
+	}
+}

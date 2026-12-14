@@ -55,6 +55,12 @@ var participationCriteria = map[string]string{
 	"transfer":            "发言人明确把同一任务交给其他人",
 	"task_context":        "需要原任务及其已送达回复",
 	"history":             "需要当前窗口以外的先前对话",
+	"general":             "不限资料种类的广泛查询，或当前没有明确的偏好类别",
+	"leisure":             "在问通常选择的休闲活动，游戏与其他爱好都能有效回答",
+	"game":                "明确限定游戏领域、游戏类型或具体游戏，其他爱好不能回答",
+	"hobby":               "明确限定非游戏活动或某项爱好，游戏不能回答",
+	"food":                "明确询问食物或饮食偏好",
+	"drink":               "明确询问饮品偏好",
 	"personal_memory":     "需要当前问题明确所指人物的个人事实或偏好",
 	"group_memory":        "需要获授权的当前群公共事实或约定",
 	"tool":                "需要检索、核实实时信息或执行任务",
@@ -75,7 +81,8 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 		instructions += "\n这是小窗复核。按当前发言最后一个可行动分句与候选原话独立核对。复核：" + strings.Join(req.ReviewReasons, "、")
 	}
 	fieldInstructions := map[string]string{
-		"action":                 "选择当前交谈动作。核对谁在对谁说话、真正待办的是哪件事、当前最后一处分句是什么。只有实际回应待补材料或承诺时才选 answer@。缺少焦点标注时仍要读原来的机器人答复。短暂插话不算取消旧事；明确改问他人优先。新题可沿用同一发言者五分钟内有效交谈的听者，短答或图片也如此。只有已送达且有效的 invitation 可选 social_return@。",
+		"memory_category":        "按问题所允许的答案范围分类，不根据可能找到的资料推断范围。以本轮问题为准，只有已绑定同一请求的续问才沿用原范围。",
+		"action":                 "选择当前交谈动作。核对谁在对谁说话、真正待办的是哪件事、当前最后一处分句是什么。只有实际回应待补材料或承诺时才选 answer@。缺少焦点标注时仍要读原来的机器人答复。listener_only 是已答过的寒暄，只能帮助确定听者。短暂插话不算取消旧事；明确改问他人优先。新题可沿用同一发言者五分钟内有效交谈的听者，短答或图片也如此。只有已送达且有效的 invitation 可选 social_return@。",
 		"previous_task_effect":   "旧任务应保留、暂缓、确认完成、取消还是转交？结束、取消、转交及暂停需要用户的明确证据。新需求可以与结束旧事并存。不要取消或转交本句仍要继续处理的同一任务。",
 		"previous_task_progress": "在当前发言到达前，机器人是否仍欠同一参与者后续工作？没有标注仍按原回复判断，明确等材料或承诺下一步才选择 awaiting_input。",
 		"task_effect_evidence":   "选择明确请求暂停、结束、取消、转交的原话消息 ID。只有发言者自己在任务开始后的原话才有效。单纯致谢、另起一件事或没有证据时选择 none。",
@@ -118,7 +125,7 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 			}
 			field, _, _ := strings.Cut(key, ".")
 			instruction := instructions + "\n" + fieldInstructions[key]
-			if key == "action" || key == "subject_resolution" || key == "memory_category" || field == "mention_roles" {
+			if key == "action" || key == "memory_category" || field == "mention_roles" {
 				instruction += "\n" + req.SubjectInstructions
 			}
 			if field == "mention_roles" {
@@ -204,7 +211,7 @@ func encodeParticipationChoices(choices map[string]string) ([]byte, error) {
 	fields := make(map[string]any, len(choices))
 	needs := map[string][]string{"information_needs": {}, "capability_needs": {}}
 	roles := map[string]string{}
-	if _, ok := choices["subject_resolution"]; ok {
+	if _, ok := choices["memory_category"]; ok {
 		needs["memory_subjects"] = []string{}
 		fields["mention_roles"] = roles
 	}

@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "dialogue.5"
+	GroupParticipationVersion   = "dialogue.6"
 	GroupParticipationFreshness = 90 * time.Second
-	DialogueVersion             = 5
+	DialogueVersion             = 6
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -133,6 +133,9 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	}
 	switch {
 	case foreign:
+		if cls.Available && p != nil && p.Status == "complete" && (p.Action == "uncertain" || cls.FailureCode == ReasonParticipationUncertain) {
+			return silent(ReasonParticipationUncertain)
+		}
 		return silent(ReasonFocusOther)
 	case meta.Silenced:
 		return silent(ReasonSilenced)

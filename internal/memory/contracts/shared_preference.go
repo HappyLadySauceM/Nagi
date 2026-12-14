@@ -9,6 +9,16 @@ import (
 // SharedPreferenceOutputSQL 标记可能披露已采用第三方资料的出站消息。
 const SharedPreferenceOutputSQL = `o.memory_dependencies @> '[{"shared_preference":{}}]'::jsonb`
 
+// PreferenceLeisure limits a broad interest query to game and hobby facts.
+// PreferenceLeisure 将泛休闲查询限制在游戏和其他爱好。
+const PreferenceLeisure = "leisure"
+
+// MatchesPreferenceScope checks a query scope against a canonical fact category.
+// MatchesPreferenceScope 核对查询范围是否允许已分类的事实。
+func MatchesPreferenceScope(scope, category string) bool {
+	return scope == category || scope == "general" || scope == PreferenceLeisure && (category == "game" || category == "hobby")
+}
+
 type SharedPreferenceSubject struct {
 	ContinuationInteractionID string `json:"continuation_interaction_id,omitempty"`
 	ContinuationReplyRowID    int64  `json:"continuation_reply_row_id,omitempty"`
@@ -80,7 +90,7 @@ func TrackSharedPreferences(ctx context.Context, reader SharedPreferenceReader, 
 	defer reads.mu.Unlock()
 	for _, item := range items {
 		idx := slices.IndexFunc(in.Subjects, func(subject SharedPreferenceSubject) bool {
-			return subject.UserID == item.UserID && (subject.Category == "general" || subject.Category == item.Category)
+			return subject.UserID == item.UserID && MatchesPreferenceScope(subject.Category, item.Category)
 		})
 		if idx < 0 {
 			reads.checks = append(reads.checks, func(context.Context) error { return ErrReadChanged })

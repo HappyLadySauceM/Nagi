@@ -14,6 +14,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
@@ -52,6 +53,7 @@ type SyntheticParticipationInput struct {
 	mentionNames      map[int64]string
 	subjectNames      map[int64]string
 	syntheticMemories []contracts.SyntheticSubjectMemory
+	unplacedMentions  int
 }
 
 // PrepareSyntheticParticipation binds fictional aliases, messages and turns to request-local identifiers.
@@ -102,6 +104,13 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		}
 		return senders[sender]
 	}
+	knownAliases := map[string]bool{st.SelfSender: true}
+	for _, message := range st.Messages {
+		knownAliases[message.Sender] = true
+		for _, mention := range message.Mentions {
+			knownAliases[mention] = true
+		}
+	}
 	messages := make([]domain.Message, 0, len(st.Messages))
 	var previousAt int64
 	for _, m := range st.Messages {
@@ -131,7 +140,9 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 			}
 			mentions[mention] = target
 		}
-		segments = append(segments, syntheticMentionSegments(m.Text, m.Mentions, mentions)...)
+		mentionSegments, unplaced := syntheticMentionSegments(m.Text, m.Mentions, mentions, knownAliases)
+		segments = append(segments, mentionSegments...)
+		in.unplacedMentions = unplaced
 
 		id := int64(len(messages) + 1)
 		ids[m.ID] = id
@@ -256,7 +267,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 	seenFacts := map[string]bool{}
 	for _, fact := range st.SyntheticMemories {
 		fact.ID, fact.Value = strings.TrimSpace(fact.ID), strings.TrimSpace(fact.Value)
-		if fact.ID == "" || len(fact.ID) > 128 || seenFacts[fact.ID] || senders[fact.Subject] <= 1 ||
+		if fact.ID == "" || len(fact.ID) > 128 || seenFacts[fact.ID] || strings.TrimSpace(fact.Subject) == "" || fact.Subject == st.SelfSender ||
 			fact.Value == "" || len([]rune(fact.Value)) > 200 ||
 			!slices.Contains([]string{"game", "hobby", "food", "drink"}, fact.Kind) ||
 			!slices.Contains([]string{"conversation", "self", "private", "denied"}, fact.Visibility) {
@@ -390,14 +401,18 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if p := answer.GroupParticipation; p != nil {
 		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 		out.DialogueAction = contracts.ProjectDialogueAction(p)
-		if p.SubjectResolution != "" {
+		if final.Action == domain.DecisionReply && p.SubjectResolution != "" {
 			out.SubjectResolution = string(p.SubjectResolution)
 		}
 		out.MentionRoles = syntheticMentionRoles(p.MentionRoles, subjectAliases)
-		for _, subject := range p.MemorySubjects {
-			if alias := in.subjectNames[subject.UserID]; alias != "" {
-				out.MemorySubjects = append(out.MemorySubjects, alias)
+		if final.Action == domain.DecisionReply {
+			for _, subject := range p.MemorySubjects {
+				if alias := in.subjectNames[subject.UserID]; alias != "" {
+					out.MemorySubjects = append(out.MemorySubjects, alias)
+				}
 			}
+		} else if out.Final != nil {
+			out.Final.SubjectResolution, out.Final.MemorySubjects = domain.SubjectNone, nil
 		}
 		out.BoundSourceID, out.BoundReplyID = in.alias(p.BoundSourceMessageID), in.alias(p.BoundReplyMessageID)
 		if p.CandidateBound {
@@ -454,13 +469,10 @@ func syntheticGenerationInput(in SyntheticParticipationInput, decision domain.De
 		reply.Materials, _ = agent.PlanReplyMaterials(in.Task)
 		for i := range reply.Materials.Subjects {
 			subject := &reply.Materials.Subjects[i]
-			if name := in.subjectNames[subject.UserID]; name != "" {
-				subject.Alias = name
-			}
 			subject.Queried, subject.Outcome = true, agent.MaterialNoMatch
 			for _, fact := range participant.Memories {
 				group := fact.Kind == "group" || fact.Kind == "group_memory"
-				if group != (subject.Source == agent.MaterialGroup) || len(subject.Values) >= 3 || !group && !agent.MatchesMaterialCategory(subject.Category, fact.Kind) {
+				if group != (subject.Source == agent.MaterialGroup) || len(subject.Values) >= 3 || !group && (fact.Kind != "preference" || subject.Category == memory.PreferenceLeisure) && !agent.MatchesMaterialCategory(subject.Category, fact.Kind) {
 					continue
 				}
 				subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: fact.Kind, Value: fact.Value})
@@ -480,14 +492,13 @@ func syntheticReplyMaterials(in SyntheticParticipationInput, task domain.Task) (
 		if name == "" {
 			continue
 		}
-		subject.Alias = name
 		if !in.Policy.AllowMemoryRead {
 			subject.Outcome = agent.MaterialDenied
 			continue
 		}
 		subject.Queried, subject.Outcome = true, agent.MaterialNoMatch
 		for _, fact := range in.syntheticMemories {
-			if fact.Subject != name || subject.Category != "general" && subject.Category != fact.Kind {
+			if fact.Subject != name || !memory.MatchesPreferenceScope(subject.Category, fact.Kind) {
 				continue
 			}
 			self := subject.UserID == task.Message.SenderID
@@ -515,7 +526,7 @@ func syntheticReplyMaterials(in SyntheticParticipationInput, task domain.Task) (
 // Window projects the fictional evidence through the same builder used by the live policy.
 // Window 通过实时策略所用的窗口构建器投影虚构证据。
 func (in SyntheticParticipationInput) Window() (RelationShadowInput, error) {
-	window, err := BuildRelationShadowInput(in.Input, in.turns)
+	window, err := buildRelationShadowInput(in.Input, in.turns, in.unplacedMentions)
 	if err != nil {
 		return RelationShadowInput{}, contracts.ErrInvalidSyntheticCase
 	}
@@ -525,9 +536,9 @@ func (in SyntheticParticipationInput) Window() (RelationShadowInput, error) {
 	return window, nil
 }
 
-func syntheticMentionSegments(text string, ordered []string, mentions map[string]string) []ob.Segment {
+func syntheticMentionSegments(text string, ordered []string, mentions map[string]string, knownAliases map[string]bool) ([]ob.Segment, int) {
 	if len(ordered) == 0 {
-		return []ob.Segment{ob.Text(text)}
+		return []ob.Segment{ob.Text(text)}, 0
 	}
 	remaining := make(map[string]int, len(ordered))
 	for _, alias := range ordered {
@@ -544,18 +555,20 @@ func syntheticMentionSegments(text string, ordered []string, mentions map[string
 			continue
 		}
 		match := ""
-		for alias := range remaining {
-			if len(alias) <= len(match) || !strings.HasPrefix(text[start+1:], alias) {
-				continue
+		for alias := range knownAliases {
+			if len(alias) > len(match) && strings.HasPrefix(text[start+1:], alias) {
+				match = alias
 			}
-			end := start + 1 + len(alias)
-			next, _ := utf8.DecodeRuneInString(text[end:])
-			if end < len(text) && (unicode.IsLetter(next) || unicode.IsNumber(next) || unicode.IsMark(next) || next == '_') {
-				continue
-			}
-			match = alias
 		}
-		if match == "" || remaining[match] == 0 {
+		if remaining[match] == 0 {
+			continue
+		}
+		end := start + 1 + len(match)
+		next, _ := utf8.DecodeRuneInString(text[end:])
+		// CJK prose may start immediately after a structured mention.
+		// 中日韩正文可以直接跟在已知的结构化提及之后。
+		cjk := unicode.In(next, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+		if end < len(text) && !cjk && (unicode.IsLetter(next) || unicode.IsNumber(next) || unicode.IsMark(next) || next == '_') {
 			continue
 		}
 		if start > offset {
@@ -575,7 +588,7 @@ func syntheticMentionSegments(text string, ordered []string, mentions map[string
 	if offset < len(text) {
 		body = append(body, ob.Text(text[offset:]))
 	}
-	return append(segments, body...)
+	return append(segments, body...), len(segments)
 }
 
 // WithParticipant attaches fictional background to the triggering speaker's projected alias.
@@ -714,6 +727,11 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 	out.ReplyEvidence.AnswerEvidenceSupport = "not_evaluated"
 	out.ReplyEvidence.SelectedMemoryIDs = slices.Clone(reply.SelectedMemoryIDs)
 	out.ReplyEvidence.SubjectMaterials = reply.Materials.Audit(out.Text, in.Task.Message.Text)
+	for i, subject := range reply.Materials.Subjects {
+		if name := in.subjectNames[subject.UserID]; name != "" {
+			out.ReplyEvidence.SubjectMaterials[i].Alias = name
+		}
+	}
 	if len(reply.Materials.Subjects) != 0 {
 		out.ReplyEvidence.MemoryBasis = "synthetic_input"
 		for _, row := range out.ReplyEvidence.SubjectMaterials {

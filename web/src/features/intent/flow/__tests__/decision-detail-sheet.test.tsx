@@ -236,12 +236,12 @@ it('explains the verified group recipient and displays the group result on the f
 
 it('shows dialogue roles, verified subject sources, and redacted material-use statuses', async () => {
   const judgment = {
-    action: 'new_to_bot', addressee: 'bot', memory_category: 'game',
+    action: 'new_to_bot', addressee: 'bot', memory_category: 'leisure',
     subject_resolution: 'resolved', memory_subjects: ['member_2', '765432109'],
     mention_roles: { member_2: 'referent', '765432109': 'both' },
   }
   const subjects = [
-    { alias: 'member_2', source: 'same_group_member', category: 'game', evidence_kind: 'mention',
+    { alias: 'member_2', source: 'same_group_member', category: 'leisure', evidence_kind: 'mention',
       outcome: 'matched', queried: true, adopted: 1, fact: 'private-value' },
     { alias: '765432109', source: 'same_group_member', outcome: 'authorization_denied', queried: false, adopted: 0 },
     { source: 'unresolved', outcome: 'unverified_subject', queried: false, adopted: 0 },
@@ -254,7 +254,7 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
     { NodeID: 'classify', Title: '语义首判', Detail: { Judgment: { ...judgment, addressee: 'other', mention_roles: { member_2: 'both' } } } },
     { NodeID: 'review', Title: '一致性复核', Detail: { Judgment: judgment, ConflictReasons: ['subject_conflict'], ConsistencyChecked: true } },
     { NodeID: 'decision', Title: '最终决策', Detail: { Judgment: judgment, SubjectSources: {
-      member_2: { category: 'game', kind: 'continuation', original_kind: 'mention' },
+      member_2: { category: 'leisure', kind: 'continuation', original_kind: 'mention' },
     }, ReplyPlan: { participation: 'required' }, FinalStage: 'review', DecisionSource: 'review', ConsistencyChecked: true } },
   ]
   vi.stubGlobal('fetch', vi.fn((input: string) => {
@@ -292,7 +292,7 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   const card = within(await screen.findByLabelText('提及与查询主体'))
   expect(card.getByText('发言指向').nextElementSibling).toHaveTextContent('发言者 → 本机器人')
   expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('成员 2')
-  expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('成员 2（游戏 · 延续同一任务 · 原始依据 消息中的 @）')
+  expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('成员 2（休闲偏好 · 延续同一任务 · 原始依据 消息中的 @）')
   const evidence = within(await screen.findByLabelText('回复取材记录'))
   expect(evidence.getByText('主体不清')).toBeVisible()
   expect(evidence.getByText('无权读取')).toBeVisible()
@@ -300,6 +300,7 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   expect(evidence.getByText('未核验')).toBeVisible()
   expect(evidence.getByText('未查询')).toBeVisible()
   expect(evidence.getByText('查询失败')).toBeVisible()
+  expect(evidence.getAllByText(/休闲偏好/).length).toBeGreaterThan(0)
   expect(evidence.getByText('字面复用 1 条')).toBeVisible()
   expect(screen.queryByText(/private-value|765432109|成员 555|成员 777/)).toBeNull()
 
