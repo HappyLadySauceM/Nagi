@@ -259,12 +259,9 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 
 	semantic := models.Profile{ID: "intent-fixture", Usage: "intent", Protocol: "systemone", BaseURL: upstream.URL + "/systemone", Model: "intent-fixture", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
 	generation := models.Profile{ID: "generation-fixture", Usage: "generation", Protocol: "openai", BaseURL: upstream.URL + "/v1", Model: "generation-fixture", Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now()}
-	dest, err := settingsapp.IntentModelDestination(semantic)
-	must(err)
 	stored := settingsdomain.Settings{
-		Role:               settingsdomain.Role{BotName: "nagi"},
-		Models:             models.Catalog{Initialized: true, Profiles: []models.Profile{semantic, generation}, Defaults: map[string]string{"intent": semantic.ID, "generation": generation.ID}},
-		IntentMemoryGrants: []settingsdomain.IntentMemoryGrant{{BotID: bot, GroupID: group, Destination: dest.Fingerprint, Generation: 1}},
+		Role:   settingsdomain.Role{BotName: "nagi"},
+		Models: models.Catalog{Initialized: true, Profiles: []models.Profile{semantic, generation}, Defaults: map[string]string{"intent": semantic.ID, "generation": generation.ID}},
 	}
 	stored.Intent.Enabled, stored.AI.Enabled = true, true
 	settingsRepo, err := settingsinfra.NewRepo(pool)

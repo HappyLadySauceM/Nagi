@@ -44,31 +44,23 @@ type Extraction struct {
 	RetryDelaysMS    []int64
 }
 
-type IntentMemoryGrant struct {
-	BotID       int64  `json:"bot_id"`
-	GroupID     int64  `json:"group_id"`
-	Destination string `json:"destination"`
-	Generation  int64  `json:"generation,omitempty"`
-}
-
 type SemanticV3Group struct {
 	BotID   int64 `json:"bot_id"`
 	GroupID int64 `json:"group_id"`
 }
 
 type Settings struct {
-	Langfuse           *Langfuse           `json:"Langfuse,omitempty"`
-	SemanticV3Groups   []SemanticV3Group   `json:"SemanticV3Groups,omitempty"`
-	IntentMemoryGrants []IntentMemoryGrant `json:"intent_memory_grants,omitempty"`
-	Extraction         *Extraction         `json:"Extraction,omitempty"`
-	Models             models.Catalog      `json:"Models"`
-	Role               Role                `json:"Role"`
-	Context            Context             `json:"Context"`
-	AI                 AI                  `json:"AI"`
-	Intent             Intent              `json:"Intent"`
-	Agent              Agent               `json:"Agent"`
-	Messages           Messages            `json:"Messages"`
-	Tools              Tools               `json:"Tools"`
+	Langfuse         *Langfuse         `json:"Langfuse,omitempty"`
+	SemanticV3Groups []SemanticV3Group `json:"SemanticV3Groups,omitempty"`
+	Extraction       *Extraction       `json:"Extraction,omitempty"`
+	Models           models.Catalog    `json:"Models"`
+	Role             Role              `json:"Role"`
+	Context          Context           `json:"Context"`
+	AI               AI                `json:"AI"`
+	Intent           Intent            `json:"Intent"`
+	Agent            Agent             `json:"Agent"`
+	Messages         Messages          `json:"Messages"`
+	Tools            Tools             `json:"Tools"`
 }
 
 // PromptVariable is one user-defined prompt variable substituted at runtime.
@@ -372,7 +364,6 @@ func (s Settings) Clone() Settings {
 		clone.Langfuse = &tracing
 	}
 	clone.SemanticV3Groups = slices.Clone(s.SemanticV3Groups)
-	clone.IntentMemoryGrants = slices.Clone(s.IntentMemoryGrants)
 	clone.Models = s.Models.Clone()
 	clone.Role.CallNames = maps.Clone(s.Role.CallNames)
 	if s.Extraction != nil {

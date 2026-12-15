@@ -58,22 +58,10 @@ func TestRejectablePermissionsAllowsStoredKeys(t *testing.T) {
 	}
 }
 
-// TestPolicyUpdateMemoryReadDefaultsOff verifies an older client that omits the
-// new allow_memory_read field keeps long-term memory disabled.
-// TestPolicyUpdateMemoryReadDefaultsOff 验证旧客户端省略 allow_memory_read 时保持长期记忆关闭。
-func TestPolicyUpdateMemoryReadDefaultsOff(t *testing.T) {
-	var body v1.PolicyUpdate
-	if err := json.Unmarshal([]byte(`{"enabled":true,"reply_mode":"mention_only"}`), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if body.AllowMemoryRead {
-		t.Fatal("missing allow_memory_read must default to false")
-	}
-	if err := json.Unmarshal([]byte(`{"allow_memory_read":true}`), &body); err != nil {
-		t.Fatalf("decode explicit: %v", err)
-	}
-	if !body.AllowMemoryRead {
-		t.Fatal("explicit allow_memory_read=true was lost")
+func TestPolicyUpdatePreservesOmittedPermissions(t *testing.T) {
+	body := v1.PolicyUpdate{AllowMemoryRead: true, AllowMemoryWrite: true}
+	if err := json.Unmarshal([]byte(`{"allow_memory_read":false}`), &body); err != nil || body.AllowMemoryRead || !body.AllowMemoryWrite || body.AllowHistoryRead {
+		t.Fatal(body, err)
 	}
 }
 

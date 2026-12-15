@@ -71,6 +71,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		policy := scopedomain.Default(kind, id)
+		policy.AllowHistoryRead = false
 		policy.Enabled, policy.AllowMemoryRead, policy.AllowMemoryWrite = true, read, true
 		policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
 		if err := policies.Upsert(ctx, botID, policy); err != nil {
@@ -327,6 +328,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	check(a, speaker)
 	check(b, speaker, "小桥")
 	policy := scopedomain.Default(scopedomain.ScopeGroup, b.ScopeID)
+	policy.AllowMemoryRead = false
 	policy.Enabled, policy.AllowMemoryWrite = true, true
 	if err := policies.Upsert(ctx, bot, policy); err != nil {
 		t.Fatal(err)

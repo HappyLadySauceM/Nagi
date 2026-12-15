@@ -125,10 +125,10 @@ func (p Policy) PermissionGranted(permission string) bool {
 // 其余发送上限默认不限制。
 func Default(t ScopeType, scopeID int64) Policy {
 	return Policy{
-		ScopeType:          t,
-		ScopeID:            scopeID,
-		ReplyMode:          ModeMentionOnly,
-		StoreMessages:      true,
+		ScopeType:     t,
+		ScopeID:       scopeID,
+		ReplyMode:     ModeMentionOnly,
+		StoreMessages: true, AllowMemoryRead: true, AllowMemoryWrite: true, AllowHistoryRead: true,
 		MinReplyIntervalMS: 10000,
 		MaxRepliesPerHour:  0,
 		MaxMessagesPerRun:  0, MaxCharsPerMessage: qq.MaxTextRunes, MaxTotalCharsPerRun: 0, MessageIntervalMS: 700,

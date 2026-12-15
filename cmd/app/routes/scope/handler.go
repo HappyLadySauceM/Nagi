@@ -141,7 +141,12 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 		common.WriteFailure(w, http.StatusBadRequest, "invalid scope type or id")
 		return
 	}
-	var body v1.PolicyUpdate
+	current, err := h.svcCtx.Scope.Get(r.Context(), botID, t, id)
+	if err != nil {
+		common.WriteFailure(w, http.StatusInternalServerError, "resolve scope failed")
+		return
+	}
+	body := v1.PolicyUpdate{AllowHistoryRead: current.AllowHistoryRead, AllowMemoryRead: current.AllowMemoryRead, AllowMemoryWrite: current.AllowMemoryWrite}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		common.WriteFailure(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -154,11 +159,6 @@ func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 	// 没有已注册工具声明的权限覆盖在运行时无效，因此拒绝，而不是存入误导性策略。
 	// 已存在于当前策略行的权限予以放行：移除提供方后作用域仍需可编辑。
 	if unknown := unknownPermissions(body.ToolPermissions, h.svcCtx.KnownToolPermissions()); len(unknown) > 0 {
-		current, err := h.svcCtx.Scope.Get(r.Context(), botID, t, id)
-		if err != nil {
-			common.WriteFailure(w, http.StatusInternalServerError, "resolve scope failed")
-			return
-		}
 		if stale := rejectablePermissions(unknown, current.ToolPermissions); len(stale) > 0 {
 			common.WriteFailure(w, http.StatusBadRequest,
 				"unknown tool permissions: "+strings.Join(stale, ", "))

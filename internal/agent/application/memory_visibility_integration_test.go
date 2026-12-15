@@ -418,6 +418,7 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 			afterTool = func(call context.Context) error {
 				policy := scopedomain.Default(scopedomain.ScopeGroup, groupA)
 				policy.Enabled, policy.StoreMessages = true, true
+				policy.AllowMemoryRead = false
 				return policyRepo.Upsert(call, bot, policy)
 			}
 		case "storage_disabled":
@@ -475,6 +476,7 @@ func TestHAP52MemoryVisibilityAtGeneration(t *testing.T) {
 	for _, allowHistory := range []bool{false, true} {
 		policy := scopedomain.Default(scopedomain.ScopeGroup, groupA)
 		policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead = true, true, allowHistory
+		policy.AllowMemoryRead = false
 		if err := policyRepo.Upsert(ctx, bot, policy); err != nil {
 			t.Fatal(err)
 		}

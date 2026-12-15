@@ -37,8 +37,6 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/settings", h.Get)
 	h.registerModels(mux)
-	mux.HandleFunc("GET /api/v1/settings/intent-memory/{bot}/{group}", h.intentMemoryGrant)
-	mux.HandleFunc("PUT /api/v1/settings/intent-memory/{bot}/{group}", h.intentMemoryGrant)
 	mux.HandleFunc("PUT /api/v1/settings", h.Put)
 	mux.HandleFunc("POST /api/v1/settings/reset", h.Reset)
 }

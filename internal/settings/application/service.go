@@ -100,7 +100,6 @@ func NewService(opts Options) (*Service, error) {
 		return nil, fmt.Errorf("settings: logger required")
 	}
 	opts.Defaults = opts.Defaults.Clone()
-	opts.Defaults.IntentMemoryGrants = nil
 	opts.Defaults.Normalize()
 	opts.Defaults.Langfuse = nil
 	opts.Defaults.Tools.WebSearch.Secret = ""
@@ -240,7 +239,6 @@ func (s *Service) Patch(ctx context.Context, expected int64, actor string, chang
 }
 
 func (s *Service) updateLocked(ctx context.Context, incoming, current settingsdomain.Settings, expected int64, actor string, searchEdit WebSearchCredentialEdit, tracingEdit LangfuseCredentialEdit) (View, error) {
-	incoming.IntentMemoryGrants = current.IntentMemoryGrants
 	incoming.Models = current.Models.Clone()
 	applyModelConnections(&incoming)
 	if incoming.Tools.WebSearch == nil {

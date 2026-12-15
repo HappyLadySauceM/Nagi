@@ -147,6 +147,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			}
 			scopeType := scopedomain.ScopeType(test.kind)
 			policy := scopedomain.Default(scopeType, target)
+			policy.AllowMemoryRead, policy.AllowHistoryRead = false, false
 			policy.Enabled, policy.StoreMessages, policy.ReplyMode = true, true, scopedomain.ModeIntentBased
 			_, err := pool.Exec(ctx, "INSERT INTO bot_accounts(bot_id) VALUES ($1)", bot)
 			must(err)

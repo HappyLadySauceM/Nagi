@@ -263,6 +263,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			scopes, err := scope.NewService(sr)
 			must(err)
 			policy := sd.Default(sd.ScopeGroup, group)
+			policy.AllowMemoryRead = false // Replay this fixture without private participant context.
 			policy.Enabled, policy.StoreMessages, policy.AllowHistoryRead = true, true, true
 			policy.ReplyMode = sd.ModeIntentBased
 			policy.ToolPermissions = map[string]bool{"qq.reply.current": true}
