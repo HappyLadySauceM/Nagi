@@ -247,7 +247,7 @@ func TestLiveContextKeepsTopicAcrossShortMessages(t *testing.T) {
 		}
 		in.Recent = append(in.Recent, domain.Message{RowID: id, MessageID: 200 + id, SenderID: 10, Text: text, CreatedAt: in.Task.Message.CreatedAt.Add(-time.Hour)})
 	}
-	window, err := BudgetedWindow(in, nil, func(r contracts.GroupParticipationRequest) int { return len(r.State) })
+	window, err := BudgetedWindow(in, nil, 27034, func(r RelationShadowInput) int { return len(GroupParticipationRequest(r).State) })
 	if err != nil || len(window.Messages) != 46 || !strings.Contains(window.Messages[0].Text, "GTNH") {
 		t.Fatalf("window size %d: %v", len(window.Messages), err)
 	}
@@ -255,5 +255,15 @@ func TestLiveContextKeepsTopicAcrossShortMessages(t *testing.T) {
 	history := mergeTopicHistory(in.Task, in.Recent[:1], append(in.Recent, domain.Message{RowID: 46, MessageID: 300, SenderID: 20, Text: "无关聊天"}))
 	if len(history) != 45 || !history[1].TopicBackground || history[0].TopicBackground {
 		t.Fatal("topic merge leaked peers or replaced evidence")
+	}
+}
+
+func TestBudgetIncludesFinalEnvelope(t *testing.T) {
+	in, _ := shadowInputFixture()
+	in.GroupParticipation = true
+	in.ConversationTokens = 32768
+	w, err := BudgetedWindow(in, nil, 27034, func(w RelationShadowInput) int { return 24000 + len(w.Messages)*1000 })
+	if err != nil || len(w.Messages) > 3 || len(w.Messages) == 0 || w.Messages[len(w.Messages)-1].ID != w.TriggerID {
+		t.Fatalf("budget: %d %v", len(w.Messages), err)
 	}
 }
