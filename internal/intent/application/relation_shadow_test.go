@@ -232,3 +232,28 @@ func TestRelationShadowAuthorizationAndGaps(t *testing.T) {
 		t.Fatalf("duplicate QQ ID should remain unbound: %+v, %v", window, err)
 	}
 }
+
+func TestLiveContextKeepsTopicAcrossShortMessages(t *testing.T) {
+	in, _ := shadowInputFixture()
+	in.GroupParticipation = true
+	in.ConversationTokens = 32768
+	in.Task.Message.RowID = 100
+	in.Task.Message.Text = "前期应该做治愈之斧任务解决食物问题吗"
+	in.Recent = nil
+	for id := int64(1); id <= 45; id++ {
+		text := "补充"
+		if id == 1 {
+			text = strings.Repeat("背景", 160) + "GTNH 2.9.0 beta3，当前 LV"
+		}
+		in.Recent = append(in.Recent, domain.Message{RowID: id, MessageID: 200 + id, SenderID: 10, Text: text, CreatedAt: in.Task.Message.CreatedAt.Add(-time.Hour)})
+	}
+	window, err := BudgetedWindow(in, nil, func(r contracts.GroupParticipationRequest) int { return len(r.State) })
+	if err != nil || len(window.Messages) != 46 || !strings.Contains(window.Messages[0].Text, "GTNH") {
+		t.Fatalf("window size %d: %v", len(window.Messages), err)
+	}
+	in.Task.ReplyPlan = &domain.ReplyPlan{}
+	history := mergeTopicHistory(in.Task, in.Recent[:1], append(in.Recent, domain.Message{RowID: 46, MessageID: 300, SenderID: 20, Text: "无关聊天"}))
+	if len(history) != 45 || !history[1].TopicBackground || history[0].TopicBackground {
+		t.Fatal("topic merge leaked peers or replaced evidence")
+	}
+}

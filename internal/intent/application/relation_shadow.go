@@ -116,6 +116,11 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		out.SelfNames[k] = shadowClip(name, shadowTextLimit)
 	}
 	historyLimit := RelationShadowHistoryLimit
+	textLimit := shadowTextLimit
+	if in.ConversationTokens > 0 {
+		historyLimit = len(in.Recent) + 1
+		textLimit = max(in.ConversationTokens*4, len(trigger.Text))
+	}
 	var history []domain.Message
 	protectedRows := participationProtectedRows(in, active, trigger, historyLimit)
 	idCounts := map[int64]int{trigger.MessageID: 1}
@@ -135,7 +140,7 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			}
 			rows[msg.RowID] = true
 			idCounts[msg.MessageID]++
-			if protectedRows[msg.RowID] || !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
+			if in.ConversationTokens > 0 || protectedRows[msg.RowID] || !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
 				history = append(history, msg)
 			}
 		}
@@ -189,7 +194,7 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 	}
 	for i, msg := range messages {
 		item := &out.Messages[i]
-		text := shadowMessageText(msg)
+		text := projectMessage(msg, nil, textLimit)
 		facts := &item.QQ
 		for _, seg := range msg.Segments {
 			switch seg.Type {
@@ -220,7 +225,7 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				from  int
 			}
 			var positions []mentionPosition
-			projected := shadowMessageTextWithMentions(msg, func(target string, offset int) string {
+			projected := projectMessage(msg, func(target string, offset int) string {
 				if unplacedTriggerMentions > 0 {
 					unplacedTriggerMentions--
 					return ""
@@ -231,8 +236,8 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 					return alias
 				}
 				return ""
-			})
-			truncatedProjection := len(shadowClip(projected, shadowTextLimit)) < len(projected)
+			}, textLimit)
+			truncatedProjection := len(shadowClip(projected, textLimit)) < len(projected)
 			if !facts.Incomplete && !truncatedProjection {
 				for _, position := range positions {
 					before, after := projected[:position.from], projected[position.from+len(position.alias):]
@@ -251,13 +256,13 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 				}
 			}
 		}
-		item.Text = shadowClip(text, shadowTextLimit)
+		item.Text = shadowClip(text, textLimit)
 		item.TextTruncated = len(item.Text) < len(text)
 		out.HistoryGap = out.HistoryGap || item.TextTruncated
 		if in.GroupParticipation && task.Kind == "group" && i == len(history) {
 			body := participationNameText(msg, task.BotID)
 			nameAddress := domain.GroupNameAddress{}
-			if len(item.Text) == len(text) && len(shadowClip(body, shadowTextLimit)) == len(body) {
+			if len(item.Text) == len(text) && len(shadowClip(body, textLimit)) == len(body) {
 				nameAddress = inspectParticipationName(body, out.SelfNames, true)
 				if facts.Incomplete {
 					nameAddress = domain.GroupNameAddress{Weak: nameAddress.Weak}
@@ -553,10 +558,10 @@ func shadowClip(text string, limit int) string {
 
 // Keep a prefix beyond the visible limit so the caller can detect truncation.
 func shadowMessageText(msg domain.Message) string {
-	return shadowMessageTextWithMentions(msg, nil)
+	return projectMessage(msg, nil, shadowTextLimit)
 }
 
-func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string, int) string) string {
+func projectMessage(msg domain.Message, renderMention func(string, int) string, limit int) string {
 	if len(msg.Segments) == 0 {
 		return msg.Text
 	}
@@ -565,7 +570,7 @@ func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string
 	for _, part := range msg.Segments {
 		switch part.Type {
 		case ob.SegText:
-			text.WriteString(shadowClip(part.Data["text"], shadowTextLimit+1))
+			text.WriteString(shadowClip(part.Data["text"], limit+1))
 		case ob.SegAt:
 			if renderMention != nil {
 				text.WriteString(renderMention(part.Data["qq"], text.Len()))
@@ -581,14 +586,14 @@ func shadowMessageTextWithMentions(msg domain.Message, renderMention func(string
 			text.WriteString("[附件]")
 		}
 		// Stop only when the byte count proves the rune limit was exceeded.
-		if text.Len() > 4*shadowTextLimit {
+		if text.Len() > 4*limit {
 			break
 		}
 	}
 	if transcribed {
 		if _, transcript, found := strings.Cut(msg.Text, "\n[语音转写] "); found {
 			text.WriteString("\n[语音转写] ")
-			text.WriteString(shadowClip(ob.PlainText(ob.ParseCQ(transcript)), shadowTextLimit+1))
+			text.WriteString(shadowClip(ob.PlainText(ob.ParseCQ(transcript)), limit+1))
 		}
 	}
 	return text.String()
@@ -798,4 +803,35 @@ func resolveRelationShadow(in RelationShadowInput, selection RelationShadowSelec
 		}
 	}
 	return RelationShadowResolution{Recipient: recipient, Status: "bound"}, binding
+}
+
+// BudgetedWindow sizes the serialized questions as well as the messages.
+// BudgetedWindow 计入序列化问题和消息的开销，保留任务和引用依据。
+func BudgetedWindow(in domain.Input, active []contracts.InteractionSnapshot, cost func(contracts.GroupParticipationRequest) int) (RelationShadowInput, error) {
+	trigger := in.Task.Message
+	if len(in.Task.Segments) > 0 {
+		trigger.Segments = in.Task.Segments
+	}
+	protected := participationProtectedRows(in, active, trigger, len(in.Recent)+1)
+	original := in.Recent
+	start := 0
+	for {
+		in.Recent = make([]domain.Message, 0, len(protected)+len(original)-start)
+		for i, m := range original {
+			if i >= start || protected[m.RowID] {
+				in.Recent = append(in.Recent, m)
+			}
+		}
+		in.HistoryWindowSkipped = in.HistoryWindowSkipped || len(in.Recent) < len(original)
+		window, err := BuildRelationShadowInput(in, active)
+		if err != nil {
+			return window, err
+		}
+		used := cost(GroupParticipationRequest(window))
+		allowed := in.ConversationTokens * 3 / 4
+		if used <= allowed || start == len(original) {
+			return window, nil
+		}
+		start += max(1, (len(original)-start)/10, (len(original)-start)*(used-allowed)/used)
+	}
 }

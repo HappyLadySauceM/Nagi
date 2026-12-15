@@ -125,6 +125,7 @@ type ReplyNeeds struct {
 }
 
 type ReplyPlan struct {
+	TopicEvidence                                []int64 `json:"-"`
 	SubjectResolution                            SubjectResolution
 	MemorySubjects                               []MemorySubject
 	Participation, ReplyStyle, Action, Addressee string

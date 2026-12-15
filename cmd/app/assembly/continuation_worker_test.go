@@ -76,11 +76,11 @@ func (g *continuationTestGenerator) Run(_ context.Context, req ac.Request) (ac.R
 
 func TestContinuationIngressWorker(t *testing.T) {
 	type scenario struct {
-		name, relation, trigger                                         string
-		foreign, otherOwner, ambiguous, reply, review, focus, truncated bool
+		name, relation, trigger                                          string
+		foreign, otherOwner, ambiguous, reply, review, focus, longSource bool
 	}
 	cases := []scenario{
-		{name: "truncated source rejects a binding", relation: "continuation", trigger: nextQuestion, truncated: true},
+		{name: "long source within budget allows binding", relation: "continuation", trigger: nextQuestion, longSource: true, reply: true},
 		{name: "ambiguous address with a verified question", relation: "new", ambiguous: true, reply: true},
 		{name: "ambiguous address on a statement", relation: "new", ambiguous: true},
 		{name: "verified other recipient", relation: "new", foreign: true},
@@ -136,7 +136,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 				firstAddressedQuestion = "Nagi，帮我看看今晚能否观星？"
 				firstReply, trigger = "还需要知道是哪个观测地点。", tc.trigger
 			}
-			if tc.truncated {
+			if tc.longSource {
 				firstAddressedQuestion += strings.Repeat("甲", 260) + "截断之外"
 			}
 			modelRequests := 1
@@ -182,11 +182,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 					choices := fixtureParticipationOptions(state.TriggerID, "new_to_bot")
 					if turn >= 2 {
 						sourceText := firstAddressedQuestion
-						if tc.truncated {
-							sourceText = string([]rune(sourceText)[:256])
-						}
+
 						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != sourceText ||
-							state.Messages[0].TextTruncated != tc.truncated || state.Messages[1].Text != firstReply ||
+							state.Messages[0].TextTruncated || state.Messages[1].Text != firstReply ||
 							state.Messages[0].Sender == state.SelfSender || state.Messages[1].Sender != state.SelfSender || state.Messages[2].Sender == state.SelfSender ||
 							!strings.Contains(state.Messages[2].Text, trigger) || (len(state.Interactions) == 1) != !tc.otherOwner {
 							t.Errorf("invalid continuation window: %+v", state)
@@ -201,7 +199,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 							if len(candidate.Turns) != 1 || candidate.ID != "i1" {
 								t.Errorf("unexpected projected candidate: %+v", candidate)
 							} else if round := candidate.Turns[0]; round.SourceID != "m1" || round.ReplyID != "m2" || !round.Current ||
-								round.Kind != kind || round.EvidenceIncomplete != tc.truncated || !slices.Equal(round.ExpectedSlots, slots) || round.TopicSwitchAllowed {
+								round.Kind != kind || round.EvidenceIncomplete || !slices.Equal(round.ExpectedSlots, slots) || round.TopicSwitchAllowed {
 								t.Errorf("unexpected projected round: %+v", round)
 							}
 							if tc.relation == "closure" && !slices.Equal(state.Messages[2].QQ.Replies, []string{"m2"}) {
@@ -209,11 +207,6 @@ func TestContinuationIngressWorker(t *testing.T) {
 							}
 						}
 						switch {
-						case tc.truncated:
-							choices["action"] = "uncertain"
-							if _, present := req.Questions["action"].Criteria["follow_up@t2"]; present {
-								t.Error("truncated turn was offered as a bindable action")
-							}
 						case tc.relation == "continuation":
 							choices["action"] = "follow_up@t2"
 						case tc.relation == "supplement":
@@ -318,7 +311,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 
 			firstSegments := []ob.Segment{ob.Text(firstAddressedQuestion)}
-			if tc.truncated {
+			if tc.longSource {
 				firstSegments = append([]ob.Segment{ob.At(ob.UserID(bot))}, firstSegments...)
 			}
 			firstJob, firstTopic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, message, firstSegments, 0, func(job int64) bool {
@@ -391,7 +384,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			} else if tc.reply && (decision != "reply" || reason != replyReason || bound == independent) || !tc.reply && (decision != "silent" || bound) {
 				t.Errorf("second decision=%s reason=%s receipt bound=%t; want reply=%t", decision, reason, bound, tc.reply)
 			}
-			if !tc.reply && tc.relation != "closure" && !tc.truncated {
+			if !tc.reply && tc.relation != "closure" {
 				return
 			}
 			snapshot, err := decisions.Snapshot(ctx, decisionID)
@@ -426,7 +419,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 				audit, result := freeze.Dialogue, snapshot.Classification.GroupParticipation
 				wantFirstRefs := []string{"m3"}
 				wantRefs := wantFirstRefs
-				if !independent && !tc.truncated {
+				if !independent {
 					wantRefs = []string{"m3", "m1", "m2"}
 					if tc.relation == "closure" {
 						wantRefs = []string{"m3", "m2", "m1"}
@@ -437,19 +430,12 @@ func TestContinuationIngressWorker(t *testing.T) {
 					"continuation": "follow_up@t2", "supplement": "answer@t2", "correction": "revise@t2",
 					"closure": "ack", "new": "new_to_bot",
 				}[tc.relation]
-				if tc.truncated {
-					wantCandidates, wantTruncated, wantAction = 0, 1, "uncertain"
-				}
+
 				if audit == nil || audit.CandidateCount != wantCandidates || audit.TruncatedMessages != wantTruncated ||
 					audit.First == nil || audit.Final == nil || audit.First.Action != wantAction || audit.Final.Action != wantAction || !slices.Equal(audit.First.Refs, wantFirstRefs) || !slices.Equal(audit.Final.Refs, wantRefs) {
 					t.Fatalf("decoded and applied selections: %+v", audit)
 				}
 				switch {
-				case tc.truncated:
-					if audit.BindingKind != "none" || result.Binding != nil || result.CandidateBound || result.BoundSourceMessageID != 0 || result.BoundReplyMessageID != 0 {
-						t.Fatalf("incomplete source unexpectedly bound to a turn: %+v", result)
-					}
-					return
 				case independent:
 					if audit.BindingKind != "none" || result.Binding != nil || result.BoundSourceMessageID != 0 || result.BoundReplyMessageID != 0 {
 						t.Fatalf("independent request retained a task binding: %+v", result)

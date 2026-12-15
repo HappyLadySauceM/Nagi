@@ -134,17 +134,20 @@ func WithRuntimeConfig(ctx context.Context, cfg RuntimeConfig) context.Context {
 	return context.WithValue(ctx, runtimeConfigKey{}, cfg)
 }
 
+type TopicHistory func(context.Context, domain.Task, []int64) ([]domain.Message, error)
+
 // Options configure the decider.
 // Options 配置决策器。
 type Options struct {
-	Media       media.Transcriber
-	Transcripts TranscriptRecorder
-	Semantic    SemanticDecider
-	History     HistoryReader
-	Activity    ActivityReader // 可为 nil；nil 时退回历史推导 / may be nil; falls back to history
-	Scopes      scopecontracts.Authorizer
-	Recorder    DecisionRecorder
-	Executor    ReplyExecutor // 可为 nil / may be nil
+	TopicHistory TopicHistory
+	Media        media.Transcriber
+	Transcripts  TranscriptRecorder
+	Semantic     SemanticDecider
+	History      HistoryReader
+	Activity     ActivityReader // 可为 nil；nil 时退回历史推导 / may be nil; falls back to history
+	Scopes       scopecontracts.Authorizer
+	Recorder     DecisionRecorder
+	Executor     ReplyExecutor // 可为 nil / may be nil
 	// QueueLearning prioritizes the authorized inbound source for asynchronous extraction.
 	// QueueLearning 把已授权的入站原文加入异步提取的优先队列。
 	QueueLearning func(context.Context, memorycontracts.LearningRequest) error
@@ -173,6 +176,7 @@ type Decider struct {
 	media         media.Transcriber
 	transcripts   TranscriptRecorder
 	scopes        scopecontracts.Authorizer
+	topicHistory  TopicHistory
 	history       HistoryReader
 	activity      ActivityReader
 	semantic      SemanticDecider
@@ -201,7 +205,7 @@ func NewDecider(opts Options) (*Decider, error) {
 	return &Decider{
 		logger: opts.Logger, scopes: opts.Scopes, recorder: opts.Recorder,
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
-		history: opts.History, activity: opts.Activity,
+		topicHistory: opts.TopicHistory, history: opts.History, activity: opts.Activity,
 		executor: opts.Executor, queueLearning: opts.QueueLearning, silences: opts.Silences,
 		engine: opts.Engine, intentTokens: opts.IntentTokens,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
@@ -736,6 +740,9 @@ func plannedReplyHistory(task domain.Task, history []domain.Message, participati
 }
 
 func replyEvidenceRole(task domain.Task, msg domain.Message) string {
+	if msg.TopicBackground {
+		return "topic_background"
+	}
 	if task.QuotesMessage(msg.MessageID) {
 		return "quoted_message"
 	}
@@ -941,6 +948,16 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				if p.DialogueVersion == domain.DialogueVersion {
 					task.ReplyPlan = domain.PlanReply(decision.Decision, p)
 					task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
+					related := task.Kind == "private" || p.CandidateBound || task.ReplyPlan.NeedsInformation("history") || slices.ContainsFunc(p.EvidenceMessageIDs, func(id int64) bool { return id != 0 && id != task.Message.MessageID })
+					if related && input.Policy.AllowHistoryRead && d.topicHistory != nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.SubjectResolution != domain.SubjectAmbiguous && !task.ReplyPlan.NeedsInformation("personal_memory") && !task.ReplyPlan.NeedsInformation("group_memory") {
+						task.ReplyPlan.TopicEvidence = slices.Clone(p.EvidenceMessageIDs)
+						extra, err := d.topicHistory(ctx, task, p.EvidenceMessageIDs)
+						if err != nil {
+							d.logger.Warn("topic history unavailable", "job_id", task.JobID)
+						} else {
+							history = mergeTopicHistory(task, history, extra)
+						}
+					}
 					for _, message := range history {
 						if slices.ContainsFunc(task.ReplyPlan.TaskMaterials, func(material domain.ReplyMaterial) bool {
 							return material.RowID == message.RowID && material.MessageID == message.MessageID && material.SenderID == message.SenderID
@@ -1419,4 +1436,27 @@ func (d *Decider) PrepareSimulation(ctx context.Context, in domain.Input) (domai
 	in.Now = time.Now()
 	prepared, _, err := d.prepareDecisionInput(ctx, in, runtime)
 	return prepared, err
+}
+
+func mergeTopicHistory(task domain.Task, history, extra []domain.Message) []domain.Message {
+	seen := map[int64]bool{task.Message.MessageID: true}
+	for _, m := range history {
+		seen[m.MessageID] = true
+	}
+	history = slices.Clone(history)
+	for _, m := range extra {
+		if seen[m.MessageID] || m.MessageID == 0 || m.RowID <= 0 || m.RowID >= task.Message.RowID || m.CreatedAt.After(task.Message.CreatedAt) {
+			continue
+		}
+		if m.SenderID != task.BotID && m.SenderID != task.Message.SenderID && !slices.Contains(task.ReplyPlan.TopicEvidence, m.MessageID) {
+			continue
+		}
+		m.TopicBackground = true
+		history = append(history, m)
+		seen[m.MessageID] = true
+	}
+	slices.SortStableFunc(history, func(a, b domain.Message) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
+	})
+	return history
 }

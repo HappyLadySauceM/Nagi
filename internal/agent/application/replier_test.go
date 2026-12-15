@@ -2793,3 +2793,20 @@ func TestLeisureMaterialCategoryExcludesFoodAndDrinkPredicates(t *testing.T) {
 		}
 	}
 }
+
+func TestNewQuestionKeepsAuthorizedTopicWithoutTaskBinding(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "治愈之斧任务值得做吗"
+	task.IndependentQuestion = true
+	m := intentdomain.Message{RowID: 31, MessageID: 51, SenderID: task.Message.SenderID, Text: "GTNH 2.9.0 beta3，我现在在 LV", TopicBackground: true}
+	task.ReplyPlan = &intentdomain.ReplyPlan{Action: "new_to_bot", HistoryMaterials: []intentdomain.ReplyMaterial{{RowID: m.RowID, MessageID: m.MessageID, SenderID: m.SenderID, Role: "topic_background"}}}
+	runtime := &fakeRuntime{text: "我需要确认任务成本。"}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	if err := r.ExecuteReply(t.Context(), task, []intentdomain.Message{m, {RowID: 32, MessageID: 52, SenderID: 333, Text: "其他人的进度", TopicBackground: true}}); err != nil {
+		t.Fatal(err)
+	}
+	messages := runtime.req.Messages
+	if len(messages) != 3 || !strings.Contains(messages[1].Content, m.Text) || !strings.Contains(messages[2].Content, task.Message.Text) {
+		t.Fatalf("unexpected topic selection: %+v", messages)
+	}
+}
