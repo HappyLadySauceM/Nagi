@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { Button } from '../../components/ui/button'
 import { apiRequest } from '../../lib/api/client'
 import { formatDateTime } from '../../lib/format'
-import { ProfileDetails } from '../knowledge/components/memory-profiles'
+import { MemoryArchive, ProfileDetails } from '../knowledge/components/memory-profiles'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../../components/page-header'
 import type { MemorySearch } from '../../lib/search-params'
@@ -80,7 +80,7 @@ function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
     queryFn: async ({ signal }) => changes.parse(await apiRequest(
       `/api/v1/memory-maintenance/changes?kind=personal&bot_id=${bot}&view=${corrections ? 'corrections' : 'observations'}`, { signal })),
   })
-  if (id) return <ProfileDetails botId={bot} kind="personal" id={id} manageObservations={!corrections} initialArchive={corrections} onBack={() => setId('')} />
+  if (id) return <ProfileDetails botId={bot} kind="personal" id={id} manageObservations onBack={() => setId('')} />
   return (
     <section className="rounded-lg border bg-card px-5">
       <div className="flex items-center justify-between py-3">
@@ -96,7 +96,9 @@ function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
                 {!corrections && <p>{row.content}</p>}
                 <p className="break-all text-meta text-muted-foreground">{row.user} · 来源消息 {row.source} · 会话 {row.conversation}</p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setId(row.user)}>{corrections ? '历史归档记忆' : '查看与管理'}</Button>
+              {corrections ? <MemoryArchive botId={bot} kind="personal" id={row.user} /> : (
+                <Button variant="outline" size="sm" onClick={() => setId(row.user)}>查看与管理</Button>
+              )}
             </li>
           ))}</ul>}
     </section>

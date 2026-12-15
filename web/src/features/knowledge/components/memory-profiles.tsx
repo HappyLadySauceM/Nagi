@@ -11,6 +11,7 @@ import { Pagination } from '../../../components/pagination'
 import { SearchField } from '../../../components/search-field'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '../../../components/ui/sheet'
 import { Card } from '../../../components/ui/card'
 import { Select } from '../../../components/ui/select'
 import { Input } from '../../../components/ui/input'
@@ -193,14 +194,38 @@ function ProfileBrowser({ botId }: { botId: number }) {
   )
 }
 
-export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObservations, initialArchive, onLocate }: {
+export function MemoryArchive({ botId, kind, id, count }: {
+  botId: number
+  kind: ProfileKind
+  id: string
+  count?: number
+}) {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="outline" size="sm">历史归档记忆{count !== undefined && `（${count}）`}</Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full bg-background sm:max-w-3xl">
+        <header className="border-b py-5 pl-5 pr-14">
+          <SheetTitle className="text-base">历史归档记忆</SheetTitle>
+          <SheetDescription className="mt-1">已归档条目不参与日常回复。</SheetDescription>
+        </header>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
+          <ProfileDetails botId={botId} kind={kind} id={id} archived />
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObservations, archived, onLocate }: {
   botId: number
   kind: ProfileKind
   id: string
   onBack?: () => void
   portrait?: boolean
   manageObservations?: boolean
-  initialArchive?: boolean
+  archived?: boolean
   onLocate?: (conversation: string, message: string) => void
 }) {
   const [page, setPage] = useState(1)
@@ -209,7 +234,6 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
   const [editor, setEditor] = useState<ProfileEntry | 'new'>()
   const [history, setHistory] = useState<ProfileEntry>()
   const client = useQueryClient()
-  const [archived, setArchived] = useState(!!initialArchive)
   const view = portrait ? 'portrait' : manageObservations ? 'observations' : archived ? 'archived' : 'current'
   const entries = !portrait && !manageObservations
   const path = `${endpoint}/${kind}/${id}`
@@ -253,9 +277,10 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
     <Card className="gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">{profileLabels[kind]} · {id}</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
-          {onBack && <Button variant="outline" size="sm" onClick={onBack}>{manageObservations || initialArchive ? '返回维护列表' : '返回档案列表'}</Button>}
+          {onBack && <Button variant="outline" size="sm" onClick={onBack}>{manageObservations ? '返回维护列表' : '返回档案列表'}</Button>}
+          {entries && !archived && <MemoryArchive botId={botId} kind={kind} id={id} count={profile.data?.archived} />}
           {entries && !archived && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
         </div>
       </div>
@@ -283,17 +308,11 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
             : <FeedbackState variant="empty" title="暂无行为观察" />)}
           {portrait && profile.data.social && <SocialPortrait data={profile.data.social} group={kind === 'group'} botId={botId} onLocate={onLocate} />}
           {entries && <section className="space-y-3">
-            <div className="flex flex-wrap gap-1" role="group" aria-label="记忆范围">
-              {[false, true].map(history => (
-                <Button key={String(history)} size="sm" variant={archived === history ? 'secondary' : 'ghost'}
-                  aria-pressed={archived === history} onClick={() => { setArchived(history); setPage(1) }}>
-                  {history ? `历史归档记忆（${profile.data.archived}）` : '当前记忆'}
-                </Button>
-              ))}
-            </div>
-            <p className="text-meta text-muted-foreground">
-              {archived ? '已归档条目不参与日常回复。' : `已生效 ${profile.data.active} 条 · 候选 ${profile.data.candidate} 条 · 容量 ${profile.data.capacity} 条`}
-            </p>
+            {!archived && (
+              <p className="text-meta text-muted-foreground">
+                已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 容量 {profile.data.capacity} 条
+              </p>
+            )}
             {profile.data.items.length === 0 ? (
               <FeedbackState variant="empty" title={archived ? '暂无历史归档记忆' : '暂无当前记忆'} />
             ) : (

@@ -68,7 +68,7 @@ it('画像只展示交流印象和关系，切换用户后清空旧画像', asyn
   expect(screen.queryByText('对方常主动帮忙。')).toBeNull()
 })
 
-it('画像不展示记忆，历史归档记忆按需读取，切回当前记忆清空归档', async () => {
+it('画像不展示记忆，历史归档记忆按需读取，关闭抽屉后保留当前记忆', async () => {
   const fetcher = vi.fn(async (url: string) => {
     const archived = url.includes('view=archived')
     const data = {
@@ -92,8 +92,9 @@ it('画像不展示记忆，历史归档记忆按需读取，切回当前记忆�
   expect(fetcher.mock.calls.some(([url]) => url.includes('view=archived'))).toBe(false)
   fireEvent.click(screen.getByText(/历史归档记忆/))
   await screen.findByText('旧设备')
-  expect(screen.queryByText('游戏偏好原文')).toBeNull()
-  fireEvent.click(screen.getByText('当前记忆'))
+  expect(screen.getByRole('dialog', { name: '历史归档记忆' }).contains(screen.getByText('旧设备'))).toBe(true)
+  expect(screen.getByText('游戏偏好原文')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '关闭详情' }))
   await screen.findByText('游戏偏好原文')
   expect(screen.queryByText('旧设备')).toBeNull()
 })
