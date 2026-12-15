@@ -10,7 +10,6 @@ import type { ScopePolicy } from '../../../lib/api/contracts'
 import { REPLY_MODE_LABELS } from '../../../lib/api/contracts'
 import { formatCount, formatRelativeTime } from '../../../lib/format'
 import { useAccountContext } from '../../accounts/account-context'
-import { IntentMemoryGrant } from './intent-memory-grant'
 import { ScopeEditDialog } from './scope-edit-dialog'
 import { ScopeStatusBadge } from './scope-status-badge'
 
@@ -78,10 +77,7 @@ export function ContactDetailPanel({ selection }: { selection?: DirectorySelecti
           {selection.policy && !selection.policy.enabled ? <p className="mt-4 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-meta leading-relaxed text-muted-foreground">当前会话已关闭：机器人不会回复、不保存消息，也不写入记忆。编辑并启用策略后开始参与。</p> : null}
           <Button className="mt-5" size="sm" disabled={selectedBotId === undefined} onClick={() => setEditOpen(true)}><ShieldCheck aria-hidden />编辑策略</Button>
         </section>
-        {isGroup && selectedBotId !== undefined ? (
-          <IntentMemoryGrant botId={selectedBotId} groupId={selection.id} groupName={title} />
-        ) : null}
-      </div>
+        </div>
       {selectedBotId !== undefined && editOpen ? (
         <ScopeEditDialog
           open

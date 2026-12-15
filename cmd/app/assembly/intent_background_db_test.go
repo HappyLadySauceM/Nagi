@@ -175,7 +175,8 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	must(err)
 	for _, gid := range []int64{group, otherGroup} {
 		policy := scopedomain.Default(scopedomain.ScopeGroup, gid)
-		policy.Enabled, policy.StoreMessages, policy.AllowMemoryRead, policy.AllowMemoryWrite = true, true, true, true
+		policy.AllowHistoryRead = false
+		policy.Enabled, policy.StoreMessages, policy.AllowMemoryRead, policy.AllowMemoryWrite = true, true, gid == group, true
 		policy.ReplyMode = scopedomain.ModeIntentBased
 		must(policies.Upsert(ctx, bot, policy))
 	}
@@ -273,9 +274,6 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	run := func(in intentdomain.Input, allowed bool) intentdomain.Classification {
 		return check(in, allowed, "speaker_background_untrusted")
 	}
-	run(input(task, true), false)
-	version, err := catalog.SetIntentMemoryGrant(ctx, bot, group, true, dest.Fingerprint, revision.Version, "fixture")
-	must(err)
 	run(input(task, false), false)
 	run(input(otherTask, true), false)
 	forged := input(task, true)
@@ -428,12 +426,14 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	}); reason != "background_memory_unavailable" || err != nil {
 		t.Fatalf("late profile withdrawal: %s / %v", reason, err)
 	}
-	version, err = catalog.SetIntentMemoryGrant(ctx, bot, group, false, "", version, "fixture")
+	stored.Intent.Enabled = false
+	_, ok, err = settingsRepo.Update(ctx, stored, revision.Version, "fixture")
 	must(err)
-	_, err = catalog.SetIntentMemoryGrant(ctx, bot, group, true, dest.Fingerprint, version, "fixture")
-	must(err)
-	if ret, _ := router.Decide(ctx, replay); ret.Available || ret.BackgroundFailure != "background_disclosure_denied" || calls.Load() != before {
-		t.Fatalf("replay reused an old grant: %s", ret.BackgroundFailure)
+	if !ok {
+		t.Fatal("update failed")
+	}
+	if ret, _ := router.Decide(ctx, replay); ret.Available || calls.Load() != before {
+		t.Fatal("replay reached disabled model")
 	}
 }
 
@@ -482,10 +482,6 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 			profile := router.models.(backgroundResolver).profile
 			profile.Usage = "intent"
 			profile.VerifiedVersion, profile.VerifiedAt = profile.Version, time.Now()
-			destination, err := settingsapp.IntentModelDestination(profile)
-			if err != nil {
-				t.Fatal(err)
-			}
 			settings := settingsdomain.Settings{}
 			settings.Intent.Enabled = true
 			settings.Models = models.Catalog{Initialized: true, Profiles: []models.Profile{profile}, Defaults: map[string]string{"intent": profile.ID}}
@@ -513,11 +509,7 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 				}
 				return s
 			}
-			reader, writer := newService(), newService()
-			version, err := writer.SetIntentMemoryGrant(ctx, in.Task.BotID, in.Task.TargetID, true, destination.Fingerprint, revision.Version, actor)
-			if err != nil {
-				t.Fatal(err)
-			}
+			reader := newService()
 			router.background = intentapp.IntentBackground{Roles: probe, Facts: probe, Scopes: probe, Grants: reader}
 			connected := make(chan struct{})
 			resume := make(chan struct{})
@@ -562,7 +554,11 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 			case <-runCtx.Done():
 				t.Fatal(runCtx.Err())
 			}
-			_, err = writer.SetIntentMemoryGrant(ctx, in.Task.BotID, in.Task.TargetID, false, "", version, actor)
+			settings.Intent.Enabled = false
+			_, updated, err := repo.Update(ctx, settings, revision.Version, actor)
+			if err == nil && !updated {
+				t.Fatal("update failed")
+			}
 			close(resume)
 			if err != nil {
 				t.Fatal(err)
@@ -573,7 +569,7 @@ func TestIntentMemoryDurableRevocationBeforeFirstWrite(t *testing.T) {
 			case <-runCtx.Done():
 				t.Fatal(runCtx.Err())
 			}
-			if out.ExternalRequests != 0 || requests.Load() != 0 || leaked.Load() != 0 || out.UnknownRequests != 0 || out.BackgroundFailure != "background_disclosure_denied" {
+			if out.ExternalRequests != 0 || requests.Load() != 0 || leaked.Load() != 0 || out.UnknownRequests != 0 || out.BackgroundFailure != "background_destination_changed" {
 				t.Fatalf("requests=%d old_memory=%d answer=%+v", requests.Load(), leaked.Load(), out)
 			}
 			t.Logf("committed_revocation=true https=%t requests=%d old_memory=%d unknown=%d", tc.https, requests.Load(), leaked.Load(), out.UnknownRequests)

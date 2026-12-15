@@ -68,6 +68,7 @@ func newMaintenanceFixture(t *testing.T, bot int64) maintenanceFixture {
 	}
 	f.scopeRepo, _ = scopeinfra.NewRepo(pool)
 	f.policy = scopedomain.Default(scopedomain.ScopeGroup, f.group)
+	f.policy.AllowHistoryRead = false
 	f.policy.Enabled, f.policy.StoreMessages, f.policy.AllowMemoryWrite, f.policy.AllowMemoryRead = true, true, true, true
 	if err := f.scopeRepo.Upsert(ctx, f.bot, f.policy); err != nil {
 		t.Fatal(err)
@@ -621,6 +622,7 @@ func TestDreamingPersistsActionsUsageAndRevocableEvents(t *testing.T) {
 		t.Fatalf("cross-account event history: %t %v", found, err)
 	}
 	policy := scopedomain.Default(scopedomain.ScopeGroup, f.group)
+	policy.AllowMemoryWrite = false
 	policy.Enabled, policy.StoreMessages, policy.AllowMemoryRead = true, true, true
 	if err := f.scopeRepo.Upsert(f.ctx, f.bot, policy); err != nil {
 		t.Fatal(err)

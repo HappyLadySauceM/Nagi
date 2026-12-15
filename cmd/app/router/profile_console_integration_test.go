@@ -80,6 +80,7 @@ func TestMemoryProfileConsole(t *testing.T) {
 	policy := func(botID int64, kind scopedomain.ScopeType, target int64, allowRead bool) int64 {
 		t.Helper()
 		p := scopedomain.Default(kind, target)
+		p.AllowHistoryRead = false
 		p.Enabled, p.StoreMessages, p.AllowMemoryRead, p.AllowMemoryWrite = true, true, allowRead, true
 		p.ReplyMode = scopedomain.ModeIntentBased
 		if err := scopes.Upsert(ctx, botID, p); err != nil {

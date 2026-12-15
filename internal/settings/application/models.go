@@ -28,7 +28,6 @@ type ModelsView struct {
 
 func publicSettings(s settingsdomain.Settings) settingsdomain.Settings {
 	out := s.Clone()
-	out.IntentMemoryGrants = nil
 	applyModelConnections(&out)
 	out.Models = out.Models.Public()
 	if tracing := out.Langfuse; tracing != nil {
