@@ -65,7 +65,7 @@ func (s *Service) ChangeProfileEntry(ctx context.Context, change domain.ProfileC
 		repo, ok := s.repo.(interface {
 			DisableSharedPreference(context.Context, domain.ProfileConsoleChange) error
 		})
-		if !ok || change.Kind != "personal" || change.SourceKind != "group" {
+		if !ok || change.Kind != "personal" || change.SourceKind != "group" && change.SourceKind != "private" {
 			return domain.ErrProfileConsoleUnavailable
 		}
 		return repo.DisableSharedPreference(ctx, change)

@@ -154,7 +154,7 @@ func (h *Handler) changeProfileEntry(w http.ResponseWriter, r *http.Request) {
 	switch body.Action {
 	case domain.MemoryArchive, domain.MemoryRestore, domain.MemoryPin, domain.MemoryUnpin, domain.MemoryForget:
 	case domain.MemoryDisableSharing:
-		if query.Kind != "personal" || body.SourceKind != "group" {
+		if query.Kind != "personal" {
 			common.WriteFailure(w, http.StatusBadRequest, "invalid sharing source")
 			return
 		}

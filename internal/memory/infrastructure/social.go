@@ -17,11 +17,13 @@ import (
 
 // All learning and recall reads resolve current policy, stamp, retention and recalls.
 // 学习和召回共用当前策略、授权代际、留存与撤回条件。
-const socialSources = `SELECT m.id,m.bot_id,m.conversation_id,m.sender_id,c.kind,c.target_id,m.created_at,m.memory_authorization_event_id AS event_id,
+const socialSources = memorySources + " AND p.allow_history_read"
+
+const memorySources = `SELECT p.allow_history_read AS history_allowed,m.id,m.bot_id,m.conversation_id,m.sender_id,c.kind,c.target_id,m.created_at,m.memory_authorization_event_id AS event_id,
  left(regexp_replace(m.text_content,'\[CQ:[^]]*(\]|$)','','g'),1500) AS body
  FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
  JOIN LATERAL (SELECT * FROM scope_policies WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id) ORDER BY scope_id DESC LIMIT 1) p
- ON p.enabled AND p.store_messages AND p.allow_history_read AND p.allow_memory_read AND p.allow_memory_write AND p.reply_mode<>'observe_only'
+ ON p.enabled AND p.store_messages AND p.allow_memory_read AND p.allow_memory_write AND p.reply_mode<>'observe_only'
  JOIN scope_memory_authorization_events e ON e.id=m.memory_authorization_event_id AND e.bot_id=c.bot_id AND e.authorized AND e.scope_type=c.kind AND e.scope_id IN (0,c.target_id)
  WHERE e.id=(SELECT max(v.id) FROM scope_memory_authorization_events v WHERE v.bot_id=c.bot_id AND v.scope_type=c.kind AND
  (v.scope_id=p.scope_id OR (p.scope_id=0 AND v.scope_id=c.target_id AND v.event_kind='removed')))

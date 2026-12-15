@@ -288,10 +288,10 @@ func (r *Repo) DisableSharedPreference(ctx context.Context, change domain.Profil
 	}
 	result, err := tx.Exec(ctx, `INSERT INTO memory_shared_preferences(id,memory_id,disabled)
  SELECT $1,m.memory_id,true FROM memories m JOIN conversations c ON c.id=m.source_conversation_id AND c.bot_id=m.bot_id
- WHERE m.memory_id=$2::uuid AND m.bot_id=$3 AND c.kind='group' AND c.target_id=$4 AND m.subject_type='user'
+ WHERE m.memory_id=$2::uuid AND m.bot_id=$3 AND c.kind=$7 AND c.target_id=$4 AND m.subject_type='user'
  AND m.subject_id=$5::bigint::text AND m.structured_content @> '{"profile":true}' AND GREATEST(m.created_at,m.updated_at)=$6
  ON CONFLICT(memory_id) DO UPDATE SET disabled=true,category='',value='',source_digest=''`,
-		uuid.New(), change.EntryID, change.BotID, change.SourceID, change.ProfileID, change.ExpectedUpdatedAt)
+		uuid.New(), change.EntryID, change.BotID, change.SourceID, change.ProfileID, change.ExpectedUpdatedAt, change.SourceKind)
 	if err != nil {
 		return err
 	}

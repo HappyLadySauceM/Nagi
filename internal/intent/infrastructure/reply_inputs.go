@@ -413,7 +413,7 @@ func (r *DecisionsRepo) withReplyDisclosure(ctx context.Context, task domain.Tas
 	}
 	defer tx.Rollback(ctx)
 	shared := slices.DeleteFunc(memory.ReadDependencies(ctx), func(read memory.ReadDependency) bool {
-		return read.SharedPreference == nil
+		return read.SharedPreference == nil && read.Person == nil
 	})
 	if len(shared) > 0 {
 		if r.replyMemory == nil {

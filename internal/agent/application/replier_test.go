@@ -2850,3 +2850,31 @@ func TestReplySocialImpression(t *testing.T) {
 		}
 	}
 }
+
+type personStageReader struct{ *fakeMemoryReader }
+
+func (r personStageReader) RecallPerson(_ context.Context, q memorycontracts.PersonQuery) (memorycontracts.PersonResult, error) {
+	if q.TriggerID != 238 {
+		return memorycontracts.PersonResult{}, nil
+	}
+	return memorycontracts.PersonResult{UserID: 201, Version: "test", Resolution: "name", Values: []memorycontracts.PersonValue{{Category: "游戏：GTNH：游戏阶段", Value: "我在lv时期"}}}, nil
+}
+
+func TestStageRecallWhenIntentUnavailable(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.RowID, task.Message.Text = 238, "nagi 你知道群友 free 的游戏玩到什么阶段了吗？"
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.ReadOnlyFallback = true
+	task.ReplyPlan.InformationNeeds = []string{"history"}
+	task.ReplyPath = task.ReplyPlan.Path()
+	runtime := &fakeRuntime{text: "他提到过 LV。"}
+	sender := &fakeSender{}
+	replier := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+	replier.memory = personStageReader{&fakeMemoryReader{}}
+	if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.texts) != 1 || len(runtime.req.Messages) == 0 || !strings.Contains(runtime.req.Messages[0].Content, "我在lv时期") || !runtime.req.DisableTools || runtime.req.AllowMemoryWrite {
+		t.Fatal("expected grounded read-only reply")
+	}
+}

@@ -24,12 +24,16 @@ export function SocialPortrait({ data, botId, group, onLocate }: {
 }) {
 
   const name = (id: string) => id === String(botId) ? '助手' : id
-  const stages = data.observations.filter(row => row.dimension === '阶段状态')
+  const stages = data.observations
+    .filter(row => row.dimension === '阶段状态')
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .filter((row, index, rows) => rows.findIndex(other =>
+      other.user === row.user && other.trait.toLowerCase() === row.trait.toLowerCase()) === index)
   return (
     <section className="min-w-0 space-y-3 break-words text-sm" aria-label="交流印象">
       {stages.length > 0 && <div className="space-y-2 rounded-lg border p-3">
         <h3 className="font-medium">当前阶段</h3>
-        <p className="text-meta text-muted-foreground">按来源会话使用，14 天无新证据自动失效。</p>
+        <p className="text-meta text-muted-foreground">同一机器人按人物和话题合并私聊与群聊进度，14 天无新证据自动失效。</p>
         {stages.map(s => (
           <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
             <div className="min-w-0">

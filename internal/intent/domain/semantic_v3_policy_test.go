@@ -267,3 +267,25 @@ func TestAmbiguousPreferenceRequiresDirectQuestionForClarification(t *testing.T)
 		})
 	}
 }
+
+func TestUnavailableWithForeignMention(t *testing.T) {
+	var in Input
+	in.Policy.ReplyMode = scope.ModeIntentBased
+	in.Task.BotID = 42
+	mention := func(id string) ob.Segment { return ob.Segment{Type: ob.SegAt, Data: map[string]string{"qq": id}} }
+	in.Task.Segments = []ob.Segment{mention("7")}
+	cls := Classification{FailureCode: "timeout"}
+	if groupParticipation(in, cls, MetadataSignals{}).Action != DecisionSilent {
+		t.Fatal("foreign only")
+	}
+	if groupParticipation(in, cls, MetadataSignals{NameCalled: true}).ReasonCode != ReasonClassifierDown {
+		t.Fatal("name fallback")
+	}
+	in.Task.Segments = append(in.Task.Segments, mention("42"))
+	if groupParticipation(in, cls, MetadataSignals{}).Action != DecisionReply {
+		t.Fatal("mixed mention")
+	}
+	if groupParticipation(in, cls, MetadataSignals{Silenced: true}).Action != DecisionSilent {
+		t.Fatal("silenced")
+	}
+}

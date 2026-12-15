@@ -59,7 +59,7 @@ function eventMetadata(raw: unknown): Record<string, unknown> {
 }
 
 const subjectSources: Readonly<Record<string, string>> = {
-  speaker: '发言人记忆', same_group_member: '同群分享偏好', group: '群聊记忆', unresolved: '主体待确认',
+  speaker: '发言人记忆', same_group_member: '个人共享记忆', group: '群聊记忆', unresolved: '主体待确认',
 }
 
 const subjectOutcomes: Readonly<Record<string, string>> = {

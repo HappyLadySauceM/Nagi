@@ -125,6 +125,7 @@ type ReplyNeeds struct {
 }
 
 type ReplyPlan struct {
+	ReadOnlyFallback                             bool    `json:",omitempty"`
 	DigestID                                     string  `json:"-"`
 	DigestRevision                               int64   `json:"-"`
 	DigestText                                   string  `json:"-"`

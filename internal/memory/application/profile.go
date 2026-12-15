@@ -20,3 +20,10 @@ func (s *Service) ImpressionSnapshot(ctx context.Context, in contracts.ProfileRe
 	}
 	return contracts.Impression{}, nil
 }
+
+func (s *Service) RecallPerson(ctx context.Context, q contracts.PersonQuery) (contracts.PersonResult, error) {
+	if r, ok := s.repo.(contracts.PersonReader); ok {
+		return r.RecallPerson(ctx, q)
+	}
+	return contracts.PersonResult{}, nil
+}

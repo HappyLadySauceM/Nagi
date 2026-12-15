@@ -75,6 +75,9 @@ func planTools(p *intentdomain.ReplyPlan) bool {
 }
 
 func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
+	if p.ReadOnlyFallback {
+		w.WriteString("请根据当前原话区分收话人和问题所指的人。点名助手时，另一个被提及的人可能是查询对象。有歧义先澄清。只能回答或只读查询，不能声称已执行操作。\n")
+	}
 	w.WriteString("当前发言人的明确要求和更正优先。只有收到确认写入成功的结果时，才能说已保存记忆。\n")
 
 	switch p.ReplyStyle {

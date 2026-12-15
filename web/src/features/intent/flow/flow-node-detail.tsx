@@ -834,6 +834,9 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
     case 'classify':
       return (
         <>
+          {typeof detail.InputLimit === 'number' && detail.InputLimit > 0 && (
+            <FieldGrid rows={[['输入用量（tokens）', detail.InputUsed], ['输入预算（tokens）', detail.InputLimit]]} />
+          )}
           <DialogueJudgment value={detail.Judgment} title="模型首判原结论" />
           <DialogueEvidence node={node} />
         </>
@@ -857,6 +860,9 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
                 ['复核否决理由', sceneLabel(DIALOGUE_REVIEW_VETOES, detail.ReviewVeto)],
               ]} />
             </Section>
+          )}
+          {typeof detail.InputLimit === 'number' && detail.InputLimit > 0 && (
+            <FieldGrid rows={[['输入用量（tokens）', detail.InputUsed], ['输入预算（tokens）', detail.InputLimit]]} />
           )}
           <DialogueJudgment value={detail.Judgment} title="模型复核原结论" />
           <DialogueEvidence node={node} />

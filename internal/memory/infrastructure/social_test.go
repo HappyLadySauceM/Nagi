@@ -4,6 +4,7 @@ package infrastructure
 
 import (
 	"context"
+	"fmt"
 	"github.com/google/uuid"
 	"strings"
 	"testing"
@@ -153,8 +154,8 @@ func TestSocialObservation(t *testing.T) {
 	stageCheck := func(trigger int64, want bool) {
 		t.Helper()
 		req.TriggerID = trigger
-		got, err := r.ImpressionSnapshot(f.ctx, req)
-		if err != nil || strings.Contains(got.Text, "大涡轮") != want || strings.Contains(got.Text, "小发电机") {
+		got, err := r.RecallPerson(f.ctx, contracts.PersonQuery{ProfileRequest: req})
+		if err != nil || strings.Contains(fmt.Sprint(got.Values), "大涡轮") != want || strings.Contains(fmt.Sprint(got.Values), "小发电机") {
 			t.Fatal(got, err)
 		}
 	}
@@ -305,5 +306,56 @@ func TestSocialConsoleViews(t *testing.T) {
 	rows, err := r.relationships(f.ctx, q, f.conversation.String())
 	if err != nil || len(rows) != 1 || rows[0].Level != "偶有互动" {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestSocialPersonAcrossChats(t *testing.T) {
+	f := newMaintenanceFixture(t, 997641)
+	f.policy.AllowHistoryRead = true
+	private := f
+	private.policy.ScopeType = "private"
+	private.policy.ScopeID = f.user
+	private.conversation = uuid.New()
+	if _, err := f.pool.Exec(f.ctx, "INSERT INTO conversations(id,bot_id,kind,target_id,last_message_at) VALUES($1,$2,'private',$3,now())", private.conversation, f.bot, f.user); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []*maintenanceFixture{&f, &private} {
+		if err := x.scopeRepo.Upsert(x.ctx, x.bot, x.policy); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		x.event, _, err = x.scopeRepo.ResolveMemoryAuthorization(x.ctx, x.bot, x.policy.ScopeType, x.policy.ScopeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _ := NewRepo(f.pool)
+	for _, pair := range [][2]maintenanceFixture{{private, f}, {f, private}} {
+		from, to := pair[0], pair[1]
+		id := from.profile(t, from.message(t, "我喜欢玩GTNH"), "游戏偏好", "GTNH", domain.StatusActive)
+		from.profile(t, from.message(t, "保密，我喜欢玩MC"), "游戏偏好", "MC", domain.StatusActive)
+		if to.policy.ScopeType == "group" {
+			to.user++
+		}
+		q := contracts.PersonQuery{ProfileRequest: contracts.ProfileRequest{TriggerID: to.message(t, "喜欢什么游戏"), UserID: f.user, BotID: f.bot, TargetID: to.policy.ScopeID, Kind: string(to.policy.ScopeType), ConversationID: to.conversation.String()}, Category: "game"}
+		got, err := r.RecallPerson(f.ctx, q)
+		if err != nil || len(got.Values) != 1 || got.Values[0].Value != "GTNH" {
+			t.Fatal(got, err)
+		}
+		ctx := contracts.WithRunReads(f.ctx)
+		contracts.TrackPerson(ctx, r, q, got)
+		if err := contracts.ValidateRunReads(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var at time.Time
+		if err := f.pool.QueryRow(ctx, "SELECT greatest(created_at,updated_at) FROM memories WHERE memory_id=$1", id).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.DisableSharedPreference(ctx, domain.ProfileConsoleChange{EntryID: id, BotID: f.bot, SourceKind: string(from.policy.ScopeType), SourceID: from.policy.ScopeID, ProfileID: f.user, ExpectedUpdatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+		if contracts.ValidateRunReads(ctx) != contracts.ErrReadChanged {
+			t.Fatal("revoked evidence remained usable")
+		}
 	}
 }

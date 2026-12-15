@@ -47,7 +47,7 @@ const entry = z.object({
   editable: z.boolean(),
   state: z.enum(['active', 'archived', 'candidate', 'disputed']).optional(),
   corrected: z.boolean().optional(),
-  sharing_state: z.enum(['', 'shared', 'disabled', 'unavailable']).optional(),
+  sharing_state: z.enum(['', 'shared', 'eligible', 'disabled', 'unavailable']).optional(),
   pinned: z.boolean(),
   protected: z.boolean(),
   archived: z.boolean(),
@@ -82,7 +82,7 @@ const archiveReasons: Record<string, string> = {
   low_value: '价值较低', duplicate: '内容重复', expired: '已过期', low_use: '近期使用较少', manual: '手动归档',
   source_unavailable: '来源不可用', superseded: '已被替代',
 }
-const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除', disable_sharing: '关闭同群分享' }
+const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除', disable_sharing: '关闭跨会话分享' }
 type Action = keyof typeof actionLabels
 const actionDescriptions: Record<Action, string> = {
   archive: '归档后将停止使用该来源的这条记忆，可在清理前恢复。',
@@ -90,11 +90,11 @@ const actionDescriptions: Record<Action, string> = {
   pin: '固定后，自动维护将保留这条记忆。',
   unpin: '取消固定后，自动维护可按当前规则评估这条记忆。',
   delete: '永久删除该来源里的这条记忆后将无法恢复。',
-  disable_sharing: '关闭后，同群成员无法再通过机器人查询这条偏好。重新核验也不会开启分享。',
+  disable_sharing: '关闭后，机器人不会在其他私聊或群聊中分享这条记忆。重新核验也不会开启分享。',
 }
 
 const sharingLabels = {
-  shared: '可同群分享', disabled: '同群分享已关闭', unavailable: '暂不可同群分享',
+  eligible: '按内容判断是否分享', shared: '可跨会话分享', disabled: '跨会话分享已关闭', unavailable: '暂不可跨会话分享',
 }
 
 function decode<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -383,7 +383,7 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
                       {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
                         <Button size="sm" variant="outline" disabled={change.isPending}
                           onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
-                          关闭同群分享
+                          关闭跨会话分享
                         </Button>
                       )}
                       <Button size="sm" variant="ghost" disabled={change.isPending}
@@ -411,7 +411,7 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
       <ConfirmDialog
         open={!!pending}
         onOpenChange={(open) => { if (!open) setPending(undefined) }}
-        title={pending?.action === 'disable_sharing' ? '关闭这条记忆的同群分享？' : pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
+        title={pending?.action === 'disable_sharing' ? '关闭这条记忆的跨会话分享？' : pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
         description={pending ? actionDescriptions[pending.action] : undefined}
         destructive={pending?.action === 'delete'}
         confirmLabel={pending ? actionLabels[pending.action] : undefined}

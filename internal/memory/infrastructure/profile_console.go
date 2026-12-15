@@ -32,10 +32,13 @@ var consolePersonalEntries = `
     FROM memory_fact_sources f` + factSourceJoins + `
     WHERE f.memory_id=m.memory_id AND c.bot_id=m.bot_id AND c.id=m.source_conversation_id
     AND s.sender_id=m.source_sender_id` + factSourceConditions + `),'[]'::jsonb) END AS evidence,
- CASE WHEN c.kind<>'group' THEN '' WHEN EXISTS(
+ CASE WHEN EXISTS(
   SELECT 1 FROM memory_shared_preferences disabled WHERE disabled.memory_id=m.memory_id AND disabled.disabled) THEN 'disabled'
   WHEN EXISTS(SELECT 1 FROM memories m ` + sharedPreferenceProjectionForConsole + `
     WHERE m.memory_id=entry_key.memory_id AND ` + sharedPreferenceCandidate + `) THEN 'shared'
+  WHEN f.status='active' AND NOT f.protected AND f.evidence_kind='self_report' AND NOT f.disputed
+    AND EXISTS(SELECT FROM (` + memorySources + `) src WHERE src.id=f.source_message_id AND src.event_id=f.authorization_event_id)
+    THEN 'eligible'
   ELSE 'unavailable' END AS sharing_state,
  f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
