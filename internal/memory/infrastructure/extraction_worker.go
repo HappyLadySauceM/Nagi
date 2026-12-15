@@ -196,6 +196,15 @@ var extractionPriorAuthorTextSQL = `to_jsonb(ARRAY(
 	ORDER BY prior.created_at DESC,prior.id DESC LIMIT 2
 ))`
 
+// Reduce the new evidence budget on timeouts while keeping nearby background available.
+// 模型调用失败后缩减新增证据的预算，仍保留近期背景供消歧。
+func learningTokenLimit(current, budget int, job domain.ExtractionJob) int {
+	if job.LastErrorCode != string(domain.ExtractionModelCallFailed) && job.ManualRetries == 0 {
+		return min(current, budget)
+	}
+	return min(current, budget, max(256, budget>>min(4, job.Attempts+1)))
+}
+
 // ClaimReadyExtractionBatch claims one bounded, per-conversation batch. The
 // authorization lock is acquired before the conversation/job locks; when the
 // effective generation changed, pending jobs are cancelled instead of run.
@@ -402,10 +411,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		messageRunes := len([]rune(fmt.Sprintf("[source_message_id=%d][sender_id=%d]\n", message.ID, message.SenderID))) + len([]rune(message.Text))
 		if options.TokenBudget > 0 {
 			messageRunes = contextbudget.For("").Count(message.Text) + 40
-			options.MaxRunes = options.TokenBudget
-			if job.LastErrorCode == string(domain.ExtractionModelCallFailed) || job.ManualRetries > 0 {
-				options.MaxRunes = max(512, options.TokenBudget>>min(3, job.Attempts))
-			}
+			options.MaxRunes = learningTokenLimit(options.MaxRunes, options.TokenBudget, job)
 		}
 		if len(jobs) > 0 && (runes+messageRunes > options.MaxRunes ||
 			job.LastErrorCode == string(domain.ExtractionOutputTruncated) || jobs[0].LastErrorCode == string(domain.ExtractionOutputTruncated)) {

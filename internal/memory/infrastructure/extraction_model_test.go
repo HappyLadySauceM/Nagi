@@ -240,3 +240,22 @@ func TestTopicSeparatesGameStateFromPersonalFacts(t *testing.T) {
 		t.Fatal(items, err)
 	}
 }
+
+func TestTopicRetryBudget(t *testing.T) {
+	limit := 4096
+	for _, tc := range []struct {
+		job  domain.ExtractionJob
+		want int
+	}{
+		{domain.ExtractionJob{}, 4096},
+		{domain.ExtractionJob{Attempts: 1, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 1024},
+		{domain.ExtractionJob{Attempts: 3, ManualRetries: 1}, 256},
+		{domain.ExtractionJob{Attempts: 2, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 256},
+		{domain.ExtractionJob{}, 256},
+	} {
+		limit = learningTokenLimit(limit, 4096, tc.job)
+		if limit != tc.want {
+			t.Fatalf("limit %d, want %d", limit, tc.want)
+		}
+	}
+}
