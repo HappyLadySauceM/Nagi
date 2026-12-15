@@ -979,3 +979,49 @@ func TestDialogueV6UncertainForeignMentionIsNotRecordedAsARedirect(t *testing.T)
 		}
 	}
 }
+
+func TestMissingSubjectFromMentionAndBoundAnswer(t *testing.T) {
+	in := dialogue85Window()
+	in.subjectUsers = map[string]int64{"member_1": 1, "member_2": 55}
+	m := &in.Messages[2]
+	m.Text = "nagi 你知道 member_2 的游戏玩到什么阶段了吗？"
+	m.QQ.Mentions = []string{"member_2"}
+	parse := func(action string, roles map[string]string) *domain.GroupParticipationResult {
+		return ParseGroupParticipation(in, v4Answer(in.TriggerID, action, map[string]any{"mention_roles": roles, "memory_subjects": []string{}, "memory_action": "recall", "memory_category": "game", "information_needs": []string{"group_memory", "history", "personal_memory"}})).GroupParticipation
+	}
+	first := parse("new_to_bot", map[string]string{"member_2": "referent"})
+	if first == nil || len(first.MemorySubjects) != 1 || first.MemorySubjects[0].UserID != 55 {
+		t.Fatalf("mention: %+v", first)
+	}
+	in.Interactions[0].Turns[0].memorySubjects = first.MemorySubjects
+	m.Text = "gtnh"
+	m.QQ.Mentions = nil
+	second := parse("answer@t13", map[string]string{})
+	if second == nil || len(second.MemorySubjects) != 1 || second.MemorySubjects[0].EvidenceKind != domain.SubjectContinuation {
+		t.Fatalf("answer: %+v", second)
+	}
+	taskOnly := ParseGroupParticipation(in, v4Answer(in.TriggerID, "answer@t13", map[string]any{
+		"mention_roles": map[string]string{}, "memory_subjects": []string{"member_2"},
+		"memory_category": "game", "information_needs": []string{"task_context"},
+	})).GroupParticipation
+	if taskOnly == nil || !slices.Contains(taskOnly.InformationNeeds, "personal_memory") || len(taskOnly.MemorySubjects) != 1 || taskOnly.MemorySubjects[0].UserID != 55 {
+		t.Fatal(taskOnly)
+	}
+	raw := v4Answer(in.TriggerID, "follow_up@t13", map[string]any{
+		"mention_roles": map[string]string{}, "memory_subjects": []string{}, "memory_category": "game",
+		"memory_action": "recall", "information_needs": []string{"personal_memory", "task_context"},
+	})
+	got, audit, err := RunDialogueParticipation(in, func() ([]byte, error) { return raw, nil }, func(ParticipationReview) ([]byte, error) { return nil, context.DeadlineExceeded })
+	if err != nil || audit.ReviewStatus != "timeout" || got.GroupParticipation == nil || len(got.GroupParticipation.MemorySubjects) != 1 || got.GroupParticipation.MemorySubjects[0].UserID != 55 {
+		t.Fatalf("timeout: %+v %+v %v", got.GroupParticipation, audit, err)
+	}
+	m.Text = "那我自己呢？"
+	if p := parse("answer@t13", map[string]string{}); p == nil || len(p.MemorySubjects) != 0 {
+		t.Fatal(p)
+	}
+	m.Text = "gtnh"
+	fresh := parse("new_to_bot", map[string]string{})
+	if len(fresh.MemorySubjects) != 0 || !slices.Contains(fresh.InformationNeeds, "personal_memory") {
+		t.Fatal(fresh)
+	}
+}

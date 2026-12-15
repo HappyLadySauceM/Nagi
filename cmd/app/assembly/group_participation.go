@@ -25,7 +25,8 @@ var errParticipationReplayChanged = errors.New("intent: participation replay inp
 
 const (
 	dialogueFirstTimeout  = 8 * time.Second
-	dialogueReviewTimeout = 2 * time.Second
+	dialogueReviewTimeout = 5 * time.Second
+	dialogueTotalTimeout  = 10 * time.Second
 )
 
 type groupParticipationModel interface {
@@ -222,7 +223,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		var sourceReadErr error
 		var used, available [2]int
 		var failure string
-		requestDeadline := time.Now().Add(dialogueFirstTimeout + dialogueReviewTimeout)
+		requestDeadline := time.Now().Add(dialogueTotalTimeout)
 		send := func(stage int, req intentcontracts.GroupParticipationRequest, modelWindow intentapp.RelationShadowInput, timeout time.Duration, expected *intentdomain.ParticipationCall) ([]byte, error) {
 			captured := captureParticipationCall(req, dest.Fingerprint, protocol, modelName)
 			if frozen != nil && !sameParticipationCall(expected, captured) {

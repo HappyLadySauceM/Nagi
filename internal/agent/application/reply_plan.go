@@ -48,6 +48,27 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 	return selected
 }
 
+func boundQuestionHistory(task intentdomain.Task, history []intentdomain.Message) []intentdomain.Message {
+	plan := task.ReplyPlan
+	if plan.Binding == nil {
+		return nil
+	}
+	var selected []intentdomain.Message
+	for _, m := range history {
+		switch plannedMaterial(plan, m) {
+		case "original_request", "supplement", "correction":
+			if m.SenderID == task.Message.SenderID {
+				selected = append(selected, m)
+			}
+		case "delivered_reply":
+			if m.SenderID == task.BotID && m.RowID == plan.Binding.ReplyRowID {
+				selected = append(selected, m)
+			}
+		}
+	}
+	return selected
+}
+
 func plannedMaterial(p *intentdomain.ReplyPlan, m intentdomain.Message) string {
 	for _, materials := range [][]intentdomain.ReplyMaterial{p.TaskMaterials, p.Supplements} {
 		if i := slices.IndexFunc(materials, func(material intentdomain.ReplyMaterial) bool { return matchesPlanMaterial(material, m) }); i >= 0 {

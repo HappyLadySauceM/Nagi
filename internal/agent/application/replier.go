@@ -257,8 +257,10 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	identityHistory := history
 	unplannedGroup := task.ReplyPlan == nil && task.Kind == "group" && (task.ReplyParticipation || task.ReplyMode != "")
 	history = plannedHistory(task, history)
-	if unplannedGroup || restrictedSubjectReply(task) {
+	if unplannedGroup {
 		history = nil
+	} else if restrictedSubjectReply(task) {
+		history = boundQuestionHistory(task, history)
 	}
 	plainReply := ordinaryGroupReply(task)
 	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan)
@@ -308,7 +310,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if task.ReplyPlan != nil {
 		if person, ok := r.personMaterials(ctx, task, policy, identityHistory); ok {
 			materials = person
-			history = nil
+			history = boundQuestionHistory(task, history)
 			disableTools = true
 			updated := *task.ReplyPlan
 			updated.ReplyStyle = intentdomain.ReplyStyleAnswerQuestion
@@ -332,7 +334,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			updated.MemorySubjects = nil
 			task.ReplyPlan = &updated
 			disableTools = true
-			history = nil
+			history = boundQuestionHistory(task, history)
 		}
 	} else if !unplannedGroup {
 		core = r.replyCore(ctx, task, policy, merged)

@@ -2923,3 +2923,31 @@ func TestGroupAndPersonMemoryRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestBoundQuestionHistoryForPersonRecall(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "gtnh"
+	history := []intentdomain.Message{
+		{RowID: 10, MessageID: 20, SenderID: 200, Text: "游戏玩到什么阶段了？"},
+		{RowID: 11, MessageID: 21, SenderID: 300, Text: "别人的问题"},
+		{RowID: 12, MessageID: 22, SenderID: 100, Text: "哪款游戏？"},
+		{RowID: 13, MessageID: 23, SenderID: 100, Text: "其他回复"},
+	}
+	task.ReplyPlan = &intentdomain.ReplyPlan{
+		Binding: &intentdomain.GroupTurnBinding{SourceRowID: 10, ReplyRowID: 12},
+		TaskMaterials: []intentdomain.ReplyMaterial{
+			{RowID: 10, MessageID: 20, SenderID: 200, Role: "original_request"},
+			{RowID: 11, MessageID: 21, SenderID: 300, Role: "supplement"},
+			{RowID: 12, MessageID: 22, SenderID: 100, Role: "delivered_reply"},
+			{RowID: 13, MessageID: 23, SenderID: 100, Role: "delivered_reply"},
+		},
+	}
+	got := boundQuestionHistory(task, plannedHistory(task, history))
+	if len(got) != 2 || got[0].RowID != 10 || got[1].RowID != 12 {
+		t.Fatalf("unexpected task context: %+v", got)
+	}
+	task.ReplyPlan.Binding = nil
+	if len(boundQuestionHistory(task, history)) != 0 {
+		t.Fatal("unbound question inherited history")
+	}
+}

@@ -730,10 +730,6 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		wire.InformationNeeds = append(slices.Clone(wire.InformationNeeds), "personal_memory")
 		projectParticipation(&wire)
 	}
-	if status == domain.SubjectAmbiguous {
-		wire.InformationNeeds = slices.DeleteFunc(slices.Clone(wire.InformationNeeds), func(need string) bool { return need == "personal_memory" })
-		projectParticipation(&wire)
-	}
 	p := &domain.GroupParticipationResult{
 		SubjectResolution: status, MemorySubjects: subjects, MentionRoles: wire.MentionRoles,
 		VerifiedDirectAddress: address.self && !address.other && !address.group,
