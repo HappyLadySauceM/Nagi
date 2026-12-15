@@ -28,6 +28,23 @@ const evidenceKinds: Record<string, string> = {
 
 type Artifact = { id: string; kind: string; status: string; contentType: string }
 
+function tokens(value: number) {
+  if (value === 1048576) return '1M'
+  return value > 0 && value % 1024 === 0 ? `${value / 1024}K` : value.toLocaleString('zh-CN')
+}
+
+function budgetDetails(stage: string, output: Record<string, unknown>) {
+  const { context_requested: requested, context_window: window, input_budget: limit, peak_input: peak, input_usage: usage } = output
+  if (stage === 'agent.context' && typeof output.summary_tokens === 'number' && output.summary_tokens > 0) {
+    return `已使用话题摘要 · ${tokens(output.summary_tokens)} tokens · 第 ${Number(output.summary_revision)} 版`
+  }
+  if (stage !== 'agent.generation' || typeof window !== 'number' || window <= 0 || typeof limit !== 'number' || typeof peak !== 'number') return ''
+  const capped = typeof requested === 'number' && requested > window ? `（设置 ${tokens(requested)}，受模型窗口或默认上限限制）` : ''
+  const method = output.meter_method === 'conservative-estimate' ? '保守估算' : '分词估算'
+  const billed = typeof usage === 'number' && usage > 0 ? `模型返回累计输入 ${tokens(usage)}` : '模型未返回用量'
+  return `有效窗口 ${tokens(window)}${capped} · 单次输入上限 ${tokens(limit)} · 峰值${method} ${tokens(peak)} · ${billed} tokens`
+}
+
 function eventMetadata(raw: unknown): Record<string, unknown> {
   // Audit payloads are JSON bytes encoded as base64 by the API.
   // 审计接口用 base64 编码 JSON 字节。
@@ -170,6 +187,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = fals
               status, error: readString(event, 'ErrorCode', endpoint, ''),
               startedAt, durationMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
               decisionRunId: typeof output.decision === 'object' && output.decision !== null && 'RunID' in output.decision && typeof output.decision.RunID === 'string' ? output.decision.RunID : '',
+              budget: budgetDetails(stage, output),
               historyIds: Array.isArray(output.history_message_ids) ? output.history_message_ids.filter((id): id is number => typeof id === 'number') : [],
               historyRequested: output.history_requested === true,
               historyAllowed: output.history_allowed === true,
@@ -201,12 +219,19 @@ export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = fals
     const events = (query.data ?? [])
       .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
       .flatMap(run => run.events)
-      .filter(event => event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
+      .filter(event => event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
     const hasSubjectMaterials = events.some(event => event.subjectMaterials)
     return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
       <h3 className="font-semibold">回复取材记录</h3>
       {!hasSubjectMaterials && <p className="text-muted-foreground">此记录未保存按人取材状态。</p>}
-      {events.map(event => <div className="space-y-2" key={event.id}>{renderEvidence(event)}</div>)}
+      {events.map(event => <div className="space-y-2" key={event.id}>
+        {event.budget && <p className="text-muted-foreground">{event.budget}</p>}
+        {event.historyIds.length > 0 && <details>
+          <summary className="cursor-pointer">历史消息来源</summary>
+          <p className="break-all text-muted-foreground">{event.historyIds.join('、')}</p>
+        </details>}
+        {renderEvidence(event)}
+      </div>)}
     </section>
   }
   return <section className="mt-5 space-y-3" aria-label="回复执行记录">

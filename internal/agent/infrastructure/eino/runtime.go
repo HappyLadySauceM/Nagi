@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
@@ -293,6 +294,10 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if err != nil {
 		return contracts.Result{}, err
 	}
+	var peak atomic.Int64
+	meter := contextbudget.For(r.cfg.Model)
+	window := contextbudget.Window(req.ContextTokens, r.cfg.ContextWindow)
+	budget := contextbudget.Input(window, req.MaxOutputTokens)
 	agent, err := adk.NewChatModelAgent(runCtx, &adk.ChatModelAgentConfig{
 		Name:          agentName,
 		Model:         chatModel,
@@ -317,8 +322,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			if err := normalizeToolImages(ctx, state); err != nil {
 				return err
 			}
-			meter := contextbudget.For(r.cfg.Model)
-			window := contextbudget.Window(req.ContextTokens, r.cfg.ContextWindow)
+
 			tools, err := json.Marshal(state.ToolInfos)
 			if err != nil {
 				return err
@@ -340,7 +344,8 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 					}
 				}
 			}
-			if used > contextbudget.Input(window, req.MaxOutputTokens) {
+			peak.Store(max(peak.Load(), int64(used)))
+			if used > budget {
 				return fmt.Errorf("模型上下文预算不足，请增加最大上下文或减少历史内容")
 			}
 			return nil
@@ -448,6 +453,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if !answered {
 		return contracts.Result{}, fmt.Errorf("agent: eino run produced no assistant message")
 	}
+	result.ContextRequested, result.ContextWindow, result.InputBudget, result.PeakInput, result.MeterMethod = req.ContextTokens, window, budget, int(peak.Load()), meter.Method()
 	return result, nil
 }
 

@@ -80,13 +80,15 @@ type ToolRun struct {
 // Result is the generated reply plus the metadata worth persisting or tracing.
 // Result 是生成的回复以及值得持久化或追踪的元数据。
 type Result struct {
-	FirstTextAt time.Time
-	Text        string
-	Model       string
-	InputUsage  int64
-	OutputUsage int64
-	UsageKnown  bool
-	ToolRuns    []ToolRun
+	ContextRequested, ContextWindow, InputBudget, PeakInput int
+	MeterMethod                                             string
+	FirstTextAt                                             time.Time
+	Text                                                    string
+	Model                                                   string
+	InputUsage                                              int64
+	OutputUsage                                             int64
+	UsageKnown                                              bool
+	ToolRuns                                                []ToolRun
 	// ToolsExposed is how many tools the model could choose from in this run.
 	// ToolsExposed 是本次运行中模型可选择的工具数量。
 	ToolsExposed int

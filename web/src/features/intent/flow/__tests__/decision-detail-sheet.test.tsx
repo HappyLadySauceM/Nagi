@@ -274,7 +274,8 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
       Status: 'succeeded',
       Events: [
         safeEvent('intent', 'intent.decision', { decision: { RunID: 'run-42' } }),
-        safeEvent('context', 'agent.context', { subject_materials: subjects }),
+        safeEvent('context', 'agent.context', { subject_materials: subjects, summary_tokens: 750, summary_revision: 2 }),
+        safeEvent('generation', 'agent.generation', { context_window: 32768, context_requested: 262144, input_budget: 29600, peak_input: 12000, input_usage: 11800 }),
         safeEvent('tool', 'tool.execute', { subject_materials: [{ ...subjects[0], alias: 'member_555', adopted: 7 }] }),
         safeEvent('redacted', 'agent.context', { evidence_retained: false, subject_materials: [
           { ...subjects[0], alias: 'member_777' },
@@ -294,6 +295,8 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('成员 2')
   expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('成员 2（休闲偏好 · 延续同一任务 · 原始依据 消息中的 @）')
   const evidence = within(await screen.findByLabelText('回复取材记录'))
+  expect(evidence.getByText(/有效窗口 32K（设置 256K/)).toBeVisible()
+  expect(evidence.getByText(/已使用话题摘要 · 750 tokens · 第 2 版/)).toBeVisible()
   expect(evidence.getByText('主体不清')).toBeVisible()
   expect(evidence.getByText('无权读取')).toBeVisible()
   expect(evidence.getByText('无命中')).toBeVisible()
