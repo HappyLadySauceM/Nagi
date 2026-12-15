@@ -78,6 +78,8 @@ func groupMemorySourceWhere(alias, sourceConditions string) string {
         AND (` + alias + `.source_sender_id IS NULL OR s.sender_id=` + alias + `.source_sender_id)
         AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
             AND recall.platform_message_id=s.platform_message_id AND recall.sender_id=s.sender_id)))
+ WHEN ` + alias + `.origin='extraction' AND ` + alias + `.category LIKE '群内词义/%' AND ` + alias + `.status='active' THEN
+ (SELECT count(DISTINCT s.sender_id) ` + learningSupportFrom(alias, sourceConditions, "") + `) >= CASE WHEN COALESCE(` + alias + `.approved_by,'')='' THEN 2 ELSE 1 END
  WHEN ` + alias + `.fact_key IS NOT NULL THEN ` + factSupportPredicateWhere(alias, "", "", sourceConditions) + ` WHEN ` + learnedStrong(alias) + ` THEN ` + learningSupport(alias, sourceConditions+learningDisplaySourceAllowed(alias), "") + ` ELSE EXISTS(
  SELECT 1 FROM (SELECT id message_id,memory_authorization_event_id authorization_event_id,NULL::timestamptz expires_at FROM messages) f` + factSourceJoins + `
  WHERE s.id=` + alias + `.source_message_id AND c.bot_id=` + alias + `.bot_id AND c.kind='group' AND c.target_id::text=` + alias + `.owner_key

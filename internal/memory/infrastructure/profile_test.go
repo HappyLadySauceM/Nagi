@@ -479,6 +479,44 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	if err != nil || len(groupProfile.Items) != 1 || groupProfile.Items[0].Category != group.Category {
 		t.Fatalf("learned group fact is missing from the console: %v", err)
 	}
+	term := domain.LearningProposal{Category: "群内词义/司凤", Kind: domain.EvidenceFact, Action: "remember", Evidence: "本群司凤指一种玩法", Value: "一种玩法"}
+	learn(term.Evidence, "词义", domain.SubjectGroup, term)
+	status("司凤 指 一种玩法", domain.StatusCandidate)
+	check := func(want int) {
+		var n int
+		if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM memories WHERE bot_id=$1 AND category=$2 AND status='active'`, f.bot, term.Category).Scan(&n); err != nil || n != want {
+			t.Fatalf("active terms %d want %d: %v", n, want, err)
+		}
+	}
+	learn(term.Evidence, "词义", domain.SubjectGroup, term)
+	check(0)
+	f.user++
+	learn(term.Evidence, "词义", domain.SubjectGroup, term)
+	check(1)
+	second := lastSource
+	term.Evidence, term.Value = "本群司凤指另一玩法", "另一玩法"
+	learn(term.Evidence, "词义", domain.SubjectGroup, term)
+	check(0)
+	revoke := func(id int64) {
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		if _, err = tx.Exec(f.ctx, `UPDATE messages SET control_kind='memory_consent_command' WHERE id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err = repo.AfterSourceRecall(f.ctx, tx, f.bot, id); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke(lastSource)
+	check(1)
+	revoke(second)
+	check(0)
 }
 
 func TestLearningConsolidatesSourcesWithinAnAuthorization(t *testing.T) {
