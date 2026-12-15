@@ -147,6 +147,7 @@ type Runtime struct {
 	// ExtractionWorker 在已配置数据库时运行异步记忆候选提取。
 	DigestWorker      *conversationinfra.DigestWorker
 	ExtractionWorker  *memoryapp.ExtractionWorker
+	SocialWorker      *memoryapp.SocialWorker
 	MemoryMaintenance *memoryapp.MaintenanceWorker
 }
 
@@ -505,6 +506,10 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			return nil, extractionWorkerErr
 		}
 		rt.ExtractionWorker = extractionWorker
+		rt.SocialWorker = &memoryapp.SocialWorker{Queue: memoryRepo, Observe: memoryinfra.NewObserver(settingsService.ResolveLiveModel), Enabled: func() bool {
+			live := settingsProvider.Settings()
+			return live.AI.Enabled && settingsapp.EffectiveExtraction(live, cfg.Memory.Extraction).Enabled
+		}}
 		logger.Info("tools registered",
 			"count", len(toolRegistry.Snapshot()),
 			"providers", len(toolRegistry.Manifests()))

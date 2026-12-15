@@ -225,6 +225,10 @@ func Run(ctx context.Context, opts options.Options) error {
 		}()
 	}
 	var extractionDone chan struct{}
+	if rt.SocialWorker != nil {
+		loops.Add(1)
+		go func() { defer loops.Done(); rt.SocialWorker.Run(runCtx) }()
+	}
 	if rt.ExtractionWorker != nil {
 		extractionDone = make(chan struct{})
 		go func() {
