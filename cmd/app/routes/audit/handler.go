@@ -278,10 +278,11 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 		event.Input, event.Output = nil, nil
 		switch event.Stage {
 		case "agent.generation":
-			event.Output = auditMetadata(output, "model", "input_usage", "output_usage")
+			keys := []string{"model", "input_usage", "output_usage", "context_requested", "context_window", "input_budget", "peak_input", "meter_method"}
 			if string(output["answer_evidence_support"]) == `"not_evaluated"` {
-				event.Output = auditMetadata(output, "model", "input_usage", "output_usage", "answer_evidence_support")
+				keys = append(keys, "answer_evidence_support")
 			}
+			event.Output = auditMetadata(output, keys...)
 		case "intent.decision":
 			var decision map[string]json.RawMessage
 			if json.Unmarshal(output["decision"], &decision) == nil {
@@ -338,6 +339,14 @@ type replyMemoryAudit struct {
 
 func replyContextMetadata(input, output map[string]json.RawMessage, retained bool) map[string]any {
 	fields := replySubjectMetadata(output, retained)
+	if retained && string(input["history_allowed"]) == "true" {
+		for _, key := range []string{"summary_tokens", "summary_revision"} {
+			var n int64
+			if json.Unmarshal(output[key], &n) == nil && n > 0 {
+				fields[key] = n
+			}
+		}
+	}
 	if output["history_requested"] != nil {
 		var requested, allowed bool
 		if json.Unmarshal(output["history_requested"], &requested) == nil && json.Unmarshal(input["history_allowed"], &allowed) == nil {
@@ -453,7 +462,13 @@ func auditMetadata(values map[string]json.RawMessage, keys ...string) []byte {
 			if _, err := uuid.Parse(id); err != nil {
 				continue
 			}
-		case "input_usage", "output_usage":
+		case "meter_method":
+			switch string(value) {
+			case `"o200k_base"`, `"cl100k_base"`, `"conservative-estimate"`:
+			default:
+				continue
+			}
+		case "input_usage", "output_usage", "context_requested", "context_window", "input_budget", "peak_input":
 			var count int64
 			if json.Unmarshal(value, &count) != nil || count < 0 {
 				continue

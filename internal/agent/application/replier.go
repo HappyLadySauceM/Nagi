@@ -478,7 +478,11 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			historyIDs = append(historyIDs, message.MessageID)
 		}
 	}
-	if len(historyIDs) > 0 || identitiesUseHistory {
+	summaryTokens, revision := 0, int64(0)
+	if p := task.ReplyPlan; p != nil && p.DigestID != "" {
+		summaryTokens, revision = p.DigestTokens, p.DigestRevision
+	}
+	if len(historyIDs) > 0 || identitiesUseHistory || summaryTokens > 0 {
 		latest, err := r.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
 		if err != nil {
 			return errors.Join(err, auditcontracts.FinishEvent(ctx, contextEvent, "failed", "scope_resolve_failed", map[string]any{"phase_ms": phaseMS}))
@@ -497,7 +501,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	if err := auditcontracts.FinishEvent(ctx, contextEvent, "succeeded", "", map[string]any{
-		"history_message_ids": historyIDs, "memory_hits": memoryHitMetadata(memories), "phase_ms": phaseMS,
+		"summary_tokens": summaryTokens, "summary_revision": revision, "history_message_ids": historyIDs, "memory_hits": memoryHitMetadata(memories), "phase_ms": phaseMS,
 		"memory_snapshot_version": core.Version, "subject_materials": materials.Audit("", ""), "draft": draft + 1,
 		"history_requested": task.ReplyPlan.NeedsInformation("history"), "core_profile_usable": len(profile),
 	}); err != nil {
@@ -728,6 +732,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	auditOutput := map[string]any{
 		"model": result.Model, "input_usage": result.InputUsage, "output_usage": result.OutputUsage,
+		"context_requested": result.ContextRequested, "context_window": result.ContextWindow, "input_budget": result.InputBudget, "peak_input": result.PeakInput, "meter_method": result.MeterMethod,
 		"tools_exposed": result.ToolsExposed, "tool_runs": result.ToolRuns,
 		"answer_evidence_support": "not_evaluated",
 	}
