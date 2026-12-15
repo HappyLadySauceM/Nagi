@@ -159,7 +159,11 @@ func (r *Repo) ProfileDetail(ctx context.Context, request domain.ProfileConsoleQ
 // PortraitFacts applies the same live source restrictions as the entry list, independent of pagination.
 // PortraitFacts 与条目列表共用实时来源约束，独立于当前分页。
 func (r *Repo) PortraitFacts(ctx context.Context, q domain.ProfileConsoleQuery) ([]domain.PortraitFact, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id,COALESCE(category,''),content FROM (`+profileConsoleEntries(q.Kind)+`) eligible
+	return readPortraitFacts(ctx, r.pool, q)
+}
+
+func readPortraitFacts(ctx context.Context, reader factSourceQueryer, q domain.ProfileConsoleQuery) ([]domain.PortraitFact, error) {
+	rows, err := reader.Query(ctx, `SELECT id,COALESCE(category,''),content FROM (`+profileConsoleEntries(q.Kind)+`) eligible
  WHERE state='active' AND NOT archived AND NOT protected AND btrim(content)<>''
  ORDER BY pinned DESC,updated_at DESC,id LIMIT 500`, q.BotID, q.ID)
 	if err != nil {

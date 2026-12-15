@@ -75,6 +75,7 @@ SnowLuma 的 WS 服务端强制校验 token，不带或填错会被拒绝握手�
 | GET/PUT | `/api/v1/scopes` `/api/v1/scopes/{type}/{id}` | 作用域策略 |
 | GET | `/api/v1/memory-profiles` `/api/v1/memory-profiles/{kind}/{profile}` | 按账号读取个人与群档案 |
 | POST/PUT/PATCH | `/api/v1/memory-profiles/{kind}/{profile}/entries` 或指定条目 | 新增、纠正及维护档案记忆 |
+| POST | `/api/v1/knowledge/transfer/{export,preview,import}?bot_id=` | 管理员按同一机器人导出、预览和导入记忆与画像 |
 | GET | `/api/v1/metrics` | 消息、任务、决策、记忆聚合计数 |
 | GET | `/api/v1/tools` | 已注册工具、权限项与默认授予状态 |
 | GET | `/api/v1/intent/decisions(/{id})` | 决策记录与可解释步骤 |
@@ -87,6 +88,16 @@ SnowLuma 的 WS 服务端强制校验 token，不带或填错会被拒绝握手�
 `GET /api/v1/tools` 支持可选参数 `scope_kind=private|group`，按该会话类型返回每个工具的
 `Category`、`ScopeKinds`、`RiskLevel`、`Applicable` 与 `UnavailableReason`；不带参数时
 不做过滤，所有工具都按适用返回。
+
+## 从本地迁移记忆到集群
+
+1. 在本地控制台选择机器人，进入「知识与记忆 → 总览」，点击「导出记忆」下载 JSON 文件。
+2. 在已部署此功能的目标控制台选择同一 QQ 账号，检查对应群聊和私聊已开启消息存储、历史读取和记忆读写，并允许回复。
+3. 点击「导入记忆」选择文件。核对预览中的新增和跳过数量，再点击「确认导入」。确认时会重新检查目标库，以完成页的数量为准。
+
+只迁移可读、有证据的生效记忆、有效阶段与行为观察、近 90 天的互动关系、依据一致的画像摘要及关联入站文本。目标已有记录优先，冲突、过期或无权限的条目会跳过。重复导入不会覆盖目标记录，源端删除也不会同步到目标端。不会迁移完整聊天、账号配置、密钥或权限。
+
+文件含未加密的群聊和私聊原文。SHA-256 仅用于检查文件完整性，请只导入可信来源的文件，并在迁移后妥善清理。原始数据上限为 12 MiB，上传请求上限为 17 MiB。若集群入口返回 HTTP 413，请检查入口代理的请求体限制。
 
 ## 打开一个作用域的对话
 

@@ -14,12 +14,14 @@ import { ExtractionSettingsPanel } from '../knowledge/components/extraction-sett
 import { KnowledgeSummaryCards } from '../knowledge/components/knowledge-summary'
 import { MaintenanceJobs } from '../knowledge/components/maintenance-jobs'
 import { MemoryProfiles } from '../knowledge/components/memory-profiles'
+import { KnowledgeTransfer } from './knowledge-transfer'
 import { MemoryTabs } from '../knowledge/components/memory-tabs'
 
 export function MemoriesPage() {
   const { tab } = useSearch({ from: '/memories' })
   const navigate = useNavigate({ from: '/memories' })
-  const { selectedBotId } = useAccountContext()
+  const { selectedBotId, accounts } = useAccountContext()
+  const transferBot = selectedBotId ?? (accounts?.length === 1 ? accounts[0].expectedQq : undefined)
 
   const changeTab = (next: MemorySearch['tab']) => {
     void navigate({ search: { tab: next }, replace: true })
@@ -31,7 +33,7 @@ export function MemoriesPage() {
       <div id="memory-tab-panel" role="tabpanel" aria-labelledby={`memory-tab-${tab}`} tabIndex={0} className="space-y-4">
         {tab === 'overview' && (
           <section className="space-y-4">
-            <PageHeader title="总览" />
+            <PageHeader title="总览" actions={<KnowledgeTransfer key={transferBot} bot={transferBot} />} />
             <KnowledgeSummaryCards botId={selectedBotId} />
           </section>
         )}
