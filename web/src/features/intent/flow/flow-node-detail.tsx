@@ -38,6 +38,7 @@ import {
   dialogueActionRows,
   replyPlanRows,
   reasonText,
+  decisionSubjectLabels,
   subjectDiagnosticRows,
 } from './reason-text'
 
@@ -786,7 +787,7 @@ function DialogueEvidence({ node }: { node: IntentRunNode }) {
   )
 }
 
-function DialogueJudgment({ value, title, sources }: { value: unknown; title: string; sources?: unknown }) {
+function DialogueJudgment({ value, title, sources, labels }: { labels?: unknown; value: unknown; title: string; sources?: unknown }) {
   if (!isRecord(value)) return null
   const previous = isRecord(value.previous_task_effect) ? value.previous_task_effect : undefined
   const action = typeof value.action === 'string' ? toDialogueAction({
@@ -797,7 +798,7 @@ function DialogueJudgment({ value, title, sources }: { value: unknown; title: st
   return (
     <Section title={title}>
       <FieldGrid rows={[
-        ...subjectDiagnosticRows(value, sources),
+        ...subjectDiagnosticRows(value, sources, labels),
         ...(action ? dialogueActionRows(action) : [
           ['回合关系', sceneLabel(PARTICIPATION_RELATIONS, value.relation) ?? value.relation],
           ['回复需求', sceneLabel(PARTICIPATION_RESPONSE_NEEDS, value.response_need) ?? value.response_need],
@@ -809,7 +810,7 @@ function DialogueJudgment({ value, title, sources }: { value: unknown; title: st
   )
 }
 
-function DialogueDetail({ node }: { node: IntentRunNode }) {
+function DialogueDetail({ node, labels }: { node: IntentRunNode; labels?: unknown }) {
   const detail = node.detail
   switch (node.nodeId) {
     case 'preprocess':
@@ -837,7 +838,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           {typeof detail.InputLimit === 'number' && detail.InputLimit > 0 && (
             <FieldGrid rows={[['输入用量（tokens）', detail.InputUsed], ['输入预算（tokens）', detail.InputLimit]]} />
           )}
-          <DialogueJudgment value={detail.Judgment} title="模型首判原结论" />
+          <DialogueJudgment labels={labels} value={detail.Judgment} title="模型首判原结论" />
           <DialogueEvidence node={node} />
         </>
       )
@@ -864,7 +865,7 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           {typeof detail.InputLimit === 'number' && detail.InputLimit > 0 && (
             <FieldGrid rows={[['输入用量（tokens）', detail.InputUsed], ['输入预算（tokens）', detail.InputLimit]]} />
           )}
-          <DialogueJudgment value={detail.Judgment} title="模型复核原结论" />
+          <DialogueJudgment labels={labels} value={detail.Judgment} title="模型复核原结论" />
           <DialogueEvidence node={node} />
         </>
       )
@@ -889,11 +890,11 @@ function DialogueDetail({ node }: { node: IntentRunNode }) {
           {action ? (
             <Section title="最终采用的语义结论">
               <FieldGrid rows={[
-                ...subjectDiagnosticRows(detail.Judgment, detail.SubjectSources),
+                ...subjectDiagnosticRows(detail.Judgment, detail.SubjectSources, labels),
                 ...dialogueActionRows(action, !plan),
               ]} />
             </Section>
-          ) : <DialogueJudgment value={detail.Judgment} title="最终采用的语义结论" sources={detail.SubjectSources} />}
+          ) : <DialogueJudgment labels={labels} value={detail.Judgment} title="最终采用的语义结论" sources={detail.SubjectSources} />}
           {plan && <Section title="回复计划">
             <FieldGrid rows={replyPlanRows(plan)} />
           </Section>}
@@ -956,7 +957,7 @@ function NodeRunBody({
       <FieldGrid rows={conclusionRows} loose={contextSheet} />
     </Section>
   )
-  const detail = dialogueFlow ? <DialogueDetail node={runNode} /> : runNode.nodeId === 'policy' || node?.kind === 'policy'
+  const detail = dialogueFlow ? <DialogueDetail node={runNode} labels={decisionSubjectLabels(run)} /> : runNode.nodeId === 'policy' || node?.kind === 'policy'
     ? <PolicyDetail detail={runNode.detail} />
     : runNode.nodeId === 'preprocess' || node?.kind === 'preprocess'
       ? <PreprocessDetail detail={runNode.detail} />

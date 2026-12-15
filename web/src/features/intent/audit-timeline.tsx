@@ -68,6 +68,7 @@ const subjectOutcomes: Readonly<Record<string, string>> = {
 }
 
 type SubjectMaterial = {
+  alias?: string
   subject: string
   source: string
   outcome: string
@@ -82,14 +83,16 @@ function subjectMaterials(raw: unknown, confirmed: boolean, retained: boolean): 
   return raw.filter(isRecord).flatMap(item => {
     const source = subjectCodeLabel(subjectSources, item.source)
     if (!source) return []
-    const alias = retained ? subjectAliasLabel(item.alias) : undefined
+    const alias = retained && item.source === 'speaker' ? 'speaker'
+      : retained && item.source === 'same_group_member' && typeof item.alias === 'string' ? item.alias : undefined
     const subject = item.source === 'speaker' ? '当前发言人'
       : item.source === 'group' ? '当前群'
-        : item.source === 'unresolved' ? '待确认主体' : alias ?? '同群成员'
+        : item.source === 'unresolved' ? '待确认主体' : '同群成员'
     const outcome = item.source === 'unresolved' ? '主体不清'
       : !retained && item.outcome === 'matched' ? '未核验'
         : subjectCodeLabel(subjectOutcomes, item.outcome) ?? (item.queried === false ? '未查询' : '状态未记录')
     return [{
+      alias,
       subject,
       source,
       outcome,
@@ -102,7 +105,7 @@ function subjectMaterials(raw: unknown, confirmed: boolean, retained: boolean): 
   })
 }
 
-function SubjectMaterials({ materials, confirmed }: { materials: SubjectMaterial[]; confirmed: boolean }) {
+function SubjectMaterials({ materials, confirmed, labels }: { labels?: unknown; materials: SubjectMaterial[]; confirmed: boolean }) {
   if (materials.length === 0) return <p className="text-muted-foreground">本次没有按人取材。</p>
   return <div className="space-y-2">
     <h4 className="font-medium">{confirmed ? '送达后核对取材' : '按人取材'}</h4>
@@ -110,7 +113,7 @@ function SubjectMaterials({ materials, confirmed }: { materials: SubjectMaterial
       {materials.map((material, index) => (
         <li key={`${material.subject}-${material.source}-${index}`} className="space-y-1 rounded-md border px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="font-medium">{material.subject}</span>
+            <span className="font-medium">{subjectAliasLabel(material.alias, labels) ?? material.subject}</span>
             <span>{material.outcome}</span>
           </div>
           <p className="break-words text-xs text-muted-foreground">
@@ -134,7 +137,7 @@ type EvidenceEvent = {
   materialUseConfirmed: boolean
 }
 
-function renderEvidence(event: EvidenceEvent) {
+function renderEvidence(event: EvidenceEvent, labels?: unknown) {
   return <>
       {event.historyRequested && <p>聊天历史查询 · {event.historyAllowed ? '获准读取' : '当前不可查看'}</p>}
       {event.memoryReads.map(read => {
@@ -149,13 +152,13 @@ function renderEvidence(event: EvidenceEvent) {
             {strengths.length > 0 && ` · 依据类型 ${strengths.join('、')}`}
           </p>
         })}
-      {event.subjectMaterials && <SubjectMaterials materials={event.subjectMaterials} confirmed={event.materialUseConfirmed} />}
+      {event.subjectMaterials && <SubjectMaterials labels={labels} materials={event.subjectMaterials} confirmed={event.materialUseConfirmed} />}
       {event.answerEvidenceSupport && <p>回复是否受到证据支持 · 未核验</p>}
   </>
 }
 
-export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = false }: {
-  botId: number; jobId: number; decisionRunId?: string; evidenceOnly?: boolean
+export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnly = false }: {
+  botId: number; jobId: number; decisionRunId?: string; labels?: unknown; evidenceOnly?: boolean
 }) {
   const query = useQuery({
     queryKey: ['audit', 'runs', botId, jobId],
@@ -230,7 +233,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, evidenceOnly = fals
           <summary className="cursor-pointer">历史消息来源</summary>
           <p className="break-all text-muted-foreground">{event.historyIds.join('、')}</p>
         </details>}
-        {renderEvidence(event)}
+        {renderEvidence(event, labels)}
       </div>)}
     </section>
   }
