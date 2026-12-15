@@ -36,6 +36,9 @@ type Contact func(*sql.Selector)
 // Conversation is the predicate function for conversation builders.
 type Conversation func(*sql.Selector)
 
+// ConversationDigest is the predicate function for conversationdigest builders.
+type ConversationDigest func(*sql.Selector)
+
 // ForgottenMemory is the predicate function for forgottenmemory builders.
 type ForgottenMemory func(*sql.Selector)
 

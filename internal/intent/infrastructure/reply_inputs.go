@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	conversation "github.com/HappyLadySauceM/Nagi/internal/conversation/contracts"
 	"slices"
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
@@ -459,7 +460,7 @@ func (r *DecisionsRepo) withReplyDisclosure(ctx context.Context, task domain.Tas
 
 func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) error {
 	plan := task.ReplyPlan
-	if plan == nil || (plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) == 0) {
+	if plan == nil || (plan.DigestID == "" && plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) == 0) {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
@@ -470,7 +471,15 @@ func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) e
 			return err
 		}
 	}
-	if plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials) == 0 {
+	if plan.DigestID != "" {
+		var valid bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM conversation_digests d JOIN conversations c ON c.id=d.conversation_id
+ WHERE d.id=$1 AND d.revision=$2 AND d.speaker_id=$3 AND d.bot_id=$4 AND d.conversation_id=$5 AND `+conversation.DigestValidSQL+` FOR SHARE OF d)`, plan.DigestID, plan.DigestRevision, task.Message.SenderID, task.BotID, task.ConversationID).Scan(&valid)
+		if err != nil || !valid {
+			return errors.Join(contracts.ErrReplyInputPolicyChanged, err)
+		}
+	}
+	if plan.DigestID == "" && plan.Binding == nil && len(plan.TaskMaterials)+len(plan.HistoryMaterials) == 0 {
 		return nil
 	}
 	if plan.Binding != nil {

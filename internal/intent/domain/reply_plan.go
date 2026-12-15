@@ -125,6 +125,10 @@ type ReplyNeeds struct {
 }
 
 type ReplyPlan struct {
+	DigestID                                     string  `json:"-"`
+	DigestRevision                               int64   `json:"-"`
+	DigestText                                   string  `json:"-"`
+	DigestTokens                                 int     `json:"-"`
 	TopicEvidence                                []int64 `json:"-"`
 	SubjectResolution                            SubjectResolution
 	MemorySubjects                               []MemorySubject

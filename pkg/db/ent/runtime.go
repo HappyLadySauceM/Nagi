@@ -15,6 +15,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
@@ -262,6 +263,12 @@ func init() {
 	contactDescRemark := contactFields[4].Descriptor()
 	// contact.DefaultRemark holds the default value on creation for the remark field.
 	contact.DefaultRemark = contactDescRemark.Default.(string)
+	conversationdigestFields := nagi.ConversationDigest{}.Fields()
+	_ = conversationdigestFields
+	// conversationdigestDescUpdatedAt is the schema descriptor for updated_at field.
+	conversationdigestDescUpdatedAt := conversationdigestFields[13].Descriptor()
+	// conversationdigest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	conversationdigest.DefaultUpdatedAt = conversationdigestDescUpdatedAt.Default.(func() time.Time)
 	forgottenmemoryFields := nagi.ForgottenMemory{}.Fields()
 	_ = forgottenmemoryFields
 	// forgottenmemoryDescForgottenAt is the schema descriptor for forgotten_at field.

@@ -26,6 +26,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
@@ -104,6 +105,8 @@ type Client struct {
 	Contact *ContactClient
 	// Conversation is the client for interacting with the Conversation builders.
 	Conversation *ConversationClient
+	// ConversationDigest is the client for interacting with the ConversationDigest builders.
+	ConversationDigest *ConversationDigestClient
 	// ForgottenMemory is the client for interacting with the ForgottenMemory builders.
 	ForgottenMemory *ForgottenMemoryClient
 	// ForgottenMemoryOrigin is the client for interacting with the ForgottenMemoryOrigin builders.
@@ -223,6 +226,7 @@ func (c *Client) init() {
 	c.BotAccount = NewBotAccountClient(c.config)
 	c.Contact = NewContactClient(c.config)
 	c.Conversation = NewConversationClient(c.config)
+	c.ConversationDigest = NewConversationDigestClient(c.config)
 	c.ForgottenMemory = NewForgottenMemoryClient(c.config)
 	c.ForgottenMemoryOrigin = NewForgottenMemoryOriginClient(c.config)
 	c.GroupMember = NewGroupMemberClient(c.config)
@@ -374,6 +378,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		BotAccount:                    NewBotAccountClient(cfg),
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
+		ConversationDigest:            NewConversationDigestClient(cfg),
 		ForgottenMemory:               NewForgottenMemoryClient(cfg),
 		ForgottenMemoryOrigin:         NewForgottenMemoryOriginClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
@@ -452,6 +457,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		BotAccount:                    NewBotAccountClient(cfg),
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
+		ConversationDigest:            NewConversationDigestClient(cfg),
 		ForgottenMemory:               NewForgottenMemoryClient(cfg),
 		ForgottenMemoryOrigin:         NewForgottenMemoryOriginClient(cfg),
 		GroupMember:                   NewGroupMemberClient(cfg),
@@ -532,22 +538,22 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ForgottenMemory, c.ForgottenMemoryOrigin,
-		c.GroupMember, c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput,
-		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
-		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
-		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
-		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.MCPClient, c.MCPToolAudit, c.Memory,
-		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
-		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
-		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
-		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
-		c.MemorySharedPreference, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.Contact, c.Conversation, c.ConversationDigest, c.ForgottenMemory,
+		c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
+		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
+		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
+		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
+		c.IntentReplayEvaluation, c.IntentRuleActivation, c.IntentRuleEntry,
+		c.IntentRuleset, c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead,
+		c.MCPClient, c.MCPToolAudit, c.Memory, c.MemoryConsentEvent,
+		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
+		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.MemorySharedPreference,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
+		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -559,22 +565,22 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ForgottenMemory, c.ForgottenMemoryOrigin,
-		c.GroupMember, c.GroupSourceRecall, c.GroupTopic, c.GroupTopicInput,
-		c.GroupTopicRoute, c.GroupTopicRouteCandidate, c.InboundAttachment,
-		c.IntentDecision, c.IntentDecisionRun, c.IntentDecisionSnapshot,
-		c.IntentDecisionStep, c.IntentInteraction, c.IntentInteractionReceipt,
-		c.IntentInteractionTurn, c.IntentPromptVersion, c.IntentReplayEvaluation,
-		c.IntentRuleActivation, c.IntentRuleEntry, c.IntentRuleset, c.IntentRunEvent,
-		c.IntentSilence, c.IntentStreamHead, c.MCPClient, c.MCPToolAudit, c.Memory,
-		c.MemoryConsentEvent, c.MemoryConsentGrant, c.MemoryConsentProposal,
-		c.MemoryEvent, c.MemoryExtractionCursor, c.MemoryExtractionJob,
-		c.MemoryFactSource, c.MemoryMaintenanceJob, c.MemoryMaintenanceRun,
-		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
-		c.MemorySharedPreference, c.Message, c.MessageJob,
-		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.Contact, c.Conversation, c.ConversationDigest, c.ForgottenMemory,
+		c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
+		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
+		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
+		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
+		c.IntentReplayEvaluation, c.IntentRuleActivation, c.IntentRuleEntry,
+		c.IntentRuleset, c.IntentRunEvent, c.IntentSilence, c.IntentStreamHead,
+		c.MCPClient, c.MCPToolAudit, c.Memory, c.MemoryConsentEvent,
+		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
+		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
+		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
+		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.MemorySharedPreference,
+		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
+		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -603,6 +609,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Contact.mutate(ctx, m)
 	case *ConversationMutation:
 		return c.Conversation.mutate(ctx, m)
+	case *ConversationDigestMutation:
+		return c.ConversationDigest.mutate(ctx, m)
 	case *ForgottenMemoryMutation:
 		return c.ForgottenMemory.mutate(ctx, m)
 	case *ForgottenMemoryOriginMutation:
@@ -2449,6 +2457,139 @@ func (c *ConversationClient) mutate(ctx context.Context, m *ConversationMutation
 		return (&ConversationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Conversation mutation op: %q", m.Op())
+	}
+}
+
+// ConversationDigestClient is a client for the ConversationDigest schema.
+type ConversationDigestClient struct {
+	config
+}
+
+// NewConversationDigestClient returns a client for the ConversationDigest from the given config.
+func NewConversationDigestClient(c config) *ConversationDigestClient {
+	return &ConversationDigestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `conversationdigest.Hooks(f(g(h())))`.
+func (c *ConversationDigestClient) Use(hooks ...Hook) {
+	c.hooks.ConversationDigest = append(c.hooks.ConversationDigest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `conversationdigest.Intercept(f(g(h())))`.
+func (c *ConversationDigestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ConversationDigest = append(c.inters.ConversationDigest, interceptors...)
+}
+
+// Create returns a builder for creating a ConversationDigest entity.
+func (c *ConversationDigestClient) Create() *ConversationDigestCreate {
+	mutation := newConversationDigestMutation(c.config, OpCreate)
+	return &ConversationDigestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ConversationDigest entities.
+func (c *ConversationDigestClient) CreateBulk(builders ...*ConversationDigestCreate) *ConversationDigestCreateBulk {
+	return &ConversationDigestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ConversationDigestClient) MapCreateBulk(slice any, setFunc func(*ConversationDigestCreate, int)) *ConversationDigestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ConversationDigestCreateBulk{err: fmt.Errorf("calling to ConversationDigestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ConversationDigestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ConversationDigestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ConversationDigest.
+func (c *ConversationDigestClient) Update() *ConversationDigestUpdate {
+	mutation := newConversationDigestMutation(c.config, OpUpdate)
+	return &ConversationDigestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ConversationDigestClient) UpdateOne(_m *ConversationDigest) *ConversationDigestUpdateOne {
+	mutation := newConversationDigestMutation(c.config, OpUpdateOne, withConversationDigest(_m))
+	return &ConversationDigestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ConversationDigestClient) UpdateOneID(id uuid.UUID) *ConversationDigestUpdateOne {
+	mutation := newConversationDigestMutation(c.config, OpUpdateOne, withConversationDigestID(id))
+	return &ConversationDigestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ConversationDigest.
+func (c *ConversationDigestClient) Delete() *ConversationDigestDelete {
+	mutation := newConversationDigestMutation(c.config, OpDelete)
+	return &ConversationDigestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ConversationDigestClient) DeleteOne(_m *ConversationDigest) *ConversationDigestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ConversationDigestClient) DeleteOneID(id uuid.UUID) *ConversationDigestDeleteOne {
+	builder := c.Delete().Where(conversationdigest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ConversationDigestDeleteOne{builder}
+}
+
+// Query returns a query builder for ConversationDigest.
+func (c *ConversationDigestClient) Query() *ConversationDigestQuery {
+	return &ConversationDigestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeConversationDigest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ConversationDigest entity by its id.
+func (c *ConversationDigestClient) Get(ctx context.Context, id uuid.UUID) (*ConversationDigest, error) {
+	return c.Query().Where(conversationdigest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ConversationDigestClient) GetX(ctx context.Context, id uuid.UUID) *ConversationDigest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ConversationDigestClient) Hooks() []Hook {
+	return c.hooks.ConversationDigest
+}
+
+// Interceptors returns the client interceptors.
+func (c *ConversationDigestClient) Interceptors() []Interceptor {
+	return c.inters.ConversationDigest
+}
+
+func (c *ConversationDigestClient) mutate(ctx context.Context, m *ConversationDigestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ConversationDigestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ConversationDigestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ConversationDigestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ConversationDigestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ConversationDigest mutation op: %q", m.Op())
 	}
 }
 
@@ -10318,15 +10459,15 @@ type (
 	hooks struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ForgottenMemory, ForgottenMemoryOrigin, GroupMember, GroupSourceRecall,
-		GroupTopic, GroupTopicInput, GroupTopicRoute, GroupTopicRouteCandidate,
-		InboundAttachment, IntentDecision, IntentDecisionRun, IntentDecisionSnapshot,
-		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
-		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit, Memory,
-		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
-		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin, GroupMember,
+		GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
+		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
+		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
+		IntentReplayEvaluation, IntentRuleActivation, IntentRuleEntry, IntentRuleset,
+		IntentRunEvent, IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit,
+		Memory, MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryEvent, MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
 		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
 		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
 		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
@@ -10336,15 +10477,15 @@ type (
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
 		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ForgottenMemory, ForgottenMemoryOrigin, GroupMember, GroupSourceRecall,
-		GroupTopic, GroupTopicInput, GroupTopicRoute, GroupTopicRouteCandidate,
-		InboundAttachment, IntentDecision, IntentDecisionRun, IntentDecisionSnapshot,
-		IntentDecisionStep, IntentInteraction, IntentInteractionReceipt,
-		IntentInteractionTurn, IntentPromptVersion, IntentReplayEvaluation,
-		IntentRuleActivation, IntentRuleEntry, IntentRuleset, IntentRunEvent,
-		IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit, Memory,
-		MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal, MemoryEvent,
-		MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
+		ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin, GroupMember,
+		GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
+		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
+		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
+		IntentReplayEvaluation, IntentRuleActivation, IntentRuleEntry, IntentRuleset,
+		IntentRunEvent, IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit,
+		Memory, MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
+		MemoryEvent, MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
 		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
 		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
 		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
