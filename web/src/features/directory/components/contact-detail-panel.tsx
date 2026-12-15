@@ -53,8 +53,8 @@ export function ContactDetailPanel({ selection }: { selection?: DirectorySelecti
 
   return (
     <>
-      <div className="p-5 sm:p-7">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
+      <div className="flex min-h-0 flex-1 flex-col p-5 sm:p-7">
+        <header className="flex shrink-0 flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
           <div className="flex min-w-0 items-center gap-4">
             <Avatar id={selection.id} kind={isGroup ? 'group' : 'user'} name={title} size="lg" />
             <div className="min-w-0"><h2 className="line-clamp-2 break-words text-xl font-semibold">{title}</h2><p className="mt-1 font-mono text-meta text-muted-foreground">{isGroup ? '群号' : 'QQ'} {selection.id}</p></div>
