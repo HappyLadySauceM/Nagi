@@ -64,6 +64,17 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if proposal.Kind == domain.EvidenceFact && !groupFact {
 		proposal.Kind = domain.EvidenceObservation
 	}
+	term := strings.HasPrefix(category, termPrefix)
+	if term {
+		word := strings.TrimSpace(strings.TrimPrefix(category, termPrefix))
+		meaning := strings.TrimSpace(proposal.Value)
+		if !groupFact || word == "" || meaning == "" || word == meaning || !strings.Contains(evidence, word) || !strings.Contains(evidence, meaning) {
+			return false, false, "", nil
+		}
+		category = termPrefix + strings.ToLower(word)
+		item.Content = word + " 指 " + meaning
+		proposal.Value = meaning
+	}
 	lookupValue := item.Content
 	if selfReport && strings.TrimSpace(proposal.Value) != "" {
 		lookupValue = proposal.Value
@@ -81,7 +92,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	status := domain.StatusCandidate
 	review := item.LearningReview
 	conflict := review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict
-	if (selfReport || groupFact) && !conflict && proposal.Action != "correct" {
+	if !term && (selfReport || groupFact) && !conflict && proposal.Action != "correct" {
 		status = domain.StatusActive
 	}
 	if personal || relationship {
@@ -89,7 +100,9 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 		item.OwnerKey = scope.ConversationID
 	}
 	var existingStatus domain.Status
-	if selfReport || groupFact {
+	if term {
+		id, existingStatus, err = txTermDuplicate(ctx, tx, scope, category, proposal.Value)
+	} else if selfReport || groupFact {
 		id, existingStatus, err = findLearningDuplicate(ctx, tx,
 			learningComparisonArgs(scope, item, proposal.Kind, lookupValue), item.LearningReview)
 	} else {
@@ -156,7 +169,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			id, item.BotID, item.Visibility, item.OwnerKey, item.Content, category, proposal.Kind,
 			item.Source, source.ID, sender, item.SubjectType, item.SubjectID, item.Confidence, status, scope.ConversationID,
 			personal, selfReport && proposal.Explicit, selfReport && proposal.Protected, evidence, proposal.Value,
-			conflict || proposal.Action == "correct", memoryNullableTime(expires))
+			!term && conflict || proposal.Action == "correct", memoryNullableTime(expires))
 		if err != nil {
 			return false, false, "", err
 		}
@@ -179,7 +192,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 	if err = insertFactSource(ctx, tx, id, source.ID, scope.AuthorizationEventID, expires); err != nil {
 		return false, false, "", err
 	}
-	if duplicate && (selfReport || groupFact) {
+	if duplicate && !term && (selfReport || groupFact) {
 		var specificityChange int
 		if review != nil && review.Match != nil && review.Match.Relation == domain.LearningRefinement {
 			switch review.Match.MoreSpecific {
@@ -198,7 +211,7 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 	}
-	if review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict {
+	if !term && review != nil && review.Match != nil && review.Match.Relation == domain.LearningConflict {
 		if err := markLearningConflict(ctx, tx, id, review.Match.Fact.ID); err != nil {
 			return false, false, "", err
 		}
@@ -231,5 +244,8 @@ func (r *Repo) storeLearnedMemory(ctx context.Context, tx *db.Tx, scope domain.E
 			return false, false, "", err
 		}
 	}
-	return !duplicate, duplicate, id, nil
+	if term {
+		err = refreshTermConsensus(ctx, tx, item.BotID, source.ID)
+	}
+	return !duplicate, duplicate, id, err
 }

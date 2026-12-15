@@ -19,6 +19,9 @@ func (r *Repo) AfterSourceRecall(ctx context.Context, tx *db.Tx, botID, sourceMe
 	if err := LockMemoryMutation(ctx, tx, botID); err != nil {
 		return err
 	}
+	if err := refreshTermConsensus(ctx, tx, botID, sourceMessageID); err != nil {
+		return err
+	}
 	if err := refreshLearningRefinements(ctx, tx, botID, sourceMessageID); err != nil {
 		return err
 	}
