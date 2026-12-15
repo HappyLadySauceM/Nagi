@@ -35,7 +35,7 @@ export function ContactTabs({ botId, kind, id, groupId, children }: ContactTabsP
       {tab === 'info' ? children : tab === 'history' ? (
         <ContactHistory key={evidence?.message ?? 'latest'} botId={botId} kind={kind} id={id} groupId={groupId} evidence={evidence} />
       ) : (
-        <ProfileDetails key={`${botId}-${kind}-${id}`} botId={botId} kind={kind} id={String(id)} portrait={tab === 'portrait'}
+        <ProfileDetails key={`${botId}-${kind}-${id}-${tab}`} botId={botId} kind={kind} id={String(id)} portrait={tab === 'portrait'}
           onLocate={(conversation, message) => { locate({ conversation, message }); setTab('history') }} />
       )}
     </>

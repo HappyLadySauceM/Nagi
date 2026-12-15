@@ -80,7 +80,7 @@ function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
     queryFn: async ({ signal }) => changes.parse(await apiRequest(
       `/api/v1/memory-maintenance/changes?kind=personal&bot_id=${bot}&view=${corrections ? 'corrections' : 'observations'}`, { signal })),
   })
-  if (id) return <ProfileDetails botId={bot} kind="personal" id={id} portrait onBack={() => setId('')} />
+  if (id) return <ProfileDetails botId={bot} kind="personal" id={id} manageObservations={!corrections} initialArchive={corrections} onBack={() => setId('')} />
   return (
     <section className="rounded-lg border bg-card px-5">
       <div className="flex items-center justify-between py-3">
@@ -93,10 +93,10 @@ function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
             <li className="flex flex-wrap items-center justify-between gap-3 py-4" key={i}>
               <div className="min-w-0 space-y-1 break-words">
                 <div className="text-meta text-muted-foreground">{reasons[row.action] ?? row.action} · {formatDateTime(row.at)}</div>
-                <p>{row.content}</p>
+                {!corrections && <p>{row.content}</p>}
                 <p className="break-all text-meta text-muted-foreground">{row.user} · 来源消息 {row.source} · 会话 {row.conversation}</p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setId(row.user)}>查看画像</Button>
+              <Button variant="outline" size="sm" onClick={() => setId(row.user)}>{corrections ? '历史归档记忆' : '查看与管理'}</Button>
             </li>
           ))}</ul>}
     </section>

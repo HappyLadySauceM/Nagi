@@ -1,4 +1,4 @@
-import { SocialPortrait } from './social-portrait'
+import { ObservationManager, SocialPortrait } from './social-portrait'
 import { socialView } from './social-view'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -193,12 +193,14 @@ function ProfileBrowser({ botId }: { botId: number }) {
   )
 }
 
-export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: {
+export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObservations, initialArchive, onLocate }: {
   botId: number
   kind: ProfileKind
   id: string
   onBack?: () => void
   portrait?: boolean
+  manageObservations?: boolean
+  initialArchive?: boolean
   onLocate?: (conversation: string, message: string) => void
 }) {
   const [page, setPage] = useState(1)
@@ -207,12 +209,15 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
   const [editor, setEditor] = useState<ProfileEntry | 'new'>()
   const [history, setHistory] = useState<ProfileEntry>()
   const client = useQueryClient()
+  const [archived, setArchived] = useState(!!initialArchive)
+  const view = portrait ? 'portrait' : manageObservations ? 'observations' : archived ? 'archived' : 'current'
+  const entries = !portrait && !manageObservations
   const path = `${endpoint}/${kind}/${id}`
   const profile = useQuery({
-    queryKey: ['memory-profiles', botId, kind, id, 'detail', page, limit],
+    queryKey: ['memory-profiles', botId, kind, id, 'detail', view, page, limit],
     staleTime: 0,
     gcTime: 0,
-    queryFn: ({ signal }) => apiRequest(path + toQueryString({ bot_id: botId, page, limit }), { signal })
+    queryFn: ({ signal }) => apiRequest(path + toQueryString({ bot_id: botId, page, limit, view }), { signal })
       .then((raw) => decode(detailPage, raw)),
   })
   const profileMissing = profile.error instanceof ApiError && profile.error.kind === 'not-found' && profile.error.detail === 'missing'
@@ -229,8 +234,10 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
         },
       },
     ),
-    onSuccess: async () => {
+    onSuccess: async (_, { action }) => {
       setPending(undefined)
+      const leavesView = action === 'archive' || action === 'restore' || action === 'delete'
+      if (leavesView && profile.data?.items.length === 1 && page > 1) setPage(page - 1)
       await client.invalidateQueries({ queryKey: ['memory-profiles', botId] })
       await client.invalidateQueries({ queryKey: ['knowledge', 'summary', botId] })
       toast.success('记忆状态已更新')
@@ -248,8 +255,8 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
         <h2 className="text-base font-medium">{profileLabels[kind]} · {id}</h2>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
-          {onBack && <Button variant="outline" size="sm" onClick={onBack}>返回档案列表</Button>}
-          {!portrait && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
+          {onBack && <Button variant="outline" size="sm" onClick={onBack}>{manageObservations || initialArchive ? '返回维护列表' : '返回档案列表'}</Button>}
+          {entries && !archived && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
         </div>
       </div>
       {profile.isLoading ? <FeedbackState variant="loading" /> : null}
@@ -271,98 +278,109 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
               ) : <p className="text-sm text-muted-foreground">{kind === 'group' ? '暂无群聊画像' : '暂无用户画像'}</p>}
             </section>
           )}
-          {portrait && profile.data.social && <SocialPortrait data={profile.data.social} path={path} botId={botId} onLocate={onLocate} />}
-          {profile.data.total > 0 ? (
+          {manageObservations && (profile.data.social
+            ? <ObservationManager data={profile.data.social} botId={botId} path={path} />
+            : <FeedbackState variant="empty" title="暂无行为观察" />)}
+          {portrait && profile.data.social && <SocialPortrait data={profile.data.social} group={kind === 'group'} botId={botId} onLocate={onLocate} />}
+          {entries && <section className="space-y-3">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="记忆范围">
+              {[false, true].map(history => (
+                <Button key={String(history)} size="sm" variant={archived === history ? 'secondary' : 'ghost'}
+                  aria-pressed={archived === history} onClick={() => { setArchived(history); setPage(1) }}>
+                  {history ? `历史归档记忆（${profile.data.archived}）` : '当前记忆'}
+                </Button>
+              ))}
+            </div>
             <p className="text-meta text-muted-foreground">
-              已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 已归档 {profile.data.archived} 条 · 容量 {profile.data.capacity} 条
+              {archived ? '已归档条目不参与日常回复。' : `已生效 ${profile.data.active} 条 · 候选 ${profile.data.candidate} 条 · 容量 ${profile.data.capacity} 条`}
             </p>
-          ) : null}
-          {profile.data.items.length === 0 ? (
-            portrait && profile.data.social ? null : <FeedbackState variant="empty" title="此页没有可见条目" />
-          ) : (
-            <ul className="divide-y divide-border/60">
-              {profile.data.items.map((item) => {
-                const candidate = item.state === 'candidate' || item.state === 'disputed'
-                return <li key={item.id} className="space-y-2 py-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
-                      {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
-                    </Badge>
-                    {item.sharing_state && <Badge variant="secondary">{sharingLabels[item.sharing_state]}</Badge>}
-                    {item.corrected && <Badge variant="secondary">已纠正</Badge>}
-                    {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
-                    {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
-                    {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
-                    {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
-                    {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
-                  </div>
-                  {candidate ? <p className="text-meta text-muted-foreground">候选暂不参与召回。</p>
-                    : <p className="break-words text-body">{item.content}</p>}
-                  <p className="text-meta text-muted-foreground">
-                    {kind === 'group' ? '来源群' : item.source_kind === 'group' ? '发言人 · 来源群' : '来源私聊'} {item.source_id}
-                    {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
-                    {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {item.evidence_kind && <span className="text-meta">证据类型：{evidenceKinds[item.evidence_kind] ?? item.evidence_kind}</span>}
-                    {item.source_conversation_id && <span className="break-all text-meta">来源会话：{item.source_conversation_id}</span>}
-                  </div>
-                  {item.evidence.length > 0 && (
-                    <details className="rounded-md border border-border/60 px-3 py-2 text-meta">
-                      <summary className="cursor-pointer">证据消息（{item.evidence.length}）</summary>
-                      <ul className="mt-2 space-y-2">
-                        {item.evidence.map((source) => (
-                          <li key={source.message_id}>
-                            <span>消息 {source.message_id}</span>
-                            {onLocate && item.source_conversation_id && source.snippet && (
-                              <Button size="sm" variant="ghost" onClick={() => onLocate(item.source_conversation_id, source.message_id)}>定位对话</Button>
-                            )}
-                            {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
-                            {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    {!candidate && <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>}
-                    {item.editable && (
-                      <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
+            {profile.data.items.length === 0 ? (
+              <FeedbackState variant="empty" title={archived ? '暂无历史归档记忆' : '暂无当前记忆'} />
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {profile.data.items.map((item) => {
+                  const candidate = item.state === 'candidate' || item.state === 'disputed'
+                  return <li key={item.id} className="space-y-2 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
+                        {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
+                      </Badge>
+                      {item.sharing_state && <Badge variant="secondary">{sharingLabels[item.sharing_state]}</Badge>}
+                      {item.corrected && <Badge variant="secondary">已纠正</Badge>}
+                      {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
+                      {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
+                      {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
+                      {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
+                      {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
+                    </div>
+                    {candidate ? <p className="text-meta text-muted-foreground">候选暂不参与召回。</p>
+                      : <p className="break-words text-body">{item.content}</p>}
+                    <p className="text-meta text-muted-foreground">
+                      {kind === 'group' ? '来源群' : item.source_kind === 'group' ? '发言人 · 来源群' : '来源私聊'} {item.source_id}
+                      {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
+                      {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {item.evidence_kind && <span className="text-meta">证据类型：{evidenceKinds[item.evidence_kind] ?? item.evidence_kind}</span>}
+                      {item.source_conversation_id && <span className="break-all text-meta">来源会话：{item.source_conversation_id}</span>}
+                    </div>
+                    {item.evidence.length > 0 && (
+                      <details className="rounded-md border border-border/60 px-3 py-2 text-meta">
+                        <summary className="cursor-pointer">证据消息（{item.evidence.length}）</summary>
+                        <ul className="mt-2 space-y-2">
+                          {item.evidence.map((source) => (
+                            <li key={source.message_id}>
+                              <span>消息 {source.message_id}</span>
+                              {onLocate && item.source_conversation_id && source.snippet && (
+                                <Button size="sm" variant="ghost" onClick={() => onLocate(item.source_conversation_id, source.message_id)}>定位对话</Button>
+                              )}
+                              {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
+                              {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     )}
-                    {!candidate && <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={change.isPending || (item.archived ? !item.restorable : item.pinned || item.protected)}
-                      title={item.archived && !item.restorable ? '当前条目无法恢复' : undefined}
-                      onClick={() => setPending({ action: item.archived ? 'restore' : 'archive', entry: item })}
-                    >
-                      {item.archived ? '恢复' : '归档'}
-                    </Button>}
-                    {!candidate && !item.archived && (
-                      <Button size="sm" variant="outline" disabled={change.isPending}
-                        onClick={() => setPending({ action: item.pinned ? 'unpin' : 'pin', entry: item })}>
-                        {item.pinned ? '取消固定' : '固定'}
+                    <div className="flex flex-wrap gap-2">
+                      {!candidate && <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>}
+                      {item.editable && (
+                        <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
+                      )}
+                      {!candidate && <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={change.isPending || (item.archived ? !item.restorable : item.pinned || item.protected)}
+                        title={item.archived && !item.restorable ? '当前条目无法恢复' : undefined}
+                        onClick={() => setPending({ action: item.archived ? 'restore' : 'archive', entry: item })}
+                      >
+                        {item.archived ? '恢复' : '归档'}
+                      </Button>}
+                      {!candidate && !item.archived && (
+                        <Button size="sm" variant="outline" disabled={change.isPending}
+                          onClick={() => setPending({ action: item.pinned ? 'unpin' : 'pin', entry: item })}>
+                          {item.pinned ? '取消固定' : '固定'}
+                        </Button>
+                      )}
+                      {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
+                        <Button size="sm" variant="outline" disabled={change.isPending}
+                          onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
+                          关闭同群分享
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" disabled={change.isPending}
+                        onClick={() => setPending({ action: 'delete', entry: item })}>
+                        永久删除
                       </Button>
-                    )}
-                    {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
-                      <Button size="sm" variant="outline" disabled={change.isPending}
-                        onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
-                        关闭同群分享
-                      </Button>
-                    )}
-                    <Button size="sm" variant="ghost" disabled={change.isPending}
-                      onClick={() => setPending({ action: 'delete', entry: item })}>
-                      永久删除
-                    </Button>
-                  </div>
-                </li>
-              })}
-            </ul>
-          )}
-          {profile.data.total > 0 || page > 1 ? (
-            <Pagination total={profile.data.total} page={page} limit={limit} itemLabel="条可见记忆"
-              onPageChange={setPage} onLimitChange={(size) => { setLimit(size); setPage(1) }} />
-          ) : null}
+                    </div>
+                  </li>
+                })}
+              </ul>
+            )}
+            {profile.data.total > 0 || page > 1 ? (
+              <Pagination total={profile.data.total} page={page} limit={limit} itemLabel="条可见记忆"
+                onPageChange={setPage} onLimitChange={(size) => { setLimit(size); setPage(1) }} />
+            ) : null}
+          </section>}
         </>
       )}
       {editor && (

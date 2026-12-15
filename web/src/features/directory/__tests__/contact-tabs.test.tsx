@@ -35,7 +35,7 @@ it('只读取 Agent 已生成的画像，切换群聊后不会展示前一个用
   expect(fetcher).toHaveBeenCalledTimes(2)
 })
 
-it('只有交流印象时可查看证据与关系，切换用户后清空旧画像', async () => {
+it('画像只展示交流印象和关系，切换用户后清空旧画像', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify({
     code: 200, message: 'success',
     data: {
@@ -59,11 +59,41 @@ it('只有交流印象时可查看证据与关系，切换用户后清空旧画�
   const { rerender } = render(view(42))
   fireEvent.click(screen.getByText('用户画像'))
   await screen.findByText('对方常主动帮忙。')
-  fireEvent.click(screen.getByText('行为证据（1）'))
-  expect(screen.getByText('定位对话')).toBeVisible()
-  fireEvent.click(screen.getByText(/互动关系/))
+  expect(screen.queryByText(/行为证据|近期变化|纠正为/)).toBeNull()
+  expect(screen.getByText('11 次互动 · 3 天 · 1 个群')).toBeVisible()
+  expect(screen.getByText('查看互动 · 群 300')).toBeVisible()
   expect(screen.getByText(/42 ↔ 助手/)).toBeVisible()
   rerender(view(43))
   await screen.findByText('暂无用户画像')
   expect(screen.queryByText('对方常主动帮忙。')).toBeNull()
+})
+
+it('画像不展示记忆，历史归档记忆按需读取，切回当前记忆清空归档', async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    const archived = url.includes('view=archived')
+    const data = {
+      active: 1, archived: 1, total: 1, capacity: 30, portrait: { summary: '爱玩游戏', count: 1 },
+      items: [{
+        id: 'entry', content: archived ? '旧设备' : '游戏偏好原文', category: '兴趣', source_kind: 'group',
+        source_id: '300', source_conversation_id: 'conv', evidence_kind: 'self_report', evidence: [],
+        portable: false, editable: false, protected: false, pinned: false, archived, archive_reason: '',
+        archive_previous_status: '', restorable: false, purge_after: null, updated_at: '2026-12-01T12:00:00Z',
+      }],
+    }
+    return new Response(JSON.stringify({ code: 200, message: 'success', data }), { headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ContactTabs botId={12} id={42} kind="personal" /></QueryClientProvider>)
+  await screen.findByText('爱玩游戏')
+  expect(screen.queryByText(/游戏偏好原文|历史归档记忆|演进历史/)).toBeNull()
+  fireEvent.click(screen.getByText('记忆条目'))
+  await screen.findByText('游戏偏好原文')
+  expect(fetcher.mock.calls.some(([url]) => url.includes('view=archived'))).toBe(false)
+  fireEvent.click(screen.getByText(/历史归档记忆/))
+  await screen.findByText('旧设备')
+  expect(screen.queryByText('游戏偏好原文')).toBeNull()
+  fireEvent.click(screen.getByText('当前记忆'))
+  await screen.findByText('游戏偏好原文')
+  expect(screen.queryByText('旧设备')).toBeNull()
 })
