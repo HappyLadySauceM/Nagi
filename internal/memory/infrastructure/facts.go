@@ -266,6 +266,20 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 	}
 	local := make([]contracts.ReadDependency, 0, len(reads))
 	for _, read := range reads {
+		if read.ImpressionUserID != 0 {
+			var matches bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM messages WHERE id=$1 AND bot_id=$2 AND sender_id=$3 AND conversation_id=$4::uuid AND direction='incoming' AND control_kind='')`, scope.InboundMessageID, scope.BotID, read.ImpressionUserID, scope.ConversationID).Scan(&matches); err != nil || !matches {
+				return false, err
+			}
+			if !scope.AllowHistoryRead {
+				return false, nil
+			}
+			s, err := readImpression(ctx, tx.QueryRowContext, contracts.ProfileRequest{BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID, UserID: read.ImpressionUserID})
+			if err != nil || s.Version == "" || s.Version != read.ID {
+				return false, err
+			}
+			continue
+		}
 		if read.SharedPreference != nil {
 			valid, err := validateDeliverySharedPreference(ctx, tx, scope, read)
 			if err != nil || !valid {

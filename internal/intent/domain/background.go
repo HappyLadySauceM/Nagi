@@ -11,6 +11,7 @@ type BackgroundEvidence struct {
 }
 
 type BackgroundParticipantEvidence struct {
+	ImpressionVersion string `json:",omitempty"`
 	Alias             string
 	Binding           string
 	DisplayNameDigest string `json:",omitempty"`

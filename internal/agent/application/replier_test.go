@@ -2821,3 +2821,32 @@ func TestHistoryOnlyPlanLimitsTools(t *testing.T) {
 		t.Fatal("ambiguous subject granted tools")
 	}
 }
+
+type impressionFixture struct{ fakeMemoryReader }
+
+func (*impressionFixture) ImpressionSnapshot(_ context.Context, req memorycontracts.ProfileRequest) (memorycontracts.Impression, error) {
+	if req.ConversationID != "conv-1" || req.UserID != 200 {
+		return memorycontracts.Impression{}, nil
+	}
+	return memorycontracts.Impression{Text: "对方习惯开门见山", Version: "v1"}, nil
+}
+func TestReplySocialImpression(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		runtime := &fakeRuntime{text: "好的"}
+		policies := enabledGroupPolicy()
+		if allowed {
+			policies = memoryReadGroupPolicy()
+		}
+		r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+		r.memory = &impressionFixture{}
+		task := groupTaskForAgent()
+		task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleCompleteTask, Action: "answer"}
+		if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		messages := runtime.req.Messages
+		if len(messages) < 2 || !messages[len(messages)-1].CurrentInbound || strings.Contains(messages[1].Content, "开门见山") != allowed {
+			t.Fatal(messages)
+		}
+	}
+}

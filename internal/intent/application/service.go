@@ -1251,6 +1251,9 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		count := len(evidence.Memories)
 		if evidence.Participant != nil {
 			count += len(evidence.Participant.Profile) + len(evidence.Participant.Core)
+			if evidence.Participant.ImpressionVersion != "" {
+				count++
+			}
 		}
 		auditDecision["SemanticBackground"] = map[string]any{
 			"Version": evidence.Version, "RoleLayers": evidence.RoleLayers, "RoleKnown": evidence.RoleHash != "",
