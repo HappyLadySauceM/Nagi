@@ -114,6 +114,13 @@ func (h *Handler) profileDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	query.View = r.URL.Query().Get("view")
+	switch query.View {
+	case "", "current", "archived", "portrait", "observations":
+	default:
+		common.WriteFailure(w, http.StatusBadRequest, "invalid profile view")
+		return
+	}
 	result, err := h.svcCtx.Memory.ProfileDetail(r.Context(), query)
 	if err != nil {
 		writeProfileError(w, err)
@@ -147,7 +154,7 @@ func (h *Handler) changeProfileEntry(w http.ResponseWriter, r *http.Request) {
 	switch body.Action {
 	case domain.MemoryArchive, domain.MemoryRestore, domain.MemoryPin, domain.MemoryUnpin, domain.MemoryForget:
 	case domain.MemoryDisableSharing:
-		if query.Kind != "personal" || body.SourceKind != "group" {
+		if query.Kind != "personal" {
 			common.WriteFailure(w, http.StatusBadRequest, "invalid sharing source")
 			return
 		}
@@ -220,4 +227,37 @@ func (h *Handler) writeProfileEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	common.WriteSuccess(w, map[string]string{"id": id})
+}
+
+func (h *Handler) changeObservation(w http.ResponseWriter, r *http.Request) {
+	query, ok := h.profileQuery(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("entry"))
+	var edit domain.ObservationEdit
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err != nil || decoder.Decode(&edit) != nil || decoder.Decode(new(any)) != io.EOF || edit.Revision < 1 {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid observation")
+		return
+	}
+	if err = h.svcCtx.Memory.ChangeObservation(r.Context(), query, id, edit); err != nil {
+		writeProfileError(w, err)
+		return
+	}
+	common.WriteSuccess(w, struct{}{})
+}
+
+func (h *Handler) learningChanges(w http.ResponseWriter, r *http.Request) {
+	q, ok := h.profileQuery(w, r)
+	if !ok {
+		return
+	}
+	result, err := h.svcCtx.Memory.LearningChanges(r.Context(), q.BotID, r.URL.Query().Get("view") == "corrections")
+	if err != nil {
+		writeProfileError(w, err)
+		return
+	}
+	common.WriteSuccess(w, result)
 }

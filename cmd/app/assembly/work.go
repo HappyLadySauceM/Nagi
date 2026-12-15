@@ -480,11 +480,16 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 					for _, delay := range extraction.RetryDelays {
 						delays = append(delays, delay.D())
 					}
+					tokens, wait := 4096, 30
+					if live.Extraction != nil && live.Extraction.TokenBudget > 0 {
+						tokens = live.Extraction.TokenBudget
+						wait = live.Extraction.WaitMinutes
+					}
 					return memoryapp.ExtractionWorkerOptions{
 						SettingsRevision: snapshot.Version,
-						Enabled:          func() bool { return extraction.Enabled },
-						Concurrency:      extraction.Concurrency, BatchMaxMessages: extraction.BatchMaxMessages,
-						BatchMaxRunes: extraction.BatchMaxRunes, MaxWait: extraction.MaxWait.D(),
+						Enabled:          func() bool { return live.AI.Enabled && extraction.Enabled },
+						Concurrency:      extraction.Concurrency, BatchMaxMessages: 1000, TokenBudget: tokens,
+						BatchMaxRunes: 65536, MaxWait: time.Duration(wait) * time.Minute,
 						PollInterval: extraction.PollInterval.D(), MaxAttempts: extraction.MaxAttempts,
 						RetryDelays: delays, Lease: extraction.LeaseDuration.D(),
 						BotName: func() string { return live.Role.BotName },

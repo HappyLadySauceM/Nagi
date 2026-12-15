@@ -376,6 +376,9 @@ func filterSemanticMemories(participant *domain.ParticipantContext, evidence *do
 		}
 		*proof = kept
 	}
+	// Historical previews cannot use an impression derived from later messages.
+	// 历史预览不能使用之后的消息形成的印象。
+	evidence.Participant.ImpressionVersion = ""
 	participant.Memories = selected
 }
 

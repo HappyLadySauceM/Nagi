@@ -9,6 +9,7 @@ import (
 	"errors"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"slices"
+	"strconv"
 	"time"
 
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
@@ -24,7 +25,8 @@ var errParticipationReplayChanged = errors.New("intent: participation replay inp
 
 const (
 	dialogueFirstTimeout  = 8 * time.Second
-	dialogueReviewTimeout = 2 * time.Second
+	dialogueReviewTimeout = 5 * time.Second
+	dialogueTotalTimeout  = 10 * time.Second
 )
 
 type groupParticipationModel interface {
@@ -49,9 +51,7 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(run context.Context, write func() error) error {
 			return r.participationReplaySource(run, in, func([]ob.Segment) error { return write() })
 		})
-		answer, err := r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
-			return window, nil
-		})
+		answer, err := r.dispatchGroupParticipation(ctx, model, windowInput, dest, &window, nil, 0)
 		if answer.Available {
 			if reason := r.CheckGroupParticipationReplay(ctx, in); reason != "" {
 				answer.Available = false
@@ -67,6 +67,7 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if r.relationSource == nil {
 			return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
 		}
+		output := 0
 		budget := contextbudget.Default().IntentTokens
 		if r.settings != nil {
 			budget = executionSettings(ctx, r.settings).Context.IntentTokens
@@ -77,6 +78,7 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 				return intentdomain.Classification{}, err
 			}
 			budget = contextbudget.Window(budget, resolved.Profile.ContextWindow)
+			output = resolved.Profile.MaxOutputTokens
 		}
 		windowInput.ConversationTokens = budget
 		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -106,44 +108,38 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 				}
 			}
 		}
-		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
-			protocol, name := model.ParticipationModelIdentity()
-			return intentapp.BudgetedWindow(windowInput, active, func(req intentcontracts.GroupParticipationRequest) int {
-				meter := contextbudget.For(name)
-				return meter.Count(string(req.State)) + meter.Count(intentinfra.GroupParticipationPrompt(req, protocol))
-			})
-		})
+		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, contextbudget.Input(budget, output))
 	}
-	return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
-		return intentapp.BuildRelationShadowInput(windowInput, nil)
-	})
+	return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, nil, 0)
 }
 
-func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, build func() (intentapp.RelationShadowInput, error)) (intentdomain.Classification, error) {
-	window, err := build()
+func participationCost(req intentcontracts.GroupParticipationRequest, protocol, name string) (int, error) {
+	state, err := req.ModelState()
 	if err != nil {
-		return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
+		return 0, err
 	}
+	meter := contextbudget.For(name)
+	return meter.Count(string(state)) + meter.Count(intentinfra.GroupParticipationPrompt(req, protocol)), nil
+}
+
+func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, restored *intentapp.RelationShadowInput, active []intentcontracts.InteractionSnapshot, limit int) (intentdomain.Classification, error) {
+	var err error
+	var window intentapp.RelationShadowInput
 	if in.FrozenParticipation == nil {
 		in.IntentImage, err = r.describeIntentImages(ctx, in)
 		if err != nil {
 			return intentdomain.Classification{IntentImage: in.IntentImage}, err
 		}
 	}
-	if in.IntentImage != nil {
-		window.CurrentImage = in.IntentImage.ModelEvidence()
-	}
 	ctx = r.withIntentImageDisclosure(ctx, in)
 	background := r.background
-	freeze := intentapp.FreezeParticipationWindow(window)
-	if in.IntentImage != nil {
-		freeze.Images = in.IntentImage.Images
-	}
-	if window.PendingRequestID != "" {
-		freeze.PendingReplyInputJobID = in.PendingReplyInputJobID
-	}
 	var evidence *intentdomain.BackgroundEvidence
-	if in.FrozenParticipation == nil {
+	// Rebuild aliases and count the complete wire input after each history cut.
+	// 每次裁剪后重新绑定别名，按包含身份和背景的完整请求计量。
+	measure := func(window intentapp.RelationShadowInput) int {
+		if in.IntentImage != nil {
+			window.CurrentImage = in.IntentImage.ModelEvidence()
+		}
 		var alias string
 		if r.participationReplaySource != nil {
 			for _, message := range window.Messages {
@@ -153,13 +149,46 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				}
 			}
 		}
-		in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
+		if evidence == nil || evidence.Participant != nil && evidence.Participant.Alias != alias {
+			in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
+		}
 		privatePeer := background.ContactNickname != nil && in.Task.HasPrivatePeer() && in.Task.JobID > 0 && in.Task.ClaimToken != ""
 		groupParticipants := background.MemberIdentities != nil && evidence.Participant != nil
-		protocol, _ := model.ParticipationModelIdentity()
+		protocol, name := model.ParticipationModelIdentity()
 		if r.participationReplaySource != nil && reviewParticipationProtocol(protocol) && (groupParticipants || privatePeer) {
 			in.Background.Identities, _ = background.ReadIdentities(ctx, in.Task, intentapp.ParticipationIdentityRefs(window))
 		}
+
+		req := participationCallRequest(window, in.Background.Participant, nil)
+		req.SetIdentities(in.Background.Identities)
+		used, _ := participationCost(req, protocol, name)
+		return used
+	}
+	switch {
+	case restored != nil:
+		window = *restored
+	case limit > 0:
+		window, err = intentapp.BudgetedWindow(in, active, limit, measure)
+	default:
+		window, err = intentapp.BuildRelationShadowInput(in, nil)
+		if err == nil {
+			measure(window)
+		}
+	}
+	if err != nil {
+		return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
+	}
+	if in.IntentImage != nil {
+		window.CurrentImage = in.IntentImage.ModelEvidence()
+	}
+	freeze := intentapp.FreezeParticipationWindow(window)
+	if in.IntentImage != nil {
+		freeze.Images = in.IntentImage.Images
+	}
+	if window.PendingRequestID != "" {
+		freeze.PendingReplyInputJobID = in.PendingReplyInputJobID
+	}
+	if in.FrozenParticipation == nil {
 		if r.participationReplaySource != nil && (in.Task.ClaimToken != "" || in.Policy.AllowHistoryRead || evidence.Participant != nil || window.PendingRequestID != "") {
 			source := in
 			source.FrozenParticipation = &intentdomain.GroupParticipationFreeze{Messages: freeze.Messages}
@@ -192,7 +221,9 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		protocol, modelName := model.ParticipationModelIdentity()
 		var usage intentdomain.SemanticUsage
 		var sourceReadErr error
-		requestDeadline := time.Now().Add(dialogueFirstTimeout + dialogueReviewTimeout)
+		var used, available [2]int
+		var failure string
+		requestDeadline := time.Now().Add(dialogueTotalTimeout)
 		send := func(stage int, req intentcontracts.GroupParticipationRequest, modelWindow intentapp.RelationShadowInput, timeout time.Duration, expected *intentdomain.ParticipationCall) ([]byte, error) {
 			captured := captureParticipationCall(req, dest.Fingerprint, protocol, modelName)
 			if frozen != nil && !sameParticipationCall(expected, captured) {
@@ -217,12 +248,14 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 				}
 				profile := resolved.Profile
 				window := contextbudget.Window(executionSettings(stageCtx, r.settings).Context.IntentTokens, profile.ContextWindow)
-				meter := contextbudget.For(modelName)
-				state, err := req.ModelState()
+				available[stage] = contextbudget.Input(window, profile.MaxOutputTokens)
+				used[stage], err = participationCost(req, protocol, modelName)
 				if err != nil {
+					failure = "participation_input_invalid"
 					return nil, err
 				}
-				if meter.Count(string(state))+meter.Count(intentinfra.GroupParticipationPrompt(req, protocol)) > contextbudget.Input(window, profile.MaxOutputTokens) {
+				if used[stage] > available[stage] {
+					failure = "participation_budget_exceeded"
 					return nil, errors.New("intent: context exceeds input budget")
 				}
 			}
@@ -278,6 +311,23 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			}
 			return send(0, req, window, dialogueFirstTimeout, expectedFirst)
 		}, review)
+		audit.InputUsed = used
+		audit.InputLimit = available
+		if err != nil && failure == "" {
+			var status intentinfra.DecisionHTTPError
+			var network interface{ Timeout() bool }
+			switch {
+			case errors.As(err, &status):
+				failure = "participation_http_" + strconv.Itoa(int(status))
+			case errors.Is(err, context.DeadlineExceeded):
+				failure = "participation_timeout"
+			case errors.As(err, &network):
+				failure = "participation_connection_failed"
+			}
+		}
+		if failure != "" {
+			answer.FailureCode = failure
+		}
 		answer.Usage = usage
 		freeze.Dialogue = &audit
 		if answer.GroupParticipation != nil {

@@ -33,15 +33,16 @@ type Revision struct {
 }
 
 type Extraction struct {
-	Enabled          bool
-	Concurrency      int
-	BatchMaxMessages int
-	BatchMaxRunes    int
-	MaxWaitMS        int64
-	PollIntervalMS   int64
-	LeaseDurationMS  int64
-	MaxAttempts      int
-	RetryDelaysMS    []int64
+	TokenBudget, IdleMinutes, WaitMinutes int
+	Enabled                               bool
+	Concurrency                           int
+	BatchMaxMessages                      int
+	BatchMaxRunes                         int
+	MaxWaitMS                             int64
+	PollIntervalMS                        int64
+	LeaseDurationMS                       int64
+	MaxAttempts                           int
+	RetryDelaysMS                         []int64
 }
 
 type SemanticV3Group struct {

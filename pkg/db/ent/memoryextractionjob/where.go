@@ -511,6 +511,16 @@ func ExpeditedNEQ(v bool) predicate.MemoryExtractionJob {
 	return predicate.MemoryExtractionJob(sql.FieldNEQ(FieldExpedited, v))
 }
 
+// LearningReportIsNil applies the IsNil predicate on the "learning_report" field.
+func LearningReportIsNil() predicate.MemoryExtractionJob {
+	return predicate.MemoryExtractionJob(sql.FieldIsNull(FieldLearningReport))
+}
+
+// LearningReportNotNil applies the NotNil predicate on the "learning_report" field.
+func LearningReportNotNil() predicate.MemoryExtractionJob {
+	return predicate.MemoryExtractionJob(sql.FieldNotNull(FieldLearningReport))
+}
+
 // NextRunAtEQ applies the EQ predicate on the "next_run_at" field.
 func NextRunAtEQ(v time.Time) predicate.MemoryExtractionJob {
 	return predicate.MemoryExtractionJob(sql.FieldEQ(FieldNextRunAt, v))

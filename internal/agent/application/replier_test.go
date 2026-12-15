@@ -2821,3 +2821,133 @@ func TestHistoryOnlyPlanLimitsTools(t *testing.T) {
 		t.Fatal("ambiguous subject granted tools")
 	}
 }
+
+type impressionFixture struct{ fakeMemoryReader }
+
+func (*impressionFixture) ImpressionSnapshot(_ context.Context, req memorycontracts.ProfileRequest) (memorycontracts.Impression, error) {
+	if req.ConversationID != "conv-1" || req.UserID != 200 {
+		return memorycontracts.Impression{}, nil
+	}
+	return memorycontracts.Impression{Text: "对方习惯开门见山", Version: "v1"}, nil
+}
+func TestReplySocialImpression(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		runtime := &fakeRuntime{text: "好的"}
+		policies := enabledGroupPolicy()
+		if allowed {
+			policies = memoryReadGroupPolicy()
+		}
+		r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+		r.memory = &impressionFixture{}
+		task := groupTaskForAgent()
+		task.ReplyPlan = &intentdomain.ReplyPlan{ReplyStyle: intentdomain.ReplyStyleCompleteTask, Action: "answer"}
+		if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		messages := runtime.req.Messages
+		if len(messages) < 2 || !messages[len(messages)-1].CurrentInbound || strings.Contains(messages[1].Content, "开门见山") != allowed {
+			t.Fatal(messages)
+		}
+	}
+}
+
+type personStageReader struct{ *fakeMemoryReader }
+
+func (r personStageReader) RecallPerson(_ context.Context, q memorycontracts.PersonQuery) (memorycontracts.PersonResult, error) {
+	if q.TriggerID != 238 {
+		return memorycontracts.PersonResult{}, nil
+	}
+	return memorycontracts.PersonResult{UserID: 201, Version: "test", Resolution: "name", Values: []memorycontracts.PersonValue{{Category: "游戏：GTNH：游戏阶段", Value: "我在lv时期"}}}, nil
+}
+
+func TestStageRecallWhenIntentUnavailable(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.RowID, task.Message.Text = 238, "nagi 你知道群友 free 的游戏玩到什么阶段了吗？"
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.ReadOnlyFallback = true
+	task.ReplyPlan.InformationNeeds = []string{"history"}
+	task.ReplyPath = task.ReplyPlan.Path()
+	runtime := &fakeRuntime{text: "他提到过 LV。"}
+	sender := &fakeSender{}
+	replier := newReplier(t, runtime, sender, &fakeRecorder{}, memoryReadGroupPolicy())
+	replier.memory = personStageReader{&fakeMemoryReader{}}
+	if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.texts) != 1 || len(runtime.req.Messages) == 0 || !strings.Contains(runtime.req.Messages[0].Content, "我在lv时期") || !runtime.req.DisableTools || runtime.req.AllowMemoryWrite {
+		t.Fatal("expected grounded read-only reply")
+	}
+}
+
+func TestGroupAndPersonMemoryRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		needs      []string
+		wantPerson bool
+	}{
+		{"mixed", []string{"group_memory", "personal_memory", "task_context"}, true},
+		{"resolved", []string{"personal_memory", "group_memory"}, true},
+		{"group_only", []string{"group_memory"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.RowID, task.Message.Text = 238, "nagi free 的游戏进度和本群的游戏约定是什么？"
+			task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+			task.ReplyPlan.InformationNeeds = tc.needs
+			if tc.name == "resolved" {
+				task.ReplyPlan.SubjectResolution = intentdomain.SubjectResolved
+				task.ReplyPlan.MemorySubjects = []intentdomain.MemorySubject{{UserID: 201, Alias: "member_2", Category: "game", EvidenceKind: intentdomain.SubjectMention}}
+			}
+			task.ReplyPlan.Addressee = "bot"
+			task.ReplyPath = task.ReplyPlan.Path()
+			group := memorycontracts.Memory{ID: "group-rule", SubjectType: "group", SubjectID: "700", Content: "周六共同开荒", UpdatedAt: time.Now()}
+			other := group
+			other.ID, other.SubjectID, other.Content = "other-rule", "701", "周日共同开荒"
+			reader := &fakeMemoryReader{items: []memorycontracts.Memory{group, other}}
+			runtime := &fakeRuntime{text: "收到。"}
+			replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, memoryReadGroupPolicy())
+			replier.memory = struct {
+				personStageReader
+				replierMemoryDetailReader
+			}{personStageReader{reader}, replierMemoryDetailReader{item: group}}
+			if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if reader.calls != 1 || reader.req.SubjectType != "group" || reader.req.SubjectID != "700" || len(runtime.req.Messages) == 0 {
+				t.Fatalf("expected one current-group lookup, got %d", reader.calls)
+			}
+			prompt := runtime.req.Messages[0].Content
+			if strings.Contains(prompt, "我在lv时期") != tc.wantPerson || !strings.Contains(prompt, group.Content) || strings.Contains(prompt, other.Content) {
+				t.Fatal("wrong personal or group evidence in prompt")
+			}
+		})
+	}
+}
+
+func TestBoundQuestionHistoryForPersonRecall(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "gtnh"
+	history := []intentdomain.Message{
+		{RowID: 10, MessageID: 20, SenderID: 200, Text: "游戏玩到什么阶段了？"},
+		{RowID: 11, MessageID: 21, SenderID: 300, Text: "别人的问题"},
+		{RowID: 12, MessageID: 22, SenderID: 100, Text: "哪款游戏？"},
+		{RowID: 13, MessageID: 23, SenderID: 100, Text: "其他回复"},
+	}
+	task.ReplyPlan = &intentdomain.ReplyPlan{
+		Binding: &intentdomain.GroupTurnBinding{SourceRowID: 10, ReplyRowID: 12},
+		TaskMaterials: []intentdomain.ReplyMaterial{
+			{RowID: 10, MessageID: 20, SenderID: 200, Role: "original_request"},
+			{RowID: 11, MessageID: 21, SenderID: 300, Role: "supplement"},
+			{RowID: 12, MessageID: 22, SenderID: 100, Role: "delivered_reply"},
+			{RowID: 13, MessageID: 23, SenderID: 100, Role: "delivered_reply"},
+		},
+	}
+	got := boundQuestionHistory(task, plannedHistory(task, history))
+	if len(got) != 2 || got[0].RowID != 10 || got[1].RowID != 12 {
+		t.Fatalf("unexpected task context: %+v", got)
+	}
+	task.ReplyPlan.Binding = nil
+	if len(boundQuestionHistory(task, history)) != 0 {
+		t.Fatal("unbound question inherited history")
+	}
+}

@@ -201,7 +201,12 @@ export function ExtractionPanel() {
                 return (
                   <TableRow key={job.id}>
                     <TableCell className="font-mono text-meta">
-                      <span title={job.id}>{job.id.slice(0, 8)}</span>
+                      <span title={job.batchId || job.id}>{(job.batchId || job.id).slice(0, 8)}</span>
+                      {job.batchId && job.status === 'done' && <details className="mt-1 text-muted-foreground">
+                        <summary className="cursor-pointer">{job.batchSize} 条 · {job.inputTokens} tokens</summary>
+                        <p>模型信号 {job.signals} 项</p>
+                        <p className="max-w-60 whitespace-normal">来源 {job.batchSources}</p>
+                      </details>}
                       <div className="mt-0.5 text-muted-foreground">
                         {job.createdAt ? formatRelativeTime(job.createdAt) : '—'}
                       </div>
@@ -263,7 +268,7 @@ export function ExtractionPanel() {
               page={page}
               limit={limit}
               pending={jobs.isFetching}
-              itemLabel="个任务"
+              itemLabel="条来源"
               onPageChange={setPage}
               onLimitChange={(next) => {
                 setLimit(next)

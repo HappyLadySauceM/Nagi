@@ -18,6 +18,14 @@ import (
 
 type decisionsRequestKey struct{}
 
+// DecisionHTTPError carries only the status, without a response body.
+// DecisionHTTPError 仅保留响应状态码，不包含响应正文。
+type DecisionHTTPError int
+
+func (e DecisionHTTPError) Error() string {
+	return fmt.Sprintf("openai decisions: unexpected status %d", int(e))
+}
+
 type OpenAIDecisionsClient struct {
 	client *http.Client
 	apiKey string
@@ -119,7 +127,7 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, domain.SemanticUsage{}, fmt.Errorf("openai decisions: unexpected status %d", response.StatusCode)
+		return nil, domain.SemanticUsage{}, DecisionHTTPError(response.StatusCode)
 	}
 	var result struct {
 		Answers json.RawMessage `json:"answers"`

@@ -32,10 +32,13 @@ var consolePersonalEntries = `
     FROM memory_fact_sources f` + factSourceJoins + `
     WHERE f.memory_id=m.memory_id AND c.bot_id=m.bot_id AND c.id=m.source_conversation_id
     AND s.sender_id=m.source_sender_id` + factSourceConditions + `),'[]'::jsonb) END AS evidence,
- CASE WHEN c.kind<>'group' THEN '' WHEN EXISTS(
+ CASE WHEN EXISTS(
   SELECT 1 FROM memory_shared_preferences disabled WHERE disabled.memory_id=m.memory_id AND disabled.disabled) THEN 'disabled'
   WHEN EXISTS(SELECT 1 FROM memories m ` + sharedPreferenceProjectionForConsole + `
     WHERE m.memory_id=entry_key.memory_id AND ` + sharedPreferenceCandidate + `) THEN 'shared'
+  WHEN f.status='active' AND NOT f.protected AND f.evidence_kind='self_report' AND NOT f.disputed
+    AND EXISTS(SELECT FROM (` + memorySources + `) src WHERE src.id=f.source_message_id AND src.event_id=f.authorization_event_id)
+    THEN 'eligible'
   ELSE 'unavailable' END AS sharing_state,
  f.pinned, f.protected, f.archived_at IS NOT NULL AS archived,
  '' AS archive_previous_status, COALESCE(f.purge_after>statement_timestamp(),false) AS restorable, COALESCE(f.archive_reason,'') AS archive_reason, f.purge_after, GREATEST(f.created_at,f.lifecycle_at) AS updated_at
@@ -120,23 +123,29 @@ func (r *Repo) ProfileDetail(ctx context.Context, request domain.ProfileConsoleQ
            COUNT(*) FILTER (WHERE state IN ('candidate','disputed')) AS candidate
     FROM eligible
  ), paged AS (
-    SELECT * FROM eligible ORDER BY archived, (state='active') DESC, pinned DESC, updated_at DESC, id LIMIT $3 OFFSET $4
+    SELECT * FROM eligible WHERE archived=($5::text='archived') AND $5 NOT IN ('portrait','observations') ORDER BY archived, (state='active') DESC, pinned DESC, updated_at DESC, id LIMIT $3 OFFSET $4
  )
  SELECT active,archived,candidate, COALESCE((SELECT jsonb_agg(to_jsonb(paged)-'profile_id' ORDER BY archived,pinned DESC,updated_at DESC,id) FROM paged),'[]'::jsonb)
- FROM totals WHERE active+archived+candidate>0`, request.BotID, request.ID, request.Limit, (request.Page-1)*request.Limit).Scan(&result.Active, &result.Archived, &result.Candidate, &payload)
+ FROM totals WHERE active+archived+candidate>0`, request.BotID, request.ID, request.Limit, (request.Page-1)*request.Limit, request.View).Scan(&result.Active, &result.Archived, &result.Candidate, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, domain.ErrProfileEntryMissing
 	}
 	if err != nil {
 		return result, err
 	}
-	result.Total = result.Active + result.Archived + result.Candidate
+	switch request.View {
+	case "archived":
+		result.Total = result.Archived
+	case "portrait", "observations":
+	default:
+		result.Total = result.Active + result.Candidate
+	}
 	capacityKind := request.Kind
 	if capacityKind == "personal" {
 		capacityKind = "profile"
 	}
 	result.Capacity = r.MaintenanceCapacity(capacityKind)
-	if err = json.Unmarshal(payload, &result.Items); err != nil || result.Active == 0 {
+	if err = json.Unmarshal(payload, &result.Items); err != nil || result.Active == 0 || request.View == "archived" || request.View == "observations" || request.View == "current" {
 		return result, err
 	}
 	facts, err := r.PortraitFacts(ctx, request)
@@ -150,7 +159,11 @@ func (r *Repo) ProfileDetail(ctx context.Context, request domain.ProfileConsoleQ
 // PortraitFacts applies the same live source restrictions as the entry list, independent of pagination.
 // PortraitFacts 与条目列表共用实时来源约束，独立于当前分页。
 func (r *Repo) PortraitFacts(ctx context.Context, q domain.ProfileConsoleQuery) ([]domain.PortraitFact, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id,COALESCE(category,''),content FROM (`+profileConsoleEntries(q.Kind)+`) eligible
+	return readPortraitFacts(ctx, r.pool, q)
+}
+
+func readPortraitFacts(ctx context.Context, reader factSourceQueryer, q domain.ProfileConsoleQuery) ([]domain.PortraitFact, error) {
+	rows, err := reader.Query(ctx, `SELECT id,COALESCE(category,''),content FROM (`+profileConsoleEntries(q.Kind)+`) eligible
  WHERE state='active' AND NOT archived AND NOT protected AND btrim(content)<>''
  ORDER BY pinned DESC,updated_at DESC,id LIMIT 500`, q.BotID, q.ID)
 	if err != nil {

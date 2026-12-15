@@ -228,8 +228,9 @@ export function DirectoryPage() {
   const total = activeQuery.data?.total
 
   return (
-    <div className="space-y-4">
+    <div className={cn('flex flex-col gap-4', mobileDetail ? 'h-[calc(100dvh-8rem)]' : 'xl:h-[calc(100dvh-8rem)]')}>
       <PageHeader
+        className={mobileDetail ? 'hidden xl:flex' : undefined}
         title="联系人"
         description={
           selectedAccount
@@ -285,7 +286,7 @@ export function DirectoryPage() {
           />
         </Card>
       ) : (
-        <div className="grid overflow-hidden rounded-lg border border-border bg-card xl:h-[calc(100dvh-13rem)] xl:min-h-[560px] xl:grid-cols-[clamp(400px,34%,560px)_minmax(0,1fr)]">
+        <div className="grid min-h-0 grow grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-border bg-card xl:grid-cols-[clamp(400px,34%,560px)_minmax(0,1fr)]">
           <div className={cn('min-h-[520px] flex-col overflow-hidden xl:min-h-0', mobileDetail ? 'hidden xl:flex' : 'flex')}>
             <div className="space-y-3 border-b border-border/60 px-4 py-4">
               <DirectoryTabs
@@ -412,7 +413,7 @@ export function DirectoryPage() {
             </div>
           </div>
 
-          <div className={cn('min-h-0 min-w-0 overflow-y-auto xl:border-l xl:border-border',mobileDetail ? 'block' : 'hidden xl:block')}>
+          <div className={cn('min-h-0 min-w-0 flex-col overflow-hidden xl:border-l xl:border-border', mobileDetail ? 'flex' : 'hidden xl:flex')}>
             <Button className="m-4 xl:hidden" variant="outline" onClick={()=>setMobileDetail(false)}>返回联系人列表</Button>
             <ContactDetailPanel key={`${selectedBotId}:${tab}:${selection?.id}`} selection={selection} />
 

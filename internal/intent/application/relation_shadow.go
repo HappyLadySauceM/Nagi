@@ -807,7 +807,7 @@ func resolveRelationShadow(in RelationShadowInput, selection RelationShadowSelec
 
 // BudgetedWindow sizes the serialized questions as well as the messages.
 // BudgetedWindow 计入序列化问题和消息的开销，保留任务和引用依据。
-func BudgetedWindow(in domain.Input, active []contracts.InteractionSnapshot, cost func(contracts.GroupParticipationRequest) int) (RelationShadowInput, error) {
+func BudgetedWindow(in domain.Input, active []contracts.InteractionSnapshot, allowed int, cost func(RelationShadowInput) int) (RelationShadowInput, error) {
 	trigger := in.Task.Message
 	if len(in.Task.Segments) > 0 {
 		trigger.Segments = in.Task.Segments
@@ -827,8 +827,7 @@ func BudgetedWindow(in domain.Input, active []contracts.InteractionSnapshot, cos
 		if err != nil {
 			return window, err
 		}
-		used := cost(GroupParticipationRequest(window))
-		allowed := in.ConversationTokens * 3 / 4
+		used := cost(window)
 		if used <= allowed || start == len(original) {
 			return window, nil
 		}

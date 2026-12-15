@@ -7,7 +7,7 @@ import (
 
 // SharedPreferenceOutputSQL identifies outputs that may disclose adopted third-party material.
 // SharedPreferenceOutputSQL 标记可能披露已采用第三方资料的出站消息。
-const SharedPreferenceOutputSQL = `o.memory_dependencies @> '[{"shared_preference":{}}]'::jsonb`
+const SharedPreferenceOutputSQL = `(o.memory_dependencies @> '[{"shared_preference":{}}]'::jsonb OR o.memory_dependencies @> '[{"person_read":{}}]'::jsonb)`
 
 // PreferenceLeisure limits a broad interest query to game and hobby facts.
 // PreferenceLeisure 将泛休闲查询限制在游戏和其他爱好。

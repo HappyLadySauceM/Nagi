@@ -37,6 +37,7 @@ import {
   dialogueActionRows,
   replyPlanRows,
   reasonText,
+  decisionSubjectLabels,
   subjectDiagnosticRows,
 } from './reason-text'
 
@@ -90,7 +91,7 @@ function InteractionChanges({ detail }: { detail: DecisionDetailEntry }) {
 function DialogueSubjectSummary({ run }: { run: NonNullable<DecisionDetailEntry['run']> }) {
   const conclusion = run.nodes.find(node => node.nodeId === 'decision')?.detail
   const context = run.nodes.find(node => node.nodeId === 'context')?.detail
-  const rows = subjectDiagnosticRows(conclusion?.Judgment, conclusion?.SubjectSources)
+  const rows = subjectDiagnosticRows(conclusion?.Judgment, conclusion?.SubjectSources, decisionSubjectLabels(run))
   return <Card className="space-y-3 p-5 text-sm" aria-label="提及与查询主体">
     <h3 className="font-semibold">提及与查询主体</h3>
     {rows.length === 1 && rows[0][0] === '提及与查询主体' ? (
@@ -346,7 +347,7 @@ export function DecisionDetailSheet({
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && (formal.groupParticipation?.replyPlan || run?.nodes.some(node => node.nodeId === 'decision' && node.detail.ReplyPlan)) &&
-            <AuditTimeline botId={formal.botId} jobId={formal.jobId} decisionRunId={run?.runId} evidenceOnly />}
+            <AuditTimeline botId={formal.botId} jobId={formal.jobId} decisionRunId={run?.runId} labels={decisionSubjectLabels(run)} evidenceOnly />}
           {formal && <>
             {run && isSceneEngineRun(run) && (!formal.groupParticipation || formal.groupParticipation.shadowDecision) && <SceneSummary detail={formal} />}
             {run?.snapshotStatus === 'legacy' && <DecisionConclusion run={run} />}

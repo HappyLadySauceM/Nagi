@@ -195,6 +195,12 @@ func (b IntentBackground) PrepareParticipant(ctx context.Context, in intentdomai
 			participant.Memories = append(participant.Memories, participantMemory("fact", fact.Content))
 		}
 	}
+	if reader, ok := b.Profiles.(memorycontracts.ImpressionReader); ok && in.Policy.AllowHistoryRead {
+		if s, err := reader.ImpressionSnapshot(ctx, req); err == nil && s.Intent != "" {
+			proof.ImpressionVersion = s.Version
+			participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
+		}
+	}
 	participant.DisplayName = b.participantDisplayName(ctx, req)
 	if participant.DisplayName != "" {
 		proof.DisplayNameDigest = intentdomain.PromptTextHash(participant.DisplayName)
@@ -310,6 +316,17 @@ func (b IntentBackground) RestoreParticipant(ctx context.Context, in intentdomai
 			}
 			participant.Memories = append(participant.Memories, item)
 		}
+	}
+	if proof.ImpressionVersion != "" {
+		reader, ok := b.Profiles.(memorycontracts.ImpressionReader)
+		if !ok || !in.Policy.AllowHistoryRead {
+			return nil, "background_disclosure_denied"
+		}
+		s, err := reader.ImpressionSnapshot(ctx, req)
+		if err != nil || s.Version != proof.ImpressionVersion {
+			return nil, "background_memory_unavailable"
+		}
+		participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
 	}
 	if proof.DisplayNameDigest != "" {
 		participant.DisplayName = b.participantDisplayName(ctx, req)

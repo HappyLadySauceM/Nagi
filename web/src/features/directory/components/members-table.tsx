@@ -86,7 +86,7 @@ export function MembersTable({ members, botId }: MembersTableProps) {
         </TableBody>
       </Table>
       {selected && (
-        <SheetContent side="right" className="w-full overflow-y-auto bg-background p-5 sm:max-w-3xl">
+        <SheetContent side="right" className="w-full overflow-hidden bg-background p-5 sm:max-w-3xl">
           <SheetTitle className="pr-8">{selected.card || selected.nickname || '未命名成员'}</SheetTitle>
           <SheetDescription>QQ {selected.userId} · 群 {selected.groupId} · {roleLabel(selected.role)}</SheetDescription>
           <ContactTabs botId={botId} kind="personal" id={selected.userId} groupId={selected.groupId} />

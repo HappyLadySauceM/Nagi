@@ -273,6 +273,7 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	}
 	first.Detail["Judgment"] = audit.First
 	first.DurationMS = audit.FirstLatencyMS
+	first.Detail["InputUsed"], first.Detail["InputLimit"] = audit.InputUsed[0], audit.InputLimit[0]
 	if audit.First != nil {
 		first.Status, first.Branch, first.ReasonCode, first.Summary = domain.NodeStatusExecuted, "executed", "", "语义首判完成"
 	}
@@ -280,7 +281,7 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 		first.ReasonCode = audit.FailureReason
 	}
 	review.Status, review.Branch, review.DurationMS = domain.NodeStatusSkipped, audit.ReviewStatus, audit.ReviewLatencyMS
-	review.Detail = map[string]any{"Judgment": audit.Reviewed, "ConflictReasons": audit.ConflictReasons, "EvidenceRefs": audit.EvidenceRefs}
+	review.Detail = map[string]any{"InputUsed": audit.InputUsed[1], "InputLimit": audit.InputLimit[1], "Judgment": audit.Reviewed, "ConflictReasons": audit.ConflictReasons, "EvidenceRefs": audit.EvidenceRefs}
 	switch audit.ReviewStatus {
 	case "applied":
 		review.Status, review.Summary = domain.NodeStatusExecuted, "复核通过，采用复核结论"

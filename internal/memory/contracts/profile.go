@@ -7,6 +7,7 @@ import (
 )
 
 type ProfileRequest struct {
+	TriggerID               int64
 	BotID, UserID, TargetID int64
 	Kind, ConversationID    string
 }

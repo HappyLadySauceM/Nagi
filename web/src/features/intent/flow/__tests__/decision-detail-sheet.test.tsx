@@ -253,7 +253,7 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   const dialogueNodes = [
     { NodeID: 'classify', Title: '语义首判', Detail: { Judgment: { ...judgment, addressee: 'other', mention_roles: { member_2: 'both' } } } },
     { NodeID: 'review', Title: '一致性复核', Detail: { Judgment: judgment, ConflictReasons: ['subject_conflict'], ConsistencyChecked: true } },
-    { NodeID: 'decision', Title: '最终决策', Detail: { Judgment: judgment, SubjectSources: {
+    { NodeID: 'decision', Title: '最终决策', Detail: { SubjectLabels: { member_2: '小青（123456）' }, Judgment: judgment, SubjectSources: {
       member_2: { category: 'leisure', kind: 'continuation', original_kind: 'mention' },
     }, ReplyPlan: { participation: 'required' }, FinalStage: 'review', DecisionSource: 'review', ConsistencyChecked: true } },
   ]
@@ -291,12 +291,13 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
 
   const card = within(await screen.findByLabelText('提及与查询主体'))
-  expect(card.getByText('发言指向').nextElementSibling).toHaveTextContent('发言者 → 本机器人')
-  expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('成员 2')
-  expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('成员 2（休闲偏好 · 延续同一任务 · 原始依据 消息中的 @）')
+  expect(card.getByText('发言指向').nextElementSibling).toHaveTextContent('当前发言人 → 本机器人')
+  expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('小青（123456）')
+  expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('小青（123456） · 休闲偏好 · 延续同一任务 · 原始依据 消息中的 @')
   const evidence = within(await screen.findByLabelText('回复取材记录'))
   expect(evidence.getByText(/有效窗口 32K（设置 256K/)).toBeVisible()
   expect(evidence.getByText(/已使用话题摘要 · 750 tokens · 第 2 版/)).toBeVisible()
+  expect(evidence.getAllByText('小青（123456）')).toHaveLength(2)
   expect(evidence.getByText('主体不清')).toBeVisible()
   expect(evidence.getByText('无权读取')).toBeVisible()
   expect(evidence.getByText('无命中')).toBeVisible()
@@ -309,8 +310,8 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
 
   fireEvent.click(await screen.findByRole('button', { name: '语义首判 实际执行' }))
   expect(await screen.findByText('模型首判原结论')).toBeVisible()
-  expect(within(screen.getByRole('dialog')).getByText('发言指向').nextElementSibling).toHaveTextContent('发言者 → 成员 2')
-  expect(within(screen.getByRole('dialog')).getByText('提及角色').nextElementSibling).toHaveTextContent('成员 2（收话人兼讨论对象）')
+  expect(within(screen.getByRole('dialog')).getByText('发言指向').nextElementSibling).toHaveTextContent('当前发言人 → 小青（123456）')
+  expect(within(screen.getByRole('dialog')).getByText('提及角色').nextElementSibling).toHaveTextContent('小青（123456） · 收话人兼讨论对象')
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
   fireEvent.click(await screen.findByRole('button', { name: '一致性复核 实际执行' }))
   expect(await screen.findByText('查询主体与可核验的提及、引用或任务依据不一致')).toBeVisible()

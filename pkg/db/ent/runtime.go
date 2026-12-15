@@ -850,19 +850,19 @@ func init() {
 	// memoryextractionjob.DefaultExpedited holds the default value on creation for the expedited field.
 	memoryextractionjob.DefaultExpedited = memoryextractionjobDescExpedited.Default.(bool)
 	// memoryextractionjobDescNextRunAt is the schema descriptor for next_run_at field.
-	memoryextractionjobDescNextRunAt := memoryextractionjobFields[11].Descriptor()
+	memoryextractionjobDescNextRunAt := memoryextractionjobFields[12].Descriptor()
 	// memoryextractionjob.DefaultNextRunAt holds the default value on creation for the next_run_at field.
 	memoryextractionjob.DefaultNextRunAt = memoryextractionjobDescNextRunAt.Default.(func() time.Time)
 	// memoryextractionjobDescManualRetries is the schema descriptor for manual_retries field.
-	memoryextractionjobDescManualRetries := memoryextractionjobFields[16].Descriptor()
+	memoryextractionjobDescManualRetries := memoryextractionjobFields[17].Descriptor()
 	// memoryextractionjob.DefaultManualRetries holds the default value on creation for the manual_retries field.
 	memoryextractionjob.DefaultManualRetries = memoryextractionjobDescManualRetries.Default.(int)
 	// memoryextractionjobDescCreatedAt is the schema descriptor for created_at field.
-	memoryextractionjobDescCreatedAt := memoryextractionjobFields[17].Descriptor()
+	memoryextractionjobDescCreatedAt := memoryextractionjobFields[18].Descriptor()
 	// memoryextractionjob.DefaultCreatedAt holds the default value on creation for the created_at field.
 	memoryextractionjob.DefaultCreatedAt = memoryextractionjobDescCreatedAt.Default.(func() time.Time)
 	// memoryextractionjobDescUpdatedAt is the schema descriptor for updated_at field.
-	memoryextractionjobDescUpdatedAt := memoryextractionjobFields[18].Descriptor()
+	memoryextractionjobDescUpdatedAt := memoryextractionjobFields[19].Descriptor()
 	// memoryextractionjob.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	memoryextractionjob.DefaultUpdatedAt = memoryextractionjobDescUpdatedAt.Default.(func() time.Time)
 	// memoryextractionjobDescID is the schema descriptor for id field.

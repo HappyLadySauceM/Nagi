@@ -436,3 +436,30 @@ func TestInboundReplyMaterialsKeepMatchingNumericGroupAndSpeakerIDsSeparate(t *t
 		})
 	}
 }
+
+type socialParticipantFixture struct {
+	*inboundDisclosureFixture
+	version string
+}
+
+func (f socialParticipantFixture) ImpressionSnapshot(context.Context, memory.ProfileRequest) (memory.Impression, error) {
+	return memory.Impression{Intent: "语气轻松", Version: f.version}, nil
+}
+func TestParticipantSocialVersion(t *testing.T) {
+	f := &socialParticipantFixture{&inboundDisclosureFixture{t: t}, "v1"}
+	b := IntentBackground{Grants: f, Scopes: f, Profiles: f}
+	in := domain.Input{UseParticipantContext: true, GroupParticipation: true, Policy: scope.Policy{AllowHistoryRead: true, AllowMemoryRead: true}, Task: domain.Task{Kind: "group", BotID: 11, TargetID: 22, ConversationID: "conversation", Message: domain.Message{RowID: 12, SenderID: 33}}}
+	dest := settings.IntentDestination{}
+	bg, evidence := b.PrepareParticipant(t.Context(), in, dest, "speaker")
+	if bg.Participant == nil || evidence.Participant.ImpressionVersion != "v1" {
+		t.Fatal(bg, evidence)
+	}
+	current, reason := b.RestoreParticipant(t.Context(), in, dest, "", evidence)
+	if reason != "" || !reflect.DeepEqual(current, bg.Participant) {
+		t.Fatal(reason, current)
+	}
+	f.version = "v2"
+	if _, reason = b.RestoreParticipant(t.Context(), in, dest, "", evidence); reason == "" {
+		t.Fatal("stale impression")
+	}
+}

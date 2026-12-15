@@ -257,8 +257,10 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	identityHistory := history
 	unplannedGroup := task.ReplyPlan == nil && task.Kind == "group" && (task.ReplyParticipation || task.ReplyMode != "")
 	history = plannedHistory(task, history)
-	if unplannedGroup || restrictedSubjectReply(task) {
+	if unplannedGroup {
 		history = nil
+	} else if restrictedSubjectReply(task) {
+		history = boundQuestionHistory(task, history)
 	}
 	plainReply := ordinaryGroupReply(task)
 	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan)
@@ -273,6 +275,11 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	phaseStart := time.Now()
 	ctx = memorycontracts.WithRunReads(ctx)
+	if task.ReplyPlan == nil && task.Kind == "private" && personQuestion.MatchString(task.Message.Text) && policy.AllowMemoryRead {
+		task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+		task.ReplyPlan.ReadOnlyFallback = true
+		task.ReplyPlan.InformationNeeds = []string{"history"}
+	}
 	if task.ReplyPlan != nil {
 		ctx = outboundcontracts.WithDraftRevalidation(ctx)
 		firstSend := outboundcontracts.FirstSendReview(ctx)
@@ -301,14 +308,33 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	var memories []memorycontracts.RecallItem
 	var profile []memorycontracts.ProfileItem
 	if task.ReplyPlan != nil {
-		materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged)
+		if person, ok := r.personMaterials(ctx, task, policy, identityHistory); ok {
+			materials = person
+			history = boundQuestionHistory(task, history)
+			disableTools = true
+			updated := *task.ReplyPlan
+			updated.ReplyStyle = intentdomain.ReplyStyleAnswerQuestion
+			updated.SubjectResolution = intentdomain.SubjectResolved
+			updated.CapabilityNeeds = nil
+			updated.DigestText = ""
+			updated.InformationNeeds = []string{"personal_memory"}
+			if task.Kind == "group" && task.TargetID > 0 && task.ReplyPlan.NeedsInformation("group_memory") && person.Subjects[0].Source != "unresolved" {
+				group := agentcontracts.ReplySubjectMaterials{Alias: "当前群", Source: agentcontracts.MaterialGroup, Outcome: agentcontracts.MaterialNotQueried}
+				memories, _ = r.recallOwnOrGroup(ctx, task, nil, true, &group)
+				materials.Subjects = append(materials.Subjects, group)
+				updated.InformationNeeds = append(updated.InformationNeeds, "group_memory")
+			}
+			task.ReplyPlan = &updated
+		} else {
+			materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged)
+		}
 		if len(materials.Subjects) > 0 && materials.Subjects[0].Source == "unresolved" {
 			updated := *task.ReplyPlan
 			updated.ReplyStyle, updated.SubjectResolution = intentdomain.ReplyStyleClarify, intentdomain.SubjectAmbiguous
 			updated.MemorySubjects = nil
 			task.ReplyPlan = &updated
 			disableTools = true
-			history = nil
+			history = boundQuestionHistory(task, history)
 		}
 	} else if !unplannedGroup {
 		core = r.replyCore(ctx, task, policy, merged)
@@ -364,6 +390,18 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		})
 	}
 
+	var impression string
+	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && len(materials.Subjects) == 0 && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
+		req := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
+		readCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		snapshot, err := reader.ImpressionSnapshot(readCtx, req)
+		cancel()
+		if err == nil && snapshot.Text != "" {
+			memorycontracts.TrackImpression(ctx, reader, req, snapshot)
+			observability.SuppressContent(ctx)
+			impression = "[当前发言人的交流印象，仅参考语气和详略。以本轮明确要求为准，不复述画像，不据此认定事实或主动插话] " + snapshot.Text
+		}
+	}
 	if len(memorycontracts.ReadDependencies(ctx)) > 0 && intentcontracts.ReplyInputDisclosure(ctx) == nil && task.ReplyPlan != nil {
 		ctx = intentcontracts.WithReplyInputDisclosure(ctx, func(call context.Context, write func() error) error {
 			if err := validateReplyDraft(call); err != nil {
@@ -397,6 +435,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		promptMemories, promptProfile = nil, nil
 	}
 	messages, replyPrompt := r.buildMessages(ctx, task, history, promptMemories, marker, currentSegments, mentionNames, promptProfile, identities, materials)
+	if impression != "" {
+		messages = slices.Insert(messages, 1, domain.ChatMessage{Role: "user", Content: impression})
+	}
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
@@ -632,7 +673,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		PermissionOverrides: policy.ToolPermissions,
 		AllowHistoryRead:    policy.AllowHistoryRead && !unplannedGroup && !restrictedSubjectReply(task),
 		AllowMemoryRead:     policy.AllowMemoryRead && !unplannedGroup && !restrictedSubjectReply(task),
-		AllowMemoryWrite:    policy.AllowMemoryWrite && !unplannedGroup && !restrictedSubjectReply(task),
+		AllowMemoryWrite:    policy.AllowMemoryWrite && !unplannedGroup && !restrictedSubjectReply(task) && (task.ReplyPlan == nil || !task.ReplyPlan.ReadOnlyFallback),
 		MaxOutputTokens:     r.currentMaxTokens(ctx),
 		OnToolRun: func(run agentcontracts.ToolRun) {
 			toolMu.Lock()

@@ -43,6 +43,8 @@ type MemoryExtractionJob struct {
 	RoundAttempts int `json:"round_attempts,omitempty"`
 	// Expedited holds the value of the "expedited" field.
 	Expedited bool `json:"expedited,omitempty"`
+	// LearningReport holds the value of the "learning_report" field.
+	LearningReport map[string]interface{} `json:"learning_report,omitempty"`
 	// NextRunAt holds the value of the "next_run_at" field.
 	NextRunAt time.Time `json:"next_run_at,omitempty"`
 	// ClaimToken holds the value of the "claim_token" field.
@@ -118,7 +120,7 @@ func (*MemoryExtractionJob) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case memoryextractionjob.FieldClaimToken:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
-		case memoryextractionjob.FieldExtractionPayload:
+		case memoryextractionjob.FieldLearningReport, memoryextractionjob.FieldExtractionPayload:
 			values[i] = new([]byte)
 		case memoryextractionjob.FieldExpedited:
 			values[i] = new(sql.NullBool)
@@ -211,6 +213,14 @@ func (_m *MemoryExtractionJob) assignValues(columns []string, values []any) erro
 				return fmt.Errorf("unexpected type %T for field expedited", values[i])
 			} else if value.Valid {
 				_m.Expedited = value.Bool
+			}
+		case memoryextractionjob.FieldLearningReport:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field learning_report", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.LearningReport); err != nil {
+					return fmt.Errorf("unmarshal field learning_report: %w", err)
+				}
 			}
 		case memoryextractionjob.FieldNextRunAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -347,6 +357,9 @@ func (_m *MemoryExtractionJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("expedited=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Expedited))
+	builder.WriteString(", ")
+	builder.WriteString("learning_report=")
+	builder.WriteString(fmt.Sprintf("%v", _m.LearningReport))
 	builder.WriteString(", ")
 	builder.WriteString("next_run_at=")
 	builder.WriteString(_m.NextRunAt.Format(time.ANSIC))

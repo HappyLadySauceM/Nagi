@@ -335,6 +335,9 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 	messages := filter(snapshotContextMessages(snapshot.Input))
 	if record.FlowVersion == intentdomain.FlowVersion {
 		attachDialogueEvidence(record, snapshot.Input, messages, sourceAllowed)
+		if groupID > 0 && sourceAllowed(snapshot.Input.Task.Message.RowID) {
+			h.attachSubjectLabels(ctx, record, snapshot, sourceAllowed)
+		}
 		return nil
 	}
 	for i := range record.Steps {
@@ -363,6 +366,52 @@ func (h *Handler) attachSnapshotDetails(ctx context.Context, record intentcontra
 		participation.MatchedName, participation.NamePosition = "", ""
 	}
 	return participation
+}
+
+// Limit the directory lookup to the sender, actual mentions and retained subject evidence.
+// 只查询当前发言人、实际提及和仍可查看的主体证据，避免暴露整个上下文的成员映射。
+func (h *Handler) attachSubjectLabels(ctx context.Context, record intentcontracts.DecisionRecord, snapshot intentdomain.DecisionSnapshot, allowed func(int64) bool) {
+	task := snapshot.Input.Task
+	sender := task.Message.SenderID
+	ids := ob.MentionIDs(task.Segments, task.Message.Segments)
+	users := map[string]int64{}
+	if sender > 0 {
+		users["speaker"] = sender
+		ids = append(ids, sender)
+	}
+	if freeze := snapshot.Input.GroupParticipationFreeze; freeze != nil {
+		for alias, id := range freeze.SubjectUsers {
+			if strings.HasPrefix(alias, "member_") && slices.Contains(ids, id) {
+				users[alias] = id
+			}
+		}
+	}
+	if result := snapshot.Classification.GroupParticipation; result != nil {
+		for _, subject := range result.MemorySubjects {
+			if subject.UserID <= 0 || subject.Alias == "" || users[subject.Alias] != 0 || !allowed(subject.EvidenceRowID) || (subject.EvidenceTriggerRowID != subject.EvidenceRowID && !allowed(subject.EvidenceTriggerRowID)) {
+				continue
+			}
+			users[subject.Alias] = subject.UserID
+			ids = append(ids, subject.UserID)
+		}
+	}
+	var names map[int64]string
+	if h.svcCtx.Directory != nil && len(ids) > 0 {
+		names, _ = h.svcCtx.Directory.GroupMemberNames(ctx, record.BotID, task.TargetID, ids)
+	}
+	labels := make(map[string]string, len(users))
+	for alias, id := range users {
+		label := strconv.FormatInt(id, 10)
+		if name := strings.TrimSpace(names[id]); name != "" && name != label {
+			label = name + "（" + label + "）"
+		}
+		labels[alias] = label
+	}
+	for _, step := range record.Steps {
+		if step.NodeID == intentdomain.NodeDecision && step.Detail != nil && len(labels) > 0 {
+			step.Detail["SubjectLabels"] = labels
+		}
+	}
 }
 
 // attachDialogueEvidence resolves request-local aliases against the retained source policy.

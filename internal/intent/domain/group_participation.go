@@ -125,6 +125,12 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 	referents := in.Policy.ReplyMode == scope.ModeIntentBased && cls.Available && p != nil && p.Status == "complete" && p.ForeignMentionsAreReferents &&
 		(p.Relation == GroupRelationDirected || p.Relation == GroupRelationContinuation && p.CandidateBound)
 	direct, foreign := protocolAddress(in, referents)
+	if !cls.Available && cls.FailureCode != ReasonParticipationUncertain && in.Policy.ReplyMode == scope.ModeIntentBased && (in.MentionsBot() || meta.NameCalled) {
+		if slices.ContainsFunc(in.Task.Segments, func(s ob.Segment) bool { return s.Type == ob.SegAt && s.Data["qq"] == "all" }) {
+			return silent(ReasonFocusOther)
+		}
+		direct, foreign = in.MentionsBot(), false
+	}
 	if cls.Available && p != nil && p.Status == "complete" &&
 		(p.VerifiedDirectAddress || p.AddressReason == AddressDirectName && p.DialogueVersion < DialogueVersion) &&
 		p.Addressee == "bot" && in.Policy.ReplyMode == scope.ModeIntentBased &&

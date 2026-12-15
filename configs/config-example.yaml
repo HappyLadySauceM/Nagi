@@ -87,12 +87,7 @@ memory:
     enabled: false
     # 抽取批次独立并发上限，避免占满回复模型的调用额度
     concurrency: 1
-    # 单批最多合并的消息条数
-    batch-max-messages: 10
-    # 单批消息正文总字符预算（含来源标签、ID 与发送者）
-    batch-max-runes: 4000
-    # 消息建任务后最多等待合并的时间；超时后不足批也处理
-    max-wait: 5s
+    # 新增内容阈值、空闲与最长等待时间在控制台「知识与记忆 → 设置」调整。
     # worker 轮询、租约与重试参数
     poll-interval: 1s
     lease-duration: 2m

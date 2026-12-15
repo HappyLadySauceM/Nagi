@@ -42,11 +42,14 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 // Register 注册知识路由。
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/knowledge/summary", h.Summary)
+	mux.HandleFunc("POST /api/v1/knowledge/transfer/{action}", h.transfer)
 	mux.HandleFunc("GET /api/v1/memory-profiles", h.listProfiles)
+	mux.HandleFunc("GET /api/v1/memory-maintenance/changes", h.learningChanges)
 	mux.HandleFunc("GET /api/v1/memory-profiles/{kind}/{profile}", h.profileDetail)
 	mux.HandleFunc("POST /api/v1/memory-profiles/{kind}/{profile}/entries", h.writeProfileEntry)
 	mux.HandleFunc("PUT /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}", h.writeProfileEntry)
 	mux.HandleFunc("PATCH /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}", h.changeProfileEntry)
+	mux.HandleFunc("PATCH /api/v1/memory-profiles/{kind}/{profile}/observations/{entry}", h.changeObservation)
 	mux.HandleFunc("POST /api/v1/knowledge/preview", h.Preview)
 }
 

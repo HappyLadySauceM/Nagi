@@ -208,6 +208,18 @@ func (_u *MemoryExtractionJobUpdate) SetNillableExpedited(v *bool) *MemoryExtrac
 	return _u
 }
 
+// SetLearningReport sets the "learning_report" field.
+func (_u *MemoryExtractionJobUpdate) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobUpdate {
+	_u.mutation.SetLearningReport(v)
+	return _u
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (_u *MemoryExtractionJobUpdate) ClearLearningReport() *MemoryExtractionJobUpdate {
+	_u.mutation.ClearLearningReport()
+	return _u
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_u *MemoryExtractionJobUpdate) SetNextRunAt(v time.Time) *MemoryExtractionJobUpdate {
 	_u.mutation.SetNextRunAt(v)
@@ -495,6 +507,12 @@ func (_u *MemoryExtractionJobUpdate) sqlSave(ctx context.Context) (_node int, er
 	}
 	if value, ok := _u.mutation.Expedited(); ok {
 		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LearningReport(); ok {
+		_spec.SetField(memoryextractionjob.FieldLearningReport, field.TypeJSON, value)
+	}
+	if _u.mutation.LearningReportCleared() {
+		_spec.ClearField(memoryextractionjob.FieldLearningReport, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)
@@ -821,6 +839,18 @@ func (_u *MemoryExtractionJobUpdateOne) SetNillableExpedited(v *bool) *MemoryExt
 	return _u
 }
 
+// SetLearningReport sets the "learning_report" field.
+func (_u *MemoryExtractionJobUpdateOne) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobUpdateOne {
+	_u.mutation.SetLearningReport(v)
+	return _u
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (_u *MemoryExtractionJobUpdateOne) ClearLearningReport() *MemoryExtractionJobUpdateOne {
+	_u.mutation.ClearLearningReport()
+	return _u
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_u *MemoryExtractionJobUpdateOne) SetNextRunAt(v time.Time) *MemoryExtractionJobUpdateOne {
 	_u.mutation.SetNextRunAt(v)
@@ -1138,6 +1168,12 @@ func (_u *MemoryExtractionJobUpdateOne) sqlSave(ctx context.Context) (_node *Mem
 	}
 	if value, ok := _u.mutation.Expedited(); ok {
 		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LearningReport(); ok {
+		_spec.SetField(memoryextractionjob.FieldLearningReport, field.TypeJSON, value)
+	}
+	if _u.mutation.LearningReportCleared() {
+		_spec.ClearField(memoryextractionjob.FieldLearningReport, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)

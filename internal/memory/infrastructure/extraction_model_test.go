@@ -126,7 +126,7 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示"+learningInstructions ||
+		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示"+learningInstructions+topicInstructions() ||
 			!strings.Contains(request.Messages[1].Content, "仅本地验收正文") {
 			t.Errorf("unexpected model input: %v", request.Messages)
 		}
@@ -168,7 +168,7 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 				t.Fatal("chat content leaked into prompt metadata")
 			}
 		}
-		if values["langfuse.observation.metadata.prompt_system_hash"] != intentdomain.PromptTextHash("版本 3 的抽取提示"+learningInstructions) ||
+		if values["langfuse.observation.metadata.prompt_system_hash"] != intentdomain.PromptTextHash("版本 3 的抽取提示"+learningInstructions+topicInstructions()) ||
 			values["langfuse.observation.metadata.prompt_rendered_hash"] != "rendered-v3" ||
 			!strings.Contains(values["langfuse.observation.metadata.prompt_layers"], "layer-v3") ||
 			values["nagi.memory.extract.finish_reason"] != "stop" || values["gen_ai.usage.input_tokens"] != "15" ||
@@ -225,5 +225,37 @@ func TestExtractionRecoversOnlySourceBackedCorrectionPreviousValue(t *testing.T)
 	}
 	if !got[1].Learning.Verified || got[1].Learning.Explicit || !got[2].Learning.Verified || !got[2].Learning.Explicit {
 		t.Fatalf("explicit request did not follow source quotes: %+v %+v", got[1].Learning, got[2].Learning)
+	}
+}
+
+func TestTopicSeparatesGameStateFromPersonalFacts(t *testing.T) {
+	req := domain.ExtractionRequest{Analysis: &domain.TopicAnalysis{}}
+	items := []domain.ExtractionCandidate{
+		{Subject: "sender", SourceMessageID: 205, Learning: &domain.LearningProposal{Category: "家庭设备"}},
+		{Subject: "sender", SourceMessageID: 206},
+		{Subject: "sender", SourceMessageID: 147, Learning: &domain.LearningProposal{Category: "游戏偏好"}},
+	}
+	err := decodeTopic(`{"signals":[{"source":205,"action":"stage","scene":"游戏","topic":"GTNH","trait":"供电","detail":"小发电机"},{"source":147,"action":"scope","scene":"游戏"}]}`, req, &items)
+	if err != nil || len(items) != 1 || items[0].SourceMessageID != 147 || len(req.Analysis.Signals) != 2 {
+		t.Fatal(items, err)
+	}
+}
+
+func TestTopicRetryBudget(t *testing.T) {
+	limit := 4096
+	for _, tc := range []struct {
+		job  domain.ExtractionJob
+		want int
+	}{
+		{domain.ExtractionJob{}, 4096},
+		{domain.ExtractionJob{Attempts: 1, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 1024},
+		{domain.ExtractionJob{Attempts: 3, ManualRetries: 1}, 256},
+		{domain.ExtractionJob{Attempts: 2, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 256},
+		{domain.ExtractionJob{}, 256},
+	} {
+		limit = learningTokenLimit(limit, 4096, tc.job)
+		if limit != tc.want {
+			t.Fatalf("limit %d, want %d", limit, tc.want)
+		}
 	}
 }

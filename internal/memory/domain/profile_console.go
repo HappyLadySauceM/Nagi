@@ -11,6 +11,7 @@ var (
 )
 
 type ProfileConsoleQuery struct {
+	View  string
 	BotID int64
 	Kind  string
 	ID    int64
@@ -92,7 +93,8 @@ type ProfileConsolePage[T any] struct {
 }
 
 type ProfileConsoleDetail struct {
-	Portrait Portrait `json:"portrait"`
+	Social   *SocialView `json:"social,omitempty"`
+	Portrait Portrait    `json:"portrait"`
 	ProfileConsolePage[ProfileConsoleEntry]
 	ProfileConsoleCounts
 	Capacity int `json:"capacity"`

@@ -972,6 +972,12 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				}
 				task.MergeBeforeSend = task.Kind == "group" && !task.ReplyPlan.SocialTurn() && (p.Relation == domain.GroupRelationDirected ||
 					p.Relation == domain.GroupRelationContinuation && p.CandidateBound)
+			} else if task.Kind == "group" && !decision.Snapshot.Classification.Available && (decision.ReasonCode == domain.ReasonExplicitMention || decision.ReasonCode == domain.ReasonDirectNameCall) {
+				task.ReplyPlan = domain.PlanReply(decision.Decision, nil)
+				task.ReplyPlan.ReadOnlyFallback = true
+				task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
+				task.ReplyPlan.InformationNeeds = []string{"history"}
+				task.ReplyPath = task.ReplyPlan.Path()
 			}
 		}
 		if plan := task.ReplyPlan; plan != nil && (plan.DigestID != "" || plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) > 0) {
@@ -1251,6 +1257,9 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 		count := len(evidence.Memories)
 		if evidence.Participant != nil {
 			count += len(evidence.Participant.Profile) + len(evidence.Participant.Core)
+			if evidence.Participant.ImpressionVersion != "" {
+				count++
+			}
 		}
 		auditDecision["SemanticBackground"] = map[string]any{
 			"Version": evidence.Version, "RoleLayers": evidence.RoleLayers, "RoleKnown": evidence.RoleHash != "",

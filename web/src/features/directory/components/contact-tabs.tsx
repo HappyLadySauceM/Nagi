@@ -24,7 +24,7 @@ export function ContactTabs({ botId, kind, id, groupId, children }: ContactTabsP
 
   return (
     <>
-      <div role="group" aria-label="联系人详情" className="my-4 flex flex-wrap gap-1">
+      <div role="group" aria-label="联系人详情" className="my-4 flex shrink-0 flex-wrap gap-1">
         {tabs.map(([value, label]) => (
           <Button key={value} size="sm" variant={tab === value ? 'secondary' : 'ghost'}
             aria-pressed={tab === value} onClick={() => { locate(undefined); setTab(value) }}>
@@ -32,12 +32,14 @@ export function ContactTabs({ botId, kind, id, groupId, children }: ContactTabsP
           </Button>
         ))}
       </div>
-      {tab === 'info' ? children : tab === 'history' ? (
-        <ContactHistory key={evidence?.message ?? 'latest'} botId={botId} kind={kind} id={id} groupId={groupId} evidence={evidence} />
-      ) : (
-        <ProfileDetails key={`${botId}-${kind}-${id}`} botId={botId} kind={kind} id={String(id)} portrait={tab === 'portrait'}
-          onLocate={(conversation, message) => { locate({ conversation, message }); setTab('history') }} />
-      )}
+      <div key={tab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {tab === 'info' ? children : tab === 'history' ? (
+          <ContactHistory key={evidence?.message ?? 'latest'} botId={botId} kind={kind} id={id} groupId={groupId} evidence={evidence} />
+        ) : (
+          <ProfileDetails key={`${botId}-${kind}-${id}-${tab}`} botId={botId} kind={kind} id={String(id)} portrait={tab === 'portrait'}
+            onLocate={(conversation, message) => { locate({ conversation, message }); setTab('history') }} />
+        )}
+      </div>
     </>
   )
 }

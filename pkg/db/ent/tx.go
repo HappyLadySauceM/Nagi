@@ -108,8 +108,16 @@ type Tx struct {
 	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
+	// MemoryObservation is the client for interacting with the MemoryObservation builders.
+	MemoryObservation *MemoryObservationClient
+	// MemoryObservationSource is the client for interacting with the MemoryObservationSource builders.
+	MemoryObservationSource *MemoryObservationSourceClient
 	// MemoryPortrait is the client for interacting with the MemoryPortrait builders.
 	MemoryPortrait *MemoryPortraitClient
+	// MemoryPortraitRevision is the client for interacting with the MemoryPortraitRevision builders.
+	MemoryPortraitRevision *MemoryPortraitRevisionClient
+	// MemoryRelationship is the client for interacting with the MemoryRelationship builders.
+	MemoryRelationship *MemoryRelationshipClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
 	MemoryReplacement *MemoryReplacementClient
 	// MemoryResearchParticipant is the client for interacting with the MemoryResearchParticipant builders.
@@ -314,7 +322,11 @@ func (tx *Tx) init() {
 	tx.MemoryFactSource = NewMemoryFactSourceClient(tx.config)
 	tx.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(tx.config)
 	tx.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(tx.config)
+	tx.MemoryObservation = NewMemoryObservationClient(tx.config)
+	tx.MemoryObservationSource = NewMemoryObservationSourceClient(tx.config)
 	tx.MemoryPortrait = NewMemoryPortraitClient(tx.config)
+	tx.MemoryPortraitRevision = NewMemoryPortraitRevisionClient(tx.config)
+	tx.MemoryRelationship = NewMemoryRelationshipClient(tx.config)
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.MemoryResearchParticipant = NewMemoryResearchParticipantClient(tx.config)
 	tx.MemoryResearchStudy = NewMemoryResearchStudyClient(tx.config)

@@ -286,6 +286,11 @@ func (h *Handler) PutExtractionSettings(w http.ResponseWriter, r *http.Request) 
 		common.WriteFailure(w, http.StatusBadRequest, "invalid extraction settings request")
 		return
 	}
+	if body.TokenBudget > 0 {
+		body.BatchMaxMessages = 1000
+		body.BatchMaxRunes = 65536
+		body.MaxWaitMS = 0
+	}
 	view, err := h.svcCtx.Settings.UpdateExtraction(r.Context(), body.Extraction, *body.Version, middlewareActor(r))
 	var invalid *settingsdomain.ValidationError
 	switch {
@@ -308,13 +313,19 @@ func (h *Handler) writeExtractionSettings(w http.ResponseWriter, view settingsap
 		settings = &fallback
 		source = "config"
 	}
+	current := *settings
+	if current.TokenBudget == 0 {
+		current.TokenBudget = 4096
+		current.IdleMinutes = 5
+		current.WaitMinutes = 30
+	}
 	common.WriteSuccess(w, struct {
 		settingsdomain.Extraction
 		Scope    string
 		Source   string
 		Editable bool
 		Version  int64
-	}{*settings, "global", source, view.Persisted, view.Version})
+	}{current, "global", source, view.Persisted, view.Version})
 }
 
 // ListExtractionJobs returns a management page of memory extraction jobs.

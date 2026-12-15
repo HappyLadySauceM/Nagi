@@ -12,6 +12,7 @@ import (
 
 const subjectInstructions = `先找当前话真正接续的问答，再分别判断收话人、讨论对象和个人记忆主体。刚问机器人且它已回话时，下一句话开头“你”通常承接机器人；中间出现真人名或 @ 不足以证明改向。读正文里别名的句法位置：举例，“你听过 member_2 的演出吗”“你知道 member_2 选了哪条线路吗”里的 member_2 是被讨论者；“member_2，你昨天去哪儿了”才是向 member_2 本人发问。只有真实改向或真人原话承接证据才覆盖同一发言者的已送达对话。继续问机器人也可另起新题，不继承旧题。
 询问本群词语、梗或简称的含义时使用 group_memory。形似人名不足以认定为成员，缺少人物指向时不要生成个人记忆主体。
+同一发言者紧接着只补充原问题缺少的名称、缩写等限定条件时，选 answer@对应候选；若上一轮已经作答，补充限定以追问同一问题选 follow_up@对应候选。即使上一轮回复正文不可见，也要核对原请求。例如原问某位群友的游戏进度，随后只补游戏名，仍是在问该群友的进度，选择 task_context、personal_memory、recall 和候选 continuation_subjects 中对应别名。独立新问题不要沿用旧主体。
 mention_role_hints 只标记提及在子句中的语法位置。核对最后可行动分句与竞争证据后，再用 mention_roles 标注当前提及或引用（包括真实 @ 机器人）是呼语 addressee、讨论对象 referent、两者 both、或无法判断 uncertain。memory_subjects 只选择被明确查询人物的别名，可来自明确指向本人的人称、真实提及、核验引用，或动作所选同一已送达任务的 continuation_subjects，最多三个，包含本人。第三人主体可以与机器人收话人同时成立。只有文本昵称、无法核验、候选无法区分或超过三人时选择 personal_memory 并把 memory_subjects 留空。服务端根据已选别名和核验结果决定是否需要澄清。memory_category 按原问题的范围选择。只有问题或其绑定的原请求限定游戏时选 game。只问非游戏爱好时选 hobby。泛问一个人平时喜欢玩什么、怎么消遣或有什么兴趣，可回答游戏或其他爱好，选 leisure。general 只用于不限资料种类的查询。personal_memory 涵盖经核验人物的事实和偏好，包括当前发言人询问自己的资料。group_memory 仅用于群体本身的资料。历史能帮助找线索，但即使也需要 history，明确查询个人时仍选择 personal_memory 和相应别名。问以前说过什么属于 history，不能仅因句中出现第一人称就添个人记忆主体。`
 
 type subjectIdentity struct {
@@ -55,16 +56,41 @@ func dialogueSubjectCandidates(in RelationShadowInput, index int) []subjectIdent
 }
 
 func resolvedDialogueSubjects(in RelationShadowInput, index int, wire GroupParticipationWire, bound *participationCandidate) (domain.SubjectResolution, []domain.MemorySubject) {
-	if !requiresPersonalSubject(wire) {
+	continuation := in.HistoryAllowed && bound != nil && bound.current && bound.binding != nil &&
+		len(bound.memorySubjects) == 1 && (strings.HasPrefix(wire.Action, "answer@") ||
+		strings.HasPrefix(wire.Action, "follow_up@") || strings.HasPrefix(wire.Action, "revise@"))
+	// A bound supplement may request just task context even when it explicitly selects the prior subject.
+	// 补充条件时模型可能只选择任务上下文，但仍明确指定了上一轮主体。
+	selectedPrior := continuation && len(wire.MemorySubjects) == 1 && wire.MemorySubjects[0] == bound.memorySubjects[0].Alias
+	if !requiresPersonalSubject(wire) && !selectedPrior {
 		return domain.SubjectNone, nil
 	}
 	trigger := in.Messages[index]
-	if len(wire.MemorySubjects) == 0 || len(wire.MemorySubjects) > 3 ||
+	if len(wire.MemorySubjects) > 3 ||
 		trigger.QQ.Incomplete || trigger.TextTruncated {
 		return domain.SubjectAmbiguous, nil
 	}
 	candidates := dialogueSubjectCandidates(in, index)
 
+	// Recover only a unique referent, never a missing listener or an unrelated turn.
+	// 仅补全唯一的讨论对象，不推断收话人或借用其他回合的主体。
+	if len(wire.MemorySubjects) == 0 {
+		if speakerSubjectCue(trigger) {
+			return domain.SubjectAmbiguous, nil
+		}
+		for _, candidate := range candidates {
+			if candidate.Kind == domain.SubjectSelf {
+				continue
+			}
+			wire.MemorySubjects = append(wire.MemorySubjects, candidate.Alias)
+		}
+		if len(wire.MemorySubjects) == 0 && continuation && len(trigger.QQ.Mentions) == 0 && len(trigger.QQ.Replies) == 0 {
+			wire.MemorySubjects = []string{bound.memorySubjects[0].Alias}
+		}
+		if len(wire.MemorySubjects) != 1 {
+			return domain.SubjectAmbiguous, nil
+		}
+	}
 	var subjects []domain.MemorySubject
 	for _, alias := range wire.MemorySubjects {
 		var subject domain.MemorySubject
@@ -72,7 +98,7 @@ func resolvedDialogueSubjects(in RelationShadowInput, index int, wire GroupParti
 			if item.Alias == alias {
 				subject = item.subject
 				subject.Role = wire.MentionRoles[alias]
-				if item.Kind == domain.SubjectSelf {
+				if item.Kind == domain.SubjectSelf || item.Kind == domain.SubjectQuote && subject.Role == "" && in.HistoryAllowed {
 					subject.Role = domain.MentionReferent
 				}
 				break
@@ -191,6 +217,11 @@ func requiresPersonalSubject(wire GroupParticipationWire) bool {
 var englishFirstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine)\b`)
 
 func dialogueSubjectsConflict(in RelationShadowInput, index int, first GroupParticipationWire, bound *participationCandidate, address participationAddress) bool {
+	if len(first.MemorySubjects) == 0 && requiresPersonalSubject(first) && !strings.HasPrefix(first.Action, "follow_up@") {
+		if status, _ := resolvedDialogueSubjects(in, index, first, bound); status == domain.SubjectResolved {
+			return false
+		}
+	}
 	if len(first.MemorySubjects) != 0 {
 		status, _ := resolvedDialogueSubjects(in, index, first, bound)
 		if status != domain.SubjectResolved {

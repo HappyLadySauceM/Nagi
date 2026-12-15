@@ -130,7 +130,7 @@ describe('knowledge adapter', () => {
 
     expect(settings.scope).toBe('global')
     expect(settings.enabled).toBe(false)
-    expect(settings.batchMaxMessages).toBe(10)
+    expect(settings.tokenBudget).toBe(4096)
     expect(settings.retryDelaysMs).toEqual([30000, 120000])
     expect(settings.editable).toBe(false)
   })

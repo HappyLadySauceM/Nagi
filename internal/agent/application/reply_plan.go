@@ -48,6 +48,27 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 	return selected
 }
 
+func boundQuestionHistory(task intentdomain.Task, history []intentdomain.Message) []intentdomain.Message {
+	plan := task.ReplyPlan
+	if plan.Binding == nil {
+		return nil
+	}
+	var selected []intentdomain.Message
+	for _, m := range history {
+		switch plannedMaterial(plan, m) {
+		case "original_request", "supplement", "correction":
+			if m.SenderID == task.Message.SenderID {
+				selected = append(selected, m)
+			}
+		case "delivered_reply":
+			if m.SenderID == task.BotID && m.RowID == plan.Binding.ReplyRowID {
+				selected = append(selected, m)
+			}
+		}
+	}
+	return selected
+}
+
 func plannedMaterial(p *intentdomain.ReplyPlan, m intentdomain.Message) string {
 	for _, materials := range [][]intentdomain.ReplyMaterial{p.TaskMaterials, p.Supplements} {
 		if i := slices.IndexFunc(materials, func(material intentdomain.ReplyMaterial) bool { return matchesPlanMaterial(material, m) }); i >= 0 {
@@ -75,6 +96,9 @@ func planTools(p *intentdomain.ReplyPlan) bool {
 }
 
 func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
+	if p.ReadOnlyFallback {
+		w.WriteString("请根据当前原话区分收话人和问题所指的人。点名助手时，另一个被提及的人可能是查询对象。有歧义先澄清。只能回答或只读查询，不能声称已执行操作。\n")
+	}
 	w.WriteString("当前发言人的明确要求和更正优先。只有收到确认写入成功的结果时，才能说已保存记忆。\n")
 
 	switch p.ReplyStyle {

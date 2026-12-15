@@ -1,3 +1,5 @@
+import { ObservationManager, SocialPortrait } from './social-portrait'
+import { socialView } from './social-view'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -9,6 +11,7 @@ import { Pagination } from '../../../components/pagination'
 import { SearchField } from '../../../components/search-field'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '../../../components/ui/sheet'
 import { Card } from '../../../components/ui/card'
 import { Select } from '../../../components/ui/select'
 import { Input } from '../../../components/ui/input'
@@ -44,7 +47,7 @@ const entry = z.object({
   editable: z.boolean(),
   state: z.enum(['active', 'archived', 'candidate', 'disputed']).optional(),
   corrected: z.boolean().optional(),
-  sharing_state: z.enum(['', 'shared', 'disabled', 'unavailable']).optional(),
+  sharing_state: z.enum(['', 'shared', 'eligible', 'disabled', 'unavailable']).optional(),
   pinned: z.boolean(),
   protected: z.boolean(),
   archived: z.boolean(),
@@ -56,6 +59,7 @@ const entry = z.object({
 })
 type ProfileEntry = z.infer<typeof entry>
 const detailPage = z.object({
+  social: socialView.optional(),
   portrait: z.object({ summary: z.string(), count: z.number() }).optional(),
   active: z.number(),
   archived: z.number(),
@@ -72,10 +76,13 @@ const evidenceKinds: Record<string, string> = {
   fact: '明确事实', self_report: '用户自述', observation: '观察', inference: '推断',
 }
 const archiveReasons: Record<string, string> = {
+  v5_review: '旧版记录，已移出召回并重新学习来源',
+  scene_retracted: '场景已澄清，原判断撤销',
+  scene_disputed: '场景有争议，暂停采用',
   low_value: '价值较低', duplicate: '内容重复', expired: '已过期', low_use: '近期使用较少', manual: '手动归档',
   source_unavailable: '来源不可用', superseded: '已被替代',
 }
-const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除', disable_sharing: '关闭同群分享' }
+const actionLabels = { archive: '归档', restore: '恢复', pin: '固定', unpin: '取消固定', delete: '永久删除', disable_sharing: '关闭跨会话分享' }
 type Action = keyof typeof actionLabels
 const actionDescriptions: Record<Action, string> = {
   archive: '归档后将停止使用该来源的这条记忆，可在清理前恢复。',
@@ -83,11 +90,11 @@ const actionDescriptions: Record<Action, string> = {
   pin: '固定后，自动维护将保留这条记忆。',
   unpin: '取消固定后，自动维护可按当前规则评估这条记忆。',
   delete: '永久删除该来源里的这条记忆后将无法恢复。',
-  disable_sharing: '关闭后，同群成员无法再通过机器人查询这条偏好。重新核验也不会开启分享。',
+  disable_sharing: '关闭后，机器人不会在其他私聊或群聊中分享这条记忆。重新核验也不会开启分享。',
 }
 
 const sharingLabels = {
-  shared: '可同群分享', disabled: '同群分享已关闭', unavailable: '暂不可同群分享',
+  eligible: '按内容判断是否分享', shared: '可跨会话分享', disabled: '跨会话分享已关闭', unavailable: '暂不可跨会话分享',
 }
 
 function decode<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -187,12 +194,38 @@ function ProfileBrowser({ botId }: { botId: number }) {
   )
 }
 
-export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: {
+export function MemoryArchive({ botId, kind, id, count }: {
+  botId: number
+  kind: ProfileKind
+  id: string
+  count?: number
+}) {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="outline" size="sm">历史归档记忆{count !== undefined && `（${count}）`}</Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full bg-background sm:max-w-3xl">
+        <header className="border-b py-5 pl-5 pr-14">
+          <SheetTitle className="text-base">历史归档记忆</SheetTitle>
+          <SheetDescription className="mt-1">已归档条目不参与日常回复。</SheetDescription>
+        </header>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
+          <ProfileDetails botId={botId} kind={kind} id={id} archived />
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObservations, archived, onLocate }: {
   botId: number
   kind: ProfileKind
   id: string
   onBack?: () => void
   portrait?: boolean
+  manageObservations?: boolean
+  archived?: boolean
   onLocate?: (conversation: string, message: string) => void
 }) {
   const [page, setPage] = useState(1)
@@ -201,12 +234,14 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
   const [editor, setEditor] = useState<ProfileEntry | 'new'>()
   const [history, setHistory] = useState<ProfileEntry>()
   const client = useQueryClient()
+  const view = portrait ? 'portrait' : manageObservations ? 'observations' : archived ? 'archived' : 'current'
+  const entries = !portrait && !manageObservations
   const path = `${endpoint}/${kind}/${id}`
   const profile = useQuery({
-    queryKey: ['memory-profiles', botId, kind, id, 'detail', page, limit],
+    queryKey: ['memory-profiles', botId, kind, id, 'detail', view, page, limit],
     staleTime: 0,
     gcTime: 0,
-    queryFn: ({ signal }) => apiRequest(path + toQueryString({ bot_id: botId, page, limit }), { signal })
+    queryFn: ({ signal }) => apiRequest(path + toQueryString({ bot_id: botId, page, limit, view }), { signal })
       .then((raw) => decode(detailPage, raw)),
   })
   const profileMissing = profile.error instanceof ApiError && profile.error.kind === 'not-found' && profile.error.detail === 'missing'
@@ -223,8 +258,10 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
         },
       },
     ),
-    onSuccess: async () => {
+    onSuccess: async (_, { action }) => {
       setPending(undefined)
+      const leavesView = action === 'archive' || action === 'restore' || action === 'delete'
+      if (leavesView && profile.data?.items.length === 1 && page > 1) setPage(page - 1)
       await client.invalidateQueries({ queryKey: ['memory-profiles', botId] })
       await client.invalidateQueries({ queryKey: ['knowledge', 'summary', botId] })
       toast.success('记忆状态已更新')
@@ -240,10 +277,11 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
     <Card className="gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">{profileLabels[kind]} · {id}</h2>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
-          {onBack && <Button variant="outline" size="sm" onClick={onBack}>返回档案列表</Button>}
-          {!portrait && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
+          {onBack && <Button variant="outline" size="sm" onClick={onBack}>{manageObservations ? '返回维护列表' : '返回档案列表'}</Button>}
+          {entries && !archived && <MemoryArchive botId={botId} kind={kind} id={id} count={profile.data?.archived} />}
+          {entries && !archived && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
         </div>
       </div>
       {profile.isLoading ? <FeedbackState variant="loading" /> : null}
@@ -254,7 +292,7 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
       ) : null}
       {profile.isSuccess && (
         <>
-          {portrait && (
+          {portrait && (!profile.data.social || profile.data.portrait?.summary) && (
             <section className="space-y-2 rounded-lg bg-muted/50 p-4" aria-label="画像摘要">
               {profile.data.portrait?.summary ? (
                 <>
@@ -265,97 +303,103 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
               ) : <p className="text-sm text-muted-foreground">{kind === 'group' ? '暂无群聊画像' : '暂无用户画像'}</p>}
             </section>
           )}
-          {profile.data.total > 0 ? (
-            <p className="text-meta text-muted-foreground">
-              已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 已归档 {profile.data.archived} 条 · 容量 {profile.data.capacity} 条
-            </p>
-          ) : null}
-          {profile.data.items.length === 0 ? (
-            <FeedbackState variant="empty" title="此页没有可见条目" />
-          ) : (
-            <ul className="divide-y divide-border/60">
-              {profile.data.items.map((item) => {
-                const candidate = item.state === 'candidate' || item.state === 'disputed'
-                return <li key={item.id} className="space-y-2 py-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
-                      {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
-                    </Badge>
-                    {item.sharing_state && <Badge variant="secondary">{sharingLabels[item.sharing_state]}</Badge>}
-                    {item.corrected && <Badge variant="secondary">已纠正</Badge>}
-                    {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
-                    {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
-                    {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
-                    {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
-                    {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
-                  </div>
-                  {candidate ? <p className="text-meta text-muted-foreground">候选暂不参与召回。</p>
-                    : <p className="break-words text-body">{item.content}</p>}
-                  <p className="text-meta text-muted-foreground">
-                    {kind === 'group' ? '来源群' : item.source_kind === 'group' ? '发言人 · 来源群' : '来源私聊'} {item.source_id}
-                    {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
-                    {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {item.evidence_kind && <span className="text-meta">证据类型：{evidenceKinds[item.evidence_kind] ?? item.evidence_kind}</span>}
-                    {item.source_conversation_id && <span className="break-all text-meta">来源会话：{item.source_conversation_id}</span>}
-                  </div>
-                  {item.evidence.length > 0 && (
-                    <details className="rounded-md border border-border/60 px-3 py-2 text-meta">
-                      <summary className="cursor-pointer">证据消息（{item.evidence.length}）</summary>
-                      <ul className="mt-2 space-y-2">
-                        {item.evidence.map((source) => (
-                          <li key={source.message_id}>
-                            <span>消息 {source.message_id}</span>
-                            {onLocate && item.source_conversation_id && source.snippet && (
-                              <Button size="sm" variant="ghost" onClick={() => onLocate(item.source_conversation_id, source.message_id)}>定位对话</Button>
-                            )}
-                            {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
-                            {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    {!candidate && <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>}
-                    {item.editable && (
-                      <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
+          {manageObservations && (profile.data.social
+            ? <ObservationManager data={profile.data.social} botId={botId} path={path} />
+            : <FeedbackState variant="empty" title="暂无行为观察" />)}
+          {portrait && profile.data.social && <SocialPortrait data={profile.data.social} group={kind === 'group'} botId={botId} onLocate={onLocate} />}
+          {entries && <section className="space-y-3">
+            {!archived && (
+              <p className="text-meta text-muted-foreground">
+                已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 容量 {profile.data.capacity} 条
+              </p>
+            )}
+            {profile.data.items.length === 0 ? (
+              <FeedbackState variant="empty" title={archived ? '暂无历史归档记忆' : '暂无当前记忆'} />
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {profile.data.items.map((item) => {
+                  const candidate = item.state === 'candidate' || item.state === 'disputed'
+                  return <li key={item.id} className="space-y-2 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={candidate ? 'warning' : item.archived ? 'secondary' : 'success'}>
+                        {item.state === 'disputed' ? '冲突待核实' : candidate ? '候选' : item.archived ? '已归档' : '已生效'}
+                      </Badge>
+                      {item.sharing_state && <Badge variant="secondary">{sharingLabels[item.sharing_state]}</Badge>}
+                      {item.corrected && <Badge variant="secondary">已纠正</Badge>}
+                      {item.pinned ? <Badge variant="accent">已固定</Badge> : null}
+                      {item.protected ? <Badge variant="secondary">受保护</Badge> : null}
+                      {item.archive_previous_status === 'candidate' ? <Badge variant="warning">归档前待核实</Badge> : null}
+                      {item.archive_previous_status === 'superseded' ? <Badge variant="secondary">归档前已取代</Badge> : null}
+                      {item.category && <Badge variant="secondary">{categoryLabels[item.category] ?? item.category}</Badge>}
+                    </div>
+                    {candidate ? <p className="text-meta text-muted-foreground">候选暂不参与召回。</p>
+                      : <p className="break-words text-body">{item.content}</p>}
+                    <p className="text-meta text-muted-foreground">
+                      {kind === 'group' ? '来源群' : item.source_kind === 'group' ? '发言人 · 来源群' : '来源私聊'} {item.source_id}
+                      {item.archived && archiveReasons[item.archive_reason] ? ` · ${archiveReasons[item.archive_reason]}` : ''}
+                      {item.purge_after ? ` · 清理时间 ${formatDateTime(item.purge_after)}` : ''}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {item.evidence_kind && <span className="text-meta">证据类型：{evidenceKinds[item.evidence_kind] ?? item.evidence_kind}</span>}
+                      {item.source_conversation_id && <span className="break-all text-meta">来源会话：{item.source_conversation_id}</span>}
+                    </div>
+                    {item.evidence.length > 0 && (
+                      <details className="rounded-md border border-border/60 px-3 py-2 text-meta">
+                        <summary className="cursor-pointer">证据消息（{item.evidence.length}）</summary>
+                        <ul className="mt-2 space-y-2">
+                          {item.evidence.map((source) => (
+                            <li key={source.message_id}>
+                              <span>消息 {source.message_id}</span>
+                              {onLocate && item.source_conversation_id && source.snippet && (
+                                <Button size="sm" variant="ghost" onClick={() => onLocate(item.source_conversation_id, source.message_id)}>定位对话</Button>
+                              )}
+                              {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
+                              {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     )}
-                    {!candidate && <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={change.isPending || (item.archived ? !item.restorable : item.pinned || item.protected)}
-                      title={item.archived && !item.restorable ? '当前条目无法恢复' : undefined}
-                      onClick={() => setPending({ action: item.archived ? 'restore' : 'archive', entry: item })}
-                    >
-                      {item.archived ? '恢复' : '归档'}
-                    </Button>}
-                    {!candidate && !item.archived && (
-                      <Button size="sm" variant="outline" disabled={change.isPending}
-                        onClick={() => setPending({ action: item.pinned ? 'unpin' : 'pin', entry: item })}>
-                        {item.pinned ? '取消固定' : '固定'}
+                    <div className="flex flex-wrap gap-2">
+                      {!candidate && <Button size="sm" variant="outline" onClick={() => setHistory(item)}>演进历史</Button>}
+                      {item.editable && (
+                        <Button size="sm" variant="outline" onClick={() => setEditor(item)}>纠正</Button>
+                      )}
+                      {!candidate && <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={change.isPending || (item.archived ? !item.restorable : item.pinned || item.protected)}
+                        title={item.archived && !item.restorable ? '当前条目无法恢复' : undefined}
+                        onClick={() => setPending({ action: item.archived ? 'restore' : 'archive', entry: item })}
+                      >
+                        {item.archived ? '恢复' : '归档'}
+                      </Button>}
+                      {!candidate && !item.archived && (
+                        <Button size="sm" variant="outline" disabled={change.isPending}
+                          onClick={() => setPending({ action: item.pinned ? 'unpin' : 'pin', entry: item })}>
+                          {item.pinned ? '取消固定' : '固定'}
+                        </Button>
+                      )}
+                      {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
+                        <Button size="sm" variant="outline" disabled={change.isPending}
+                          onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
+                          关闭跨会话分享
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" disabled={change.isPending}
+                        onClick={() => setPending({ action: 'delete', entry: item })}>
+                        永久删除
                       </Button>
-                    )}
-                    {!!item.sharing_state && item.sharing_state !== 'disabled' && !candidate && (
-                      <Button size="sm" variant="outline" disabled={change.isPending}
-                        onClick={() => setPending({ action: 'disable_sharing', entry: item })}>
-                        关闭同群分享
-                      </Button>
-                    )}
-                    <Button size="sm" variant="ghost" disabled={change.isPending}
-                      onClick={() => setPending({ action: 'delete', entry: item })}>
-                      永久删除
-                    </Button>
-                  </div>
-                </li>
-              })}
-            </ul>
-          )}
-          {profile.data.total > 0 || page > 1 ? (
-            <Pagination total={profile.data.total} page={page} limit={limit} itemLabel="条可见记忆"
-              onPageChange={setPage} onLimitChange={(size) => { setLimit(size); setPage(1) }} />
-          ) : null}
+                    </div>
+                  </li>
+                })}
+              </ul>
+            )}
+            {profile.data.total > 0 || page > 1 ? (
+              <Pagination total={profile.data.total} page={page} limit={limit} itemLabel="条可见记忆"
+                onPageChange={setPage} onLimitChange={(size) => { setLimit(size); setPage(1) }} />
+            ) : null}
+          </section>}
         </>
       )}
       {editor && (
@@ -367,7 +411,7 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
       <ConfirmDialog
         open={!!pending}
         onOpenChange={(open) => { if (!open) setPending(undefined) }}
-        title={pending?.action === 'disable_sharing' ? '关闭这条记忆的同群分享？' : pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
+        title={pending?.action === 'disable_sharing' ? '关闭这条记忆的跨会话分享？' : pending ? `确定${actionLabels[pending.action]}这条记忆？` : ''}
         description={pending ? actionDescriptions[pending.action] : undefined}
         destructive={pending?.action === 'delete'}
         confirmLabel={pending ? actionLabels[pending.action] : undefined}
