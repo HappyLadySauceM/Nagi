@@ -1,3 +1,4 @@
+import { ContactTabs } from './contact-tabs'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Copy, ShieldCheck, UsersRound } from 'lucide-react'
@@ -60,24 +61,27 @@ export function ContactDetailPanel({ selection }: { selection?: DirectorySelecti
           </div>
           <Badge variant="secondary">{isGroup ? '群聊' : '好友'}</Badge>
         </header>
-        <section className="py-6" aria-label="联系人资料">
-          <h3 className="mb-3 text-sm font-medium">基本资料</h3>
-          <InfoRow label={isGroup ? '群名称' : '名称'} value={selection.name || '未记录'} />
-          {isGroup ? <InfoRow label="成员数" value={selection.memberCount === undefined ? '未知' : formatCount(selection.memberCount)} mono /> : <InfoRow label="昵称" value={selection.remark || '未设置'} />}
-          <InfoRow label="最近同步" value={selection.lastSeenAt ? formatRelativeTime(selection.lastSeenAt) : '尚无同步记录'} />
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => copyId(selection.id)}><Copy aria-hidden />复制号码</Button>
-            {isGroup ? <Button asChild variant="outline" size="sm"><Link to="/directory/$groupId" params={{ groupId: String(selection.id) }} search={{ search: '', page: 1, limit: 20, name: selection.name }}><UsersRound aria-hidden />查看成员</Link></Button> : null}
-          </div>
-        </section>
-        <section className="border-t border-border py-6" aria-label="参与策略">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-medium">参与策略</h3><ScopeStatusBadge policy={selection.policy} /></div>
-          <InfoRow label="策略来源" value={!selection.policy ? '正在读取' : selection.policy.source === 'default' ? (isGroup ? '跟随群聊默认' : '跟随好友默认') : '独立策略'} />
-          <InfoRow label="回复模式" value={selection.policy ? REPLY_MODE_LABELS[selection.policy.replyMode] : '未加载'} />
-          {selection.policy && !selection.policy.enabled ? <p className="mt-4 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-meta leading-relaxed text-muted-foreground">当前会话已关闭：机器人不会回复、不保存消息，也不写入记忆。编辑并启用策略后开始参与。</p> : null}
-          <Button className="mt-5" size="sm" disabled={selectedBotId === undefined} onClick={() => setEditOpen(true)}><ShieldCheck aria-hidden />编辑策略</Button>
-        </section>
-        </div>
+        <ContactTabs key={`${selectedBotId}-${scopeType}-${selection.id}`} botId={selectedBotId}
+          kind={isGroup ? 'group' : 'personal'} id={selection.id}>
+          <section className="pb-6" aria-label="联系人资料">
+            <h3 className="mb-3 text-sm font-medium">基本资料</h3>
+            <InfoRow label={isGroup ? '群名称' : '名称'} value={selection.name || '未记录'} />
+            {isGroup ? <InfoRow label="成员数" value={selection.memberCount === undefined ? '未知' : formatCount(selection.memberCount)} mono /> : <InfoRow label="昵称" value={selection.remark || '未设置'} />}
+            <InfoRow label="最近同步" value={selection.lastSeenAt ? formatRelativeTime(selection.lastSeenAt) : '尚无同步记录'} />
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => copyId(selection.id)}><Copy aria-hidden />复制号码</Button>
+              {isGroup ? <Button asChild variant="outline" size="sm"><Link to="/directory/$groupId" params={{ groupId: String(selection.id) }} search={{ search: '', page: 1, limit: 20, name: selection.name }}><UsersRound aria-hidden />查看成员</Link></Button> : null}
+            </div>
+          </section>
+          <section className="border-t border-border py-6" aria-label="参与策略">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-medium">参与策略</h3><ScopeStatusBadge policy={selection.policy} /></div>
+            <InfoRow label="策略来源" value={!selection.policy ? '正在读取' : selection.policy.source === 'default' ? (isGroup ? '跟随群聊默认' : '跟随好友默认') : '独立策略'} />
+            <InfoRow label="回复模式" value={selection.policy ? REPLY_MODE_LABELS[selection.policy.replyMode] : '未加载'} />
+            {selection.policy && !selection.policy.enabled ? <p className="mt-4 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-meta leading-relaxed text-muted-foreground">当前会话已关闭：机器人不会回复、不保存消息，也不写入记忆。编辑并启用策略后开始参与。</p> : null}
+            <Button className="mt-5" size="sm" disabled={selectedBotId === undefined} onClick={() => setEditOpen(true)}><ShieldCheck aria-hidden />编辑策略</Button>
+          </section>
+        </ContactTabs>
+      </div>
       {selectedBotId !== undefined && editOpen ? (
         <ScopeEditDialog
           open

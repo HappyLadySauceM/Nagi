@@ -573,6 +573,18 @@ func (f MemoryMaintenanceRunFunc) Mutate(ctx context.Context, m ent.Mutation) (e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryMaintenanceRunMutation", m)
 }
 
+// The MemoryPortraitFunc type is an adapter to allow the use of ordinary
+// function as MemoryPortrait mutator.
+type MemoryPortraitFunc func(context.Context, *ent.MemoryPortraitMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MemoryPortraitFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MemoryPortraitMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryPortraitMutation", m)
+}
+
 // The MemoryReplacementFunc type is an adapter to allow the use of ordinary
 // function as MemoryReplacement mutator.
 type MemoryReplacementFunc func(context.Context, *ent.MemoryReplacementMutation) (ent.Value, error)

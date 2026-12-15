@@ -147,6 +147,9 @@ type MemoryMaintenanceJob func(*sql.Selector)
 // MemoryMaintenanceRun is the predicate function for memorymaintenancerun builders.
 type MemoryMaintenanceRun func(*sql.Selector)
 
+// MemoryPortrait is the predicate function for memoryportrait builders.
+type MemoryPortrait func(*sql.Selector)
+
 // MemoryReplacement is the predicate function for memoryreplacement builders.
 type MemoryReplacement func(*sql.Selector)
 

@@ -1780,6 +1780,29 @@ var (
 			},
 		},
 	}
+	// MemoryPortraitsColumns holds the columns for the "memory_portraits" table.
+	MemoryPortraitsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "kind", Type: field.TypeString},
+		{Name: "subject_id", Type: field.TypeInt64},
+		{Name: "facts_hash", Type: field.TypeBytes},
+		{Name: "summary", Type: field.TypeString},
+		{Name: "fact_count", Type: field.TypeInt},
+	}
+	// MemoryPortraitsTable holds the schema information for the "memory_portraits" table.
+	MemoryPortraitsTable = &schema.Table{
+		Name:       "memory_portraits",
+		Columns:    MemoryPortraitsColumns,
+		PrimaryKey: []*schema.Column{MemoryPortraitsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_portrait_subject",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryPortraitsColumns[1], MemoryPortraitsColumns[2], MemoryPortraitsColumns[3]},
+			},
+		},
+	}
 	// MemoryReplacementsColumns holds the columns for the "memory_replacements" table.
 	MemoryReplacementsColumns = []*schema.Column{
 		{Name: "replacement_id", Type: field.TypeUUID},
@@ -2361,6 +2384,7 @@ var (
 		MemoryFactSourcesTable,
 		MemoryMaintenanceJobsTable,
 		MemoryMaintenanceRunsTable,
+		MemoryPortraitsTable,
 		MemoryReplacementsTable,
 		MemoryResearchParticipantsTable,
 		MemoryResearchStudiesTable,

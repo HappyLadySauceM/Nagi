@@ -182,9 +182,10 @@ type ExtractionRequest struct {
 // FinalizeResult reports the candidate persistence outcome of one batch.
 // FinalizeResult 报告一个批次的候选落库结果。
 type FinalizeResult struct {
-	Created    int
-	Duplicates int
-	Suppressed int
+	LearnedIndices []int
+	Created        int
+	Duplicates     int
+	Suppressed     int
 }
 
 type LearningFact struct {

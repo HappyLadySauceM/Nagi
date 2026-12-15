@@ -265,7 +265,7 @@ export function GroupDetailPage() {
             />
           )
         ) : (
-          <MembersTable members={visibleRows} />
+          <MembersTable key={`${selectedBotId}-${groupId}`} botId={selectedBotId} members={visibleRows} />
         )}
 
         {rows.length > 0 ? (

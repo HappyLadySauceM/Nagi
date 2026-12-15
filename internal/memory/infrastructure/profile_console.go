@@ -2,11 +2,14 @@ package infrastructure
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 )
@@ -133,6 +136,61 @@ func (r *Repo) ProfileDetail(ctx context.Context, request domain.ProfileConsoleQ
 		capacityKind = "profile"
 	}
 	result.Capacity = r.MaintenanceCapacity(capacityKind)
-	err = json.Unmarshal(payload, &result.Items)
+	if err = json.Unmarshal(payload, &result.Items); err != nil || result.Active == 0 {
+		return result, err
+	}
+	facts, err := r.PortraitFacts(ctx, request)
+	if err != nil || len(facts) == 0 {
+		return result, err
+	}
+	result.Portrait, err = r.CurrentPortrait(ctx, request, facts)
 	return result, err
+}
+
+// PortraitFacts applies the same live source restrictions as the entry list, independent of pagination.
+// PortraitFacts 与条目列表共用实时来源约束，独立于当前分页。
+func (r *Repo) PortraitFacts(ctx context.Context, q domain.ProfileConsoleQuery) ([]domain.PortraitFact, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id,COALESCE(category,''),content FROM (`+profileConsoleEntries(q.Kind)+`) eligible
+ WHERE state='active' AND NOT archived AND NOT protected AND btrim(content)<>''
+ ORDER BY pinned DESC,updated_at DESC,id LIMIT 500`, q.BotID, q.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var facts []domain.PortraitFact
+	for rows.Next() {
+		var f domain.PortraitFact
+		if err := rows.Scan(&f.ID, &f.Category, &f.Content); err != nil {
+			return nil, err
+		}
+		facts = append(facts, f)
+	}
+	return facts, rows.Err()
+}
+
+// Bind each summary to the exact set of readable facts. Revocation, edits and
+// deletion invalidate the entire derived text, even across different groups.
+// 摘要绑定完整可读事实集合，跨群撤权、修改或删除后均不再返回旧文本。
+func portraitHash(facts []domain.PortraitFact) []byte {
+	payload, _ := json.Marshal(facts)
+	digest := sha256.Sum256(payload)
+	return digest[:]
+}
+
+func (r *Repo) CurrentPortrait(ctx context.Context, q domain.ProfileConsoleQuery, facts []domain.PortraitFact) (domain.Portrait, error) {
+	var p domain.Portrait
+	err := r.pool.QueryRow(ctx, `SELECT summary,fact_count FROM memory_portraits
+ WHERE bot_id=$1 AND kind=$2 AND subject_id=$3 AND facts_hash=$4`, q.BotID, q.Kind, q.ID, portraitHash(facts)).Scan(&p.Summary, &p.Count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, nil
+	}
+	return p, err
+}
+
+func (r *Repo) SavePortrait(ctx context.Context, q domain.ProfileConsoleQuery, facts []domain.PortraitFact, p domain.Portrait) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO memory_portraits(id,bot_id,kind,subject_id,facts_hash,summary,fact_count)
+ VALUES($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT(bot_id,kind,subject_id) DO UPDATE SET facts_hash=excluded.facts_hash,summary=excluded.summary,fact_count=excluded.fact_count`,
+		uuid.New(), q.BotID, q.Kind, q.ID, portraitHash(facts), p.Summary, p.Count)
+	return err
 }

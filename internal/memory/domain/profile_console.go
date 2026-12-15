@@ -92,7 +92,17 @@ type ProfileConsolePage[T any] struct {
 }
 
 type ProfileConsoleDetail struct {
+	Portrait Portrait `json:"portrait"`
 	ProfileConsolePage[ProfileConsoleEntry]
 	ProfileConsoleCounts
 	Capacity int `json:"capacity"`
+}
+
+// PortraitFact retains a local identity for revalidation. Only category and content reach the model.
+// PortraitFact 在本地保留标识以复核权限，仅分类和内容发送给模型。
+type PortraitFact struct{ ID, Category, Content string }
+
+type Portrait struct {
+	Summary string `json:"summary"`
+	Count   int    `json:"count"`
 }

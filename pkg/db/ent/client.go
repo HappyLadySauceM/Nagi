@@ -63,6 +63,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryportrait"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
@@ -179,6 +180,8 @@ type Client struct {
 	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
+	// MemoryPortrait is the client for interacting with the MemoryPortrait builders.
+	MemoryPortrait *MemoryPortraitClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
 	MemoryReplacement *MemoryReplacementClient
 	// MemoryResearchParticipant is the client for interacting with the MemoryResearchParticipant builders.
@@ -263,6 +266,7 @@ func (c *Client) init() {
 	c.MemoryFactSource = NewMemoryFactSourceClient(c.config)
 	c.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(c.config)
 	c.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(c.config)
+	c.MemoryPortrait = NewMemoryPortraitClient(c.config)
 	c.MemoryReplacement = NewMemoryReplacementClient(c.config)
 	c.MemoryResearchParticipant = NewMemoryResearchParticipantClient(c.config)
 	c.MemoryResearchStudy = NewMemoryResearchStudyClient(c.config)
@@ -415,6 +419,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MemoryFactSource:              NewMemoryFactSourceClient(cfg),
 		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
+		MemoryPortrait:                NewMemoryPortraitClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
 		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
@@ -494,6 +499,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MemoryFactSource:              NewMemoryFactSourceClient(cfg),
 		MemoryMaintenanceJob:          NewMemoryMaintenanceJobClient(cfg),
 		MemoryMaintenanceRun:          NewMemoryMaintenanceRunClient(cfg),
+		MemoryPortrait:                NewMemoryPortraitClient(cfg),
 		MemoryReplacement:             NewMemoryReplacementClient(cfg),
 		MemoryResearchParticipant:     NewMemoryResearchParticipantClient(cfg),
 		MemoryResearchStudy:           NewMemoryResearchStudyClient(cfg),
@@ -549,11 +555,12 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MCPClient, c.MCPToolAudit, c.Memory, c.MemoryConsentEvent,
 		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
 		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
-		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.MemorySharedPreference,
-		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryPortrait,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.MemorySharedPreference, c.Message, c.MessageJob,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -576,11 +583,12 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MCPClient, c.MCPToolAudit, c.Memory, c.MemoryConsentEvent,
 		c.MemoryConsentGrant, c.MemoryConsentProposal, c.MemoryEvent,
 		c.MemoryExtractionCursor, c.MemoryExtractionJob, c.MemoryFactSource,
-		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryReplacement,
-		c.MemoryResearchParticipant, c.MemoryResearchStudy, c.MemorySharedPreference,
-		c.Message, c.MessageJob, c.PersonalProfileObservation, c.PrivateSourceRecall,
-		c.QQGroup, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
-		c.SendScopeSelection, c.SystemSetting,
+		c.MemoryMaintenanceJob, c.MemoryMaintenanceRun, c.MemoryPortrait,
+		c.MemoryReplacement, c.MemoryResearchParticipant, c.MemoryResearchStudy,
+		c.MemorySharedPreference, c.Message, c.MessageJob,
+		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
+		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
+		c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -683,6 +691,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MemoryMaintenanceJob.mutate(ctx, m)
 	case *MemoryMaintenanceRunMutation:
 		return c.MemoryMaintenanceRun.mutate(ctx, m)
+	case *MemoryPortraitMutation:
+		return c.MemoryPortrait.mutate(ctx, m)
 	case *MemoryReplacementMutation:
 		return c.MemoryReplacement.mutate(ctx, m)
 	case *MemoryResearchParticipantMutation:
@@ -8229,6 +8239,139 @@ func (c *MemoryMaintenanceRunClient) mutate(ctx context.Context, m *MemoryMainte
 	}
 }
 
+// MemoryPortraitClient is a client for the MemoryPortrait schema.
+type MemoryPortraitClient struct {
+	config
+}
+
+// NewMemoryPortraitClient returns a client for the MemoryPortrait from the given config.
+func NewMemoryPortraitClient(c config) *MemoryPortraitClient {
+	return &MemoryPortraitClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `memoryportrait.Hooks(f(g(h())))`.
+func (c *MemoryPortraitClient) Use(hooks ...Hook) {
+	c.hooks.MemoryPortrait = append(c.hooks.MemoryPortrait, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `memoryportrait.Intercept(f(g(h())))`.
+func (c *MemoryPortraitClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MemoryPortrait = append(c.inters.MemoryPortrait, interceptors...)
+}
+
+// Create returns a builder for creating a MemoryPortrait entity.
+func (c *MemoryPortraitClient) Create() *MemoryPortraitCreate {
+	mutation := newMemoryPortraitMutation(c.config, OpCreate)
+	return &MemoryPortraitCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MemoryPortrait entities.
+func (c *MemoryPortraitClient) CreateBulk(builders ...*MemoryPortraitCreate) *MemoryPortraitCreateBulk {
+	return &MemoryPortraitCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MemoryPortraitClient) MapCreateBulk(slice any, setFunc func(*MemoryPortraitCreate, int)) *MemoryPortraitCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MemoryPortraitCreateBulk{err: fmt.Errorf("calling to MemoryPortraitClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MemoryPortraitCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MemoryPortraitCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MemoryPortrait.
+func (c *MemoryPortraitClient) Update() *MemoryPortraitUpdate {
+	mutation := newMemoryPortraitMutation(c.config, OpUpdate)
+	return &MemoryPortraitUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MemoryPortraitClient) UpdateOne(_m *MemoryPortrait) *MemoryPortraitUpdateOne {
+	mutation := newMemoryPortraitMutation(c.config, OpUpdateOne, withMemoryPortrait(_m))
+	return &MemoryPortraitUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MemoryPortraitClient) UpdateOneID(id uuid.UUID) *MemoryPortraitUpdateOne {
+	mutation := newMemoryPortraitMutation(c.config, OpUpdateOne, withMemoryPortraitID(id))
+	return &MemoryPortraitUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MemoryPortrait.
+func (c *MemoryPortraitClient) Delete() *MemoryPortraitDelete {
+	mutation := newMemoryPortraitMutation(c.config, OpDelete)
+	return &MemoryPortraitDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MemoryPortraitClient) DeleteOne(_m *MemoryPortrait) *MemoryPortraitDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MemoryPortraitClient) DeleteOneID(id uuid.UUID) *MemoryPortraitDeleteOne {
+	builder := c.Delete().Where(memoryportrait.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MemoryPortraitDeleteOne{builder}
+}
+
+// Query returns a query builder for MemoryPortrait.
+func (c *MemoryPortraitClient) Query() *MemoryPortraitQuery {
+	return &MemoryPortraitQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMemoryPortrait},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MemoryPortrait entity by its id.
+func (c *MemoryPortraitClient) Get(ctx context.Context, id uuid.UUID) (*MemoryPortrait, error) {
+	return c.Query().Where(memoryportrait.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MemoryPortraitClient) GetX(ctx context.Context, id uuid.UUID) *MemoryPortrait {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *MemoryPortraitClient) Hooks() []Hook {
+	return c.hooks.MemoryPortrait
+}
+
+// Interceptors returns the client interceptors.
+func (c *MemoryPortraitClient) Interceptors() []Interceptor {
+	return c.inters.MemoryPortrait
+}
+
+func (c *MemoryPortraitClient) mutate(ctx context.Context, m *MemoryPortraitMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MemoryPortraitCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MemoryPortraitUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MemoryPortraitUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MemoryPortraitDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MemoryPortrait mutation op: %q", m.Op())
+	}
+}
+
 // MemoryReplacementClient is a client for the MemoryReplacement schema.
 type MemoryReplacementClient struct {
 	config
@@ -10468,7 +10611,7 @@ type (
 		IntentRunEvent, IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit,
 		Memory, MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
 		MemoryEvent, MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
-		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
+		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryPortrait, MemoryReplacement,
 		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
 		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
@@ -10486,7 +10629,7 @@ type (
 		IntentRunEvent, IntentSilence, IntentStreamHead, MCPClient, MCPToolAudit,
 		Memory, MemoryConsentEvent, MemoryConsentGrant, MemoryConsentProposal,
 		MemoryEvent, MemoryExtractionCursor, MemoryExtractionJob, MemoryFactSource,
-		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryReplacement,
+		MemoryMaintenanceJob, MemoryMaintenanceRun, MemoryPortrait, MemoryReplacement,
 		MemoryResearchParticipant, MemoryResearchStudy, MemorySharedPreference,
 		Message, MessageJob, PersonalProfileObservation, PrivateSourceRecall, QQGroup,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
