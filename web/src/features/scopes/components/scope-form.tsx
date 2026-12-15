@@ -699,8 +699,8 @@ export function ScopeFormFields({
         {canConfigureProactive && (
           <SwitchRow
             id="allowProactive"
-            label="允许主动参与群聊"
-            description="意图回复模式下，群友公开求助且仍需要补充，或群聊有合适的话头时，可以接话。默认关闭。"
+            label="主动模式"
+            description="开启后，Agent 会在群友公开求助、需要补充回答或有合适的玩笑话题时更积极地接话。仅在意图回复模式下生效，仍遵守发言频率限制。"
             checked={watch('allowProactive')}
             disabled={disabled}
             onChange={(checked) => setValue('allowProactive', checked, { shouldDirty: true })}

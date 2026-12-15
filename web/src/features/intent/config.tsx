@@ -111,7 +111,7 @@ function IntentConfigForm() {
       }}
     >
       <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm leading-relaxed">
-        群聊和私聊根据当前消息决定是否回复。群内公开求助只有在允许主动参与且仍有发言额度时才会回复。
+        群聊和私聊根据当前消息决定是否回复。群内公开求助只有在开启主动模式且仍有发言额度时才会回复。
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
       <SettingsCard

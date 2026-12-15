@@ -124,7 +124,7 @@ const REASON_TEXT: Record<string, string> = {
   superseded_by_explicit: '新的明确召唤取代未决等待',
   low_score: '回复必要性评分不足',
   no_response_needed: '无需回复',
-  proactive_disabled: '作用域未授权主动参与',
+  proactive_disabled: '当前群聊未开启主动模式',
   proactive_rate_limited: '主动发言频控已到上限',
   silenced: '发送者被静默，定向互动被抑制',
   mute_requested: '已记录静默指令',
