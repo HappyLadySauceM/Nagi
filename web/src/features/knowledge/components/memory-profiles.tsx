@@ -1,3 +1,5 @@
+import { SocialPortrait } from './social-portrait'
+import { socialView } from './social-view'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -56,6 +58,7 @@ const entry = z.object({
 })
 type ProfileEntry = z.infer<typeof entry>
 const detailPage = z.object({
+  social: socialView.optional(),
   portrait: z.object({ summary: z.string(), count: z.number() }).optional(),
   active: z.number(),
   archived: z.number(),
@@ -254,7 +257,7 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
       ) : null}
       {profile.isSuccess && (
         <>
-          {portrait && (
+          {portrait && (!profile.data.social || profile.data.portrait?.summary) && (
             <section className="space-y-2 rounded-lg bg-muted/50 p-4" aria-label="画像摘要">
               {profile.data.portrait?.summary ? (
                 <>
@@ -265,13 +268,14 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: 
               ) : <p className="text-sm text-muted-foreground">{kind === 'group' ? '暂无群聊画像' : '暂无用户画像'}</p>}
             </section>
           )}
+          {portrait && profile.data.social && <SocialPortrait data={profile.data.social} path={path} botId={botId} onLocate={onLocate} />}
           {profile.data.total > 0 ? (
             <p className="text-meta text-muted-foreground">
               已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 已归档 {profile.data.archived} 条 · 容量 {profile.data.capacity} 条
             </p>
           ) : null}
           {profile.data.items.length === 0 ? (
-            <FeedbackState variant="empty" title="此页没有可见条目" />
+            portrait && profile.data.social ? null : <FeedbackState variant="empty" title="此页没有可见条目" />
           ) : (
             <ul className="divide-y divide-border/60">
               {profile.data.items.map((item) => {

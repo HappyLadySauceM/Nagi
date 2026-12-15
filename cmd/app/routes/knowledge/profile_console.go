@@ -221,3 +221,23 @@ func (h *Handler) writeProfileEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	common.WriteSuccess(w, map[string]string{"id": id})
 }
+
+func (h *Handler) changeObservation(w http.ResponseWriter, r *http.Request) {
+	query, ok := h.profileQuery(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("entry"))
+	var edit domain.ObservationEdit
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err != nil || decoder.Decode(&edit) != nil || decoder.Decode(new(any)) != io.EOF || edit.Revision < 1 {
+		common.WriteFailure(w, http.StatusBadRequest, "invalid observation")
+		return
+	}
+	if err = h.svcCtx.Memory.ChangeObservation(r.Context(), query, id, edit); err != nil {
+		writeProfileError(w, err)
+		return
+	}
+	common.WriteSuccess(w, struct{}{})
+}

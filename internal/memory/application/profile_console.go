@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"errors"
+	"github.com/google/uuid"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
@@ -27,7 +29,23 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 	if !ok {
 		return domain.ProfileConsoleDetail{}, domain.ErrProfileConsoleUnavailable
 	}
-	return repo.ProfileDetail(ctx, query)
+	detail, err := repo.ProfileDetail(ctx, query)
+	reader, ok := s.repo.(socialConsole)
+	if !ok || err != nil && !errors.Is(err, domain.ErrProfileEntryMissing) {
+		return detail, err
+	}
+	social, readErr := reader.SocialProfile(ctx, query, "")
+	if readErr != nil {
+		return detail, readErr
+	}
+	if len(social.Observations)+len(social.Revisions)+len(social.Relationships) == 0 {
+		return detail, err
+	}
+	detail.Social = &social
+	if detail.Items == nil {
+		detail.Items = []domain.ProfileConsoleEntry{}
+	}
+	return detail, nil
 }
 
 func (s *Service) ChangeProfileEntry(ctx context.Context, change domain.ProfileConsoleChange) error {
@@ -63,4 +81,17 @@ func (s *Service) WriteProfileEntry(ctx context.Context, write domain.ProfileEnt
 		return "", domain.ErrProfileConsoleUnavailable
 	}
 	return repo.WriteProfileEntry(ctx, write)
+}
+
+type socialConsole interface {
+	SocialProfile(context.Context, domain.ProfileConsoleQuery, string) (domain.SocialView, error)
+	ChangeObservation(context.Context, domain.ProfileConsoleQuery, uuid.UUID, domain.ObservationEdit) error
+}
+
+func (s *Service) ChangeObservation(ctx context.Context, q domain.ProfileConsoleQuery, id uuid.UUID, edit domain.ObservationEdit) error {
+	repo, ok := s.repo.(socialConsole)
+	if !ok {
+		return domain.ErrProfileConsoleUnavailable
+	}
+	return repo.ChangeObservation(ctx, q, id, edit)
 }
