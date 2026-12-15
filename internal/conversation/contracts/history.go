@@ -13,7 +13,8 @@ type HistoryRequest struct {
 	Kind           string
 	Query          string
 	SenderID       int64
-	After          time.Time
+	After, Until   time.Time
+	WithContext    bool
 	Limit          int
 }
 
@@ -22,6 +23,7 @@ type HistoryHit struct {
 	SenderID  int64
 	CreatedAt time.Time
 	Text      string
+	Adjacent  bool
 }
 
 type HistoryReader interface {

@@ -2810,3 +2810,14 @@ func TestNewQuestionKeepsAuthorizedTopicWithoutTaskBinding(t *testing.T) {
 		t.Fatalf("unexpected topic selection: %+v", messages)
 	}
 }
+
+func TestHistoryOnlyPlanLimitsTools(t *testing.T) {
+	p := &intentdomain.ReplyPlan{InformationNeeds: []string{"history"}}
+	if !historySearchOnly(p) || !planTools(p) {
+		t.Fatal("history tool unavailable")
+	}
+	p.SubjectResolution = intentdomain.SubjectAmbiguous
+	if planTools(p) {
+		t.Fatal("ambiguous subject granted tools")
+	}
+}

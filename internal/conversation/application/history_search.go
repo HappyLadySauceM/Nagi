@@ -50,7 +50,7 @@ func (s *HistorySearch) Search(ctx context.Context, request contracts.HistoryReq
 	query := domain.HistorySearch{
 		BotID: request.BotID, ConversationID: ingress.Message.ConversationID,
 		BeforeID: ingress.Message.ID, Before: ingress.Message.CreatedAt,
-		After: request.After, SenderID: request.SenderID, Query: keyword, Limit: request.Limit,
+		After: request.After, Until: request.Until, WithContext: request.WithContext, SenderID: request.SenderID, Query: keyword, Limit: request.Limit,
 	}
 	if minimum := s.cutoff(); query.After.Before(minimum) {
 		query.After = minimum

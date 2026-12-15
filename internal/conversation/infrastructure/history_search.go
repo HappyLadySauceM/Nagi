@@ -13,7 +13,7 @@ import (
 )
 
 const historyQuery = `
-SELECT m.id, m.sender_id, m.created_at, projected.body
+WITH visible AS NOT MATERIALIZED (SELECT m.id, m.sender_id, m.created_at, projected.body, phrase.full_match, score.matched
 FROM messages m
 CROSS JOIN LATERAL (
     SELECT left(btrim(CASE
@@ -44,8 +44,31 @@ WHERE m.conversation_id = $1::uuid AND m.bot_id = $2
   AND m.created_at >= $3 AND (m.created_at, m.id) < ($4, $5) AND m.id < $5
   AND m.control_kind = '' AND (m.direction = 'incoming' OR (m.direction = 'outgoing' AND m.sent_status = 'sent'))
   AND NOT EXISTS (SELECT 1 FROM agent_outbound_messages o WHERE o.id=m.outbound_id AND ` + memory.SharedPreferenceOutputSQL + `)
-  AND ($9::bigint IS NULL OR m.sender_id = $9) AND score.matched > 0
-ORDER BY phrase.full_match DESC, score.matched DESC, m.created_at DESC, m.id DESC LIMIT $10`
+  AND ($9::bigint IS NULL OR m.sender_id = $9) AND projected.body <> ''
+  AND ($11::timestamptz IS NULL OR m.created_at < $11)
+  AND NOT EXISTS (SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
+  AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id=m.conversation_id AND (
+    (c.kind='group' AND EXISTS(SELECT 1 FROM group_source_recalls x WHERE x.bot_id=m.bot_id AND x.group_id=c.target_id AND x.sender_id=m.sender_id AND x.platform_message_id=m.platform_message_id))
+    OR (c.kind='private' AND EXISTS(SELECT 1 FROM private_source_recalls x WHERE x.bot_id=m.bot_id AND x.peer_id=c.target_id AND x.platform_message_id=m.platform_message_id))))
+)
+`
+
+const rankedHistory = `SELECT id,sender_id,created_at,body,false FROM visible WHERE matched>0
+ORDER BY full_match DESC, matched DESC, created_at DESC, id DESC LIMIT $10`
+
+// Limit expansion to a nearby message on either side from the same speaker.
+// 仅补同一发言人在命中前后的相邻发言，所有来源共用同一可见性过滤。
+const adjacentHistory = `, numbered AS (
+ SELECT *,row_number() OVER (PARTITION BY sender_id ORDER BY created_at,id) AS pos FROM visible
+), hits AS (
+ SELECT * FROM numbered WHERE matched>0
+ ORDER BY full_match DESC, matched DESC, created_at DESC, id DESC LIMIT $10
+)
+SELECT n.id,n.sender_id,n.created_at,n.body,bool_and(n.id<>h.id) AS adjacent
+FROM numbered n JOIN hits h ON n.sender_id=h.sender_id AND abs(n.pos-h.pos)<=1
+ AND n.created_at BETWEEN h.created_at-interval '5 min' AND h.created_at+interval '5 min'
+GROUP BY n.id,n.sender_id,n.created_at,n.body
+ORDER BY adjacent, max(h.full_match::int) DESC,max(h.matched) DESC,n.created_at DESC,n.id DESC LIMIT $10`
 
 func (r *Repo) SearchHistory(ctx context.Context, search domain.HistorySearch) ([]contracts.HistoryHit, error) {
 	terms := strings.Fields(search.Query)
@@ -60,8 +83,13 @@ func (r *Repo) SearchHistory(ctx context.Context, search domain.HistorySearch) (
 	}
 	sender := sql.NullInt64{Int64: search.SenderID, Valid: search.SenderID > 0}
 	transcript := `[{"type":"record","data":{"` + media.TranscriptMarker + `":"true"}}]`
-	rows, err := r.pool.Query(ctx, historyQuery, search.ConversationID, search.BotID, search.After, search.Before,
-		search.BeforeID, search.Query, unique, transcript, sender, search.Limit)
+	order := rankedHistory
+	if search.WithContext {
+		order = adjacentHistory
+	}
+	until := sql.NullTime{Time: search.Until, Valid: !search.Until.IsZero()}
+	rows, err := r.pool.Query(ctx, historyQuery+order, search.ConversationID, search.BotID, search.After, search.Before,
+		search.BeforeID, search.Query, unique, transcript, sender, search.Limit, until)
 	if err != nil {
 		return nil, fmt.Errorf("conversation: query history: %w", err)
 	}
@@ -69,7 +97,7 @@ func (r *Repo) SearchHistory(ctx context.Context, search domain.HistorySearch) (
 	var hits []contracts.HistoryHit
 	for rows.Next() {
 		var hit contracts.HistoryHit
-		if err := rows.Scan(&hit.ID, &hit.SenderID, &hit.CreatedAt, &hit.Text); err != nil {
+		if err := rows.Scan(&hit.ID, &hit.SenderID, &hit.CreatedAt, &hit.Text, &hit.Adjacent); err != nil {
 			return nil, fmt.Errorf("conversation: scan history: %w", err)
 		}
 		hits = append(hits, hit)

@@ -612,8 +612,8 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
-		PlainReply:          plainReply,
-		DisableTools:        disableTools,
+		PlainReply:   plainReply,
+		DisableTools: disableTools, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
 		FinishAfterTools:    finishAfterTools,
 		OnText:              onText,
 		BotID:               task.BotID,
