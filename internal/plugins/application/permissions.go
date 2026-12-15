@@ -16,7 +16,7 @@ func ResolvePermissions(tools []contracts.RegisteredTool, configDefaults, overri
 	configDefaults = contracts.NormalizePermissionOverrides(configDefaults)
 	overrides = contracts.NormalizePermissionOverrides(overrides)
 	fallback := make(map[string]bool, len(tools))
-	fallback["media.voice.transcribe"] = true
+	fallback["media.voice.transcribe"] = false
 	for _, registered := range tools {
 		permission := registered.Descriptor.Permission
 		if permission == "" {

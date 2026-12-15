@@ -220,12 +220,8 @@ func (s *Service) Upsert(ctx context.Context, botID int64, policy domain.Policy)
 				return fmt.Errorf("请先配置并测试生成模型")
 			}
 		}
-		// Only an explicit voice capability grant requires its model. The
-		// default transcription grant (fallback true) must not block creation or
-		// editing, and an existing explicit grant must not block unrelated
-		// updates or disabling the scope.
-		// 只有显式语音能力授权才要求对应模型可用。默认转写授权（兜底 true）
-		// 不得阻塞创建或编辑；已存在的显式授权也不得阻塞无关更新或关闭作用域。
+		// Check voice models only on explicit grants or activation.
+		// 仅在显式授予语音能力或启用会话时核验语音模型。
 		for permission, usage := range map[string]string{"media.voice.transcribe": "asr", "media.voice.send": "tts"} {
 			explicit := policy.ToolPermissions[permission]
 			newlyGranted := explicit && !previous.ToolPermissions[permission]

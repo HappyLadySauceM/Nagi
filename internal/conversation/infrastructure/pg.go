@@ -1069,7 +1069,8 @@ func (r *Repo) SaveTranscript(ctx context.Context, jobID int64, claim, text stri
      SELECT enabled,store_messages,reply_mode,tool_permissions FROM scope_policies
      WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN(c.target_id,0)
      ORDER BY scope_id DESC LIMIT 1
-   ) p ON p.enabled AND p.store_messages AND p.reply_mode<>'observe_only' AND COALESCE((p.tool_permissions->>'media.voice.transcribe')::boolean,true)
+   ) p ON p.enabled AND p.store_messages AND p.reply_mode<>'observe_only' AND COALESCE((p.tool_permissions->>'media.voice.transcribe')::boolean,
+   (SELECT (payload #>> '{Tools,PermissionDefaults,media.voice.transcribe}')::boolean FROM system_settings WHERE id=1),false)
    WHERE c.id=m.conversation_id
  )`, jobID, claim, text, media.TranscriptMarker)
 	if err != nil {
