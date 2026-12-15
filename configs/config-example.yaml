@@ -158,8 +158,13 @@ role:
   bot-name: ""
 
 context:
-  # 单次运行的会话历史条数上限；按条数读取且受历史授权
-  history-limit: 30
+  intent-tokens: 32768
+  agent-tokens: 262144
+  compression-enabled: true
+  compression-threshold-percent: 70
+  compression-target-percent: 35
+  recent-tokens: 32768
+  summary-tokens: 8192
 
 intent:
   # 意图决策。可选 systemone、openai 或 openai-decisions。

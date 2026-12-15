@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
 	"net"
 	"net/url"
@@ -274,11 +275,7 @@ type Role struct {
 	BotName string `yaml:"bot-name"`
 }
 
-// Context holds the conversation history budget shared by intent and generation.
-// Context 保存意图判断与生成共用的会话历史预算。
-type Context struct {
-	HistoryLimit int `yaml:"history-limit"`
-}
+type Context = contextbudget.Config
 
 // Agent 是 Agent 运行时的执行限制。
 // Agent holds the runtime limits of one reply generation.
@@ -489,7 +486,7 @@ func defaults() Config {
 			},
 		},
 		Role:    Role{},
-		Context: Context{HistoryLimit: 30},
+		Context: contextbudget.Default(),
 		Intent: Intent{
 			Provider: defaultIntentProvider,
 			Endpoint: "https://api.typesafe.ai/v1/systemone",
@@ -548,14 +545,8 @@ func Load(opts Options) (*Config, error) {
 // 仍保留机器人名称与历史预算。
 type legacyIntentSettings struct {
 	Intent struct {
-		BotName      string `yaml:"bot-name"`
-		HistoryLimit int    `yaml:"history-limit"`
+		BotName string `yaml:"bot-name"`
 	} `yaml:"intent"`
-	Context struct {
-		// Pointer distinguishes an absent context section from an explicit 0.
-		// 指针用于区分未配置 context 与显式配置 0。
-		HistoryLimit *int `yaml:"history-limit"`
-	} `yaml:"context"`
 }
 
 // applyConfigCompatibility migrates legacy intent fields and applies the
@@ -565,9 +556,7 @@ func applyConfigCompatibility(cfg *Config, legacy legacyIntentSettings) {
 	if strings.TrimSpace(cfg.Role.BotName) == "" && strings.TrimSpace(legacy.Intent.BotName) != "" {
 		cfg.Role.BotName = strings.TrimSpace(legacy.Intent.BotName)
 	}
-	if legacy.Context.HistoryLimit == nil && legacy.Intent.HistoryLimit > 0 {
-		cfg.Context.HistoryLimit = legacy.Intent.HistoryLimit
-	}
+
 }
 
 func applyEnv(cfg *Config, lookup func(string) (string, bool)) {
@@ -742,8 +731,8 @@ func (c *Config) Validate() error {
 	if c.Tools.Timeout.D() <= 0 || c.Tools.MaxResultBytes <= 0 {
 		return fmt.Errorf("config: tools.timeout 与 tools.max-result-bytes 必须为正数")
 	}
-	if c.Context.HistoryLimit < 1 || c.Context.HistoryLimit > 200 {
-		return fmt.Errorf("config: context.history-limit 必须在 1-200 之间")
+	if field := c.Context.InvalidField(); field != "" {
+		return fmt.Errorf("config: invalid context field %s", field)
 	}
 	if !c.Intent.Enabled && c.Intent.Provider == "" {
 		c.Intent.Provider = defaultIntentProvider

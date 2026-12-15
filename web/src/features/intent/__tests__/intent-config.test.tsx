@@ -27,7 +27,7 @@ const mockedRequest = vi.mocked(apiRequest)
 function settingsView(overrides: Record<string, unknown> = {}) {
   const settings = {
     Role: { BotName: 'Nagi' },
-    Context: { HistoryLimit: 30 },
+    Context: { IntentTokens: 32768, AgentTokens: 262144, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentTokens: 32768, SummaryTokens: 8192 },
     AI: {
       Enabled: true,
       BaseURL: 'https://llm.example/v1',
@@ -105,7 +105,7 @@ describe('IntentConfig', () => {
     expect(await screen.findByText(/群聊和私聊根据当前消息决定是否回复/)).toBeVisible()
     expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
     expect(screen.getByText('会话上下文')).toBeVisible()
-    expect(screen.getByLabelText('历史条数上限')).toHaveValue(30)
+    expect(screen.getByLabelText('回复上下文')).toHaveValue(262144)
     expect(screen.queryByText('群聊话题续接')).toBeNull()
     expect(screen.queryByLabelText('话题空闲到期')).toBeNull()
     expect(screen.queryByLabelText('群聊话题续接')).toBeNull()
@@ -123,14 +123,14 @@ describe('IntentConfig', () => {
     })
     renderConfig()
 
-    fireEvent.change(await screen.findByLabelText('历史条数上限'), { target: { value: '40' } })
+    fireEvent.change(await screen.findByLabelText('回复上下文'), { target: { value: '40960' } })
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
 
     await waitFor(() => expect(patchBody).toBeDefined())
     const body = patchBody as { Version: number; Sections: Record<string, Record<string, unknown>> }
     expect(body.Version).toBe(1)
     expect(body.Sections).not.toHaveProperty('Role')
-    expect(body.Sections.Context).toEqual({ HistoryLimit: 40 })
+    expect(body.Sections.Context).toEqual({ IntentTokens: 32768, AgentTokens: 40960, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentTokens: 32768, SummaryTokens: 8192 })
     expect(body.Sections.Intent).toMatchObject({
       Enabled: true,
     })
@@ -151,8 +151,8 @@ describe('IntentConfig', () => {
     })
     renderConfig()
 
-    fireEvent.change(await screen.findByLabelText('历史条数上限'), { target: { value: '' } })
-    expect(await screen.findByText('请填写 1–200 的整数')).toBeVisible()
+    fireEvent.change(await screen.findByLabelText('回复上下文'), { target: { value: '' } })
+    expect(await screen.findByText('请填写 1024–1048576 的整数')).toBeVisible()
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
     expect(mockedRequest.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false)
   })

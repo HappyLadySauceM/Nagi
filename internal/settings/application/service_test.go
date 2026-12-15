@@ -5,6 +5,7 @@ package application
 import (
 	"context"
 	"errors"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"io"
 	"log/slog"
 	"slices"
@@ -53,7 +54,7 @@ func (f *fakeRepo) Version(context.Context) (int64, bool, error) {
 func testSettings() settingsdomain.Settings {
 	return settingsdomain.Settings{
 		Role:    settingsdomain.Role{BotName: "Nagi"},
-		Context: settingsdomain.Context{HistoryLimit: 30},
+		Context: contextbudget.Default(),
 		AI: settingsdomain.AI{
 			Enabled: true, BaseURL: "https://llm.example/v1", Model: "m",
 			MaxOutputTokens: 400, GenerationTimeoutSeconds: 25,

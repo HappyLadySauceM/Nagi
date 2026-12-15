@@ -18,7 +18,7 @@ function settingsView(overrides: Record<string, unknown> = {}) {
       BotName: 'Nagi',
     },
     Context: {
-      HistoryLimit: 30,
+      IntentTokens: 32768, AgentTokens: 262144, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentTokens: 32768, SummaryTokens: 8192,
     },
     AI: {
       Enabled: true,

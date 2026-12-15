@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ import (
 func validSettings() Settings {
 	return Settings{
 		Role:    Role{BotName: "Nagi"},
-		Context: Context{HistoryLimit: 30},
+		Context: contextbudget.Default(),
 		AI: AI{
 			Enabled: true, BaseURL: "https://llm.example/v1", Model: "test-model",
 			MaxOutputTokens: 400, GenerationTimeoutSeconds: 25,
@@ -164,7 +165,7 @@ func TestNormalizeMigratesLegacyIntentFields(t *testing.T) {
 	settings.Intent.BotName = "LegacyBot"
 	settings.Intent.HistoryLimit = 42
 	settings.Normalize()
-	if settings.Role.BotName != "LegacyBot" || settings.Context.HistoryLimit != 42 {
+	if settings.Role.BotName != "LegacyBot" || settings.Context.AgentTokens != 262144 {
 		t.Fatalf("migrated = %+v/%+v", settings.Role, settings.Context)
 	}
 	if settings.Intent.BotName != "" || settings.Intent.HistoryLimit != 0 {
@@ -173,14 +174,14 @@ func TestNormalizeMigratesLegacyIntentFields(t *testing.T) {
 }
 
 func TestValidateRejectsInvalidContextHistory(t *testing.T) {
-	// Context.HistoryLimit 独立校验，即使意图流水线关闭也必须有效。
+	// Context.AgentTokens 独立校验，即使意图流水线关闭也必须有效。
 	settings := validSettings()
-	settings.Context.HistoryLimit = 0
+	settings.Context.AgentTokens = 0
 	settings.Intent.Enabled = false
 	settings.AI.Enabled = false
 	fields := fieldsOf(t, settings.Validate(nil))
-	if fields["Context.HistoryLimit"] == "" {
-		t.Fatalf("fields = %+v, want Context.HistoryLimit", fields)
+	if fields["Context.AgentTokens"] == "" {
+		t.Fatalf("fields = %+v, want Context.AgentTokens", fields)
 	}
 }
 
@@ -195,7 +196,7 @@ func TestIntentUnmarshalReadsLegacyFieldsWithoutSerializingThem(t *testing.T) {
 		t.Fatalf("legacy fields = %+v", settings.Intent)
 	}
 	settings.Normalize()
-	if settings.Role.BotName != "LegacyBot" || settings.Context.HistoryLimit != 42 {
+	if settings.Role.BotName != "LegacyBot" || settings.Context.AgentTokens != 262144 {
 		t.Fatalf("migrated = %+v/%+v", settings.Role, settings.Context)
 	}
 	encoded, err := json.Marshal(settings.Intent)

@@ -102,10 +102,28 @@ function toRole(raw: unknown): SettingsRole {
   }
 }
 
+export function contextPayload(context: SettingsContext) {
+  return {
+    IntentTokens: context.intentTokens,
+    AgentTokens: context.agentTokens,
+    CompressionEnabled: context.compressionEnabled,
+    CompressionThresholdPercent: context.compressionThresholdPercent,
+    CompressionTargetPercent: context.compressionTargetPercent,
+    RecentTokens: context.recentTokens,
+    SummaryTokens: context.summaryTokens,
+  }
+}
+
 function toContext(raw: unknown): SettingsContext {
   const record = asRecord(raw, SETTINGS_ENDPOINT, 'Context')
   return {
-    historyLimit: readNumber(record, 'HistoryLimit', SETTINGS_ENDPOINT),
+    intentTokens: readNumber(record, 'IntentTokens', SETTINGS_ENDPOINT),
+    agentTokens: readNumber(record, 'AgentTokens', SETTINGS_ENDPOINT),
+    compressionEnabled: readBoolean(record, 'CompressionEnabled', SETTINGS_ENDPOINT),
+    compressionThresholdPercent: readNumber(record, 'CompressionThresholdPercent', SETTINGS_ENDPOINT),
+    compressionTargetPercent: readNumber(record, 'CompressionTargetPercent', SETTINGS_ENDPOINT),
+    recentTokens: readNumber(record, 'RecentTokens', SETTINGS_ENDPOINT),
+    summaryTokens: readNumber(record, 'SummaryTokens', SETTINGS_ENDPOINT),
   }
 }
 
@@ -230,9 +248,7 @@ export function toSettingsPutBody(
           Value: variable.value,
         })),
       },
-      Context: {
-        HistoryLimit: settings.context.historyLimit,
-      },
+      Context: contextPayload(settings.context),
       AI: {
         Enabled: settings.ai.enabled,
         BaseURL: settings.ai.baseURL,

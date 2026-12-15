@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"io"
 	"log/slog"
 	"net/http"
@@ -62,7 +63,7 @@ func (m *memoryRepo) Version(context.Context) (int64, bool, error) {
 func defaults() settingsdomain.Settings {
 	return settingsdomain.Settings{
 		Role:    settingsdomain.Role{BotName: "Nagi"},
-		Context: settingsdomain.Context{HistoryLimit: 30},
+		Context: contextbudget.Default(),
 		AI:      settingsdomain.AI{MaxOutputTokens: 400, GenerationTimeoutSeconds: 25},
 		Intent: settingsdomain.Intent{
 			Provider: "systemone", Endpoint: "https://api.example/v1/systemone", Model: "fixture",
@@ -243,7 +244,7 @@ func TestGetExposesRoleAndContextWithoutLegacyIntentFields(t *testing.T) {
 	role, _ := settings["Role"].(map[string]any)
 	contextView, _ := settings["Context"].(map[string]any)
 	intent, _ := settings["Intent"].(map[string]any)
-	if role["BotName"] != "Nagi" || contextView["HistoryLimit"] != float64(30) {
+	if role["BotName"] != "Nagi" || contextView["AgentTokens"] != float64(262144) {
 		t.Fatalf("role/context = %+v/%+v", role, contextView)
 	}
 	if _, exists := intent["BotName"]; exists {
@@ -261,7 +262,7 @@ func TestPatchSettingsUpdatesRoleAndContext(t *testing.T) {
 		"Version": 1,
 		"Sections": map[string]any{
 			"Role":    map[string]any{"BotName": "新名字"},
-			"Context": map[string]any{"HistoryLimit": 42},
+			"Context": map[string]any{"AgentTokens": 131072},
 		},
 	})
 	rec := httptest.NewRecorder()
@@ -275,7 +276,7 @@ func TestPatchSettingsUpdatesRoleAndContext(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if envelope.Data.Settings.Role.BotName != "新名字" || envelope.Data.Settings.Context.HistoryLimit != 42 {
+	if envelope.Data.Settings.Role.BotName != "新名字" || envelope.Data.Settings.Context.AgentTokens != 131072 {
 		t.Fatalf("settings = %+v", envelope.Data.Settings)
 	}
 }

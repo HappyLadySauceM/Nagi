@@ -122,7 +122,7 @@ func newEngineHarness(t *testing.T) *engineHarness {
 		Engine: domain.EngineConfig{
 			AllowProactive: true,
 		},
-		HistoryLimit: 10, Provider: "systemone", Model: "fixture",
+		IntentTokens: 10, Provider: "systemone", Model: "fixture",
 		CallName:    func(context.Context, int64) (string, string) { return "小助手", "config" },
 		BotNickname: func(int64) string { return "群机器人" },
 	})

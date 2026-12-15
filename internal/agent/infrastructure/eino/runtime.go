@@ -4,6 +4,7 @@ package eino
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	audit "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
@@ -11,6 +12,7 @@ import (
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"io"
 	"net"
@@ -315,20 +317,31 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			if err := normalizeToolImages(ctx, state); err != nil {
 				return err
 			}
-			if r.cfg.ContextWindow > 0 {
-				used := 0
-				for _, m := range state.Messages {
-					used += len(m.Content)
-					for _, part := range m.UserInputMultiContent {
-						used += len(part.Text)
-						if part.Image != nil {
-							used += 4096
-						}
+			meter := contextbudget.For(r.cfg.Model)
+			window := contextbudget.Window(req.ContextTokens, r.cfg.ContextWindow)
+			tools, err := json.Marshal(state.ToolInfos)
+			if err != nil {
+				return err
+			}
+			used := meter.Count(string(tools))
+			for _, msg := range state.Messages {
+				used += 8 + meter.Count(msg.Content)
+				if len(msg.ToolCalls) > 0 {
+					calls, err := json.Marshal(msg.ToolCalls)
+					if err != nil {
+						return err
+					}
+					used += meter.Count(string(calls))
+				}
+				for _, part := range msg.UserInputMultiContent {
+					used += meter.Count(part.Text)
+					if part.Image != nil {
+						used += 4096
 					}
 				}
-				if used > r.cfg.ContextWindow {
-					return fmt.Errorf("模型上下文预算不足，请增加最大上下文或减少历史内容")
-				}
+			}
+			if used > contextbudget.Input(window, req.MaxOutputTokens) {
+				return fmt.Errorf("模型上下文预算不足，请增加最大上下文或减少历史内容")
 			}
 			return nil
 		}}},

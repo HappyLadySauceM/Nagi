@@ -241,7 +241,13 @@ export interface SettingsRole {
 
 /** Conversation history budget shared by intent and generation. */
 export interface SettingsContext {
-  historyLimit: number
+  intentTokens: number
+  agentTokens: number
+  compressionEnabled: boolean
+  compressionThresholdPercent: number
+  compressionTargetPercent: number
+  recentTokens: number
+  summaryTokens: number
 }
 
 /** Intent pipeline section of the system settings. Connection fields mirror the model catalogue. */

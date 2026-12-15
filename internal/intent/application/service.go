@@ -115,7 +115,7 @@ type RuntimeConfig struct {
 	GroupParticipation bool
 	Enabled            bool
 	AIEnabled          bool
-	HistoryLimit       int
+	IntentTokens       int
 	Provider           string
 	Model              string
 	Engine             domain.EngineConfig
@@ -152,7 +152,7 @@ type Options struct {
 	// Silences 可选；缺失时个人静默永不生效。
 	Silences     SilenceStore
 	Engine       domain.EngineConfig
-	HistoryLimit int
+	IntentTokens int
 	Provider     string
 	Model        string
 	BotName      string
@@ -181,7 +181,7 @@ type Decider struct {
 	queueLearning func(context.Context, memorycontracts.LearningRequest) error
 	silences      SilenceStore
 	engine        domain.EngineConfig
-	historyLimit  int
+	intentTokens  int
 	provider      string
 	model         string
 	botName       string
@@ -203,7 +203,7 @@ func NewDecider(opts Options) (*Decider, error) {
 		media: opts.Media, transcripts: opts.Transcripts, semantic: opts.Semantic,
 		history: opts.History, activity: opts.Activity,
 		executor: opts.Executor, queueLearning: opts.QueueLearning, silences: opts.Silences,
-		engine: opts.Engine, historyLimit: opts.HistoryLimit,
+		engine: opts.Engine, intentTokens: opts.IntentTokens,
 		provider: opts.Provider, model: opts.Model, botName: opts.BotName,
 		callName: opts.CallName, botNickname: opts.BotNickname, groupNickname: opts.GroupNickname, dynamic: opts.Dynamic,
 	}, nil
@@ -221,15 +221,15 @@ func (d *Decider) runtimeFor(ctx context.Context) RuntimeConfig {
 	}
 	if d.dynamic != nil {
 		cfg := d.dynamic()
-		if cfg.HistoryLimit <= 0 {
-			cfg.HistoryLimit = d.historyLimit
+		if cfg.IntentTokens <= 0 {
+			cfg.IntentTokens = d.intentTokens
 		}
 		return cfg
 	}
 	return RuntimeConfig{
 		Enabled:      true,
 		AIEnabled:    true,
-		HistoryLimit: d.historyLimit,
+		IntentTokens: d.intentTokens,
 		Provider:     d.provider,
 		Model:        d.model,
 		Engine:       d.engine,
@@ -1025,10 +1025,10 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 	// History bodies stay out of the payload: they can be dozens of messages,
 	// and the count is enough to explain the decision.
 	// 历史正文不进入载荷：它可能包含几十条消息，条数已足以解释决策。
-	historyLimit := d.runtimeFor(ctx).HistoryLimit
+	intentTokens := d.runtimeFor(ctx).IntentTokens
 	observability.RecordObservation(span, "langfuse.observation.input", map[string]any{
 		"conversation_id": task.ConversationID,
-		"history_limit":   historyLimit,
+		"intent_tokens":   intentTokens,
 		"history_allowed": policy.AllowHistoryRead,
 	})
 
@@ -1045,7 +1045,7 @@ func (d *Decider) loadContext(ctx context.Context, task domain.Task, policy scop
 				err = fmt.Errorf("intent: anchored history unavailable")
 			}
 		} else {
-			history, err = d.history.RecentIntentMessages(ctx, task.ConversationID, historyLimit)
+			history, err = d.history.RecentIntentMessages(ctx, task.ConversationID, groupScanLimit)
 		}
 		if err != nil {
 			// Degrade to current-message-only instead of failing the job.
@@ -1152,7 +1152,7 @@ func (d *Decider) commitDecision(ctx context.Context, task domain.Task, in domai
 			"config": map[string]any{
 				"provider":      runtime.Provider,
 				"model":         runtime.Model,
-				"history_limit": runtime.HistoryLimit,
+				"intent_tokens": runtime.IntentTokens,
 			},
 			"scene": decision.SceneID,
 		})

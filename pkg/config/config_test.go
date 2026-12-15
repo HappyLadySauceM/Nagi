@@ -408,27 +408,27 @@ func TestLoadMovesLegacyIntentFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load legacy config: %v", err)
 	}
-	if cfg.Role.BotName != "LegacyBot" || cfg.Context.HistoryLimit != 42 {
-		t.Fatalf("legacy migration = role %q context %d", cfg.Role.BotName, cfg.Context.HistoryLimit)
+	if cfg.Role.BotName != "LegacyBot" || cfg.Context.AgentTokens != 262144 {
+		t.Fatalf("legacy migration = role %q context %d", cfg.Role.BotName, cfg.Context.AgentTokens)
 	}
 }
 
 func TestLoadNewRoleContextWinsOverLegacy(t *testing.T) {
 	// 新分区显式配置优先于旧 intent 字段。
-	file := writeTempConfig(t, "role:\n  bot-name: NewBot\ncontext:\n  history-limit: 25\nintent:\n  bot-name: LegacyBot\n  history-limit: 42\n")
+	file := writeTempConfig(t, "role:\n  bot-name: NewBot\ncontext:\n  agent-tokens: 131072\nintent:\n  bot-name: LegacyBot\n  history-limit: 42\n")
 	cfg, err := Load(Options{File: file, LookupEnv: noEnv})
 	if err != nil {
 		t.Fatalf("load mixed config: %v", err)
 	}
-	if cfg.Role.BotName != "NewBot" || cfg.Context.HistoryLimit != 25 {
-		t.Fatalf("new config must win: role %q context %d", cfg.Role.BotName, cfg.Context.HistoryLimit)
+	if cfg.Role.BotName != "NewBot" || cfg.Context.AgentTokens != 131072 {
+		t.Fatalf("new config must win: role %q context %d", cfg.Role.BotName, cfg.Context.AgentTokens)
 	}
 }
 
 func TestLoadRejectsOutOfRangeContextHistory(t *testing.T) {
-	// context.history-limit 范围为 1-200，显式 0 与超上限都必须拒绝。
-	for _, value := range []string{"0", "201"} {
-		file := writeTempConfig(t, "context:\n  history-limit: "+value+"\n")
+	// context.agent-tokens 范围为 1024-1048576，显式 0 与超上限都必须拒绝。
+	for _, value := range []string{"0", "1048577"} {
+		file := writeTempConfig(t, "context:\n  agent-tokens: "+value+"\n")
 		if _, err := Load(Options{File: file, LookupEnv: noEnv}); err == nil {
 			t.Fatalf("history-limit %s must be rejected", value)
 		}

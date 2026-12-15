@@ -8,7 +8,8 @@ import { NumberField, SwitchField } from '../settings/components/fields'
 import { Button } from '../../components/ui/button'
 import { FeedbackState } from '../../components/feedback-state'
 import { apiRequest } from '../../lib/api/client'
-import { toSettingsView } from '../../lib/api/adapters/settings'
+import { contextErrors } from '../settings/schema'
+import { contextPayload, toSettingsView } from '../../lib/api/adapters/settings'
 import { queryKeys } from '../../lib/query-keys'
 import type {
   SettingsContext,
@@ -61,7 +62,7 @@ function IntentConfigForm() {
         body: {
           Version: version,
           Sections: {
-            Context: { HistoryLimit: draft.context.historyLimit },
+            Context: contextPayload(draft.context),
             Intent: {
               Enabled: draft.intent.enabled,
             },
@@ -80,12 +81,7 @@ function IntentConfigForm() {
   })
 
   const configErrors = useMemo(() => {
-    const errors: Record<string, string> = {}
-    if (!draft) return errors
-    if (!Number.isInteger(draft.context.historyLimit) || draft.context.historyLimit < 1 || draft.context.historyLimit > 200) {
-      errors['Context.HistoryLimit'] = '请填写 1–200 的整数'
-    }
-    return errors
+    return draft ? contextErrors(draft.context) : {}
   }, [draft])
   const dirty = !!draft && serialize(draft) !== serialize(baseline.current)
   const hasConfigErrors = Object.keys(configErrors).length > 0
@@ -137,21 +133,31 @@ function IntentConfigForm() {
       <SettingsCard
         id="intent-context"
         title="会话上下文"
-        description="意图判断与生成使用同一份会话历史预算。"
+        description="按模型容量限制实际预算，未填写模型窗口时上限为 32K。仅使用获授权的历史。"
         icon={History}
-        tag="共享"
+        tag="Token"
       >
-        <NumberField
-          id="intent-history-limit"
-          label="历史条数上限"
-          value={draft.context.historyLimit}
-          onChange={(historyLimit) =>
-            setDraft({ ...draft, context: { ...draft.context, historyLimit } })
-          }
-          unit="条"
-          hint="默认 30，范围 1–200。按条数读取；只有会话策略允许读取历史时才会读取。"
-          error={configErrors['Context.HistoryLimit']}
-        />
+        {([['intentTokens','意图上下文'],['agentTokens','回复上下文'],
+          ['recentTokens','近期原文保护'],['summaryTokens','摘要上限'],
+          ['compressionThresholdPercent','压缩触发比例'],['compressionTargetPercent','压缩目标比例']] as const).map(([key,label]) => (
+          <div key={key}>
+            <NumberField id={'context-'+key} label={label} value={draft.context[key]}
+              onChange={value => setDraft({...draft,context:{...draft.context,[key]:value}})}
+              unit={key.endsWith('Percent') ? '%' : 'Tokens'} error={configErrors[key]} />
+            {(key==='agentTokens'||key==='intentTokens') && <div className="flex flex-wrap gap-1">
+              {[16,32,64,128,256,500,1024].map(k => (
+                <Button key={k} type="button" size="sm" variant={draft.context[key]===k*1024?'secondary':'ghost'}
+                  aria-pressed={draft.context[key]===k*1024}
+                  onClick={()=>setDraft({...draft,context:{...draft.context,[key]:k*1024}})}>
+                  {k===1024?'1M':k+'K'}
+                </Button>
+              ))}
+            </div>}
+          </div>
+        ))}
+        <SwitchField id="context-compress" label="自动压缩" description="达到阈值后使用会话生成模型整理早期对话，会额外消耗模型额度。"
+          checked={draft.context.compressionEnabled}
+          onChange={compressionEnabled=>setDraft({...draft,context:{...draft.context,compressionEnabled}})} />
       </SettingsCard>
       </div>
 
