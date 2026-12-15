@@ -75,6 +75,9 @@ const evidenceKinds: Record<string, string> = {
   fact: '明确事实', self_report: '用户自述', observation: '观察', inference: '推断',
 }
 const archiveReasons: Record<string, string> = {
+  v5_review: '旧版记录，已移出召回并重新学习来源',
+  scene_retracted: '场景已澄清，原判断撤销',
+  scene_disputed: '场景有争议，暂停采用',
   low_value: '价值较低', duplicate: '内容重复', expired: '已过期', low_use: '近期使用较少', manual: '手动归档',
   source_unavailable: '来源不可用', superseded: '已被替代',
 }

@@ -293,9 +293,9 @@ export function toExtractionSettings(raw: unknown): ExtractionSettings {
     version: readNumber(record, 'Version', endpoint, 0),
     enabled: readBoolean(record, 'Enabled', endpoint),
     concurrency: readNumber(record, 'Concurrency', endpoint, 0),
-    batchMaxMessages: readNumber(record, 'BatchMaxMessages', endpoint, 0),
-    batchMaxRunes: readNumber(record, 'BatchMaxRunes', endpoint, 0),
-    maxWaitMs: readNumber(record, 'MaxWaitMS', endpoint, 0),
+    tokenBudget: readNumber(record, 'TokenBudget', endpoint, 4096),
+    idleMinutes: readNumber(record, 'IdleMinutes', endpoint, 5),
+    waitMinutes: readNumber(record, 'WaitMinutes', endpoint, 30),
     pollIntervalMs: readNumber(record, 'PollIntervalMS', endpoint, 0),
     leaseDurationMs: readNumber(record, 'LeaseDurationMS', endpoint, 0),
     maxAttempts: readNumber(record, 'MaxAttempts', endpoint, 0),
@@ -314,6 +314,11 @@ function toExtractionJob(raw: unknown): ExtractionJob {
   const endpoint = `${EXTRACTION_ENDPOINT}/jobs`
   const record = asRecord(raw, endpoint, 'job')
   const job: ExtractionJob = {
+    batchSources: readString(record, 'BatchSources', endpoint, ''),
+    batchId: readString(record, 'BatchID', endpoint, ''),
+    batchSize: readNumber(record, 'BatchSize', endpoint, 0),
+    inputTokens: readNumber(record, 'InputTokens', endpoint, 0),
+    signals: readNumber(record, 'Signals', endpoint, 0),
     id: readString(record, 'ID', endpoint),
     botId: readNumber(record, 'BotID', endpoint, 0),
     conversationId: readString(record, 'ConversationID', endpoint, ''),

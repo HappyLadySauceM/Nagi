@@ -14,9 +14,9 @@ import { useExtractionSettings, useSaveExtractionSettings } from '../queries'
 
 const EXTRACTION_FIELDS = [
   ['concurrency', '并发数', 1, 16],
-  ['batchMaxMessages', '单批消息上限', 1, 1000],
-  ['batchMaxRunes', '单批字符上限', 1, 1000000],
-  ['maxWaitMs', '最长等待（毫秒）', 0, 600000],
+  ['tokenBudget', '新增内容阈值（tokens）', 1024, 8192],
+  ['idleMinutes', '空闲触发（分钟）', 1, 120],
+  ['waitMinutes', '最长等待（分钟）', 1, 120],
   ['pollIntervalMs', '轮询间隔（毫秒）', 1, 60000],
   ['leaseDurationMs', '租约时长（毫秒）', 1, 1800000],
   ['maxAttempts', '最大尝试次数', 1, 10],

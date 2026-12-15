@@ -421,6 +421,11 @@ export const EXTRACTION_JOB_STATUS_LABELS: Record<ExtractionJobStatus, string> =
 }
 
 export interface ExtractionJob {
+  batchId: string
+  batchSources: string
+  batchSize: number
+  inputTokens: number
+  signals: number
   id: string
   botId: number
   conversationId: string
@@ -443,9 +448,9 @@ export interface ExtractionSettings {
   version: number
   enabled: boolean
   concurrency: number
-  batchMaxMessages: number
-  batchMaxRunes: number
-  maxWaitMs: number
+  tokenBudget: number
+  idleMinutes: number
+  waitMinutes: number
   pollIntervalMs: number
   leaseDurationMs: number
   maxAttempts: number

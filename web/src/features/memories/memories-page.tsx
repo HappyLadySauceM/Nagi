@@ -1,3 +1,10 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { z } from 'zod'
+import { Button } from '../../components/ui/button'
+import { apiRequest } from '../../lib/api/client'
+import { formatDateTime } from '../../lib/format'
+import { ProfileDetails } from '../knowledge/components/memory-profiles'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../../components/page-header'
 import type { MemorySearch } from '../../lib/search-params'
@@ -30,13 +37,68 @@ export function MemoriesPage() {
         )}
         {tab === 'profiles' && <MemoryProfiles />}
         {tab === 'maintenance' && (
-          <>
-            <ExtractionPanel key={selectedBotId} />
-            {selectedBotId !== undefined && <MaintenanceJobs key={selectedBotId} botId={selectedBotId} />}
-          </>
+          <LearningPanel key={selectedBotId} bot={selectedBotId} />
         )}
         {tab === 'settings' && <ExtractionSettingsPanel />}
       </div>
     </div>
+  )
+}
+
+function LearningPanel({ bot }: { bot: number | undefined }) {
+  const [view, select] = useState(0)
+  return (
+    <>
+      <div className="flex flex-wrap gap-1">
+        {['话题学习', '行为观察', '生命周期维护', '认知修正'].map((label, index) => (
+          <Button key={label} size="sm" variant={view === index ? 'secondary' : 'ghost'}
+            aria-pressed={view === index} onClick={() => select(index)}>{label}</Button>
+        ))}
+      </div>
+      {view === 0 || !bot ? <ExtractionPanel /> : view === 2 ? <MaintenanceJobs botId={bot} />
+        : <Changes key={view} bot={bot} corrections={view === 3} />}
+    </>
+  )
+}
+
+const changes = z.array(z.object({
+  user: z.string(), source: z.string(), conversation: z.string(),
+  at: z.string(), action: z.string(), content: z.string(),
+}))
+
+const reasons: Record<string, string> = {
+  v5_review: '旧版自动记忆已归档 · 来源重新学习',
+  scene_disputed: '场景有争议 · 暂停采用',
+  scene_retracted: '后续澄清 · 已撤销',
+}
+
+function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
+  const [id, setId] = useState('')
+  const result = useQuery({
+    queryKey: ['memory-profiles', bot, 'changes', corrections],
+    gcTime: 0,
+    queryFn: async ({ signal }) => changes.parse(await apiRequest(
+      `/api/v1/memory-maintenance/changes?kind=personal&bot_id=${bot}&view=${corrections ? 'corrections' : 'observations'}`, { signal })),
+  })
+  if (id) return <ProfileDetails botId={bot} kind="personal" id={id} portrait onBack={() => setId('')} />
+  return (
+    <section className="rounded-lg border bg-card px-5">
+      <div className="flex items-center justify-between py-3">
+        <h2 className="font-semibold">{corrections ? '认知修正' : '行为观察'} · 最近 100 条</h2>
+        <Button variant="outline" size="sm" onClick={() => void result.refetch()}>刷新</Button>
+      </div>
+      {result.isPending ? <p>正在加载…</p> : result.isError ? <p role="alert">读取失败，请刷新。</p> :
+        !result.data.length ? <p className="pb-4 text-muted-foreground">暂无记录</p> :
+          <ul className="divide-y">{result.data.map((row, i) => (
+            <li className="flex flex-wrap items-center justify-between gap-3 py-4" key={i}>
+              <div className="min-w-0 space-y-1 break-words">
+                <div className="text-meta text-muted-foreground">{reasons[row.action] ?? row.action} · {formatDateTime(row.at)}</div>
+                <p>{row.content}</p>
+                <p className="break-all text-meta text-muted-foreground">{row.user} · 来源消息 {row.source} · 会话 {row.conversation}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setId(row.user)}>查看画像</Button>
+            </li>
+          ))}</ul>}
+    </section>
   )
 }
