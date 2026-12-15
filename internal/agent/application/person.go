@@ -19,7 +19,10 @@ func (r *Replier) personMaterials(ctx context.Context, t intent.Task, p scope.Po
 	var out agent.ReplyMaterials
 	reader, ok := r.memory.(memory.PersonReader)
 	plan := t.ReplyPlan
-	if !ok || !p.AllowMemoryRead || t.Message.RowID <= 0 || plan.SocialTurn() || plan.NeedsCapability("tool") || plan.NeedsCapability("media") || plan.Participation != intent.ParticipationRequired || len(plan.MemorySubjects) > 1 || plan.NeedsInformation("group_memory") || (!plan.NeedsInformation("personal_memory") && !personQuestion.MatchString(t.Message.Text) && plan.SubjectResolution != intent.SubjectAmbiguous) {
+	if !ok || !p.AllowMemoryRead || t.Message.RowID <= 0 || plan.SocialTurn() || plan.NeedsCapability("tool") || plan.NeedsCapability("media") || plan.Participation != intent.ParticipationRequired || len(plan.MemorySubjects) > 1 {
+		return out, false
+	}
+	if !plan.NeedsInformation("personal_memory") && (plan.NeedsInformation("group_memory") || !personQuestion.MatchString(t.Message.Text) && plan.SubjectResolution != intent.SubjectAmbiguous) {
 		return out, false
 	}
 	q := memory.PersonQuery{ProfileRequest: memory.ProfileRequest{BotID: t.BotID, Kind: t.Kind, TargetID: t.TargetID, ConversationID: t.ConversationID, TriggerID: t.Message.RowID}}

@@ -316,6 +316,12 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			updated.CapabilityNeeds = nil
 			updated.DigestText = ""
 			updated.InformationNeeds = []string{"personal_memory"}
+			if task.Kind == "group" && task.TargetID > 0 && task.ReplyPlan.NeedsInformation("group_memory") && person.Subjects[0].Source != "unresolved" {
+				group := agentcontracts.ReplySubjectMaterials{Alias: "当前群", Source: agentcontracts.MaterialGroup, Outcome: agentcontracts.MaterialNotQueried}
+				memories, _ = r.recallOwnOrGroup(ctx, task, nil, true, &group)
+				materials.Subjects = append(materials.Subjects, group)
+				updated.InformationNeeds = append(updated.InformationNeeds, "group_memory")
+			}
 			task.ReplyPlan = &updated
 		} else {
 			materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged)

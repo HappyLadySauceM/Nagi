@@ -2878,3 +2878,48 @@ func TestStageRecallWhenIntentUnavailable(t *testing.T) {
 		t.Fatal("expected grounded read-only reply")
 	}
 }
+
+func TestGroupAndPersonMemoryRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		needs      []string
+		wantPerson bool
+	}{
+		{"mixed", []string{"group_memory", "personal_memory", "task_context"}, true},
+		{"resolved", []string{"personal_memory", "group_memory"}, true},
+		{"group_only", []string{"group_memory"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.RowID, task.Message.Text = 238, "nagi free 的游戏进度和本群的游戏约定是什么？"
+			task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+			task.ReplyPlan.InformationNeeds = tc.needs
+			if tc.name == "resolved" {
+				task.ReplyPlan.SubjectResolution = intentdomain.SubjectResolved
+				task.ReplyPlan.MemorySubjects = []intentdomain.MemorySubject{{UserID: 201, Alias: "member_2", Category: "game", EvidenceKind: intentdomain.SubjectMention}}
+			}
+			task.ReplyPlan.Addressee = "bot"
+			task.ReplyPath = task.ReplyPlan.Path()
+			group := memorycontracts.Memory{ID: "group-rule", SubjectType: "group", SubjectID: "700", Content: "周六共同开荒", UpdatedAt: time.Now()}
+			other := group
+			other.ID, other.SubjectID, other.Content = "other-rule", "701", "周日共同开荒"
+			reader := &fakeMemoryReader{items: []memorycontracts.Memory{group, other}}
+			runtime := &fakeRuntime{text: "收到。"}
+			replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, memoryReadGroupPolicy())
+			replier.memory = struct {
+				personStageReader
+				replierMemoryDetailReader
+			}{personStageReader{reader}, replierMemoryDetailReader{item: group}}
+			if err := replier.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if reader.calls != 1 || reader.req.SubjectType != "group" || reader.req.SubjectID != "700" || len(runtime.req.Messages) == 0 {
+				t.Fatalf("expected one current-group lookup, got %d", reader.calls)
+			}
+			prompt := runtime.req.Messages[0].Content
+			if strings.Contains(prompt, "我在lv时期") != tc.wantPerson || !strings.Contains(prompt, group.Content) || strings.Contains(prompt, other.Content) {
+				t.Fatal("wrong personal or group evidence in prompt")
+			}
+		})
+	}
+}
