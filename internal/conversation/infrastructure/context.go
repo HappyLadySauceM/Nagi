@@ -28,23 +28,7 @@ func (r *Repo) ContextHistory(ctx context.Context, q ContextQuery) ([]domain.Mes
 	for q.Budget > 0 {
 		rows, err := r.pool.Query(ctx, `SELECT m.id,m.sender_id,m.platform_message_id,projected.body,m.created_at
  FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
-CROSS JOIN LATERAL (
-    SELECT btrim(CASE
-        WHEN CASE WHEN jsonb_typeof(m.segments) = 'array' THEN
-                      jsonb_array_length(m.segments) = 1 AND m.segments->0->>'type' = 'text'
-                  ELSE false END
-            THEN CASE WHEN jsonb_typeof(m.segments->0->'data'->'text') = 'string'
-                      THEN m.segments->0->'data'->>'text' ELSE '' END
-        WHEN m.segments IN ('[]'::jsonb, 'null'::jsonb) OR m.segments @> '[{"type":"record","data":{"`+media.TranscriptMarker+`":"true"}}]'::jsonb
-            THEN regexp_replace(m.text_content, '\[CQ:[^]]*(\]|$)', '', 'g')
-        WHEN jsonb_typeof(m.segments) <> 'array' THEN ''
-        ELSE COALESCE((
-            SELECT string_agg(segment.value->'data'->>'text', '' ORDER BY segment.position)
-            FROM jsonb_array_elements(m.segments) WITH ORDINALITY AS segment(value, position)
-            WHERE segment.value->>'type' = 'text' AND jsonb_typeof(segment.value->'data'->'text') = 'string'
-        ), '') END, E' \t\n\r') AS body OFFSET 0
-) projected
- JOIN LATERAL (SELECT enabled,store_messages,allow_history_read FROM scope_policies
+`+contextProjection+` JOIN LATERAL (SELECT enabled,store_messages,allow_history_read FROM scope_policies
  WHERE bot_id=c.bot_id AND scope_type=c.kind AND scope_id IN (0,c.target_id) ORDER BY scope_id DESC LIMIT 1) p
  ON p.enabled AND p.store_messages AND p.allow_history_read
  WHERE c.id=$1 AND c.bot_id=$2 AND c.kind=$3 AND c.target_id=$4 AND m.id<$5 AND m.created_at<=$6
@@ -90,3 +74,21 @@ CROSS JOIN LATERAL (
 	}
 	return out, nil
 }
+
+const contextProjection = `CROSS JOIN LATERAL (
+    SELECT btrim(CASE
+        WHEN CASE WHEN jsonb_typeof(m.segments) = 'array' THEN
+                      jsonb_array_length(m.segments) = 1 AND m.segments->0->>'type' = 'text'
+                  ELSE false END
+            THEN CASE WHEN jsonb_typeof(m.segments->0->'data'->'text') = 'string'
+                      THEN m.segments->0->'data'->>'text' ELSE '' END
+        WHEN m.segments IN ('[]'::jsonb, 'null'::jsonb) OR m.segments @> '[{"type":"record","data":{"` + media.TranscriptMarker + `":"true"}}]'::jsonb
+            THEN regexp_replace(m.text_content, '\[CQ:[^]]*(\]|$)', '', 'g')
+        WHEN jsonb_typeof(m.segments) <> 'array' THEN ''
+        ELSE COALESCE((
+            SELECT string_agg(segment.value->'data'->>'text', '' ORDER BY segment.position)
+            FROM jsonb_array_elements(m.segments) WITH ORDINALITY AS segment(value, position)
+            WHERE segment.value->>'type' = 'text' AND jsonb_typeof(segment.value->'data'->'text') = 'string'
+        ), '') END, E' \t\n\r') AS body OFFSET 0
+) projected
+`

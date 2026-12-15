@@ -34,6 +34,8 @@ type Tx struct {
 	Contact *ContactClient
 	// Conversation is the client for interacting with the Conversation builders.
 	Conversation *ConversationClient
+	// ConversationDigest is the client for interacting with the ConversationDigest builders.
+	ConversationDigest *ConversationDigestClient
 	// ForgottenMemory is the client for interacting with the ForgottenMemory builders.
 	ForgottenMemory *ForgottenMemoryClient
 	// ForgottenMemoryOrigin is the client for interacting with the ForgottenMemoryOrigin builders.
@@ -273,6 +275,7 @@ func (tx *Tx) init() {
 	tx.BotAccount = NewBotAccountClient(tx.config)
 	tx.Contact = NewContactClient(tx.config)
 	tx.Conversation = NewConversationClient(tx.config)
+	tx.ConversationDigest = NewConversationDigestClient(tx.config)
 	tx.ForgottenMemory = NewForgottenMemoryClient(tx.config)
 	tx.ForgottenMemoryOrigin = NewForgottenMemoryOriginClient(tx.config)
 	tx.GroupMember = NewGroupMemberClient(tx.config)

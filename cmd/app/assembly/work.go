@@ -9,6 +9,7 @@ import (
 	"fmt"
 	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -143,6 +144,7 @@ type Runtime struct {
 	SettingsProvider *settingsapp.Provider
 	// ExtractionWorker runs asynchronous memory candidate extraction when configured.
 	// ExtractionWorker 在已配置数据库时运行异步记忆候选提取。
+	DigestWorker      *conversationinfra.DigestWorker
 	ExtractionWorker  *memoryapp.ExtractionWorker
 	MemoryMaintenance *memoryapp.MaintenanceWorker
 }
@@ -432,6 +434,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		})
 		rt.Settings = settingsService
 		rt.SettingsProvider = settingsProvider
+		rt.DigestWorker = &conversationinfra.DigestWorker{Repo: attachmentRepo, Settings: func() contextbudget.Config { return settingsProvider.Settings().Context }, Resolve: settingsService.ResolveLiveModel, Generate: modelinfra.GenerateDigest, Logger: logger}
 		ingress.SetNameCallMatcher(func(botID int64, message string) bool {
 			name, _ := accountCallName(settingsProvider.Settings().Role, rt.Registry, botID)
 			match, _ := intentdomain.NameCall(message, map[string]string{"call_name": name, "qq_nickname": rt.Registry.BotNickname(botID)})

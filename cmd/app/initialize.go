@@ -234,6 +234,10 @@ func Run(ctx context.Context, opts options.Options) error {
 			}
 		}()
 	}
+	if rt.DigestWorker != nil {
+		loops.Add(1)
+		go func() { defer loops.Done(); rt.DigestWorker.Run(runCtx) }()
+	}
 	if rt.MemoryMaintenance != nil {
 		loops.Add(1)
 		go func() {

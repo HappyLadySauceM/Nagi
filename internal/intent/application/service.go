@@ -974,7 +974,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 					p.Relation == domain.GroupRelationContinuation && p.CandidateBound)
 			}
 		}
-		if plan := task.ReplyPlan; plan != nil && (plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) > 0) {
+		if plan := task.ReplyPlan; plan != nil && (plan.DigestID != "" || plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) > 0) {
 			if fence, ok := d.recorder.(interface {
 				WithReplyPlanDisclosure(context.Context, domain.Task, func() error) error
 			}); ok {

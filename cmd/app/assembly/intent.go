@@ -573,7 +573,13 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			budget := contextbudget.Input(window, profile.MaxOutputTokens) - meter.Count(task.Message.Text)
 			read, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
-			return intentHistory(transcripts.ContextHistory(read, conversationinfra.ContextQuery{Bot: task.BotID, Target: task.TargetID, Speaker: task.Message.SenderID, Trigger: task.Message.RowID, At: task.Message.CreatedAt, Conversation: task.ConversationID, Kind: task.Kind, Evidence: evidence, Budget: budget * 3 / 4, Meter: meter}))
+			q := conversationinfra.ContextQuery{Bot: task.BotID, Target: task.TargetID, Speaker: task.Message.SenderID, Trigger: task.Message.RowID, At: task.Message.CreatedAt, Conversation: task.ConversationID, Kind: task.Kind, Evidence: evidence, Budget: budget, Meter: meter}
+			rows, err := transcripts.ReplyContext(read, q, config, profile, task.ReplyPlan.PolicyVersion)
+			if err != nil {
+				return nil, err
+			}
+			task.ReplyPlan.DigestID, task.ReplyPlan.DigestText, task.ReplyPlan.DigestRevision, task.ReplyPlan.DigestTokens = rows.Digest.ID, rows.Digest.Summary, rows.Digest.Revision, rows.Digest.Cost
+			return intentHistory(rows.Messages, nil)
 		},
 		Activity: activityReader{svc: conv},
 		Scopes:   scope,

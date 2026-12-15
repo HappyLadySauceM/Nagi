@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
@@ -141,6 +142,7 @@ func checkColumn(t, c string) error {
 			botaccount.Table:                    botaccount.ValidColumn,
 			contact.Table:                       contact.ValidColumn,
 			conversation.Table:                  conversation.ValidColumn,
+			conversationdigest.Table:            conversationdigest.ValidColumn,
 			forgottenmemory.Table:               forgottenmemory.ValidColumn,
 			forgottenmemoryorigin.Table:         forgottenmemoryorigin.ValidColumn,
 			groupmember.Table:                   groupmember.ValidColumn,

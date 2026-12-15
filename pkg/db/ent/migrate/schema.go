@@ -337,6 +337,36 @@ var (
 			},
 		},
 	}
+	// ConversationDigestsColumns holds the columns for the "conversation_digests" table.
+	ConversationDigestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "speaker_id", Type: field.TypeInt64},
+		{Name: "policy_version", Type: field.TypeInt64},
+		{Name: "model_version", Type: field.TypeInt64},
+		{Name: "model_id", Type: field.TypeString},
+		{Name: "anchor_id", Type: field.TypeInt64},
+		{Name: "revision", Type: field.TypeInt64},
+		{Name: "digest", Type: field.TypeJSON},
+		{Name: "sources", Type: field.TypeJSON},
+		{Name: "pending", Type: field.TypeJSON},
+		{Name: "retry_at", Type: field.TypeTime, Nullable: true},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ConversationDigestsTable holds the schema information for the "conversation_digests" table.
+	ConversationDigestsTable = &schema.Table{
+		Name:       "conversation_digests",
+		Columns:    ConversationDigestsColumns,
+		PrimaryKey: []*schema.Column{ConversationDigestsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "conversation_digest_owner",
+				Unique:  true,
+				Columns: []*schema.Column{ConversationDigestsColumns[1], ConversationDigestsColumns[2], ConversationDigestsColumns[3]},
+			},
+		},
+	}
 	// ForgottenMemoriesColumns holds the columns for the "forgotten_memories" table.
 	ForgottenMemoriesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -2294,6 +2324,7 @@ var (
 		BotAccountsTable,
 		ContactsTable,
 		ConversationsTable,
+		ConversationDigestsTable,
 		ForgottenMemoriesTable,
 		ForgottenMemoryOriginsTable,
 		GroupMembersTable,

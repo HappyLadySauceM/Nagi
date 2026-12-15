@@ -22,6 +22,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemoryorigin"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/groupmember"
@@ -94,6 +95,7 @@ const (
 	TypeBotAccount                    = "BotAccount"
 	TypeContact                       = "Contact"
 	TypeConversation                  = "Conversation"
+	TypeConversationDigest            = "ConversationDigest"
 	TypeForgottenMemory               = "ForgottenMemory"
 	TypeForgottenMemoryOrigin         = "ForgottenMemoryOrigin"
 	TypeGroupMember                   = "GroupMember"
@@ -11266,6 +11268,1257 @@ func (m *ConversationMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown Conversation edge %s", name)
+}
+
+// ConversationDigestMutation represents an operation that mutates the ConversationDigest nodes in the graph.
+type ConversationDigestMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	bot_id            *int64
+	addbot_id         *int64
+	conversation_id   *uuid.UUID
+	speaker_id        *int64
+	addspeaker_id     *int64
+	policy_version    *int64
+	addpolicy_version *int64
+	model_version     *int64
+	addmodel_version  *int64
+	model_id          *string
+	anchor_id         *int64
+	addanchor_id      *int64
+	revision          *int64
+	addrevision       *int64
+	digest            *jsontext.Value
+	appenddigest      jsontext.Value
+	sources           *jsontext.Value
+	appendsources     jsontext.Value
+	pending           *jsontext.Value
+	appendpending     jsontext.Value
+	retry_at          *time.Time
+	updated_at        *time.Time
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*ConversationDigest, error)
+	predicates        []predicate.ConversationDigest
+}
+
+var _ ent.Mutation = (*ConversationDigestMutation)(nil)
+
+// conversationdigestOption allows management of the mutation configuration using functional options.
+type conversationdigestOption func(*ConversationDigestMutation)
+
+// newConversationDigestMutation creates new mutation for the ConversationDigest entity.
+func newConversationDigestMutation(c config, op Op, opts ...conversationdigestOption) *ConversationDigestMutation {
+	m := &ConversationDigestMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeConversationDigest,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withConversationDigestID sets the ID field of the mutation.
+func withConversationDigestID(id uuid.UUID) conversationdigestOption {
+	return func(m *ConversationDigestMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ConversationDigest
+		)
+		m.oldValue = func(ctx context.Context) (*ConversationDigest, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ConversationDigest.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withConversationDigest sets the old ConversationDigest of the mutation.
+func withConversationDigest(node *ConversationDigest) conversationdigestOption {
+	return func(m *ConversationDigestMutation) {
+		m.oldValue = func(context.Context) (*ConversationDigest, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ConversationDigestMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ConversationDigestMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ConversationDigest entities.
+func (m *ConversationDigestMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ConversationDigestMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ConversationDigestMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ConversationDigest.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *ConversationDigestMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *ConversationDigestMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *ConversationDigestMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *ConversationDigestMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *ConversationDigestMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *ConversationDigestMutation) SetConversationID(u uuid.UUID) {
+	m.conversation_id = &u
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *ConversationDigestMutation) ConversationID() (r uuid.UUID, exists bool) {
+	v := m.conversation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *ConversationDigestMutation) ResetConversationID() {
+	m.conversation_id = nil
+}
+
+// SetSpeakerID sets the "speaker_id" field.
+func (m *ConversationDigestMutation) SetSpeakerID(i int64) {
+	m.speaker_id = &i
+	m.addspeaker_id = nil
+}
+
+// SpeakerID returns the value of the "speaker_id" field in the mutation.
+func (m *ConversationDigestMutation) SpeakerID() (r int64, exists bool) {
+	v := m.speaker_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSpeakerID returns the old "speaker_id" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldSpeakerID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSpeakerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSpeakerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSpeakerID: %w", err)
+	}
+	return oldValue.SpeakerID, nil
+}
+
+// AddSpeakerID adds i to the "speaker_id" field.
+func (m *ConversationDigestMutation) AddSpeakerID(i int64) {
+	if m.addspeaker_id != nil {
+		*m.addspeaker_id += i
+	} else {
+		m.addspeaker_id = &i
+	}
+}
+
+// AddedSpeakerID returns the value that was added to the "speaker_id" field in this mutation.
+func (m *ConversationDigestMutation) AddedSpeakerID() (r int64, exists bool) {
+	v := m.addspeaker_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSpeakerID resets all changes to the "speaker_id" field.
+func (m *ConversationDigestMutation) ResetSpeakerID() {
+	m.speaker_id = nil
+	m.addspeaker_id = nil
+}
+
+// SetPolicyVersion sets the "policy_version" field.
+func (m *ConversationDigestMutation) SetPolicyVersion(i int64) {
+	m.policy_version = &i
+	m.addpolicy_version = nil
+}
+
+// PolicyVersion returns the value of the "policy_version" field in the mutation.
+func (m *ConversationDigestMutation) PolicyVersion() (r int64, exists bool) {
+	v := m.policy_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPolicyVersion returns the old "policy_version" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldPolicyVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPolicyVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPolicyVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPolicyVersion: %w", err)
+	}
+	return oldValue.PolicyVersion, nil
+}
+
+// AddPolicyVersion adds i to the "policy_version" field.
+func (m *ConversationDigestMutation) AddPolicyVersion(i int64) {
+	if m.addpolicy_version != nil {
+		*m.addpolicy_version += i
+	} else {
+		m.addpolicy_version = &i
+	}
+}
+
+// AddedPolicyVersion returns the value that was added to the "policy_version" field in this mutation.
+func (m *ConversationDigestMutation) AddedPolicyVersion() (r int64, exists bool) {
+	v := m.addpolicy_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPolicyVersion resets all changes to the "policy_version" field.
+func (m *ConversationDigestMutation) ResetPolicyVersion() {
+	m.policy_version = nil
+	m.addpolicy_version = nil
+}
+
+// SetModelVersion sets the "model_version" field.
+func (m *ConversationDigestMutation) SetModelVersion(i int64) {
+	m.model_version = &i
+	m.addmodel_version = nil
+}
+
+// ModelVersion returns the value of the "model_version" field in the mutation.
+func (m *ConversationDigestMutation) ModelVersion() (r int64, exists bool) {
+	v := m.model_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelVersion returns the old "model_version" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldModelVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelVersion: %w", err)
+	}
+	return oldValue.ModelVersion, nil
+}
+
+// AddModelVersion adds i to the "model_version" field.
+func (m *ConversationDigestMutation) AddModelVersion(i int64) {
+	if m.addmodel_version != nil {
+		*m.addmodel_version += i
+	} else {
+		m.addmodel_version = &i
+	}
+}
+
+// AddedModelVersion returns the value that was added to the "model_version" field in this mutation.
+func (m *ConversationDigestMutation) AddedModelVersion() (r int64, exists bool) {
+	v := m.addmodel_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModelVersion resets all changes to the "model_version" field.
+func (m *ConversationDigestMutation) ResetModelVersion() {
+	m.model_version = nil
+	m.addmodel_version = nil
+}
+
+// SetModelID sets the "model_id" field.
+func (m *ConversationDigestMutation) SetModelID(s string) {
+	m.model_id = &s
+}
+
+// ModelID returns the value of the "model_id" field in the mutation.
+func (m *ConversationDigestMutation) ModelID() (r string, exists bool) {
+	v := m.model_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelID returns the old "model_id" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldModelID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelID: %w", err)
+	}
+	return oldValue.ModelID, nil
+}
+
+// ResetModelID resets all changes to the "model_id" field.
+func (m *ConversationDigestMutation) ResetModelID() {
+	m.model_id = nil
+}
+
+// SetAnchorID sets the "anchor_id" field.
+func (m *ConversationDigestMutation) SetAnchorID(i int64) {
+	m.anchor_id = &i
+	m.addanchor_id = nil
+}
+
+// AnchorID returns the value of the "anchor_id" field in the mutation.
+func (m *ConversationDigestMutation) AnchorID() (r int64, exists bool) {
+	v := m.anchor_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnchorID returns the old "anchor_id" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldAnchorID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnchorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnchorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnchorID: %w", err)
+	}
+	return oldValue.AnchorID, nil
+}
+
+// AddAnchorID adds i to the "anchor_id" field.
+func (m *ConversationDigestMutation) AddAnchorID(i int64) {
+	if m.addanchor_id != nil {
+		*m.addanchor_id += i
+	} else {
+		m.addanchor_id = &i
+	}
+}
+
+// AddedAnchorID returns the value that was added to the "anchor_id" field in this mutation.
+func (m *ConversationDigestMutation) AddedAnchorID() (r int64, exists bool) {
+	v := m.addanchor_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAnchorID resets all changes to the "anchor_id" field.
+func (m *ConversationDigestMutation) ResetAnchorID() {
+	m.anchor_id = nil
+	m.addanchor_id = nil
+}
+
+// SetRevision sets the "revision" field.
+func (m *ConversationDigestMutation) SetRevision(i int64) {
+	m.revision = &i
+	m.addrevision = nil
+}
+
+// Revision returns the value of the "revision" field in the mutation.
+func (m *ConversationDigestMutation) Revision() (r int64, exists bool) {
+	v := m.revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevision returns the old "revision" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevision: %w", err)
+	}
+	return oldValue.Revision, nil
+}
+
+// AddRevision adds i to the "revision" field.
+func (m *ConversationDigestMutation) AddRevision(i int64) {
+	if m.addrevision != nil {
+		*m.addrevision += i
+	} else {
+		m.addrevision = &i
+	}
+}
+
+// AddedRevision returns the value that was added to the "revision" field in this mutation.
+func (m *ConversationDigestMutation) AddedRevision() (r int64, exists bool) {
+	v := m.addrevision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRevision resets all changes to the "revision" field.
+func (m *ConversationDigestMutation) ResetRevision() {
+	m.revision = nil
+	m.addrevision = nil
+}
+
+// SetDigest sets the "digest" field.
+func (m *ConversationDigestMutation) SetDigest(j jsontext.Value) {
+	m.digest = &j
+	m.appenddigest = nil
+}
+
+// Digest returns the value of the "digest" field in the mutation.
+func (m *ConversationDigestMutation) Digest() (r jsontext.Value, exists bool) {
+	v := m.digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDigest returns the old "digest" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldDigest(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDigest: %w", err)
+	}
+	return oldValue.Digest, nil
+}
+
+// AppendDigest adds j to the "digest" field.
+func (m *ConversationDigestMutation) AppendDigest(j jsontext.Value) {
+	m.appenddigest = append(m.appenddigest, j...)
+}
+
+// AppendedDigest returns the list of values that were appended to the "digest" field in this mutation.
+func (m *ConversationDigestMutation) AppendedDigest() (jsontext.Value, bool) {
+	if len(m.appenddigest) == 0 {
+		return nil, false
+	}
+	return m.appenddigest, true
+}
+
+// ResetDigest resets all changes to the "digest" field.
+func (m *ConversationDigestMutation) ResetDigest() {
+	m.digest = nil
+	m.appenddigest = nil
+}
+
+// SetSources sets the "sources" field.
+func (m *ConversationDigestMutation) SetSources(j jsontext.Value) {
+	m.sources = &j
+	m.appendsources = nil
+}
+
+// Sources returns the value of the "sources" field in the mutation.
+func (m *ConversationDigestMutation) Sources() (r jsontext.Value, exists bool) {
+	v := m.sources
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSources returns the old "sources" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldSources(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSources is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSources requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSources: %w", err)
+	}
+	return oldValue.Sources, nil
+}
+
+// AppendSources adds j to the "sources" field.
+func (m *ConversationDigestMutation) AppendSources(j jsontext.Value) {
+	m.appendsources = append(m.appendsources, j...)
+}
+
+// AppendedSources returns the list of values that were appended to the "sources" field in this mutation.
+func (m *ConversationDigestMutation) AppendedSources() (jsontext.Value, bool) {
+	if len(m.appendsources) == 0 {
+		return nil, false
+	}
+	return m.appendsources, true
+}
+
+// ResetSources resets all changes to the "sources" field.
+func (m *ConversationDigestMutation) ResetSources() {
+	m.sources = nil
+	m.appendsources = nil
+}
+
+// SetPending sets the "pending" field.
+func (m *ConversationDigestMutation) SetPending(j jsontext.Value) {
+	m.pending = &j
+	m.appendpending = nil
+}
+
+// Pending returns the value of the "pending" field in the mutation.
+func (m *ConversationDigestMutation) Pending() (r jsontext.Value, exists bool) {
+	v := m.pending
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPending returns the old "pending" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldPending(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPending is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPending requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPending: %w", err)
+	}
+	return oldValue.Pending, nil
+}
+
+// AppendPending adds j to the "pending" field.
+func (m *ConversationDigestMutation) AppendPending(j jsontext.Value) {
+	m.appendpending = append(m.appendpending, j...)
+}
+
+// AppendedPending returns the list of values that were appended to the "pending" field in this mutation.
+func (m *ConversationDigestMutation) AppendedPending() (jsontext.Value, bool) {
+	if len(m.appendpending) == 0 {
+		return nil, false
+	}
+	return m.appendpending, true
+}
+
+// ResetPending resets all changes to the "pending" field.
+func (m *ConversationDigestMutation) ResetPending() {
+	m.pending = nil
+	m.appendpending = nil
+}
+
+// SetRetryAt sets the "retry_at" field.
+func (m *ConversationDigestMutation) SetRetryAt(t time.Time) {
+	m.retry_at = &t
+}
+
+// RetryAt returns the value of the "retry_at" field in the mutation.
+func (m *ConversationDigestMutation) RetryAt() (r time.Time, exists bool) {
+	v := m.retry_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRetryAt returns the old "retry_at" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldRetryAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRetryAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRetryAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRetryAt: %w", err)
+	}
+	return oldValue.RetryAt, nil
+}
+
+// ClearRetryAt clears the value of the "retry_at" field.
+func (m *ConversationDigestMutation) ClearRetryAt() {
+	m.retry_at = nil
+	m.clearedFields[conversationdigest.FieldRetryAt] = struct{}{}
+}
+
+// RetryAtCleared returns if the "retry_at" field was cleared in this mutation.
+func (m *ConversationDigestMutation) RetryAtCleared() bool {
+	_, ok := m.clearedFields[conversationdigest.FieldRetryAt]
+	return ok
+}
+
+// ResetRetryAt resets all changes to the "retry_at" field.
+func (m *ConversationDigestMutation) ResetRetryAt() {
+	m.retry_at = nil
+	delete(m.clearedFields, conversationdigest.FieldRetryAt)
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *ConversationDigestMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *ConversationDigestMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the ConversationDigest entity.
+// If the ConversationDigest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConversationDigestMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *ConversationDigestMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the ConversationDigestMutation builder.
+func (m *ConversationDigestMutation) Where(ps ...predicate.ConversationDigest) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ConversationDigestMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ConversationDigestMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ConversationDigest, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ConversationDigestMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ConversationDigestMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ConversationDigest).
+func (m *ConversationDigestMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ConversationDigestMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.bot_id != nil {
+		fields = append(fields, conversationdigest.FieldBotID)
+	}
+	if m.conversation_id != nil {
+		fields = append(fields, conversationdigest.FieldConversationID)
+	}
+	if m.speaker_id != nil {
+		fields = append(fields, conversationdigest.FieldSpeakerID)
+	}
+	if m.policy_version != nil {
+		fields = append(fields, conversationdigest.FieldPolicyVersion)
+	}
+	if m.model_version != nil {
+		fields = append(fields, conversationdigest.FieldModelVersion)
+	}
+	if m.model_id != nil {
+		fields = append(fields, conversationdigest.FieldModelID)
+	}
+	if m.anchor_id != nil {
+		fields = append(fields, conversationdigest.FieldAnchorID)
+	}
+	if m.revision != nil {
+		fields = append(fields, conversationdigest.FieldRevision)
+	}
+	if m.digest != nil {
+		fields = append(fields, conversationdigest.FieldDigest)
+	}
+	if m.sources != nil {
+		fields = append(fields, conversationdigest.FieldSources)
+	}
+	if m.pending != nil {
+		fields = append(fields, conversationdigest.FieldPending)
+	}
+	if m.retry_at != nil {
+		fields = append(fields, conversationdigest.FieldRetryAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, conversationdigest.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ConversationDigestMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case conversationdigest.FieldBotID:
+		return m.BotID()
+	case conversationdigest.FieldConversationID:
+		return m.ConversationID()
+	case conversationdigest.FieldSpeakerID:
+		return m.SpeakerID()
+	case conversationdigest.FieldPolicyVersion:
+		return m.PolicyVersion()
+	case conversationdigest.FieldModelVersion:
+		return m.ModelVersion()
+	case conversationdigest.FieldModelID:
+		return m.ModelID()
+	case conversationdigest.FieldAnchorID:
+		return m.AnchorID()
+	case conversationdigest.FieldRevision:
+		return m.Revision()
+	case conversationdigest.FieldDigest:
+		return m.Digest()
+	case conversationdigest.FieldSources:
+		return m.Sources()
+	case conversationdigest.FieldPending:
+		return m.Pending()
+	case conversationdigest.FieldRetryAt:
+		return m.RetryAt()
+	case conversationdigest.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ConversationDigestMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case conversationdigest.FieldBotID:
+		return m.OldBotID(ctx)
+	case conversationdigest.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case conversationdigest.FieldSpeakerID:
+		return m.OldSpeakerID(ctx)
+	case conversationdigest.FieldPolicyVersion:
+		return m.OldPolicyVersion(ctx)
+	case conversationdigest.FieldModelVersion:
+		return m.OldModelVersion(ctx)
+	case conversationdigest.FieldModelID:
+		return m.OldModelID(ctx)
+	case conversationdigest.FieldAnchorID:
+		return m.OldAnchorID(ctx)
+	case conversationdigest.FieldRevision:
+		return m.OldRevision(ctx)
+	case conversationdigest.FieldDigest:
+		return m.OldDigest(ctx)
+	case conversationdigest.FieldSources:
+		return m.OldSources(ctx)
+	case conversationdigest.FieldPending:
+		return m.OldPending(ctx)
+	case conversationdigest.FieldRetryAt:
+		return m.OldRetryAt(ctx)
+	case conversationdigest.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ConversationDigest field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConversationDigestMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case conversationdigest.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case conversationdigest.FieldConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case conversationdigest.FieldSpeakerID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSpeakerID(v)
+		return nil
+	case conversationdigest.FieldPolicyVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPolicyVersion(v)
+		return nil
+	case conversationdigest.FieldModelVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelVersion(v)
+		return nil
+	case conversationdigest.FieldModelID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelID(v)
+		return nil
+	case conversationdigest.FieldAnchorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnchorID(v)
+		return nil
+	case conversationdigest.FieldRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevision(v)
+		return nil
+	case conversationdigest.FieldDigest:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDigest(v)
+		return nil
+	case conversationdigest.FieldSources:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSources(v)
+		return nil
+	case conversationdigest.FieldPending:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPending(v)
+		return nil
+	case conversationdigest.FieldRetryAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRetryAt(v)
+		return nil
+	case conversationdigest.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ConversationDigest field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ConversationDigestMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, conversationdigest.FieldBotID)
+	}
+	if m.addspeaker_id != nil {
+		fields = append(fields, conversationdigest.FieldSpeakerID)
+	}
+	if m.addpolicy_version != nil {
+		fields = append(fields, conversationdigest.FieldPolicyVersion)
+	}
+	if m.addmodel_version != nil {
+		fields = append(fields, conversationdigest.FieldModelVersion)
+	}
+	if m.addanchor_id != nil {
+		fields = append(fields, conversationdigest.FieldAnchorID)
+	}
+	if m.addrevision != nil {
+		fields = append(fields, conversationdigest.FieldRevision)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ConversationDigestMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case conversationdigest.FieldBotID:
+		return m.AddedBotID()
+	case conversationdigest.FieldSpeakerID:
+		return m.AddedSpeakerID()
+	case conversationdigest.FieldPolicyVersion:
+		return m.AddedPolicyVersion()
+	case conversationdigest.FieldModelVersion:
+		return m.AddedModelVersion()
+	case conversationdigest.FieldAnchorID:
+		return m.AddedAnchorID()
+	case conversationdigest.FieldRevision:
+		return m.AddedRevision()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConversationDigestMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case conversationdigest.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case conversationdigest.FieldSpeakerID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSpeakerID(v)
+		return nil
+	case conversationdigest.FieldPolicyVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPolicyVersion(v)
+		return nil
+	case conversationdigest.FieldModelVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModelVersion(v)
+		return nil
+	case conversationdigest.FieldAnchorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAnchorID(v)
+		return nil
+	case conversationdigest.FieldRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRevision(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ConversationDigest numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ConversationDigestMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(conversationdigest.FieldRetryAt) {
+		fields = append(fields, conversationdigest.FieldRetryAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ConversationDigestMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ConversationDigestMutation) ClearField(name string) error {
+	switch name {
+	case conversationdigest.FieldRetryAt:
+		m.ClearRetryAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ConversationDigest nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ConversationDigestMutation) ResetField(name string) error {
+	switch name {
+	case conversationdigest.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case conversationdigest.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case conversationdigest.FieldSpeakerID:
+		m.ResetSpeakerID()
+		return nil
+	case conversationdigest.FieldPolicyVersion:
+		m.ResetPolicyVersion()
+		return nil
+	case conversationdigest.FieldModelVersion:
+		m.ResetModelVersion()
+		return nil
+	case conversationdigest.FieldModelID:
+		m.ResetModelID()
+		return nil
+	case conversationdigest.FieldAnchorID:
+		m.ResetAnchorID()
+		return nil
+	case conversationdigest.FieldRevision:
+		m.ResetRevision()
+		return nil
+	case conversationdigest.FieldDigest:
+		m.ResetDigest()
+		return nil
+	case conversationdigest.FieldSources:
+		m.ResetSources()
+		return nil
+	case conversationdigest.FieldPending:
+		m.ResetPending()
+		return nil
+	case conversationdigest.FieldRetryAt:
+		m.ResetRetryAt()
+		return nil
+	case conversationdigest.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ConversationDigest field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ConversationDigestMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ConversationDigestMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ConversationDigestMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ConversationDigestMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ConversationDigestMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ConversationDigestMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ConversationDigestMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ConversationDigest unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ConversationDigestMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ConversationDigest edge %s", name)
 }
 
 // ForgottenMemoryMutation represents an operation that mutates the ForgottenMemory nodes in the graph.

@@ -129,6 +129,18 @@ func (f ConversationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ConversationMutation", m)
 }
 
+// The ConversationDigestFunc type is an adapter to allow the use of ordinary
+// function as ConversationDigest mutator.
+type ConversationDigestFunc func(context.Context, *ent.ConversationDigestMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ConversationDigestFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ConversationDigestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ConversationDigestMutation", m)
+}
+
 // The ForgottenMemoryFunc type is an adapter to allow the use of ordinary
 // function as ForgottenMemory mutator.
 type ForgottenMemoryFunc func(context.Context, *ent.ForgottenMemoryMutation) (ent.Value, error)
