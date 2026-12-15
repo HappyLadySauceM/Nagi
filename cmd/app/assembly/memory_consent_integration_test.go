@@ -210,8 +210,16 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO bot_accounts(bot_id) VALUES($1) ON CONFLICT DO NOTHING`, bot)
+	// Prevent later extraction workers from claiming this fixture’s archived chats.
+	// 测试结束后移除策略，避免后续学习任务认领本用例的历史消息。
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), "DELETE FROM scope_policies WHERE bot_id=$1", bot); err != nil {
+			t.Error(err)
+		}
+	})
 	for _, group := range []int64{groupA, groupB, groupC, groupD} {
 		p := scopedomain.Default(scopedomain.ScopeGroup, group)
+		p.AllowMemoryWrite = false
 		p.Enabled, p.StoreMessages, p.AllowMemoryRead = true, true, true
 		p.ReplyMode = scopedomain.ModeMentionOnly
 		p.MinReplyIntervalMS = 1
@@ -881,6 +889,7 @@ func TestHAP52BConsentEntryAndDisclosure(t *testing.T) {
 	setSource := func(enabled, store, canSend bool) {
 		t.Helper()
 		p := scopedomain.Default(scopedomain.ScopeGroup, groupA)
+		p.AllowMemoryWrite = false
 		p.Enabled, p.StoreMessages, p.AllowMemoryRead, p.AllowHistoryRead = enabled, store, true, true
 		p.ReplyMode = scopedomain.ModeMentionOnly
 		p.MinReplyIntervalMS = 1
