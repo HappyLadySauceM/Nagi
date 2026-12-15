@@ -484,6 +484,25 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	term := domain.LearningProposal{Category: "群内词义/司凤", Kind: domain.EvidenceFact, Action: "remember", Evidence: "本群司凤指一种玩法", Value: "一种玩法"}
 	learn(term.Evidence, "词义", domain.SubjectGroup, term)
 	status("司凤 指 一种玩法", domain.StatusCandidate)
+	facts, err := repo.PortraitFacts(f.ctx, domain.ProfileConsoleQuery{Kind: "group", BotID: f.bot, ID: f.group})
+	if err != nil || len(facts) != 1 || facts[0].Category != group.Category {
+		t.Fatalf("portrait facts: %+v %v", facts, err)
+	}
+	q := domain.ProfileConsoleQuery{Kind: "group", BotID: f.bot, ID: f.group, Page: 1, Limit: 20}
+	t.Cleanup(func() {
+		_, _ = f.pool.Exec(context.Background(), "DELETE FROM memory_portraits WHERE bot_id=$1", f.bot)
+	})
+	if err := repo.SavePortrait(f.ctx, q, facts, domain.Portrait{Summary: "群内先静读。", Count: 1}); err != nil {
+		t.Fatal(err)
+	}
+	assertPortrait := func(want string) {
+		t.Helper()
+		detail, err := repo.ProfileDetail(f.ctx, q)
+		if err != nil || detail.Portrait.Summary != want {
+			t.Fatalf("portrait=%q err=%v", detail.Portrait.Summary, err)
+		}
+	}
+	assertPortrait("群内先静读。")
 	check := func(want int) {
 		var n int
 		if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM memories WHERE bot_id=$1 AND category=$2 AND status='active'`, f.bot, term.Category).Scan(&n); err != nil || n != want {
@@ -495,6 +514,7 @@ func TestSemanticMemoryLearningUsesEvidenceAndAdmission(t *testing.T) {
 	f.user++
 	learn(term.Evidence, "词义", domain.SubjectGroup, term)
 	check(1)
+	assertPortrait("")
 	second := lastSource
 	term.Evidence, term.Value = "本群司凤指另一玩法", "另一玩法"
 	learn(term.Evidence, "词义", domain.SubjectGroup, term)

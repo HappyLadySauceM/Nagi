@@ -581,6 +581,9 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		}
 		created, duplicate, id, err := r.storeLearnedMemory(ctx, tx, batch.Scope, source, candidate)
 		ids[index] = id
+		if created || duplicate {
+			result.LearnedIndices = append(result.LearnedIndices, index)
+		}
 		if err != nil {
 			return domain.FinalizeResult{}, err
 		}

@@ -108,6 +108,8 @@ type Tx struct {
 	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
 	MemoryMaintenanceRun *MemoryMaintenanceRunClient
+	// MemoryPortrait is the client for interacting with the MemoryPortrait builders.
+	MemoryPortrait *MemoryPortraitClient
 	// MemoryReplacement is the client for interacting with the MemoryReplacement builders.
 	MemoryReplacement *MemoryReplacementClient
 	// MemoryResearchParticipant is the client for interacting with the MemoryResearchParticipant builders.
@@ -312,6 +314,7 @@ func (tx *Tx) init() {
 	tx.MemoryFactSource = NewMemoryFactSourceClient(tx.config)
 	tx.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(tx.config)
 	tx.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(tx.config)
+	tx.MemoryPortrait = NewMemoryPortraitClient(tx.config)
 	tx.MemoryReplacement = NewMemoryReplacementClient(tx.config)
 	tx.MemoryResearchParticipant = NewMemoryResearchParticipantClient(tx.config)
 	tx.MemoryResearchStudy = NewMemoryResearchStudyClient(tx.config)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
@@ -489,6 +490,13 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 						BotName: func() string { return live.Role.BotName },
 					}
 				},
+				Portrait: memoryinfra.NewPortraitGenerator(func(ctx context.Context, usage string, bot int64, kind string, id int64) (models.Resolved, error) {
+					live := settingsProvider.Settings()
+					if !live.AI.Enabled || !settingsapp.EffectiveExtraction(live, cfg.Memory.Extraction).Enabled {
+						return models.Resolved{}, fmt.Errorf("memory learning disabled")
+					}
+					return settingsService.ResolveLiveModel(ctx, usage, bot, kind, id)
+				}),
 				PromptResolver: memoryinfra.NewExtractionPromptResolver(promptService),
 			},
 			logger,

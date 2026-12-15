@@ -95,6 +95,7 @@ type ExtractionWorkerOptions struct {
 	// PromptResolver 在模型调用前固定 Prompt 快照；为 nil 时批次以
 	// prompt_snapshot_unavailable 明确失败，不静默改用当前发布 Prompt。
 	PromptResolver ExtractionPromptResolver
+	Portrait       PortraitGenerator
 }
 
 // ExtractionWorker incrementally scans authorized sessions and processes
@@ -246,6 +247,7 @@ func (w *ExtractionWorker) runtimeOptions() ExtractionWorkerOptions {
 	}
 	current := w.opts.Runtime()
 	current.PromptResolver = w.opts.PromptResolver
+	current.Portrait = w.opts.Portrait
 	return current
 }
 
@@ -411,6 +413,9 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		"created", result.Created,
 		"duplicates", result.Duplicates,
 		"suppressed", result.Suppressed)
+	if len(result.LearnedIndices) > 0 {
+		w.refreshPortraits(ctx, batch.Scope, memories, result.LearnedIndices)
+	}
 }
 
 func (w *ExtractionWorker) compareLearningBatched(ctx context.Context, batch domain.ExtractionBatch, memories []domain.Memory, snapshot *domain.PromptSnapshot) error {

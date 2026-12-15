@@ -56,6 +56,7 @@ const entry = z.object({
 })
 type ProfileEntry = z.infer<typeof entry>
 const detailPage = z.object({
+  portrait: z.object({ summary: z.string(), count: z.number() }).optional(),
   active: z.number(),
   archived: z.number(),
   candidate: z.number().default(0),
@@ -186,11 +187,12 @@ function ProfileBrowser({ botId }: { botId: number }) {
   )
 }
 
-function ProfileDetails({ botId, kind, id, onBack }: {
+export function ProfileDetails({ botId, kind, id, onBack, portrait }: {
   botId: number
   kind: ProfileKind
   id: string
-  onBack: () => void
+  onBack?: () => void
+  portrait?: boolean
 }) {
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
@@ -239,18 +241,29 @@ function ProfileDetails({ botId, kind, id, onBack }: {
         <h2 className="text-base font-medium">{profileLabels[kind]} · {id}</h2>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
-          <Button variant="outline" size="sm" onClick={onBack}>返回档案列表</Button>
-          <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>
+          {onBack && <Button variant="outline" size="sm" onClick={onBack}>返回档案列表</Button>}
+          {!portrait && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}
         </div>
       </div>
       {profile.isLoading ? <FeedbackState variant="loading" /> : null}
       {profileMissing ? (
-        <FeedbackState variant="empty" title="该档案暂无可见条目" />
+        <FeedbackState variant="empty" title={portrait ? (kind === 'group' ? '暂无群聊画像' : '暂无用户画像') : '该档案暂无可见条目'} />
       ) : profile.isError ? (
         <FeedbackState variant="error" error={profile.error} onRetry={() => void profile.refetch()} />
       ) : null}
       {profile.isSuccess && (
         <>
+          {portrait && (
+            <section className="space-y-2 rounded-lg bg-muted/50 p-4" aria-label="画像摘要">
+              {profile.data.portrait?.summary ? (
+                <>
+                  <h3 className="text-sm font-medium">画像摘要</h3>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{profile.data.portrait.summary}</p>
+                  <p className="text-meta text-muted-foreground">Agent 根据 {profile.data.portrait.count} 条生效记忆自动整理</p>
+                </>
+              ) : <p className="text-sm text-muted-foreground">{kind === 'group' ? '暂无群聊画像' : '暂无用户画像'}</p>}
+            </section>
+          )}
           {profile.data.total > 0 ? (
             <p className="text-meta text-muted-foreground">
               已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 已归档 {profile.data.archived} 条 · 容量 {profile.data.capacity} 条
