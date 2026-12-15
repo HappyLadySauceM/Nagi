@@ -67,11 +67,23 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if r.relationSource == nil {
 			return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
 		}
+		budget := contextbudget.Default().IntentTokens
+		if r.settings != nil {
+			budget = executionSettings(ctx, r.settings).Context.IntentTokens
+		}
+		if r.models != nil {
+			resolved, err := r.models.ResolveModel(ctx, "intent", 0, "", 0)
+			if err != nil {
+				return intentdomain.Classification{}, err
+			}
+			budget = contextbudget.Window(budget, resolved.Profile.ContextWindow)
+		}
+		windowInput.ConversationTokens = budget
 		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		read, active, readErr := r.relationSource(readCtx, intentinfra.RelationShadowSource{
 			BotID: in.Task.BotID, Kind: in.Task.Kind, TargetID: in.Task.TargetID, ConversationID: in.Task.ConversationID,
 			OwnerSenderID: in.Task.Message.SenderID, CurrentMessageRowID: in.Task.Message.RowID,
-		}, intentapp.RelationShadowHistoryAge, intentapp.RelationShadowHistoryLimit+1)
+		}, time.Duration(1<<63-1), min(65536, budget/16+1))
 		cancel()
 		if errors.Is(readErr, intentinfra.ErrRelationShadowStale) {
 			return intentdomain.Unavailable(intentdomain.ReasonParticipationTriggerStale, 0, 0), nil
@@ -95,7 +107,11 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 			}
 		}
 		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {
-			return intentapp.BuildRelationShadowInput(windowInput, active)
+			protocol, name := model.ParticipationModelIdentity()
+			return intentapp.BudgetedWindow(windowInput, active, func(req intentcontracts.GroupParticipationRequest) int {
+				meter := contextbudget.For(name)
+				return meter.Count(string(req.State)) + meter.Count(intentinfra.GroupParticipationPrompt(req, protocol))
+			})
 		})
 	}
 	return r.dispatchGroupParticipation(ctx, model, windowInput, dest, func() (intentapp.RelationShadowInput, error) {

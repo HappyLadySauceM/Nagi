@@ -41,7 +41,7 @@ func (r *DecisionsRepo) ReadGroupParticipationSource(ctx context.Context, source
 
 func (r *DecisionsRepo) readRelationSource(ctx context.Context, source RelationShadowSource, age time.Duration, limit int, scopeSQL string) (domain.Input, []contracts.InteractionSnapshot, error) {
 	id, err := uuid.Parse(source.ConversationID)
-	if err != nil || !validInteractionQuery(source) || age <= 0 || age > 10*time.Minute || limit <= 0 || limit > 25 {
+	if err != nil || !validInteractionQuery(source) || age <= 0 || limit <= 0 || limit > 65536 || scopeSQL == relationShadowScopeSQL && (age > 10*time.Minute || limit > 25) {
 		return domain.Input{}, nil, ErrRelationShadowUnavailable
 	}
 	source.ConversationID = id.String()
@@ -189,6 +189,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
    WHERE o.id=m.outbound_id AND `+memory.SharedPreferenceOutputSQL+`) AS blocked) shared
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND ($9::bigint=0 OR m.sender_id IN ($3,$9))
   AND (m.id=$1 OR NOT $8 OR (
+   `+replyHistoryRetainedSQL+` AND
    ($9::bigint<>0 OR NOT EXISTS (SELECT 1 FROM group_source_recalls recall
      WHERE recall.bot_id=m.bot_id AND recall.group_id=$10 AND recall.platform_message_id=m.platform_message_id AND recall.sender_id=m.sender_id))
    AND ($9::bigint=0 OR NOT EXISTS (SELECT 1 FROM private_source_recalls recall

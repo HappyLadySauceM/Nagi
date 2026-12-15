@@ -8,6 +8,7 @@ import (
 	"fmt"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -559,7 +560,21 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	}
 	decider, err := intentapp.NewDecider(intentapp.Options{
 		Media: mediaService, Transcripts: transcripts, Semantic: semantic,
-		History:  historyReader{svc: conv},
+		History: historyReader{svc: conv},
+		TopicHistory: func(ctx context.Context, task intentdomain.Task, evidence []int64) ([]intentdomain.Message, error) {
+			resolved, err := catalog.ResolveModel(ctx, "generation", task.BotID, task.Kind, task.TargetID)
+			if err != nil {
+				return nil, err
+			}
+			profile := resolved.Profile
+			config := executionSettings(ctx, settings).Context
+			window := contextbudget.Window(config.AgentTokens, profile.ContextWindow)
+			meter := contextbudget.For(profile.Model)
+			budget := contextbudget.Input(window, profile.MaxOutputTokens) - meter.Count(task.Message.Text)
+			read, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			return intentHistory(transcripts.ContextHistory(read, conversationinfra.ContextQuery{Bot: task.BotID, Target: task.TargetID, Speaker: task.Message.SenderID, Trigger: task.Message.RowID, At: task.Message.CreatedAt, Conversation: task.ConversationID, Kind: task.Kind, Evidence: evidence, Budget: budget * 3 / 4, Meter: meter}))
+		},
 		Activity: activityReader{svc: conv},
 		Scopes:   scope,
 		Recorder: decisionsRepo,

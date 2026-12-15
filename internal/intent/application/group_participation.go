@@ -219,7 +219,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}{in, domain.DialogueVersion, candidates, subjects, hints})
 	req := contracts.GroupParticipationRequest{State: state, TriggerID: in.TriggerID,
 		Choices: GroupParticipationChoices(), Instructions: GroupParticipationPrompt,
-		EvidenceInstructions: "refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
+		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	req.Turns = make(map[string]string)
 	if index >= 0 {
 		req.MentionSpans = in.Messages[index].mentionSpans

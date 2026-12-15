@@ -174,3 +174,42 @@ func TestPostgresHistorySearchUsesOnlyVisiblePriorText(t *testing.T) {
 	}
 	t.Logf("cancelled search in %s and reused the connection pool", elapsed)
 }
+
+func TestContextHistoryPagesAndExcludesPeers(t *testing.T) {
+	ctx := t.Context()
+	pool := dbtest.Open(t)
+	repo, err := NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := time.Now().UnixMicro()
+	trigger, err := repo.Ingest(ctx, domain.IngestInput{BotID: bot, TargetID: 88, SenderID: 9, Kind: domain.KindGroup, PlatformMessageID: 1000, Text: "GTNH"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, sql := range []string{"DELETE FROM scope_policies WHERE bot_id=$1", "DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)", "DELETE FROM messages WHERE bot_id=$1", "DELETE FROM conversations WHERE bot_id=$1"} {
+			if _, err := pool.Exec(context.Background(), sql, bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if _, err := pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read) VALUES($1,'group',88,true,true,true)`, bot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO messages(conversation_id,bot_id,sender_id,direction,text_content,platform_message_id,segments)
+ SELECT $1,$2,CASE WHEN i=130 THEN 20 ELSE 9 END,'incoming','LV',i,'[]'::jsonb FROM generate_series(1,130) i`, trigger.ConversationID, bot); err != nil {
+		t.Fatal(err)
+	}
+	q := ContextQuery{Conversation: trigger.ConversationID, Bot: bot, Speaker: 9, Kind: "group", Target: 88, Trigger: 1 << 62, At: time.Now().Add(time.Minute), Budget: 8192}
+	rows, err := repo.ContextHistory(ctx, q)
+	if err != nil || len(rows) != 130 || rows[0].SenderID != 9 {
+		t.Fatalf("got %d: %v", len(rows), err)
+	}
+	q.Budget = 40
+	q.Evidence = []int64{130}
+	rows, err = repo.ContextHistory(ctx, q)
+	if err != nil || len(rows) != 1 || rows[0].SenderID != 20 {
+		t.Fatalf("got %+v: %v", rows, err)
+	}
+}

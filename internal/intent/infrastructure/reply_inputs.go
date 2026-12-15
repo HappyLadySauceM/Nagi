@@ -512,7 +512,8 @@ func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) e
       AND `+replyHistoryRetainedSQL+`
       AND m.platform_message_id=proof."MessageID" AND m.sender_id=proof."SenderID"
       AND (m.sender_id IN(trigger.sender_id,c.bot_id) OR $12 AND c.kind='group' AND m.direction='incoming' AND proof."Role"='partial_answer'
-       OR proof."Role"='quoted_message' AND
+       OR proof."Role"='topic_background' AND c.kind='group' AND m.direction='incoming' AND m.platform_message_id=ANY($13::bigint[])
+ OR proof."Role"='quoted_message' AND
        EXISTS (SELECT 1 FROM jsonb_array_elements(trigger.segments) seg WHERE seg->>'type'='reply'
         AND seg#>>'{data,id}'=m.platform_message_id::text))
       AND (m.direction='incoming' OR m.sent_status='sent')
@@ -526,7 +527,7 @@ func checkReplyPlanMaterials(ctx context.Context, tx *db.Tx, task domain.Task) e
    )
   )
  )`, task.JobID, task.ClaimToken, task.ConversationID, task.BotID, task.Kind, task.TargetID, task.Message.RowID,
-		task.Message.SenderID, plan.PolicyVersion, plan.TemplateVersion, string(materials), plan.Participation == domain.ParticipationOptional).Scan(&allowed)
+		task.Message.SenderID, plan.PolicyVersion, plan.TemplateVersion, string(materials), plan.Participation == domain.ParticipationOptional, plan.TopicEvidence).Scan(&allowed)
 	if err != nil {
 		return err
 	}
