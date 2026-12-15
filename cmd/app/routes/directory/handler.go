@@ -34,6 +34,8 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/accounts/{bot_id}/sync", h.Sync)
 	mux.HandleFunc("GET /api/v1/contacts", h.Contacts)
+	mux.HandleFunc("GET /api/v1/conversations", h.contactHistory)
+	mux.HandleFunc("GET /api/v1/conversations/{id}/messages", h.contactHistory)
 	mux.HandleFunc("GET /api/v1/groups", h.Groups)
 	mux.HandleFunc("GET /api/v1/groups/{id}/members", h.GroupMembers)
 }
