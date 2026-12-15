@@ -276,9 +276,6 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 				if (descriptor.ID == pluginscontracts.MemoryDetailToolID || descriptor.ID == pluginscontracts.MemorySearchToolID) && !current.AllowMemoryRead {
 					return fmt.Errorf("memory read authorization revoked")
 				}
-				if descriptor.ID == pluginscontracts.MemoryProposeToolID && !current.AllowMemoryWrite {
-					return fmt.Errorf("memory learning authorization revoked")
-				}
 				if descriptor.ID == pluginscontracts.HistorySearchToolID && (!current.AllowHistoryRead || !current.StoreMessages) {
 					return fmt.Errorf("history search authorization revoked")
 				}
@@ -317,9 +314,6 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 			// Revoked tools never reach the model, so it cannot even request them.
 			// 已撤销的工具不会到达模型，模型连请求它的机会都没有。
 			if (registered.Descriptor.ID == pluginscontracts.MemoryDetailToolID || registered.Descriptor.ID == pluginscontracts.MemorySearchToolID) && !req.AllowMemoryRead {
-				continue
-			}
-			if registered.Descriptor.ID == pluginscontracts.MemoryProposeToolID && !req.AllowMemoryWrite {
 				continue
 			}
 			if registered.Descriptor.ID == pluginscontracts.HistorySearchToolID && !req.AllowHistoryRead {

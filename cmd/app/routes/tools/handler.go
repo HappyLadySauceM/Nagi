@@ -4,6 +4,7 @@ package tools
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -103,7 +104,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	// Every registered provider is available; the catalogue only mirrors the
 	// permission baseline the runtime uses.
 	// 每个已注册提供方都可用；清单只镜像运行时使用的权限基线。
-	visible := registry.Snapshot()
+	visible := slices.DeleteFunc(registry.Snapshot(), func(t contracts.RegisteredTool) bool { return t.Descriptor.ID == contracts.HistorySearchToolID })
 	live := h.liveSettings()
 	granted := pluginsapp.ResolvePermissions(visible, live.Tools.PermissionDefaults, nil)
 

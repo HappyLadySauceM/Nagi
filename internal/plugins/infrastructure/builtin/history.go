@@ -29,7 +29,7 @@ func (historyProvider) Manifest() contracts.Manifest {
 
 func (p historyProvider) Tools(context.Context) ([]contracts.RegisteredTool, error) {
 	descriptor := contracts.ToolDescriptor{
-		ID: contracts.HistorySearchToolID, Permission: "history.search",
+		ID:          contracts.HistorySearchToolID,
 		Description: "在当前会话中搜索过去的聊天。使用简短话题或关键词，返回少量消息摘录和来源 ID。用于当前上下文缺少的早期讨论。",
 		Category:    contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
 		Parameters: map[string]contracts.Parameter{

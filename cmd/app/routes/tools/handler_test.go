@@ -43,6 +43,7 @@ func catalogRegistry(t *testing.T) *pluginsapp.Registry {
 	t.Helper()
 	registry := pluginsapp.NewRegistry()
 	providers := []contracts.ToolProvider{
+		fakeProvider{manifest: contracts.Manifest{ID: "builtin.history"}, tools: []contracts.RegisteredTool{{Descriptor: contracts.ToolDescriptor{ID: contracts.HistorySearchToolID, ReadOnly: true, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, Description: "history"}, Invoke: func(context.Context, string) (string, error) { return "", nil }}}},
 		fakeProvider{
 			manifest: contracts.Manifest{ID: "builtin.time"},
 			tools: []contracts.RegisteredTool{{
@@ -171,7 +172,7 @@ func TestListExposesVoiceTranscriptionAsPipelineCapability(t *testing.T) {
 		if permission.ID != "media.voice.transcribe" {
 			continue
 		}
-		if permission.Kind != "pipeline" || !permission.Applicable || len(permission.Tools) != 0 {
+		if permission.DefaultGranted || permission.Kind != "pipeline" || !permission.Applicable || len(permission.Tools) != 0 {
 			t.Fatalf("voice transcription capability = %+v", permission)
 		}
 		return

@@ -48,10 +48,9 @@ const (
 // Built-in memory tools use the live read, history, or learning grant.
 // 内置记忆工具在运行时校验对应的读取、历史或学习授权。
 const (
-	MemoryDetailToolID  = "memory.detail"
-	MemorySourceToolID  = "memory.source"
-	MemorySearchToolID  = "memory.search"
-	MemoryProposeToolID = "memory.propose_update"
+	MemoryDetailToolID = "memory.detail"
+	MemorySourceToolID = "memory.source"
+	MemorySearchToolID = "memory.search"
 )
 
 // HistorySearchToolID is the read-only tool for authorized chat history.

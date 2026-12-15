@@ -1046,7 +1046,7 @@ func TestTranscriptPersistenceChecksCurrentPolicy(t *testing.T) {
 		enabled, store bool
 		mode           string
 		allowed        bool
-	}{{"allowed", true, true, "intent_based", true}, {"disabled", false, true, "intent_based", false}, {"storage-revoked", true, false, "intent_based", false}, {"observe", true, true, "observe_only", false}} {
+	}{{"unset", true, true, "intent_based", false}, {"allowed", true, true, "intent_based", true}, {"disabled", false, true, "intent_based", false}, {"storage-revoked", true, false, "intent_based", false}, {"observe", true, true, "observe_only", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := base + int64(i) + 1
 			bot := base + 100
@@ -1061,6 +1061,11 @@ func TestTranscriptPersistenceChecksCurrentPolicy(t *testing.T) {
 			}
 			if _, err = pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,reply_mode) VALUES($1,'group',$2,$3,$4,$5)`, bot, target, tc.enabled, tc.store, tc.mode); err != nil {
 				t.Fatal(err)
+			}
+			if tc.name != "unset" {
+				if _, err = pool.Exec(ctx, `UPDATE scope_policies SET tool_permissions='{"media.voice.transcribe":true}' WHERE bot_id=$1 AND scope_id=$2`, bot, target); err != nil {
+					t.Fatal(err)
+				}
 			}
 			err = repo.SaveTranscript(ctx, got.JobID, claim, "derived transcription")
 			if (err == nil) != tc.allowed {

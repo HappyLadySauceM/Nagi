@@ -114,16 +114,6 @@ func (p memoryProvider) Tools(context.Context) ([]contracts.RegisteredTool, erro
 			Invoke: p.search,
 		})
 	}
-	if _, ok := p.memories.(memoryLearningQueue); ok {
-		tools = append(tools, contracts.RegisteredTool{
-			Descriptor: contracts.ToolDescriptor{
-				ID: contracts.MemoryProposeToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskWrite,
-				Description: "安排后台学习器核对当前实际发言中的记忆变更。",
-				Permission:  "memory.propose_update",
-			},
-			Invoke: p.propose,
-		})
-	}
 	return tools, nil
 }
 
@@ -267,10 +257,6 @@ type memorySearcher interface {
 	Recall(context.Context, memorycontracts.RecallRequest) (memorycontracts.RecallResult, error)
 }
 
-type memoryLearningQueue interface {
-	QueueCurrentLearning(context.Context, memorycontracts.LearningRequest) (bool, error)
-}
-
 func (p memoryProvider) search(ctx context.Context, arguments string) (string, error) {
 	scope, ok := pluginsapp.ScopeFrom(ctx)
 	searcher, available := p.memories.(memorySearcher)
@@ -324,21 +310,4 @@ func (p memoryProvider) search(ctx context.Context, arguments string) (string, e
 	}
 	data, err := json.Marshal(items)
 	return string(data), err
-}
-
-func (p memoryProvider) propose(ctx context.Context, _ string) (string, error) {
-	scope, ok := pluginsapp.ScopeFrom(ctx)
-	queue, available := p.memories.(memoryLearningQueue)
-	if !ok || !available || !scope.AllowMemoryWrite {
-		return "error: 未授权后台学习", nil
-	}
-	queued, err := queue.QueueCurrentLearning(ctx, memorycontracts.LearningRequest{BotID: scope.BotID, TargetID: scope.TargetID,
-		UserID: scope.SenderID, JobID: scope.JobID, Kind: scope.Kind, ConversationID: scope.ConversationID, ClaimToken: scope.ClaimToken})
-	if err != nil {
-		return "", fmt.Errorf("memory update scheduling failed")
-	}
-	if !queued {
-		return "error: 当前发言已失效或未获学习授权", nil
-	}
-	return "已受理当前发言的后台学习请求。", nil
 }
