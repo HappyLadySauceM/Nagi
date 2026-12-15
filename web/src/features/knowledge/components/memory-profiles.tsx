@@ -187,12 +187,13 @@ function ProfileBrowser({ botId }: { botId: number }) {
   )
 }
 
-export function ProfileDetails({ botId, kind, id, onBack, portrait }: {
+export function ProfileDetails({ botId, kind, id, onBack, portrait, onLocate }: {
   botId: number
   kind: ProfileKind
   id: string
   onBack?: () => void
   portrait?: boolean
+  onLocate?: (conversation: string, message: string) => void
 }) {
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
@@ -306,6 +307,9 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait }: {
                         {item.evidence.map((source) => (
                           <li key={source.message_id}>
                             <span>消息 {source.message_id}</span>
+                            {onLocate && item.source_conversation_id && source.snippet && (
+                              <Button size="sm" variant="ghost" onClick={() => onLocate(item.source_conversation_id, source.message_id)}>定位对话</Button>
+                            )}
                             {source.explicit_request && <span className="ml-2 text-muted-foreground">明确记忆请求</span>}
                             {source.snippet && <p className="break-words text-body">{source.snippet}</p>}
                           </li>
