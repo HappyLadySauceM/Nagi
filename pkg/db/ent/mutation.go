@@ -57,7 +57,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
-	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryimpressionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryobservation"
@@ -136,7 +135,6 @@ const (
 	TypeMemoryExtractionCursor        = "MemoryExtractionCursor"
 	TypeMemoryExtractionJob           = "MemoryExtractionJob"
 	TypeMemoryFactSource              = "MemoryFactSource"
-	TypeMemoryImpressionJob           = "MemoryImpressionJob"
 	TypeMemoryMaintenanceJob          = "MemoryMaintenanceJob"
 	TypeMemoryMaintenanceRun          = "MemoryMaintenanceRun"
 	TypeMemoryObservation             = "MemoryObservation"
@@ -44492,6 +44490,7 @@ type MemoryExtractionJobMutation struct {
 	round_attempts             *int
 	addround_attempts          *int
 	expedited                  *bool
+	learning_report            *map[string]interface{}
 	next_run_at                *time.Time
 	claim_token                *uuid.UUID
 	lease_expires_at           *time.Time
@@ -45071,6 +45070,55 @@ func (m *MemoryExtractionJobMutation) ResetExpedited() {
 	m.expedited = nil
 }
 
+// SetLearningReport sets the "learning_report" field.
+func (m *MemoryExtractionJobMutation) SetLearningReport(value map[string]interface{}) {
+	m.learning_report = &value
+}
+
+// LearningReport returns the value of the "learning_report" field in the mutation.
+func (m *MemoryExtractionJobMutation) LearningReport() (r map[string]interface{}, exists bool) {
+	v := m.learning_report
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLearningReport returns the old "learning_report" field's value of the MemoryExtractionJob entity.
+// If the MemoryExtractionJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryExtractionJobMutation) OldLearningReport(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLearningReport is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLearningReport requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLearningReport: %w", err)
+	}
+	return oldValue.LearningReport, nil
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (m *MemoryExtractionJobMutation) ClearLearningReport() {
+	m.learning_report = nil
+	m.clearedFields[memoryextractionjob.FieldLearningReport] = struct{}{}
+}
+
+// LearningReportCleared returns if the "learning_report" field was cleared in this mutation.
+func (m *MemoryExtractionJobMutation) LearningReportCleared() bool {
+	_, ok := m.clearedFields[memoryextractionjob.FieldLearningReport]
+	return ok
+}
+
+// ResetLearningReport resets all changes to the "learning_report" field.
+func (m *MemoryExtractionJobMutation) ResetLearningReport() {
+	m.learning_report = nil
+	delete(m.clearedFields, memoryextractionjob.FieldLearningReport)
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (m *MemoryExtractionJobMutation) SetNextRunAt(t time.Time) {
 	m.next_run_at = &t
@@ -45601,7 +45649,7 @@ func (m *MemoryExtractionJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryExtractionJobMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.bot_id_ref != nil {
 		fields = append(fields, memoryextractionjob.FieldBotID)
 	}
@@ -45631,6 +45679,9 @@ func (m *MemoryExtractionJobMutation) Fields() []string {
 	}
 	if m.expedited != nil {
 		fields = append(fields, memoryextractionjob.FieldExpedited)
+	}
+	if m.learning_report != nil {
+		fields = append(fields, memoryextractionjob.FieldLearningReport)
 	}
 	if m.next_run_at != nil {
 		fields = append(fields, memoryextractionjob.FieldNextRunAt)
@@ -45684,6 +45735,8 @@ func (m *MemoryExtractionJobMutation) Field(name string) (ent.Value, bool) {
 		return m.RoundAttempts()
 	case memoryextractionjob.FieldExpedited:
 		return m.Expedited()
+	case memoryextractionjob.FieldLearningReport:
+		return m.LearningReport()
 	case memoryextractionjob.FieldNextRunAt:
 		return m.NextRunAt()
 	case memoryextractionjob.FieldClaimToken:
@@ -45729,6 +45782,8 @@ func (m *MemoryExtractionJobMutation) OldField(ctx context.Context, name string)
 		return m.OldRoundAttempts(ctx)
 	case memoryextractionjob.FieldExpedited:
 		return m.OldExpedited(ctx)
+	case memoryextractionjob.FieldLearningReport:
+		return m.OldLearningReport(ctx)
 	case memoryextractionjob.FieldNextRunAt:
 		return m.OldNextRunAt(ctx)
 	case memoryextractionjob.FieldClaimToken:
@@ -45823,6 +45878,13 @@ func (m *MemoryExtractionJobMutation) SetField(name string, value ent.Value) err
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetExpedited(v)
+		return nil
+	case memoryextractionjob.FieldLearningReport:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLearningReport(v)
 		return nil
 	case memoryextractionjob.FieldNextRunAt:
 		v, ok := value.(time.Time)
@@ -45976,6 +46038,9 @@ func (m *MemoryExtractionJobMutation) ClearedFields() []string {
 	if m.FieldCleared(memoryextractionjob.FieldMessageID) {
 		fields = append(fields, memoryextractionjob.FieldMessageID)
 	}
+	if m.FieldCleared(memoryextractionjob.FieldLearningReport) {
+		fields = append(fields, memoryextractionjob.FieldLearningReport)
+	}
 	if m.FieldCleared(memoryextractionjob.FieldClaimToken) {
 		fields = append(fields, memoryextractionjob.FieldClaimToken)
 	}
@@ -46004,6 +46069,9 @@ func (m *MemoryExtractionJobMutation) ClearField(name string) error {
 	switch name {
 	case memoryextractionjob.FieldMessageID:
 		m.ClearMessageID()
+		return nil
+	case memoryextractionjob.FieldLearningReport:
+		m.ClearLearningReport()
 		return nil
 	case memoryextractionjob.FieldClaimToken:
 		m.ClearClaimToken()
@@ -46054,6 +46122,9 @@ func (m *MemoryExtractionJobMutation) ResetField(name string) error {
 		return nil
 	case memoryextractionjob.FieldExpedited:
 		m.ResetExpedited()
+		return nil
+	case memoryextractionjob.FieldLearningReport:
+		m.ResetLearningReport()
 		return nil
 	case memoryextractionjob.FieldNextRunAt:
 		m.ResetNextRunAt()
@@ -46843,851 +46914,6 @@ func (m *MemoryFactSourceMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown MemoryFactSource edge %s", name)
-}
-
-// MemoryImpressionJobMutation represents an operation that mutates the MemoryImpressionJob nodes in the graph.
-type MemoryImpressionJobMutation struct {
-	config
-	op              Op
-	typ             string
-	id              *uuid.UUID
-	bot_id          *int64
-	addbot_id       *int64
-	conversation_id *uuid.UUID
-	event_id        *int64
-	addevent_id     *int64
-	message_id      *int64
-	addmessage_id   *int64
-	due             *time.Time
-	attempts        *int
-	addattempts     *int
-	lease           *uuid.UUID
-	status          *string
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*MemoryImpressionJob, error)
-	predicates      []predicate.MemoryImpressionJob
-}
-
-var _ ent.Mutation = (*MemoryImpressionJobMutation)(nil)
-
-// memoryimpressionjobOption allows management of the mutation configuration using functional options.
-type memoryimpressionjobOption func(*MemoryImpressionJobMutation)
-
-// newMemoryImpressionJobMutation creates new mutation for the MemoryImpressionJob entity.
-func newMemoryImpressionJobMutation(c config, op Op, opts ...memoryimpressionjobOption) *MemoryImpressionJobMutation {
-	m := &MemoryImpressionJobMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeMemoryImpressionJob,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withMemoryImpressionJobID sets the ID field of the mutation.
-func withMemoryImpressionJobID(id uuid.UUID) memoryimpressionjobOption {
-	return func(m *MemoryImpressionJobMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *MemoryImpressionJob
-		)
-		m.oldValue = func(ctx context.Context) (*MemoryImpressionJob, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().MemoryImpressionJob.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withMemoryImpressionJob sets the old MemoryImpressionJob of the mutation.
-func withMemoryImpressionJob(node *MemoryImpressionJob) memoryimpressionjobOption {
-	return func(m *MemoryImpressionJobMutation) {
-		m.oldValue = func(context.Context) (*MemoryImpressionJob, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m MemoryImpressionJobMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m MemoryImpressionJobMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of MemoryImpressionJob entities.
-func (m *MemoryImpressionJobMutation) SetID(id uuid.UUID) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *MemoryImpressionJobMutation) ID() (id uuid.UUID, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *MemoryImpressionJobMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []uuid.UUID{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().MemoryImpressionJob.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetBotID sets the "bot_id" field.
-func (m *MemoryImpressionJobMutation) SetBotID(i int64) {
-	m.bot_id = &i
-	m.addbot_id = nil
-}
-
-// BotID returns the value of the "bot_id" field in the mutation.
-func (m *MemoryImpressionJobMutation) BotID() (r int64, exists bool) {
-	v := m.bot_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBotID returns the old "bot_id" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldBotID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBotID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
-	}
-	return oldValue.BotID, nil
-}
-
-// AddBotID adds i to the "bot_id" field.
-func (m *MemoryImpressionJobMutation) AddBotID(i int64) {
-	if m.addbot_id != nil {
-		*m.addbot_id += i
-	} else {
-		m.addbot_id = &i
-	}
-}
-
-// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
-func (m *MemoryImpressionJobMutation) AddedBotID() (r int64, exists bool) {
-	v := m.addbot_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetBotID resets all changes to the "bot_id" field.
-func (m *MemoryImpressionJobMutation) ResetBotID() {
-	m.bot_id = nil
-	m.addbot_id = nil
-}
-
-// SetConversationID sets the "conversation_id" field.
-func (m *MemoryImpressionJobMutation) SetConversationID(u uuid.UUID) {
-	m.conversation_id = &u
-}
-
-// ConversationID returns the value of the "conversation_id" field in the mutation.
-func (m *MemoryImpressionJobMutation) ConversationID() (r uuid.UUID, exists bool) {
-	v := m.conversation_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldConversationID returns the old "conversation_id" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldConversationID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
-	}
-	return oldValue.ConversationID, nil
-}
-
-// ResetConversationID resets all changes to the "conversation_id" field.
-func (m *MemoryImpressionJobMutation) ResetConversationID() {
-	m.conversation_id = nil
-}
-
-// SetEventID sets the "event_id" field.
-func (m *MemoryImpressionJobMutation) SetEventID(i int64) {
-	m.event_id = &i
-	m.addevent_id = nil
-}
-
-// EventID returns the value of the "event_id" field in the mutation.
-func (m *MemoryImpressionJobMutation) EventID() (r int64, exists bool) {
-	v := m.event_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldEventID returns the old "event_id" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldEventID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEventID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEventID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEventID: %w", err)
-	}
-	return oldValue.EventID, nil
-}
-
-// AddEventID adds i to the "event_id" field.
-func (m *MemoryImpressionJobMutation) AddEventID(i int64) {
-	if m.addevent_id != nil {
-		*m.addevent_id += i
-	} else {
-		m.addevent_id = &i
-	}
-}
-
-// AddedEventID returns the value that was added to the "event_id" field in this mutation.
-func (m *MemoryImpressionJobMutation) AddedEventID() (r int64, exists bool) {
-	v := m.addevent_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetEventID resets all changes to the "event_id" field.
-func (m *MemoryImpressionJobMutation) ResetEventID() {
-	m.event_id = nil
-	m.addevent_id = nil
-}
-
-// SetMessageID sets the "message_id" field.
-func (m *MemoryImpressionJobMutation) SetMessageID(i int64) {
-	m.message_id = &i
-	m.addmessage_id = nil
-}
-
-// MessageID returns the value of the "message_id" field in the mutation.
-func (m *MemoryImpressionJobMutation) MessageID() (r int64, exists bool) {
-	v := m.message_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMessageID returns the old "message_id" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldMessageID(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMessageID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMessageID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMessageID: %w", err)
-	}
-	return oldValue.MessageID, nil
-}
-
-// AddMessageID adds i to the "message_id" field.
-func (m *MemoryImpressionJobMutation) AddMessageID(i int64) {
-	if m.addmessage_id != nil {
-		*m.addmessage_id += i
-	} else {
-		m.addmessage_id = &i
-	}
-}
-
-// AddedMessageID returns the value that was added to the "message_id" field in this mutation.
-func (m *MemoryImpressionJobMutation) AddedMessageID() (r int64, exists bool) {
-	v := m.addmessage_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetMessageID resets all changes to the "message_id" field.
-func (m *MemoryImpressionJobMutation) ResetMessageID() {
-	m.message_id = nil
-	m.addmessage_id = nil
-}
-
-// SetDue sets the "due" field.
-func (m *MemoryImpressionJobMutation) SetDue(t time.Time) {
-	m.due = &t
-}
-
-// Due returns the value of the "due" field in the mutation.
-func (m *MemoryImpressionJobMutation) Due() (r time.Time, exists bool) {
-	v := m.due
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldDue returns the old "due" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldDue(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDue is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDue requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDue: %w", err)
-	}
-	return oldValue.Due, nil
-}
-
-// ResetDue resets all changes to the "due" field.
-func (m *MemoryImpressionJobMutation) ResetDue() {
-	m.due = nil
-}
-
-// SetAttempts sets the "attempts" field.
-func (m *MemoryImpressionJobMutation) SetAttempts(i int) {
-	m.attempts = &i
-	m.addattempts = nil
-}
-
-// Attempts returns the value of the "attempts" field in the mutation.
-func (m *MemoryImpressionJobMutation) Attempts() (r int, exists bool) {
-	v := m.attempts
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldAttempts returns the old "attempts" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldAttempts(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldAttempts requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
-	}
-	return oldValue.Attempts, nil
-}
-
-// AddAttempts adds i to the "attempts" field.
-func (m *MemoryImpressionJobMutation) AddAttempts(i int) {
-	if m.addattempts != nil {
-		*m.addattempts += i
-	} else {
-		m.addattempts = &i
-	}
-}
-
-// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
-func (m *MemoryImpressionJobMutation) AddedAttempts() (r int, exists bool) {
-	v := m.addattempts
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetAttempts resets all changes to the "attempts" field.
-func (m *MemoryImpressionJobMutation) ResetAttempts() {
-	m.attempts = nil
-	m.addattempts = nil
-}
-
-// SetLease sets the "lease" field.
-func (m *MemoryImpressionJobMutation) SetLease(u uuid.UUID) {
-	m.lease = &u
-}
-
-// Lease returns the value of the "lease" field in the mutation.
-func (m *MemoryImpressionJobMutation) Lease() (r uuid.UUID, exists bool) {
-	v := m.lease
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLease returns the old "lease" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldLease(ctx context.Context) (v uuid.UUID, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLease is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLease requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLease: %w", err)
-	}
-	return oldValue.Lease, nil
-}
-
-// ResetLease resets all changes to the "lease" field.
-func (m *MemoryImpressionJobMutation) ResetLease() {
-	m.lease = nil
-}
-
-// SetStatus sets the "status" field.
-func (m *MemoryImpressionJobMutation) SetStatus(s string) {
-	m.status = &s
-}
-
-// Status returns the value of the "status" field in the mutation.
-func (m *MemoryImpressionJobMutation) Status() (r string, exists bool) {
-	v := m.status
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStatus returns the old "status" field's value of the MemoryImpressionJob entity.
-// If the MemoryImpressionJob object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MemoryImpressionJobMutation) OldStatus(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStatus requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
-	}
-	return oldValue.Status, nil
-}
-
-// ResetStatus resets all changes to the "status" field.
-func (m *MemoryImpressionJobMutation) ResetStatus() {
-	m.status = nil
-}
-
-// Where appends a list predicates to the MemoryImpressionJobMutation builder.
-func (m *MemoryImpressionJobMutation) Where(ps ...predicate.MemoryImpressionJob) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the MemoryImpressionJobMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *MemoryImpressionJobMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.MemoryImpressionJob, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *MemoryImpressionJobMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *MemoryImpressionJobMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (MemoryImpressionJob).
-func (m *MemoryImpressionJobMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *MemoryImpressionJobMutation) Fields() []string {
-	fields := make([]string, 0, 8)
-	if m.bot_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldBotID)
-	}
-	if m.conversation_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldConversationID)
-	}
-	if m.event_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldEventID)
-	}
-	if m.message_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldMessageID)
-	}
-	if m.due != nil {
-		fields = append(fields, memoryimpressionjob.FieldDue)
-	}
-	if m.attempts != nil {
-		fields = append(fields, memoryimpressionjob.FieldAttempts)
-	}
-	if m.lease != nil {
-		fields = append(fields, memoryimpressionjob.FieldLease)
-	}
-	if m.status != nil {
-		fields = append(fields, memoryimpressionjob.FieldStatus)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *MemoryImpressionJobMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		return m.BotID()
-	case memoryimpressionjob.FieldConversationID:
-		return m.ConversationID()
-	case memoryimpressionjob.FieldEventID:
-		return m.EventID()
-	case memoryimpressionjob.FieldMessageID:
-		return m.MessageID()
-	case memoryimpressionjob.FieldDue:
-		return m.Due()
-	case memoryimpressionjob.FieldAttempts:
-		return m.Attempts()
-	case memoryimpressionjob.FieldLease:
-		return m.Lease()
-	case memoryimpressionjob.FieldStatus:
-		return m.Status()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *MemoryImpressionJobMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		return m.OldBotID(ctx)
-	case memoryimpressionjob.FieldConversationID:
-		return m.OldConversationID(ctx)
-	case memoryimpressionjob.FieldEventID:
-		return m.OldEventID(ctx)
-	case memoryimpressionjob.FieldMessageID:
-		return m.OldMessageID(ctx)
-	case memoryimpressionjob.FieldDue:
-		return m.OldDue(ctx)
-	case memoryimpressionjob.FieldAttempts:
-		return m.OldAttempts(ctx)
-	case memoryimpressionjob.FieldLease:
-		return m.OldLease(ctx)
-	case memoryimpressionjob.FieldStatus:
-		return m.OldStatus(ctx)
-	}
-	return nil, fmt.Errorf("unknown MemoryImpressionJob field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *MemoryImpressionJobMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBotID(v)
-		return nil
-	case memoryimpressionjob.FieldConversationID:
-		v, ok := value.(uuid.UUID)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetConversationID(v)
-		return nil
-	case memoryimpressionjob.FieldEventID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetEventID(v)
-		return nil
-	case memoryimpressionjob.FieldMessageID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMessageID(v)
-		return nil
-	case memoryimpressionjob.FieldDue:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetDue(v)
-		return nil
-	case memoryimpressionjob.FieldAttempts:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetAttempts(v)
-		return nil
-	case memoryimpressionjob.FieldLease:
-		v, ok := value.(uuid.UUID)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLease(v)
-		return nil
-	case memoryimpressionjob.FieldStatus:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStatus(v)
-		return nil
-	}
-	return fmt.Errorf("unknown MemoryImpressionJob field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *MemoryImpressionJobMutation) AddedFields() []string {
-	var fields []string
-	if m.addbot_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldBotID)
-	}
-	if m.addevent_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldEventID)
-	}
-	if m.addmessage_id != nil {
-		fields = append(fields, memoryimpressionjob.FieldMessageID)
-	}
-	if m.addattempts != nil {
-		fields = append(fields, memoryimpressionjob.FieldAttempts)
-	}
-	return fields
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *MemoryImpressionJobMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		return m.AddedBotID()
-	case memoryimpressionjob.FieldEventID:
-		return m.AddedEventID()
-	case memoryimpressionjob.FieldMessageID:
-		return m.AddedMessageID()
-	case memoryimpressionjob.FieldAttempts:
-		return m.AddedAttempts()
-	}
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *MemoryImpressionJobMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddBotID(v)
-		return nil
-	case memoryimpressionjob.FieldEventID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddEventID(v)
-		return nil
-	case memoryimpressionjob.FieldMessageID:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddMessageID(v)
-		return nil
-	case memoryimpressionjob.FieldAttempts:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddAttempts(v)
-		return nil
-	}
-	return fmt.Errorf("unknown MemoryImpressionJob numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *MemoryImpressionJobMutation) ClearedFields() []string {
-	return nil
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *MemoryImpressionJobMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *MemoryImpressionJobMutation) ClearField(name string) error {
-	return fmt.Errorf("unknown MemoryImpressionJob nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *MemoryImpressionJobMutation) ResetField(name string) error {
-	switch name {
-	case memoryimpressionjob.FieldBotID:
-		m.ResetBotID()
-		return nil
-	case memoryimpressionjob.FieldConversationID:
-		m.ResetConversationID()
-		return nil
-	case memoryimpressionjob.FieldEventID:
-		m.ResetEventID()
-		return nil
-	case memoryimpressionjob.FieldMessageID:
-		m.ResetMessageID()
-		return nil
-	case memoryimpressionjob.FieldDue:
-		m.ResetDue()
-		return nil
-	case memoryimpressionjob.FieldAttempts:
-		m.ResetAttempts()
-		return nil
-	case memoryimpressionjob.FieldLease:
-		m.ResetLease()
-		return nil
-	case memoryimpressionjob.FieldStatus:
-		m.ResetStatus()
-		return nil
-	}
-	return fmt.Errorf("unknown MemoryImpressionJob field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *MemoryImpressionJobMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *MemoryImpressionJobMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *MemoryImpressionJobMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *MemoryImpressionJobMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *MemoryImpressionJobMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *MemoryImpressionJobMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *MemoryImpressionJobMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown MemoryImpressionJob unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *MemoryImpressionJobMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown MemoryImpressionJob edge %s", name)
 }
 
 // MemoryMaintenanceJobMutation represents an operation that mutates the MemoryMaintenanceJob nodes in the graph.

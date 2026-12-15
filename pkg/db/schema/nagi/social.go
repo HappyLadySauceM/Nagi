@@ -7,28 +7,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type MemoryImpressionJob struct{ ent.Schema }
-
-func (MemoryImpressionJob) Fields() []ent.Field {
-	return []ent.Field{
-		field.UUID("id", uuid.UUID{}),
-		field.Int64("bot_id"),
-		field.UUID("conversation_id", uuid.UUID{}),
-		field.Int64("event_id"),
-		field.Int64("message_id"),
-		field.Time("due"),
-		field.Int("attempts"),
-		field.UUID("lease", uuid.UUID{}),
-		field.String("status"),
-	}
-}
-func (MemoryImpressionJob) Indexes() []ent.Index {
-	return []ent.Index{
-		index.Fields("message_id").Unique().StorageKey("memory_impression_jobs_identity"),
-		index.Fields("status", "due").StorageKey("memory_impression_jobs_lookup"),
-	}
-}
-
 type MemoryObservation struct{ ent.Schema }
 
 func (MemoryObservation) Fields() []ent.Field {

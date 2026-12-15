@@ -5,7 +5,9 @@ package infrastructure
 import (
 	"context"
 	"github.com/google/uuid"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
@@ -29,7 +31,7 @@ func TestSocialObservation(t *testing.T) {
 	t.Cleanup(func() {
 		run("DELETE FROM group_source_recalls WHERE bot_id=$1", f.bot)
 		run("DELETE FROM memory_observation_sources WHERE observation_id IN (SELECT id FROM memory_observations WHERE bot_id=$1)", f.bot)
-		for _, table := range []string{"memory_observations", "memory_portrait_revisions", "memory_impression_jobs", "memory_relationships"} {
+		for _, table := range []string{"memory_observations", "memory_portrait_revisions", "memory_relationships"} {
 			run("DELETE FROM "+table+" WHERE bot_id=$1", f.bot)
 		}
 	})
@@ -37,20 +39,25 @@ func TestSocialObservation(t *testing.T) {
 	run("UPDATE messages SET created_at='2020-01-01' WHERE id=$1", first)
 	id := f.message(t, "给我日志，帮你看看")
 	run(`UPDATE messages SET segments=segments || '[{"type":"at","data":{"qq":"777"}}]'::jsonb WHERE id=$1`, id)
-	_, _, err := r.ClaimObservations(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run("UPDATE memory_impression_jobs SET due=now() WHERE message_id=$1", id)
-	w := application.SocialWorker{Queue: r, Enabled: func() bool { return true }, Observe: func(_ context.Context, rows []domain.SocialSource, check func() error) ([]domain.Observation, error) {
-		if len(rows) != 1 || rows[0].ID != id {
-			t.Fatal("unexpected source")
+	step := func(id int64) {
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return []domain.Observation{{Source: 1, Trait: "主动帮忙"}}, check()
-	}}
-	if ok, err := w.Step(f.ctx); !ok || err != nil {
-		t.Fatalf("observe: %v %v", ok, err)
+		defer tx.Rollback(f.ctx)
+		b := domain.ExtractionBatch{Scope: domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}, Messages: []domain.ExtractionSourceMessage{{ID: id, SenderID: f.user, CreatedAt: time.Now()}}, Analysis: &domain.TopicAnalysis{Signals: []domain.Signal{{Source: id, Action: "observe", Trait: "主动帮忙"}}}}
+		if err = loadTopic(f.ctx, tx, b); err != nil {
+			t.Fatal(err)
+		}
+		if err = publishTopic(f.ctx, tx, b); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
+	step(id)
+	var err error
 	var count int
 	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM memory_observations WHERE bot_id=$1", f.bot).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
@@ -83,13 +90,7 @@ func TestSocialObservation(t *testing.T) {
 
 	for i, text := range []string{"我帮你看配置", "贴出来，我帮你分析", "我来帮忙吧"} {
 		id = f.message(t, text)
-		if _, _, err = r.ClaimObservations(f.ctx); err != nil {
-			t.Fatal(err)
-		}
-		run("UPDATE memory_impression_jobs SET due=now() WHERE message_id=$1", id)
-		if ok, err := w.Step(f.ctx); !ok || err != nil {
-			t.Fatal(ok, err)
-		}
+		step(id)
 		run("UPDATE memory_observations SET observed_at=now()-make_interval(days=>$1) WHERE id IN(SELECT observation_id FROM memory_observation_sources WHERE message_id=$2)", i, id)
 	}
 	req := contracts.ProfileRequest{BotID: f.bot, Kind: "group", TargetID: f.group, UserID: f.user, ConversationID: f.conversation.String()}
@@ -132,4 +133,123 @@ func TestSocialObservation(t *testing.T) {
 		t.Fatal("stale impression", err)
 	}
 	check(false)
+
+	req.TargetID = f.group
+	for _, detail := range []string{"小发电机", "大涡轮"} {
+		mid := f.message(t, "GTNH 基地用"+detail)
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		batch := domain.ExtractionBatch{Scope: domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}, Messages: []domain.ExtractionSourceMessage{{ID: mid, SenderID: f.user, Text: "GTNH 基地用" + detail, CreatedAt: time.Now()}}, Analysis: &domain.TopicAnalysis{Signals: []domain.Signal{{Source: mid, Action: "stage", Scene: "游戏", Topic: "GTNH", Trait: "供电", Detail: detail}}}}
+		if err = publishTopic(f.ctx, tx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stageCheck := func(trigger int64, want bool) {
+		t.Helper()
+		req.TriggerID = trigger
+		got, err := r.ImpressionSnapshot(f.ctx, req)
+		if err != nil || strings.Contains(got.Text, "大涡轮") != want || strings.Contains(got.Text, "小发电机") {
+			t.Fatal(got, err)
+		}
+	}
+	trigger := f.message(t, "gtnh 供电怎么升级")
+	stageCheck(trigger, true)
+	stageCheck(f.message(t, "家里要买什么"), false)
+	run("UPDATE memory_observations SET observed_at=now()-interval '15 days' WHERE bot_id=$1 AND dimension='阶段状态'", f.bot)
+	stageCheck(trigger, false)
+}
+
+func TestSocialSceneCorrection(t *testing.T) {
+	f := newMaintenanceFixture(t, 997611)
+	f.policy.AllowHistoryRead = true
+	if err := f.scopeRepo.Upsert(f.ctx, f.bot, f.policy); err != nil {
+		t.Fatal(err)
+	}
+	f.event, _, _ = f.scopeRepo.ResolveMemoryAuthorization(f.ctx, f.bot, f.policy.ScopeType, f.group)
+	for _, tc := range []struct {
+		action string
+		pinned bool
+		want   string
+	}{
+		{"retract", false, "scene_retracted"}, {"dispute", false, "scene_disputed"}, {"retract", true, ""},
+	} {
+		mid := f.message(t, "我家一直用小发电机")
+		fact := f.profile(t, mid, "家庭设备", "一直用小发电机", domain.StatusActive)
+		if tc.pinned {
+			if _, err := f.pool.Exec(f.ctx, "UPDATE memories SET pinned=true WHERE memory_id=$1", fact); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const clarification = "说的是游戏里的基地"
+		id := f.message(t, clarification)
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		batch := domain.ExtractionBatch{Scope: domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}, Messages: []domain.ExtractionSourceMessage{{ID: id, SenderID: f.user, Text: clarification, CreatedAt: time.Now()}}, Analysis: &domain.TopicAnalysis{Signals: []domain.Signal{{Source: id, Action: tc.action, Fact: fact, Detail: clarification}}}}
+		if err = loadTopic(f.ctx, tx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if err = publishTopic(f.ctx, tx, batch); err != nil {
+			t.Fatal(err)
+		}
+		var reason, status string
+		if err = tx.QueryRow(f.ctx, "SELECT coalesce(archive_reason,''),status FROM memories WHERE memory_id=$1", fact).Scan(&reason, &status); err != nil || reason != tc.want || (status == "active") != tc.pinned {
+			t.Fatal(reason, status, err)
+		}
+		if err = tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSocialBatchWindowAndPagination(t *testing.T) {
+	f := newMaintenanceFixture(t, 997615)
+	r, _ := NewRepo(f.pool)
+	scope := domain.ExtractionScope{BotID: f.bot, ScopeType: "group", ScopeID: f.group, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}
+	t.Cleanup(func() {
+		for _, table := range []string{"memory_extraction_jobs", "memory_extraction_cursors"} {
+			if _, err := f.pool.Exec(context.Background(), "DELETE FROM "+table+" WHERE bot_id=$1", f.bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	create := func(text string, age time.Duration) {
+		t.Helper()
+		id := f.message(t, text)
+		if _, err := f.pool.Exec(f.ctx, "UPDATE messages SET created_at=now()-make_interval(secs=>$1) WHERE id=$2", age.Seconds(), id); err != nil {
+			t.Fatal(err)
+		}
+		n, err := r.CreateExtractionJobs(f.ctx, scope, []domain.ExtractionSourceMessage{{ID: id, BotID: f.bot, AuthorizationEventID: f.event}}, 30*time.Minute)
+		if err != nil || n != 1 {
+			t.Fatal(n, err)
+		}
+	}
+	check := func(want float64) {
+		t.Helper()
+		var sec float64
+		if err := f.pool.QueryRow(f.ctx, "SELECT extract(epoch FROM max(next_run_at)-now()) FROM memory_extraction_jobs WHERE bot_id=$1", f.bot).Scan(&sec); err != nil || sec > want+2 || sec < want-5 {
+			t.Fatal(sec, want, err)
+		}
+	}
+	create("还在讨论", 29*time.Minute)
+	check(-24 * 60)
+	create("刚刚又补充了", 0)
+	check(60)
+	create(strings.Repeat("好", 16000), 0)
+	check(0)
+	if _, err := f.pool.Exec(f.ctx, `UPDATE memory_extraction_jobs SET status='done',learning_report='{"batch":"one","size":3}' WHERE bot_id=$1`, f.bot); err != nil {
+		t.Fatal(err)
+	}
+	items, n, err := r.ListExtractionJobs(f.ctx, domain.ExtractionJobFilter{BotID: f.bot, Page: 1, Limit: 1})
+	if err != nil || n != 1 || len(items) != 1 || strings.Count(items[0].BatchSources, "、") != 2 {
+		t.Fatal(n, items, err)
+	}
 }

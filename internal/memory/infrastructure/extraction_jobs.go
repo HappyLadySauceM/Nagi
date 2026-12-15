@@ -18,7 +18,7 @@ const extractionJobColumns = `
 	j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
 	(j.message_id IS NOT NULL AND EXISTS(SELECT 1 FROM messages m WHERE m.id=j.message_id)) AS source_available,
 	COALESCE((SELECT m.memory_authorization_event_id FROM messages m WHERE m.id=j.message_id), 0) AS message_authorization_event_id,
-	j.created_at, j.updated_at, j.extraction_payload`
+	j.created_at, j.updated_at, j.extraction_payload,COALESCE(j.learning_report->>'batch',''),COALESCE((j.learning_report->>'tokens')::int,0),COALESCE((j.learning_report->>'signals')::int,0),COALESCE((j.learning_report->>'size')::int,0)`
 
 // ListExtractionJobs returns one page of extraction jobs for management.
 // ListExtractionJobs 返回一页管理用提取任务。
@@ -38,11 +38,18 @@ func (r *Repo) ListExtractionJobs(ctx context.Context, f domain.ExtractionJobFil
 		where = append(where, fmt.Sprintf("j.status=$%d", len(args)))
 	}
 	clause := strings.Join(where, " AND ")
+	// Group before pagination so a completed batch and its sources stay together.
+	// 先合并完成批次再分页，避免来源跨页分散。
+	const key = "CASE WHEN j.status='done' THEN COALESCE(j.learning_report->>'batch',j.id::text) ELSE j.id::text END"
 	var total int64
-	if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM memory_extraction_jobs j WHERE "+clause, args...).Scan(&total); err != nil {
+	if err := r.pool.QueryRow(ctx, "SELECT count(DISTINCT "+key+") FROM memory_extraction_jobs j WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	query := `SELECT ` + extractionJobColumns + ` FROM memory_extraction_jobs j WHERE ` + clause + ` ORDER BY j.created_at DESC, j.id DESC LIMIT $` + fmt.Sprint(len(args)+1) + ` OFFSET $` + fmt.Sprint(len(args)+2)
+	query := `WITH batches AS (
+ SELECT (array_agg(j.id ORDER BY j.created_at DESC,j.id DESC))[1] AS id,
+ COALESCE(string_agg(j.message_id::text,'、' ORDER BY j.message_id),'') AS sources
+ FROM memory_extraction_jobs j WHERE ` + clause + ` GROUP BY ` + key + `)
+ SELECT ` + extractionJobColumns + `,b.sources FROM batches b JOIN memory_extraction_jobs j ON j.id=b.id ORDER BY j.created_at DESC, j.id DESC LIMIT $` + fmt.Sprint(len(args)+1) + ` OFFSET $` + fmt.Sprint(len(args)+2)
 	args = append(args, f.Limit, f.Offset())
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -66,7 +73,7 @@ func (r *Repo) ListExtractionJobs(ctx context.Context, f domain.ExtractionJobFil
 // GetExtractionJob returns one extraction job by identifier.
 // GetExtractionJob 按 ID 返回一条提取任务。
 func (r *Repo) GetExtractionJob(ctx context.Context, id string) (domain.ExtractionJob, bool, error) {
-	row := r.pool.QueryRow(ctx, `SELECT `+extractionJobColumns+` FROM memory_extraction_jobs j WHERE j.id=$1`, id)
+	row := r.pool.QueryRow(ctx, `SELECT `+extractionJobColumns+`,COALESCE(j.message_id::text,'') FROM memory_extraction_jobs j WHERE j.id=$1`, id)
 	item, err := scanExtractionJob(row)
 	if err == sql.ErrNoRows {
 		return domain.ExtractionJob{}, false, nil
@@ -183,7 +190,7 @@ func scanExtractionJob(row extractionJobScanner) (domain.ExtractionJob, error) {
 		&item.ID, &item.BotID, &item.ConversationID, &item.ScopeType, &item.ScopeID,
 		&messageID, &item.AuthorizationEventID, &item.Status, &item.Attempts, &item.RoundAttempts,
 		&nextRunAt, &item.LastErrorCode, &item.ManualRetries, &item.SourceAvailable,
-		&item.MessageAuthorizationEventID, &createdAt, &updatedAt, &promptPayload,
+		&item.MessageAuthorizationEventID, &createdAt, &updatedAt, &promptPayload, &item.BatchID, &item.InputTokens, &item.Signals, &item.BatchSize, &item.BatchSources,
 	)
 	if err != nil {
 		return domain.ExtractionJob{}, err

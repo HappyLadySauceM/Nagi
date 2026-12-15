@@ -80,6 +80,7 @@ type ExtractionWorkerOptions struct {
 	// Enabled 在扫描前、模型调用前和终态提交前复核；nil 表示仅依赖构造时的门控。
 	Enabled          func() bool
 	Concurrency      int
+	TokenBudget      int
 	BatchMaxMessages int
 	BatchMaxRunes    int
 	MaxWait          time.Duration
@@ -186,7 +187,7 @@ func (w *ExtractionWorker) Run(ctx context.Context) error {
 					break
 				}
 				batch, found, err := w.repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{
-					MaxMessages: claimOpts.BatchMaxMessages, MaxRunes: claimOpts.BatchMaxRunes, Lease: claimOpts.Lease,
+					TokenBudget: claimOpts.TokenBudget, MaxMessages: claimOpts.BatchMaxMessages, MaxRunes: claimOpts.BatchMaxRunes, Lease: claimOpts.Lease,
 					SettingsRevision: claimOpts.SettingsRevision, MaxAttempts: claimOpts.MaxAttempts,
 				})
 				if err != nil {
@@ -310,7 +311,14 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		w.failBatch(ctx, batch, "prompt_snapshot_unavailable", fmt.Errorf("memory extraction: prompt resolver unavailable"))
 		return
 	}
-	request := domain.ExtractionRequest{Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot, MaxRunes: w.opts.BatchMaxRunes}
+	batch.Analysis = &domain.TopicAnalysis{}
+	for _, job := range batch.Jobs {
+		if job.Attempts > 0 {
+			batch.Analysis.Compact = true
+			break
+		}
+	}
+	request := domain.ExtractionRequest{Analysis: batch.Analysis, Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot, MaxRunes: w.opts.BatchMaxRunes}
 	resolved, err := w.opts.PromptResolver.Resolve(ctx, request)
 	if err != nil {
 		w.failBatch(ctx, batch, "prompt_snapshot_failed", err)

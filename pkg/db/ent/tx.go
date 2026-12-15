@@ -104,8 +104,6 @@ type Tx struct {
 	MemoryExtractionJob *MemoryExtractionJobClient
 	// MemoryFactSource is the client for interacting with the MemoryFactSource builders.
 	MemoryFactSource *MemoryFactSourceClient
-	// MemoryImpressionJob is the client for interacting with the MemoryImpressionJob builders.
-	MemoryImpressionJob *MemoryImpressionJobClient
 	// MemoryMaintenanceJob is the client for interacting with the MemoryMaintenanceJob builders.
 	MemoryMaintenanceJob *MemoryMaintenanceJobClient
 	// MemoryMaintenanceRun is the client for interacting with the MemoryMaintenanceRun builders.
@@ -322,7 +320,6 @@ func (tx *Tx) init() {
 	tx.MemoryExtractionCursor = NewMemoryExtractionCursorClient(tx.config)
 	tx.MemoryExtractionJob = NewMemoryExtractionJobClient(tx.config)
 	tx.MemoryFactSource = NewMemoryFactSourceClient(tx.config)
-	tx.MemoryImpressionJob = NewMemoryImpressionJobClient(tx.config)
 	tx.MemoryMaintenanceJob = NewMemoryMaintenanceJobClient(tx.config)
 	tx.MemoryMaintenanceRun = NewMemoryMaintenanceRunClient(tx.config)
 	tx.MemoryObservation = NewMemoryObservationClient(tx.config)

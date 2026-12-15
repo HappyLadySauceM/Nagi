@@ -549,18 +549,6 @@ func (f MemoryFactSourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryFactSourceMutation", m)
 }
 
-// The MemoryImpressionJobFunc type is an adapter to allow the use of ordinary
-// function as MemoryImpressionJob mutator.
-type MemoryImpressionJobFunc func(context.Context, *ent.MemoryImpressionJobMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f MemoryImpressionJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.MemoryImpressionJobMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MemoryImpressionJobMutation", m)
-}
-
 // The MemoryMaintenanceJobFunc type is an adapter to allow the use of ordinary
 // function as MemoryMaintenanceJob mutator.
 type MemoryMaintenanceJobFunc func(context.Context, *ent.MemoryMaintenanceJobMutation) (ent.Value, error)

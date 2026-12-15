@@ -43,6 +43,7 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/knowledge/summary", h.Summary)
 	mux.HandleFunc("GET /api/v1/memory-profiles", h.listProfiles)
+	mux.HandleFunc("GET /api/v1/memory-maintenance/changes", h.learningChanges)
 	mux.HandleFunc("GET /api/v1/memory-profiles/{kind}/{profile}", h.profileDetail)
 	mux.HandleFunc("POST /api/v1/memory-profiles/{kind}/{profile}/entries", h.writeProfileEntry)
 	mux.HandleFunc("PUT /api/v1/memory-profiles/{kind}/{profile}/entries/{entry}", h.writeProfileEntry)

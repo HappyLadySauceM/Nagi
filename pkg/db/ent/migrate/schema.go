@@ -1601,6 +1601,7 @@ var (
 		{Name: "attempts", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "round_attempts", Type: field.TypeInt, Default: schema.Expr("0"), SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "expedited", Type: field.TypeBool, Default: false},
+		{Name: "learning_report", Type: field.TypeJSON, Nullable: true},
 		{Name: "next_run_at", Type: field.TypeTime, Default: schema.Expr("now()")},
 		{Name: "claim_token", Type: field.TypeUUID, Nullable: true},
 		{Name: "lease_expires_at", Type: field.TypeTime, Nullable: true},
@@ -1621,19 +1622,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "memory_extraction_jobs_bot_accounts_memory_extraction_jobs_bot_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[16]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[17]},
 				RefColumns: []*schema.Column{BotAccountsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "memory_extraction_jobs_conversations_memory_extraction_jobs_conversation_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[17]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[18]},
 				RefColumns: []*schema.Column{ConversationsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "memory_extraction_jobs_messages_memory_extraction_jobs_message_id",
-				Columns:    []*schema.Column{MemoryExtractionJobsColumns[18]},
+				Columns:    []*schema.Column{MemoryExtractionJobsColumns[19]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1642,17 +1643,17 @@ var (
 			{
 				Name:    "memory_extraction_jobs_due",
 				Unique:  false,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[4], MemoryExtractionJobsColumns[8], MemoryExtractionJobsColumns[0]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[4], MemoryExtractionJobsColumns[9], MemoryExtractionJobsColumns[0]},
 			},
 			{
 				Name:    "memory_extraction_jobs_conversation",
 				Unique:  false,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[16], MemoryExtractionJobsColumns[17]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[17], MemoryExtractionJobsColumns[18]},
 			},
 			{
 				Name:    "memory_extraction_jobs_message_key",
 				Unique:  true,
-				Columns: []*schema.Column{MemoryExtractionJobsColumns[18]},
+				Columns: []*schema.Column{MemoryExtractionJobsColumns[19]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(message_id IS NOT NULL)",
 				},
@@ -1696,36 +1697,6 @@ var (
 				Name:    "memory_fact_sources_message",
 				Unique:  false,
 				Columns: []*schema.Column{MemoryFactSourcesColumns[4]},
-			},
-		},
-	}
-	// MemoryImpressionJobsColumns holds the columns for the "memory_impression_jobs" table.
-	MemoryImpressionJobsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeUUID},
-		{Name: "bot_id", Type: field.TypeInt64},
-		{Name: "conversation_id", Type: field.TypeUUID},
-		{Name: "event_id", Type: field.TypeInt64},
-		{Name: "message_id", Type: field.TypeInt64},
-		{Name: "due", Type: field.TypeTime},
-		{Name: "attempts", Type: field.TypeInt},
-		{Name: "lease", Type: field.TypeUUID},
-		{Name: "status", Type: field.TypeString},
-	}
-	// MemoryImpressionJobsTable holds the schema information for the "memory_impression_jobs" table.
-	MemoryImpressionJobsTable = &schema.Table{
-		Name:       "memory_impression_jobs",
-		Columns:    MemoryImpressionJobsColumns,
-		PrimaryKey: []*schema.Column{MemoryImpressionJobsColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "memory_impression_jobs_identity",
-				Unique:  true,
-				Columns: []*schema.Column{MemoryImpressionJobsColumns[4]},
-			},
-			{
-				Name:    "memory_impression_jobs_lookup",
-				Unique:  false,
-				Columns: []*schema.Column{MemoryImpressionJobsColumns[8], MemoryImpressionJobsColumns[5]},
 			},
 		},
 	}
@@ -2512,7 +2483,6 @@ var (
 		MemoryExtractionCursorsTable,
 		MemoryExtractionJobsTable,
 		MemoryFactSourcesTable,
-		MemoryImpressionJobsTable,
 		MemoryMaintenanceJobsTable,
 		MemoryMaintenanceRunsTable,
 		MemoryObservationsTable,

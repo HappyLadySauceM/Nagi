@@ -35,6 +35,8 @@ const (
 	FieldRoundAttempts = "round_attempts"
 	// FieldExpedited holds the string denoting the expedited field in the database.
 	FieldExpedited = "expedited"
+	// FieldLearningReport holds the string denoting the learning_report field in the database.
+	FieldLearningReport = "learning_report"
 	// FieldNextRunAt holds the string denoting the next_run_at field in the database.
 	FieldNextRunAt = "next_run_at"
 	// FieldClaimToken holds the string denoting the claim_token field in the database.
@@ -97,6 +99,7 @@ var Columns = []string{
 	FieldAttempts,
 	FieldRoundAttempts,
 	FieldExpedited,
+	FieldLearningReport,
 	FieldNextRunAt,
 	FieldClaimToken,
 	FieldLeaseExpiresAt,

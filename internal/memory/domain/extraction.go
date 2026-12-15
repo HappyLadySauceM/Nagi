@@ -14,24 +14,26 @@ var ErrLearningComparisonIncomplete = errors.New("memory: learning comparison in
 // when the source message has already been removed by retention.
 // ExtractionJob 是一条记忆提取任务；来源消息被留存清理后 MessageID 为零。
 type ExtractionJob struct {
-	ID                          string
-	BotID                       int64
-	ConversationID              string
-	ScopeType                   string
-	ScopeID                     int64
-	MessageID                   int64
-	MessageAuthorizationEventID int64
-	AuthorizationEventID        int64
-	Status                      string
-	Attempts                    int
-	RoundAttempts               int
-	NextRunAt                   time.Time
-	LastErrorCode               string
-	ManualRetries               int
-	SourceAvailable             bool
-	PromptSnapshot              *PromptSnapshot
-	CreatedAt                   time.Time
-	UpdatedAt                   time.Time
+	BatchID, BatchSources           string
+	InputTokens, Signals, BatchSize int
+	ID                              string
+	BotID                           int64
+	ConversationID                  string
+	ScopeType                       string
+	ScopeID                         int64
+	MessageID                       int64
+	MessageAuthorizationEventID     int64
+	AuthorizationEventID            int64
+	Status                          string
+	Attempts                        int
+	RoundAttempts                   int
+	NextRunAt                       time.Time
+	LastErrorCode                   string
+	ManualRetries                   int
+	SourceAvailable                 bool
+	PromptSnapshot                  *PromptSnapshot
+	CreatedAt                       time.Time
+	UpdatedAt                       time.Time
 }
 
 // ExtractionJobFilter is the management list filter.
@@ -81,6 +83,7 @@ type ExtractionScope struct {
 // ExtractionBatch 是为一次模型调用合并的一组单消息任务；同批任务共享同一
 // bot、会话与授权代际。
 type ExtractionBatch struct {
+	Analysis       *TopicAnalysis
 	Scope          ExtractionScope
 	Jobs           []ExtractionJob
 	Messages       []ExtractionSourceMessage
@@ -92,6 +95,7 @@ type ExtractionBatch struct {
 // ExtractionClaimOptions bounds one claimed batch.
 // ExtractionClaimOptions 限定一次认领批次的大小与租约。
 type ExtractionClaimOptions struct {
+	TokenBudget      int
 	SettingsRevision int64
 	MaxAttempts      int
 	MaxMessages      int
@@ -162,6 +166,7 @@ type ExtractionCandidate struct {
 // ExtractionRequest is the bounded input of one model extraction call.
 // ExtractionRequest 是一次模型抽取调用的有界输入。
 type ExtractionRequest struct {
+	Analysis *TopicAnalysis
 	Scope    ExtractionScope
 	Messages []ExtractionSourceMessage
 	BotName  string

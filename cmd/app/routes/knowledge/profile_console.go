@@ -241,3 +241,16 @@ func (h *Handler) changeObservation(w http.ResponseWriter, r *http.Request) {
 	}
 	common.WriteSuccess(w, struct{}{})
 }
+
+func (h *Handler) learningChanges(w http.ResponseWriter, r *http.Request) {
+	q, ok := h.profileQuery(w, r)
+	if !ok {
+		return
+	}
+	result, err := h.svcCtx.Memory.LearningChanges(r.Context(), q.BotID, r.URL.Query().Get("view") == "corrections")
+	if err != nil {
+		writeProfileError(w, err)
+		return
+	}
+	common.WriteSuccess(w, result)
+}

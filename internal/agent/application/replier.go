@@ -366,7 +366,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 
 	var impression string
 	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
-		req := memorycontracts.ProfileRequest{BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
+		req := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
 		readCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		snapshot, err := reader.ImpressionSnapshot(readCtx, req)
 		cancel()

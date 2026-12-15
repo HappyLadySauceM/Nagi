@@ -274,7 +274,7 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 			if !scope.AllowHistoryRead {
 				return false, nil
 			}
-			s, err := readImpression(ctx, tx.QueryRowContext, contracts.ProfileRequest{BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID, UserID: read.ImpressionUserID})
+			s, err := readImpression(ctx, tx.QueryRowContext, contracts.ProfileRequest{TriggerID: scope.InboundMessageID, BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID, UserID: read.ImpressionUserID})
 			if err != nil || s.Version == "" || s.Version != read.ID {
 				return false, err
 			}

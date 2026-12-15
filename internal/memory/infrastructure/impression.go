@@ -3,7 +3,10 @@ package infrastructure
 import (
 	"context"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/application"
+	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/google/uuid"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
@@ -26,6 +29,13 @@ func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, 
 		var b domain.Behavior
 		if err := rows.Scan(&b.ID, &b.User, &b.Conversation, &b.Kind, &b.Target, &b.Message, &b.Trait, &b.Detail, &b.At, &b.Revision, &b.Digest); err != nil {
 			return domain.SocialView{}, err
+		}
+		if strings.Count(b.Trait, "：") == 2 {
+			if time.Since(b.At) > 14*24*time.Hour || slices.ContainsFunc(evidence, func(old domain.Behavior) bool {
+				return old.User == b.User && old.Conversation == b.Conversation && old.Trait == b.Trait
+			}) {
+				continue
+			}
 		}
 		evidence = append(evidence, b)
 	}
@@ -94,4 +104,31 @@ func (r *Repo) ChangeObservation(ctx context.Context, q domain.ProfileConsoleQue
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// LearningChanges only lists records whose original evidence is still available.
+// LearningChanges 仅列出原始证据仍可用的记录。
+func (r *Repo) LearningChanges(ctx context.Context, bot int64, corrections bool) ([]contracts.LearningChange, error) {
+	query := `SELECT o.user_id::text,s.conversation_id::text,s.id::text,o.dimension,concat_ws(' · ',o.trait,nullif(o.detail,'')),o.observed_at
+ FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id JOIN (` + socialSources + `) s ON s.id=x.message_id AND s.event_id=o.event_id AND s.bot_id=o.bot_id
+ WHERE o.bot_id=$1 AND o.state='active' AND (o.dimension<>'阶段状态' OR o.observed_at>now()-interval '14 days') ORDER BY 6 DESC LIMIT 100`
+	if corrections {
+		query = `SELECT s.sender_id::text,s.conversation_id::text,s.id::text,m.archive_reason,m.content,m.updated_at FROM memories m JOIN (` + socialSources + `) s ON m.source_message_id=s.id AND m.bot_id=s.bot_id WHERE m.bot_id=$1 AND m.status='archived' AND m.archive_reason IN ('v5_review','scene_disputed','scene_retracted') ORDER BY 6 DESC LIMIT 100`
+	}
+	rows, err := r.pool.Query(ctx, query, bot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []contracts.LearningChange{}
+	for rows.Next() {
+		var row contracts.LearningChange
+		var at time.Time
+		if err := rows.Scan(&row.User, &row.Conversation, &row.Source, &row.Action, &row.Content, &at); err != nil {
+			return nil, err
+		}
+		row.At = at.Format(time.RFC3339)
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }

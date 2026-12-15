@@ -141,9 +141,6 @@ type MemoryExtractionJob func(*sql.Selector)
 // MemoryFactSource is the predicate function for memoryfactsource builders.
 type MemoryFactSource func(*sql.Selector)
 
-// MemoryImpressionJob is the predicate function for memoryimpressionjob builders.
-type MemoryImpressionJob func(*sql.Selector)
-
 // MemoryMaintenanceJob is the predicate function for memorymaintenancejob builders.
 type MemoryMaintenanceJob func(*sql.Selector)
 

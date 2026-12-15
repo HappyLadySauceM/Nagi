@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"github.com/google/uuid"
 
 	memoryapp "github.com/HappyLadySauceM/Nagi/internal/memory/application"
@@ -160,6 +161,11 @@ func (r *Repo) CreateExtractionJobs(ctx context.Context, scope domain.Extraction
 			return 0, err
 		}
 		created += int(result.RowsAffected())
+	}
+	if created > 0 && maxWait >= time.Minute {
+		if err := scheduleTopic(ctx, tx, scope, maxWait); err != nil {
+			return 0, err
+		}
 	}
 	if maxMessageID > 0 {
 		if _, err := tx.Exec(ctx, `
@@ -355,7 +361,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			AND j.status='pending' AND j.next_run_at<=clock_timestamp()
 			AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
 			AND m.memory_authorization_event_id=$2 AND `+eligibleExtractionMessageSQL+`
-		ORDER BY (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC, j.next_run_at, j.id
+		ORDER BY (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC, m.created_at, m.id
 		LIMIT $3
 		FOR UPDATE OF j`, conversationID, currentEventID, options.MaxMessages, options.MaxAttempts, historical)
 	if err != nil {
@@ -394,6 +400,13 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		message.ScopeID = targetID
 		message.AuthorizationEventID = currentEventID
 		messageRunes := len([]rune(fmt.Sprintf("[source_message_id=%d][sender_id=%d]\n", message.ID, message.SenderID))) + len([]rune(message.Text))
+		if options.TokenBudget > 0 {
+			messageRunes = contextbudget.For("").Count(message.Text) + 40
+			options.MaxRunes = options.TokenBudget
+			if job.LastErrorCode == string(domain.ExtractionModelCallFailed) || job.ManualRetries > 0 {
+				options.MaxRunes = max(512, options.TokenBudget>>min(3, job.Attempts))
+			}
+		}
 		if len(jobs) > 0 && (runes+messageRunes > options.MaxRunes ||
 			job.LastErrorCode == string(domain.ExtractionOutputTruncated) || jobs[0].LastErrorCode == string(domain.ExtractionOutputTruncated)) {
 			break
@@ -472,6 +485,11 @@ func (r *Repo) ValidateExtractionBatch(ctx context.Context, batch domain.Extract
 	if err := r.lockClaimedJobs(ctx, tx, batch); err != nil {
 		return err
 	}
+	if batch.Analysis != nil {
+		if err := loadTopic(ctx, tx, batch); err != nil {
+			return err
+		}
+	}
 	for i := range batch.Messages {
 		message := &batch.Messages[i]
 		err := tx.QueryRow(ctx, `SELECT `+extractionPriorAuthorTextSQL+` FROM messages m
@@ -530,6 +548,14 @@ func (r *Repo) FinalizeExtractionBatch(ctx context.Context, batch domain.Extract
 		sources[message.ID] = message
 	}
 	result := domain.FinalizeResult{}
+	if batch.Analysis != nil {
+		if err := loadTopic(ctx, tx, batch); err != nil {
+			return result, err
+		}
+		if err := publishTopic(ctx, tx, batch); err != nil {
+			return result, err
+		}
+	}
 	ids := make([]string, len(candidates))
 	for index, candidate := range candidates {
 		source, ok := sources[candidate.SourceMessageID]

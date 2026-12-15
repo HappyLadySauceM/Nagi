@@ -57,7 +57,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
-	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryimpressionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryobservation"
@@ -183,7 +182,6 @@ func checkColumn(t, c string) error {
 			memoryextractioncursor.Table:        memoryextractioncursor.ValidColumn,
 			memoryextractionjob.Table:           memoryextractionjob.ValidColumn,
 			memoryfactsource.Table:              memoryfactsource.ValidColumn,
-			memoryimpressionjob.Table:           memoryimpressionjob.ValidColumn,
 			memorymaintenancejob.Table:          memorymaintenancejob.ValidColumn,
 			memorymaintenancerun.Table:          memorymaintenancerun.ValidColumn,
 			memoryobservation.Table:             memoryobservation.ValidColumn,

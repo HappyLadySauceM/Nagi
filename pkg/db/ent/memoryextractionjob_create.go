@@ -128,6 +128,12 @@ func (_c *MemoryExtractionJobCreate) SetNillableExpedited(v *bool) *MemoryExtrac
 	return _c
 }
 
+// SetLearningReport sets the "learning_report" field.
+func (_c *MemoryExtractionJobCreate) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobCreate {
+	_c.mutation.SetLearningReport(v)
+	return _c
+}
+
 // SetNextRunAt sets the "next_run_at" field.
 func (_c *MemoryExtractionJobCreate) SetNextRunAt(v time.Time) *MemoryExtractionJobCreate {
 	_c.mutation.SetNextRunAt(v)
@@ -450,6 +456,10 @@ func (_c *MemoryExtractionJobCreate) createSpec() (*MemoryExtractionJob, *sqlgra
 		_spec.SetField(memoryextractionjob.FieldExpedited, field.TypeBool, value)
 		_node.Expedited = value
 	}
+	if value, ok := _c.mutation.LearningReport(); ok {
+		_spec.SetField(memoryextractionjob.FieldLearningReport, field.TypeJSON, value)
+		_node.LearningReport = value
+	}
 	if value, ok := _c.mutation.NextRunAt(); ok {
 		_spec.SetField(memoryextractionjob.FieldNextRunAt, field.TypeTime, value)
 		_node.NextRunAt = value
@@ -732,6 +742,24 @@ func (u *MemoryExtractionJobUpsert) SetExpedited(v bool) *MemoryExtractionJobUps
 // UpdateExpedited sets the "expedited" field to the value that was provided on create.
 func (u *MemoryExtractionJobUpsert) UpdateExpedited() *MemoryExtractionJobUpsert {
 	u.SetExcluded(memoryextractionjob.FieldExpedited)
+	return u
+}
+
+// SetLearningReport sets the "learning_report" field.
+func (u *MemoryExtractionJobUpsert) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobUpsert {
+	u.Set(memoryextractionjob.FieldLearningReport, v)
+	return u
+}
+
+// UpdateLearningReport sets the "learning_report" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsert) UpdateLearningReport() *MemoryExtractionJobUpsert {
+	u.SetExcluded(memoryextractionjob.FieldLearningReport)
+	return u
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (u *MemoryExtractionJobUpsert) ClearLearningReport() *MemoryExtractionJobUpsert {
+	u.SetNull(memoryextractionjob.FieldLearningReport)
 	return u
 }
 
@@ -1081,6 +1109,27 @@ func (u *MemoryExtractionJobUpsertOne) SetExpedited(v bool) *MemoryExtractionJob
 func (u *MemoryExtractionJobUpsertOne) UpdateExpedited() *MemoryExtractionJobUpsertOne {
 	return u.Update(func(s *MemoryExtractionJobUpsert) {
 		s.UpdateExpedited()
+	})
+}
+
+// SetLearningReport sets the "learning_report" field.
+func (u *MemoryExtractionJobUpsertOne) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobUpsertOne {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.SetLearningReport(v)
+	})
+}
+
+// UpdateLearningReport sets the "learning_report" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsertOne) UpdateLearningReport() *MemoryExtractionJobUpsertOne {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.UpdateLearningReport()
+	})
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (u *MemoryExtractionJobUpsertOne) ClearLearningReport() *MemoryExtractionJobUpsertOne {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.ClearLearningReport()
 	})
 }
 
@@ -1618,6 +1667,27 @@ func (u *MemoryExtractionJobUpsertBulk) SetExpedited(v bool) *MemoryExtractionJo
 func (u *MemoryExtractionJobUpsertBulk) UpdateExpedited() *MemoryExtractionJobUpsertBulk {
 	return u.Update(func(s *MemoryExtractionJobUpsert) {
 		s.UpdateExpedited()
+	})
+}
+
+// SetLearningReport sets the "learning_report" field.
+func (u *MemoryExtractionJobUpsertBulk) SetLearningReport(v map[string]interface{}) *MemoryExtractionJobUpsertBulk {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.SetLearningReport(v)
+	})
+}
+
+// UpdateLearningReport sets the "learning_report" field to the value that was provided on create.
+func (u *MemoryExtractionJobUpsertBulk) UpdateLearningReport() *MemoryExtractionJobUpsertBulk {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.UpdateLearningReport()
+	})
+}
+
+// ClearLearningReport clears the value of the "learning_report" field.
+func (u *MemoryExtractionJobUpsertBulk) ClearLearningReport() *MemoryExtractionJobUpsertBulk {
+	return u.Update(func(s *MemoryExtractionJobUpsert) {
+		s.ClearLearningReport()
 	})
 }
 

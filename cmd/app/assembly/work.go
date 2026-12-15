@@ -147,7 +147,6 @@ type Runtime struct {
 	// ExtractionWorker 在已配置数据库时运行异步记忆候选提取。
 	DigestWorker      *conversationinfra.DigestWorker
 	ExtractionWorker  *memoryapp.ExtractionWorker
-	SocialWorker      *memoryapp.SocialWorker
 	MemoryMaintenance *memoryapp.MaintenanceWorker
 }
 
@@ -481,11 +480,16 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 					for _, delay := range extraction.RetryDelays {
 						delays = append(delays, delay.D())
 					}
+					tokens, wait := 4096, 30
+					if live.Extraction != nil && live.Extraction.TokenBudget > 0 {
+						tokens = live.Extraction.TokenBudget
+						wait = live.Extraction.WaitMinutes
+					}
 					return memoryapp.ExtractionWorkerOptions{
 						SettingsRevision: snapshot.Version,
-						Enabled:          func() bool { return extraction.Enabled },
-						Concurrency:      extraction.Concurrency, BatchMaxMessages: extraction.BatchMaxMessages,
-						BatchMaxRunes: extraction.BatchMaxRunes, MaxWait: extraction.MaxWait.D(),
+						Enabled:          func() bool { return live.AI.Enabled && extraction.Enabled },
+						Concurrency:      extraction.Concurrency, BatchMaxMessages: 1000, TokenBudget: tokens,
+						BatchMaxRunes: 65536, MaxWait: time.Duration(wait) * time.Minute,
 						PollInterval: extraction.PollInterval.D(), MaxAttempts: extraction.MaxAttempts,
 						RetryDelays: delays, Lease: extraction.LeaseDuration.D(),
 						BotName: func() string { return live.Role.BotName },
@@ -506,10 +510,6 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			return nil, extractionWorkerErr
 		}
 		rt.ExtractionWorker = extractionWorker
-		rt.SocialWorker = &memoryapp.SocialWorker{Queue: memoryRepo, Observe: memoryinfra.NewObserver(settingsService.ResolveLiveModel), Enabled: func() bool {
-			live := settingsProvider.Settings()
-			return live.AI.Enabled && settingsapp.EffectiveExtraction(live, cfg.Memory.Extraction).Enabled
-		}}
 		logger.Info("tools registered",
 			"count", len(toolRegistry.Snapshot()),
 			"providers", len(toolRegistry.Manifests()))

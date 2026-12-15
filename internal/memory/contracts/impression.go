@@ -23,3 +23,12 @@ func TrackImpression(ctx context.Context, reader ImpressionReader, in ProfileReq
 		return nil
 	})
 }
+
+type LearningChange struct {
+	User         string `json:"user"`
+	Conversation string `json:"conversation"`
+	Source       string `json:"source"`
+	Action       string `json:"action"`
+	Content      string `json:"content"`
+	At           string `json:"at"`
+}

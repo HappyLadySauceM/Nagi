@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/google/uuid"
 	"time"
 
@@ -94,4 +95,14 @@ func (s *Service) ChangeObservation(ctx context.Context, q domain.ProfileConsole
 		return domain.ErrProfileConsoleUnavailable
 	}
 	return repo.ChangeObservation(ctx, q, id, edit)
+}
+
+func (s *Service) LearningChanges(ctx context.Context, bot int64, corrections bool) ([]contracts.LearningChange, error) {
+	repo, ok := s.repo.(interface {
+		LearningChanges(context.Context, int64, bool) ([]contracts.LearningChange, error)
+	})
+	if !ok {
+		return nil, domain.ErrProfileConsoleUnavailable
+	}
+	return repo.LearningChanges(ctx, bot, corrections)
 }

@@ -9,7 +9,7 @@ import (
 
 // Only explicit mentions and replies identify a peer. Adjacency is not evidence.
 // 只根据明确提及与引用确定交互对象，不从相邻发言推断关系。
-const registerLinks = ` RETURNING message_id), linked AS (
+const registerLinks = `), linked AS (
  SELECT s.*, CASE WHEN seg->>'type'='at' THEN
  CASE WHEN seg#>>'{data,qq}' ~ '^[1-9][0-9]{0,17}$' THEN (seg#>>'{data,qq}')::bigint END
  ELSE t.sender_id END AS peer,coalesce(t.id,0) AS original,seg->>'type' AS link

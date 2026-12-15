@@ -60,6 +60,9 @@ func (s *Service) UpdateExtraction(ctx context.Context, extraction settingsdomai
 }
 
 func validateExtraction(settings settingsdomain.Extraction) error {
+	if settings.TokenBudget != 0 && (settings.TokenBudget < 1024 || settings.TokenBudget > 8192 || settings.IdleMinutes < 1 || settings.WaitMinutes < settings.IdleMinutes || settings.WaitMinutes > 120) {
+		return fmt.Errorf("学习预算须为 1024–8192 tokens，空闲时间不能超过最长等待时间")
+	}
 	durations := []int64{settings.MaxWaitMS, settings.PollIntervalMS, settings.LeaseDurationMS}
 	durations = append(durations, settings.RetryDelaysMS...)
 	for _, duration := range durations {

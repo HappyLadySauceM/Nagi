@@ -1,19 +1,5 @@
 package domain
 
-import "time"
-
-// SocialSource is an authorized incoming message. Only its ordinal is exposed to the model.
-// SocialSource 表示已授权的原始发言，模型仅用批内序号引用消息。
-type SocialSource struct {
-	ID, Bot, User, Target, Event int64
-	Conversation, Kind, Text     string
-	At                           time.Time
-}
-type Observation struct {
-	Source        int
-	Trait, Detail string
-}
-
 // TraitDimensions restricts automatic observations to observable communication signals.
 // TraitDimensions 限制自动观察只能记录可观察的交流行为。
 var TraitDimensions = map[string]string{
@@ -23,4 +9,21 @@ var TraitDimensions = map[string]string{
 	"希望先给结论": "交流偏好", "希望详细说明": "交流偏好", "希望给出步骤": "交流偏好", "不喜欢玩笑": "交流偏好",
 	"主动帮忙": "群内行为", "分享经验": "群内行为", "组织讨论": "群内行为",
 	"向助手求助": "助手互动", "与助手闲聊": "助手互动",
+}
+
+type TopicLine struct {
+	ID, Sender int64
+	Text       string
+	PriorFact  string
+}
+type Signal struct {
+	Source                                    int64
+	Trait, Detail, Scene, Topic, Action, Fact string
+}
+type TopicAnalysis struct {
+	Background  []TopicLine
+	Signals     []Signal
+	Initialized bool
+	Compact     bool
+	Tokens      int
 }
