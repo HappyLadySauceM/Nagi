@@ -253,3 +253,57 @@ func TestSocialBatchWindowAndPagination(t *testing.T) {
 		t.Fatal(n, items, err)
 	}
 }
+
+func TestSocialConsoleViews(t *testing.T) {
+	f := newMaintenanceFixture(t, 997620)
+	r, _ := NewRepo(f.pool)
+	run := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(context.Background(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { run("DELETE FROM memory_relationships WHERE bot_id=$1", f.bot) })
+	f.policy.AllowHistoryRead = true
+	other := f
+	other.conversation = uuid.New()
+	other.group += 10
+	other.policy.ScopeID = other.group
+	run("INSERT INTO conversations(id,bot_id,kind,target_id,last_message_at) VALUES($1,$2,'group',$3,now())", other.conversation, f.bot, other.group)
+	for _, v := range []*maintenanceFixture{&f, &other} {
+		if err := v.scopeRepo.Upsert(v.ctx, v.bot, v.policy); err != nil {
+			t.Fatal(err)
+		}
+		v.event, _, _ = v.scopeRepo.ResolveMemoryAuthorization(v.ctx, v.bot, v.policy.ScopeType, v.group)
+	}
+	q := domain.ProfileConsoleQuery{BotID: f.bot, Kind: "personal", ID: f.user, Limit: 1, Page: 1}
+	active := f.profile(t, f.message(t, "喜欢阅读"), "兴趣", "喜欢阅读", domain.StatusActive)
+	old := f.profile(t, f.message(t, "以前的偏好"), "偏好", "以前的偏好", domain.StatusActive)
+	run("UPDATE memories SET status='archived',archived_at=now() WHERE memory_id=$1", old)
+	for view, want := range map[string]string{"current": active, "archived": old, "portrait": ""} {
+		q.View = view
+		d, err := r.ProfileDetail(f.ctx, q)
+		if err != nil || d.Archived != 1 || d.Active != 1 || int64(len(d.Items)) != d.Total || want == "" && d.Total != 0 || want != "" && (d.Total != 1 || d.Items[0].ID != want) {
+			t.Fatal(view, d, err)
+		}
+	}
+	for _, v := range []maintenanceFixture{f, other} {
+		peer := int64(777)
+		if v.group == other.group {
+			v.user, peer = peer, v.user
+		}
+		mid := v.message(t, "你好")
+		run("UPDATE messages SET created_at=date_trunc('day',now()) WHERE id=$1", mid)
+		run("INSERT INTO memory_relationships SELECT gen_random_uuid(),bot_id,conversation_id,memory_authorization_event_id,sender_id,$1,id,0,'at',created_at FROM messages WHERE id=$2", peer, mid)
+	}
+	for _, query := range []domain.ProfileConsoleQuery{q, {Kind: "group", ID: f.group, BotID: f.bot}} {
+		rows, err := r.relationships(f.ctx, query, "")
+		if err != nil || len(rows) != 1 || rows[0].Level != "有来有往" || rows[0].Groups != 2 || rows[0].Days != 1 || query.Kind == "group" && rows[0].Conversation != f.conversation.String() {
+			t.Fatal(rows, err)
+		}
+	}
+	rows, err := r.relationships(f.ctx, q, f.conversation.String())
+	if err != nil || len(rows) != 1 || rows[0].Level != "偶有互动" {
+		t.Fatal(rows, err)
+	}
+}

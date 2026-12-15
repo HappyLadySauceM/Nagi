@@ -16,6 +16,8 @@ type SocialView struct {
 	Revisions     []ImpressionChange `json:"revisions,omitempty"`
 }
 type Behavior struct {
+	Dimension    string    `json:"dimension"`
+	Excerpt      string    `json:"excerpt,omitempty"`
 	ID           string    `json:"id"`
 	User         string    `json:"user"`
 	Conversation string    `json:"conversation"`
@@ -43,6 +45,7 @@ type ImpressionTrait struct {
 	Score     float64   `json:"-"`
 }
 type Relationship struct {
+	Groups       int       `json:"groups"`
 	Help         int       `json:"help"`
 	Humor        int       `json:"humor"`
 	Group        string    `json:"group"`

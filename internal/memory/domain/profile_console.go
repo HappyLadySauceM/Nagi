@@ -11,6 +11,7 @@ var (
 )
 
 type ProfileConsoleQuery struct {
+	View  string
 	BotID int64
 	Kind  string
 	ID    int64

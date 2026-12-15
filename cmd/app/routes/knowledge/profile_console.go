@@ -114,6 +114,13 @@ func (h *Handler) profileDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	query.View = r.URL.Query().Get("view")
+	switch query.View {
+	case "", "current", "archived", "portrait", "observations":
+	default:
+		common.WriteFailure(w, http.StatusBadRequest, "invalid profile view")
+		return
+	}
 	result, err := h.svcCtx.Memory.ProfileDetail(r.Context(), query)
 	if err != nil {
 		writeProfileError(w, err)

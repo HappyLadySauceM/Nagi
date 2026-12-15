@@ -215,10 +215,14 @@ func TestMemoryProfileConsole(t *testing.T) {
 	request(http.MethodPatch, actionPath, token, action, http.StatusOK)
 	request(http.MethodPatch, actionPath, token, action, http.StatusConflict)
 	raw = request(http.MethodGet, profile+account, token, nil, http.StatusOK)
-	if err := json.Unmarshal(raw, &details); err != nil || details.Archived != 1 || details.Active != 1 {
+	if err := json.Unmarshal(raw, &details); err != nil || details.Archived != 1 || details.Active != 1 || details.Total != 1 || len(details.Items) != 1 || details.Items[0].ID == entry.ID {
 		t.Fatalf("archived detail=%+v err=%v", details, err)
 	}
-	archived := details.Items[1]
+	raw = request(http.MethodGet, profile+account+"&view=archived", token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil || details.Total != 1 || len(details.Items) != 1 || details.Items[0].ID != entry.ID {
+		t.Fatalf("archive view=%+v err=%v", details, err)
+	}
+	archived := details.Items[0]
 	action["action"], action["expected_updated_at"] = "restore", archived.UpdatedAt
 	revokeID, err := strconv.ParseInt(archived.SourceID, 10, 64)
 	if err != nil {
@@ -229,6 +233,10 @@ func TestMemoryProfileConsole(t *testing.T) {
 	raw = request(http.MethodGet, profile+account, token, nil, http.StatusOK)
 	if strings.Contains(string(raw), archived.Content) || strings.Contains(string(raw), "另一个账号") || strings.Contains(string(raw), "私聊兴趣夹具") {
 		t.Fatalf("response contains restricted entries: %s", raw)
+	}
+	raw = request(http.MethodGet, profile+account+"&view=archived", token, nil, http.StatusOK)
+	if err := json.Unmarshal(raw, &details); err != nil || details.Total != 0 || len(details.Items) != 0 {
+		t.Fatalf("restricted archive=%+v err=%v", details, err)
 	}
 	raw = request(http.MethodGet, base+account+"&kind=group", token, nil, http.StatusOK)
 	if strings.Contains(string(raw), strconv.Itoa(blocked)) {
@@ -252,7 +260,7 @@ func TestMemoryProfileConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	groupPath := fmt.Sprintf("%s/group/%d", base, draftGroup)
-	raw = request(http.MethodGet, groupPath+account, token, nil, http.StatusOK)
+	raw = request(http.MethodGet, groupPath+account+"&view=archived", token, nil, http.StatusOK)
 	if err := json.Unmarshal(raw, &details); err != nil || details.Archived != 1 || len(details.Items) != 1 ||
 		details.Items[0].ArchivePreviousStatus != "candidate" || !details.Items[0].Restorable {
 		t.Fatalf("archived group candidate=%+v err=%v", details, err)

@@ -22,8 +22,11 @@ const registerLinks = `), linked AS (
  SELECT DISTINCT ON (id,peer) gen_random_uuid(),bot_id,conversation_id,event_id,sender_id,peer,id,original,link,created_at
  FROM linked WHERE peer>0 AND peer<>sender_id ORDER BY id,peer,original DESC ON CONFLICT DO NOTHING`
 
+// The console rates each pair across authorized groups. A group view only links
+// to its own evidence. Runtime callers restrict the entire input to one conversation.
+// 控制台汇总授权群的双向互动，群画像只定位本群证据。回复时输入限定为当前会话。
 const relationQuery = `WITH live AS MATERIALIZED (SELECT id,conversation_id,sender_id,event_id,target_id,bot_id,created_at FROM (` + socialSources + `) a
- WHERE bot_id=$1 AND kind='group' AND created_at>now()-interval '90 days' AND ($4='' OR conversation_id::text=$4) AND ($2='personal' OR target_id=$3)),
+ WHERE bot_id=$1 AND kind='group' AND created_at>now()-interval '90 days' AND ($4='' OR conversation_id::text=$4)),
  cues AS (SELECT x.message_id,o.trait FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
  JOIN live s ON s.id=x.message_id AND s.sender_id=o.user_id AND s.event_id=o.event_id
  WHERE o.bot_id=$1 AND o.state='active' AND o.observed_at>now()-interval '90 days'),
@@ -42,9 +45,17 @@ const relationQuery = `WITH live AS MATERIALIZED (SELECT id,conversation_id,send
  pairs AS (
  SELECT *,CASE WHEN $2='personal' THEN $3 ELSE least(sender_id,peer_id) END AS person FROM links
  WHERE created_at>now()-interval '90 days' AND ($2='group' OR $3 IN(sender_id,peer_id)))
- SELECT target_id::text,conversation_id::text,person::text,(CASE WHEN person=sender_id THEN peer_id ELSE sender_id END)::text,
- count(*) FILTER(WHERE person=sender_id),count(*) FILTER(WHERE person<>sender_id),count(distinct (created_at AT TIME ZONE 'Asia/Shanghai')::date),
- max(created_at), (array_agg(id ORDER BY created_at DESC,id DESC))[1]::text,count(*) FILTER(WHERE helped),count(*) FILTER(WHERE joked) FROM pairs GROUP BY 1,2,3,4 ORDER BY 8 DESC,3,4 LIMIT 100`
+ , totals AS (
+ SELECT person,CASE WHEN person=sender_id THEN peer_id ELSE sender_id END AS peer,
+ count(*) FILTER(WHERE person=sender_id) AS sent,count(*) FILTER(WHERE person<>sender_id) AS received,
+ count(distinct (created_at AT TIME ZONE 'Asia/Shanghai')::date) AS days,max(created_at) AS last_at,
+ (array_agg(id ORDER BY created_at DESC,id DESC) FILTER (WHERE $2='personal' OR target_id=$3))[1] AS mid,
+ count(*) FILTER(WHERE helped) AS help,count(*) FILTER(WHERE joked) AS humor,count(DISTINCT target_id) AS groups
+ FROM pairs GROUP BY 1,2 HAVING $2='personal' OR bool_or(target_id=$3)
+ ORDER BY last_at DESC,person,peer LIMIT 100)
+ SELECT s.target_id::text,s.conversation_id::text,t.person::text,t.peer::text,t.sent,t.received,t.days,
+ t.last_at,t.mid::text,t.help,t.humor,t.groups FROM totals t JOIN live s ON s.id=t.mid
+ ORDER BY t.last_at DESC,t.person,t.peer`
 
 func (r *Repo) relationships(ctx context.Context, q domain.ProfileConsoleQuery, conversation string) ([]domain.Relationship, error) {
 	rows, err := r.pool.Query(ctx, relationQuery, q.BotID, q.Kind, q.ID, conversation)
@@ -55,7 +66,7 @@ func (r *Repo) relationships(ctx context.Context, q domain.ProfileConsoleQuery, 
 	var out []domain.Relationship
 	for rows.Next() {
 		var x domain.Relationship
-		if err := rows.Scan(&x.Group, &x.Conversation, &x.User, &x.Peer, &x.Sent, &x.Received, &x.Days, &x.Last, &x.Message, &x.Help, &x.Humor); err != nil {
+		if err := rows.Scan(&x.Group, &x.Conversation, &x.User, &x.Peer, &x.Sent, &x.Received, &x.Days, &x.Last, &x.Message, &x.Help, &x.Humor, &x.Groups); err != nil {
 			return nil, err
 		}
 		x.Level = "偶有互动"

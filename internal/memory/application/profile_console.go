@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/google/uuid"
+	"slices"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
@@ -31,6 +32,9 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 		return domain.ProfileConsoleDetail{}, domain.ErrProfileConsoleUnavailable
 	}
 	detail, err := repo.ProfileDetail(ctx, query)
+	if query.View == "current" || query.View == "archived" {
+		return detail, err
+	}
 	reader, ok := s.repo.(socialConsole)
 	if !ok || err != nil && !errors.Is(err, domain.ErrProfileEntryMissing) {
 		return detail, err
@@ -41,6 +45,9 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 	}
 	if len(social.Observations)+len(social.Revisions)+len(social.Relationships) == 0 {
 		return detail, err
+	}
+	if query.View == "portrait" {
+		social.Observations = slices.DeleteFunc(social.Observations, func(b domain.Behavior) bool { return b.Dimension != "阶段状态" })
 	}
 	detail.Social = &social
 	if detail.Items == nil {

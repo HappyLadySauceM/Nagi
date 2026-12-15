@@ -30,7 +30,7 @@ func readImpression(ctx context.Context, query impressionQuery, in contracts.Pro
 	err := query(ctx, `WITH signals AS (
  SELECT o.id,o.trait,CASE WHEN o.dimension='阶段状态' THEN o.detail END AS detail,o.revision,o.observed_at AS at,md5(trim(s.body)) AS digest`+liveObservations+`
  AND (o.dimension<>'阶段状态' OR (o.observed_at>now()-interval '14 days' AND EXISTS(SELECT FROM messages trigger_msg WHERE trigger_msg.id=$7 AND trigger_msg.conversation_id=s.conversation_id AND trigger_msg.sender_id=s.sender_id AND position(lower(split_part(o.trait,'：',2)) IN lower(trigger_msg.text_content))>0))) AND s.kind=$5 AND s.target_id=$6 AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500),
- peers(g,c,u,p,sent,received,days,last_at,mid,help,humor) AS (`+relationQuery+`)
+ peers(g,c,u,p,sent,received,days,last_at,mid,help,humor,groups) AS (`+relationQuery+`)
  SELECT json_build_object('signals',(SELECT json_agg(signals ORDER BY at DESC,id) FROM signals),
  'familiar',EXISTS(SELECT FROM peers WHERE g=$6::bigint::text AND p=$1::bigint::text AND days>=3 AND least(sent,received)>=3))
  FROM conversations WHERE id::text=$4 AND kind=$5 AND target_id=$6 AND bot_id=$1`, in.BotID, "personal", in.UserID, in.ConversationID, in.Kind, in.TargetID, in.TriggerID).Scan(&raw)

@@ -120,23 +120,29 @@ func (r *Repo) ProfileDetail(ctx context.Context, request domain.ProfileConsoleQ
            COUNT(*) FILTER (WHERE state IN ('candidate','disputed')) AS candidate
     FROM eligible
  ), paged AS (
-    SELECT * FROM eligible ORDER BY archived, (state='active') DESC, pinned DESC, updated_at DESC, id LIMIT $3 OFFSET $4
+    SELECT * FROM eligible WHERE archived=($5::text='archived') AND $5 NOT IN ('portrait','observations') ORDER BY archived, (state='active') DESC, pinned DESC, updated_at DESC, id LIMIT $3 OFFSET $4
  )
  SELECT active,archived,candidate, COALESCE((SELECT jsonb_agg(to_jsonb(paged)-'profile_id' ORDER BY archived,pinned DESC,updated_at DESC,id) FROM paged),'[]'::jsonb)
- FROM totals WHERE active+archived+candidate>0`, request.BotID, request.ID, request.Limit, (request.Page-1)*request.Limit).Scan(&result.Active, &result.Archived, &result.Candidate, &payload)
+ FROM totals WHERE active+archived+candidate>0`, request.BotID, request.ID, request.Limit, (request.Page-1)*request.Limit, request.View).Scan(&result.Active, &result.Archived, &result.Candidate, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, domain.ErrProfileEntryMissing
 	}
 	if err != nil {
 		return result, err
 	}
-	result.Total = result.Active + result.Archived + result.Candidate
+	switch request.View {
+	case "archived":
+		result.Total = result.Archived
+	case "portrait", "observations":
+	default:
+		result.Total = result.Active + result.Candidate
+	}
 	capacityKind := request.Kind
 	if capacityKind == "personal" {
 		capacityKind = "profile"
 	}
 	result.Capacity = r.MaintenanceCapacity(capacityKind)
-	if err = json.Unmarshal(payload, &result.Items); err != nil || result.Active == 0 {
+	if err = json.Unmarshal(payload, &result.Items); err != nil || result.Active == 0 || request.View == "archived" || request.View == "observations" || request.View == "current" {
 		return result, err
 	}
 	facts, err := r.PortraitFacts(ctx, request)

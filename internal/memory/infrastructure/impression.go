@@ -6,7 +6,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/google/uuid"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
@@ -19,7 +18,7 @@ const liveObservations = ` FROM memory_observations o JOIN memory_observation_so
 
 func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, conversation string) (domain.SocialView, error) {
 	args := []any{q.BotID, q.Kind, q.ID, conversation}
-	rows, err := r.pool.Query(ctx, `SELECT o.id::text,o.user_id::text,s.conversation_id::text,s.kind,s.target_id::text,s.id::text,o.trait,o.detail,o.observed_at,o.revision,md5(trim(s.body))`+liveObservations+` AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500`, args...)
+	rows, err := r.pool.Query(ctx, `SELECT o.id::text,o.user_id::text,s.conversation_id::text,s.kind,s.target_id::text,s.id::text,o.trait,o.detail,o.observed_at,o.revision,md5(trim(s.body)),o.dimension,CASE WHEN $5 THEN left(trim(s.body),180) ELSE '' END`+liveObservations+` AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500`, append(args, q.View == "observations")...)
 	if err != nil {
 		return domain.SocialView{}, err
 	}
@@ -27,10 +26,10 @@ func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, 
 	var evidence []domain.Behavior
 	for rows.Next() {
 		var b domain.Behavior
-		if err := rows.Scan(&b.ID, &b.User, &b.Conversation, &b.Kind, &b.Target, &b.Message, &b.Trait, &b.Detail, &b.At, &b.Revision, &b.Digest); err != nil {
+		if err := rows.Scan(&b.ID, &b.User, &b.Conversation, &b.Kind, &b.Target, &b.Message, &b.Trait, &b.Detail, &b.At, &b.Revision, &b.Digest, &b.Dimension, &b.Excerpt); err != nil {
 			return domain.SocialView{}, err
 		}
-		if strings.Count(b.Trait, "：") == 2 {
+		if b.Dimension == "阶段状态" {
 			if time.Since(b.At) > 14*24*time.Hour || slices.ContainsFunc(evidence, func(old domain.Behavior) bool {
 				return old.User == b.User && old.Conversation == b.Conversation && old.Trait == b.Trait
 			}) {
@@ -47,7 +46,7 @@ func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, 
 	if err != nil {
 		return view, err
 	}
-	if conversation != "" {
+	if conversation != "" || q.View == "portrait" {
 		return view, nil
 	}
 	changes, err := r.pool.Query(ctx, `SELECT h.observation_id::text,h.action,h.changed_at FROM memory_portrait_revisions h JOIN (SELECT o.id`+liveObservations+`) a ON h.observation_id=a.id ORDER BY h.changed_at DESC LIMIT 100`, args...)
@@ -113,7 +112,7 @@ func (r *Repo) LearningChanges(ctx context.Context, bot int64, corrections bool)
  FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id JOIN (` + socialSources + `) s ON s.id=x.message_id AND s.event_id=o.event_id AND s.bot_id=o.bot_id
  WHERE o.bot_id=$1 AND o.state='active' AND (o.dimension<>'阶段状态' OR o.observed_at>now()-interval '14 days') ORDER BY 6 DESC LIMIT 100`
 	if corrections {
-		query = `SELECT s.sender_id::text,s.conversation_id::text,s.id::text,m.archive_reason,m.content,m.updated_at FROM memories m JOIN (` + socialSources + `) s ON m.source_message_id=s.id AND m.bot_id=s.bot_id WHERE m.bot_id=$1 AND m.status='archived' AND m.archive_reason IN ('v5_review','scene_disputed','scene_retracted') ORDER BY 6 DESC LIMIT 100`
+		query = `SELECT s.sender_id::text,s.conversation_id::text,s.id::text,m.archive_reason,''::text,m.updated_at FROM memories m JOIN (` + socialSources + `) s ON m.source_message_id=s.id AND m.bot_id=s.bot_id WHERE m.bot_id=$1 AND m.status='archived' AND m.archive_reason IN ('v5_review','scene_disputed','scene_retracted') ORDER BY 6 DESC LIMIT 100`
 	}
 	rows, err := r.pool.Query(ctx, query, bot)
 	if err != nil {
