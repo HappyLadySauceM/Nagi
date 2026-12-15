@@ -7,6 +7,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"maps"
 	"net"
 	"net/netip"
@@ -87,11 +88,7 @@ type Role struct {
 	Variables []PromptVariable `json:"Variables,omitempty"`
 }
 
-// Context holds the conversation history budget shared by intent and generation.
-// Context 保存意图判断与生成共用的会话历史预算。
-type Context struct {
-	HistoryLimit int `json:"HistoryLimit"`
-}
+type Context = contextbudget.Config
 
 // AI is the generation model section; api-key is intentionally absent.
 // AI 是生成模型分区；api-key 刻意不在此模型中。
@@ -272,8 +269,6 @@ const (
 	GenerationTimeoutMax   = 300
 	IntentTimeoutMin       = 1
 	IntentTimeoutMax       = 120
-	HistoryLimitMin        = 1
-	HistoryLimitMax        = 200
 	MaxOutputTokensMin     = 1
 	MaxOutputTokensMax     = 32000
 	// Custom prompt variable limits keep the runtime substitution bounded.
@@ -346,8 +341,8 @@ func (s *Settings) Normalize() {
 		s.Role.Variables[i].Name = strings.TrimSpace(s.Role.Variables[i].Name)
 		s.Role.Variables[i].Value = strings.TrimSpace(s.Role.Variables[i].Value)
 	}
-	if s.Context.HistoryLimit == 0 && s.Intent.HistoryLimit > 0 {
-		s.Context.HistoryLimit = s.Intent.HistoryLimit
+	if s.Context == (Context{}) {
+		s.Context = contextbudget.Default()
 	}
 	s.Intent.BotName = ""
 	s.Intent.HistoryLimit = 0
@@ -556,8 +551,8 @@ func (s Settings) validateIntent(problems *ValidationError) {
 // intent pipeline is disabled, because generation also reads the same value.
 // validateContext 校验共享会话历史预算；即使意图流水线关闭，生成也读取该值。
 func (s Settings) validateContext(problems *ValidationError) {
-	if !inRange(s.Context.HistoryLimit, HistoryLimitMin, HistoryLimitMax) {
-		problems.Add("Context.HistoryLimit", rangeHint(HistoryLimitMin, HistoryLimitMax))
+	if field := s.Context.InvalidField(); field != "" {
+		problems.Add("Context."+field, "上下文预算或压缩比例无效")
 	}
 }
 

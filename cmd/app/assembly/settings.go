@@ -221,6 +221,7 @@ func (r *modelRuntime) Run(ctx context.Context, req agentcontracts.Request) (age
 	live.AI.MaxOutputTokens = p.MaxOutputTokens
 	live.AI.GenerationTimeoutSeconds = p.TimeoutSeconds
 	req.MaxOutputTokens = p.MaxOutputTokens
+	req.ContextTokens = live.Context.AgentTokens
 	req.CapabilitiesKnown = true
 	req.ModelImages = p.Images
 	req.ModelTools = p.Tools

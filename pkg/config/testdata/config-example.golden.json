@@ -18,7 +18,13 @@
     "model": "your-chat-model"
   },
   "context": {
-    "history-limit": 30
+    "agent-tokens": 262144,
+    "compression-enabled": true,
+    "compression-target-percent": 35,
+    "compression-threshold-percent": 70,
+    "intent-tokens": 32768,
+    "recent-tokens": 32768,
+    "summary-tokens": 8192
   },
   "database": {
     "dsn": "postgres://nagi:nagi-local@127.0.0.1:5434/nagi_v2?sslmode=disable",

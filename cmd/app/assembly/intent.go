@@ -575,7 +575,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		},
 		Silences:     silencesRepo,
 		Engine:       engineConfig(live),
-		HistoryLimit: live.Context.HistoryLimit,
+		IntentTokens: live.Context.IntentTokens,
 		Provider:     live.Intent.Provider,
 		Model:        live.Intent.Model,
 		CallName: func(ctx context.Context, botID int64) (string, string) {
@@ -646,7 +646,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 }
 
 func intentRuntime(s settingsdomain.Settings) intentapp.RuntimeConfig {
-	return intentapp.RuntimeConfig{GroupParticipation: true, Enabled: s.Intent.Enabled, AIEnabled: s.AI.Enabled, HistoryLimit: s.Context.HistoryLimit, Provider: s.Intent.Provider, Model: s.Intent.Model, Engine: engineConfig(s)}
+	return intentapp.RuntimeConfig{GroupParticipation: true, Enabled: s.Intent.Enabled, AIEnabled: s.AI.Enabled, IntentTokens: s.Context.IntentTokens, Provider: s.Intent.Provider, Model: s.Intent.Model, Engine: engineConfig(s)}
 }
 
 func engineConfig(settingsdomain.Settings) intentdomain.EngineConfig {

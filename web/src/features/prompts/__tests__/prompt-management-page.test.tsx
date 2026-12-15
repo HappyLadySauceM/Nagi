@@ -41,7 +41,7 @@ function settingsView(role: { BotName: string; Variables: { Name: string; Value:
 }) {
   const settings = {
     Role: role,
-    Context: { HistoryLimit: 30 },
+    Context: { IntentTokens: 32768, AgentTokens: 262144, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentTokens: 32768, SummaryTokens: 8192 },
     AI: { Enabled: true, BaseURL: '', Model: '', MaxOutputTokens: 1024, GenerationTimeoutSeconds: 30 },
     Intent: {
       Enabled: true,

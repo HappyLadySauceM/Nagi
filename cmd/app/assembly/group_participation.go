@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"slices"
 	"time"
 
@@ -191,6 +192,22 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			if len(req.Identities) > 0 {
 				guard.VerifyIdentities = func(ctx context.Context) bool {
 					return background.RecheckIdentities(ctx, in.Task, req.Identities)
+				}
+			}
+			if r.settings != nil && r.models != nil {
+				resolved, err := r.models.ResolveModel(stageCtx, "intent", 0, "", 0)
+				if err != nil {
+					return nil, err
+				}
+				profile := resolved.Profile
+				window := contextbudget.Window(executionSettings(stageCtx, r.settings).Context.IntentTokens, profile.ContextWindow)
+				meter := contextbudget.For(modelName)
+				state, err := req.ModelState()
+				if err != nil {
+					return nil, err
+				}
+				if meter.Count(string(state))+meter.Count(intentinfra.GroupParticipationPrompt(req, protocol)) > contextbudget.Input(window, profile.MaxOutputTokens) {
+					return nil, errors.New("intent: context exceeds input budget")
 				}
 			}
 			raw, observed, callErr := model.GroupParticipation(intentinfra.WithRequestGuard(stageCtx, guard), req)

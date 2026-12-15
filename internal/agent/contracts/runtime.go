@@ -55,6 +55,7 @@ type Request struct {
 	// the configured defaults.
 	// MaxOutputTokens、MaxSteps 与 Timeout 限定单次运行；零值使用配置默认。
 	MaxOutputTokens int
+	ContextTokens   int
 	MaxSteps        int
 	Timeout         time.Duration
 	// OnToolRun receives one completed tool run; nil disables reporting.

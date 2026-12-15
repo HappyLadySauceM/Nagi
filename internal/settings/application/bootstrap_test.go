@@ -9,22 +9,22 @@ import (
 )
 
 // TestFromConfigMapsRoleAndContext verifies the bootstrap model reads the new
-// Role/Context sections and defaults the shared history budget to 30.
+// Role/Context sections and defaults the generation budget to 256K.
 // TestFromConfigMapsRoleAndContext 验证引导模型读取新的 Role/Context 分区，
-// 且共享历史预算默认为 30。
+// 且生成预算默认为 256K。
 func TestFromConfigMapsRoleAndContext(t *testing.T) {
 	cfg, err := config.Load(config.Options{LookupEnv: func(string) (string, bool) { return "", false }})
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
 	settings := FromConfig(cfg)
-	if settings.Context.HistoryLimit != 30 {
-		t.Fatalf("history limit = %d, want 30", settings.Context.HistoryLimit)
+	if settings.Context.AgentTokens != 262144 {
+		t.Fatalf("agent tokens = %d, want 262144", settings.Context.AgentTokens)
 	}
 	cfg.Role.BotName = "Nagi"
-	cfg.Context.HistoryLimit = 42
+	cfg.Context.AgentTokens = 131072
 	settings = FromConfig(cfg)
-	if settings.Role.BotName != "Nagi" || settings.Context.HistoryLimit != 42 {
+	if settings.Role.BotName != "Nagi" || settings.Context.AgentTokens != 131072 {
 		t.Fatalf("role/context = %+v/%+v", settings.Role, settings.Context)
 	}
 }
@@ -49,7 +49,7 @@ func TestEnsureMigratesLegacyIntentFields(t *testing.T) {
 		t.Fatalf("ensure: %v", err)
 	}
 	got := provider.Settings()
-	if got.Role.BotName != "LegacyBot" || got.Context.HistoryLimit != 42 {
+	if got.Role.BotName != "LegacyBot" || got.Context.AgentTokens != 262144 {
 		t.Fatalf("migrated role/context = %+v/%+v", got.Role, got.Context)
 	}
 	if got.Intent.BotName != "" || got.Intent.HistoryLimit != 0 {

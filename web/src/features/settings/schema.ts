@@ -11,7 +11,6 @@ const RANGES = {
   'AI.MaxOutputTokens': [1, 32000, '取值范围 1-32000'],
   'AI.GenerationTimeoutSeconds': [1, 300, '取值范围 1-300 秒'],
   'Intent.TimeoutSeconds': [1, 120, '取值范围 1-120 秒'],
-  'Context.HistoryLimit': [1, 200, '取值范围 1-200'],
   'Agent.MaxSteps': [1, 50, '取值范围 1-50'],
   'Agent.MaxToolCalls': [1, 100, '取值范围 1-100'],
   'Agent.MaxRunDurationSeconds': [1, 600, '取值范围 1-600 秒'],
@@ -67,7 +66,7 @@ export function validateSettings(
   }
   checkRange(errors, 'AI.MaxOutputTokens', draft.ai.maxOutputTokens)
   checkRange(errors, 'AI.GenerationTimeoutSeconds', draft.ai.generationTimeoutSeconds)
-  checkRange(errors, 'Context.HistoryLimit', draft.context.historyLimit)
+  Object.assign(errors, contextErrors(draft.context))
 
   if (
     draft.intent.provider !== 'systemone' &&
@@ -158,4 +157,16 @@ export function flatten(settings: SystemSettings): Array<[string, string | numbe
   }
   walk(settings, '')
   return out
+}
+
+export function contextErrors(context: SystemSettings['context']) {
+  const errors: SettingsErrors = {}
+  for (const key of ['intentTokens','agentTokens','recentTokens','summaryTokens'] as const) {
+    const value = context[key]
+    if (!Number.isInteger(value) || value < 1024 || value > 1048576) errors[key] = '请填写 1024–1048576 的整数'
+  }
+  const {compressionTargetPercent: target, compressionThresholdPercent: threshold} = context
+  if (!Number.isInteger(threshold) || threshold < 2 || threshold > 95) errors.compressionThresholdPercent = '请输入 2–95 的整数'
+  if (!Number.isInteger(target) || target < 1 || target >= threshold) errors.compressionTargetPercent = '目标比例必须为正整数且低于触发比例'
+  return errors
 }
