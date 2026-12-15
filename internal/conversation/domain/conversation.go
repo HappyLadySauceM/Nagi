@@ -145,6 +145,8 @@ type RecoveryPolicy struct {
 // HistorySearch describes an authorized search bounded by the triggering message.
 // HistorySearch 描述已授权的检索，范围截至触发本轮的消息。
 type HistorySearch struct {
+	WithContext    bool
+	Until          time.Time
 	BotID          int64
 	ConversationID string
 	BeforeID       int64

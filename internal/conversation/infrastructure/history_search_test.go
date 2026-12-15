@@ -136,6 +136,12 @@ func TestPostgresHistorySearchUsesOnlyVisiblePriorText(t *testing.T) {
 	for _, keyword := range []string{"ATTACHMENTHIDDEN", "RECORDHIDDEN", "FORGEDHIDDEN", "EXCLUDE", "旧稿"} {
 		run(query, keyword)
 	}
+	around := query
+	around.WithContext = true
+	around.Until = before
+	if hits := run(around, "旧资料", old, voice); len(hits) != 2 || hits[0].Adjacent || !hits[1].Adjacent {
+		t.Fatal(hits)
+	}
 	query.SenderID = fixtureBot
 	run(query, "蓝棚", outgoing)
 	query.SenderID = 0

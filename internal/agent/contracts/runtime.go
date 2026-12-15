@@ -31,6 +31,7 @@ type Request struct {
 	CapabilitiesKnown bool
 	ModelImages       bool
 	ModelTools        bool
+	HistorySearchOnly bool
 	AllowHistoryRead  bool
 	AllowMemoryRead   bool
 	AllowMemoryWrite  bool

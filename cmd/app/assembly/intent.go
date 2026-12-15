@@ -297,6 +297,9 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		budget := int64(live.Agent.MaxToolCalls)
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
+			if req.HistorySearchOnly && registered.Descriptor.ID != pluginscontracts.HistorySearchToolID {
+				continue
+			}
 			if memorycontracts.CrossGroupReadUsed(ctx) && !pluginsapp.ConsentReplyTool(registered.Descriptor.ID) {
 				continue
 			}

@@ -33,9 +33,11 @@ func (p historyProvider) Tools(context.Context) ([]contracts.RegisteredTool, err
 		Description: "在当前会话中搜索过去的聊天。使用简短话题或关键词，返回少量消息摘录和来源 ID。用于当前上下文缺少的早期讨论。",
 		Category:    contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
 		Parameters: map[string]contracts.Parameter{
-			"query":     {Type: "string", Description: "话题或关键词，最多 160 字", Required: true},
-			"sender_id": {Type: "string", Description: "可选发送人 QQ 号"},
-			"since":     {Type: "string", Description: "可选起始时间，RFC3339 格式"},
+			"query":        {Type: "string", Description: "话题或关键词，最多 160 字", Required: true},
+			"sender_id":    {Type: "string", Description: "可选发送人 QQ 号"},
+			"until":        {Type: "string", Description: "可选截止时间（不含），RFC3339 格式"},
+			"with_context": {Type: "boolean", Description: "同时查看命中前后五分钟内同一发言人的相邻消息，标为 adjacent"},
+			"since":        {Type: "string", Description: "可选起始时间，RFC3339 格式"},
 		},
 	}
 	return []contracts.RegisteredTool{{
@@ -67,6 +69,7 @@ func (p historyProvider) invoke(ctx context.Context, arguments string, descripto
 		return "", err
 	}
 	type hit struct {
+		Adjacent  bool      `json:"adjacent,omitempty"`
 		MessageID string    `json:"message_id"`
 		SenderID  string    `json:"sender_id"`
 		CreatedAt time.Time `json:"created_at"`
@@ -79,7 +82,7 @@ func (p historyProvider) invoke(ctx context.Context, arguments string, descripto
 			continue
 		}
 		hits = append(hits, hit{
-			MessageID: strconv.FormatInt(message.ID, 10),
+			Adjacent: message.Adjacent, MessageID: strconv.FormatInt(message.ID, 10),
 			SenderID:  strconv.FormatInt(message.SenderID, 10),
 			CreatedAt: message.CreatedAt, Text: boundToolText(text, 220),
 		})
@@ -96,9 +99,11 @@ func (p historyProvider) invoke(ctx context.Context, arguments string, descripto
 
 func historyArguments(arguments string) (conversation.HistoryRequest, error) {
 	var input struct {
-		Query    string `json:"query"`
-		SenderID string `json:"sender_id"`
-		Since    string `json:"since"`
+		Query       string `json:"query"`
+		SenderID    string `json:"sender_id"`
+		WithContext bool   `json:"with_context"`
+		Until       string `json:"until"`
+		Since       string `json:"since"`
 	}
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return conversation.HistoryRequest{}, fmt.Errorf("历史查询参数无效")
@@ -117,6 +122,14 @@ func historyArguments(arguments string) (conversation.HistoryRequest, error) {
 			return query, fmt.Errorf("历史查询起始时间无效")
 		}
 		query.After = since
+	}
+	query.WithContext = input.WithContext
+	if input.Until != "" {
+		until, err := time.Parse(time.RFC3339, input.Until)
+		if err != nil || !until.After(query.After) {
+			return query, fmt.Errorf("历史查询截止时间无效")
+		}
+		query.Until = until
 	}
 	return query, nil
 }
