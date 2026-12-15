@@ -57,9 +57,14 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractioncursor"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryextractionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryfactsource"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryimpressionjob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancejob"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memorymaintenancerun"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryobservation"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryobservationsource"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryportrait"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryportraitrevision"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryrelationship"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryreplacement"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchparticipant"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/memoryresearchstudy"
@@ -178,9 +183,14 @@ func checkColumn(t, c string) error {
 			memoryextractioncursor.Table:        memoryextractioncursor.ValidColumn,
 			memoryextractionjob.Table:           memoryextractionjob.ValidColumn,
 			memoryfactsource.Table:              memoryfactsource.ValidColumn,
+			memoryimpressionjob.Table:           memoryimpressionjob.ValidColumn,
 			memorymaintenancejob.Table:          memorymaintenancejob.ValidColumn,
 			memorymaintenancerun.Table:          memorymaintenancerun.ValidColumn,
+			memoryobservation.Table:             memoryobservation.ValidColumn,
+			memoryobservationsource.Table:       memoryobservationsource.ValidColumn,
 			memoryportrait.Table:                memoryportrait.ValidColumn,
+			memoryportraitrevision.Table:        memoryportraitrevision.ValidColumn,
+			memoryrelationship.Table:            memoryrelationship.ValidColumn,
 			memoryreplacement.Table:             memoryreplacement.ValidColumn,
 			memoryresearchparticipant.Table:     memoryresearchparticipant.ValidColumn,
 			memoryresearchstudy.Table:           memoryresearchstudy.ValidColumn,

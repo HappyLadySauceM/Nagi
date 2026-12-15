@@ -1699,6 +1699,36 @@ var (
 			},
 		},
 	}
+	// MemoryImpressionJobsColumns holds the columns for the "memory_impression_jobs" table.
+	MemoryImpressionJobsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "event_id", Type: field.TypeInt64},
+		{Name: "message_id", Type: field.TypeInt64},
+		{Name: "due", Type: field.TypeTime},
+		{Name: "attempts", Type: field.TypeInt},
+		{Name: "lease", Type: field.TypeUUID},
+		{Name: "status", Type: field.TypeString},
+	}
+	// MemoryImpressionJobsTable holds the schema information for the "memory_impression_jobs" table.
+	MemoryImpressionJobsTable = &schema.Table{
+		Name:       "memory_impression_jobs",
+		Columns:    MemoryImpressionJobsColumns,
+		PrimaryKey: []*schema.Column{MemoryImpressionJobsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_impression_jobs_identity",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryImpressionJobsColumns[4]},
+			},
+			{
+				Name:    "memory_impression_jobs_lookup",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryImpressionJobsColumns[8], MemoryImpressionJobsColumns[5]},
+			},
+		},
+	}
 	// MemoryMaintenanceJobsColumns holds the columns for the "memory_maintenance_jobs" table.
 	MemoryMaintenanceJobsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1780,6 +1810,52 @@ var (
 			},
 		},
 	}
+	// MemoryObservationsColumns holds the columns for the "memory_observations" table.
+	MemoryObservationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "event_id", Type: field.TypeInt64},
+		{Name: "user_id", Type: field.TypeInt64},
+		{Name: "dimension", Type: field.TypeString},
+		{Name: "trait", Type: field.TypeString},
+		{Name: "detail", Type: field.TypeString},
+		{Name: "observed_at", Type: field.TypeTime},
+		{Name: "state", Type: field.TypeString},
+		{Name: "revision", Type: field.TypeInt64},
+	}
+	// MemoryObservationsTable holds the schema information for the "memory_observations" table.
+	MemoryObservationsTable = &schema.Table{
+		Name:       "memory_observations",
+		Columns:    MemoryObservationsColumns,
+		PrimaryKey: []*schema.Column{MemoryObservationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_observations_lookup",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryObservationsColumns[1], MemoryObservationsColumns[4], MemoryObservationsColumns[8]},
+			},
+		},
+	}
+	// MemoryObservationSourcesColumns holds the columns for the "memory_observation_sources" table.
+	MemoryObservationSourcesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "observation_id", Type: field.TypeUUID},
+		{Name: "message_id", Type: field.TypeInt64},
+	}
+	// MemoryObservationSourcesTable holds the schema information for the "memory_observation_sources" table.
+	MemoryObservationSourcesTable = &schema.Table{
+		Name:       "memory_observation_sources",
+		Columns:    MemoryObservationSourcesColumns,
+		PrimaryKey: []*schema.Column{MemoryObservationSourcesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_observation_sources_identity",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryObservationSourcesColumns[1], MemoryObservationSourcesColumns[2]},
+			},
+		},
+	}
 	// MemoryPortraitsColumns holds the columns for the "memory_portraits" table.
 	MemoryPortraitsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1800,6 +1876,60 @@ var (
 				Name:    "memory_portrait_subject",
 				Unique:  true,
 				Columns: []*schema.Column{MemoryPortraitsColumns[1], MemoryPortraitsColumns[2], MemoryPortraitsColumns[3]},
+			},
+		},
+	}
+	// MemoryPortraitRevisionsColumns holds the columns for the "memory_portrait_revisions" table.
+	MemoryPortraitRevisionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "user_id", Type: field.TypeInt64},
+		{Name: "observation_id", Type: field.TypeUUID},
+		{Name: "changed_at", Type: field.TypeTime},
+		{Name: "action", Type: field.TypeString},
+	}
+	// MemoryPortraitRevisionsTable holds the schema information for the "memory_portrait_revisions" table.
+	MemoryPortraitRevisionsTable = &schema.Table{
+		Name:       "memory_portrait_revisions",
+		Columns:    MemoryPortraitRevisionsColumns,
+		PrimaryKey: []*schema.Column{MemoryPortraitRevisionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_portrait_revisions_lookup",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryPortraitRevisionsColumns[4]},
+			},
+		},
+	}
+	// MemoryRelationshipsColumns holds the columns for the "memory_relationships" table.
+	MemoryRelationshipsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "event_id", Type: field.TypeInt64},
+		{Name: "sender_id", Type: field.TypeInt64},
+		{Name: "peer_id", Type: field.TypeInt64},
+		{Name: "message_id", Type: field.TypeInt64},
+		{Name: "target_message_id", Type: field.TypeInt64},
+		{Name: "kind", Type: field.TypeString},
+		{Name: "observed_at", Type: field.TypeTime},
+	}
+	// MemoryRelationshipsTable holds the schema information for the "memory_relationships" table.
+	MemoryRelationshipsTable = &schema.Table{
+		Name:       "memory_relationships",
+		Columns:    MemoryRelationshipsColumns,
+		PrimaryKey: []*schema.Column{MemoryRelationshipsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "memory_relationships_identity",
+				Unique:  true,
+				Columns: []*schema.Column{MemoryRelationshipsColumns[6], MemoryRelationshipsColumns[5]},
+			},
+			{
+				Name:    "memory_relationships_lookup",
+				Unique:  false,
+				Columns: []*schema.Column{MemoryRelationshipsColumns[1], MemoryRelationshipsColumns[2], MemoryRelationshipsColumns[9]},
 			},
 		},
 	}
@@ -2382,9 +2512,14 @@ var (
 		MemoryExtractionCursorsTable,
 		MemoryExtractionJobsTable,
 		MemoryFactSourcesTable,
+		MemoryImpressionJobsTable,
 		MemoryMaintenanceJobsTable,
 		MemoryMaintenanceRunsTable,
+		MemoryObservationsTable,
+		MemoryObservationSourcesTable,
 		MemoryPortraitsTable,
+		MemoryPortraitRevisionsTable,
+		MemoryRelationshipsTable,
 		MemoryReplacementsTable,
 		MemoryResearchParticipantsTable,
 		MemoryResearchStudiesTable,
