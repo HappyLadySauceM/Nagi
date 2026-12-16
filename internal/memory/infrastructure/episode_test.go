@@ -47,6 +47,13 @@ func TestEpisodeChain(t *testing.T) {
 		}
 		defer tx.Rollback(f.ctx)
 		b := domain.ExtractionBatch{Scope: domain.ExtractionScope{BotID: f.bot, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}, Messages: []domain.ExtractionSourceMessage{{ID: id, SenderID: actor, Text: body, CreatedAt: time.Now()}}, Analysis: &domain.TopicAnalysis{Signals: []domain.Signal{{Source: id, Action: "episode", Root: root, Scene: "游戏", Topic: "GTNH供电", Trait: trait, Detail: body}}}}
+		if actor == f.user && (trait == "问题" || trait == "结果") {
+			attr := "基地供电"
+			if trait == "问题" {
+				attr += "不足"
+			}
+			b.Analysis.Signals = append(b.Analysis.Signals, domain.Signal{Source: id, Action: "stage", Trait: attr, Scene: "游戏", Topic: "GTNH", Detail: body})
+		}
 		if err = publishTopic(f.ctx, tx, b); err != nil {
 			t.Fatal(err)
 		}
@@ -60,6 +67,10 @@ func TestEpisodeChain(t *testing.T) {
 	add(f.user+1, "结果", "已经解决了")
 	add(f.user, "尝试", "我换了涡轮")
 	add(f.user, "结果", "现在供电正常了")
+	var active int
+	if err := f.pool.QueryRow(f.ctx, "SELECT count(*) FROM memory_observations WHERE bot_id=$1 AND dimension='阶段状态' AND state='active'", f.bot).Scan(&active); err != nil || active != 1 {
+		t.Fatal(active, err)
+	}
 	q := contracts.PersonQuery{ProfileRequest: contracts.ProfileRequest{BotID: f.bot, Kind: "group", TargetID: f.group, UserID: f.user, ConversationID: f.conversation.String(), TriggerID: f.message(t, "之前是怎么解决的")}}
 	got, err := repo.RecallPerson(f.ctx, q)
 	if err != nil || len(got.Values) != 1 || got.Values[0].Value != "本人遇到：基地电不够；群友建议：可以试试涡轮；本人尝试：我换了涡轮；本人结果：现在供电正常了" {

@@ -14,6 +14,9 @@ import (
 )
 
 func episodeOrder(s domain.Signal) int {
+	if s.Action == "episode" && s.Trait == "结果" {
+		return 2
+	}
 	if s.Action == "episode" && s.Trait != "问题" {
 		return 1
 	}
@@ -112,4 +115,25 @@ func episodes(ctx context.Context, query impressionQuery, q contracts.PersonQuer
 	}
 	slices.Reverse(values)
 	return values, nil
+}
+
+// Retire the root stage only when a verified result carries a single matching update.
+// 当事人反馈结果且新旧属性唯一对应时，淘汰问题发生时的阶段。
+func supersedeProblemStage(ctx context.Context, tx *db.Tx, b domain.ExtractionBatch, s domain.Signal, user int64) error {
+	_, err := tx.Exec(ctx, `WITH stages AS (
+ SELECT o.id,o.trait,x.message_id,split_part(lower(o.trait),'：',3) AS attribute
+ FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
+ WHERE o.bot_id=$1 AND o.conversation_id=$2 AND o.event_id=$3 AND o.user_id=$4
+ AND x.message_id IN ($5,$6) AND o.dimension='阶段状态' AND o.state='active'),
+ matches AS (
+ SELECT prior.id FROM stages prior JOIN stages fresh
+ ON lower(split_part(prior.trait,'：',1))=lower(split_part(fresh.trait,'：',1))
+ AND lower(split_part(prior.trait,'：',2))=lower(split_part(fresh.trait,'：',2))
+ AND least(length(prior.attribute),length(fresh.attribute))>=2
+ AND (starts_with(prior.attribute,fresh.attribute) OR starts_with(fresh.attribute,prior.attribute))
+ WHERE prior.message_id=$5 AND fresh.message_id=$6)
+ UPDATE memory_observations SET state='superseded',revision=revision+1
+ WHERE id IN(SELECT id FROM matches) AND (SELECT count(*) FROM matches)=1`,
+		b.Scope.BotID, b.Scope.ConversationID, b.Scope.AuthorizationEventID, user, s.Root, s.Source)
+	return err
 }
