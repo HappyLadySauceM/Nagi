@@ -76,3 +76,16 @@ type LiveDecisionReader interface {
 	DecisionJobAccess(ctx context.Context, bot, job int64) (bool, error)
 	DecisionSourceAccess(ctx context.Context, bot int64, conversation string, message int64) (bool, error)
 }
+
+// Activity contains committed console metadata, never message bodies.
+// Activity 仅包含已提交的控制台元数据，不包含正文。
+type Activity struct {
+	Position                                                               int64
+	Conversation, Target, Kind, Name, Message, Job, Resource, Event, State string
+	At                                                                     time.Time
+	Budget                                                                 map[string]int
+}
+
+type ActivityReader interface {
+	ConsoleActivity(context.Context, int64, int64) ([]Activity, int64, error)
+}

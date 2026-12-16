@@ -77,8 +77,20 @@ func (w *LiveWakeup) listen(ctx context.Context, dsn string) {
 	if err != nil {
 		return
 	}
+	nextCleanup := time.Now()
 	for ctx.Err() == nil {
-		notification, err := conn.WaitForNotification(ctx)
+		if time.Now().After(nextCleanup) {
+			_, _ = conn.Exec(ctx, "DELETE FROM console_activity WHERE occurred_at<now()-interval '24 hours'")
+			nextCleanup = time.Now().Add(time.Minute)
+		}
+		wait, cancelWait := context.WithTimeout(ctx, time.Minute)
+		notification, err := conn.WaitForNotification(wait)
+		expired := wait.Err() == context.DeadlineExceeded
+		cancelWait()
+		if expired && err != nil && ctx.Err() == nil {
+
+			continue
+		}
 		if err != nil {
 			return
 		}

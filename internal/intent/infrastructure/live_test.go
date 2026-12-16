@@ -35,6 +35,10 @@ func TestLiveDecisionJournalAndScope(t *testing.T) {
 	t.Cleanup(func() {
 		exec(`DELETE FROM scope_policies p USING conversations c WHERE c.id=$1 AND p.bot_id=c.bot_id AND p.scope_type=c.kind AND p.scope_id=c.target_id`, conversation)
 	})
+	activity, position, err := repo.ConsoleActivity(ctx, bot, -1)
+	if err != nil || len(activity) == 0 || activity[0].Message == "" || activity[0].Event != "message.received" {
+		t.Fatalf("initial activity %v %v", activity, err)
+	}
 	start, err := repo.DecisionRunSnapshot(ctx, bot, contracts.LiveHistoryKey{})
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +58,10 @@ func TestLiveDecisionJournalAndScope(t *testing.T) {
 	}
 	if err := repo.AppendDecisionStep(ctx, task, id, 2, "context", contracts.LiveDecisionFacts{}); err == nil {
 		t.Fatal("conflicting event accepted")
+	}
+	delta, _, err := repo.ConsoleActivity(ctx, bot, position)
+	if err != nil || len(delta) != 2 || delta[0].Resource != id || delta[0].Job == "" || delta[0].Message != activity[0].Message {
+		t.Fatalf("run activity %v %v", delta, err)
 	}
 	batch, err := repo.DecisionRunBatch(ctx, bot, start.Position, start.Scope)
 	if err != nil || len(batch.Events) != 2 || batch.Events[0].RunID != id || batch.Events[0].Sequence != 1 || batch.Events[1].Sequence != 2 {

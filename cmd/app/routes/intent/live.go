@@ -26,6 +26,7 @@ const liveHeartbeat = 5 * time.Second
 
 type liveCursor struct {
 	Bot      int64
+	Activity int64
 	Position int64
 	Scope    string
 	Issued   int64
@@ -41,12 +42,12 @@ func cursorCipher(secret string) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func encodeCursor(box cipher.AEAD, bot, position int64, scope string, history contracts.LiveHistoryKey) (string, error) {
+func encodeCursor(box cipher.AEAD, bot, position, activity int64, scope string, history contracts.LiveHistoryKey) (string, error) {
 	nonce := make([]byte, box.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(liveCursor{Bot: bot, Position: position, Scope: scope, Issued: time.Now().Unix(), History: history})
+	raw, err := json.Marshal(liveCursor{Bot: bot, Position: position, Activity: activity, Scope: scope, Issued: time.Now().Unix(), History: history})
 	if err != nil {
 		return "", err
 	}
@@ -112,6 +113,11 @@ func validRunSelection(key string) bool {
 	}
 }
 
+func (h *Handler) accountConnected(bot int64) bool {
+	c, ok := h.svcCtx.Accounts.Lookup(bot)
+	return ok && c.Connected()
+}
+
 func (h *Handler) liveSnapshot(w http.ResponseWriter, r *http.Request) {
 	repo, bot, box, ok := h.liveAccess(w, r)
 	if !ok {
@@ -145,25 +151,32 @@ func (h *Handler) liveSnapshot(w http.ResponseWriter, r *http.Request) {
 	} else {
 		snapshot, err = repo.DecisionRunSnapshot(r.Context(), bot, page.History)
 	}
+	var activity []contracts.Activity
+	var position int64
+	if reader, ok := repo.(contracts.ActivityReader); ok && err == nil && page.History.RowKey == "" {
+		activity, position, err = reader.ConsoleActivity(r.Context(), bot, -1)
+	}
 	scope, scopeErr := repo.DecisionScope(r.Context(), bot)
 	if err != nil || scopeErr != nil || scope != snapshot.Scope || (page.Scope != "" && page.Scope != scope) || !h.accountAuditAllowed(r.Context(), bot) {
 		common.WriteFailure(w, http.StatusConflict, "decision history changed")
 		return
 	}
-	cursor, err := encodeCursor(box, bot, snapshot.Position, snapshot.Scope, contracts.LiveHistoryKey{})
+	cursor, err := encodeCursor(box, bot, snapshot.Position, position, snapshot.Scope, contracts.LiveHistoryKey{})
 	var next string
 	if err == nil && snapshot.Next.RowKey != "" {
-		next, err = encodeCursor(box, bot, 0, snapshot.Scope, snapshot.Next)
+		next, err = encodeCursor(box, bot, 0, 0, snapshot.Scope, snapshot.Next)
 	}
 	if err != nil {
 		common.WriteFailure(w, http.StatusServiceUnavailable, "cursor unavailable")
 		return
 	}
 	common.WriteSuccess(w, struct {
+		Activity     []contracts.Activity
+		Connected    bool
 		Rows         []contracts.DecisionLiveRow
 		Cursor, Next string
 		LeaseMS      int64
-	}{snapshot.Rows, cursor, next, liveLease.Milliseconds()})
+	}{activity, h.accountConnected(bot), snapshot.Rows, cursor, next, liveLease.Milliseconds()})
 }
 
 func (h *Handler) liveStream(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +239,7 @@ func (h *Handler) liveStream(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	var renewed time.Time
+	connected := h.accountConnected(bot)
 	for {
 		if !h.accountAuditAllowed(r.Context(), bot) {
 			_ = emit("reset", "", struct{}{})
@@ -233,12 +247,17 @@ func (h *Handler) liveStream(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		batch, err := repo.DecisionRunBatch(ctx, bot, cursor.Position, cursor.Scope)
+		var activity []contracts.Activity
+		if reader, ok := repo.(contracts.ActivityReader); ok && err == nil && !batch.Reset {
+			activity, cursor.Activity, err = reader.ConsoleActivity(ctx, bot, cursor.Activity)
+		}
+		online := h.accountConnected(bot)
 		cancel()
 		if err != nil || batch.Reset || !h.accountAuditAllowed(r.Context(), bot) {
 			_ = emit("reset", "", struct{}{})
 			return
 		}
-		if len(batch.Events) > 0 {
+		if len(activity) > 0 || connected != online || len(batch.Events) > 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			scope, err := repo.DecisionScope(ctx, bot)
 			cancel()
@@ -247,14 +266,17 @@ func (h *Handler) liveStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if len(batch.Events) > 0 || time.Since(renewed) >= liveHeartbeat {
-			id, err := encodeCursor(box, bot, batch.Position, batch.Scope, contracts.LiveHistoryKey{})
+		if len(activity) > 0 || connected != online || len(batch.Events) > 0 || time.Since(renewed) >= liveHeartbeat {
+			id, err := encodeCursor(box, bot, batch.Position, cursor.Activity, batch.Scope, contracts.LiveHistoryKey{})
 			if err != nil || emit("batch", id, struct {
-				Events  []contracts.DecisionRunEvent
-				LeaseMS int64
-			}{batch.Events, liveLease.Milliseconds()}) != nil {
+				Activity  []contracts.Activity
+				Connected bool
+				Events    []contracts.DecisionRunEvent
+				LeaseMS   int64
+			}{activity, online, batch.Events, liveLease.Milliseconds()}) != nil {
 				return
 			}
+			connected = online
 			renewed = time.Now()
 		}
 		cursor.Position = batch.Position

@@ -1,9 +1,10 @@
+import { activities } from './activity'
 import type { IntentRun, IntentRunNode, IntentRunEdge } from '../../lib/api/contracts'
 import { apiRequest } from '../../lib/api/client'
 import { asArray, asRecord, contractError, readNumber, readOptionalNumber, readString } from '../../lib/api/adapters/guard'
 
-export const RUN_SNAPSHOT = '/api/v1/intent/decision-runs/snapshot'
-export const RUN_STREAM = '/api/v1/intent/decision-runs/stream'
+export const RUN_SNAPSHOT = '/api/v1/live/snapshot'
+export const RUN_STREAM = '/api/v1/live/stream'
 
 export type RunEvent = ReturnType<typeof readEvent>
 export type RunRow = ReturnType<typeof readRow>
@@ -60,6 +61,7 @@ export async function loadRunSnapshot(botId: number, signal: AbortSignal, before
   else if (selected) params.set('selected', selected)
   const page = asRecord(await apiRequest(`${RUN_SNAPSHOT}?${params}`, { signal }), RUN_SNAPSHOT, 'snapshot')
   return {
+    activity: activities.parse(page.Activity), connected: page.Connected === true,
     rows: asArray(page.Rows, RUN_SNAPSHOT, 'Rows').map(readRow),
     cursor: readString(page, 'Cursor', RUN_SNAPSHOT),
     next: readString(page, 'Next', RUN_SNAPSHOT),
@@ -69,7 +71,7 @@ export async function loadRunSnapshot(botId: number, signal: AbortSignal, before
 
 export function readRunBatch(data: string) {
   const batch = asRecord(JSON.parse(data), RUN_STREAM, 'batch')
-  return { events: asArray(batch.Events, RUN_STREAM, 'Events').map(readEvent), lease: readLease(batch, RUN_STREAM) }
+  return { activity: activities.parse(batch.Activity), connected: batch.Connected === true, events: asArray(batch.Events, RUN_STREAM, 'Events').map(readEvent), lease: readLease(batch, RUN_STREAM) }
 }
 
 export function rowKey(row: RunRow) {
