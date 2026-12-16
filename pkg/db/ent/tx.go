@@ -30,6 +30,8 @@ type Tx struct {
 	AgentSendingPolicy *AgentSendingPolicyClient
 	// BotAccount is the client for interacting with the BotAccount builders.
 	BotAccount *BotAccountClient
+	// ConsoleActivity is the client for interacting with the ConsoleActivity builders.
+	ConsoleActivity *ConsoleActivityClient
 	// Contact is the client for interacting with the Contact builders.
 	Contact *ContactClient
 	// Conversation is the client for interacting with the Conversation builders.
@@ -283,6 +285,7 @@ func (tx *Tx) init() {
 	tx.AgentRunBudget = NewAgentRunBudgetClient(tx.config)
 	tx.AgentSendingPolicy = NewAgentSendingPolicyClient(tx.config)
 	tx.BotAccount = NewBotAccountClient(tx.config)
+	tx.ConsoleActivity = NewConsoleActivityClient(tx.config)
 	tx.Contact = NewContactClient(tx.config)
 	tx.Conversation = NewConversationClient(tx.config)
 	tx.ConversationDigest = NewConversationDigestClient(tx.config)

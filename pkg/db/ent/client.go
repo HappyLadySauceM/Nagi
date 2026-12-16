@@ -24,6 +24,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/consoleactivity"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
@@ -106,6 +107,8 @@ type Client struct {
 	AgentSendingPolicy *AgentSendingPolicyClient
 	// BotAccount is the client for interacting with the BotAccount builders.
 	BotAccount *BotAccountClient
+	// ConsoleActivity is the client for interacting with the ConsoleActivity builders.
+	ConsoleActivity *ConsoleActivityClient
 	// Contact is the client for interacting with the Contact builders.
 	Contact *ContactClient
 	// Conversation is the client for interacting with the Conversation builders.
@@ -239,6 +242,7 @@ func (c *Client) init() {
 	c.AgentRunBudget = NewAgentRunBudgetClient(c.config)
 	c.AgentSendingPolicy = NewAgentSendingPolicyClient(c.config)
 	c.BotAccount = NewBotAccountClient(c.config)
+	c.ConsoleActivity = NewConsoleActivityClient(c.config)
 	c.Contact = NewContactClient(c.config)
 	c.Conversation = NewConversationClient(c.config)
 	c.ConversationDigest = NewConversationDigestClient(c.config)
@@ -396,6 +400,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AgentRunBudget:                NewAgentRunBudgetClient(cfg),
 		AgentSendingPolicy:            NewAgentSendingPolicyClient(cfg),
 		BotAccount:                    NewBotAccountClient(cfg),
+		ConsoleActivity:               NewConsoleActivityClient(cfg),
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		ConversationDigest:            NewConversationDigestClient(cfg),
@@ -480,6 +485,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AgentRunBudget:                NewAgentRunBudgetClient(cfg),
 		AgentSendingPolicy:            NewAgentSendingPolicyClient(cfg),
 		BotAccount:                    NewBotAccountClient(cfg),
+		ConsoleActivity:               NewConsoleActivityClient(cfg),
 		Contact:                       NewContactClient(cfg),
 		Conversation:                  NewConversationClient(cfg),
 		ConversationDigest:            NewConversationDigestClient(cfg),
@@ -568,9 +574,9 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ConversationDigest, c.ForgottenMemory,
-		c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
-		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.ConsoleActivity, c.Contact, c.Conversation, c.ConversationDigest,
+		c.ForgottenMemory, c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall,
+		c.GroupTopic, c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
 		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
 		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
 		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
@@ -597,9 +603,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AIAuditArtifact, c.AIAuditEvent, c.AIAuditRun, c.AdminAuditLog,
 		c.AgentOutboundMessage, c.AgentRunBudget, c.AgentSendingPolicy, c.BotAccount,
-		c.Contact, c.Conversation, c.ConversationDigest, c.ForgottenMemory,
-		c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall, c.GroupTopic,
-		c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
+		c.ConsoleActivity, c.Contact, c.Conversation, c.ConversationDigest,
+		c.ForgottenMemory, c.ForgottenMemoryOrigin, c.GroupMember, c.GroupSourceRecall,
+		c.GroupTopic, c.GroupTopicInput, c.GroupTopicRoute, c.GroupTopicRouteCandidate,
 		c.InboundAttachment, c.IntentDecision, c.IntentDecisionRun,
 		c.IntentDecisionSnapshot, c.IntentDecisionStep, c.IntentInteraction,
 		c.IntentInteractionReceipt, c.IntentInteractionTurn, c.IntentPromptVersion,
@@ -639,6 +645,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AgentSendingPolicy.mutate(ctx, m)
 	case *BotAccountMutation:
 		return c.BotAccount.mutate(ctx, m)
+	case *ConsoleActivityMutation:
+		return c.ConsoleActivity.mutate(ctx, m)
 	case *ContactMutation:
 		return c.Contact.mutate(ctx, m)
 	case *ConversationMutation:
@@ -2107,6 +2115,139 @@ func (c *BotAccountClient) mutate(ctx context.Context, m *BotAccountMutation) (V
 		return (&BotAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown BotAccount mutation op: %q", m.Op())
+	}
+}
+
+// ConsoleActivityClient is a client for the ConsoleActivity schema.
+type ConsoleActivityClient struct {
+	config
+}
+
+// NewConsoleActivityClient returns a client for the ConsoleActivity from the given config.
+func NewConsoleActivityClient(c config) *ConsoleActivityClient {
+	return &ConsoleActivityClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `consoleactivity.Hooks(f(g(h())))`.
+func (c *ConsoleActivityClient) Use(hooks ...Hook) {
+	c.hooks.ConsoleActivity = append(c.hooks.ConsoleActivity, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `consoleactivity.Intercept(f(g(h())))`.
+func (c *ConsoleActivityClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ConsoleActivity = append(c.inters.ConsoleActivity, interceptors...)
+}
+
+// Create returns a builder for creating a ConsoleActivity entity.
+func (c *ConsoleActivityClient) Create() *ConsoleActivityCreate {
+	mutation := newConsoleActivityMutation(c.config, OpCreate)
+	return &ConsoleActivityCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ConsoleActivity entities.
+func (c *ConsoleActivityClient) CreateBulk(builders ...*ConsoleActivityCreate) *ConsoleActivityCreateBulk {
+	return &ConsoleActivityCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ConsoleActivityClient) MapCreateBulk(slice any, setFunc func(*ConsoleActivityCreate, int)) *ConsoleActivityCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ConsoleActivityCreateBulk{err: fmt.Errorf("calling to ConsoleActivityClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ConsoleActivityCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ConsoleActivityCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ConsoleActivity.
+func (c *ConsoleActivityClient) Update() *ConsoleActivityUpdate {
+	mutation := newConsoleActivityMutation(c.config, OpUpdate)
+	return &ConsoleActivityUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ConsoleActivityClient) UpdateOne(_m *ConsoleActivity) *ConsoleActivityUpdateOne {
+	mutation := newConsoleActivityMutation(c.config, OpUpdateOne, withConsoleActivity(_m))
+	return &ConsoleActivityUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ConsoleActivityClient) UpdateOneID(id int64) *ConsoleActivityUpdateOne {
+	mutation := newConsoleActivityMutation(c.config, OpUpdateOne, withConsoleActivityID(id))
+	return &ConsoleActivityUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ConsoleActivity.
+func (c *ConsoleActivityClient) Delete() *ConsoleActivityDelete {
+	mutation := newConsoleActivityMutation(c.config, OpDelete)
+	return &ConsoleActivityDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ConsoleActivityClient) DeleteOne(_m *ConsoleActivity) *ConsoleActivityDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ConsoleActivityClient) DeleteOneID(id int64) *ConsoleActivityDeleteOne {
+	builder := c.Delete().Where(consoleactivity.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ConsoleActivityDeleteOne{builder}
+}
+
+// Query returns a query builder for ConsoleActivity.
+func (c *ConsoleActivityClient) Query() *ConsoleActivityQuery {
+	return &ConsoleActivityQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeConsoleActivity},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ConsoleActivity entity by its id.
+func (c *ConsoleActivityClient) Get(ctx context.Context, id int64) (*ConsoleActivity, error) {
+	return c.Query().Where(consoleactivity.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ConsoleActivityClient) GetX(ctx context.Context, id int64) *ConsoleActivity {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ConsoleActivityClient) Hooks() []Hook {
+	return c.hooks.ConsoleActivity
+}
+
+// Interceptors returns the client interceptors.
+func (c *ConsoleActivityClient) Interceptors() []Interceptor {
+	return c.inters.ConsoleActivity
+}
+
+func (c *ConsoleActivityClient) mutate(ctx context.Context, m *ConsoleActivityMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ConsoleActivityCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ConsoleActivityUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ConsoleActivityUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ConsoleActivityDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ConsoleActivity mutation op: %q", m.Op())
 	}
 }
 
@@ -11167,9 +11308,9 @@ func (c *SystemSettingClient) mutate(ctx context.Context, m *SystemSettingMutati
 type (
 	hooks struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
-		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin, GroupMember,
-		GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		AgentRunBudget, AgentSendingPolicy, BotAccount, ConsoleActivity, Contact,
+		Conversation, ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin,
+		GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
 		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,
@@ -11187,9 +11328,9 @@ type (
 	}
 	inters struct {
 		AIAuditArtifact, AIAuditEvent, AIAuditRun, AdminAuditLog, AgentOutboundMessage,
-		AgentRunBudget, AgentSendingPolicy, BotAccount, Contact, Conversation,
-		ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin, GroupMember,
-		GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
+		AgentRunBudget, AgentSendingPolicy, BotAccount, ConsoleActivity, Contact,
+		Conversation, ConversationDigest, ForgottenMemory, ForgottenMemoryOrigin,
+		GroupMember, GroupSourceRecall, GroupTopic, GroupTopicInput, GroupTopicRoute,
 		GroupTopicRouteCandidate, InboundAttachment, IntentDecision, IntentDecisionRun,
 		IntentDecisionSnapshot, IntentDecisionStep, IntentInteraction,
 		IntentInteractionReceipt, IntentInteractionTurn, IntentPromptVersion,

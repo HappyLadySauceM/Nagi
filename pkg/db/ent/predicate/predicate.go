@@ -30,6 +30,9 @@ type AgentSendingPolicy func(*sql.Selector)
 // BotAccount is the predicate function for botaccount builders.
 type BotAccount func(*sql.Selector)
 
+// ConsoleActivity is the predicate function for consoleactivity builders.
+type ConsoleActivity func(*sql.Selector)
+
 // Contact is the predicate function for contact builders.
 type Contact func(*sql.Selector)
 

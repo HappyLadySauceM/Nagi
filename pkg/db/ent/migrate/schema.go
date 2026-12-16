@@ -278,6 +278,37 @@ var (
 		Columns:    BotAccountsColumns,
 		PrimaryKey: []*schema.Column{BotAccountsColumns[0]},
 	}
+	// ConsoleActivityColumns holds the columns for the "console_activity" table.
+	ConsoleActivityColumns = []*schema.Column{
+		{Name: "position", Type: field.TypeInt64, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "message_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "job_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "resource", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "state", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "budget", Type: field.TypeJSON, Nullable: true},
+		{Name: "occurred_at", Type: field.TypeTime, Default: schema.Expr("clock_timestamp()")},
+	}
+	// ConsoleActivityTable holds the schema information for the "console_activity" table.
+	ConsoleActivityTable = &schema.Table{
+		Name:       "console_activity",
+		Columns:    ConsoleActivityColumns,
+		PrimaryKey: []*schema.Column{ConsoleActivityColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "console_activity_bot",
+				Unique:  false,
+				Columns: []*schema.Column{ConsoleActivityColumns[1], ConsoleActivityColumns[0]},
+			},
+			{
+				Name:    "console_activity_expiry",
+				Unique:  false,
+				Columns: []*schema.Column{ConsoleActivityColumns[9]},
+			},
+		},
+	}
 	// ContactsColumns holds the columns for the "contacts" table.
 	ContactsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -2447,6 +2478,7 @@ var (
 		AgentRunBudgetsTable,
 		AgentSendingPoliciesTable,
 		BotAccountsTable,
+		ConsoleActivityTable,
 		ContactsTable,
 		ConversationsTable,
 		ConversationDigestsTable,
@@ -2548,6 +2580,9 @@ func init() {
 	}
 	BotAccountsTable.Annotation = &entsql.Annotation{
 		Table: "bot_accounts",
+	}
+	ConsoleActivityTable.Annotation = &entsql.Annotation{
+		Table: "console_activity",
 	}
 	ContactsTable.ForeignKeys[0].RefTable = BotAccountsTable
 	ContactsTable.Annotation = &entsql.Annotation{

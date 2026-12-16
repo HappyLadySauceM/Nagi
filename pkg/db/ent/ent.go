@@ -20,6 +20,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/consoleactivity"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
@@ -145,6 +146,7 @@ func checkColumn(t, c string) error {
 			agentrunbudget.Table:                agentrunbudget.ValidColumn,
 			agentsendingpolicy.Table:            agentsendingpolicy.ValidColumn,
 			botaccount.Table:                    botaccount.ValidColumn,
+			consoleactivity.Table:               consoleactivity.ValidColumn,
 			contact.Table:                       contact.ValidColumn,
 			conversation.Table:                  conversation.ValidColumn,
 			conversationdigest.Table:            conversationdigest.ValidColumn,

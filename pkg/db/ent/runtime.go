@@ -14,6 +14,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/consoleactivity"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
@@ -253,6 +254,12 @@ func init() {
 	botaccountDescNickname := botaccountFields[1].Descriptor()
 	// botaccount.DefaultNickname holds the default value on creation for the nickname field.
 	botaccount.DefaultNickname = botaccountDescNickname.Default.(string)
+	consoleactivityFields := nagi.ConsoleActivity{}.Fields()
+	_ = consoleactivityFields
+	// consoleactivityDescOccurredAt is the schema descriptor for occurred_at field.
+	consoleactivityDescOccurredAt := consoleactivityFields[9].Descriptor()
+	// consoleactivity.DefaultOccurredAt holds the default value on creation for the occurred_at field.
+	consoleactivity.DefaultOccurredAt = consoleactivityDescOccurredAt.Default.(func() time.Time)
 	contactFields := nagi.Contact{}.Fields()
 	_ = contactFields
 	// contactDescNickname is the schema descriptor for nickname field.
