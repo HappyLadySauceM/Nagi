@@ -209,3 +209,17 @@
 @media (prefers-reduced-motion: reduce) {
   button:enabled:active { scale: none; }
 }
+
+.studio-stage {
+  background-image: radial-gradient(ellipse 37% 88% at 50% 44%, hsl(var(--primary) / .13), transparent),
+    radial-gradient(ellipse 25% 65% at 61% 65%, rgb(143 114 252 / .09), transparent);
+}
+.studio-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(hsl(var(--foreground) / .13) .8px, transparent 1px) center / 17px 17px;
+  mask-image: radial-gradient(ellipse 35% 62% at 50% 45%, black, transparent);
+}

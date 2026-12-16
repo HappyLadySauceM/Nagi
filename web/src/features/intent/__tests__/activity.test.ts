@@ -26,3 +26,26 @@ it('续传和新快照重叠时只保留一次，按提交位置截取最新记�
   expect(merged[0]).not.toHaveProperty('rawText')
   expect(activities.parse(null)).toEqual([])
 })
+
+it('仅在 QQ 回执确认后标记送达', async () => {
+  const { activityTitle } = await import('../activity')
+  const row = activities.parse([
+    {
+      Position: 1,
+      Conversation: 'chat',
+      Target: '100',
+      Kind: 'group',
+      Name: '',
+      Message: '1',
+      Job: '2',
+      Resource: '3',
+      Event: 'delivery.updated',
+      State: 'sending',
+      At: '',
+      Budget: null,
+    },
+  ])[0]
+  expect(activityTitle(row)).toBe('正在发送')
+  expect(activityTitle({ ...row, State: 'sent' })).toBe('已送达 QQ')
+  expect(activityTitle({ ...row, State: 'failed' })).toBe('处理失败')
+})

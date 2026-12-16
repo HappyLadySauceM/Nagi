@@ -73,7 +73,7 @@ export function KpiCards({ metrics, isLoading, isError }: KpiCardsProps) {
     >
       <KpiCard
         label="近 24 小时消息"
-        hint="messages_24h 聚合计数"
+        hint="来自当前账号的会话"
         value={resolve(metrics?.messages24h)}
         isLoading={isLoading}
         icon={MessagesSquare}
