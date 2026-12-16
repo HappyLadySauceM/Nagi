@@ -1,3 +1,5 @@
+import { useId } from 'react'
+import { motion } from 'motion/react'
 import type { DirectoryTab } from '../../../lib/search-params'
 import { cn } from '../../../lib/utils'
 
@@ -23,6 +25,7 @@ const TAB_LABELS: Record<DirectoryTab, string> = {
 export function DirectoryTabs({ tab, onTabChange, friendCount, groupCount }: DirectoryTabsProps) {
   const tabs: DirectoryTab[] = ['friends', 'groups']
 
+  const group = useId()
   return (
     <div
       role="tablist"
@@ -40,12 +43,14 @@ export function DirectoryTabs({ tab, onTabChange, friendCount, groupCount }: Dir
             aria-selected={active}
             onClick={() => onTabChange(value)}
             className={cn(
-              'flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-2 text-body transition-colors duration-150',
+              'relative isolate flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-2 text-body transition-colors duration-150',
               active
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'text-primary'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
+            {active && <motion.span aria-hidden layoutId={group} className="tab-surface absolute inset-0 -z-10 rounded-lg"
+              transition={{ type: 'spring', stiffness: 425, damping: 28 }} />}
             {TAB_LABELS[value]}
             {count !== undefined ? (
               <span

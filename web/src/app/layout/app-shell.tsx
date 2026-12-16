@@ -19,7 +19,7 @@ export function AppShell() {
   }, [collapsed])
 
   return (
-    <div className="min-h-screen">
+    <div className="console-canvas min-h-screen">
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
 
       <div
@@ -37,9 +37,9 @@ export function AppShell() {
             ) : (
               <motion.div
                 key={pathname}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
+                transition={{ duration: 0.23, ease: 'easeOut' }}
               >
                 <Outlet />
               </motion.div>

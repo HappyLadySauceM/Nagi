@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
+import { MotionConfig } from 'motion/react'
 import { ThemeProvider } from '../components/theme-provider'
 import { useTheme } from '../components/theme-context'
 import { TooltipProvider } from '../components/ui/tooltip'
@@ -27,12 +28,12 @@ function AppToaster() {
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
+      <MotionConfig reducedMotion="user"><ThemeProvider>
         <TooltipProvider delayDuration={180}>
           <AccountProvider>{children}</AccountProvider>
           <AppToaster />
         </TooltipProvider>
-      </ThemeProvider>
+      </ThemeProvider></MotionConfig>
     </QueryClientProvider>
   )
 }

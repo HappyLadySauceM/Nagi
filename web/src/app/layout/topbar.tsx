@@ -74,7 +74,7 @@ export function Topbar() {
     : isLoading
       ? { tone: 'unknown', label: '检测账号' }
       : connected
-        ? { tone: 'ok', label: `${accounts.length} 个账号在线` }
+        ? { tone: 'ok', label: `${accounts.filter(a => a.connected).length} 个账号在线` }
         : { tone: 'warn', label: '账号未连接' }
 
   const databaseState: { tone: StatusTone; label: string } = dbConfigured
@@ -90,7 +90,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background">
+    <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-2 px-3 sm:px-5 lg:px-7">
         <MobileNav />
 
