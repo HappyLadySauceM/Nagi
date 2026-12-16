@@ -1813,6 +1813,7 @@ var (
 		{Name: "id", Type: field.TypeUUID},
 		{Name: "observation_id", Type: field.TypeUUID},
 		{Name: "message_id", Type: field.TypeInt64},
+		{Name: "retained_platform_id", Type: field.TypeInt64, Nullable: true},
 	}
 	// MemoryObservationSourcesTable holds the schema information for the "memory_observation_sources" table.
 	MemoryObservationSourcesTable = &schema.Table{

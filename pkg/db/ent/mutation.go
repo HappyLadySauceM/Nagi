@@ -50414,16 +50414,18 @@ func (m *MemoryObservationMutation) ResetEdge(name string) error {
 // MemoryObservationSourceMutation represents an operation that mutates the MemoryObservationSource nodes in the graph.
 type MemoryObservationSourceMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *uuid.UUID
-	observation_id *uuid.UUID
-	message_id     *int64
-	addmessage_id  *int64
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*MemoryObservationSource, error)
-	predicates     []predicate.MemoryObservationSource
+	op                      Op
+	typ                     string
+	id                      *uuid.UUID
+	observation_id          *uuid.UUID
+	message_id              *int64
+	addmessage_id           *int64
+	retained_platform_id    *int64
+	addretained_platform_id *int64
+	clearedFields           map[string]struct{}
+	done                    bool
+	oldValue                func(context.Context) (*MemoryObservationSource, error)
+	predicates              []predicate.MemoryObservationSource
 }
 
 var _ ent.Mutation = (*MemoryObservationSourceMutation)(nil)
@@ -50622,6 +50624,76 @@ func (m *MemoryObservationSourceMutation) ResetMessageID() {
 	m.addmessage_id = nil
 }
 
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (m *MemoryObservationSourceMutation) SetRetainedPlatformID(i int64) {
+	m.retained_platform_id = &i
+	m.addretained_platform_id = nil
+}
+
+// RetainedPlatformID returns the value of the "retained_platform_id" field in the mutation.
+func (m *MemoryObservationSourceMutation) RetainedPlatformID() (r int64, exists bool) {
+	v := m.retained_platform_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRetainedPlatformID returns the old "retained_platform_id" field's value of the MemoryObservationSource entity.
+// If the MemoryObservationSource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MemoryObservationSourceMutation) OldRetainedPlatformID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRetainedPlatformID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRetainedPlatformID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRetainedPlatformID: %w", err)
+	}
+	return oldValue.RetainedPlatformID, nil
+}
+
+// AddRetainedPlatformID adds i to the "retained_platform_id" field.
+func (m *MemoryObservationSourceMutation) AddRetainedPlatformID(i int64) {
+	if m.addretained_platform_id != nil {
+		*m.addretained_platform_id += i
+	} else {
+		m.addretained_platform_id = &i
+	}
+}
+
+// AddedRetainedPlatformID returns the value that was added to the "retained_platform_id" field in this mutation.
+func (m *MemoryObservationSourceMutation) AddedRetainedPlatformID() (r int64, exists bool) {
+	v := m.addretained_platform_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (m *MemoryObservationSourceMutation) ClearRetainedPlatformID() {
+	m.retained_platform_id = nil
+	m.addretained_platform_id = nil
+	m.clearedFields[memoryobservationsource.FieldRetainedPlatformID] = struct{}{}
+}
+
+// RetainedPlatformIDCleared returns if the "retained_platform_id" field was cleared in this mutation.
+func (m *MemoryObservationSourceMutation) RetainedPlatformIDCleared() bool {
+	_, ok := m.clearedFields[memoryobservationsource.FieldRetainedPlatformID]
+	return ok
+}
+
+// ResetRetainedPlatformID resets all changes to the "retained_platform_id" field.
+func (m *MemoryObservationSourceMutation) ResetRetainedPlatformID() {
+	m.retained_platform_id = nil
+	m.addretained_platform_id = nil
+	delete(m.clearedFields, memoryobservationsource.FieldRetainedPlatformID)
+}
+
 // Where appends a list predicates to the MemoryObservationSourceMutation builder.
 func (m *MemoryObservationSourceMutation) Where(ps ...predicate.MemoryObservationSource) {
 	m.predicates = append(m.predicates, ps...)
@@ -50656,12 +50728,15 @@ func (m *MemoryObservationSourceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MemoryObservationSourceMutation) Fields() []string {
-	fields := make([]string, 0, 2)
+	fields := make([]string, 0, 3)
 	if m.observation_id != nil {
 		fields = append(fields, memoryobservationsource.FieldObservationID)
 	}
 	if m.message_id != nil {
 		fields = append(fields, memoryobservationsource.FieldMessageID)
+	}
+	if m.retained_platform_id != nil {
+		fields = append(fields, memoryobservationsource.FieldRetainedPlatformID)
 	}
 	return fields
 }
@@ -50675,6 +50750,8 @@ func (m *MemoryObservationSourceMutation) Field(name string) (ent.Value, bool) {
 		return m.ObservationID()
 	case memoryobservationsource.FieldMessageID:
 		return m.MessageID()
+	case memoryobservationsource.FieldRetainedPlatformID:
+		return m.RetainedPlatformID()
 	}
 	return nil, false
 }
@@ -50688,6 +50765,8 @@ func (m *MemoryObservationSourceMutation) OldField(ctx context.Context, name str
 		return m.OldObservationID(ctx)
 	case memoryobservationsource.FieldMessageID:
 		return m.OldMessageID(ctx)
+	case memoryobservationsource.FieldRetainedPlatformID:
+		return m.OldRetainedPlatformID(ctx)
 	}
 	return nil, fmt.Errorf("unknown MemoryObservationSource field %s", name)
 }
@@ -50711,6 +50790,13 @@ func (m *MemoryObservationSourceMutation) SetField(name string, value ent.Value)
 		}
 		m.SetMessageID(v)
 		return nil
+	case memoryobservationsource.FieldRetainedPlatformID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRetainedPlatformID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown MemoryObservationSource field %s", name)
 }
@@ -50722,6 +50808,9 @@ func (m *MemoryObservationSourceMutation) AddedFields() []string {
 	if m.addmessage_id != nil {
 		fields = append(fields, memoryobservationsource.FieldMessageID)
 	}
+	if m.addretained_platform_id != nil {
+		fields = append(fields, memoryobservationsource.FieldRetainedPlatformID)
+	}
 	return fields
 }
 
@@ -50732,6 +50821,8 @@ func (m *MemoryObservationSourceMutation) AddedField(name string) (ent.Value, bo
 	switch name {
 	case memoryobservationsource.FieldMessageID:
 		return m.AddedMessageID()
+	case memoryobservationsource.FieldRetainedPlatformID:
+		return m.AddedRetainedPlatformID()
 	}
 	return nil, false
 }
@@ -50748,6 +50839,13 @@ func (m *MemoryObservationSourceMutation) AddField(name string, value ent.Value)
 		}
 		m.AddMessageID(v)
 		return nil
+	case memoryobservationsource.FieldRetainedPlatformID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRetainedPlatformID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown MemoryObservationSource numeric field %s", name)
 }
@@ -50755,7 +50853,11 @@ func (m *MemoryObservationSourceMutation) AddField(name string, value ent.Value)
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *MemoryObservationSourceMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(memoryobservationsource.FieldRetainedPlatformID) {
+		fields = append(fields, memoryobservationsource.FieldRetainedPlatformID)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -50768,6 +50870,11 @@ func (m *MemoryObservationSourceMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *MemoryObservationSourceMutation) ClearField(name string) error {
+	switch name {
+	case memoryobservationsource.FieldRetainedPlatformID:
+		m.ClearRetainedPlatformID()
+		return nil
+	}
 	return fmt.Errorf("unknown MemoryObservationSource nullable field %s", name)
 }
 
@@ -50780,6 +50887,9 @@ func (m *MemoryObservationSourceMutation) ResetField(name string) error {
 		return nil
 	case memoryobservationsource.FieldMessageID:
 		m.ResetMessageID()
+		return nil
+	case memoryobservationsource.FieldRetainedPlatformID:
+		m.ResetRetainedPlatformID()
 		return nil
 	}
 	return fmt.Errorf("unknown MemoryObservationSource field %s", name)

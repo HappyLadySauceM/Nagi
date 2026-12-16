@@ -37,6 +37,7 @@ func (MemoryObservationSource) Fields() []ent.Field {
 		field.UUID("id", uuid.UUID{}),
 		field.UUID("observation_id", uuid.UUID{}),
 		field.Int64("message_id"),
+		field.Int64("retained_platform_id").Optional().Nillable(),
 	}
 }
 func (MemoryObservationSource) Indexes() []ent.Index {

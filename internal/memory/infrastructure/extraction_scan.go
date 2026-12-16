@@ -16,7 +16,9 @@ const eligibleExtractionMessageSQL = `
 		OR m.created_at>statement_timestamp()-make_interval(days=>(
 			SELECT (payload #>> '{Messages,RetentionDays}')::int FROM system_settings WHERE id=1)))
 	AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
-	AND NOT EXISTS(SELECT 1 FROM group_source_recalls r WHERE c.kind='group'
+ AND ` + notForgottenSQL
+
+const notForgottenSQL = `NOT EXISTS(SELECT 1 FROM group_source_recalls r WHERE c.kind='group'
 		AND r.bot_id=m.bot_id AND r.group_id=c.target_id AND r.platform_message_id=m.platform_message_id AND r.sender_id=m.sender_id)
 	AND NOT EXISTS(SELECT 1 FROM private_source_recalls r WHERE c.kind='private'
 		AND r.bot_id=m.bot_id AND r.peer_id=c.target_id AND r.platform_message_id=m.platform_message_id)

@@ -14,6 +14,7 @@ var ErrLearningComparisonIncomplete = errors.New("memory: learning comparison in
 // when the source message has already been removed by retention.
 // ExtractionJob 是一条记忆提取任务；来源消息被留存清理后 MessageID 为零。
 type ExtractionJob struct {
+	SocialOnly                      bool
 	BatchID, BatchSources           string
 	InputTokens, Signals, BatchSize int
 	ID                              string

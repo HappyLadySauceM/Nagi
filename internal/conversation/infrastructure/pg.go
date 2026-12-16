@@ -986,6 +986,28 @@ func (r *Repo) PurgeBefore(ctx context.Context, before time.Time, limit int) (in
 	) SELECT pg_notify('intent_live',bot_id::text) FROM changed`, selected); err != nil {
 		return 0, err
 	}
+	// Retain only categorical summaries, plus the source key needed for later recalls.
+	// 删除原文时同步清除自由摘录，仅保留分类摘要和撤回核验所需标识。
+	if _, err := tx.Exec(ctx, `WITH expired AS (
+ UPDATE memory_observation_sources x SET retained_platform_id=CASE WHEN
+ NOT EXISTS(SELECT FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
+ AND NOT EXISTS(SELECT FROM memories f JOIN memory_shared_preferences p ON p.memory_id=f.memory_id WHERE f.source_message_id=m.id AND p.disabled)
+ THEN m.platform_message_id END
+ FROM messages m WHERE m.id=x.message_id AND m.id IN(SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb))
+ RETURNING x.observation_id)
+ UPDATE memory_observations o SET revision=revision+1,
+ trait=CASE WHEN dimension='阶段状态' THEN '已过期'
+ WHEN dimension='情景记忆' THEN
+ (CASE split_part(trait,'：',1) WHEN '游戏' THEN '游戏' WHEN '项目' THEN '项目' ELSE '其他' END)
+ ||'：'||coalesce(substring(split_part(trait,'：',2) from '(供电|存档|升级|配置|部署|构建|联机|进度|网络|安装|测试|性能|设备|任务)'), '过往讨论')
+ ||'：'||coalesce(substring(split_part(trait,'：',3) from '^(问题|建议|尝试|结果)$'),'记录')
+ ||CASE WHEN split_part(trait,'：',4) ~ '^[a-f0-9-]{36}$' THEN '：'||split_part(trait,'：',4) ELSE '' END
+ ELSE trait END,
+ detail=CASE WHEN dimension='情景记忆' THEN CASE split_part(trait,'：',3)
+ WHEN '问题' THEN '曾遇到困难' WHEN '建议' THEN '曾提出建议' WHEN '尝试' THEN '尝试过处理' ELSE '有过反馈，具体结果不详' END ELSE '' END
+ WHERE o.id IN(SELECT observation_id FROM expired)`, selected); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM message_jobs WHERE incoming_message_id IN(SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb))`, selected); err != nil {
 		return 0, err
 	}

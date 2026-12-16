@@ -131,3 +131,38 @@ export function ObservationManager({ data, botId, path }: { data: SocialView, bo
     </section>
   )
 }
+
+export function EpisodeTimeline({ data, onLocate }: {
+  data: SocialView
+  onLocate?: (conversation: string, message: string) => void
+}) {
+  const threads = new Map<string, Observation[]>()
+  for (const row of data.observations) {
+    if (row.dimension !== '情景记忆') continue
+    const root = row.trait.split('：')[3] || row.id
+    const steps = threads.get(root) ?? []
+    steps.push(row)
+    threads.set(root, steps)
+  }
+  if (!threads.size) return null
+  return <section aria-label="共同经历" className="space-y-3">
+    <h3 className="font-medium">共同经历</h3>
+    {[...threads].map(([id, rows]) => (
+      <article key={id} className="rounded-lg border p-3 text-sm">
+        <h4 className="font-medium">{rows[0].trait.split('：').slice(0, 2).join(' · ')} · {rows[0].kind === 'group' ? '群' : '私聊'} {rows[0].target}</h4>
+        <ol className="mt-2 divide-y">
+          {[...rows].reverse().map(step => (
+            <li key={step.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="rounded bg-muted px-2 py-1 text-meta">{step.trait.split('：')[2]}</span>
+              <div className="min-w-0 flex-1 break-words">
+                <p>{step.detail}</p>
+                <p className="text-meta text-muted-foreground">{step.user} · {formatDateTime(step.at)}</p>
+              </div>
+              {onLocate && step.message && <Button variant="ghost" size="sm" onClick={() => onLocate(step.conversation, step.message)}>定位对话</Button>}
+            </li>
+          ))}
+        </ol>
+      </article>
+    ))}
+  </section>
+}

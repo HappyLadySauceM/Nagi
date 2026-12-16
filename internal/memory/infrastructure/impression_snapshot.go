@@ -28,9 +28,11 @@ func readImpression(ctx context.Context, query impressionQuery, in contracts.Pro
 	var raw []byte
 	err := query(ctx, `WITH signals AS (
  SELECT o.id,o.trait,o.revision,o.observed_at AS at,md5(trim(s.body)) AS digest`+liveObservations+`
- AND o.dimension<>'阶段状态' AND s.kind=$5 AND s.target_id=$6 AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500),
+ AND o.dimension NOT IN ('阶段状态','情景记忆') AND s.kind=$5 AND s.target_id=$6 AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500),
  peers(g,c,u,p,sent,received,days,last_at,mid,help,humor,groups) AS (`+relationQuery+`)
  SELECT json_build_object('signals',(SELECT json_agg(signals ORDER BY at DESC,id) FROM signals),
+ 'help',EXISTS(SELECT FROM peers WHERE p=$1::bigint::text AND help>=2 AND days>=2),
+ 'joke',EXISTS(SELECT FROM peers WHERE p=$1::bigint::text AND humor>=2 AND days>=2),
  'familiar',EXISTS(SELECT FROM peers WHERE g=$6::bigint::text AND p=$1::bigint::text AND days>=3 AND least(sent,received)>=3))
  FROM conversations WHERE id::text=$4 AND kind=$5 AND target_id=$6 AND bot_id=$1`, in.BotID, "personal", in.UserID, in.ConversationID, in.Kind, in.TargetID).Scan(&raw)
 	if err == sql.ErrNoRows {
@@ -45,7 +47,7 @@ func readImpression(ctx context.Context, query impressionQuery, in contracts.Pro
 			At                time.Time
 			Revision          int64
 		}
-		Familiar bool
+		Familiar, Help, Joke bool
 	}
 	if err = json.Unmarshal(raw, &data); err != nil {
 		return out, err
@@ -62,13 +64,19 @@ func readImpression(ctx context.Context, query impressionQuery, in contracts.Pro
 	view := domain.SummarizeBehavior(rows, false, time.Now())
 	text := view.Summary
 	if data.Familiar {
-		text += "对方在本群与你经常互动。"
+		out.Relation += "对方在本群与你经常互动。"
 	}
-	if text == "" {
+	if data.Help {
+		out.Relation += "对方曾多次主动帮忙，可以就相关细节请教对方。"
+	}
+	if data.Joke {
+		out.Relation += "对方曾与你开玩笑，轻松话题可顺势接梗。"
+	}
+	if text == "" && out.Relation == "" {
 		return out, nil
 	}
 	out.Text = text + view.Guidance
-	out.Intent = "仅辅助理解语气，不改变参与条件。" + text
-	out.Version = fmt.Sprintf("%x", sha256.Sum256(append(raw, out.Text...)))
+	out.Intent = "仅辅助理解语气，不改变参与条件。" + text + out.Relation
+	out.Version = fmt.Sprintf("%x", sha256.Sum256(append(raw, (out.Text+out.Relation)...)))
 	return out, nil
 }

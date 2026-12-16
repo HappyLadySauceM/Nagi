@@ -98,3 +98,23 @@ it('画像不展示记忆，历史归档记忆按需读取，关闭抽屉后保�
   await screen.findByText('游戏偏好原文')
   expect(screen.queryByText('旧设备')).toBeNull()
 })
+
+it('共同经历按原问题分组，原文过期后保留摘要并隐藏定位入口', async () => {
+  const step = { user: '42', conversation: 'conv', target: '300', kind: 'group', dimension: '情景记忆', revision: 1 }
+  const observations = [
+    { ...step, id: 'b', message: '2', at: '2026-12-02T12:00:00Z', trait: '游戏：供电：建议：a', detail: '可以试试涡轮', user: '43' },
+    { ...step, id: 'a', message: '', at: '2026-12-01T12:00:00Z', trait: '游戏：供电：问题', detail: '曾遇到困难' },
+  ]
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    code: 200, message: 'success',
+    data: { active: 0, archived: 0, total: 0, capacity: 48, items: [], social: { summary: '', guidance: '', observations } },
+  }), { headers: { 'Content-Type': 'application/json' } })))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ContactTabs botId={12} id={42} kind="personal" /></QueryClientProvider>)
+  fireEvent.click(screen.getByText('记忆条目'))
+  const timeline = await screen.findByRole('region', { name: '共同经历' })
+  expect(timeline.querySelectorAll('article')).toHaveLength(1)
+  expect(timeline.textContent).toMatch(/曾遇到困难.*可以试试涡轮/)
+  expect(screen.getAllByText('定位对话')).toHaveLength(1)
+  expect(screen.queryByText('暂无当前记忆')).toBeNull()
+})

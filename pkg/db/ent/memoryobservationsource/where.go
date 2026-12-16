@@ -63,6 +63,11 @@ func MessageID(v int64) predicate.MemoryObservationSource {
 	return predicate.MemoryObservationSource(sql.FieldEQ(FieldMessageID, v))
 }
 
+// RetainedPlatformID applies equality check predicate on the "retained_platform_id" field. It's identical to RetainedPlatformIDEQ.
+func RetainedPlatformID(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldEQ(FieldRetainedPlatformID, v))
+}
+
 // ObservationIDEQ applies the EQ predicate on the "observation_id" field.
 func ObservationIDEQ(v uuid.UUID) predicate.MemoryObservationSource {
 	return predicate.MemoryObservationSource(sql.FieldEQ(FieldObservationID, v))
@@ -141,6 +146,56 @@ func MessageIDLT(v int64) predicate.MemoryObservationSource {
 // MessageIDLTE applies the LTE predicate on the "message_id" field.
 func MessageIDLTE(v int64) predicate.MemoryObservationSource {
 	return predicate.MemoryObservationSource(sql.FieldLTE(FieldMessageID, v))
+}
+
+// RetainedPlatformIDEQ applies the EQ predicate on the "retained_platform_id" field.
+func RetainedPlatformIDEQ(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldEQ(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDNEQ applies the NEQ predicate on the "retained_platform_id" field.
+func RetainedPlatformIDNEQ(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldNEQ(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDIn applies the In predicate on the "retained_platform_id" field.
+func RetainedPlatformIDIn(vs ...int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldIn(FieldRetainedPlatformID, vs...))
+}
+
+// RetainedPlatformIDNotIn applies the NotIn predicate on the "retained_platform_id" field.
+func RetainedPlatformIDNotIn(vs ...int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldNotIn(FieldRetainedPlatformID, vs...))
+}
+
+// RetainedPlatformIDGT applies the GT predicate on the "retained_platform_id" field.
+func RetainedPlatformIDGT(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldGT(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDGTE applies the GTE predicate on the "retained_platform_id" field.
+func RetainedPlatformIDGTE(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldGTE(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDLT applies the LT predicate on the "retained_platform_id" field.
+func RetainedPlatformIDLT(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldLT(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDLTE applies the LTE predicate on the "retained_platform_id" field.
+func RetainedPlatformIDLTE(v int64) predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldLTE(FieldRetainedPlatformID, v))
+}
+
+// RetainedPlatformIDIsNil applies the IsNil predicate on the "retained_platform_id" field.
+func RetainedPlatformIDIsNil() predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldIsNull(FieldRetainedPlatformID))
+}
+
+// RetainedPlatformIDNotNil applies the NotNil predicate on the "retained_platform_id" field.
+func RetainedPlatformIDNotNil() predicate.MemoryObservationSource {
+	return predicate.MemoryObservationSource(sql.FieldNotNull(FieldRetainedPlatformID))
 }
 
 // And groups predicates with the AND operator between them.

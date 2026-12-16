@@ -393,16 +393,21 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		})
 	}
 
-	var impression string
+	var impression, relation string
 	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && len(materials.Subjects) == 0 && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
 		req := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
 		readCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		snapshot, err := reader.ImpressionSnapshot(readCtx, req)
 		cancel()
-		if err == nil && snapshot.Text != "" {
+		if err == nil && (snapshot.Text != "" || snapshot.Relation != "") {
 			memorycontracts.TrackImpression(ctx, reader, req, snapshot)
 			observability.SuppressContent(ctx)
-			impression = "[当前发言人的交流印象，仅参考语气和详略。以本轮明确要求为准，不复述画像，不据此认定事实或主动插话] " + snapshot.Text
+			if snapshot.Relation != "" {
+				relation = "[仅用于调整语气，不推断私人关系或披露统计] " + snapshot.Relation
+			}
+			if snapshot.Text != "" {
+				impression = "[当前发言人的交流印象，仅参考语气和详略。以本轮明确要求为准，不复述画像，不据此认定事实或主动插话] " + snapshot.Text
+			}
 		}
 	}
 	if len(memorycontracts.ReadDependencies(ctx)) > 0 && intentcontracts.ReplyInputDisclosure(ctx) == nil && task.ReplyPlan != nil {
@@ -439,9 +444,15 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	if r.budget != nil {
 		limits := r.budget(ctx, task)
+		if limits.Meter.Count(relation) > contextbudget.Share(limits.Available, limits.Config.RelationPercent) {
+			relation = ""
+		}
 		limits.fit(&materials, &promptMemories, &promptProfile, &impression)
 	}
 	messages, replyPrompt := r.buildMessages(ctx, task, history, promptMemories, marker, currentSegments, mentionNames, promptProfile, identities, materials)
+	if relation != "" {
+		impression += relation
+	}
 	if impression != "" {
 		messages = slices.Insert(messages, 1, domain.ChatMessage{Role: "user", Content: impression})
 	}

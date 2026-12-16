@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"regexp"
+	"strings"
 	"time"
 
 	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
@@ -11,7 +12,7 @@ import (
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-var personQuestion = regexp.MustCompile("游戏|玩到|阶段|时期|进度|基地|供电|项目|喜欢|爱好|偏好|还记得|他呢|她呢")
+var personQuestion = regexp.MustCompile("游戏|玩到|阶段|时期|进度|基地|供电|项目|喜欢|爱好|偏好|经历|后来|上次|解决|怎么弄|还记得|他呢|她呢")
 
 // Resolve the subject against the original message before exposing any facts.
 // 在披露事实前按原始消息核对查询对象。
@@ -60,7 +61,11 @@ func (r *Replier) personMaterials(ctx context.Context, t intent.Task, p scope.Po
 		subject.Source = agent.MaterialSpeaker
 	}
 	for _, v := range result.Values {
-		subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: v.Category, Value: v.Value, EvidenceKind: "self_report"})
+		kind := "self_report"
+		if strings.HasPrefix(v.Category, "情景：") {
+			kind = "episode"
+		}
+		subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: v.Category, Value: v.Value, EvidenceKind: kind})
 	}
 	if len(result.Values) == 0 {
 		subject.Outcome = agent.MaterialNoMatch

@@ -17,7 +17,7 @@ type TopicLine struct {
 	PriorFact  string
 }
 type Signal struct {
-	Source                                    int64
+	Source, Root                              int64
 	Trait, Detail, Scene, Topic, Action, Fact string
 }
 type TopicAnalysis struct {
