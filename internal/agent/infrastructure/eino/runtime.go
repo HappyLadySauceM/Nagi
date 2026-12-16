@@ -354,7 +354,21 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if err != nil {
 		return contracts.Result{}, fmt.Errorf("agent: build eino agent: %w", err)
 	}
-	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: req.PlainReply})
+	onText := req.OnText
+	stream := req.PlainReply
+	if req.OnDraft != nil && exposed == 0 && !hasImages && !observability.ContentSuppressed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
+		stream = true
+		onText = func(chunk string) error {
+			if req.OnText != nil {
+				if err := req.OnText(chunk); err != nil {
+					return err
+				}
+			}
+			req.OnDraft(chunk)
+			return nil
+		}
+	}
+	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: stream})
 
 	opts := make([]adk.AgentRunOption, 0, 3)
 	type replyDelivered string
@@ -407,6 +421,16 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			break
 		}
 		if event.Err != nil {
+			// A provider may explicitly reject streaming. Retry only before any generated content or tool call.
+			// 仅在服务明确拒绝流式且尚未生成正文、未使用工具时重试普通请求。
+			detail := strings.ToLower(event.Err.Error())
+			if stream && !req.PlainReply && !answered && result.FirstTextAt.IsZero() && runCtx.Err() == nil && strings.Contains(detail, "stream") && (strings.Contains(detail, "unsupported") || strings.Contains(detail, "not support")) {
+				stream = false
+				onText = nil
+				runner = adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent})
+				iterator = runner.Run(runCtx, toSchemaMessages(req.Messages), opts...)
+				continue
+			}
 			return contracts.Result{}, privateRuntimeError(event.Err)
 		}
 		if req.FinishAfterTools != nil && event.Action != nil && event.Action.Interrupted != nil {
@@ -422,7 +446,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
-		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt, req.OnText)
+		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt, onText)
 		if outErr != nil {
 			var delivery replyDeliveryError
 			if errors.As(outErr, &delivery) {
@@ -433,7 +457,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if message == nil || message.Role != einoschema.Assistant {
 			continue
 		}
-		if req.PlainReply && event.Output.MessageOutput.IsStreaming &&
+		if stream && event.Output.MessageOutput.IsStreaming &&
 			(message.ResponseMeta == nil || message.ResponseMeta.FinishReason != "stop") {
 			return contracts.Result{FirstTextAt: result.FirstTextAt}, fmt.Errorf("agent: plain reply stream did not finish a complete response")
 		}

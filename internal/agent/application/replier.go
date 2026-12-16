@@ -82,6 +82,7 @@ type OutboundRecorder interface {
 // Options configure the replier.
 // Options 配置回复器。
 type Options struct {
+	Drafts *Drafts
 	Budget ReplyBudget
 	// CanSend resolves the live sending grant, including configured defaults.
 	// CanSend 解析包含配置默认值的实时发送授权。
@@ -118,6 +119,7 @@ type Options struct {
 // Replier generates, checks, sends and records replies for intent decisions.
 // Replier 为意图决策生成、检查、发送并记录回复。
 type Replier struct {
+	drafts                *Drafts
 	budget                ReplyBudget
 	canSend               func(map[string]bool) bool
 	media                 media.MessageReader
@@ -151,7 +153,7 @@ func NewReplier(opts Options) (*Replier, error) {
 		opts.MaxTokens = 400
 	}
 	return &Replier{
-		budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
+		drafts: opts.Drafts, budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
 		privatePeerName: opts.PrivatePeerName,
 		recorder:        opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
 		botName: opts.BotName, maxTokens: opts.MaxTokens, prompts: opts.Prompts,
@@ -674,7 +676,24 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			}
 		}
 	}
+	var onDraft func(string)
+	endDraft := func() {}
+	if policy.AllowHistoryRead && !observability.ContentSuppressed(genCtx) && !memorycontracts.CrossGroupReadUsed(genCtx) {
+		emit, stop := r.drafts.begin(task.BotID, task.ConversationID, task.JobID, task.Message.RowID)
+		endDraft = stop
+		defer stop()
+		if emit != nil {
+			onDraft = func(chunk string) {
+				if firstSent || genCtx.Err() != nil || observability.ContentSuppressed(genCtx) || memorycontracts.CrossGroupReadUsed(genCtx) {
+					stop()
+					return
+				}
+				emit(chunk)
+			}
+		}
+	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
+		OnDraft:      onDraft,
 		PlainReply:   plainReply,
 		DisableTools: disableTools, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
 		FinishAfterTools:    finishAfterTools,
@@ -716,6 +735,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			toolMu.Unlock()
 		},
 	})
+	endDraft()
 	visible, suggestion := splitFinalFocus(result.Text, marker)
 	result.Text = visible
 	if firstSent && err == nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
@@ -111,6 +112,7 @@ type Runtime struct {
 	MediaArchive   *auditinfra.MediaArchive
 	InboundArchive *mediainfra.InboundArchive
 	Worker         *conversationinfra.Worker
+	Drafts         *agentapp.Drafts
 	// Decisions reads recorded intent decisions; nil until intent is enabled.
 	// Decisions 读取已记录的意图决策；intent 未启用时为 nil。
 	Decisions       intentcontracts.DecisionReader
@@ -515,7 +517,8 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			"providers", len(toolRegistry.Manifests()))
 		mediaService.Models = settingsService
 		toolsResolver = buildToolsResolver(settingsProvider, toolRegistry, rt.Scope)
-		executor, executorErr := buildReplyExecutor(cfg, logger, pool, settingsProvider, settingsService, promptService, mediaService, attachmentRepo, rt.Directory.GroupMemberIdentities, rt.Directory.ContactNickname, rt.Scope, rt.Conversation, rt.Memory, registry, callbacks, sensitiveCallbacks, ledger,
+		rt.Drafts = &agentapp.Drafts{}
+		executor, executorErr := buildReplyExecutor(rt.Drafts, cfg, logger, pool, settingsProvider, settingsService, promptService, mediaService, attachmentRepo, rt.Directory.GroupMemberIdentities, rt.Directory.ContactNickname, rt.Scope, rt.Conversation, rt.Memory, registry, callbacks, sensitiveCallbacks, ledger,
 			func(ctx context.Context, botID int64, kind string, targetID int64) outbounddomain.Limits {
 				limits, err := sendingLimitsFor(ctx, policiesRepo, settingsProvider.Settings(), botID, kind, targetID)
 				if err != nil {

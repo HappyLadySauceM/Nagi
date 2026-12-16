@@ -57,6 +57,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/intent/flow", h.Flow)
 	mux.HandleFunc("GET /api/v1/live/snapshot", h.liveSnapshot)
 	mux.HandleFunc("GET /api/v1/live/stream", h.liveStream)
+	mux.HandleFunc("GET /api/v1/conversations/{id}/drafts/stream", h.draftStream)
 	mux.HandleFunc("GET /api/v1/intent/decisions", h.List)
 	mux.HandleFunc("GET /api/v1/intent/decisions/{id}", h.Get)
 	mux.HandleFunc("POST /api/v1/intent/decisions/{id}/recalculate", h.Recalculate)

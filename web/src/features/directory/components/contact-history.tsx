@@ -1,3 +1,4 @@
+import { DraftPanel } from './draft-panel'
 import { LiveContext } from '../../intent/use-live-decisions'
 import { activityTitle } from '../../intent/activity'
 import { DecisionDetailSheet } from '../../intent/flow/decision-detail-sheet'
@@ -155,6 +156,14 @@ function MessagePage({ target, conversation, anchor }: { target: Target; convers
         <span>{latest ? (live?.view ? '实时对话' : '历史记录 · 实时同步未连接') : '历史记录'}</span>
         {latest && update && <span className="text-primary">{activityTitle(update)}</span>}
       </div>
+      {latest && live?.view && (
+        <DraftPanel
+          key={conversation}
+          bot={target.bot_id}
+          conversation={conversation}
+          generating={update?.Event === 'generation.started'}
+        />
+      )}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/HappyLadySauceM/Nagi/cmd/app/middleware"
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	auditdomain "github.com/HappyLadySauceM/Nagi/internal/audit/domain"
 	botapp "github.com/HappyLadySauceM/Nagi/internal/bot/application"
@@ -80,7 +81,8 @@ type ServiceContext struct {
 	Stats StatsProvider
 	// Tools is the startup tool registry; nil when AI generation is disabled.
 	// Tools 是启动时的工具注册表；AI 生成关闭时为 nil。
-	Tools *pluginsapp.Registry
+	Tools  *pluginsapp.Registry
+	Drafts *agentapp.Drafts
 	// Decisions reads recorded intent decisions; nil when the pipeline is off.
 	// Decisions 读取已记录的意图决策；流水线关闭时为 nil。
 	Decisions       intentcontracts.DecisionReader

@@ -373,7 +373,7 @@ func buildLangfuseCallback(cfg observability.Config, logger *slog.Logger, provid
 // buildReplyExecutor 装配 Eino 驱动的回复执行器。运行时按实时配置惰性构建，
 // 控制台开启生成或切换模型因此无需重启。长期记忆通过独立的
 // allow_memory_read 作用域授权读取，绝不复用 allow_history_read。
-func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
+func buildReplyExecutor(drafts *agentapp.Drafts, cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	settings *settingsapp.Provider,
 	catalog *settingsapp.Service,
 	promptService *intentapp.PromptService,
@@ -408,6 +408,7 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		runtime.sensitiveHandlers = []callbacks.Handler{sensitiveHandler}
 	}
 	return agentapp.NewReplier(agentapp.Options{
+		Drafts: drafts,
 		Budget: func(ctx context.Context, task intentdomain.Task) agentapp.ReplyLimits {
 			config := executionSettings(ctx, settings).Context
 			resolved, err := catalog.ResolveModel(ctx, "generation", task.BotID, task.Kind, task.TargetID)
