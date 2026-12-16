@@ -1,3 +1,4 @@
+import { LearningActivity } from '../knowledge/components/learning-activity'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
@@ -35,6 +36,7 @@ export function MemoriesPage() {
           <section className="space-y-4">
             <PageHeader title="总览" actions={<KnowledgeTransfer key={transferBot} bot={transferBot} />} />
             <KnowledgeSummaryCards botId={selectedBotId} />
+            <LearningActivity />
           </section>
         )}
         {tab === 'profiles' && <MemoryProfiles />}
