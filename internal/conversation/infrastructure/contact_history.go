@@ -63,7 +63,10 @@ const contactText = ` CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(projected.body,
 func (r *Repo) ContactMessages(ctx context.Context, q domain.ContactHistoryQuery) (domain.ContactPage, error) {
 	out := domain.ContactPage{Items: []domain.ContactMessage{}}
 	rows, err := r.pool.Query(ctx, `WITH allowed AS (SELECT c.*`+contactScope+` AND c.id=$4)
- SELECT m.id::text,m.sender_id::text,COALESCE(NULLIF(g.card,''),g.nickname,''),m.direction='outgoing',display.body,m.created_at
+ SELECT m.id::text,m.sender_id::text,COALESCE(NULLIF(g.card,''),g.nickname,''),m.direction='outgoing',display.body,m.created_at,
+ CASE WHEN m.direction='incoming' THEN m.id::text ELSE (
+   SELECT j.incoming_message_id::text FROM agent_outbound_messages o JOIN message_jobs j ON j.id=o.job_id WHERE o.id=m.outbound_id
+ ) END
  FROM allowed c JOIN messages m ON `+contactVisible+contextProjection+contactText+`
  LEFT JOIN group_members g ON c.kind='group' AND g.bot_id=c.bot_id AND g.group_id=c.target_id AND g.user_id=m.sender_id
  WHERE ($5::bigint=0 OR m.id<$5) AND ($6::bigint=0 OR m.id<=$6)
@@ -76,7 +79,7 @@ func (r *Repo) ContactMessages(ctx context.Context, q domain.ContactHistoryQuery
 	defer rows.Close()
 	for rows.Next() {
 		var m domain.ContactMessage
-		if err := rows.Scan(&m.ID, &m.SenderID, &m.Name, &m.Outgoing, &m.Text, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.SenderID, &m.Name, &m.Outgoing, &m.Text, &m.CreatedAt, &m.SourceID); err != nil {
 			return out, err
 		}
 		if len(out.Items) == 40 {

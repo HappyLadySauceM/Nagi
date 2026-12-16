@@ -72,7 +72,7 @@ func TestContactHistoryScopeAndCursor(t *testing.T) {
 		return p
 	}
 	page := check(40)
-	if !page.More || !page.Items[0].Outgoing || page.Items[1].SenderID != "9" {
+	if !page.More || !page.Items[0].Outgoing || page.Items[1].SenderID != "9" || page.Items[1].SourceID != page.Items[1].ID || page.Items[0].SourceID == "" || page.Items[0].SourceID == page.Items[0].ID {
 		t.Fatalf("wrong reply or user %+v", page.Items[:2])
 	}
 	q.Before, _ = strconv.ParseInt(page.Items[39].ID, 10, 64)

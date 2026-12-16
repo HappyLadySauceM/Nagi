@@ -20,6 +20,7 @@ type ContactSource struct {
 }
 
 type ContactMessage struct {
+	SourceID  string    `json:"source_id"`
 	ID        string    `json:"id"`
 	SenderID  string    `json:"sender_id"`
 	Name      string    `json:"name"`

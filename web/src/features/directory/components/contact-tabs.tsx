@@ -8,11 +8,12 @@ interface ContactTabsProps {
   kind: 'personal' | 'group'
   id: number
   groupId?: number
+  chat?: boolean
   children?: ReactNode
 }
 
-export function ContactTabs({ botId, kind, id, groupId, children }: ContactTabsProps) {
-  const [tab, setTab] = useState(children ? 'info' : 'portrait')
+export function ContactTabs({ botId, kind, id, groupId, chat, children }: ContactTabsProps) {
+  const [tab, setTab] = useState(chat ? 'history' : children ? 'info' : 'portrait')
   const [evidence, locate] = useState<EvidenceLocation>()
   if (!botId) return children
   const tabs = [
