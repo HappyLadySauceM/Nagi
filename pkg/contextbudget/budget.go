@@ -16,21 +16,39 @@ type Config struct {
 	CompressionEnabled          bool `yaml:"compression-enabled"`
 	CompressionThresholdPercent int  `yaml:"compression-threshold-percent"`
 	CompressionTargetPercent    int  `yaml:"compression-target-percent"`
-	RecentTokens                int  `yaml:"recent-tokens"`
-	SummaryTokens               int  `yaml:"summary-tokens"`
+	RecentPercent               int  `yaml:"recent-percent"`
+	SummaryPercent              int  `yaml:"summary-percent"`
+	FactPercent                 int  `yaml:"fact-percent"`
+	StagePercent                int  `yaml:"stage-percent"`
+	EpisodePercent              int  `yaml:"episode-percent"`
+	PortraitPercent             int  `yaml:"portrait-percent"`
+	RelationPercent             int  `yaml:"relation-percent"`
+	IntentHistoryPercent        int  `yaml:"intent-history-percent"`
+	IntentFactPercent           int  `yaml:"intent-fact-percent"`
+	IntentStylePercent          int  `yaml:"intent-style-percent"`
+	LearningPercent             int  `yaml:"learning-percent"`
 }
 
 func Default() Config {
-	return Config{32768, 262144, true, 70, 35, 32768, 8192}
+	return Config{32768, 262144, true, 70, 35, 45, 10, 15, 10, 10, 6, 4, 80, 15, 5, 20}
 }
 func (c Config) InvalidField() string {
 	for _, v := range []struct {
 		name string
 		n    int
-	}{{"IntentTokens", c.IntentTokens}, {"AgentTokens", c.AgentTokens}, {"RecentTokens", c.RecentTokens}, {"SummaryTokens", c.SummaryTokens}} {
+	}{{"IntentTokens", c.IntentTokens}, {"AgentTokens", c.AgentTokens}} {
 		if v.n < 1024 || v.n > 1<<20 {
 			return v.name
 		}
+	}
+	if !balanced(c.RecentPercent, c.SummaryPercent, c.FactPercent, c.StagePercent, c.EpisodePercent, c.PortraitPercent, c.RelationPercent) {
+		return "RecentPercent"
+	}
+	if !balanced(c.IntentHistoryPercent, c.IntentFactPercent, c.IntentStylePercent) {
+		return "IntentHistoryPercent"
+	}
+	if c.LearningPercent < 1 || c.LearningPercent > 100 {
+		return "LearningPercent"
 	}
 	if c.CompressionThresholdPercent < 2 || c.CompressionThresholdPercent > 95 {
 		return "CompressionThresholdPercent"
@@ -88,3 +106,18 @@ func (m Meter) Count(s string) int {
 	}
 	return (len(s) + utf8.RuneCountInString(s) + 1) / 2
 }
+
+func balanced(shares ...int) bool {
+	total := 0
+	for _, n := range shares {
+		if n < 0 || n > 100 {
+			return false
+		}
+		total += n
+	}
+	return total == 100
+}
+
+// Share returns a whole-token allocation after mandatory inputs.
+// Share 将扣除必要输入后的预算按比例向下取整。
+func Share(available, percent int) int { return max(0, available) * percent / 100 }

@@ -20,8 +20,10 @@ type MemoryObservationSource struct {
 	// ObservationID holds the value of the "observation_id" field.
 	ObservationID uuid.UUID `json:"observation_id,omitempty"`
 	// MessageID holds the value of the "message_id" field.
-	MessageID    int64 `json:"message_id,omitempty"`
-	selectValues sql.SelectValues
+	MessageID int64 `json:"message_id,omitempty"`
+	// RetainedPlatformID holds the value of the "retained_platform_id" field.
+	RetainedPlatformID *int64 `json:"retained_platform_id,omitempty"`
+	selectValues       sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -29,7 +31,7 @@ func (*MemoryObservationSource) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case memoryobservationsource.FieldMessageID:
+		case memoryobservationsource.FieldMessageID, memoryobservationsource.FieldRetainedPlatformID:
 			values[i] = new(sql.NullInt64)
 		case memoryobservationsource.FieldID, memoryobservationsource.FieldObservationID:
 			values[i] = new(uuid.UUID)
@@ -65,6 +67,13 @@ func (_m *MemoryObservationSource) assignValues(columns []string, values []any) 
 				return fmt.Errorf("unexpected type %T for field message_id", values[i])
 			} else if value.Valid {
 				_m.MessageID = value.Int64
+			}
+		case memoryobservationsource.FieldRetainedPlatformID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field retained_platform_id", values[i])
+			} else if value.Valid {
+				_m.RetainedPlatformID = new(int64)
+				*_m.RetainedPlatformID = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -107,6 +116,11 @@ func (_m *MemoryObservationSource) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("message_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.MessageID))
+	builder.WriteString(", ")
+	if v := _m.RetainedPlatformID; v != nil {
+		builder.WriteString("retained_platform_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

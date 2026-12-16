@@ -246,8 +246,17 @@ export interface SettingsContext {
   compressionEnabled: boolean
   compressionThresholdPercent: number
   compressionTargetPercent: number
-  recentTokens: number
-  summaryTokens: number
+  recentPercent: number
+  summaryPercent: number
+  factPercent: number
+  stagePercent: number
+  episodePercent: number
+  portraitPercent: number
+  relationPercent: number
+  intentHistoryPercent: number
+  intentFactPercent: number
+  intentStylePercent: number
+  learningPercent: number
 }
 
 /** Intent pipeline section of the system settings. Connection fields mirror the model catalogue. */

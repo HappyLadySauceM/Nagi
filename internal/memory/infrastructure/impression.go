@@ -11,14 +11,20 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 )
 
-const liveObservations = ` FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
- JOIN (` + socialSources + `) s ON s.id=x.message_id AND s.bot_id=o.bot_id AND s.sender_id=o.user_id AND s.event_id=o.event_id AND s.conversation_id=o.conversation_id
- WHERE o.bot_id=$1 AND (($2='personal' AND o.user_id=$3) OR ($2='group' AND s.kind='group' AND s.target_id=$3))
- AND ($4='' OR s.conversation_id::text=$4)`
+const observationJoins = ` FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
+ JOIN (` + observationSources + `) s ON s.id=x.message_id AND s.bot_id=o.bot_id AND s.sender_id=o.user_id AND s.event_id=o.event_id AND s.conversation_id=o.conversation_id
+ WHERE o.bot_id=$1 AND ($4='' OR s.conversation_id::text=$4)`
+
+const liveObservations = observationJoins + ` AND (($2='personal' AND o.user_id=$3) OR ($2='group' AND s.kind='group' AND s.target_id=$3))`
+
+const consoleObservations = observationJoins + ` AND (($2='group' AND s.kind='group' AND s.target_id=$3) OR
+ ($2='personal' AND (o.user_id=$3 OR ($6 AND o.dimension='情景记忆' AND EXISTS(
+ SELECT FROM memory_observations root WHERE root.bot_id=o.bot_id AND root.conversation_id=o.conversation_id AND root.event_id=o.event_id
+ AND root.id::text=split_part(o.trait,'：',4) AND root.user_id=$3 AND root.dimension='情景记忆' AND root.state='active')))))`
 
 func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, conversation string) (domain.SocialView, error) {
 	args := []any{q.BotID, q.Kind, q.ID, conversation}
-	rows, err := r.pool.Query(ctx, `SELECT o.id::text,o.user_id::text,s.conversation_id::text,s.kind,s.target_id::text,s.id::text,o.trait,o.detail,o.observed_at,o.revision,md5(trim(s.body)),o.dimension,CASE WHEN $5 THEN left(trim(s.body),180) ELSE '' END`+liveObservations+` AND o.state='active' ORDER BY o.observed_at DESC,o.id LIMIT 1500`, append(args, q.View == "observations")...)
+	rows, err := r.pool.Query(ctx, `SELECT o.id::text,o.user_id::text,s.conversation_id::text,s.kind,s.target_id::text,CASE WHEN x.retained_platform_id IS NULL THEN s.id::text ELSE '' END,o.trait,o.detail,o.observed_at,o.revision,md5(trim(s.body)),o.dimension,CASE WHEN $5 THEN left(trim(s.body),180) ELSE '' END`+consoleObservations+` AND o.state='active' AND CASE WHEN $6 THEN o.dimension='情景记忆' ELSE o.dimension<>'情景记忆' END ORDER BY o.observed_at DESC,o.id LIMIT 1500`, append(args, q.View == "observations", q.View == "current")...)
 	if err != nil {
 		return domain.SocialView{}, err
 	}
@@ -40,6 +46,9 @@ func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, 
 	}
 	if err := rows.Err(); err != nil {
 		return domain.SocialView{}, err
+	}
+	if q.View == "current" {
+		return domain.SocialView{Observations: evidence}, nil
 	}
 	view := domain.SummarizeBehavior(evidence, q.Kind == "group", time.Now())
 	view.Relationships, err = r.relationships(ctx, q, conversation)
@@ -108,7 +117,7 @@ func (r *Repo) ChangeObservation(ctx context.Context, q domain.ProfileConsoleQue
 // LearningChanges only lists records whose original evidence is still available.
 // LearningChanges 仅列出原始证据仍可用的记录。
 func (r *Repo) LearningChanges(ctx context.Context, bot int64, corrections bool) ([]contracts.LearningChange, error) {
-	query := `SELECT o.user_id::text,s.conversation_id::text,s.id::text,o.dimension,concat_ws(' · ',o.trait,nullif(o.detail,'')),o.observed_at
+	query := `SELECT o.user_id::text,s.conversation_id::text,s.id::text,o.dimension,concat_ws(' · ',CASE WHEN o.dimension='情景记忆' THEN split_part(o.trait,'：',2)||' · '||split_part(o.trait,'：',3) ELSE o.trait END,nullif(o.detail,'')),o.observed_at
  FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id JOIN (` + socialSources + `) s ON s.id=x.message_id AND s.event_id=o.event_id AND s.bot_id=o.bot_id
  WHERE o.bot_id=$1 AND o.state='active' AND (o.dimension<>'阶段状态' OR o.observed_at>now()-interval '14 days') ORDER BY 6 DESC LIMIT 100`
 	if corrections {

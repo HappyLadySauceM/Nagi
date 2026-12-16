@@ -523,8 +523,8 @@ func (s *Service) Recall(ctx context.Context, in contracts.RecallRequest) (contr
 	if limit <= 0 {
 		limit = 3
 	}
-	if limit > 5 {
-		limit = 5
+	if limit > 128 {
+		limit = 128
 	}
 	result := contracts.RecallResult{Items: []contracts.RecallItem{}, Limit: limit}
 	if in.BotID <= 0 {

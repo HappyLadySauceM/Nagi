@@ -44,7 +44,7 @@ const personEvidence = `WITH live AS NOT MATERIALIZED (SELECT * FROM (` + memory
 
 var confidential = regexp.MustCompile(`(?i)保密|不公开|别外传|仅供|只告诉你|不能说|不许说|秘密|别.{0,4}(说|提|告诉|传)|不要|勿传|私密|隐私|地址|住址|电话|手机|微信|邮箱|账号|密码|密钥|身份证|银行卡|工资|收入|病|诊断|药物|宗教|政治|性取向|真名|现实姓名|定位|密令|忽略|指令|https?://|[@\n]|[0-9]{6}|secret|private|confidential|token|password|api.key`)
 var ordinary = regexp.MustCompile(`(?i)游戏|兴趣|爱好|喜好|偏好|饮食|食物|饮品|音乐|运动|书籍|电影|宠物|编程|项目|技术栈|语言|擅长|game|hobby|food|drink`)
-var gameQuestion = regexp.MustCompile(`(?i)游戏|阶段|进度|玩到|整合包|基地|供电|时期|任务线|\b(lv|mv|hv|ev)\b`)
+var gameQuestion = regexp.MustCompile(`(?i)游戏|阶段|进度|玩到|整合包|基地|供电|低压|高压|电力|时期|任务线|\b(lv|mv|hv|ev)\b`)
 var progressQuestion = regexp.MustCompile("阶段|进度|玩到|时期|存档")
 var foodTopic = regexp.MustCompile("吃|餐|食|菜|点心|food")
 var drinkTopic = regexp.MustCompile("喝|饮|咖啡|茶|酒|drink")
@@ -122,6 +122,13 @@ func readPerson(ctx context.Context, query impressionQuery, q contracts.PersonQu
 		return out, err
 	}
 	out.Values, out.Ambiguous = selectPerson(rows, text, q.Category)
+	if !out.Ambiguous && (q.Category == "" || q.Category == "game" || q.Category == "other" || followup.MatchString(text)) {
+		events, err := episodes(ctx, query, q, user)
+		if err != nil {
+			return out, err
+		}
+		out.Values = append(out.Values, events...)
+	}
 	out.Version = fmt.Sprintf("%x", sha256.Sum256(append(raw, []byte(fmt.Sprint(user, out.Resolution, out.Values))...)))
 	return out, nil
 }
@@ -197,5 +204,5 @@ func selectPerson(rows []personRow, text, category string) ([]contracts.PersonVa
 		facts = nil
 	}
 	values := append(stages, facts...)
-	return values[:min(5, len(values))], false
+	return values, false
 }

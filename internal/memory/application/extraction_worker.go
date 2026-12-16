@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -380,6 +381,10 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 	if !w.enabled() {
 		_ = w.repo.CancelExtractionBatch(ctx, batch, "disabled")
 		return
+	}
+	if len(batch.Jobs) > 0 && batch.Jobs[0].SocialOnly {
+		candidates = nil
+		batch.Analysis.Signals = slices.DeleteFunc(batch.Analysis.Signals, func(s domain.Signal) bool { return s.Action != "observe" && s.Action != "episode" })
 	}
 	memories, err := w.materializeCandidates(batch, candidates)
 	if err != nil {

@@ -568,7 +568,7 @@ func TestRecallNoKeywordSkipsRepository(t *testing.T) {
 
 // TestRecallLimitDefaultsAndCaps verifies the contract's 3-entry default and
 // 5-entry API ceiling even when the query has no recallable keyword.
-// TestRecallLimitDefaultsAndCaps 验证契约规定的默认 3 条与接口上限 5 条，
+// TestRecallLimitDefaultsAndCaps 验证契约规定的默认 3 条与候选上限 128 条，
 // 即使查询没有可召回关键词也保持一致。
 func TestRecallLimitDefaultsAndCaps(t *testing.T) {
 	svc, _ := NewService(newFakeMemoryRepo())
@@ -576,8 +576,8 @@ func TestRecallLimitDefaultsAndCaps(t *testing.T) {
 	if err != nil || got.Limit != 3 {
 		t.Fatalf("default limit = %d err=%v", got.Limit, err)
 	}
-	got, err = svc.Recall(context.Background(), contracts.RecallRequest{BotID: 1, Kind: "group", TargetID: 700, Query: "hi", Limit: 99})
-	if err != nil || got.Limit != 5 {
+	got, err = svc.Recall(context.Background(), contracts.RecallRequest{BotID: 1, Kind: "group", TargetID: 700, Query: "hi", Limit: 999})
+	if err != nil || got.Limit != 128 {
 		t.Fatalf("capped limit = %d err=%v", got.Limit, err)
 	}
 }

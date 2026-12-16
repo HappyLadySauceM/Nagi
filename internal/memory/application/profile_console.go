@@ -32,7 +32,7 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 		return domain.ProfileConsoleDetail{}, domain.ErrProfileConsoleUnavailable
 	}
 	detail, err := repo.ProfileDetail(ctx, query)
-	if query.View == "current" || query.View == "archived" {
+	if query.View == "archived" {
 		return detail, err
 	}
 	reader, ok := s.repo.(socialConsole)

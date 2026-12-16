@@ -199,7 +199,7 @@ var extractionPriorAuthorTextSQL = `to_jsonb(ARRAY(
 // Reduce the new evidence budget on timeouts while keeping nearby background available.
 // 模型调用失败后缩减新增证据的预算，仍保留近期背景供消歧。
 func learningTokenLimit(current, budget int, job domain.ExtractionJob) int {
-	if job.LastErrorCode != string(domain.ExtractionModelCallFailed) && job.ManualRetries == 0 {
+	if job.LastErrorCode != string(domain.ExtractionModelCallFailed) && !strings.HasPrefix(job.LastErrorCode, "extract_") && !strings.HasPrefix(job.LastErrorCode, "attribution_") && job.ManualRetries == 0 {
 		return min(current, budget)
 	}
 	return min(current, budget, max(256, budget>>min(4, job.Attempts+1)))
@@ -239,7 +239,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			WHERE j.conversation_id=c.id AND j.status='pending' AND j.next_run_at<=clock_timestamp()
 				AND `+eligibleExtractionMessageSQL+`
 				AND (NOT `+historicalExtractionMessageSQL+` OR NOT (SELECT busy FROM historical_active))
-				AND ($1<=0 OR j.attempts<$1 OR (j.manual_retries>0 AND j.round_attempts=0))
+				AND ($1<=0 OR j.attempts<$1 OR ((j.manual_retries>0 OR j.last_error_code IN ('legacy_recovery','social_backfill')) AND j.round_attempts=0))
 			ORDER BY historical, j.expedited DESC, recent DESC, j.next_run_at, j.id
 			LIMIT 1
 		) ready ON true
@@ -331,6 +331,12 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		return domain.ExtractionBatch{}, false, err
 	}
 
+	if options.TokenBudget > 0 {
+		options.TokenBudget, err = learningBudget(ctx, tx, domain.ExtractionScope{BotID: botID, ScopeType: scopeType, ScopeID: targetID}, options.TokenBudget)
+		if err != nil {
+			return domain.ExtractionBatch{}, false, err
+		}
+	}
 	// Keep one claimed batch homogeneous: jobs with a stored prompt snapshot and
 	// newly created jobs without one must never be mixed, otherwise a retried
 	// job and a fresh job in the same conversation would block each other on
@@ -339,13 +345,13 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	// 否则同一会话中的两者会反复互相卡住；由优先级最高的就绪任务确定本批。
 	rows, err := tx.Query(ctx, `
 		WITH head AS (
-			SELECT j.expedited,j.extraction_payload,`+historicalExtractionMessageSQL+` AS historical
+			SELECT j.expedited,j.extraction_payload,coalesce(j.learning_report->>'mode','') AS mode,`+historicalExtractionMessageSQL+` AS historical
 			FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id AND m.memory_authorization_event_id=$2
 			JOIN conversations c ON c.id=m.conversation_id
 			WHERE j.conversation_id=$1::uuid AND j.authorization_event_id=$2 AND j.status='pending'
 				AND j.next_run_at<=clock_timestamp() AND `+eligibleExtractionMessageSQL+`
 				AND `+historicalExtractionMessageSQL+`=$5
-				AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
+				AND ($4<=0 OR j.attempts<$4 OR ((j.manual_retries>0 OR j.last_error_code IN ('legacy_recovery','social_backfill')) AND j.round_attempts=0))
 			ORDER BY historical, j.expedited DESC, (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC,
 				j.next_run_at,j.id
 			LIMIT 1
@@ -353,7 +359,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		SELECT j.id::text, j.bot_id, j.conversation_id::text, j.scope_type, j.scope_id,
 			j.message_id, j.authorization_event_id, j.status, j.attempts, j.round_attempts,
 			j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
-			j.created_at, j.updated_at, j.extraction_payload,
+			j.created_at, j.updated_at, j.extraction_payload,head.mode='social',
 			m.id, m.sender_id, m.text_content, m.created_at,
 			m.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261206170000),
 			j.scope_type='group' AND EXISTS (
@@ -363,12 +369,12 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		FROM memory_extraction_jobs j
 		JOIN messages m ON m.id=j.message_id
 		JOIN conversations c ON c.id=m.conversation_id
-		JOIN head ON head.expedited=j.expedited AND head.extraction_payload IS NOT DISTINCT FROM j.extraction_payload
+		JOIN head ON head.mode=coalesce(j.learning_report->>'mode','') AND head.expedited=j.expedited AND head.extraction_payload IS NOT DISTINCT FROM j.extraction_payload
 			AND head.historical=`+historicalExtractionMessageSQL+`
 		WHERE j.conversation_id=$1::uuid
 			AND j.authorization_event_id=$2
 			AND j.status='pending' AND j.next_run_at<=clock_timestamp()
-			AND ($4<=0 OR j.attempts<$4 OR (j.manual_retries>0 AND j.round_attempts=0))
+			AND ($4<=0 OR j.attempts<$4 OR ((j.manual_retries>0 OR j.last_error_code IN ('legacy_recovery','social_backfill')) AND j.round_attempts=0))
 			AND m.memory_authorization_event_id=$2 AND `+eligibleExtractionMessageSQL+`
 		ORDER BY (m.created_at>=statement_timestamp()-interval '5 minutes' AND j.manual_retries=0) DESC, m.created_at, m.id
 		LIMIT $3
@@ -387,7 +393,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if err := rows.Scan(&job.ID, &job.BotID, &job.ConversationID, &job.ScopeType, &job.ScopeID,
 			&messageID, &job.AuthorizationEventID, &job.Status, &job.Attempts, &job.RoundAttempts,
 			&job.NextRunAt, &job.LastErrorCode, &job.ManualRetries, &job.CreatedAt, &job.UpdatedAt,
-			&promptPayload, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention, db.JSON(&message.PriorAuthorText)); err != nil {
+			&promptPayload, &job.SocialOnly, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention, db.JSON(&message.PriorAuthorText)); err != nil {
 			rows.Close()
 			return domain.ExtractionBatch{}, false, err
 		}
@@ -412,6 +418,9 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if options.TokenBudget > 0 {
 			messageRunes = contextbudget.For("").Count(message.Text) + 40
 			options.MaxRunes = learningTokenLimit(options.MaxRunes, options.TokenBudget, job)
+		}
+		if len(jobs) > 0 && (job.Attempts > 0 || jobs[0].Attempts > 0) && len(jobs) >= 2 {
+			break
 		}
 		if len(jobs) > 0 && (runes+messageRunes > options.MaxRunes ||
 			job.LastErrorCode == string(domain.ExtractionOutputTruncated) || jobs[0].LastErrorCode == string(domain.ExtractionOutputTruncated)) {
@@ -715,7 +724,7 @@ func (r *Repo) FailExtractionBatch(ctx context.Context, batch domain.ExtractionB
 			}
 		}
 		status := "pending"
-		if nextAttempts >= maxAttempts && !advanced {
+		if (nextAttempts >= maxAttempts && !advanced) || strings.HasPrefix(code, "extract_http_4") || strings.HasPrefix(code, "attribution_http_4") {
 			status = "failed"
 		}
 		nextRun := time.Now().Add(retryDelayForAttempt(retryDelays, max(1, nextAttempts)))
@@ -844,6 +853,33 @@ func (r *Repo) prepareExtractionClaim(ctx context.Context, options domain.Extrac
 	if allowed, err := lockExtractionSettings(ctx, tx, options.SettingsRevision); err != nil || !allowed {
 		return false, err
 	}
+	// Recover legacy failures once, keeping the lifetime attempt count and manual retry allowance.
+	// 仅给旧版未分类的失败一次补学机会，保留累计尝试次数和手动重试额度。
+	if options.SettingsRevision > 0 {
+		if _, err := tx.Exec(ctx, `WITH recovery AS (
+ SELECT j.id FROM memory_extraction_jobs j
+ JOIN (`+socialSources+`) s ON s.id=j.message_id AND s.event_id=j.authorization_event_id AND s.bot_id=j.bot_id AND s.conversation_id=j.conversation_id
+ WHERE j.status='failed' AND j.last_error_code='extractor_model_call_failed'
+ ORDER BY j.message_id LIMIT 2 FOR UPDATE OF j SKIP LOCKED)
+ UPDATE memory_extraction_jobs j SET status='pending',last_error_code='legacy_recovery',
+ round_attempts=0,next_run_at=clock_timestamp(),updated_at=clock_timestamp()
+ FROM recovery WHERE j.id=recovery.id`); err != nil {
+			return false, err
+		}
+		// Rebuild social evidence separately, once per completed source.
+		// 每个旧来源只重建一次互动证据，与普通学习任务分批。
+		if _, err := tx.Exec(ctx, `WITH todo AS (
+ SELECT j.id FROM memory_extraction_jobs j JOIN (`+socialSources+`) s
+ ON s.id=j.message_id AND s.event_id=j.authorization_event_id AND s.bot_id=j.bot_id AND s.conversation_id=j.conversation_id
+ WHERE j.status='done' AND coalesce((j.learning_report->>'version')::int,0)<6
+ AND NOT EXISTS(SELECT FROM memory_extraction_jobs b WHERE b.status IN ('pending','processing') AND b.learning_report->>'mode'='social')
+ ORDER BY j.message_id LIMIT 2 FOR UPDATE OF j SKIP LOCKED)
+ UPDATE memory_extraction_jobs j SET status='pending',last_error_code='social_backfill',round_attempts=0,
+ learning_report=jsonb_build_object('mode','social'),extraction_payload=NULL,next_run_at=clock_timestamp(),updated_at=clock_timestamp()
+ FROM todo WHERE j.id=todo.id`); err != nil {
+			return false, err
+		}
+	}
 	// A source message can disappear through retention after the job was
 	// created. Mark such jobs failed here so they cannot hold the head of the
 	// claim queue or block other conversations in the same worker loop.
@@ -860,7 +896,7 @@ func (r *Repo) prepareExtractionClaim(ctx context.Context, options domain.Extrac
 		if _, err := tx.Exec(ctx, `
 			UPDATE memory_extraction_jobs
 			SET status='failed', last_error_code='attempts_exhausted', updated_at=clock_timestamp()
-			WHERE status='pending' AND attempts >= $1 AND (manual_retries=0 OR round_attempts>0)`, options.MaxAttempts); err != nil {
+			WHERE status='pending' AND attempts >= $1 AND ((manual_retries=0 AND coalesce(last_error_code,'') NOT IN ('legacy_recovery','social_backfill')) OR round_attempts>0)`, options.MaxAttempts); err != nil {
 			return false, err
 		}
 	}

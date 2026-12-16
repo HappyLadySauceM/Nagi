@@ -182,6 +182,9 @@ func TestSocialSceneCorrection(t *testing.T) {
 	} {
 		mid := f.message(t, "我家一直用小发电机")
 		fact := f.profile(t, mid, "家庭设备", "一直用小发电机", domain.StatusActive)
+		if _, err := f.pool.Exec(f.ctx, `UPDATE memories SET structured_content=structured_content||'{"corrected":true,"protected":true}'::jsonb WHERE memory_id=$1`, fact); err != nil {
+			t.Fatal(err)
+		}
 		if tc.pinned {
 			if _, err := f.pool.Exec(f.ctx, "UPDATE memories SET pinned=true WHERE memory_id=$1", fact); err != nil {
 				t.Fatal(err)
@@ -358,4 +361,61 @@ func TestSocialPersonAcrossChats(t *testing.T) {
 			t.Fatal("revoked evidence remained usable")
 		}
 	}
+}
+
+func TestLegacyRecovery(t *testing.T) {
+	f := newMaintenanceFixture(t, 997651)
+	f.policy.AllowHistoryRead = true
+	if err := f.scopeRepo.Upsert(f.ctx, f.bot, f.policy); err != nil {
+		t.Fatal(err)
+	}
+	f.event, _, _ = f.scopeRepo.ResolveMemoryAuthorization(f.ctx, f.bot, f.policy.ScopeType, f.group)
+	r, _ := NewRepo(f.pool)
+	mid := f.message(t, "我喜欢GTNH")
+	scope := domain.ExtractionScope{BotID: f.bot, ScopeType: "group", ScopeID: f.group, ConversationID: f.conversation.String(), AuthorizationEventID: f.event}
+	t.Cleanup(func() {
+		for _, table := range []string{"memory_extraction_jobs", "memory_extraction_cursors"} {
+			if _, err := f.pool.Exec(context.Background(), "DELETE FROM "+table+" WHERE bot_id=$1", f.bot); err != nil {
+				t.Error(err)
+			}
+		}
+		if _, err := f.pool.Exec(context.Background(), "DELETE FROM system_settings WHERE id=1 AND version=7788"); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := f.pool.Exec(f.ctx, "INSERT INTO system_settings(id,payload,version) VALUES (1,'{}',7788)"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.CreateExtractionJobs(f.ctx, scope, []domain.ExtractionSourceMessage{{ID: mid, BotID: f.bot, AuthorizationEventID: f.event}}, time.Minute); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE memory_extraction_jobs SET status='failed',attempts=3,last_error_code='extractor_model_call_failed' WHERE message_id=$1", mid); err != nil {
+		t.Fatal(err)
+	}
+	opts := domain.ExtractionClaimOptions{MaxAttempts: 3, SettingsRevision: 7788, MaxMessages: 20, MaxRunes: 65536, TokenBudget: 4096, Lease: time.Minute}
+	b, ok, err := r.ClaimReadyExtractionBatch(f.ctx, opts)
+	if err != nil || !ok || len(b.Jobs) != 1 || b.Jobs[0].ManualRetries != 0 || b.Jobs[0].Attempts != 3 {
+		t.Fatal(ok, err)
+	}
+	if err := r.FailExtractionBatch(f.ctx, b, "extract_timeout", nil, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := r.ClaimReadyExtractionBatch(f.ctx, opts); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE memory_extraction_jobs SET status='done',learning_report='{\"version\":5}' WHERE message_id=$1", mid); err != nil {
+		t.Fatal(err)
+	}
+	b, ok, err = r.ClaimReadyExtractionBatch(f.ctx, opts)
+	if err != nil || !ok || len(b.Jobs) != 1 || !b.Jobs[0].SocialOnly {
+		t.Fatal(ok, b.Jobs, err)
+	}
+	b.Analysis = &domain.TopicAnalysis{}
+	if _, err = r.FinalizeExtractionBatch(f.ctx, b, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err = r.ClaimReadyExtractionBatch(f.ctx, opts); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+
 }

@@ -255,7 +255,15 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	s.modelMu.Unlock()
 	locked = false
 	testCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	testErr := tester.TestModel(testCtx, models.Resolved{Profile: testProfile, APIKey: key})
+	resolved := models.Resolved{Profile: testProfile, APIKey: key}
+	testErr := tester.TestModel(testCtx, resolved)
+	if probe, ok := tester.(interface {
+		ModelCapacity(context.Context, models.Resolved) int
+	}); ok && testErr == nil && p.ContextWindow == 0 && (p.Usage == "generation" || p.Usage == "intent") {
+		probeCtx, stop := context.WithTimeout(testCtx, 2*time.Second)
+		p.ContextWindow = probe.ModelCapacity(probeCtx, resolved)
+		stop()
+	}
 	cancel()
 	if testErr != nil {
 		return ModelsView{}, fmt.Errorf("模型测试失败：%s", testErr.Error())

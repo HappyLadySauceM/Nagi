@@ -252,7 +252,7 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 			}
 		}
 	}
-	items = boundMemories(items)
+	items = r.selectFacts(ctx, task, items)
 	for _, item := range items {
 		subject.Values = append(subject.Values, agentcontracts.ReplyMaterialValue{
 			Category: item.Memory.Category, Value: item.Content, EvidenceKind: string(item.Memory.EvidenceKind),
@@ -260,7 +260,7 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 	}
 
 	var profile []memorycontracts.ProfileItem
-	if subject.Source == agentcontracts.MaterialSpeaker && len(subject.Values) < maxMemoryEntries {
+	if subject.Source == agentcontracts.MaterialSpeaker {
 		if reader, ok := r.memory.(memorycontracts.ProfileReader); ok {
 			subject.Queried = true
 			request := memorycontracts.ProfileRequest{BotID: task.BotID, Kind: task.Kind, TargetID: task.TargetID,
@@ -275,9 +275,7 @@ func (r *Replier) recallOwnOrGroup(ctx context.Context, task intentdomain.Task, 
 					subject.Outcome = agentcontracts.MaterialNoMatch
 				}
 				for _, item := range current {
-					if len(subject.Values) >= maxMemoryEntries {
-						break
-					}
+
 					if localOnly && item.Portable || strings.TrimSpace(item.Value) == "" ||
 						!agentcontracts.MatchesMaterialCategory(subject.Category, item.Predicate) {
 						continue

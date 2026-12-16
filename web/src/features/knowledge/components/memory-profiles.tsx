@@ -1,4 +1,4 @@
-import { ObservationManager, SocialPortrait } from './social-portrait'
+import { ObservationManager, SocialPortrait, EpisodeTimeline } from './social-portrait'
 import { socialView } from './social-view'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -313,7 +313,9 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
                 已生效 {profile.data.active} 条 · 候选 {profile.data.candidate} 条 · 容量 {profile.data.capacity} 条
               </p>
             )}
+            {!archived && profile.data.social && <EpisodeTimeline data={profile.data.social} onLocate={onLocate} />}
             {profile.data.items.length === 0 ? (
+              profile.data.social?.observations.some(row => row.dimension === '情景记忆') ? null :
               <FeedbackState variant="empty" title={archived ? '暂无历史归档记忆' : '暂无当前记忆'} />
             ) : (
               <ul className="divide-y divide-border/60">

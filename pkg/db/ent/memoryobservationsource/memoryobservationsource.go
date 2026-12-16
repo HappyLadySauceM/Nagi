@@ -15,6 +15,8 @@ const (
 	FieldObservationID = "observation_id"
 	// FieldMessageID holds the string denoting the message_id field in the database.
 	FieldMessageID = "message_id"
+	// FieldRetainedPlatformID holds the string denoting the retained_platform_id field in the database.
+	FieldRetainedPlatformID = "retained_platform_id"
 	// Table holds the table name of the memoryobservationsource in the database.
 	Table = "memory_observation_sources"
 )
@@ -24,6 +26,7 @@ var Columns = []string{
 	FieldID,
 	FieldObservationID,
 	FieldMessageID,
+	FieldRetainedPlatformID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -52,4 +55,9 @@ func ByObservationID(opts ...sql.OrderTermOption) OrderOption {
 // ByMessageID orders the results by the message_id field.
 func ByMessageID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMessageID, opts...).ToFunc()
+}
+
+// ByRetainedPlatformID orders the results by the retained_platform_id field.
+func ByRetainedPlatformID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRetainedPlatformID, opts...).ToFunc()
 }

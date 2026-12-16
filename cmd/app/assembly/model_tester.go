@@ -18,7 +18,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
-type modelTester struct{}
+type modelTester struct{ modelinfra.HTTPTester }
 
 func (modelTester) TestModel(ctx context.Context, m models.Resolved) error {
 	if m.Profile.Usage != "intent" {

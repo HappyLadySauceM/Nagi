@@ -9,6 +9,7 @@ import (
 	"fmt"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
 	"maps"
 	"slices"
@@ -81,6 +82,7 @@ type OutboundRecorder interface {
 // Options configure the replier.
 // Options 配置回复器。
 type Options struct {
+	Budget ReplyBudget
 	// CanSend resolves the live sending grant, including configured defaults.
 	// CanSend 解析包含配置默认值的实时发送授权。
 	CanSend               func(map[string]bool) bool
@@ -116,6 +118,7 @@ type Options struct {
 // Replier generates, checks, sends and records replies for intent decisions.
 // Replier 为意图决策生成、检查、发送并记录回复。
 type Replier struct {
+	budget                ReplyBudget
 	canSend               func(map[string]bool) bool
 	media                 media.MessageReader
 	groupMemberIdentities func(context.Context, int64, int64, []int64) (map[int64]directorycontracts.MemberIdentity, error)
@@ -148,7 +151,7 @@ func NewReplier(opts Options) (*Replier, error) {
 		opts.MaxTokens = 400
 	}
 	return &Replier{
-		canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
+		budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
 		privatePeerName: opts.PrivatePeerName,
 		recorder:        opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
 		botName: opts.BotName, maxTokens: opts.MaxTokens, prompts: opts.Prompts,
@@ -346,7 +349,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 				}
 			}
 		}
-		memories = boundMemories(memories)
+		memories = r.selectFacts(ctx, task, memories)
 	}
 	if usage, ok := r.memory.(interface{ NoteMemoryRead(string) }); ok {
 		for _, item := range memories {
@@ -390,16 +393,21 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		})
 	}
 
-	var impression string
+	var impression, relation string
 	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && len(materials.Subjects) == 0 && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
 		req := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
 		readCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		snapshot, err := reader.ImpressionSnapshot(readCtx, req)
 		cancel()
-		if err == nil && snapshot.Text != "" {
+		if err == nil && (snapshot.Text != "" || snapshot.Relation != "") {
 			memorycontracts.TrackImpression(ctx, reader, req, snapshot)
 			observability.SuppressContent(ctx)
-			impression = "[当前发言人的交流印象，仅参考语气和详略。以本轮明确要求为准，不复述画像，不据此认定事实或主动插话] " + snapshot.Text
+			if snapshot.Relation != "" {
+				relation = "[仅用于调整语气，不推断私人关系或披露统计] " + snapshot.Relation
+			}
+			if snapshot.Text != "" {
+				impression = "[当前发言人的交流印象，仅参考语气和详略。以本轮明确要求为准，不复述画像，不据此认定事实或主动插话] " + snapshot.Text
+			}
 		}
 	}
 	if len(memorycontracts.ReadDependencies(ctx)) > 0 && intentcontracts.ReplyInputDisclosure(ctx) == nil && task.ReplyPlan != nil {
@@ -434,7 +442,17 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if task.ReplyPlan != nil {
 		promptMemories, promptProfile = nil, nil
 	}
+	if r.budget != nil {
+		limits := r.budget(ctx, task)
+		if limits.Meter.Count(relation) > contextbudget.Share(limits.Available, limits.Config.RelationPercent) {
+			relation = ""
+		}
+		limits.fit(&materials, &promptMemories, &promptProfile, &impression)
+	}
 	messages, replyPrompt := r.buildMessages(ctx, task, history, promptMemories, marker, currentSegments, mentionNames, promptProfile, identities, materials)
+	if relation != "" {
+		impression += relation
+	}
 	if impression != "" {
 		messages = slices.Insert(messages, 1, domain.ChatMessage{Role: "user", Content: impression})
 	}
@@ -1429,7 +1447,7 @@ func (r *Replier) recallMemories(ctx context.Context, task intentdomain.Task, po
 		r.logger.Debug("memory recall skipped", "reason", result.Reason, "job_id", task.JobID)
 		return nil
 	}
-	return boundMemories(result.Items)
+	return r.selectFacts(ctx, task, result.Items)
 }
 
 // recallRequest builds the subject-aware recall request from the current
@@ -1444,7 +1462,7 @@ func recallRequest(task intentdomain.Task, history []intentdomain.Message) memor
 		TargetID:       task.TargetID,
 		ConversationID: task.ConversationID,
 		Query:          task.Message.Text,
-		Limit:          maxMemoryEntries,
+		Limit:          128,
 		SpeakerType:    "unknown",
 		SubjectType:    "unknown",
 		SubjectSource:  "unknown",
@@ -1570,15 +1588,6 @@ func firstPersonSelf(text string) bool {
 	return false
 }
 
-// maxMemoryEntries bounds how many memory entries reach one prompt.
-// maxMemoryEntries 限制单次提示携带的记忆条数。
-const maxMemoryEntries = 3
-
-// maxMemoryRunes bounds the total rendered memory lines injected into one
-// prompt, including visibility, version, source labels and body text.
-// maxMemoryRunes 限制单次提示注入的记忆整行总字数，包含可见性、版本、来源标签和正文。
-const maxMemoryRunes = 600
-
 // maxMemorySourceRunes bounds the source metadata shown beside one memory.
 // maxMemorySourceRunes 限制单条记忆来源元数据的展示字数。
 const maxMemorySourceRunes = 120
@@ -1625,12 +1634,16 @@ func memoryLine(memory memorycontracts.RecallItem) string {
 	return fmt.Sprintf("\n- [记忆ID=%s|%s%s|更新于%s|来源：%s] %s", memory.MemoryID, memory.Visibility, subject, version, source, memory.Content)
 }
 
-// boundMemories enforces the entry and rune budgets, trimming the tail with an
-// ellipsis when needed.
-// boundMemories 执行条数与字数预算，必要时用省略号截断尾部。
-func boundMemories(items []memorycontracts.RecallItem) []memorycontracts.RecallItem {
-	out := make([]memorycontracts.RecallItem, 0, maxMemoryEntries)
-	remaining := maxMemoryRunes
+func (r *Replier) selectFacts(ctx context.Context, task intentdomain.Task, items []memorycontracts.RecallItem) []memorycontracts.RecallItem {
+	limits := ReplyLimits{Config: contextbudget.Default(), Available: contextbudget.Input(contextbudget.Window(32768, 0), 0)}
+	if r.budget != nil {
+		limits = r.budget(ctx, task)
+	}
+	return boundMemories(items, contextbudget.Share(limits.Available, limits.Config.FactPercent), limits.Meter)
+}
+
+func boundMemories(items []memorycontracts.RecallItem, remaining int, meter contextbudget.Meter) []memorycontracts.RecallItem {
+	out := make([]memorycontracts.RecallItem, 0, len(items))
 	for _, item := range items {
 		if item.MemoryID != "" && slices.ContainsFunc(out, func(existing memorycontracts.RecallItem) bool { return existing.MemoryID == item.MemoryID }) {
 			continue
@@ -1639,7 +1652,7 @@ func boundMemories(items []memorycontracts.RecallItem) []memorycontracts.RecallI
 		if content == "" {
 			continue
 		}
-		if len(out) >= maxMemoryEntries || remaining <= 0 {
+		if remaining <= 0 {
 			break
 		}
 		item.Content = content
@@ -1648,8 +1661,11 @@ func boundMemories(items []memorycontracts.RecallItem) []memorycontracts.RecallI
 		if !ok {
 			break
 		}
+		if meter.Count(line) > remaining {
+			continue
+		}
 		out = append(out, item)
-		remaining -= len([]rune(line))
+		remaining -= meter.Count(line)
 	}
 	return out
 }

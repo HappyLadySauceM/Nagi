@@ -109,8 +109,17 @@ export function contextPayload(context: SettingsContext) {
     CompressionEnabled: context.compressionEnabled,
     CompressionThresholdPercent: context.compressionThresholdPercent,
     CompressionTargetPercent: context.compressionTargetPercent,
-    RecentTokens: context.recentTokens,
-    SummaryTokens: context.summaryTokens,
+    RecentPercent: context.recentPercent,
+    SummaryPercent: context.summaryPercent,
+    FactPercent: context.factPercent,
+    StagePercent: context.stagePercent,
+    EpisodePercent: context.episodePercent,
+    PortraitPercent: context.portraitPercent,
+    RelationPercent: context.relationPercent,
+    IntentHistoryPercent: context.intentHistoryPercent,
+    IntentFactPercent: context.intentFactPercent,
+    IntentStylePercent: context.intentStylePercent,
+    LearningPercent: context.learningPercent,
   }
 }
 
@@ -122,8 +131,17 @@ function toContext(raw: unknown): SettingsContext {
     compressionEnabled: readBoolean(record, 'CompressionEnabled', SETTINGS_ENDPOINT),
     compressionThresholdPercent: readNumber(record, 'CompressionThresholdPercent', SETTINGS_ENDPOINT),
     compressionTargetPercent: readNumber(record, 'CompressionTargetPercent', SETTINGS_ENDPOINT),
-    recentTokens: readNumber(record, 'RecentTokens', SETTINGS_ENDPOINT),
-    summaryTokens: readNumber(record, 'SummaryTokens', SETTINGS_ENDPOINT),
+    recentPercent: readNumber(record, 'RecentPercent', SETTINGS_ENDPOINT),
+    summaryPercent: readNumber(record, 'SummaryPercent', SETTINGS_ENDPOINT),
+    factPercent: readNumber(record, 'FactPercent', SETTINGS_ENDPOINT),
+    stagePercent: readNumber(record, 'StagePercent', SETTINGS_ENDPOINT),
+    episodePercent: readNumber(record, 'EpisodePercent', SETTINGS_ENDPOINT),
+    portraitPercent: readNumber(record, 'PortraitPercent', SETTINGS_ENDPOINT),
+    relationPercent: readNumber(record, 'RelationPercent', SETTINGS_ENDPOINT),
+    intentHistoryPercent: readNumber(record, 'IntentHistoryPercent', SETTINGS_ENDPOINT),
+    intentFactPercent: readNumber(record, 'IntentFactPercent', SETTINGS_ENDPOINT),
+    intentStylePercent: readNumber(record, 'IntentStylePercent', SETTINGS_ENDPOINT),
+    learningPercent: readNumber(record, 'LearningPercent', SETTINGS_ENDPOINT),
   }
 }
 

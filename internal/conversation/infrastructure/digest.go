@@ -57,11 +57,11 @@ func (r *Repo) Digest(ctx context.Context, q ContextQuery, profile models.Profil
 }
 
 func digestBatch(q ContextQuery, c contextbudget.Config, d DigestState, rows []domain.Message) []int64 {
-	target := max(min(c.RecentTokens, q.Budget/3), q.Budget*c.CompressionTargetPercent/100-d.Cost)
+	target := contextbudget.Share(q.Budget, c.CompressionTargetPercent) - d.Cost
 	used := 0
 	var ids []int64
 	for _, m := range rows {
-		if m.ID <= d.Through || m.SenderID != q.Bot && m.SenderID != q.Speaker {
+		if m.ID <= d.Through || m.SenderID != q.Bot && m.SenderID != q.Speaker && (q.Kind != "group" || !slices.Contains(q.Evidence, m.PlatformMessageID)) {
 			continue
 		}
 		used += q.Meter.Count(m.Text) + 32
@@ -115,7 +115,7 @@ func (w *DigestWorker) process(ctx context.Context) error {
 		return err
 	}
 	config := w.Settings()
-	if !config.CompressionEnabled {
+	if !config.CompressionEnabled || config.SummaryPercent == 0 {
 		return nil
 	}
 	var id, kind, model, prior string
@@ -142,7 +142,7 @@ func (w *DigestWorker) process(ctx context.Context) error {
 	}
 	meter := contextbudget.For(p.Model)
 	window := contextbudget.Window(config.AgentTokens, p.ContextWindow)
-	output := min(config.SummaryTokens, window/5)
+	output := contextbudget.Share(contextbudget.Input(window, p.MaxOutputTokens), config.SummaryPercent)
 	if p.MaxOutputTokens > 0 {
 		output = min(output, p.MaxOutputTokens)
 	}
@@ -165,8 +165,10 @@ func (w *DigestWorker) process(ctx context.Context) error {
 			return err
 		}
 		role := "用户"
-		if sender != speaker {
+		if sender == bot {
 			role = "助手"
+		} else if sender != speaker {
+			role = fmt.Sprintf("群友(%d)", sender)
 		}
 		line := fmt.Sprintf("\n%s %s %s", at.UTC().Format(time.RFC3339), role, body)
 		used += meter.Count(line)
@@ -217,12 +219,18 @@ type ReplyContext struct {
 }
 
 func (r *Repo) ReplyContext(ctx context.Context, q ContextQuery, c contextbudget.Config, p models.Profile, policy int64) (ReplyContext, error) {
+	summary := contextbudget.Share(q.Budget, c.SummaryPercent)
+	if !c.CompressionEnabled {
+		summary = 0
+	}
+	recent := contextbudget.Share(q.Budget, c.RecentPercent)
+	q.Budget = recent + summary
 	rows, err := r.ContextHistory(ctx, q)
 	if err != nil {
 		return ReplyContext{}, err
 	}
 	var d DigestState
-	if c.CompressionEnabled {
+	if summary > 0 {
 		_, err := r.pool.Exec(ctx, `DELETE FROM conversation_digests WHERE bot_id=$1 AND conversation_id=$2 AND speaker_id=$3 AND (model_id<>$4 OR model_version<>$5 OR policy_version<>$6) AND anchor_id<$7`, q.Bot, q.Conversation, q.Speaker, p.ID, p.Version, policy, q.Trigger)
 		if err != nil {
 			return ReplyContext{}, err
@@ -231,14 +239,22 @@ func (r *Repo) ReplyContext(ctx context.Context, q ContextQuery, c contextbudget
 		if err != nil {
 			return ReplyContext{}, err
 		}
-		if d.Cost > min(c.SummaryTokens, q.Budget/4) {
-			d = DigestState{}
+		if d.Cost > summary {
+			d.Summary = ""
+			d.Cost = 0
+			d.Through = 0
 		}
 		if err = r.ScheduleDigest(ctx, q, c, p, policy, d, rows); err != nil {
 			return ReplyContext{}, err
 		}
 	}
-	left := q.Budget*3/4 - d.Cost
+	if d.Cost == 0 {
+		d = DigestState{}
+	}
+	left := q.Budget - d.Cost
+	if recent == 0 {
+		left = 0
+	}
 	kept := rows[:0]
 	for _, m := range rows {
 		if m.ID <= d.Through {

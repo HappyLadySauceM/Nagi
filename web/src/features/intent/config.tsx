@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { History, Workflow } from 'lucide-react'
 import { toast } from 'sonner'
+import { useModels } from '../settings/models'
 import { useSystemSettings } from '../settings/queries'
 import { SettingsCard } from '../settings/components/settings-card'
 import { NumberField, SwitchField } from '../settings/components/fields'
@@ -35,6 +36,7 @@ function serialize(draft: ConfigDraft | null): string {
 }
 
 function IntentConfigForm() {
+  const catalog = useModels().data?.Catalog
   const query = useSystemSettings()
   const client = useQueryClient()
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
@@ -137,8 +139,33 @@ function IntentConfigForm() {
         icon={History}
         tag="Token"
       >
+        {(['generation','intent'] as const).map(usage => {
+          const profile = catalog?.Profiles.find(p => p.ID === catalog.Defaults[usage])
+          const requested = usage === 'generation' ? draft.context.agentTokens : draft.context.intentTokens
+          const window = Math.min(requested, profile?.ContextWindow || 32768)
+          const available = Math.max(0, window - (profile?.MaxOutputTokens || Math.min(4096, Math.floor(window / 8))) - Math.floor(window / 20))
+          const shares = usage === 'generation'
+            ? { 原文: draft.context.recentPercent, 摘要: draft.context.summaryPercent, 事实: draft.context.factPercent, 阶段: draft.context.stagePercent, 情景: draft.context.episodePercent, 画像: draft.context.portraitPercent, 关系: draft.context.relationPercent }
+            : { 对话: draft.context.intentHistoryPercent, 事实: draft.context.intentFactPercent, 偏好: draft.context.intentStylePercent }
+          return <div key={usage} className="rounded-lg border p-3 space-y-1 text-sm">
+            <p className="font-medium">默认{usage === 'generation' ? '回复' : '意图'}模型 · {profile?.Model} · 有效窗口 {window.toLocaleString()} Tokens</p>
+            {!profile?.ContextWindow && <p className="text-amber-600">容量未知，按 32K 限制。保存模型时自动检测，也可手动填写。</p>}
+            <p className="text-meta text-muted-foreground">输入上限 {available.toLocaleString()} · 分配预估（未扣除提示词、工具和当前消息）</p>
+            <p className="text-meta">{Object.entries(shares).map(([label,pct]) => label+' '+Math.floor(available*pct/100).toLocaleString()).join(' · ')}</p>
+          </div>
+        })}
         {([['intentTokens','意图上下文'],['agentTokens','回复上下文'],
-          ['recentTokens','近期原文保护'],['summaryTokens','摘要上限'],
+          ['recentPercent','近期原文'],
+          ['summaryPercent','压缩摘要'],
+          ['factPercent','事实记忆'],
+          ['stagePercent','阶段记忆'],
+          ['episodePercent','情景记忆'],
+          ['portraitPercent','人物画像'],
+          ['relationPercent','社交关系'],
+          ['intentHistoryPercent','意图·对话'],
+          ['intentFactPercent','意图·事实与阶段'],
+          ['intentStylePercent','意图·交流偏好'],
+          ['learningPercent','学习·新消息'],
           ['compressionThresholdPercent','压缩触发比例'],['compressionTargetPercent','压缩目标比例']] as const).map(([key,label]) => (
           <div key={key}>
             <NumberField id={'context-'+key} label={label} value={draft.context[key]}

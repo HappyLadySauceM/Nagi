@@ -2,14 +2,14 @@ package contracts
 
 import "context"
 
-type Impression struct{ Text, Intent, Version string }
+type Impression struct{ Text, Relation, Intent, Version string }
 type ImpressionReader interface {
 	ImpressionSnapshot(context.Context, ProfileRequest) (Impression, error)
 }
 
 func TrackImpression(ctx context.Context, reader ImpressionReader, in ProfileRequest, s Impression) {
 	reads, _ := ctx.Value(runReadsKey{}).(*RunReads)
-	if reads == nil || s.Text == "" {
+	if reads == nil || (s.Text == "" && s.Relation == "") {
 		return
 	}
 	reads.mu.Lock()

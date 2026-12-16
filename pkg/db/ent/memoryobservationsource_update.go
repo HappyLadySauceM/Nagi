@@ -63,6 +63,33 @@ func (_u *MemoryObservationSourceUpdate) AddMessageID(v int64) *MemoryObservatio
 	return _u
 }
 
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdate) SetRetainedPlatformID(v int64) *MemoryObservationSourceUpdate {
+	_u.mutation.ResetRetainedPlatformID()
+	_u.mutation.SetRetainedPlatformID(v)
+	return _u
+}
+
+// SetNillableRetainedPlatformID sets the "retained_platform_id" field if the given value is not nil.
+func (_u *MemoryObservationSourceUpdate) SetNillableRetainedPlatformID(v *int64) *MemoryObservationSourceUpdate {
+	if v != nil {
+		_u.SetRetainedPlatformID(*v)
+	}
+	return _u
+}
+
+// AddRetainedPlatformID adds value to the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdate) AddRetainedPlatformID(v int64) *MemoryObservationSourceUpdate {
+	_u.mutation.AddRetainedPlatformID(v)
+	return _u
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdate) ClearRetainedPlatformID() *MemoryObservationSourceUpdate {
+	_u.mutation.ClearRetainedPlatformID()
+	return _u
+}
+
 // Mutation returns the MemoryObservationSourceMutation object of the builder.
 func (_u *MemoryObservationSourceUpdate) Mutation() *MemoryObservationSourceMutation {
 	return _u.mutation
@@ -112,6 +139,15 @@ func (_u *MemoryObservationSourceUpdate) sqlSave(ctx context.Context) (_node int
 	}
 	if value, ok := _u.mutation.AddedMessageID(); ok {
 		_spec.AddField(memoryobservationsource.FieldMessageID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.RetainedPlatformID(); ok {
+		_spec.SetField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRetainedPlatformID(); ok {
+		_spec.AddField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64, value)
+	}
+	if _u.mutation.RetainedPlatformIDCleared() {
+		_spec.ClearField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -165,6 +201,33 @@ func (_u *MemoryObservationSourceUpdateOne) SetNillableMessageID(v *int64) *Memo
 // AddMessageID adds value to the "message_id" field.
 func (_u *MemoryObservationSourceUpdateOne) AddMessageID(v int64) *MemoryObservationSourceUpdateOne {
 	_u.mutation.AddMessageID(v)
+	return _u
+}
+
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdateOne) SetRetainedPlatformID(v int64) *MemoryObservationSourceUpdateOne {
+	_u.mutation.ResetRetainedPlatformID()
+	_u.mutation.SetRetainedPlatformID(v)
+	return _u
+}
+
+// SetNillableRetainedPlatformID sets the "retained_platform_id" field if the given value is not nil.
+func (_u *MemoryObservationSourceUpdateOne) SetNillableRetainedPlatformID(v *int64) *MemoryObservationSourceUpdateOne {
+	if v != nil {
+		_u.SetRetainedPlatformID(*v)
+	}
+	return _u
+}
+
+// AddRetainedPlatformID adds value to the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdateOne) AddRetainedPlatformID(v int64) *MemoryObservationSourceUpdateOne {
+	_u.mutation.AddRetainedPlatformID(v)
+	return _u
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (_u *MemoryObservationSourceUpdateOne) ClearRetainedPlatformID() *MemoryObservationSourceUpdateOne {
+	_u.mutation.ClearRetainedPlatformID()
 	return _u
 }
 
@@ -247,6 +310,15 @@ func (_u *MemoryObservationSourceUpdateOne) sqlSave(ctx context.Context) (_node 
 	}
 	if value, ok := _u.mutation.AddedMessageID(); ok {
 		_spec.AddField(memoryobservationsource.FieldMessageID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.RetainedPlatformID(); ok {
+		_spec.SetField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedRetainedPlatformID(); ok {
+		_spec.AddField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64, value)
+	}
+	if _u.mutation.RetainedPlatformIDCleared() {
+		_spec.ClearField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64)
 	}
 	_node = &MemoryObservationSource{config: _u.config}
 	_spec.Assign = _node.assignValues

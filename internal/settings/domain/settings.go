@@ -336,6 +336,11 @@ func (s *Settings) Normalize() {
 	}
 	if s.Context == (Context{}) {
 		s.Context = contextbudget.Default()
+	} else if s.Context.LearningPercent == 0 && s.Context.RecentPercent == 0 && s.Context.IntentHistoryPercent == 0 && s.Context.FactPercent == 0 {
+		old := s.Context
+		s.Context = contextbudget.Default()
+		s.Context.IntentTokens, s.Context.AgentTokens = old.IntentTokens, old.AgentTokens
+		s.Context.CompressionEnabled, s.Context.CompressionThresholdPercent, s.Context.CompressionTargetPercent = old.CompressionEnabled, old.CompressionThresholdPercent, old.CompressionTargetPercent
 	}
 	s.Intent.BotName = ""
 	s.Intent.HistoryLimit = 0

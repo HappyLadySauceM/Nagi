@@ -35,6 +35,20 @@ func (_c *MemoryObservationSourceCreate) SetMessageID(v int64) *MemoryObservatio
 	return _c
 }
 
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (_c *MemoryObservationSourceCreate) SetRetainedPlatformID(v int64) *MemoryObservationSourceCreate {
+	_c.mutation.SetRetainedPlatformID(v)
+	return _c
+}
+
+// SetNillableRetainedPlatformID sets the "retained_platform_id" field if the given value is not nil.
+func (_c *MemoryObservationSourceCreate) SetNillableRetainedPlatformID(v *int64) *MemoryObservationSourceCreate {
+	if v != nil {
+		_c.SetRetainedPlatformID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *MemoryObservationSourceCreate) SetID(v uuid.UUID) *MemoryObservationSourceCreate {
 	_c.mutation.SetID(v)
@@ -125,6 +139,10 @@ func (_c *MemoryObservationSourceCreate) createSpec() (*MemoryObservationSource,
 		_spec.SetField(memoryobservationsource.FieldMessageID, field.TypeInt64, value)
 		_node.MessageID = value
 	}
+	if value, ok := _c.mutation.RetainedPlatformID(); ok {
+		_spec.SetField(memoryobservationsource.FieldRetainedPlatformID, field.TypeInt64, value)
+		_node.RetainedPlatformID = &value
+	}
 	return _node, _spec
 }
 
@@ -204,6 +222,30 @@ func (u *MemoryObservationSourceUpsert) UpdateMessageID() *MemoryObservationSour
 // AddMessageID adds v to the "message_id" field.
 func (u *MemoryObservationSourceUpsert) AddMessageID(v int64) *MemoryObservationSourceUpsert {
 	u.Add(memoryobservationsource.FieldMessageID, v)
+	return u
+}
+
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsert) SetRetainedPlatformID(v int64) *MemoryObservationSourceUpsert {
+	u.Set(memoryobservationsource.FieldRetainedPlatformID, v)
+	return u
+}
+
+// UpdateRetainedPlatformID sets the "retained_platform_id" field to the value that was provided on create.
+func (u *MemoryObservationSourceUpsert) UpdateRetainedPlatformID() *MemoryObservationSourceUpsert {
+	u.SetExcluded(memoryobservationsource.FieldRetainedPlatformID)
+	return u
+}
+
+// AddRetainedPlatformID adds v to the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsert) AddRetainedPlatformID(v int64) *MemoryObservationSourceUpsert {
+	u.Add(memoryobservationsource.FieldRetainedPlatformID, v)
+	return u
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsert) ClearRetainedPlatformID() *MemoryObservationSourceUpsert {
+	u.SetNull(memoryobservationsource.FieldRetainedPlatformID)
 	return u
 }
 
@@ -287,6 +329,34 @@ func (u *MemoryObservationSourceUpsertOne) AddMessageID(v int64) *MemoryObservat
 func (u *MemoryObservationSourceUpsertOne) UpdateMessageID() *MemoryObservationSourceUpsertOne {
 	return u.Update(func(s *MemoryObservationSourceUpsert) {
 		s.UpdateMessageID()
+	})
+}
+
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertOne) SetRetainedPlatformID(v int64) *MemoryObservationSourceUpsertOne {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.SetRetainedPlatformID(v)
+	})
+}
+
+// AddRetainedPlatformID adds v to the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertOne) AddRetainedPlatformID(v int64) *MemoryObservationSourceUpsertOne {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.AddRetainedPlatformID(v)
+	})
+}
+
+// UpdateRetainedPlatformID sets the "retained_platform_id" field to the value that was provided on create.
+func (u *MemoryObservationSourceUpsertOne) UpdateRetainedPlatformID() *MemoryObservationSourceUpsertOne {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.UpdateRetainedPlatformID()
+	})
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertOne) ClearRetainedPlatformID() *MemoryObservationSourceUpsertOne {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.ClearRetainedPlatformID()
 	})
 }
 
@@ -536,6 +606,34 @@ func (u *MemoryObservationSourceUpsertBulk) AddMessageID(v int64) *MemoryObserva
 func (u *MemoryObservationSourceUpsertBulk) UpdateMessageID() *MemoryObservationSourceUpsertBulk {
 	return u.Update(func(s *MemoryObservationSourceUpsert) {
 		s.UpdateMessageID()
+	})
+}
+
+// SetRetainedPlatformID sets the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertBulk) SetRetainedPlatformID(v int64) *MemoryObservationSourceUpsertBulk {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.SetRetainedPlatformID(v)
+	})
+}
+
+// AddRetainedPlatformID adds v to the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertBulk) AddRetainedPlatformID(v int64) *MemoryObservationSourceUpsertBulk {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.AddRetainedPlatformID(v)
+	})
+}
+
+// UpdateRetainedPlatformID sets the "retained_platform_id" field to the value that was provided on create.
+func (u *MemoryObservationSourceUpsertBulk) UpdateRetainedPlatformID() *MemoryObservationSourceUpsertBulk {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.UpdateRetainedPlatformID()
+	})
+}
+
+// ClearRetainedPlatformID clears the value of the "retained_platform_id" field.
+func (u *MemoryObservationSourceUpsertBulk) ClearRetainedPlatformID() *MemoryObservationSourceUpsertBulk {
+	return u.Update(func(s *MemoryObservationSourceUpsert) {
+		s.ClearRetainedPlatformID()
 	})
 }
 
