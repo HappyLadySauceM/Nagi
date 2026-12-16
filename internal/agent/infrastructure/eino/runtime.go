@@ -356,7 +356,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	}
 	onText := req.OnText
 	stream := req.PlainReply
-	if req.OnDraft != nil && exposed == 0 && !hasImages && !observability.ContentSuppressed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
+	if req.OnDraft != nil && exposed == 0 && !hasImages && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
 		stream = true
 		onText = func(chunk string) error {
 			if req.OnText != nil {
