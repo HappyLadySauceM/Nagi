@@ -18,3 +18,21 @@ func TestBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestShares(t *testing.T) {
+	c := Default()
+	for _, window := range []int{32768, 262144, 512000, 1048576} {
+		available := Input(Window(window, window), 4096) - 1200
+		used := 0
+		for _, pct := range []int{c.RecentPercent, c.SummaryPercent, c.FactPercent, c.StagePercent, c.EpisodePercent, c.PortraitPercent, c.RelationPercent} {
+			used += Share(available, pct)
+		}
+		if used > available || available-used > 6 {
+			t.Fatal(window, used, available)
+		}
+	}
+	c.SummaryPercent++
+	if c.InvalidField() == "" || Share(-1, 100) != 0 {
+		t.Fatal("invalid allocation")
+	}
+}

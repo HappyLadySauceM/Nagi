@@ -33,7 +33,43 @@ type HTTPTester struct {
 }
 
 func (t HTTPTester) call(ctx context.Context, m models.Resolved, path, contentType string, body []byte) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(m.Profile.BaseURL, "/")+path, bytes.NewReader(body))
+	return t.request(ctx, m, http.MethodPost, path, contentType, body)
+}
+
+// ModelCapacity accepts only a matching model's explicit total context length.
+// ModelCapacity 只采用网关明确标注且模型标识一致的总窗口。
+func (t HTTPTester) ModelCapacity(ctx context.Context, m models.Resolved) int {
+	raw, err := t.request(ctx, m, http.MethodGet, "/models", "", nil)
+	var response struct {
+		Data []struct {
+			ID     string
+			Length int `json:"context_length"`
+			Window int `json:"context_window"`
+		}
+	}
+	if err != nil || json.Unmarshal(raw, &response) != nil {
+		return 0
+	}
+	capacity := 0
+	for _, item := range response.Data {
+		if item.ID != m.Profile.Model {
+			continue
+		}
+		for _, n := range []int{item.Length, item.Window} {
+			if n == 0 {
+				continue
+			}
+			if n < 1024 || n > 10000000 || capacity != 0 && n != capacity {
+				return 0
+			}
+			capacity = n
+		}
+	}
+	return capacity
+}
+
+func (t HTTPTester) request(ctx context.Context, m models.Resolved, method, path, contentType string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(m.Profile.BaseURL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("请求地址无效")
 	}

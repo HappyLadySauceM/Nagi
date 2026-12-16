@@ -408,6 +408,17 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		runtime.sensitiveHandlers = []callbacks.Handler{sensitiveHandler}
 	}
 	return agentapp.NewReplier(agentapp.Options{
+		Budget: func(ctx context.Context, task intentdomain.Task) agentapp.ReplyLimits {
+			config := executionSettings(ctx, settings).Context
+			resolved, err := catalog.ResolveModel(ctx, "generation", task.BotID, task.Kind, task.TargetID)
+			if err != nil {
+				return agentapp.ReplyLimits{}
+			}
+			p := resolved.Profile
+			meter := contextbudget.For(p.Model)
+			available := contextbudget.Input(contextbudget.Window(config.AgentTokens, p.ContextWindow), p.MaxOutputTokens) - meter.Count(task.Message.Text)
+			return agentapp.ReplyLimits{Config: config, Meter: meter, Available: available}
+		},
 		CanSend: func(overrides map[string]bool) bool {
 			if allowed, exists := overrides[replytool.Permission]; exists {
 				return allowed

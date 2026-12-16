@@ -132,6 +132,10 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 	}
 	ctx = r.withIntentImageDisclosure(ctx, in)
+	shares := contextbudget.Default()
+	if r.settings != nil {
+		shares = executionSettings(ctx, r.settings).Context
+	}
 	background := r.background
 	var evidence *intentdomain.BackgroundEvidence
 	// Rebuild aliases and count the complete wire input after each history cut.
@@ -151,6 +155,11 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 		if evidence == nil || evidence.Participant != nil && evidence.Participant.Alias != alias {
 			in.Background, evidence = background.PrepareParticipant(ctx, in, dest, alias)
+			if limit > 0 {
+				_, name := model.ParticipationModelIdentity()
+				meter := contextbudget.For(name)
+				fitParticipant(in.Background.Participant, evidence, shares, limit-meter.Count(in.Task.Message.Text), meter)
+			}
 		}
 		privatePeer := background.ContactNickname != nil && in.Task.HasPrivatePeer() && in.Task.JobID > 0 && in.Task.ClaimToken != ""
 		groupParticipants := background.MemberIdentities != nil && evidence.Participant != nil
@@ -168,6 +177,9 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 	case restored != nil:
 		window = *restored
 	case limit > 0:
+		if shares.IntentHistoryPercent == 0 {
+			in.Recent = nil
+		}
 		window, err = intentapp.BudgetedWindow(in, active, limit, measure)
 	default:
 		window, err = intentapp.BuildRelationShadowInput(in, nil)

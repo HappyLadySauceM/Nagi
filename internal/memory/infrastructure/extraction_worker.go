@@ -331,6 +331,12 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		return domain.ExtractionBatch{}, false, err
 	}
 
+	if options.TokenBudget > 0 {
+		options.TokenBudget, err = learningBudget(ctx, tx, domain.ExtractionScope{BotID: botID, ScopeType: scopeType, ScopeID: targetID}, options.TokenBudget)
+		if err != nil {
+			return domain.ExtractionBatch{}, false, err
+		}
+	}
 	// Keep one claimed batch homogeneous: jobs with a stored prompt snapshot and
 	// newly created jobs without one must never be mixed, otherwise a retried
 	// job and a fresh job in the same conversation would block each other on

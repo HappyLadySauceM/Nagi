@@ -5,7 +5,7 @@ package contracts
 const DigestValidSQL = `NOT EXISTS (
  SELECT 1 FROM jsonb_array_elements_text(d.sources || d.pending) src
  LEFT JOIN messages m ON m.id=src.value::bigint AND m.conversation_id=d.conversation_id AND m.bot_id=d.bot_id
- WHERE m.id IS NULL OR m.control_kind<>'' OR m.sender_id NOT IN (d.bot_id,d.speaker_id)
+ WHERE m.id IS NULL OR m.control_kind<>'' OR (m.sender_id NOT IN (d.bot_id,d.speaker_id) AND (c.kind<>'group' OR m.direction<>'incoming'))
  OR (m.direction='outgoing' AND m.sent_status IS DISTINCT FROM 'sent')
  OR EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=m.id AND j.source_recalled)
  OR (c.kind='group' AND EXISTS(SELECT 1 FROM group_source_recalls r WHERE r.group_id=c.target_id AND r.bot_id=c.bot_id AND r.platform_message_id=m.platform_message_id AND r.sender_id=m.sender_id))

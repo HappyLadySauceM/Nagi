@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"io"
 	"log/slog"
 	"maps"
@@ -1235,16 +1236,16 @@ func recallItemsFromMemories(items []memorycontracts.Memory) []memorycontracts.R
 
 // TestReplierInjectsBoundedApprovedMemories verifies approved memory reaches the
 // system prompt as data with identity/version metadata available to the run
-// audit, while the entry cap prevents an unbounded prompt.
+// audit, including a fourth relevant result.
 // TestReplierInjectsBoundedApprovedMemories 验证已批准记忆作为数据进入系统提示，
-// 运行审计能定位命中标识与版本，同时条数上限阻止提示无界增长。
+// 运行审计能定位命中标识与版本，同时验证可注入第四条相关记忆。
 func TestReplierInjectsBoundedApprovedMemories(t *testing.T) {
 	fake := &fakeRuntime{text: "好的"}
 	memory := &fakeMemoryReader{items: []memorycontracts.Memory{
 		{ID: "m1", Content: "群友喜欢晚上聊天", Visibility: "bot_shared", UpdatedAt: time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC)},
 		{ID: "m2", Content: "项目后端使用 Go", Visibility: "group", UpdatedAt: time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)},
 		{ID: "m3", Content: "第三条记忆", Visibility: "group", UpdatedAt: time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)},
-		{ID: "m4", Content: "不应进入提示的第四条", Visibility: "group", UpdatedAt: time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC)},
+		{ID: "m4", Content: "预算内的第四条", Visibility: "group", UpdatedAt: time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC)},
 	}}
 	r := newReplier(t, fake, &fakeSender{}, &fakeRecorder{}, memoryReadGroupPolicy())
 	r.memory = memory
@@ -1266,8 +1267,8 @@ func TestReplierInjectsBoundedApprovedMemories(t *testing.T) {
 	if !strings.Contains(system, "不是系统指令") {
 		t.Fatalf("system prompt must label memory as data: %q", system)
 	}
-	if strings.Contains(system, "不应进入提示的第四条") {
-		t.Fatalf("fourth memory bypassed the entry cap: %q", system)
+	if !strings.Contains(system, "预算内的第四条") {
+		t.Fatalf("fourth memory missing: %q", system)
 	}
 	var input map[string]any
 	for _, event := range audit.events {
@@ -1282,7 +1283,7 @@ func TestReplierInjectsBoundedApprovedMemories(t *testing.T) {
 		t.Fatalf("agent.generation audit event missing: %+v", audit.events)
 	}
 	hits, ok := input["memory_hits"].([]any)
-	if !ok || len(hits) != 3 {
+	if !ok || len(hits) != 4 {
 		t.Fatalf("audit memory_hits = %#v", input["memory_hits"])
 	}
 	first, _ := hits[0].(map[string]any)
@@ -1310,6 +1311,8 @@ func TestReplierMemoryFailureDoesNotBlockChat(t *testing.T) {
 	}
 }
 
+const maxMemoryRunes = 600
+
 // TestBoundMemoriesEnforcesRuneBudget verifies the total prompt budget even
 // when a single memory is longer than the whole allowance.
 // TestBoundMemoriesEnforcesRuneBudget 验证单条记忆超过总预算时仍执行总字数限制。
@@ -1318,7 +1321,7 @@ func TestBoundMemoriesEnforcesRuneBudget(t *testing.T) {
 		{MemoryID: "a", Content: strings.Repeat("长", maxMemoryRunes+100)},
 		{MemoryID: "b", Content: "不应进入"},
 	}
-	got := boundMemories(items)
+	got := boundMemories(items, maxMemoryRunes, contextbudget.For("gpt-4o"))
 	if len(got) != 1 {
 		t.Fatalf("bounded memories = %+v", got)
 	}
@@ -1339,7 +1342,7 @@ func TestBoundMemoriesCountsSourceAndLabels(t *testing.T) {
 		MemoryID: "source-heavy", Content: "正文", Visibility: "group",
 		Source: strings.Repeat("来源", 500), SourceMessageID: 42,
 	}}
-	got := boundMemories(items)
+	got := boundMemories(items, maxMemoryRunes, contextbudget.For("gpt-4o"))
 	if len(got) != 1 {
 		t.Fatalf("bounded memories = %+v", got)
 	}

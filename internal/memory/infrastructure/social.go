@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/application"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"maps"
 	"slices"
 	"strings"
@@ -72,6 +73,26 @@ func decodeTopic(raw string, req domain.ExtractionRequest, candidates *[]domain.
 	return nil
 }
 
+// Resolve the same threshold when scheduling and claiming a conversation batch.
+// 入队和认领按同一会话模型计算新消息预算。
+func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, error) {
+	var raw []byte
+	var percent, configured int
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT payload->'Models' FROM system_settings WHERE id=1),'{}'::jsonb),
+ COALESCE((SELECT (payload#>>'{Context,LearningPercent}')::int FROM system_settings WHERE id=1),20),
+ COALESCE((SELECT NULLIF(payload#>>'{Extraction,TokenBudget}','0')::int FROM system_settings WHERE id=1),4096)`).Scan(&raw, &percent, &configured)
+	if err != nil {
+		return 0, err
+	}
+	var catalog models.Catalog
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		return 0, err
+	}
+	p, _ := catalog.Selected("generation", scope.BotID, scope.ScopeType, scope.ScopeID)
+	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), 4096) - 4096
+	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), nil
+}
+
 func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, wait time.Duration) error {
 	rows, err := tx.Query(ctx, `SELECT j.message_id,m.created_at,left(m.text_content,65536) FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id WHERE j.conversation_id=$1 AND j.authorization_event_id=$2 AND j.status='pending' AND j.attempts=0 AND NOT j.expedited ORDER BY m.id LIMIT 1000`, scope.ConversationID, scope.AuthorizationEventID)
 	if err != nil {
@@ -108,8 +129,8 @@ func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope,
 	if idle := last.Add(time.Duration(idleMinutes) * time.Minute); idle.Before(due) {
 		due = idle
 	}
-	var threshold int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT NULLIF(payload#>>'{Extraction,TokenBudget}','0')::int FROM system_settings WHERE id=1),4096)`).Scan(&threshold); err != nil {
+	threshold, err := learningBudget(ctx, tx, scope, 65536)
+	if err != nil {
 		return err
 	}
 	if tokens >= threshold {

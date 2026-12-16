@@ -22,9 +22,18 @@
     "compression-enabled": true,
     "compression-target-percent": 35,
     "compression-threshold-percent": 70,
+    "episode-percent": 10,
+    "fact-percent": 15,
+    "intent-fact-percent": 15,
+    "intent-history-percent": 80,
+    "intent-style-percent": 5,
     "intent-tokens": 32768,
-    "recent-tokens": 32768,
-    "summary-tokens": 8192
+    "learning-percent": 20,
+    "portrait-percent": 6,
+    "recent-percent": 45,
+    "relation-percent": 4,
+    "stage-percent": 10,
+    "summary-percent": 10
   },
   "database": {
     "dsn": "",

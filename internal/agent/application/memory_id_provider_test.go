@@ -5,6 +5,7 @@ package application
 
 import (
 	"context"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,7 @@ func TestBoundMemoryLineKeepsFullIDUnderSourceBudget(t *testing.T) {
 		ID: memoryID, Content: strings.Repeat("正文", maxMemoryRunes),
 		Visibility: "group", Source: strings.Repeat("来源", 1000), SourceMessageID: 42,
 	}
-	bounded := boundMemories(recallItemsFromMemories([]memorycontracts.Memory{item}))
+	bounded := boundMemories(recallItemsFromMemories([]memorycontracts.Memory{item}), maxMemoryRunes, contextbudget.For("gpt-4o"))
 	if len(bounded) != 1 || bounded[0].MemoryID != memoryID {
 		t.Fatalf("bounded = %+v", bounded)
 	}
@@ -151,7 +152,7 @@ func TestBoundMemoriesOmitsEntryWhenMetadataCannotFit(t *testing.T) {
 	item := memorycontracts.Memory{
 		ID: memoryID, Content: "正文", Visibility: strings.Repeat("可", maxMemoryRunes),
 	}
-	if bounded := boundMemories(recallItemsFromMemories([]memorycontracts.Memory{item})); len(bounded) != 0 {
+	if bounded := boundMemories(recallItemsFromMemories([]memorycontracts.Memory{item}), maxMemoryRunes, contextbudget.For("gpt-4o")); len(bounded) != 0 {
 		t.Fatalf("over-budget entry was emitted: %+v", bounded)
 	}
 }

@@ -197,5 +197,5 @@ func selectPerson(rows []personRow, text, category string) ([]contracts.PersonVa
 		facts = nil
 	}
 	values := append(stages, facts...)
-	return values[:min(5, len(values))], false
+	return values, false
 }

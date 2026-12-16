@@ -139,3 +139,19 @@ func TestHTTPTesterRequiresPlainReplyStreamOnlyWhenConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchingCapacity(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" || r.Method != "GET" {
+			t.Error(r.URL.Path)
+		}
+		fmt.Fprint(w, `{"data":[{"id":"a","context_length":262144},{"id":"b","context_window":32768,"context_length":4096}]}`)
+	}))
+	defer server.Close()
+	for model, want := range map[string]int{"a": 262144, "b": 0, "other": 0} {
+		got := (HTTPTester{}).ModelCapacity(t.Context(), models.Resolved{Profile: models.Profile{BaseURL: server.URL, Model: model}})
+		if got != want {
+			t.Error(model, got)
+		}
+	}
+}
