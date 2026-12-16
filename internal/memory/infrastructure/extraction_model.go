@@ -3,8 +3,11 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
+	upstream "github.com/meguminnnnnnnnn/go-openai"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -210,9 +213,10 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		einoschema.UserMessage(userMessage),
 	})
 	if err != nil {
-		modelSpan.SetStatus(codes.Error, string(domain.ExtractionModelCallFailed))
+		failure := extractionFailure("extract", err)
+		modelSpan.SetStatus(codes.Error, string(failure))
 		modelSpan.End()
-		return nil, domain.ExtractionModelCallFailed
+		return nil, failure
 	}
 	candidates, err := extractionResponse(response, modelSpan)
 	if err != nil {
@@ -227,6 +231,37 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 		}
 	}
 	return verifyPersonalAttributions(ctx, chatModel, resolved.Profile.Model, payload, request.Messages, candidates, request.RefreshSources)
+}
+
+// Store a bounded failure category only. Upstream errors can include input data.
+// 仅持久化有限的错误分类，避免上游错误正文泄露聊天内容。
+func extractionFailure(stage string, err error) domain.ExtractionFailure {
+	var api *upstream.APIError
+	var request *upstream.RequestError
+	var network net.Error
+	status := 0
+	switch {
+	case errors.As(err, &api):
+		status = api.HTTPStatusCode
+	case errors.As(err, &request):
+		status = request.HTTPStatusCode
+	}
+	reason := "transport"
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &network) && network.Timeout() || status == 408:
+		reason = "timeout"
+	case status == 429:
+		reason = "rate_limited"
+	case status >= 500:
+		reason = "unavailable"
+	case status == 413:
+		reason = "context_limit"
+	case status >= 400:
+		reason = fmt.Sprintf("http_%d", status)
+	case errors.Is(err, context.Canceled):
+		reason = "cancelled"
+	}
+	return domain.ExtractionFailure(stage + "_" + reason)
 }
 
 func newExtractionChatModel(ctx context.Context, resolved models.Resolved) (*openai.ChatModel, error) {
@@ -351,8 +386,9 @@ func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, mo
 		einoschema.UserMessage(string(payload)),
 	})
 	if err != nil {
-		span.SetStatus(codes.Error, string(domain.ExtractionModelCallFailed))
-		return nil, domain.ExtractionModelCallFailed
+		failure := extractionFailure("attribution", err)
+		span.SetStatus(codes.Error, string(failure))
+		return nil, failure
 	}
 	if err = recordExtractionResponse(response, span); err != nil {
 		span.SetStatus(codes.Error, err.Error())

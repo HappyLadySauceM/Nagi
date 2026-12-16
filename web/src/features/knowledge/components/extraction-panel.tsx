@@ -226,7 +226,7 @@ export function ExtractionPanel() {
                       {job.roundAttempts > 0 ? <span className="text-muted-foreground"> / {job.roundAttempts}</span> : null}
                     </TableCell>
                     <TableCell className="font-mono text-meta">
-                      {job.lastErrorCode ? <span className="text-warning">{job.lastErrorCode}</span> : '—'}
+                      {job.lastErrorCode ? <span className="text-warning">{failureLabel(job.lastErrorCode)}</span> : '—'}
                     </TableCell>
                     <TableCell>
                       <Badge variant={job.sourceAvailable ? 'success' : 'warning'}>
@@ -299,4 +299,11 @@ export function ExtractionPanel() {
       />
     </div>
   )
+}
+
+function failureLabel(code: string) {
+  const match = /^(extract|attribution)_(.+)$/.exec(code)
+  if (!match) return code
+  const labels: Record<string,string> = {timeout:'请求超时',rate_limited:'请求限流',unavailable:'服务不可用',context_limit:'输入过大',transport:'连接失败',cancelled:'请求取消'}
+  return (match[1]==='extract'?'事实提取':'归属复核')+' · '+(labels[match[2]] ?? match[2])
 }
