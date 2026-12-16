@@ -1,6 +1,6 @@
 import { activities } from './activity'
 import type { IntentRun, IntentRunNode, IntentRunEdge } from '../../lib/api/contracts'
-import { apiRequest } from '../../lib/api/client'
+import { ApiError, apiRequest } from '../../lib/api/client'
 import { asArray, asRecord, contractError, readNumber, readOptionalNumber, readString } from '../../lib/api/adapters/guard'
 
 export const RUN_SNAPSHOT = '/api/v1/live/snapshot'
@@ -250,3 +250,7 @@ function sceneRecordedFlow(row: RunRow, through?: number): Pick<IntentRun, 'node
 }
 
 
+
+export function decisionHistoryClosed(error: unknown) {
+  return error instanceof ApiError && error.message === 'decision history unavailable'
+}

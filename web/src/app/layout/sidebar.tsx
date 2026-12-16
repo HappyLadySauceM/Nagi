@@ -43,7 +43,7 @@ function SidebarLink({
 }) {
   const matchRoute = useMatchRoute()
   const reduceMotion = useReducedMotion()
-  const isActive = Boolean(matchRoute({ to: item.to, fuzzy: ['/decisions', '/directory'].includes(item.to) }))
+  const isActive = (item.to === '/settings' && Boolean(matchRoute({to:'/accounts'}))) || Boolean(matchRoute({ to: item.to, fuzzy: ['/decisions', '/directory'].includes(item.to) }))
   const Icon = item.icon
 
   const link = (

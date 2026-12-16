@@ -1,7 +1,7 @@
 import { useAccountContext } from '../../features/accounts/account-context'
 import { LiveContext, useAccountStream } from '../../features/intent/use-live-decisions'
 import { useEffect, useState } from 'react'
-import { Outlet, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { motion, useReducedMotion } from 'motion/react'
 import { cn } from '../../lib/utils'
 import { Sidebar } from './sidebar'
@@ -35,6 +35,15 @@ export function AppShell() {
 
           <main className="flex-1 px-4 pb-10 pt-7 sm:px-6 lg:px-8">
             <div className="mx-auto w-full max-w-[1680px]">
+              {(pathname === '/accounts' || pathname === '/settings') && (
+                <nav aria-label="系统配置分区" className="mb-5 inline-flex rounded-xl border bg-card p-1 text-meta">
+                  {([['/settings','系统设置'],['/accounts','账号连接']] as const).map(([to,label])=>
+                    <Link key={to} to={to} className="relative isolate rounded-lg px-4 py-2 text-muted-foreground aria-[current=page]:text-foreground">
+                      {pathname===to && <motion.span className="tab-surface absolute inset-0 -z-10 rounded-lg" layoutId={reduceMotion ? undefined : 'system-section'} transition={{type:'spring',stiffness:425,damping:30}}/>}
+                      {label}
+                    </Link>)}
+                </nav>
+              )}
               {reduceMotion ? (
                 <Outlet />
               ) : (

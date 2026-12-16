@@ -185,6 +185,7 @@ export function useAccountStream(botId: number) {
                         (kind === 'contact-sources' ||
                           (kind === 'contact-messages' && conversations.has(String(id))))) ||
                       (memory && /^(knowledge|memor|portrait|contact-profile|social)/.test(String(kind))) ||
+                      (kind === 'intent' && id === 'overview' && changes.some(row=>row.Event==='decision.completed')) ||
                       kind === 'metrics' ||
                       kind === 'inbound-message',
                   },

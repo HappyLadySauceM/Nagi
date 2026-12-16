@@ -12,11 +12,11 @@ import { SYSTEM_QUERY_KEYS, useLivez } from '../../features/system/queries'
 import { MobileNav } from './mobile-nav'
 
 const PAGE_TITLES: Record<string, string> = {
-  '/dashboard': '概览',
+  '/dashboard': '实时总览',
   '/directory': '联系人',
   '/accounts': '账号连接',
   '/memories': '知识与记忆',
-  '/decisions': '意图识别',
+  '/decisions': '运行记录',
   '/decisions/history': '决策记录',
   '/rules': '规则管理',
   '/agent-settings': 'Agent 配置',
