@@ -163,8 +163,8 @@ const agentSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/agent-settings',
   component: lazyRouteComponent(
-    () => import('../features/prompts/prompt-management-page'),
-    'PromptManagementPage',
+    () => import('../features/intent/agent-workspace'),
+    'AgentWorkspace',
   ),
 })
 

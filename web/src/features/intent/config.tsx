@@ -115,7 +115,7 @@ function IntentConfigForm() {
       <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm leading-relaxed">
         群聊和私聊根据当前消息决定是否回复。群内公开求助只有在开启主动模式且仍有发言额度时才会回复。
       </p>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
       <SettingsCard
         id="intent-pipeline"
         title="回复决策流水线"
@@ -139,6 +139,7 @@ function IntentConfigForm() {
         icon={History}
         tag="Token"
       >
+        <div className="grid gap-3 lg:grid-cols-2">
         {(['generation','intent'] as const).map(usage => {
           const profile = catalog?.Profiles.find(p => p.ID === catalog.Defaults[usage])
           const requested = usage === 'generation' ? draft.context.agentTokens : draft.context.intentTokens
@@ -147,13 +148,26 @@ function IntentConfigForm() {
           const shares = usage === 'generation'
             ? { 原文: draft.context.recentPercent, 摘要: draft.context.summaryPercent, 事实: draft.context.factPercent, 阶段: draft.context.stagePercent, 情景: draft.context.episodePercent, 画像: draft.context.portraitPercent, 关系: draft.context.relationPercent }
             : { 对话: draft.context.intentHistoryPercent, 事实: draft.context.intentFactPercent, 偏好: draft.context.intentStylePercent }
-          return <div key={usage} className="rounded-lg border p-3 space-y-1 text-sm">
+          return <div key={usage} className="rounded-2xl border p-4 space-y-3 text-sm">
             <p className="font-medium">默认{usage === 'generation' ? '回复' : '意图'}模型 · {profile?.Model} · 有效窗口 {window.toLocaleString()} Tokens</p>
             {!profile?.ContextWindow && <p className="text-amber-600">容量未知，按 32K 限制。保存模型时自动检测，也可手动填写。</p>}
             <p className="text-meta text-muted-foreground">输入上限 {available.toLocaleString()} · 分配预估（未扣除提示词、工具和当前消息）</p>
-            <p className="text-meta">{Object.entries(shares).map(([label,pct]) => label+' '+Math.floor(available*pct/100).toLocaleString()).join(' · ')}</p>
+            <div className="grid grid-cols-10 gap-1 sm:grid-cols-[repeat(20,1fr)]" aria-hidden>
+              {Array.from({length:100},(_,i)=>{
+                let end=0
+                const segment=Object.values(shares).findIndex(pct=>i<(end+=Math.max(0,pct??0)))
+                return <span key={i} className="h-2 rounded-sm bg-muted transition-colors" style={segment<0?undefined:{background:budgetColor(segment)}}/>
+              })}
+            </div>
+            <ul className="grid gap-2 sm:grid-cols-2">{Object.entries(shares).map(([label,pct],index)=>
+              <li key={label} className="flex items-center gap-2 text-meta">
+                <i className="size-2 rounded-sm" style={{background:budgetColor(index)}}/>
+                {label} {pct}% <span className="ml-auto font-mono text-caption text-muted-foreground">{Math.floor(available*(pct??0)/100).toLocaleString()}</span>
+              </li>)}</ul>
           </div>
         })}
+        </div>
+        <div className="grid gap-x-7 gap-y-4 lg:grid-cols-2">
         {([['intentTokens','意图上下文'],['agentTokens','回复上下文'],
           ['recentPercent','近期原文'],
           ['summaryPercent','压缩摘要'],
@@ -182,6 +196,7 @@ function IntentConfigForm() {
             </div>}
           </div>
         ))}
+        </div>
         <SwitchField id="context-compress" label="自动压缩" description="达到阈值后使用会话生成模型整理早期对话，会额外消耗模型额度。"
           checked={draft.context.compressionEnabled}
           onChange={compressionEnabled=>setDraft({...draft,context:{...draft.context,compressionEnabled}})} />
@@ -210,4 +225,8 @@ function IntentConfigForm() {
 
 export function IntentConfig() {
   return <IntentConfigForm />
+}
+
+function budgetColor(index:number) {
+  return ['#669af9','#a08bfa','#3ac4b0','#eca969','#ed82aa','#90bb6c','#51b3d7'][index]
 }

@@ -83,18 +83,12 @@ function row(id: number, day: number, decision = 'silent') {
 }
 
 
-it('keeps overview and config tabs after the ruleset workbench was removed', async () => {
+it('keeps configuration in Agent settings and links to it from the live log', async () => {
   arrange(null)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><IntentPage /></QueryClientProvider>)
-  const tabs = screen.getAllByRole('tab')
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['运行概览', '识别配置'])
-  expect(screen.queryByRole('tab', { name: '参与判断' })).toBeNull()
-  expect(screen.queryByRole('tab', { name: '规则管理' })).toBeNull()
-  expect(screen.queryByRole('tab', { name: '模拟验证' })).toBeNull()
-  expect(screen.queryByRole('tab', { name: '意图提示词' })).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: '识别配置' }))
-  expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
+  expect(screen.getByRole('link', { name: /Agent 配置/ })).toHaveAttribute('href', '/agent-settings')
+  expect(screen.queryByRole('switch', { name: '回复决策流水线' })).toBeNull()
   client.clear()
 })
 

@@ -1,6 +1,4 @@
 import { useModels, modelReady } from '../settings/models'
-import { allowWorkspaceChange } from './edit-guard'
-import { IntentConfig } from './config'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -19,46 +17,13 @@ import { formatCount } from '../../lib/format'
 import { cn } from '../../lib/utils'
 import { useAccountContext } from '../accounts/account-context'
 
-const TABS = [
-  ['overview', '运行概览'], ['config', '识别配置'],
-] as const
-type IntentTab = typeof TABS[number][0]
-
 export function IntentPage() {
   const { selectedBotId } = useAccountContext()
-  return <IntentWorkspace key={selectedBotId ?? 'none'} />
-}
-
-function IntentWorkspace() {
-  const [tab, setTab] = useState<IntentTab>('overview')
-  async function changeTab(next: IntentTab) {
-    if (next !== tab && !(await allowWorkspaceChange())) return false
-    setTab(next)
-    return true
-  }
   return (
     <div className="space-y-6">
-      <PageHeader title="意图识别" description="了解每一次回复与沉默背后的判断，持续调整机器人的参与方式。" />
-      <div role="tablist" aria-label="意图识别模块" className="flex gap-6 overflow-x-auto border-b border-border">
-        {TABS.map(([key, label], index) => (
-          <button key={key} type="button" role="tab" id={`intent-tab-${key}`}
-            aria-selected={tab === key} aria-controls={tab === key ? `intent-panel-${key}` : undefined} tabIndex={tab === key ? 0 : -1}
-            className={cn('shrink-0 border-b-2 px-0.5 pb-3 text-sm font-medium transition-colors', tab === key ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}
-            onClick={() => changeTab(key)}
-            onKeyDown={async event => {
-              const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : null
-              if (next === null) return
-              event.preventDefault()
-              if (await changeTab(TABS[next][0])) document.getElementById(`intent-tab-${TABS[next][0]}`)?.focus()
-            }}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`intent-panel-${tab}`} aria-labelledby={`intent-tab-${tab}`}>
-        {tab === 'overview' ? <IntentOverview /> : null}
-        {tab === 'config' ? <IntentConfig /> : null}
-      </div>
+      <PageHeader title="运行记录" description="查看每次回复与沉默的依据、取材和送达情况。"
+        actions={<Button asChild variant="outline"><Link to="/agent-settings">Agent 配置 ↗</Link></Button>} />
+      <IntentOverview key={selectedBotId ?? 'none'} />
     </div>
   )
 }
