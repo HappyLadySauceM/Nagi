@@ -84,6 +84,9 @@ type ExtractionScope struct {
 // ExtractionBatch 是为一次模型调用合并的一组单消息任务；同批任务共享同一
 // bot、会话与授权代际。
 type ExtractionBatch struct {
+	SourceTokens   int
+	TokenBudget    int
+	Prompt         *ExtractionPrompt
 	Analysis       *TopicAnalysis
 	Scope          ExtractionScope
 	Jobs           []ExtractionJob
@@ -93,14 +96,21 @@ type ExtractionBatch struct {
 	LeaseExpiresAt time.Time
 }
 
+// ExtractionSchedule binds the registration threshold to the active prompt and configuration revision.
+// ExtractionSchedule 将入队阈值绑定到当前提示词及配置版本。
+type ExtractionSchedule struct {
+	Revision int64
+	Prompt   ExtractionPrompt
+}
+
 // ExtractionClaimOptions bounds one claimed batch.
 // ExtractionClaimOptions 限定一次认领批次的大小与租约。
 type ExtractionClaimOptions struct {
+	ResolvePrompt    func(context.Context, ExtractionRequest) (ExtractionPrompt, error)
+	BotName          string
 	TokenBudget      int
 	SettingsRevision int64
 	MaxAttempts      int
-	MaxMessages      int
-	MaxRunes         int
 	Lease            time.Duration
 }
 
@@ -167,10 +177,12 @@ type ExtractionCandidate struct {
 // ExtractionRequest is the bounded input of one model extraction call.
 // ExtractionRequest 是一次模型抽取调用的有界输入。
 type ExtractionRequest struct {
-	Analysis *TopicAnalysis
-	Scope    ExtractionScope
-	Messages []ExtractionSourceMessage
-	BotName  string
+	TokenBudget int
+	SocialOnly  bool
+	Analysis    *TopicAnalysis
+	Scope       ExtractionScope
+	Messages    []ExtractionSourceMessage
+	BotName     string
 	// RefreshSources revalidates Messages and refreshes their author context before another model call.
 	// RefreshSources 在再次调用模型前重新校验 Messages 并更新同一作者的上下文。
 	RefreshSources func(context.Context) error
@@ -180,9 +192,6 @@ type ExtractionRequest struct {
 	// PromptSnapshot requests reconstruction from an already persisted task snapshot.
 	// PromptSnapshot 请求按已持久化任务快照重建 Prompt。
 	PromptSnapshot *PromptSnapshot
-	// MaxRunes bounds the serialized prompt including source labels, IDs and senders.
-	// MaxRunes 限制序列化提示词的总字符数（含来源标签、ID 与发送者）。
-	MaxRunes int
 }
 
 // FinalizeResult reports the candidate persistence outcome of one batch.

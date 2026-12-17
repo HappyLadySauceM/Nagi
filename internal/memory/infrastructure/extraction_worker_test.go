@@ -100,19 +100,19 @@ func TestExtractionRepositoryClaimAndFinalize(t *testing.T) {
 	defer func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM system_settings WHERE id=1 AND version BETWEEN 100 AND 103`)
 	}()
-	if created, err := repo.CreateExtractionJobs(ctx, scope, messages, 0, 100); err != nil || created != 0 {
+	if created, err := repo.CreateExtractionJobs(ctx, scope, messages, 0, domain.ExtractionSchedule{Revision: 100}); err != nil || created != 0 {
 		t.Fatalf("paused settings allowed job creation: %d err=%v", created, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE system_settings SET payload='{"Extraction":{"Enabled":true}}',version=101 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	if created, err := repo.CreateExtractionJobs(ctx, scope, messages, 0, 101); err != nil || created != 2 {
+	if created, err := repo.CreateExtractionJobs(ctx, scope, messages, 0, domain.ExtractionSchedule{Revision: 101}); err != nil || created != 2 {
 		t.Fatalf("create jobs = %d err=%v", created, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE system_settings SET payload='{"Extraction":{"Enabled":false}}',version=102 WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	options := domain.ExtractionClaimOptions{SettingsRevision: 101, MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute, MaxAttempts: 1}
+	options := domain.ExtractionClaimOptions{SettingsRevision: 101, Lease: time.Minute, MaxAttempts: 1}
 	if _, found, err := repo.ClaimReadyExtractionBatch(ctx, options); err != nil || found {
 		t.Fatalf("stale enabled replica claimed after pause: found=%v err=%v", found, err)
 	}
@@ -237,7 +237,7 @@ func TestExtractionClaimCancelsRevokedConversation(t *testing.T) {
 	if err := scopeRepo.Upsert(ctx, botID, policy); err != nil {
 		t.Fatalf("revoke policy: %v", err)
 	}
-	_, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	_, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || found {
 		t.Fatalf("claim after revoke found=%v err=%v", found, err)
 	}
@@ -309,7 +309,7 @@ func TestExtractionClaimKeepsConversationBoundary(t *testing.T) {
 			t.Fatalf("create job: %v", err)
 		}
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found {
 		t.Fatalf("claim first batch found=%v err=%v", found, err)
 	}
@@ -320,7 +320,7 @@ func TestExtractionClaimKeepsConversationBoundary(t *testing.T) {
 	if err := repo.CancelExtractionBatch(ctx, batch, "test_cleanup"); err != nil {
 		t.Fatalf("cancel first batch: %v", err)
 	}
-	second, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	second, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found {
 		t.Fatalf("claim second batch found=%v err=%v", found, err)
 	}
@@ -382,11 +382,11 @@ func TestExtractionJobWaitsForBatchWindow(t *testing.T) {
 	if _, err := repo.CreateExtractionJobs(ctx, scope, []domain.ExtractionSourceMessage{{ID: messageID, BotID: botID, ConversationID: conversationID.String(), ScopeType: "group", ScopeID: groupID, SenderID: 997403, Text: "sparse", AuthorizationEventID: eventID}}, 150*time.Millisecond); err != nil {
 		t.Fatalf("create job: %v", err)
 	}
-	if _, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute}); err != nil || found {
+	if _, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute}); err != nil || found {
 		t.Fatalf("early claim found=%v err=%v, want not due", found, err)
 	}
 	time.Sleep(220 * time.Millisecond)
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found || len(batch.Messages) != 1 {
 		t.Fatalf("late claim found=%v batch=%+v err=%v", found, batch, err)
 	}
@@ -621,7 +621,7 @@ func TestClaimMarksSourceMissingAndSkipsBlockedConversation(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DELETE FROM messages WHERE id=$1`, seededConversations[0].messageID); err != nil {
 		t.Fatalf("delete blocked message: %v", err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found {
 		t.Fatalf("claim batch found=%v err=%v", found, err)
 	}
@@ -685,7 +685,7 @@ func TestExplicitLearningIsClaimedBeforeRecentAndRebuildJobs(t *testing.T) {
 			t.Fatalf("promote authored request: queued=%t err=%v", queued, err)
 		}
 	}
-	options := domain.ExtractionClaimOptions{MaxMessages: 1, MaxRunes: 1000, Lease: time.Minute}
+	options := domain.ExtractionClaimOptions{Lease: time.Minute}
 	for _, want := range []int64{explicit, latest, old} {
 		batch, found, err := repo.ClaimReadyExtractionBatch(f.ctx, options)
 		if err != nil || !found || len(batch.Messages) != 1 || batch.Messages[0].ID != want {

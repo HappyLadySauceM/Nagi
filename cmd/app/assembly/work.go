@@ -488,8 +488,8 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 					return memoryapp.ExtractionWorkerOptions{
 						SettingsRevision: snapshot.Version,
 						Enabled:          func() bool { return live.AI.Enabled && extraction.Enabled },
-						Concurrency:      extraction.Concurrency, BatchMaxMessages: 1000, TokenBudget: tokens,
-						BatchMaxRunes: 65536, MaxWait: time.Duration(wait) * time.Minute,
+						Concurrency:      extraction.Concurrency, TokenBudget: tokens,
+						MaxWait:      time.Duration(wait) * time.Minute,
 						PollInterval: extraction.PollInterval.D(), MaxAttempts: extraction.MaxAttempts,
 						RetryDelays: delays, Lease: extraction.LeaseDuration.D(),
 						BotName: func() string { return live.Role.BotName },

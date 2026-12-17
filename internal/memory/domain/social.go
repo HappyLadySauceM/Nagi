@@ -24,6 +24,5 @@ type TopicAnalysis struct {
 	Background  []TopicLine
 	Signals     []Signal
 	Initialized bool
-	Compact     bool
 	Tokens      int
 }

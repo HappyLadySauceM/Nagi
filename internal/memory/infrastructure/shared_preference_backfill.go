@@ -127,7 +127,7 @@ func (e *ModelExtractor) ReviewSharedPreference(ctx context.Context, item domain
 	if err != nil {
 		return decision, err
 	}
-	items, err := verifyPersonalAttributions(ctx, model, resolved.Profile.Model, payload, []domain.ExtractionSourceMessage{item.Source},
+	items, err := verifyPersonalAttributions(ctx, model, resolved.Profile.Model, 4096, payload, []domain.ExtractionSourceMessage{item.Source},
 		[]domain.ExtractionCandidate{{Subject: "sender", SourceMessageID: item.Source.ID, Content: item.Content,
 			Learning: &domain.LearningProposal{Kind: domain.EvidenceSelfReport, Action: "remember", Evidence: item.Evidence}}}, refresh)
 	if err != nil || len(items) != 1 {

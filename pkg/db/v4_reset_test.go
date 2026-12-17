@@ -280,7 +280,7 @@ func TestV4ResetRetainsDeliveryAndRebuildsAuthorizedHistory(t *testing.T) {
 		t.Fatalf("double registration: count=%d err=%v", n, err)
 	}
 	for _, expected := range []int64{fresh, source} {
-		batch, ok, err := repo.ClaimReadyExtractionBatch(ctx, memorydomain.ExtractionClaimOptions{MaxMessages: 5, MaxRunes: 1000, Lease: time.Minute})
+		batch, ok, err := repo.ClaimReadyExtractionBatch(ctx, memorydomain.ExtractionClaimOptions{Lease: time.Minute})
 		if err != nil || !ok || len(batch.Messages) != 1 || batch.Messages[0].ID != expected {
 			t.Fatalf("claim %d: messages=%v found=%v err=%v", expected, batch.Messages, ok, err)
 		}
