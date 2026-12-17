@@ -18,7 +18,7 @@ const stages: Record<string, string> = {
 }
 
 const recallOutcomes: Record<string, string> = {
-  direct_after_timeout: '语义超时，按追问中的明确名称命中', matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
+  direct_after_timeout: '语义超时，已核实直接证据', direct_after_failure: '降级命中', interrupted: '流式响应中断', canceled: '已取消', matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
   denied: '敏感内容已跳过', invalid: '结果无效', stale: '来源失效', truncated: '模型输出达到上限', budget: '输入预算不足', ambiguous: '人物不明确',
 }
 
@@ -27,12 +27,52 @@ const routeNames: Record<string, string> = {
   concept: '语义扩展', session: '当前会话', relation: '多人互动',
 }
 
+const recallFailures: Record<string, string> = {
+  build_timeout: '构建上下文超时', first_timeout: '等待首个有效片段超时',
+  idle_timeout: '片段间空闲超时', total_timeout: '召回总预算耗尽',
+  model_timeout: '模型请求超时', interrupted: '流式响应中断',
+  canceled: '请求取消', truncated: '输出被截断', invalid: '结果校验失败',
+}
+
+const recallSteps: Record<string, string> = {
+  identity: '人物核实', retrieve: '检索与取证', sort: '候选排序',
+  prompt: '提示词组装', build: '构建合计', request: '发起请求（距开始）',
+  first: '首个有效片段', reason: '首个推理片段', text: '首个正文片段',
+  stream: '流结束', restore: '证据复核',
+}
+
+function RecallTiming({ data }: { data: Record<string, unknown> }) {
+  const times = data.timings
+  if (!isRecord(times)) return null
+  const failure = recallFailures[String(data.failure)]
+  const fallback = data.fallback === 'person_entity' ? '人物与明确实体' : routeNames[String(data.fallback)]
+  const span = (start: string, end: string) =>
+    typeof times[start] === 'number' && typeof times[end] === 'number'
+      ? (Number(times[end]) - Number(times[start])) + ' ms'
+      : '未报告'
+  return <div className="space-y-2 border-t pt-2 text-xs">
+    {failure && <p className="text-amber-500">{failure} · {fallback && Number(data.hits) > 0 ? '降级依据为' + fallback : '未采用降级证据'}</p>}
+    <p className="text-muted-foreground">首片段与流结束均从发起模型请求时计时</p>
+    <dl className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+      {Object.entries(recallSteps).map(([key, title]) => typeof times[key] === 'number' &&
+        <div key={key} className="flex flex-wrap justify-between gap-1 rounded bg-muted/50 p-2">
+          <dt>{title}</dt><dd className="font-mono tabular-nums">{Number(times[key])} ms</dd>
+        </div>)}
+    </dl>
+    {typeof times.stream === 'number' && <>
+      <p>可见推理跨度 {span('reason', 'lastReason')} · 正文跨度 {span('text', 'lastText')}</p>
+      <p>输入 {Number(data.inputTokens) || '未报告'} · 输出 {Number(data.outputTokens) || '未报告'} · 推理 {Number(data.reasoningTokens) || '未报告'} Tokens</p>
+    </>}
+  </div>
+}
+
 function TopicRecall({ data }: { data: Record<string, unknown> }) {
   const sources = Array.isArray(data.sources) ? data.sources.filter(isRecord) : []
   return <section className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
     <h4 className="font-medium">语义话题召回 · {recallOutcomes[String(data.outcome)] ?? '未记录'}</h4>
     <p>{data.phase === 'intent' ? '意图判断前' : data.phase === 'explore' ? '主动补查 · 第 ' + Number(data.round) + ' 轮' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
     <p className="text-muted-foreground">{String(data.model ?? '')} · {data.tokens ? String(data.tokens) + ' Tokens' : '用量未返回'}</p>
+    <RecallTiming data={data} />
     {isRecord(data.routes) && <div className="space-y-2 border-t pt-2">
       <div className="flex flex-wrap gap-2">
         {Object.entries(data.routes).map(([name, count]) => <span key={name} className="rounded-md border px-2 py-1 tabular-nums">
