@@ -128,6 +128,22 @@ func (s *TopicSelector) SelectTopics(ctx context.Context, q contracts.TopicQuery
 }
 func (s *TopicSelector) search(ctx context.Context, q contracts.TopicQuery, query string) (m contracts.TopicMatch) {
 	m.Audit.Outcome = "unavailable"
+	started := time.Now()
+	parent := ctx
+	ctx, stopBuild := context.WithTimeout(parent, time.Second)
+	defer stopBuild()
+	timing := make(map[string]int64)
+	m.Audit.Timings = timing
+	defer func() {
+		if _, built := timing["build"]; !built {
+			timing["build"] = time.Since(started).Milliseconds()
+			if ctx.Err() != nil {
+				m.Audit.Outcome = "timeout"
+				m.Audit.Failure = "build_timeout"
+			}
+		}
+	}()
+
 	db := s.Repo.pool
 	var text string
 	var sender int64
@@ -144,6 +160,7 @@ func (s *TopicSelector) search(ctx context.Context, q contracts.TopicQuery, quer
 	if err != nil {
 		return
 	}
+	timing["identity"] = time.Since(started).Milliseconds()
 	subject := person.UserID
 	if person.Ambiguous && subject == 0 {
 		m.Audit.Outcome = "ambiguous"
@@ -188,6 +205,7 @@ func (s *TopicSelector) search(ctx context.Context, q contracts.TopicQuery, quer
 	if err != nil {
 		return
 	}
+	promptStart := time.Now()
 	input := struct {
 		Question string
 		Choices  []string
@@ -274,57 +292,61 @@ func (s *TopicSelector) search(ctx context.Context, q contracts.TopicQuery, quer
 	if err != nil {
 		return
 	}
-	// Reserve time inside the same deadline to validate directly named evidence.
-	// 在同一时限内留出核验明确实体证据的时间。
+	if ctx.Err() != nil {
+		return
+	}
+	timing["prompt"] = time.Since(promptStart).Milliseconds()
+	timing["build"] = time.Since(started).Milliseconds()
+	stopBuild()
+	ctx = parent
 	modelCtx := ctx
-	if end, ok := ctx.Deadline(); ok && continuation != "" {
+	if end, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
-		modelCtx, cancel = context.WithDeadline(ctx, end.Add(-200*time.Millisecond))
+		modelCtx, cancel = context.WithDeadline(ctx, end.Add(-300*time.Millisecond))
 		defer cancel()
 	}
-	resp, err := streamTopics(modelCtx, client, []*schema.Message{schema.SystemMessage(topicPrompt), schema.UserMessage(string(body))})
+	timing["request"] = time.Since(started).Milliseconds()
+	resp, err := streamTopics(modelCtx, client, []*schema.Message{schema.SystemMessage(topicPrompt), schema.UserMessage(string(body))}, &m.Audit, 6*time.Second, 3*time.Second)
 	var selected []snippet
 	var category string
 	outcome := "matched"
-	if err != nil || resp == nil {
-		if modelCtx.Err() == nil || ctx.Err() != nil || continuation == "" || subject == 0 {
+	if err == nil {
+		selected, category = selectSnippets(resp.Content, offered, subject)
+		if category != "invalid" {
+			var action struct{ Search string }
+			if raw, _ := extractionObject(resp.Content); json.Unmarshal(raw, &action) == nil {
+				m.Search = strings.TrimSpace(action.Search)
+			}
+		} else {
+			m.Audit.Failure = "invalid"
+		}
+	}
+	if m.Audit.Failure != "" {
+		m.Audit.Outcome = m.Audit.Failure
+		if strings.HasSuffix(m.Audit.Failure, "timeout") {
+			m.Audit.Outcome = "timeout"
+		}
+		if ctx.Err() != nil || person.Ambiguous {
 			return
 		}
-		m.Audit.Outcome = "timeout"
-		for _, r := range offered {
-			_, key, _ := strings.Cut(entity(r.Label), "：")
-			if r.Speaker == subject && key == continuation {
-				selected = append(selected, r)
-			}
-		}
+		selected, m.Audit.Fallback = directTopics(offered, q.Quote, subject, text, continuation)
 		if len(selected) == 0 {
 			return
 		}
 		category = "other"
-		outcome = "direct_after_timeout"
+		outcome = "direct_after_failure"
+		if m.Audit.Outcome == "timeout" {
+			outcome = "direct_after_timeout"
+		}
 	} else {
-		if resp.ResponseMeta != nil && resp.ResponseMeta.Usage != nil {
-			m.Audit.Tokens = resp.ResponseMeta.Usage.TotalTokens
-		}
-		if resp.ResponseMeta != nil && resp.ResponseMeta.FinishReason == "length" {
-			m.Audit.Outcome = "truncated"
-			return
-		}
-		selected, category = selectSnippets(resp.Content, offered, subject)
-		if category == "invalid" {
-			m.Audit.Outcome = "invalid"
-			return
-		}
-		var action struct{ Search string }
-		if raw, _ := extractionObject(resp.Content); json.Unmarshal(raw, &action) == nil {
-			m.Search = strings.TrimSpace(action.Search)
-		}
+		selected = linkedEvidence(selected, offered, subject)
 	}
-	selected = linkedEvidence(selected, offered, subject)
 	if len(selected) == 0 || category == "none" {
 		m.Audit.Outcome = "no_match"
 		return
 	}
+	restoreStart := time.Now()
+	defer func() { timing["restore"] = time.Since(restoreStart).Milliseconds() }()
 	proof := proofFor(selected)
 	text, err = s.RestoreTopics(ctx, q.ProfileRequest, proof)
 	if err != nil {
