@@ -15,13 +15,10 @@ const chatFramingTokens = 16
 // 推理与正文共享输出额度，同时给学习输入留出空间。
 func learningOutput(p models.Profile) int {
 	output := 4096
-	if p.Thinking && p.MaxOutputTokens > 0 {
+	if p.MaxOutputTokens > 0 {
 		output = p.MaxOutputTokens
 	}
-	if p.MaxOutputTokens > 0 {
-		output = min(output, p.MaxOutputTokens)
-	}
-	return min(output, max(1, contextbudget.Window(65536, p.ContextWindow)/2))
+	return min(output, max(1, contextbudget.Window(0, p.ContextWindow)/2))
 }
 
 // Both the claim and the model call measure the rendered prompt, including JSON escaping.

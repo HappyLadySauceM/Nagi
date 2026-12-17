@@ -85,6 +85,7 @@ type ExtractionScope struct {
 // bot、会话与授权代际。
 type ExtractionBatch struct {
 	SourceTokens   int
+	OutputTokens   int
 	TokenBudget    int
 	Prompt         *ExtractionPrompt
 	Analysis       *TopicAnalysis
@@ -177,12 +178,13 @@ type ExtractionCandidate struct {
 // ExtractionRequest is the bounded input of one model extraction call.
 // ExtractionRequest 是一次模型抽取调用的有界输入。
 type ExtractionRequest struct {
-	TokenBudget int
-	SocialOnly  bool
-	Analysis    *TopicAnalysis
-	Scope       ExtractionScope
-	Messages    []ExtractionSourceMessage
-	BotName     string
+	OutputTokens int
+	TokenBudget  int
+	SocialOnly   bool
+	Analysis     *TopicAnalysis
+	Scope        ExtractionScope
+	Messages     []ExtractionSourceMessage
+	BotName      string
 	// RefreshSources revalidates Messages and refreshes their author context before another model call.
 	// RefreshSources 在再次调用模型前重新校验 Messages 并更新同一作者的上下文。
 	RefreshSources func(context.Context) error

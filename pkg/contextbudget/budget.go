@@ -3,6 +3,7 @@
 package contextbudget
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -13,31 +14,43 @@ import (
 type Config struct {
 	IntentTokens                int  `yaml:"intent-tokens"`
 	AgentTokens                 int  `yaml:"agent-tokens"`
-	CompressionEnabled          bool `yaml:"compression-enabled"`
-	CompressionThresholdPercent int  `yaml:"compression-threshold-percent"`
-	CompressionTargetPercent    int  `yaml:"compression-target-percent"`
-	RecentPercent               int  `yaml:"recent-percent"`
-	SummaryPercent              int  `yaml:"summary-percent"`
-	FactPercent                 int  `yaml:"fact-percent"`
-	StagePercent                int  `yaml:"stage-percent"`
-	EpisodePercent              int  `yaml:"episode-percent"`
-	PortraitPercent             int  `yaml:"portrait-percent"`
-	RelationPercent             int  `yaml:"relation-percent"`
-	IntentHistoryPercent        int  `yaml:"intent-history-percent"`
-	IntentFactPercent           int  `yaml:"intent-fact-percent"`
-	IntentStylePercent          int  `yaml:"intent-style-percent"`
-	LearningPercent             int  `yaml:"learning-percent"`
+	IntentOutputTokens          int  `yaml:"intent-output-tokens"`
+	AgentOutputTokens           int  `yaml:"agent-output-tokens"`
+	LearningTokens              int  `yaml:"learning-tokens"`
+	LearningOutputTokens        int  `yaml:"learning-output-tokens"`
+	CompressionEnabled          bool `yaml:"-" json:"-"`
+	CompressionThresholdPercent int  `yaml:"-" json:"-"`
+	CompressionTargetPercent    int  `yaml:"-" json:"-"`
+	RecentPercent               int  `yaml:"-" json:"-"`
+	SummaryPercent              int  `yaml:"-" json:"-"`
+	FactPercent                 int  `yaml:"-" json:"-"`
+	StagePercent                int  `yaml:"-" json:"-"`
+	EpisodePercent              int  `yaml:"-" json:"-"`
+	PortraitPercent             int  `yaml:"-" json:"-"`
+	RelationPercent             int  `yaml:"-" json:"-"`
+	IntentHistoryPercent        int  `yaml:"-" json:"-"`
+	IntentFactPercent           int  `yaml:"-" json:"-"`
+	IntentStylePercent          int  `yaml:"-" json:"-"`
+	LearningPercent             int  `yaml:"-" json:"-"`
 }
 
 func Default() Config {
-	return Config{32768, 262144, true, 70, 35, 45, 10, 15, 10, 10, 6, 4, 80, 15, 5, 20}
+	return Config{32768, 262144, 2048, 16384, 16384, 16384, true, 70, 35, 45, 10, 15, 10, 10, 6, 4, 80, 15, 5, 20}
 }
 func (c Config) InvalidField() string {
 	for _, v := range []struct {
 		name string
 		n    int
-	}{{"IntentTokens", c.IntentTokens}, {"AgentTokens", c.AgentTokens}} {
+	}{{"IntentTokens", c.IntentTokens}, {"AgentTokens", c.AgentTokens}, {"LearningTokens", c.LearningTokens}} {
 		if v.n < 1024 || v.n > 1<<20 {
+			return v.name
+		}
+	}
+	for _, v := range []struct {
+		name string
+		n    int
+	}{{"IntentOutputTokens", c.IntentOutputTokens}, {"AgentOutputTokens", c.AgentOutputTokens}, {"LearningOutputTokens", c.LearningOutputTokens}} {
+		if v.n < 1 || v.n > 1<<20 {
 			return v.name
 		}
 	}
@@ -121,3 +134,32 @@ func balanced(shares ...int) bool {
 // Share returns a whole-token allocation after mandatory inputs.
 // Share 将扣除必要输入后的预算按比例向下取整。
 func Share(available, percent int) int { return max(0, available) * percent / 100 }
+
+// UnmarshalJSON discards legacy allocation overrides while preserving saved caps.
+// UnmarshalJSON 保留已有上限，忽略旧版自定义分配比例。
+func (c *Config) UnmarshalJSON(data []byte) error {
+	type wire Config
+	next := wire(Default())
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	*c = Config(next)
+	return nil
+}
+
+// Limits reserves output and safety margin once, before applying the input cap.
+// Limits 先预留输出和安全空间，再应用输入上限。
+func Limits(input, output, capacity, modelOutput int) (int, int) {
+	window := Window(0, capacity)
+	if modelOutput > 0 {
+		output = min(output, modelOutput)
+	}
+	output = min(output, window/2)
+	return min(input, Input(window, output)), output
+}
+func (c Config) Reply(window, output int) (int, int) {
+	return Limits(c.AgentTokens, c.AgentOutputTokens, window, output)
+}
+func (c Config) Intent(window, output int) (int, int) {
+	return Limits(c.IntentTokens, c.IntentOutputTokens, window, output)
+}

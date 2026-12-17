@@ -151,7 +151,11 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	if budget <= 0 {
 		budget = 4096
 	}
-	budget = min(budget, contextbudget.Input(contextbudget.Window(65536, resolved.Profile.ContextWindow), learningOutput(resolved.Profile)))
+	if request.OutputTokens > 0 {
+		budget, resolved.Profile.MaxOutputTokens = contextbudget.Limits(budget, request.OutputTokens, resolved.Profile.ContextWindow, resolved.Profile.MaxOutputTokens)
+	} else {
+		budget = min(budget, contextbudget.Input(contextbudget.Window(0, resolved.Profile.ContextWindow), learningOutput(resolved.Profile)))
+	}
 	plan := newLearningInput(resolved.Profile.Model, prompt, request.SocialOnly, budget)
 	var background []domain.TopicLine
 	if request.Analysis != nil {

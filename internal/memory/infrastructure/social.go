@@ -88,10 +88,9 @@ func decodeTopic(raw string, req domain.ExtractionRequest, candidates *[]domain.
 // 入队和认领按同一会话模型计算新消息预算。
 func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, models.Profile, error) {
 	var raw []byte
-	var percent, configured int
+	var limitsJSON []byte
 	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT payload->'Models' FROM system_settings WHERE id=1),'{}'::jsonb),
- COALESCE((SELECT (payload#>>'{Context,LearningPercent}')::int FROM system_settings WHERE id=1),20),
- COALESCE((SELECT NULLIF(payload#>>'{Extraction,TokenBudget}','0')::int FROM system_settings WHERE id=1),4096)`).Scan(&raw, &percent, &configured)
+ COALESCE((SELECT payload->'Context' FROM system_settings WHERE id=1),'{}'::jsonb)`).Scan(&raw, &limitsJSON)
 	if err != nil {
 		return 0, models.Profile{}, err
 	}
@@ -100,12 +99,17 @@ func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope
 		return 0, models.Profile{}, err
 	}
 	p, _ := catalog.Selected("generation", scope.BotID, scope.ScopeType, scope.ScopeID)
-	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), learningOutput(p))
-	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), p, nil
+	var limits contextbudget.Config
+	if err := json.Unmarshal(limitsJSON, &limits); err != nil {
+		return 0, models.Profile{}, err
+	}
+	input, output := contextbudget.Limits(limits.LearningTokens, limits.LearningOutputTokens, p.ContextWindow, p.MaxOutputTokens)
+	p.MaxOutputTokens = output
+	return min(capTokens, input), p, nil
 }
 
 func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, wait time.Duration, prompt domain.ExtractionPrompt) error {
-	threshold, model, err := learningBudget(ctx, tx, scope, 65536)
+	threshold, model, err := learningBudget(ctx, tx, scope, 1<<20)
 	if err != nil {
 		return err
 	}

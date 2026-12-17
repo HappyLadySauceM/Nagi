@@ -105,7 +105,7 @@ describe('IntentConfig', () => {
     expect(await screen.findByText(/群聊和私聊根据当前消息决定是否回复/)).toBeVisible()
     expect(await screen.findByRole('switch', { name: '回复决策流水线' })).toBeVisible()
     expect(screen.getByText('会话上下文')).toBeVisible()
-    expect(screen.getByLabelText('回复上下文')).toHaveValue(262144)
+    expect(screen.getByLabelText('日常回复最大输入')).toHaveValue(262144)
     expect(screen.queryByText('群聊话题续接')).toBeNull()
     expect(screen.queryByLabelText('话题空闲到期')).toBeNull()
     expect(screen.queryByLabelText('群聊话题续接')).toBeNull()
@@ -123,14 +123,14 @@ describe('IntentConfig', () => {
     })
     renderConfig()
 
-    fireEvent.change(await screen.findByLabelText('回复上下文'), { target: { value: '40960' } })
+    fireEvent.change(await screen.findByLabelText('日常回复最大输入'), { target: { value: '40960' } })
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
 
     await waitFor(() => expect(patchBody).toBeDefined())
     const body = patchBody as { Version: number; Sections: Record<string, Record<string, unknown>> }
     expect(body.Version).toBe(1)
     expect(body.Sections).not.toHaveProperty('Role')
-    expect(body.Sections.Context).toEqual({ IntentTokens: 32768, AgentTokens: 40960, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentPercent: 45, SummaryPercent: 10, FactPercent: 15, StagePercent: 10, EpisodePercent: 10, PortraitPercent: 6, RelationPercent: 4, IntentHistoryPercent: 80, IntentFactPercent: 15, IntentStylePercent: 5, LearningPercent: 20 })
+    expect(body.Sections.Context).toEqual({ IntentTokens: 32768, AgentTokens: 40960, IntentOutputTokens: 2048, AgentOutputTokens: 16384, LearningTokens: 16384, LearningOutputTokens: 16384 })
     expect(body.Sections.Intent).toMatchObject({
       Enabled: true,
     })
@@ -151,7 +151,7 @@ describe('IntentConfig', () => {
     })
     renderConfig()
 
-    fireEvent.change(await screen.findByLabelText('回复上下文'), { target: { value: '' } })
+    fireEvent.change(await screen.findByLabelText('日常回复最大输入'), { target: { value: '' } })
     expect(await screen.findByText('请填写 1024–1048576 的整数')).toBeVisible()
     expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
     expect(mockedRequest.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false)

@@ -516,7 +516,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	}
 	return domain.ExtractionBatch{
 		Scope:        domain.ExtractionScope{BotID: botID, ConversationID: conversationID, ScopeType: scopeType, ScopeID: targetID, AuthorizationEventID: currentEventID},
-		SourceTokens: sourceTokens, TokenBudget: budget, Prompt: planned, Jobs: jobs, Messages: messages, PromptSnapshot: batchSnapshot, ClaimToken: claimToken, LeaseExpiresAt: leaseExpiresAt,
+		OutputTokens: profile.MaxOutputTokens, SourceTokens: sourceTokens, TokenBudget: budget, Prompt: planned, Jobs: jobs, Messages: messages, PromptSnapshot: batchSnapshot, ClaimToken: claimToken, LeaseExpiresAt: leaseExpiresAt,
 	}, true, nil
 }
 

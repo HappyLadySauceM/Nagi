@@ -40,7 +40,7 @@ describe('settings adapter', () => {
   it('reads Role and Context and ignores legacy Intent fields', () => {
     const settings = toSettings(SETTINGS)
     expect(settings.role).toEqual({ botName: 'Nagi', callNames: { '9007199254740993': '雪团' }, variables: [{ name: 'user_name', value: '小明' }] })
-    expect(settings.context).toEqual({ intentTokens: 32768, agentTokens: 262144, compressionEnabled: true, compressionThresholdPercent: 70, compressionTargetPercent: 35, recentPercent: 45, summaryPercent: 10, factPercent: 15, stagePercent: 10, episodePercent: 10, portraitPercent: 6, relationPercent: 4, intentHistoryPercent: 80, intentFactPercent: 15, intentStylePercent: 5, learningPercent: 20 })
+    expect(settings.context).toEqual({ intentTokens: 32768, agentTokens: 262144, intentOutputTokens: 2048, agentOutputTokens: 16384, learningTokens: 16384, learningOutputTokens: 16384 })
     expect(settings.intent).not.toHaveProperty('botName')
     expect(settings.intent).not.toHaveProperty('historyLimit')
   })
@@ -63,7 +63,7 @@ describe('settings adapter', () => {
       CallNames: { '9007199254740993': '雪团' },
       Variables: [{ Name: 'user_name', Value: '小明' }],
     })
-    expect(body.Settings.Context).toEqual({ IntentTokens: 32768, AgentTokens: 262144, CompressionEnabled: true, CompressionThresholdPercent: 70, CompressionTargetPercent: 35, RecentPercent: 45, SummaryPercent: 10, FactPercent: 15, StagePercent: 10, EpisodePercent: 10, PortraitPercent: 6, RelationPercent: 4, IntentHistoryPercent: 80, IntentFactPercent: 15, IntentStylePercent: 5, LearningPercent: 20 })
+    expect(body.Settings.Context).toEqual({ IntentTokens: 32768, AgentTokens: 262144, IntentOutputTokens: 2048, AgentOutputTokens: 16384, LearningTokens: 16384, LearningOutputTokens: 16384 })
     expect(body.Settings.Intent).not.toHaveProperty('BotName')
     expect(body.Settings.Intent).not.toHaveProperty('HistoryLimit')
   })

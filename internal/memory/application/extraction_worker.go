@@ -318,7 +318,7 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		return
 	}
 	batch.Analysis = &domain.TopicAnalysis{}
-	request := domain.ExtractionRequest{TokenBudget: batch.TokenBudget, SocialOnly: batch.Jobs[0].SocialOnly, Analysis: batch.Analysis, Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot}
+	request := domain.ExtractionRequest{OutputTokens: batch.OutputTokens, TokenBudget: batch.TokenBudget, SocialOnly: batch.Jobs[0].SocialOnly, Analysis: batch.Analysis, Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot}
 	var resolved domain.ExtractionPrompt
 	if batch.Prompt != nil {
 		resolved = *batch.Prompt
