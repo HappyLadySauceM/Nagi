@@ -22,8 +22,9 @@ type ModelEdit struct {
 	Version         int64
 }
 type ModelsView struct {
-	Catalog models.Catalog
-	Version int64
+	StreamNotice string `json:",omitempty"`
+	Catalog      models.Catalog
+	Version      int64
 }
 
 func publicSettings(s settingsdomain.Settings) settingsdomain.Settings {
@@ -137,7 +138,7 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	if p.ContextWindow < 0 || p.ContextWindow > 10000000 {
 		return ModelsView{}, fmt.Errorf("invalid context window")
 	}
-	for _, effort := range []string{p.ReasoningEffort, p.PlainReplyReasoningEffort} {
+	for _, effort := range []string{p.DisabledReasoningEffort, p.ReasoningEffort, p.PlainReplyReasoningEffort} {
 		if len(effort) > 64 || strings.ContainsAny(effort, "\r\n\t ") {
 			return ModelsView{}, fmt.Errorf("思考级别须为不含空白的字符串，最多64个字符")
 		}
@@ -259,6 +260,12 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	testCtx, cancel := context.WithTimeout(ctx, max(time.Minute, p.RequestTimeout()))
 	resolved := models.Resolved{Profile: testProfile, APIKey: key}
 	testErr := tester.TestModel(testCtx, resolved)
+	var notice string
+	if probe, ok := tester.(interface {
+		ProbeRecall(context.Context, models.Resolved) (string, error)
+	}); ok && testErr == nil && p.Usage == "generation" {
+		notice, testErr = probe.ProbeRecall(testCtx, resolved)
+	}
 	if probe, ok := tester.(interface {
 		ModelCapacity(context.Context, models.Resolved) int
 	}); ok && testErr == nil && p.ContextWindow == 0 && (p.Usage == "generation" || p.Usage == "intent") {
@@ -289,7 +296,9 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	if err = s.storeModels(ctx, c, edit.Version, actor); err != nil {
 		return ModelsView{}, err
 	}
-	return s.Models(), nil
+	view := s.Models()
+	view.StreamNotice = notice
+	return view, nil
 }
 
 func (s *Service) DeleteModel(ctx context.Context, id string, version int64, actor string) (ModelsView, error) {

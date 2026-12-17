@@ -179,6 +179,7 @@ export function ModelSection(_props: SectionProps) {
     >
       <div className="flex items-center justify-between">
         <h2 className="font-medium">模型配置</h2>
+        {view.StreamNotice && <p role="status" className="text-sm text-amber-500">{view.StreamNotice}</p>}
         <Button variant="outline" onClick={() => edit(emptyProfile())}>
           <Plus aria-hidden />
           新增模型
@@ -767,6 +768,32 @@ export function ModelSection(_props: SectionProps) {
                         />
                       )}
                     </label>
+                    {editing.Usage === 'generation' && !editing.Thinking && (
+                      <div className="space-y-2 sm:col-span-2">
+                        <label className="block space-y-1 text-sm">
+                          关闭思考参数
+                          <Input
+                            list="disabled-effort"
+                            maxLength={64}
+                            placeholder="none（默认），可输入自定义值"
+                            disabled={editing.OmitDisabledReasoningEffort}
+                            value={editing.DisabledReasoningEffort ?? ''}
+                            onChange={(e) => patch({ DisabledReasoningEffort: e.target.value })}
+                          />
+                          <datalist id="disabled-effort">
+                            <option value="none" />
+                            <option value="no_think" />
+                          </datalist>
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input type="checkbox"
+                            checked={editing.OmitDisabledReasoningEffort ?? false}
+                            onChange={(e) => patch({ OmitDisabledReasoningEffort: e.target.checked })}
+                          />
+                          省略 reasoning_effort，使用网关默认行为
+                        </label>
+                      </div>
+                    )}
                   </>
                 )}
                 {editing.Usage === 'asr' && (

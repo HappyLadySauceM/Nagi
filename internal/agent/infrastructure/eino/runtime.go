@@ -11,6 +11,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
@@ -49,15 +50,17 @@ const agentName = "nagi_replier"
 // Config 配置运行时。BaseURL 指向任意 OpenAI 兼容端点；
 // Timeout 限制单次 HTTP 调用，MaxOutputTokens 限制单条回复。
 type Config struct {
-	HTTPHeaders           map[string]string
-	ProviderDefaultOutput bool
-	Thinking              bool
-	ReasoningEffort       string
-	ContextWindow         int
-	BaseURL               string
-	APIKey                string
-	Model                 string
-	MaxOutputTokens       int
+	HTTPHeaders                 map[string]string
+	ProviderDefaultOutput       bool
+	Thinking                    bool
+	ReasoningEffort             string
+	DisabledReasoningEffort     string
+	OmitDisabledReasoningEffort bool
+	ContextWindow               int
+	BaseURL                     string
+	APIKey                      string
+	Model                       string
+	MaxOutputTokens             int
 	// Timeout bounds one whole run; HTTPTimeout bounds a single model call.
 	// Timeout 限制整次运行；HTTPTimeout 限制单次模型调用。
 	Timeout     time.Duration
@@ -153,12 +156,10 @@ func NewRuntime(ctx context.Context, cfg Config) (*Runtime, error) {
 	derivedTransport.Base = guardedModelTransport{endpoint: endpoint, model: cfg.Model, dial: (&net.Dialer{}).DialContext}
 	modelTransport := consentAwareModelTransport{ordinary: observedTransport, derived: derivedTransport}
 	builder := func(ctx context.Context, maxTokens int) (model.BaseModel[*einoschema.Message], error) {
-		effort := cfg.ReasoningEffort
-		if !cfg.Thinking {
-			effort = "none"
-		} else if effort == "" {
-			effort = "medium"
-		}
+		effort := (models.Profile{
+			Thinking: cfg.Thinking, ReasoningEffort: cfg.ReasoningEffort,
+			DisabledReasoningEffort: cfg.DisabledReasoningEffort, OmitDisabledReasoningEffort: cfg.OmitDisabledReasoningEffort,
+		}).EffectiveReasoningEffort()
 		tokenLimit := &maxTokens
 		if cfg.ProviderDefaultOutput && maxTokens <= 0 {
 			tokenLimit = nil
