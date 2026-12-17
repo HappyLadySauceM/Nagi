@@ -118,3 +118,22 @@ it('共同经历按原问题分组，原文过期后保留摘要并隐藏定位�
   expect(screen.getAllByText('定位对话')).toHaveLength(1)
   expect(screen.queryByText('暂无当前记忆')).toBeNull()
 })
+
+it('群聊时间线将跨批消息按根节点合并并按发生顺序展示', async () => {
+  const entry = { root: '11', title: '基地供电', sender: '9', kind: 'group', target: '42', conversation: 'c', at: '2026-12-17T00:00:00Z' }
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    code: 200, message: 'success', data: {
+      active: 0, archived: 0, total: 0, capacity: 30, items: [],
+      social: { summary: '', guidance: '', topics: [
+        { ...entry, message: '14', text: '换完就好了' },
+        { ...entry, message: '11', text: '供电不足' },
+      ] },
+    },
+  }), { headers: { 'Content-Type': 'application/json' } })))
+  render(<QueryClientProvider client={new QueryClient()}><ContactTabs botId={12} id={42} kind="group" /></QueryClientProvider>)
+  fireEvent.click(screen.getByText('话题时间线'))
+  fireEvent.click(await screen.findByText('基地供电'))
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('供电不足')
+  expect(screen.getAllByRole('listitem')[1]).toHaveTextContent('换完就好了')
+  expect(screen.queryByText('新增记忆')).toBeNull()
+})

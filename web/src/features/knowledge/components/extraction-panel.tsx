@@ -204,7 +204,9 @@ export function ExtractionPanel() {
                       <span title={job.batchId || job.id}>{(job.batchId || job.id).slice(0, 8)}</span>
                       {job.batchId && job.status === 'done' && <details className="mt-1 text-muted-foreground">
                         <summary className="cursor-pointer">{job.batchSize} 条 · {job.inputTokens} tokens</summary>
-                        <p>模型信号 {job.signals} 项</p>
+                        {job.threadCount > 0 && <p>话题 {job.threadCount} 个 · 续接 {job.continued} 个</p>}
+                        {job.imageCount > 0 && <p>图片描述 {job.imagesRead} / {job.imageCount} 张</p>}
+                        <p>模型信号 {job.signals} 项{job.rejected > 0 && ` · 另有 ${job.rejected} 项缺少对应证据，已跳过`}</p>
                         <p className="max-w-60 whitespace-normal">来源 {job.batchSources}</p>
                       </details>}
                       <div className="mt-0.5 text-muted-foreground">

@@ -23,6 +23,14 @@ const consoleObservations = observationJoins + ` AND (($2='group' AND s.kind='gr
  AND root.id::text=split_part(o.trait,'：',4) AND root.user_id=$3 AND root.dimension='情景记忆' AND root.state='active')))))`
 
 func (r *Repo) SocialProfile(ctx context.Context, q domain.ProfileConsoleQuery, conversation string) (domain.SocialView, error) {
+	if q.View == "topics" {
+		if q.Kind != "group" {
+			return domain.SocialView{}, nil
+		}
+		steps, err := r.topicTimeline(ctx, q)
+		return domain.SocialView{Topics: steps}, err
+	}
+
 	args := []any{q.BotID, q.Kind, q.ID, conversation}
 	rows, err := r.pool.Query(ctx, `SELECT o.id::text,o.user_id::text,s.conversation_id::text,s.kind,s.target_id::text,CASE WHEN x.retained_platform_id IS NULL THEN s.id::text ELSE '' END,o.trait,o.detail,o.observed_at,o.revision,md5(trim(s.body)),o.dimension,CASE WHEN $5 THEN left(trim(s.body),180) ELSE '' END`+consoleObservations+` AND o.state='active' AND CASE WHEN $6 THEN o.dimension='情景记忆' ELSE o.dimension<>'情景记忆' END ORDER BY o.observed_at DESC,o.id LIMIT 1500`, append(args, q.View == "observations", q.View == "current")...)
 	if err != nil {

@@ -425,6 +425,11 @@ export interface ExtractionJob {
   batchSize: number
   inputTokens: number
   signals: number
+  threadCount: number
+  continued: number
+  rejected: number
+  imageCount: number
+  imagesRead: number
   id: string
   botId: number
   conversationId: string

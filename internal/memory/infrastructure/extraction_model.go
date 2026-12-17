@@ -5,29 +5,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
-	upstream "github.com/meguminnnnnnnnn/go-openai"
 	"net"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
+	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
+	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	einoschema "github.com/cloudwego/eino/schema"
+	upstream "github.com/meguminnnnnnnnn/go-openai"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-
-	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
-	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
-	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
-	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
 )
 
 // ModelExtractor implements Extractor with one OpenAI-compatible chat call.
 // ModelExtractor 使用一次 OpenAI 兼容聊天调用实现 Extractor。
 type ModelExtractor struct {
+	limits         func() contextbudget.Config
+	images         media.MessageReader
+	history        imageHistory
 	resolver       models.Resolver
 	prompts        PromptProvider
 	promptResolver *ExtractionPromptResolver
@@ -81,6 +84,10 @@ action 为 correct 时 previous 必须逐字摘录自同一证据，并指向本
 `
 
 type extractionInputMessage struct {
+	At              int64  `json:"at,omitempty"`
+	PlatformID      int64  `json:"platform_id,omitempty"`
+	References      string `json:"references,omitempty"`
+	Visual          string `json:"image_context,omitempty"`
 	MessageID       int64  `json:"message_id"`
 	SenderID        int64  `json:"sender_id"`
 	Text            string `json:"text"`
@@ -112,7 +119,7 @@ type rawExtractionCandidate struct {
 
 // Extract performs one bounded model call and validates the structured result.
 // Extract 执行一次有界模型调用并校验结构化结果。
-func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionRequest) ([]domain.ExtractionCandidate, error) {
+func (e *ModelExtractor) extractThread(ctx context.Context, request domain.ExtractionRequest) ([]domain.ExtractionCandidate, error) {
 	if e == nil || e.resolver == nil {
 		return nil, fmt.Errorf("memory extraction: model resolver unavailable")
 	}

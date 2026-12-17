@@ -116,7 +116,7 @@ func (h *Handler) profileDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	query.View = r.URL.Query().Get("view")
 	switch query.View {
-	case "", "current", "archived", "portrait", "observations":
+	case "", "current", "archived", "portrait", "observations", "topics":
 	default:
 		common.WriteFailure(w, http.StatusBadRequest, "invalid profile view")
 		return

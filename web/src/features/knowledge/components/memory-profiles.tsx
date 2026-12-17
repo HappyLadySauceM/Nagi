@@ -1,3 +1,4 @@
+import { TopicTimeline } from './topic-timeline'
 import { ObservationManager, SocialPortrait, EpisodeTimeline } from './social-portrait'
 import { socialView } from './social-view'
 import { useState, type FormEvent } from 'react'
@@ -117,6 +118,7 @@ function ProfileBrowser({ botId }: { botId: number }) {
   const [kind, setKind] = useState<ProfileKind>('personal')
   const [id, setId] = useState('')
   const [query, setQuery] = useState('')
+  const [showTopics, setShowTopics] = useState(false)
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT)
   const [adding, setAdding] = useState(false)
@@ -134,10 +136,11 @@ function ProfileBrowser({ botId }: { botId: number }) {
     <div className="space-y-4">
       <PageHeader
         title="记忆档案"
-        actions={!id && <Button size="sm" onClick={() => setAdding(true)}>新增记忆</Button>}
+        actions={!id ? <Button size="sm" onClick={() => setAdding(true)}>新增记忆</Button> : kind === 'group' ?
+          <Button variant="outline" onClick={() => setShowTopics(!showTopics)}>{showTopics ? '返回记忆条目' : '话题时间线'}</Button> : null}
       />
       {id ? (
-        <ProfileDetails key={id} botId={botId} kind={kind} id={id} onBack={() => setId('')} />
+        <ProfileDetails key={id} botId={botId} kind={kind} id={id} timeline={showTopics} onBack={() => setId('')} />
       ) : (
         <Card className="pb-4">
           <div className="flex flex-col gap-2 border-b border-border/60 p-4 sm:flex-row">
@@ -218,12 +221,13 @@ export function MemoryArchive({ botId, kind, id, count }: {
   )
 }
 
-export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObservations, archived, onLocate }: {
+export function ProfileDetails({ botId, kind, id, onBack, portrait, timeline, manageObservations, archived, onLocate }: {
   botId: number
   kind: ProfileKind
   id: string
   onBack?: () => void
   portrait?: boolean
+  timeline?: boolean
   manageObservations?: boolean
   archived?: boolean
   onLocate?: (conversation: string, message: string) => void
@@ -234,8 +238,8 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
   const [editor, setEditor] = useState<ProfileEntry | 'new'>()
   const [history, setHistory] = useState<ProfileEntry>()
   const client = useQueryClient()
-  const view = portrait ? 'portrait' : manageObservations ? 'observations' : archived ? 'archived' : 'current'
-  const entries = !portrait && !manageObservations
+  const view = timeline ? 'topics' : portrait ? 'portrait' : manageObservations ? 'observations' : archived ? 'archived' : 'current'
+  const entries = !timeline && !portrait && !manageObservations
   const path = `${endpoint}/${kind}/${id}`
   const profile = useQuery({
     queryKey: ['memory-profiles', botId, kind, id, 'detail', view, page, limit],
@@ -272,6 +276,12 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, manageObserv
       toast.error('记忆状态更新失败', { description: describeError(error).description })
     },
   })
+
+  if (timeline) {
+    if (profile.isLoading) return <FeedbackState variant="loading" />
+    if (profile.isError && !profileMissing) return <FeedbackState variant="error" error={profile.error} onRetry={() => void profile.refetch()} />
+    return <TopicTimeline steps={profile.data?.social?.topics ?? []} groupId={id} onLocate={onLocate} />
+  }
 
   return (
     <Card className="gap-4 p-4">

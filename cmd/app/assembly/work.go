@@ -469,9 +469,10 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		maintenanceModel := memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch)
 		maintenanceModel.Configure(cfg.Memory.Maintenance, memoryRepo.ReserveDreamTokens, memoryRepo.RecordDreamUsage)
 		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, maintenanceModel, logger, cfg.Memory.Maintenance.Concurrency)
+		learningLimits := func() contextbudget.Config { return settingsProvider.Settings().Context }
 		extractionWorker, extractionWorkerErr := memoryapp.NewExtractionWorker(
 			memoryRepo,
-			memoryinfra.NewModelExtractor(settingsService, promptService),
+			memoryinfra.NewModelExtractor(settingsService, promptService).WithImages(mediaService, attachmentRepo.HistoryImages).WithLimits(learningLimits),
 			rt.Scope,
 			memoryapp.ExtractionWorkerOptions{
 				Runtime: func() memoryapp.ExtractionWorkerOptions {
@@ -502,7 +503,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 						return models.Resolved{}, fmt.Errorf("memory learning disabled")
 					}
 					return settingsService.ResolveLiveModel(ctx, usage, bot, kind, id)
-				}),
+				}, learningLimits),
 				PromptResolver: memoryinfra.NewExtractionPromptResolver(promptService),
 			},
 			logger,

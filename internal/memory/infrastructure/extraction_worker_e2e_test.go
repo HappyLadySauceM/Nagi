@@ -157,6 +157,7 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	worker, err := memoryapp.NewExtractionWorker(repo, extractor, scopeService, memoryapp.ExtractionWorkerOptions{
 		Enabled:        func() bool { return true },
 		Concurrency:    1,
+		TokenBudget:    8192,
 		MaxWait:        0,
 		PollInterval:   10 * time.Millisecond,
 		MaxAttempts:    3,
@@ -187,8 +188,8 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	if len(extractor.requests) != 1 || len(extractor.requests[0].Messages) != len(messages) {
 		t.Fatalf("extractor requests = %+v, want one request with the entire fixture", extractor.requests)
 	}
-	if extractor.requests[0].TokenBudget != 4096 {
-		t.Fatalf("token budget = %d, want 4096", extractor.requests[0].TokenBudget)
+	if extractor.requests[0].TokenBudget != 8192 {
+		t.Fatalf("token budget = %d, want 8192", extractor.requests[0].TokenBudget)
 	}
 	extractor.mu.Unlock()
 

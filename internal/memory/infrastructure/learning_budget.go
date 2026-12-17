@@ -52,7 +52,11 @@ func sourceInput(scope domain.ExtractionScope) extractionInput {
 }
 
 func inputMessage(m domain.ExtractionSourceMessage) extractionInputMessage {
-	return extractionInputMessage{MessageID: m.ID, SenderID: m.SenderID, Text: m.Text, ProfileLearning: m.ProfileLearning}
+	var at int64
+	if !m.CreatedAt.IsZero() {
+		at = m.CreatedAt.Unix()
+	}
+	return extractionInputMessage{At: at, PlatformID: m.PlatformID, References: m.References, Visual: m.Visual, MessageID: m.ID, SenderID: m.SenderID, Text: m.Text, ProfileLearning: m.ProfileLearning}
 }
 
 func (p learningInput) render(input extractionInput) ([]byte, string, int) {
