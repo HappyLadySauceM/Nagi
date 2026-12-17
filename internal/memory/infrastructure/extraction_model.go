@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
@@ -152,16 +151,11 @@ func (e *ModelExtractor) Extract(ctx context.Context, request domain.ExtractionR
 	if budget <= 0 {
 		budget = 4096
 	}
-	budget = min(budget, contextbudget.Input(contextbudget.Window(65536, resolved.Profile.ContextWindow), 4096))
+	budget = min(budget, contextbudget.Input(contextbudget.Window(65536, resolved.Profile.ContextWindow), learningOutput(resolved.Profile)))
 	plan := newLearningInput(resolved.Profile.Model, prompt, request.SocialOnly, budget)
 	var background []domain.TopicLine
 	if request.Analysis != nil {
 		background = request.Analysis.Background
-		// Extraction is structured parsing. Avoid spending the call deadline on extended reasoning.
-		// 结构化抽取不使用长推理，避免耗尽调用时限。
-		if resolved.Profile.Thinking && resolved.Profile.ReasoningEffort == "high" {
-			resolved.Profile.ReasoningEffort = "none"
-		}
 	}
 	input, err = plan.fit(input, background)
 	if err != nil {
@@ -251,14 +245,8 @@ func extractionFailure(stage string, err error) domain.ExtractionFailure {
 }
 
 func newExtractionChatModel(ctx context.Context, resolved models.Resolved) (*openai.ChatModel, error) {
-	timeout := time.Duration(resolved.Profile.TimeoutSeconds) * time.Second
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	maxTokens := 4096
-	if configured := resolved.Profile.MaxOutputTokens; configured > 0 {
-		maxTokens = min(maxTokens, configured)
-	}
+	timeout := resolved.Profile.RequestTimeout()
+	maxTokens := learningOutput(resolved.Profile)
 	temperature := float32(0.1)
 	cfg := &openai.ChatModelConfig{
 		BaseURL:     resolved.Profile.BaseURL,
@@ -269,9 +257,7 @@ func newExtractionChatModel(ctx context.Context, resolved models.Resolved) (*ope
 		MaxTokens:   &maxTokens,
 		Temperature: &temperature,
 	}
-	if resolved.Profile.Thinking && strings.TrimSpace(resolved.Profile.ReasoningEffort) != "" {
-		cfg.ReasoningEffort = openai.ReasoningEffortLevel(resolved.Profile.ReasoningEffort)
-	}
+	cfg.ReasoningEffort = openai.ReasoningEffortLevel(resolved.Profile.EffectiveReasoningEffort())
 	return openai.NewChatModel(ctx, cfg)
 }
 

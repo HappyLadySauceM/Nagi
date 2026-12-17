@@ -57,7 +57,7 @@ const emptyProfile = (): ModelProfile => ({
   Tools: true,
   Voice: '',
   MaxOutputTokens: 0,
-  TimeoutSeconds: 60,
+  TimeoutSeconds: 180,
   Version: 0,
   HasCredential: false,
 })
@@ -69,13 +69,15 @@ function useModelChange() {
       method,
       body,
       signal,
+      timeoutSeconds = 60,
     }: {
       path: string
       method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
       body: unknown
+      timeoutSeconds?: number
       signal?: AbortSignal
     }) =>
-      apiRequest<ModelView>(path, { method, body, signal, timeoutMs: 65000 }),
+      apiRequest<ModelView>(path, { method, body, signal, timeoutMs: (Math.max(60, timeoutSeconds) + 10) * 1000 }),
     onSuccess: (view) => {
       client.setQueryData(['models'], view)
       void client.invalidateQueries({ queryKey: queryKeys.settings })
@@ -390,6 +392,7 @@ export function ModelSection(_props: SectionProps) {
                       usages[(usages.indexOf(editing.Usage) + 3) % 4]
                     patch({
                       Usage: usage,
+                      TimeoutSeconds: usage === 'generation' ? 180 : 60,
                       Protocol: usage === 'intent' ? 'systemone' : 'openai',
                     })
                   }}
@@ -408,6 +411,7 @@ export function ModelSection(_props: SectionProps) {
                       usages[(usages.indexOf(editing.Usage) + 1) % 4]
                     patch({
                       Usage: usage,
+                      TimeoutSeconds: usage === 'generation' ? 180 : 60,
                       Protocol: usage === 'intent' ? 'systemone' : 'openai',
                     })
                   }}
@@ -443,6 +447,7 @@ export function ModelSection(_props: SectionProps) {
                 change.mutate(
                   {
                     signal: testController.current.signal,
+                    timeoutSeconds: editing.TimeoutSeconds,
                     path: editing.ID
                       ? `/api/v1/models/${editing.ID}`
                       : '/api/v1/models',
@@ -454,7 +459,6 @@ export function ModelSection(_props: SectionProps) {
                         HTTPHeaders: Object.fromEntries(
                           headers.map((h) => [h.key, h.value]),
                         ),
-                        TimeoutSeconds: 60,
                       },
                       ...(token ? { Credential: token } : {}),
                     },
@@ -587,6 +591,22 @@ export function ModelSection(_props: SectionProps) {
                     }}
                   />
                 </label>
+                {editing.Usage === 'generation' && (
+                  <label className="block space-y-1 text-sm sm:col-span-2">
+                    模型请求超时（秒）
+                    <Input
+                      type="number"
+                      required
+                      min={1}
+                      max={300}
+                      value={editing.TimeoutSeconds || ''}
+                      onChange={(e) => patch({ TimeoutSeconds: Number(e.target.value) })}
+                    />
+                    <span className="block text-xs text-muted-foreground">
+                      每次请求可等待 1–300 秒，包含思考时间。开启思考时建议至少 180 秒。
+                    </span>
+                  </label>
+                )}
                 {editing.Usage === 'generation' ? (
                   <>
                     <div className="flex items-center gap-2 border-b border-border/60 pt-2 pb-3 text-sm font-medium sm:col-span-2">

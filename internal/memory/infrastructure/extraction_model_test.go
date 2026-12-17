@@ -47,12 +47,16 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Reasoning string `json:"reasoning_effort"`
+			MaxTokens int    `json:"max_tokens"`
 			Messages  []struct{ Role, Content string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if request.Reasoning != "none" {
+		if request.MaxTokens != 16384 {
+			t.Errorf("max_tokens=%d", request.MaxTokens)
+		}
+		if request.Reasoning != "high" {
 			t.Errorf("unexpected reasoning effort %q", request.Reasoning)
 		}
 		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示"+learningInstructions+topicInstructions() ||
@@ -72,7 +76,7 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 		otel.SetTracerProvider(previous)
 		_ = provider.Shutdown(context.Background())
 	})
-	extractor := NewModelExtractor(staticModelResolver{profile: models.Profile{BaseURL: srv.URL, Model: "fixture", Thinking: true, ReasoningEffort: "high"}})
+	extractor := NewModelExtractor(staticModelResolver{profile: models.Profile{BaseURL: srv.URL, Model: "fixture", Thinking: true, ReasoningEffort: "high", MaxOutputTokens: 16384}})
 	analysis := &domain.TopicAnalysis{}
 	_, err := extractor.Extract(context.Background(), domain.ExtractionRequest{
 		Scope:       domain.ExtractionScope{BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700},
@@ -171,5 +175,23 @@ func TestTopicSeparatesGameStateFromPersonalFacts(t *testing.T) {
 	err := decodeTopic(`{"signals":[{"source":205,"action":"stage","scene":"游戏","topic":"GTNH","trait":"供电","detail":"小发电机"},{"source":147,"action":"scope","scene":"游戏"}]}`, req, &items)
 	if err != nil || len(items) != 1 || items[0].SourceMessageID != 147 || len(req.Analysis.Signals) != 2 {
 		t.Fatal(items, err)
+	}
+}
+
+func TestLearningModelOptions(t *testing.T) {
+	p := models.Profile{Usage: "generation", ReasoningEffort: "high"}
+	if p.EffectiveReasoningEffort() != "none" || p.RequestTimeout().Seconds() != 180 {
+		t.Fatal("disabled switch or timeout ignored")
+	}
+	p.Thinking = true
+	p.ReasoningEffort = ""
+	p.TimeoutSeconds = 225
+	if p.EffectiveReasoningEffort() != "medium" || p.RequestTimeout().Seconds() != 225 {
+		t.Fatal("custom timeout or default effort ignored")
+	}
+	p.ReasoningEffort = "custom"
+	p.MaxOutputTokens = 512
+	if p.EffectiveReasoningEffort() != "custom" || learningOutput(p) != 512 {
+		t.Fatal("custom effort or output cap ignored")
 	}
 }

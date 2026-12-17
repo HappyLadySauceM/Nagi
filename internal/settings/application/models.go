@@ -131,7 +131,9 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	p.HTTPHeaders = nil
 	p.HeaderSecrets = map[string]string{}
 	var oldHeaders map[string]string
-	p.TimeoutSeconds = 60
+	if p.TimeoutSeconds == 0 {
+		p.TimeoutSeconds = int(p.RequestTimeout() / time.Second)
+	}
 	if p.ContextWindow < 0 || p.ContextWindow > 10000000 {
 		return ModelsView{}, fmt.Errorf("invalid context window")
 	}
@@ -254,7 +256,7 @@ func (s *Service) SaveModel(ctx context.Context, id string, edit ModelEdit, acto
 	tester := s.modelTester
 	s.modelMu.Unlock()
 	locked = false
-	testCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	testCtx, cancel := context.WithTimeout(ctx, max(time.Minute, p.RequestTimeout()))
 	resolved := models.Resolved{Profile: testProfile, APIKey: key}
 	testErr := tester.TestModel(testCtx, resolved)
 	if probe, ok := tester.(interface {
@@ -490,8 +492,8 @@ func (s *Service) resolveModelByID(c models.Catalog, usage, id string) (models.R
 			if s.cipher == nil {
 				return models.Resolved{}, fmt.Errorf("credentials unavailable")
 			}
-			if usage != models.IntentImageDefault {
-				p.TimeoutSeconds = 60
+			if p.TimeoutSeconds == 0 {
+				p.TimeoutSeconds = int(p.RequestTimeout() / time.Second)
 			}
 			key, err := s.cipher.Open(p.Secret)
 			p.Secret = ""

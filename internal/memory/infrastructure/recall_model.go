@@ -73,7 +73,7 @@ func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.Rec
 	}
 	model, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL: resolved.Profile.BaseURL, APIKey: resolved.APIKey, Model: resolved.Profile.Model,
-		ReasoningEffort: openai.ReasoningEffortLevel("none"),
+		ReasoningEffort: openai.ReasoningEffortLevel(resolved.Profile.EffectiveReasoningEffort()),
 		MaxTokens:       &tokens, HTTPClient: modelhttp.Client(http.DefaultClient, resolved.Profile.HTTPHeaders),
 	})
 	if err != nil {

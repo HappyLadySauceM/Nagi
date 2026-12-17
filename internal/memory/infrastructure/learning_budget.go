@@ -5,10 +5,24 @@ import (
 	"strings"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 )
 
 const chatFramingTokens = 16
+
+// Reserve reasoning and answer tokens together, leaving room for learning input.
+// 推理与正文共享输出额度，同时给学习输入留出空间。
+func learningOutput(p models.Profile) int {
+	output := 4096
+	if p.Thinking && p.MaxOutputTokens > 0 {
+		output = p.MaxOutputTokens
+	}
+	if p.MaxOutputTokens > 0 {
+		output = min(output, p.MaxOutputTokens)
+	}
+	return min(output, max(1, contextbudget.Window(65536, p.ContextWindow)/2))
+}
 
 // Both the claim and the model call measure the rendered prompt, including JSON escaping.
 // 认领和发送共用渲染后的提示词计量，包含 JSON 转义开销。

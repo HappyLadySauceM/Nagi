@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 )
@@ -27,8 +26,7 @@ func (w *ExtractionWorker) refreshPortraits(ctx context.Context, scope domain.Ex
 	if !ok || w.opts.Portrait == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
+
 	seen := make(map[domain.ProfileConsoleQuery]bool)
 	for _, index := range learned {
 		m := memories[index]

@@ -108,15 +108,7 @@ func (t HTTPTester) chat(ctx context.Context, m models.Resolved, kind string) er
 		content = []any{map[string]any{"type": "text", "text": "Describe the image briefly."}, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(probeImage)}}}
 	}
 	request := map[string]any{"model": m.Profile.Model, "messages": []any{map[string]any{"role": "user", "content": content}}, "stream": false}
-	if m.Profile.Thinking {
-		effort := m.Profile.ReasoningEffort
-		if effort == "" {
-			effort = "medium"
-		}
-		request["reasoning_effort"] = effort
-	} else {
-		request["reasoning_effort"] = "none"
-	}
+	request["reasoning_effort"] = m.Profile.EffectiveReasoningEffort()
 	limit := 64
 	if m.Profile.Thinking {
 		limit = 2048
