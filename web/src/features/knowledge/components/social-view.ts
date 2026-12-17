@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
 export const socialView = z.object({
+  topics: z.array(z.object({
+    root: z.string(), title: z.string(), message: z.string(), conversation: z.string(), sender: z.string(),
+    kind: z.string(), target: z.string(), at: z.string(), text: z.string(),
+  })).optional(),
   summary: z.string(),
   guidance: z.string(),
   traits: z.array(z.object({

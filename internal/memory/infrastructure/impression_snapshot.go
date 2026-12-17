@@ -62,7 +62,11 @@ func readImpression(ctx context.Context, query impressionQuery, in contracts.Pro
 		rows = append(rows, domain.Behavior{At: s.At, Trait: s.Trait, Digest: s.Digest})
 	}
 	view := domain.SummarizeBehavior(rows, false, time.Now())
-	text := view.Summary
+	topics, err := relevantTopics(ctx, query, in)
+	if err != nil {
+		return out, err
+	}
+	text := view.Summary + topics
 	if data.Familiar {
 		out.Relation += "对方在本群与你经常互动。"
 	}

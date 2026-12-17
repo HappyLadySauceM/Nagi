@@ -14,27 +14,28 @@ var ErrLearningComparisonIncomplete = errors.New("memory: learning comparison in
 // when the source message has already been removed by retention.
 // ExtractionJob 是一条记忆提取任务；来源消息被留存清理后 MessageID 为零。
 type ExtractionJob struct {
-	SocialOnly                      bool
-	BatchID, BatchSources           string
-	InputTokens, Signals, BatchSize int
-	ID                              string
-	BotID                           int64
-	ConversationID                  string
-	ScopeType                       string
-	ScopeID                         int64
-	MessageID                       int64
-	MessageAuthorizationEventID     int64
-	AuthorizationEventID            int64
-	Status                          string
-	Attempts                        int
-	RoundAttempts                   int
-	NextRunAt                       time.Time
-	LastErrorCode                   string
-	ManualRetries                   int
-	SourceAvailable                 bool
-	PromptSnapshot                  *PromptSnapshot
-	CreatedAt                       time.Time
-	UpdatedAt                       time.Time
+	SocialOnly                                               bool
+	BatchID, BatchSources                                    string
+	InputTokens, Signals, BatchSize                          int
+	ThreadCount, Continued, Rejected, ImageCount, ImagesRead int
+	ID                                                       string
+	BotID                                                    int64
+	ConversationID                                           string
+	ScopeType                                                string
+	ScopeID                                                  int64
+	MessageID                                                int64
+	MessageAuthorizationEventID                              int64
+	AuthorizationEventID                                     int64
+	Status                                                   string
+	Attempts                                                 int
+	RoundAttempts                                            int
+	NextRunAt                                                time.Time
+	LastErrorCode                                            string
+	ManualRetries                                            int
+	SourceAvailable                                          bool
+	PromptSnapshot                                           *PromptSnapshot
+	CreatedAt                                                time.Time
+	UpdatedAt                                                time.Time
 }
 
 // ExtractionJobFilter is the management list filter.

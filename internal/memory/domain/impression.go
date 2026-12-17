@@ -8,6 +8,7 @@ import (
 )
 
 type SocialView struct {
+	Topics        []TopicStep        `json:"topics,omitempty"`
 	Summary       string             `json:"summary"`
 	Guidance      string             `json:"guidance"`
 	Traits        []ImpressionTrait  `json:"traits,omitempty"`
@@ -195,4 +196,16 @@ type ObservationEdit struct {
 	Action   string `json:"action"`
 	Trait    string `json:"trait"`
 	Revision int64  `json:"revision"`
+}
+
+type TopicStep struct {
+	Root         string    `json:"root"`
+	Title        string    `json:"title"`
+	Message      string    `json:"message"`
+	Conversation string    `json:"conversation"`
+	Sender       string    `json:"sender"`
+	Kind         string    `json:"kind"`
+	Target       string    `json:"target"`
+	At           time.Time `json:"at"`
+	Text         string    `json:"text"`
 }

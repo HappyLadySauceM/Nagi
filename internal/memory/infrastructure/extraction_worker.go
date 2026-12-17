@@ -374,7 +374,8 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			j.message_id, j.authorization_event_id, j.status, j.attempts, j.round_attempts,
 			j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
 			j.created_at, j.updated_at, j.extraction_payload,head.mode='social', coalesce((j.learning_report->>'retry_tokens')::int,0),
-			m.id, m.sender_id, m.text_content, m.created_at,
+			m.id, m.sender_id, m.text_content, m.created_at,coalesce(m.platform_message_id,0),
+ `+learningMetadataSQL+`,
 			m.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261206170000),
 			j.scope_type='group' AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.segments)='array' THEN m.segments ELSE '[]'::jsonb END) part
@@ -410,7 +411,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		if err := rows.Scan(&job.ID, &job.BotID, &job.ConversationID, &job.ScopeType, &job.ScopeID,
 			&messageID, &job.AuthorizationEventID, &job.Status, &job.Attempts, &job.RoundAttempts,
 			&job.NextRunAt, &job.LastErrorCode, &job.ManualRetries, &job.CreatedAt, &job.UpdatedAt,
-			&promptPayload, &job.SocialOnly, &retryTokens, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.ProfileLearning, &message.HasForeignMention, db.JSON(&message.PriorAuthorText)); err != nil {
+			&promptPayload, &job.SocialOnly, &retryTokens, &message.ID, &message.SenderID, &message.Text, &message.CreatedAt, &message.PlatformID, &message.Images, &message.References, &message.ProfileLearning, &message.HasForeignMention, db.JSON(&message.PriorAuthorText)); err != nil {
 			rows.Close()
 			return domain.ExtractionBatch{}, false, err
 		}
@@ -489,14 +490,14 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		}
 	}
 	claimToken := uuid.NewString()
-	// Extraction can require a second request for attribution before committing.
-	// 抽取后可能还需一次归属核验，两次调用都须在租约内完成。
+	// Allow for routing, image descriptions and per-topic extraction and verification.
+	// 租约覆盖话题梳理、图片描述以及各话题的提取和核验。
 	if profile.Usage == "generation" {
 		calls := 1
 		if !jobs[0].SocialOnly {
 			calls++
 		}
-		options.Lease = max(options.Lease, time.Duration(calls)*profile.RequestTimeout()+20*time.Second)
+		options.Lease = max(options.Lease, time.Duration(1+calls*len(messages)+imageCalls(messages))*profile.RequestTimeout()+20*time.Second)
 	}
 	leaseExpiresAt := time.Now().Add(options.Lease)
 	for _, job := range jobs {
@@ -730,7 +731,7 @@ func (r *Repo) FailExtractionBatch(ctx context.Context, batch domain.ExtractionB
 		resume = raw
 	}
 	retryBudget := 0
-	if code == "extract_timeout" || code == "attribution_timeout" || code == string(domain.ExtractionOutputTruncated) || code == "extract_context_limit" {
+	if code == "thread_partition_invalid" || code == string(domain.ExtractionOutputStructure) || code == "extract_timeout" || code == "attribution_timeout" || code == string(domain.ExtractionOutputTruncated) || code == "extract_context_limit" {
 		retryBudget = max(1, batch.SourceTokens/2)
 	}
 	for _, job := range batch.Jobs {

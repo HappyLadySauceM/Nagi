@@ -6,6 +6,9 @@ import "time"
 // authorization stamp and no extraction job yet.
 // ExtractionSourceMessage 是一条已有持久记忆授权戳且尚未建立提取任务的入站消息。
 type ExtractionSourceMessage struct {
+	PlatformID           int64
+	References, Visual   string
+	Images               int
 	ID                   int64
 	BotID                int64
 	ConversationID       string
