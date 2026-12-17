@@ -299,7 +299,7 @@ func TestLearningCheckpointSurvivesReclaimForMultipleCandidatesFromOneMessage(t 
 	if err != nil || created != 1 {
 		t.Fatalf("create extraction jobs (%d): %v", created, err)
 	}
-	options := domain.ExtractionClaimOptions{MaxMessages: 2, MaxRunes: 1000, Lease: time.Minute, MaxAttempts: 1}
+	options := domain.ExtractionClaimOptions{Lease: time.Minute, MaxAttempts: 1}
 	batch, found, err := repo.ClaimReadyExtractionBatch(f.ctx, options)
 	if err != nil || !found || len(batch.Jobs) != 1 || batch.Jobs[0].MessageID != source {
 		t.Fatalf("claim extraction batch %+v found=%t: %v", batch, found, err)
@@ -350,7 +350,7 @@ func TestLearningFinalizesSameSubjectBatchWithEmptyHistory(t *testing.T) {
 		t.Fatalf("create extraction jobs (%d): %v", created, err)
 	}
 	batch, found, err := repo.ClaimReadyExtractionBatch(f.ctx, domain.ExtractionClaimOptions{
-		MaxMessages: 2, MaxRunes: 1000, Lease: time.Minute, MaxAttempts: 1,
+		Lease: time.Minute, MaxAttempts: 1,
 	})
 	if err != nil || !found || len(batch.Jobs) != 2 {
 		t.Fatalf("claim extraction batch %+v found=%t: %v", batch, found, err)

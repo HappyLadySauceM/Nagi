@@ -30,7 +30,7 @@ var ErrExtractionLeaseLost = errors.New("memory: extraction lease lost")
 type ExtractionRepository interface {
 	ListAuthorizedScopes(ctx context.Context, limit int) ([]domain.ExtractionScope, error)
 	ListUnregisteredMessages(ctx context.Context, botID int64, conversationID string, authorizationEventID int64, limit int) ([]domain.ExtractionSourceMessage, error)
-	CreateExtractionJobs(ctx context.Context, scope domain.ExtractionScope, messages []domain.ExtractionSourceMessage, maxWait time.Duration, revision ...int64) (int, error)
+	CreateExtractionJobs(ctx context.Context, scope domain.ExtractionScope, messages []domain.ExtractionSourceMessage, maxWait time.Duration, schedule ...domain.ExtractionSchedule) (int, error)
 	ClaimReadyExtractionBatch(ctx context.Context, options domain.ExtractionClaimOptions) (domain.ExtractionBatch, bool, error)
 	ValidateExtractionBatch(ctx context.Context, batch domain.ExtractionBatch) error
 	FinalizeExtractionBatch(ctx context.Context, batch domain.ExtractionBatch, candidates []domain.Memory) (domain.FinalizeResult, error)
@@ -79,18 +79,17 @@ type ExtractionWorkerOptions struct {
 	// Enabled is checked before scanning, before the model call and before
 	// finalization; nil means the worker's construction-time gate is enough.
 	// Enabled 在扫描前、模型调用前和终态提交前复核；nil 表示仅依赖构造时的门控。
-	Enabled          func() bool
-	Concurrency      int
-	TokenBudget      int
-	BatchMaxMessages int
-	BatchMaxRunes    int
-	MaxWait          time.Duration
-	PollInterval     time.Duration
-	MaxAttempts      int
-	RetryBackoff     time.Duration
-	RetryDelays      []time.Duration
-	Lease            time.Duration
-	BotName          func() string
+	Enabled     func() bool
+	Concurrency int
+	TokenBudget int
+
+	MaxWait      time.Duration
+	PollInterval time.Duration
+	MaxAttempts  int
+	RetryBackoff time.Duration
+	RetryDelays  []time.Duration
+	Lease        time.Duration
+	BotName      func() string
 	// PromptResolver freezes the prompt snapshot before the model call. When it
 	// is nil the worker fails the claimed batch with prompt_snapshot_unavailable
 	// instead of silently falling back to the currently published prompt.
@@ -122,12 +121,6 @@ func NewExtractionWorker(repo ExtractionRepository, extractor Extractor, authori
 	}
 	if opts.Concurrency <= 0 {
 		opts.Concurrency = 1
-	}
-	if opts.BatchMaxMessages <= 0 {
-		opts.BatchMaxMessages = 10
-	}
-	if opts.BatchMaxRunes <= 0 {
-		opts.BatchMaxRunes = 4000
 	}
 	if opts.MaxWait < 0 {
 		opts.MaxWait = 0
@@ -187,10 +180,15 @@ func (w *ExtractionWorker) Run(ctx context.Context) error {
 				if !claimOpts.Enabled() || claimed >= claimOpts.Concurrency || int(active.Load()) >= claimOpts.Concurrency {
 					break
 				}
-				batch, found, err := w.repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{
-					TokenBudget: claimOpts.TokenBudget, MaxMessages: claimOpts.BatchMaxMessages, MaxRunes: claimOpts.BatchMaxRunes, Lease: claimOpts.Lease,
+				opts := domain.ExtractionClaimOptions{
+					BotName:     w.botName(),
+					TokenBudget: claimOpts.TokenBudget, Lease: claimOpts.Lease,
 					SettingsRevision: claimOpts.SettingsRevision, MaxAttempts: claimOpts.MaxAttempts,
-				})
+				}
+				if claimOpts.PromptResolver != nil {
+					opts.ResolvePrompt = claimOpts.PromptResolver.Resolve
+				}
+				batch, found, err := w.repo.ClaimReadyExtractionBatch(ctx, opts)
 				if err != nil {
 					w.logger.Warn("claim memory extraction batch failed", "error", err)
 					break
@@ -268,14 +266,21 @@ func (w *ExtractionWorker) Sweep(ctx context.Context) error {
 		if !opts.Enabled() {
 			break
 		}
-		messages, err := w.repo.ListUnregisteredMessages(ctx, scope.BotID, scope.ConversationID, scope.AuthorizationEventID, opts.BatchMaxMessages)
+		messages, err := w.repo.ListUnregisteredMessages(ctx, scope.BotID, scope.ConversationID, scope.AuthorizationEventID, 1000)
 		if err != nil {
 			return err
 		}
 		if len(messages) == 0 || !w.runtimeOptions().Enabled() {
 			continue
 		}
-		created, err := w.repo.CreateExtractionJobs(ctx, scope, messages, opts.MaxWait, opts.SettingsRevision)
+		schedule := domain.ExtractionSchedule{Revision: opts.SettingsRevision}
+		if opts.PromptResolver != nil {
+			schedule.Prompt, err = opts.PromptResolver.Resolve(ctx, domain.ExtractionRequest{Scope: scope, BotName: w.botName()})
+			if err != nil {
+				return err
+			}
+		}
+		created, err := w.repo.CreateExtractionJobs(ctx, scope, messages, opts.MaxWait, schedule)
 		if err != nil {
 			return err
 		}
@@ -313,14 +318,13 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 		return
 	}
 	batch.Analysis = &domain.TopicAnalysis{}
-	for _, job := range batch.Jobs {
-		if job.Attempts > 0 {
-			batch.Analysis.Compact = true
-			break
-		}
+	request := domain.ExtractionRequest{TokenBudget: batch.TokenBudget, SocialOnly: batch.Jobs[0].SocialOnly, Analysis: batch.Analysis, Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot}
+	var resolved domain.ExtractionPrompt
+	if batch.Prompt != nil {
+		resolved = *batch.Prompt
+	} else {
+		resolved, err = w.opts.PromptResolver.Resolve(ctx, request)
 	}
-	request := domain.ExtractionRequest{Analysis: batch.Analysis, Scope: batch.Scope, Messages: batch.Messages, BotName: w.botName(), PromptSnapshot: batch.PromptSnapshot, MaxRunes: w.opts.BatchMaxRunes}
-	resolved, err := w.opts.PromptResolver.Resolve(ctx, request)
 	if err != nil {
 		w.failBatch(ctx, batch, "prompt_snapshot_failed", err)
 		return
@@ -354,7 +358,7 @@ func (w *ExtractionWorker) processBatch(ctx context.Context, batch domain.Extrac
 	extractContext := ctx
 	if !batch.LeaseExpiresAt.IsZero() {
 		var cancel context.CancelFunc
-		extractContext, cancel = context.WithDeadline(ctx, batch.LeaseExpiresAt.Add(-time.Second))
+		extractContext, cancel = context.WithDeadline(ctx, batch.LeaseExpiresAt.Add(-min(10*time.Second, time.Until(batch.LeaseExpiresAt)/10)))
 		defer cancel()
 	}
 	candidates, err := w.extractor.Extract(extractContext, request)

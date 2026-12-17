@@ -55,7 +55,7 @@ func TestExtractionClaimLocksConversationBeforeAuthorization(t *testing.T) {
 	}
 	done := make(chan claimResult, 1)
 	go func() {
-		_, found, claimErr := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+		_, found, claimErr := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 		done <- claimResult{found: found, err: claimErr}
 	}()
 	time.Sleep(150 * time.Millisecond)
@@ -162,7 +162,7 @@ func TestIngestAndExtractionClaimConcurrent(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		_, _, err := repo.ClaimReadyExtractionBatch(runCtx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+		_, _, err := repo.ClaimReadyExtractionBatch(runCtx, domain.ExtractionClaimOptions{Lease: time.Minute})
 		claimErr <- err
 	}()
 	close(start)

@@ -83,7 +83,7 @@ func TestExtractionFinalizeRejectsExpiredLease(t *testing.T) {
 	}}, 0); err != nil {
 		t.Fatalf("create job: %v", err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: 20 * time.Millisecond})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: 20 * time.Millisecond})
 	if err != nil || !found {
 		t.Fatalf("claim found=%v err=%v", found, err)
 	}
@@ -110,7 +110,7 @@ func TestExtractionFinalizeRejectsMissingSource(t *testing.T) {
 	}}, 0); err != nil {
 		t.Fatalf("create job: %v", err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found {
 		t.Fatalf("claim found=%v err=%v", found, err)
 	}
@@ -143,7 +143,7 @@ func TestExtractionRetrySeparatesTruncatedBatch(t *testing.T) {
 	if n, err := repo.CreateExtractionJobs(ctx, scope, sources, 0); err != nil || n != 2 {
 		t.Fatalf("prepare jobs=%d error=%v", n, err)
 	}
-	options := domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute, MaxAttempts: 3}
+	options := domain.ExtractionClaimOptions{Lease: time.Minute, MaxAttempts: 3}
 	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, options)
 	if err != nil || !found || len(batch.Jobs) != 2 {
 		t.Fatalf("initial batch jobs=%d claimed=%v error=%v", len(batch.Jobs), found, err)
@@ -174,7 +174,7 @@ func TestExtractionRefreshDropsRecalledAuthorContext(t *testing.T) {
 	if n, err := repo.CreateExtractionJobs(ctx, scope, []domain.ExtractionSourceMessage{source}, 0); err != nil || n != 1 {
 		t.Fatalf("queue source: count=%d err=%v", n, err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 5, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found || len(batch.Messages) != 1 {
 		t.Fatalf("claim source: found=%t error=%v", found, err)
 	}

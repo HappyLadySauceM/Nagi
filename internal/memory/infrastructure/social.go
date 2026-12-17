@@ -86,50 +86,57 @@ func decodeTopic(raw string, req domain.ExtractionRequest, candidates *[]domain.
 
 // Resolve the same threshold when scheduling and claiming a conversation batch.
 // 入队和认领按同一会话模型计算新消息预算。
-func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, error) {
+func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, string, error) {
 	var raw []byte
 	var percent, configured int
 	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT payload->'Models' FROM system_settings WHERE id=1),'{}'::jsonb),
  COALESCE((SELECT (payload#>>'{Context,LearningPercent}')::int FROM system_settings WHERE id=1),20),
  COALESCE((SELECT NULLIF(payload#>>'{Extraction,TokenBudget}','0')::int FROM system_settings WHERE id=1),4096)`).Scan(&raw, &percent, &configured)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	var catalog models.Catalog
 	if err := json.Unmarshal(raw, &catalog); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	p, _ := catalog.Selected("generation", scope.BotID, scope.ScopeType, scope.ScopeID)
-	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), 4096) - 4096
-	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), nil
+	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), 4096)
+	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), p.Model, nil
 }
 
-func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, wait time.Duration) error {
-	rows, err := tx.Query(ctx, `SELECT j.message_id,m.created_at,left(m.text_content,65536) FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id WHERE j.conversation_id=$1 AND j.authorization_event_id=$2 AND j.status='pending' AND j.attempts=0 AND NOT j.expedited ORDER BY m.id LIMIT 1000`, scope.ConversationID, scope.AuthorizationEventID)
+func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, wait time.Duration, prompt domain.ExtractionPrompt) error {
+	threshold, model, err := learningBudget(ctx, tx, scope, 65536)
+	if err != nil {
+		return err
+	}
+	plan := newLearningInput(model, prompt, false, threshold)
+	input := sourceInput(scope)
+	rows, err := tx.Query(ctx, `SELECT j.message_id,m.created_at,m.sender_id,m.text_content,m.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261206170000) FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id WHERE j.conversation_id=$1 AND j.authorization_event_id=$2 AND j.status='pending' AND j.attempts=0 AND NOT j.expedited ORDER BY m.id`, scope.ConversationID, scope.AuthorizationEventID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var ids []int64
+
 	var first, last time.Time
-	tokens := 0
-	meter := contextbudget.For("")
+
 	for rows.Next() {
-		var id int64
-		var body string
-		if err := rows.Scan(&id, &last, &body); err != nil {
+		var msg extractionInputMessage
+		if err := rows.Scan(&msg.MessageID, &last, &msg.SenderID, &msg.Text, &msg.ProfileLearning); err != nil {
 			return err
 		}
-		if len(ids) == 0 {
+		if len(input.Messages) == 0 {
 			first = last
 		}
-		ids = append(ids, id)
-		tokens += meter.Count(body) + 40
+		input.Messages = append(input.Messages, msg)
+		if plan.count(input) >= threshold {
+			break
+		}
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
+	if len(input.Messages) == 0 {
 		return nil
 	}
 	due := first.Add(wait)
@@ -140,14 +147,10 @@ func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope,
 	if idle := last.Add(time.Duration(idleMinutes) * time.Minute); idle.Before(due) {
 		due = idle
 	}
-	threshold, err := learningBudget(ctx, tx, scope, 65536)
-	if err != nil {
-		return err
-	}
-	if tokens >= threshold {
+	if plan.count(input) >= threshold {
 		due = time.Now()
 	}
-	_, err = tx.Exec(ctx, `UPDATE memory_extraction_jobs SET next_run_at=$1 WHERE message_id=ANY($2) AND status='pending' AND attempts=0 AND NOT expedited`, due, ids)
+	_, err = tx.Exec(ctx, `UPDATE memory_extraction_jobs SET next_run_at=$1 WHERE conversation_id=$2 AND authorization_event_id=$3 AND status='pending' AND attempts=0 AND NOT expedited`, due, scope.ConversationID, scope.AuthorizationEventID)
 	return err
 }
 
@@ -159,11 +162,17 @@ func loadTopic(ctx context.Context, tx *db.Tx, b domain.ExtractionBatch) error {
 	for _, m := range b.Messages {
 		ids = append(ids, m.ID)
 	}
+	budget := b.TokenBudget
+	if budget <= 0 {
+		budget = 4096
+	}
+	// Every serialized background row costs at least one token. The renderer fits the exact prefix.
+	// 每条背景至少占一个 token，实际可用前缀由渲染器按完整输入计算。
 	rows, err := tx.Query(ctx, `WITH live AS MATERIALIZED (SELECT * FROM (`+socialSources+`) a WHERE conversation_id=$1 AND event_id=$2 AND id<=$3),
  lines AS (
  SELECT s.id,s.sender_id,s.body,COALESCE((SELECT m.memory_id::text||' '||m.content FROM memories m WHERE m.source_message_id=s.id AND m.status='active' AND m.subject_type='user' AND m.subject_id=s.sender_id::text LIMIT 1),'') fact FROM live s
  UNION ALL SELECT m.id,0,left(m.text_content,1000),'' FROM live s JOIN message_jobs j ON j.incoming_message_id=s.id JOIN agent_outbound_messages o ON o.job_id=j.id JOIN messages m ON m.outbound_id=o.id AND m.conversation_id=s.conversation_id WHERE m.id<$3 AND o.status='sent' AND o.memory_dependencies='[]'::jsonb)
- SELECT * FROM lines WHERE NOT(id=ANY($4)) ORDER BY id DESC LIMIT 1024`, b.Scope.ConversationID, b.Scope.AuthorizationEventID, slices.Max(ids), ids)
+ SELECT * FROM lines WHERE NOT(id=ANY($4)) ORDER BY id DESC LIMIT $5`, b.Scope.ConversationID, b.Scope.AuthorizationEventID, slices.Max(ids), ids, budget)
 	if err != nil {
 		return err
 	}
