@@ -108,7 +108,9 @@ func (t HTTPTester) chat(ctx context.Context, m models.Resolved, kind string) er
 		content = []any{map[string]any{"type": "text", "text": "Describe the image briefly."}, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(probeImage)}}}
 	}
 	request := map[string]any{"model": m.Profile.Model, "messages": []any{map[string]any{"role": "user", "content": content}}, "stream": false}
-	request["reasoning_effort"] = m.Profile.EffectiveReasoningEffort()
+	if effort := m.Profile.EffectiveReasoningEffort(); effort != "" {
+		request["reasoning_effort"] = effort
+	}
 	limit := 64
 	if m.Profile.Thinking {
 		limit = 2048
@@ -168,17 +170,26 @@ func validateSpeechMP3(ctx context.Context, audio []byte) error {
 	return nil
 }
 
-func (t HTTPTester) plainReply(ctx context.Context, m models.Resolved) error {
+// ProbeRecall checks streaming with the saved generation settings.
+// ProbeRecall 按生成档案验证召回流，只报告可观察的推理信号。
+func (t HTTPTester) ProbeRecall(ctx context.Context, m models.Resolved) (string, error) {
+	return t.probeStream(ctx, m, m.Profile.EffectiveReasoningEffort())
+}
+
+func (t HTTPTester) probeStream(ctx context.Context, m models.Resolved, effort string) (string, error) {
 	request := map[string]any{
 		"model": m.Profile.Model, "messages": []any{map[string]any{"role": "user", "content": "Reply with OK."}},
-		"stream": true, "reasoning_effort": m.Profile.PlainReplyReasoningEffort,
+		"stream": true,
+	}
+	if effort != "" {
+		request["reasoning_effort"] = effort
 	}
 	body, _ := json.Marshal(request)
 	raw, err := t.call(ctx, m, "/chat/completions", "application/json", body)
 	if err != nil {
-		return err
+		return "", err
 	}
-	var hasText, finished bool
+	var hasText, finished, reasoning bool
 	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
 		value, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
 		if !ok {
@@ -186,22 +197,38 @@ func (t HTTPTester) plainReply(ctx context.Context, m models.Resolved) error {
 		}
 		var chunk struct {
 			Choices []struct {
-				Delta        struct{ Content string }
+				Delta struct {
+					Content, Reasoning string
+					ReasoningContent   string `json:"reasoning_content"`
+				}
 				FinishReason string `json:"finish_reason"`
+			}
+			Usage struct {
+				Details struct {
+					Tokens int `json:"reasoning_tokens"`
+				} `json:"completion_tokens_details"`
 			}
 		}
 		if json.Unmarshal(value, &chunk) != nil {
 			continue
 		}
+		reasoning = reasoning || chunk.Usage.Details.Tokens > 0
 		for _, choice := range chunk.Choices {
+			reasoning = reasoning || strings.TrimSpace(choice.Delta.ReasoningContent+choice.Delta.Reasoning) != ""
 			hasText = hasText || strings.TrimSpace(choice.Delta.Content) != ""
 			finished = finished || choice.FinishReason == "stop"
 		}
 	}
 	if !hasText || !finished {
-		return fmt.Errorf("模型服务没有返回完整的流式正文")
+		return "", fmt.Errorf("模型服务没有返回完整的流式正文")
 	}
-	return nil
+	if !reasoning {
+		return "流式测试通过，网关未报告推理信息，无法确认思考设置是否生效。", nil
+	}
+	if !m.Profile.Thinking {
+		return "已关闭思考，但流式测试仍收到推理信息，请检查关闭思考参数。", nil
+	}
+	return "流式测试通过，已收到推理信息。", nil
 }
 
 func (t HTTPTester) TestModel(ctx context.Context, m models.Resolved) error {
@@ -216,7 +243,7 @@ func (t HTTPTester) TestModel(ctx context.Context, m models.Resolved) error {
 			}
 		}
 		if m.Profile.PlainReplyReasoningEffort != "" {
-			if err := t.plainReply(ctx, m); err != nil {
+			if _, err := t.probeStream(ctx, m, m.Profile.PlainReplyReasoningEffort); err != nil {
 				return fmt.Errorf("普通回复流式测试失败：%w", err)
 			}
 		}

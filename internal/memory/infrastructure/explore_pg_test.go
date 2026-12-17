@@ -45,8 +45,10 @@ func TestExploreUnlearnedHistoryUntilRevocation(t *testing.T) {
 			}
 			response = fmt.Sprintf(`{"ids":[%d],"category":"game"}`, id)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"role": "assistant", "content": response}}}})
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: "))
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "delta": map[string]any{"role": "assistant", "content": response}}}})
+		_, _ = w.Write([]byte("\ndata: [DONE]\n\n"))
 	}))
 	defer server.Close()
 	s := TopicSelector{repo, staticModelResolver{profile: models.Profile{BaseURL: server.URL, Model: "test", TimeoutSeconds: 5}, apiKey: "test"}, func(context.Context) contextbudget.Config { return contextbudget.Default() }}

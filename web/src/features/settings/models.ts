@@ -12,6 +12,8 @@ export interface ModelProfile {
   Tools: boolean;
   Voice: string;
   Thinking?: boolean;
+  DisabledReasoningEffort?: string;
+  OmitDisabledReasoningEffort?: boolean;
   ReasoningEffort?: string;
   ContextWindow?: number;
   MaxOutputTokens: number;
@@ -23,6 +25,7 @@ export interface ModelProfile {
   HasCredential: boolean;
 }
 export interface ModelView {
+  StreamNotice?: string;
   Catalog: {
     Profiles: ModelProfile[];
     Defaults: Partial<Record<Usage | "intent_image", string>>;

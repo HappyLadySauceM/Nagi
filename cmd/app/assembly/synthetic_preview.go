@@ -226,7 +226,7 @@ func generatePreview(ctx context.Context, resolved models.Resolved, timeout time
 	})
 	runtime, err := eino.NewRuntime(wire, eino.Config{
 		BaseURL: profile.BaseURL, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders, Model: profile.Model,
-		Thinking: profile.Thinking, ReasoningEffort: profile.ReasoningEffort, PlainReplyReasoningEffort: profile.PlainReplyReasoningEffort,
+		Thinking: profile.Thinking, ReasoningEffort: profile.ReasoningEffort, DisabledReasoningEffort: profile.DisabledReasoningEffort, OmitDisabledReasoningEffort: profile.OmitDisabledReasoningEffort, PlainReplyReasoningEffort: profile.PlainReplyReasoningEffort,
 		ProviderDefaultOutput: profile.MaxOutputTokens == 0, MaxOutputTokens: profile.MaxOutputTokens, ContextWindow: profile.ContextWindow,
 		HTTPTimeout: time.Duration(profile.TimeoutSeconds) * time.Second, Timeout: timeout,
 		MaxSteps: 1, BeforeDispatch: func() bool { return dispatched.CompareAndSwap(false, true) },

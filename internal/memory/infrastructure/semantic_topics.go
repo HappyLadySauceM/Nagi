@@ -282,7 +282,7 @@ func (s *TopicSelector) search(ctx context.Context, q contracts.TopicQuery, quer
 		modelCtx, cancel = context.WithDeadline(ctx, end.Add(-200*time.Millisecond))
 		defer cancel()
 	}
-	resp, err := client.Generate(modelCtx, []*schema.Message{schema.SystemMessage(topicPrompt), schema.UserMessage(string(body))})
+	resp, err := streamTopics(modelCtx, client, []*schema.Message{schema.SystemMessage(topicPrompt), schema.UserMessage(string(body))})
 	var selected []snippet
 	var category string
 	outcome := "matched"
