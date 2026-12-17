@@ -46,6 +46,10 @@ func fitParticipant(p *intent.ParticipantContext, e *intent.BackgroundEvidence, 
 	if proof.ImpressionVersion != "" && !consume(&style) {
 		proof.ImpressionVersion = ""
 	}
+	if proof.TopicVersion != "" && !consume(&facts) {
+		proof.TopicVersion = ""
+		proof.TopicIDs = nil
+	}
 	p.Memories = kept
 	if len(kept) == 0 && e.MemoryOutcome == "matched" {
 		e.MemoryOutcome = "no_match"

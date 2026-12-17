@@ -34,8 +34,17 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	req := contracts.ProfileRequest{BotID: f.bot, ConversationID: f.conversation.String(), Kind: "group", UserID: f.user, TargetID: f.group, TriggerID: trigger}
+	rows, err := snippets(f.ctx, f.pool.QueryRow, req, []int64{id})
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	proof := proofFor(rows)
+	text, err := restoreTopics(f.ctx, f.pool.QueryRow, req, proof)
+	if err != nil || !strings.Contains(text, "供电") {
+		t.Fatal(text, err)
+	}
 	out, err := repo.ImpressionSnapshot(f.ctx, req)
-	if err != nil || !strings.Contains(out.Intent, "供电") || !strings.Contains(out.Text, "供电") {
+	if err != nil || strings.Contains(out.Intent, "供电") || strings.Contains(out.Text, "供电") {
 		t.Fatal(out, err)
 	}
 	f.policy.AllowHistoryRead = false
@@ -45,6 +54,9 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 	view, err = repo.SocialProfile(f.ctx, q, "")
 	if err != nil || len(view.Topics) > 0 {
 		t.Fatal(view, err)
+	}
+	if _, err := restoreTopics(f.ctx, f.pool.QueryRow, req, proof); err == nil {
+		t.Fatal("revoked sources restored")
 	}
 	out, err = repo.ImpressionSnapshot(f.ctx, req)
 	if err != nil || out.Intent != "" {

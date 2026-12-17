@@ -407,7 +407,12 @@ func buildReplyExecutor(drafts *agentapp.Drafts, cfg *config.Config, logger *slo
 	if sensitiveHandler != nil {
 		runtime.sensitiveHandlers = []callbacks.Handler{sensitiveHandler}
 	}
+	topicRepo, err := memoryinfra.NewRepo(pool)
+	if err != nil {
+		return nil, err
+	}
 	return agentapp.NewReplier(agentapp.Options{
+		Topics: &memoryinfra.TopicSelector{Repo: topicRepo, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }},
 		Drafts: drafts,
 		Budget: func(ctx context.Context, task intentdomain.Task) agentapp.ReplyLimits {
 			config := executionSettings(ctx, settings).Context
@@ -541,7 +546,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	semantic.background = intentapp.IntentBackground{Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts,
+	semantic.background = intentapp.IntentBackground{Topics: &memoryinfra.TopicSelector{Repo: facts, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }}, Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts,
 		MemberIdentities: directory.GroupMemberIdentities, ContactNickname: directory.ContactNickname}
 	semantic.imageBackground = imageBackground(catalog, semantic.background)
 	decisionsRepo, err := intentinfra.NewDecisionsRepo(pool)

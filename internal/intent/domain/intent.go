@@ -104,6 +104,7 @@ type BotActivity struct {
 // Input is the full decision input assembled by the pipeline.
 // Input 是流水线组装的完整决策输入。
 type Input struct {
+	TopicEarly             bool                 `json:"-"`
 	ConversationTokens     int                  `json:"-"`
 	IntentImage            *IntentImageEvidence `json:"-"`
 	CurrentImageDisclosure bool                 `json:"-"`
