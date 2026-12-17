@@ -107,6 +107,8 @@ export function toKnowledgeSummary(raw: unknown): KnowledgeSummary {
     },
     extraction: {
       enabled: readBoolean(extraction, 'Enabled', KNOWLEDGE_ENDPOINT),
+      indexTotal: readNumber(extraction, 'IndexTotal', KNOWLEDGE_ENDPOINT, 0),
+      indexPending: readNumber(extraction, 'IndexPending', KNOWLEDGE_ENDPOINT, 0),
       pendingJobs: readNumber(extraction, 'PendingJobs', KNOWLEDGE_ENDPOINT, 0),
       processingJobs: readNumber(extraction, 'ProcessingJobs', KNOWLEDGE_ENDPOINT, 0),
       failedJobs: readNumber(extraction, 'FailedJobs', KNOWLEDGE_ENDPOINT, 0),

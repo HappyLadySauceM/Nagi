@@ -19,6 +19,7 @@ type TopicProof struct {
 	Version string
 }
 type TopicMatch struct {
+	Search            string `json:"-"`
 	MatchedName       string `json:"-"`
 	Proof             TopicProof
 	Subject           int64
@@ -26,10 +27,13 @@ type TopicMatch struct {
 	Audit             TopicAudit
 }
 type TopicAudit struct {
-	Stage, Outcome, Model string
-	Candidates, Tokens    int
-	Milliseconds          int64
-	Roots                 []int64
+	Round                                  int
+	Stage, Outcome, Model                  string
+	Routes                                 map[string]int
+	Pool, Excluded, Filtered, Budget, Used int
+	Candidates, Tokens                     int
+	Milliseconds                           int64
+	Roots                                  []int64
 }
 type TopicSelector interface {
 	SelectTopics(context.Context, TopicQuery) TopicMatch
@@ -37,9 +41,11 @@ type TopicSelector interface {
 }
 type topicKey struct{}
 type topicRound struct {
-	once    sync.Once
-	result  TopicMatch
-	request ProfileRequest
+	extra    sync.Once
+	expanded TopicMatch
+	once     sync.Once
+	result   TopicMatch
+	request  ProfileRequest
 }
 
 func WithTopicRound(ctx context.Context) context.Context {
@@ -60,7 +66,9 @@ func RecallTopics(ctx context.Context, s TopicSelector, q TopicQuery) TopicMatch
 		r.request = q.ProfileRequest
 		r.result = s.SelectTopics(deadline, q)
 		if deadline.Err() != nil {
-			r.result = TopicMatch{Audit: TopicAudit{Outcome: "timeout", Model: r.result.Audit.Model, Candidates: r.result.Audit.Candidates}}
+			r.result = TopicMatch{Audit: r.result.Audit}
+			r.result.Audit.Outcome = "timeout"
+			r.result.Audit.Roots = nil
 		}
 		r.result.Audit.Stage = q.Stage
 		r.result.Audit.Milliseconds = time.Since(start).Milliseconds()
@@ -96,4 +104,44 @@ type TopicSource struct {
 }
 type TopicSourceReader interface {
 	TopicSources(context.Context, int64, int64, TopicProof) ([]TopicSource, error)
+}
+
+// TopicExplorer searches with the original trigger and cannot change the caller's scope.
+// 追加检索始终绑定原始入站请求，不接受模型指定的账号或授权范围。
+type TopicExplorer interface {
+	ExploreTopics(context.Context, TopicQuery, string, TopicMatch) TopicMatch
+}
+
+func ExploreTopics(ctx context.Context, s TopicSelector, q TopicQuery, initial TopicMatch) TopicMatch {
+	explorer, ok := s.(TopicExplorer)
+	r, _ := ctx.Value(topicKey{}).(*topicRound)
+	if !ok || r == nil || q.Stage != "reply" || initial.Search == "" || q.ProfileRequest != r.request {
+		return initial
+	}
+	r.extra.Do(func() {
+		r.expanded = initial
+		deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		seen := map[string]bool{}
+		query := initial.Search
+		for round := 1; round <= 2 && query != "" && !seen[query] && deadline.Err() == nil; round++ {
+			seen[query] = true
+			start := time.Now()
+			m := explorer.ExploreTopics(deadline, q, query, r.expanded)
+			if deadline.Err() != nil {
+				m = TopicMatch{Audit: TopicAudit{Outcome: "timeout"}}
+			}
+			m.Audit.Stage = "explore"
+			m.Audit.Round = round
+			m.Audit.Milliseconds = time.Since(start).Milliseconds()
+			if ev, err := audit.StartEvent(ctx, "memory.topics", nil); err == nil {
+				_ = audit.FinishEvent(ctx, ev, "succeeded", "", map[string]any{"metrics": m.Audit, "proof": m.Proof})
+			}
+			query = m.Search
+			if m.Context != "" {
+				r.expanded = m
+			}
+		}
+	})
+	return r.expanded
 }
