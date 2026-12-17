@@ -14,8 +14,10 @@ type RecallDocument struct{ ent.Schema }
 
 func (RecallDocument) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int64("id").StorageKey("message_id"), field.Int64("bot_id"), field.Int64("root_id"),
-		field.Int64("sender_id"), field.String("revision"), field.JSON("terms", []string{}),
+		field.Int64("id").StorageKey("message_id").Annotations(entsql.Annotation{Incremental: new(bool)}),
+		field.Int64("bot_id"), field.Int64("root_id"),
+		field.Int64("sender_id"), field.String("revision").SchemaType(map[string]string{"postgres": "text"}),
+		field.JSON("terms", []string{}),
 		field.JSON("concepts", []string{}), field.Int("attempts").Default(0),
 		field.Time("next_run").Optional().Nillable(), field.Time("updated_at").Default(time.Now).Annotations(entsql.DefaultExpr("now()")),
 	}

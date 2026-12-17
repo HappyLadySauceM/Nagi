@@ -946,19 +946,19 @@ var (
 				Symbol:     "intent_interaction_turns_messages_interaction_roots",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[13]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_interaction_turns_messages_interaction_sources",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[14]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_interaction_turns_messages_interaction_replies",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[15]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
@@ -2353,11 +2353,11 @@ var (
 	}
 	// RecallDocumentsColumns holds the columns for the "recall_documents" table.
 	RecallDocumentsColumns = []*schema.Column{
-		{Name: "message_id", Type: field.TypeInt64, Increment: true},
+		{Name: "message_id", Type: field.TypeInt64},
 		{Name: "bot_id", Type: field.TypeInt64},
 		{Name: "root_id", Type: field.TypeInt64},
 		{Name: "sender_id", Type: field.TypeInt64},
-		{Name: "revision", Type: field.TypeString},
+		{Name: "revision", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "terms", Type: field.TypeJSON},
 		{Name: "concepts", Type: field.TypeJSON},
 		{Name: "attempts", Type: field.TypeInt, Default: 0},
