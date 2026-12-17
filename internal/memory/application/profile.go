@@ -27,3 +27,10 @@ func (s *Service) RecallPerson(ctx context.Context, q contracts.PersonQuery) (co
 	}
 	return contracts.PersonResult{}, nil
 }
+
+func (s *Service) TopicSources(ctx context.Context, bot, job int64, p contracts.TopicProof) ([]contracts.TopicSource, error) {
+	if r, ok := s.repo.(contracts.TopicSourceReader); ok && len(p.IDs) > 0 {
+		return r.TopicSources(ctx, bot, job, p)
+	}
+	return nil, contracts.ErrReadChanged
+}

@@ -82,6 +82,7 @@ type OutboundRecorder interface {
 // Options configure the replier.
 // Options 配置回复器。
 type Options struct {
+	Topics memorycontracts.TopicSelector
 	Budget ReplyBudget
 	// CanSend resolves the live sending grant, including configured defaults.
 	// CanSend 解析包含配置默认值的实时发送授权。
@@ -118,6 +119,7 @@ type Options struct {
 // Replier generates, checks, sends and records replies for intent decisions.
 // Replier 为意图决策生成、检查、发送并记录回复。
 type Replier struct {
+	topics                memorycontracts.TopicSelector
 	budget                ReplyBudget
 	canSend               func(map[string]bool) bool
 	media                 media.MessageReader
@@ -151,7 +153,7 @@ func NewReplier(opts Options) (*Replier, error) {
 		opts.MaxTokens = 400
 	}
 	return &Replier{
-		budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
+		topics: opts.Topics, budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
 		privatePeerName: opts.PrivatePeerName,
 		recorder:        opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
 		botName: opts.BotName, maxTokens: opts.MaxTokens, prompts: opts.Prompts,
@@ -207,6 +209,7 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	}
 	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	defer cancel()
+	ctx = memorycontracts.WithTopicRound(ctx)
 	ctx = auditcontracts.WithSideEffectState(ctx)
 	for draft := 0; ; draft++ {
 		err := r.executeDraft(ctx, task, history, draft)
@@ -278,6 +281,45 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	phaseStart := time.Now()
 	ctx = memorycontracts.WithRunReads(ctx)
+	var topic memorycontracts.TopicMatch
+	topicReq := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, TargetID: task.TargetID, ConversationID: task.ConversationID, Kind: task.Kind, UserID: task.Message.SenderID}
+	if r.topics != nil && r.budget != nil && (task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) <= 1) && policy.AllowMemoryRead && policy.AllowHistoryRead && !merged && !unplannedGroup && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || !planTools(task.ReplyPlan) || historySearchOnly(task.ReplyPlan)) {
+		q := memorycontracts.TopicQuery{ProfileRequest: topicReq, Stage: "reply"}
+		if plan := task.ReplyPlan; plan != nil && len(plan.MemorySubjects) == 1 && plan.SubjectResolution == intentdomain.SubjectResolved {
+			q.Prior = plan.MemorySubjects[0].UserID
+		}
+		for _, m := range identityHistory {
+			if task.QuotesMessage(m.MessageID) {
+				q.Quote = m.RowID
+			}
+		}
+		topic = memorycontracts.RecallTopics(ctx, r.topics, q)
+		if q.Prior != 0 && q.Prior != topic.Subject || task.ReplyPlan != nil && task.ReplyPlan.SubjectResolution == intentdomain.SubjectAmbiguous && topic.Subject == 0 {
+			topic.Context = ""
+			topic.Subject = 0
+		}
+		if topic.Context != "" {
+			l := r.budget(ctx, task)
+			if l.Meter.Count(topic.Context) > contextbudget.Share(l.Available, l.Config.EpisodePercent) {
+				topic = memorycontracts.TopicMatch{}
+			} else {
+				memorycontracts.TrackTopics(ctx, r.topics, topicReq, topic)
+				observability.SuppressContent(ctx)
+				if task.ReplyPlan == nil {
+					task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+					task.ReplyPlan.ReadOnlyFallback = true
+					disableTools = true
+				}
+			}
+		}
+		if topic.Subject != 0 && task.ReplyPlan != nil {
+			updated := *task.ReplyPlan
+			updated.InformationNeeds = append(slices.Clone(updated.InformationNeeds), "personal_memory")
+			updated.MemorySubjects = []intentdomain.MemorySubject{{UserID: topic.Subject, Category: topic.Category, Alias: "所问对象"}}
+			updated.SubjectResolution = intentdomain.SubjectResolved
+			task.ReplyPlan = &updated
+		}
+	}
 	if task.ReplyPlan == nil && task.Kind == "private" && personQuestion.MatchString(task.Message.Text) && policy.AllowMemoryRead {
 		task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
 		task.ReplyPlan.ReadOnlyFallback = true
@@ -365,7 +407,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	if plan := task.ReplyPlan; plan != nil && plan.ReplyStyle == intentdomain.ReplyStyleAnswerQuestion &&
-		!planTools(plan) && len(materials.Subjects)+len(history) == 0 &&
+		!planTools(plan) && topic.Context == "" && len(materials.Subjects)+len(history) == 0 &&
 		(plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory") || plan.NeedsInformation("history")) {
 		updated := *plan
 		updated.ReplyStyle = intentdomain.ReplyStyleAdmitUnknown
@@ -452,6 +494,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	messages, replyPrompt := r.buildMessages(ctx, task, history, promptMemories, marker, currentSegments, mentionNames, promptProfile, identities, materials)
 	if relation != "" {
 		impression += relation
+	}
+	if topic.Context != "" {
+		messages = slices.Insert(messages, 1, domain.ChatMessage{Role: "user", Content: topic.Context})
 	}
 	if impression != "" {
 		messages = slices.Insert(messages, 1, domain.ChatMessage{Role: "user", Content: impression})

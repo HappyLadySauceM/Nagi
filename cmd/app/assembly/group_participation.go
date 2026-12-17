@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"slices"
 	"strconv"
@@ -105,6 +106,31 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 					windowInput.Recent = append(slices.Clone(windowInput.Recent), origin.Message)
 					slices.SortFunc(windowInput.Recent, func(a, b intentdomain.Message) int { return cmp.Compare(a.RowID, b.RowID) })
 				}
+			}
+		}
+		if in.Policy.AllowMemoryRead && in.UseParticipantContext && in.Task.JobID > 0 {
+			task := in.Task
+			called, _ := intentdomain.NameCall(task.Message.Text, in.CallNames())
+			early := called || in.MentionsBot()
+			var quote, prior int64
+			for _, m := range windowInput.Recent {
+				if task.QuotesMessage(m.MessageID) {
+					quote = m.RowID
+					early = early || m.SenderID == task.BotID
+				}
+			}
+			for _, a := range active {
+				if !a.Expired && !a.Paused && !a.ConversationSuperseded && a.OwnerSenderID == task.Message.SenderID && len(a.CompletedTurns) > 0 {
+					early = true
+					turn := a.CompletedTurns[len(a.CompletedTurns)-1]
+					if !turn.WithheldSharedReply && len(turn.MemorySubjects) == 1 && len(active) == 1 {
+						prior = turn.MemorySubjects[0].UserID
+					}
+				}
+			}
+			if early {
+				windowInput.TopicEarly = true
+				memory.RecallTopics(ctx, r.background.Topics, memory.TopicQuery{ProfileRequest: memory.ProfileRequest{BotID: task.BotID, TargetID: task.TargetID, Kind: task.Kind, ConversationID: task.ConversationID, UserID: task.Message.SenderID, TriggerID: task.Message.RowID}, Stage: "intent", Quote: quote, Prior: prior})
 			}
 		}
 		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, budget)

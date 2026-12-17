@@ -312,6 +312,7 @@ func questionEvidence(text string) bool {
 // mandatory rules, records the decision and dispatches any eligible reply.
 // ProcessTask 即时解析策略，执行分类与强制规则，记录决策并分发允许的回复。
 func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr error) {
+	ctx = memorycontracts.WithTopicRound(ctx)
 	runtime := d.runtimeFor(ctx)
 	policy, err := d.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeType(task.Kind), task.TargetID)
 	if err != nil {

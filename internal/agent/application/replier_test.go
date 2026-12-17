@@ -2954,3 +2954,48 @@ func TestBoundQuestionHistoryForPersonRecall(t *testing.T) {
 		t.Fatal("unbound question inherited history")
 	}
 }
+
+type topicProbe struct{ calls int }
+
+func (s *topicProbe) SelectTopics(context.Context, memorycontracts.TopicQuery) memorycontracts.TopicMatch {
+	s.calls++
+	return memorycontracts.TopicMatch{Context: "基地使用小发电机", Subject: 201, Category: "game", Proof: memorycontracts.TopicProof{Version: "topic", IDs: []int64{205}}}
+}
+
+func (*topicProbe) RestoreTopics(context.Context, memorycontracts.ProfileRequest, memorycontracts.TopicProof) (string, error) {
+	return "基地使用小发电机", nil
+}
+
+func TestTopicFollowupWithoutPersonKeywords(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.RowID, task.Message.Text = 238, "nagi free 那边还得手摇吗？"
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.InformationNeeds = []string{"group_memory"}
+	task.ReplyPlan.Addressee = "bot"
+	task.ReplyPath = task.ReplyPlan.Path()
+	policies := memoryReadGroupPolicy()
+	k := scopeKey(100, "group", 700)
+	p := policies[k]
+	p.AllowHistoryRead = true
+	policies[k] = p
+	runtime := &fakeRuntime{text: "他提到过小发电机。"}
+	replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+	replier.memory = personStageReader{&fakeMemoryReader{}}
+	selector := new(topicProbe)
+	replier.topics = selector
+	replier.budget = func(context.Context, intentdomain.Task) ReplyLimits {
+		return ReplyLimits{Available: 16000, Meter: contextbudget.For("gpt-4o"), Config: contextbudget.Default()}
+	}
+	ctx := memorycontracts.WithTopicRound(t.Context())
+	memorycontracts.RecallTopics(ctx, selector, memorycontracts.TopicQuery{ProfileRequest: memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, UserID: task.Message.SenderID, BotID: task.BotID, ConversationID: task.ConversationID}, Stage: "intent"})
+	if err := replier.ExecuteReply(ctx, task, nil); err != nil {
+		t.Fatal(err)
+	}
+	var prompt strings.Builder
+	for _, m := range runtime.req.Messages {
+		prompt.WriteString(m.Content)
+	}
+	if selector.calls != 1 || !strings.Contains(prompt.String(), "小发电机") || !strings.Contains(prompt.String(), "我在lv时期") || !runtime.req.DisableTools {
+		t.Fatal("expected shared topic and verified person stage")
+	}
+}

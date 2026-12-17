@@ -12,9 +12,28 @@ const statuses: Record<string, string> = {
   failed: '失败', unknown: '待核查', skipped: '跳过', blocked: '已拦截',
 }
 const stages: Record<string, string> = {
-  'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
+  'memory.topics': '语义话题召回', 'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
   'agent.material_use': '送达后的取材记录', 'tool.execute': '调用工具', 'outbound.deliver': '尝试投递到 QQ',
   'media.voice.transcribe': '转写语音', 'media.voice.synthesize': '合成语音',
+}
+
+const recallOutcomes: Record<string, string> = {
+  matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
+  denied: '敏感内容已跳过', invalid: '结果无效', stale: '来源失效', truncated: '模型输出达到上限', budget: '输入预算不足', ambiguous: '人物不明确',
+}
+
+function TopicRecall({ data }: { data: Record<string, unknown> }) {
+  const sources = Array.isArray(data.sources) ? data.sources.filter(isRecord) : []
+  return <section className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
+    <h4 className="font-medium">语义话题召回 · {recallOutcomes[String(data.outcome)] ?? '未记录'}</h4>
+    <p>{data.phase === 'intent' ? '意图判断前' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
+    <p className="text-muted-foreground">{String(data.model ?? '')} · {data.tokens ? String(data.tokens) + ' Tokens' : '用量未返回'}</p>
+    {Array.from(new Set(sources.map(s => s.Root))).map(root => <details key={String(root)}>
+      <summary className="cursor-pointer">话题 #{String(root)} · 查看来源</summary>
+      {sources.filter(s => s.Root === root).map(s => <p key={String(s.ID)} className="mt-1 break-all">#{String(s.ID)} · {String(s.Speaker)} · {String(s.Text)}</p>)}
+    </details>)}
+    {Number(data.hits) > 0 && !sources.length && <p>当前无法查看来源</p>}
+  </section>
 }
 
 const memoryOutcomes: Record<string, string> = {
@@ -186,6 +205,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
             const finishedAt = readOptionalString(event, 'FinishedAt', endpoint)
             const elapsed = startedAt && finishedAt ? Date.parse(finishedAt) - Date.parse(startedAt) : NaN
             return {
+              topics: stage === 'memory.topics' ? output : undefined,
               id: readString(event, 'ID', endpoint), stage,
               status, error: readString(event, 'ErrorCode', endpoint, ''),
               startedAt, durationMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
@@ -222,12 +242,13 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
     const events = (query.data ?? [])
       .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
       .flatMap(run => run.events)
-      .filter(event => event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
+      .filter(event => event.topics || event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
     const hasSubjectMaterials = events.some(event => event.subjectMaterials)
     return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
       <h3 className="font-semibold">回复取材记录</h3>
       {!hasSubjectMaterials && <p className="text-muted-foreground">此记录未保存按人取材状态。</p>}
       {events.map(event => <div className="space-y-2" key={event.id}>
+        {event.topics && <TopicRecall data={event.topics} />}
         {event.budget && <p className="text-muted-foreground">{event.budget}</p>}
         {event.historyIds.length > 0 && <details>
           <summary className="cursor-pointer">历史消息来源</summary>
@@ -253,6 +274,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
         <p>{stages[event.stage] ?? event.stage} · {statuses[event.status] ?? event.status}{event.error ? ` · ${event.error}` : ''}</p>
         {event.startedAt && <time className="text-xs text-muted-foreground" dateTime={event.startedAt}>{formatDateTime(event.startedAt)}</time>}
         {event.durationMs !== undefined && <span className="text-xs text-muted-foreground"> · {event.durationMs} ms</span>}
+        {event.topics && <TopicRecall data={event.topics} />}
         {event.stage === 'agent.generation' && (event.model || event.inputUsage !== undefined || event.outputUsage !== undefined) &&
           <p>{[event.model, event.inputUsage === undefined ? '' : `输入 ${event.inputUsage} token`, event.outputUsage === undefined ? '' : `输出 ${event.outputUsage} token`].filter(Boolean).join(' · ')}</p>}
         {event.stage === 'agent.context' && event.historyIds.length > 0 && <p>历史消息 ID {event.historyIds.join('、')}</p>}

@@ -308,6 +308,18 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 			if len(fields) > 0 {
 				event.Output, _ = json.Marshal(fields)
 			}
+		case "memory.topics":
+			var metrics memorycontracts.TopicAudit
+			var proof memorycontracts.TopicProof
+			if json.Unmarshal(output["metrics"], &metrics) == nil {
+				fields := map[string]any{"phase": metrics.Stage, "model": metrics.Model, "outcome": metrics.Outcome, "ms": metrics.Milliseconds, "tokens": metrics.Tokens, "candidates": metrics.Candidates, "hits": len(metrics.Roots)}
+				if retained && h.svcCtx != nil && h.svcCtx.Memory != nil && json.Unmarshal(output["proof"], &proof) == nil {
+					if sources, err := h.svcCtx.Memory.TopicSources(ctx, run.BotID, run.JobID, proof); err == nil {
+						fields["sources"] = sources
+					}
+				}
+				event.Output, _ = json.Marshal(fields)
+			}
 		case "agent.material_use":
 			if fields := replySubjectMetadata(output, retained); len(fields) > 0 {
 				event.Output, _ = json.Marshal(fields)
