@@ -416,7 +416,8 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			}
 			p := resolved.Profile
 			meter := contextbudget.For(p.Model)
-			available := contextbudget.Input(contextbudget.Window(config.AgentTokens, p.ContextWindow), p.MaxOutputTokens) - meter.Count(task.Message.Text)
+			available, _ := config.Reply(p.ContextWindow, p.MaxOutputTokens)
+			available -= meter.Count(task.Message.Text)
 			return agentapp.ReplyLimits{Config: config, Meter: meter, Available: available}
 		},
 		CanSend: func(overrides map[string]bool) bool {
@@ -576,9 +577,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			}
 			profile := resolved.Profile
 			config := executionSettings(ctx, settings).Context
-			window := contextbudget.Window(config.AgentTokens, profile.ContextWindow)
+			budget, _ := config.Reply(profile.ContextWindow, profile.MaxOutputTokens)
 			meter := contextbudget.For(profile.Model)
-			budget := contextbudget.Input(window, profile.MaxOutputTokens) - meter.Count(task.Message.Text)
+			budget -= meter.Count(task.Message.Text)
 			read, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
 			q := conversationinfra.ContextQuery{Bot: task.BotID, Target: task.TargetID, Speaker: task.Message.SenderID, Trigger: task.Message.RowID, At: task.Message.CreatedAt, Conversation: task.ConversationID, Kind: task.Kind, Evidence: evidence, Budget: budget, Meter: meter}

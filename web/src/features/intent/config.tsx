@@ -115,7 +115,7 @@ function IntentConfigForm() {
       <p className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm leading-relaxed">
         群聊和私聊根据当前消息决定是否回复。群内公开求助只有在开启主动模式且仍有发言额度时才会回复。
       </p>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
       <SettingsCard
         id="intent-pipeline"
         title="回复决策流水线"
@@ -135,56 +135,38 @@ function IntentConfigForm() {
       <SettingsCard
         id="intent-context"
         title="会话上下文"
-        description="按模型容量限制实际预算，未填写模型窗口时上限为 32K。仅使用获授权的历史。"
+        description="系统自动分配各类内容的占比并压缩历史。实际预算还受会话所选模型限制，以下按默认模型预估。"
         icon={History}
         tag="Token"
       >
-        {(['generation','intent'] as const).map(usage => {
-          const profile = catalog?.Profiles.find(p => p.ID === catalog.Defaults[usage])
-          const requested = usage === 'generation' ? draft.context.agentTokens : draft.context.intentTokens
-          const window = Math.min(requested, profile?.ContextWindow || 32768)
-          const available = Math.max(0, window - (profile?.MaxOutputTokens || Math.min(4096, Math.floor(window / 8))) - Math.floor(window / 20))
-          const shares = usage === 'generation'
-            ? { 原文: draft.context.recentPercent, 摘要: draft.context.summaryPercent, 事实: draft.context.factPercent, 阶段: draft.context.stagePercent, 情景: draft.context.episodePercent, 画像: draft.context.portraitPercent, 关系: draft.context.relationPercent }
-            : { 对话: draft.context.intentHistoryPercent, 事实: draft.context.intentFactPercent, 偏好: draft.context.intentStylePercent }
-          return <div key={usage} className="rounded-lg border p-3 space-y-1 text-sm">
-            <p className="font-medium">默认{usage === 'generation' ? '回复' : '意图'}模型 · {profile?.Model} · 有效窗口 {window.toLocaleString()} Tokens</p>
-            {!profile?.ContextWindow && <p className="text-amber-600">容量未知，按 32K 限制。保存模型时自动检测，也可手动填写。</p>}
-            <p className="text-meta text-muted-foreground">输入上限 {available.toLocaleString()} · 分配预估（未扣除提示词、工具和当前消息）</p>
-            <p className="text-meta">{Object.entries(shares).map(([label,pct]) => label+' '+Math.floor(available*pct/100).toLocaleString()).join(' · ')}</p>
-          </div>
-        })}
-        {([['intentTokens','意图上下文'],['agentTokens','回复上下文'],
-          ['recentPercent','近期原文'],
-          ['summaryPercent','压缩摘要'],
-          ['factPercent','事实记忆'],
-          ['stagePercent','阶段记忆'],
-          ['episodePercent','情景记忆'],
-          ['portraitPercent','人物画像'],
-          ['relationPercent','社交关系'],
-          ['intentHistoryPercent','意图·对话'],
-          ['intentFactPercent','意图·事实与阶段'],
-          ['intentStylePercent','意图·交流偏好'],
-          ['learningPercent','学习·新消息'],
-          ['compressionThresholdPercent','压缩触发比例'],['compressionTargetPercent','压缩目标比例']] as const).map(([key,label]) => (
-          <div key={key}>
-            <NumberField id={'context-'+key} label={label} value={draft.context[key]}
-              onChange={value => setDraft({...draft,context:{...draft.context,[key]:value}})}
-              unit={key.endsWith('Percent') ? '%' : 'Tokens'} error={configErrors[key]} />
-            {(key==='agentTokens'||key==='intentTokens') && <div className="flex flex-wrap gap-1">
-              {[16,32,64,128,256,500,1024].map(k => (
-                <Button key={k} type="button" size="sm" variant={draft.context[key]===k*1024?'secondary':'ghost'}
-                  aria-pressed={draft.context[key]===k*1024}
-                  onClick={()=>setDraft({...draft,context:{...draft.context,[key]:k*1024}})}>
-                  {k===1024?'1M':k+'K'}
-                </Button>
-              ))}
-            </div>}
-          </div>
-        ))}
-        <SwitchField id="context-compress" label="自动压缩" description="达到阈值后使用会话生成模型整理早期对话，会额外消耗模型额度。"
-          checked={draft.context.compressionEnabled}
-          onChange={compressionEnabled=>setDraft({...draft,context:{...draft.context,compressionEnabled}})} />
+        <div className="grid gap-3 xl:grid-cols-3">
+          {([
+            ['意图判断', 'intent', 'intentTokens', 'intentOutputTokens'],
+            ['日常回复', 'generation', 'agentTokens', 'agentOutputTokens'],
+            ['后台学习', 'generation', 'learningTokens', 'learningOutputTokens'],
+          ] as const).map(([title, usage, inputKey, outputKey]) => {
+            const profile = catalog?.Profiles.find(p => p.ID === catalog.Defaults[usage])
+            const capacity = profile?.ContextWindow || 32768
+            const output = Math.min(draft.context[outputKey], profile?.MaxOutputTokens || capacity, Math.floor(capacity / 2))
+            const input = Math.min(draft.context[inputKey], capacity - output - Math.floor(capacity / 20))
+            return (
+              <section key={inputKey} className="space-y-4 rounded-xl border p-4">
+                <h3 className="font-medium">{title}</h3>
+                <p className="break-all text-xs text-muted-foreground">{profile?.Model || '未选择模型'} · {profile?.ContextWindow ? capacity.toLocaleString() + ' Tokens' : '容量未知，按 32K 预估'}</p>
+                {([inputKey, outputKey] as const).map(key => (
+                  <NumberField key={key} id={'context-' + key} label={title + (key === inputKey ? "最大输入" : "最大输出")}
+                    value={draft.context[key]} unit="Tokens" error={configErrors[key]}
+                    onChange={value => setDraft({ ...draft, context: { ...draft.context, [key]: value } })} />
+                ))}
+                <div className="flex h-1.5 overflow-hidden rounded bg-muted" aria-hidden>
+                  <span className="bg-blue-400" style={{ width: input / capacity * 100 + '%' }} />
+                  <span className="bg-violet-400" style={{ width: output / capacity * 100 + '%' }} />
+                </div>
+                <p className="text-xs text-muted-foreground">有效输入 {input.toLocaleString()} · 输出 {output.toLocaleString()}</p>
+              </section>
+            )
+          })}
+        </div>
       </SettingsCard>
       </div>
 

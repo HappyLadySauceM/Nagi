@@ -220,7 +220,7 @@ func (r *modelRuntime) Run(ctx context.Context, req agentcontracts.Request) (age
 	live.AI.Model = p.Model
 	live.AI.MaxOutputTokens = p.MaxOutputTokens
 	live.AI.GenerationTimeoutSeconds = p.TimeoutSeconds
-	req.MaxOutputTokens = p.MaxOutputTokens
+	_, req.MaxOutputTokens = live.Context.Reply(p.ContextWindow, p.MaxOutputTokens)
 	req.ContextTokens = live.Context.AgentTokens
 	req.CapabilitiesKnown = true
 	req.ModelImages = p.Images
@@ -347,8 +347,10 @@ func (r *semanticRouter) clientFor(ctx context.Context, resolved models.Resolved
 	if err != nil {
 		return nil, dest, err
 	}
-	botName := executionSettings(ctx, r.settings).Role.BotName
-	fingerprint := fmt.Sprintf("%s:%d:%s:%s:%s:%s", p.ID, p.Version, p.Protocol, p.Model, dest.Endpoint, botName)
+	live := executionSettings(ctx, r.settings)
+	botName := live.Role.BotName
+	_, p.MaxOutputTokens = live.Context.Intent(p.ContextWindow, p.MaxOutputTokens)
+	fingerprint := fmt.Sprintf("%s:%d:%s:%s:%s:%s", p.ID, p.Version, p.Protocol, p.Model, dest.Endpoint, botName) + fmt.Sprint(":", p.MaxOutputTokens)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil && r.fingerprint == fingerprint {

@@ -243,20 +243,10 @@ export interface SettingsRole {
 export interface SettingsContext {
   intentTokens: number
   agentTokens: number
-  compressionEnabled: boolean
-  compressionThresholdPercent: number
-  compressionTargetPercent: number
-  recentPercent: number
-  summaryPercent: number
-  factPercent: number
-  stagePercent: number
-  episodePercent: number
-  portraitPercent: number
-  relationPercent: number
-  intentHistoryPercent: number
-  intentFactPercent: number
-  intentStylePercent: number
-  learningPercent: number
+  intentOutputTokens: number
+  agentOutputTokens: number
+  learningTokens: number
+  learningOutputTokens: number
 }
 
 /** Intent pipeline section of the system settings. Connection fields mirror the model catalogue. */

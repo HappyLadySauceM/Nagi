@@ -161,20 +161,10 @@ export function flatten(settings: SystemSettings): Array<[string, string | numbe
 
 export function contextErrors(context: SystemSettings['context']) {
   const errors: SettingsErrors = {}
-  for (const key of ['intentTokens','agentTokens'] as const) {
+  for (const key of ['intentTokens', 'agentTokens', 'learningTokens', 'intentOutputTokens', 'agentOutputTokens', 'learningOutputTokens'] as const) {
     const value = context[key]
-    if (!Number.isInteger(value) || value < 1024 || value > 1048576) errors[key] = '请填写 1024–1048576 的整数'
+    const min = key.endsWith('OutputTokens') ? 1 : 1024
+    if (!Number.isInteger(value) || value < min || value > 1048576) errors[key] = `请填写 ${min}–1048576 的整数`
   }
-  for (const group of [['recentPercent', 'summaryPercent', 'factPercent', 'stagePercent', 'episodePercent', 'portraitPercent', 'relationPercent'], ['intentHistoryPercent', 'intentFactPercent', 'intentStylePercent']] as const) {
-    const total = group.map(key => context[key]).reduce((a,b) => a+b,0)
-    for (const key of group) {
-      if (!Number.isInteger(context[key]) || context[key]<0 || context[key]>100) errors[key]='请输入 0–100 的整数'
-      else if (total !== 100) errors[group[0]]='此组比例合计应为 100%，当前为 '+total+'%'
-    }
-  }
-  if (!Number.isInteger(context.learningPercent)||context.learningPercent<1||context.learningPercent>100) errors.learningPercent='请输入 1–100 的整数'
-  const {compressionTargetPercent: target, compressionThresholdPercent: threshold} = context
-  if (!Number.isInteger(threshold) || threshold < 2 || threshold > 95) errors.compressionThresholdPercent = '请输入 2–95 的整数'
-  if (!Number.isInteger(target) || target < 1 || target >= threshold) errors.compressionTargetPercent = '目标比例必须为正整数且低于触发比例'
   return errors
 }

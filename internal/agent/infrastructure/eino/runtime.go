@@ -296,8 +296,11 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	}
 	var peak atomic.Int64
 	meter := contextbudget.For(r.cfg.Model)
-	window := contextbudget.Window(req.ContextTokens, r.cfg.ContextWindow)
+	window := contextbudget.Window(0, r.cfg.ContextWindow)
 	budget := contextbudget.Input(window, req.MaxOutputTokens)
+	if req.ContextTokens > 0 {
+		budget = min(budget, req.ContextTokens)
+	}
 	agent, err := adk.NewChatModelAgent(runCtx, &adk.ChatModelAgentConfig{
 		Name:          agentName,
 		Model:         chatModel,

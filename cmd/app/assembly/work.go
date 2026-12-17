@@ -480,9 +480,8 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 					for _, delay := range extraction.RetryDelays {
 						delays = append(delays, delay.D())
 					}
-					tokens, wait := 4096, 30
-					if live.Extraction != nil && live.Extraction.TokenBudget > 0 {
-						tokens = live.Extraction.TokenBudget
+					tokens, wait := live.Context.LearningTokens, 30
+					if live.Extraction != nil {
 						wait = live.Extraction.WaitMinutes
 					}
 					return memoryapp.ExtractionWorkerOptions{

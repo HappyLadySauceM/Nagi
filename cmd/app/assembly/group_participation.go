@@ -67,18 +67,17 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if r.relationSource == nil {
 			return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
 		}
-		output := 0
-		budget := contextbudget.Default().IntentTokens
+		limits := contextbudget.Default()
 		if r.settings != nil {
-			budget = executionSettings(ctx, r.settings).Context.IntentTokens
+			limits = executionSettings(ctx, r.settings).Context
 		}
+		budget, _ := limits.Intent(0, 0)
 		if r.models != nil {
 			resolved, err := r.models.ResolveModel(ctx, "intent", 0, "", 0)
 			if err != nil {
 				return intentdomain.Classification{}, err
 			}
-			budget = contextbudget.Window(budget, resolved.Profile.ContextWindow)
-			output = resolved.Profile.MaxOutputTokens
+			budget, _ = limits.Intent(resolved.Profile.ContextWindow, resolved.Profile.MaxOutputTokens)
 		}
 		windowInput.ConversationTokens = budget
 		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -108,7 +107,7 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 				}
 			}
 		}
-		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, contextbudget.Input(budget, output))
+		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, budget)
 	}
 	return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, nil, 0)
 }
@@ -259,8 +258,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 					return nil, err
 				}
 				profile := resolved.Profile
-				window := contextbudget.Window(executionSettings(stageCtx, r.settings).Context.IntentTokens, profile.ContextWindow)
-				available[stage] = contextbudget.Input(window, profile.MaxOutputTokens)
+				available[stage], _ = executionSettings(stageCtx, r.settings).Context.Intent(profile.ContextWindow, profile.MaxOutputTokens)
 				used[stage], err = participationCost(req, protocol, modelName)
 				if err != nil {
 					failure = "participation_input_invalid"
