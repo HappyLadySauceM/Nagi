@@ -73,7 +73,7 @@ func readPerson(ctx context.Context, query impressionQuery, q contracts.PersonQu
 		return out, err
 	}
 	var candidates [][2]json.RawMessage
-	members := map[int64]bool{}
+	members := map[int64]string{}
 	var at []string
 	if json.Unmarshal(names, &candidates) != nil || json.Unmarshal(mentions, &at) != nil {
 		return out, contracts.ErrReadChanged
@@ -82,7 +82,10 @@ func readPerson(ctx context.Context, query impressionQuery, q contracts.PersonQu
 		var id int64
 		var name string
 		if json.Unmarshal(candidate[0], &id) == nil && json.Unmarshal(candidate[1], &name) == nil && domain.PreferenceValueMatchesFact(name, text) {
-			members[id] = true
+			name = strings.TrimSpace(name)
+			if len(name) > len(members[id]) || len(name) == len(members[id]) && name < members[id] {
+				members[id] = name
+			}
 		}
 	}
 	user := q.UserID
@@ -95,13 +98,14 @@ func readPerson(ctx context.Context, query impressionQuery, q contracts.PersonQu
 	case len(at) == 1:
 		user, _ = strconv.ParseInt(at[0], 10, 64)
 		out.Resolution = "mention"
-	case len(members) > 1 || user != 0 && user != sender && len(members) == 1 && !members[user]:
+	case len(members) > 1 || user != 0 && user != sender && len(members) == 1 && members[user] == "":
 		out.Ambiguous = true
 	case len(members) == 1:
 		for id := range members {
 			user = id
 		}
 		out.Resolution = "name"
+		out.MatchedName = members[user]
 	case user == 0 && prior != "" && !strings.Contains(text, "我") && followup.MatchString(text):
 		user, _ = strconv.ParseInt(prior, 10, 64)
 		out.Resolution = "continuation"

@@ -13,6 +13,7 @@ type PersonValue struct {
 	Source          int64
 }
 type PersonResult struct {
+	MatchedName         string `json:"-"`
 	UserID              int64
 	Version, Resolution string
 	Values              []PersonValue

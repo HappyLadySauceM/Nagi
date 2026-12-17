@@ -19,6 +19,7 @@ type TopicProof struct {
 	Version string
 }
 type TopicMatch struct {
+	MatchedName       string `json:"-"`
 	Proof             TopicProof
 	Subject           int64
 	Category, Context string

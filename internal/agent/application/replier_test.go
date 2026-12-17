@@ -2959,7 +2959,7 @@ type topicProbe struct{ calls int }
 
 func (s *topicProbe) SelectTopics(context.Context, memorycontracts.TopicQuery) memorycontracts.TopicMatch {
 	s.calls++
-	return memorycontracts.TopicMatch{Context: "基地使用小发电机", Subject: 201, Category: "game", Proof: memorycontracts.TopicProof{Version: "topic", IDs: []int64{205}}}
+	return memorycontracts.TopicMatch{MatchedName: "free", Context: "基地使用小发电机", Subject: 201, Category: "game", Proof: memorycontracts.TopicProof{Version: "topic", IDs: []int64{205}}}
 }
 
 func (*topicProbe) RestoreTopics(context.Context, memorycontracts.ProfileRequest, memorycontracts.TopicProof) (string, error) {
@@ -2995,7 +2995,7 @@ func TestTopicFollowupWithoutPersonKeywords(t *testing.T) {
 	for _, m := range runtime.req.Messages {
 		prompt.WriteString(m.Content)
 	}
-	if selector.calls != 1 || !strings.Contains(prompt.String(), "小发电机") || !strings.Contains(prompt.String(), "我在lv时期") || !runtime.req.DisableTools {
+	if selector.calls != 1 || !strings.Contains(prompt.String(), `"free" 是已核实的群友昵称`) || !strings.Contains(prompt.String(), "小发电机") || !strings.Contains(prompt.String(), "我在lv时期") || !runtime.req.DisableTools {
 		t.Fatal("expected shared topic and verified person stage")
 	}
 }
