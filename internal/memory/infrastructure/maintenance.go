@@ -126,7 +126,7 @@ func (r *Repo) claimDueMemoryMaintenance(ctx context.Context, runID string) (dom
      AND (lease_until IS NULL OR lease_until<clock_timestamp())
    ORDER BY next_review_at,id FOR UPDATE SKIP LOCKED LIMIT 1
  ), claimed AS (
-   UPDATE memory_maintenance_runs r SET claim=gen_random_uuid(),lease_until=clock_timestamp()+interval '2 minutes',requested_trigger=''
+   UPDATE memory_maintenance_runs r SET claim=gen_random_uuid(),lease_until=clock_timestamp()+interval '6 minutes',requested_trigger=''
    FROM next WHERE next.id=r.id RETURNING r.id,r.kind,r.bot_id,r.group_id,r.user_id,r.claim,next.trigger_kind
  ), job AS (
    INSERT INTO memory_maintenance_jobs(id,run_id,bot_id,scope_kind,scope_id,trigger_kind,status)

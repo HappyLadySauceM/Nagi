@@ -439,7 +439,7 @@ func TestSocialBackfillBudgetAndTimeout(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := f.pool.Exec(f.ctx, "INSERT INTO system_settings(id,payload,version) VALUES(1,'{}',7789)"); err != nil {
+	if _, err := f.pool.Exec(f.ctx, `INSERT INTO system_settings(id,payload,version) VALUES(1,'{"Models":{"Profiles":[{"ID":"long","Usage":"generation","TimeoutSeconds":180,"Version":1,"VerifiedVersion":1,"VerifiedAt":"2026-01-01T00:00:00Z"}],"Defaults":{"generation":"long"}}}',7789)`); err != nil {
 		t.Fatal(err)
 	}
 	var sources []domain.ExtractionSourceMessage
@@ -457,6 +457,9 @@ func TestSocialBackfillBudgetAndTimeout(t *testing.T) {
 	b, ok, err := r.ClaimReadyExtractionBatch(f.ctx, opts)
 	if err != nil || !ok || len(b.Jobs) <= 2 || !b.Jobs[0].SocialOnly || b.SourceTokens <= 0 {
 		t.Fatal(ok, err, len(b.Jobs))
+	}
+	if time.Until(b.LeaseExpiresAt) < 180*time.Second {
+		t.Fatal("claim ends before model timeout")
 	}
 	if err = r.FailExtractionBatch(f.ctx, b, "extract_timeout", []time.Duration{0}, 3); err != nil {
 		t.Fatal(err)

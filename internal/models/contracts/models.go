@@ -39,6 +39,30 @@ type Profile struct {
 	PlainReplyReasoningEffort string `json:",omitempty"`
 }
 
+// EffectiveReasoningEffort uses the same switch and default for probes and model requests.
+// EffectiveReasoningEffort 让测试与运行使用相同的思考开关和默认级别。
+func (p Profile) EffectiveReasoningEffort() string {
+	if !p.Thinking {
+		return "none"
+	}
+	if p.ReasoningEffort == "" {
+		return "medium"
+	}
+	return p.ReasoningEffort
+}
+
+// RequestTimeout preserves explicitly configured timeouts for existing profiles.
+// RequestTimeout 保留已有档案明确设置的请求时限。
+func (p Profile) RequestTimeout() time.Duration {
+	if p.TimeoutSeconds > 0 {
+		return time.Duration(p.TimeoutSeconds) * time.Second
+	}
+	if p.Usage == "generation" {
+		return 3 * time.Minute
+	}
+	return time.Minute
+}
+
 // Catalog is the versioned model catalogue persisted alongside system settings.
 // Catalog 是随系统配置持久化的版本化模型目录。
 type Catalog struct {

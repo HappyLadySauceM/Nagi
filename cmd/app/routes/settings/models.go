@@ -10,6 +10,7 @@ import (
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func (h *Handler) registerModels(mux *http.ServeMux) {
@@ -81,6 +82,13 @@ func (h *Handler) saveModel(w http.ResponseWriter, r *http.Request) {
 	}
 	var body app.ModelEdit
 	if !decodeModelBody(w, r, &body) {
+		return
+	}
+	// Allow the model probe to finish before the management server closes the response.
+	// 模型测试可超过管理接口的常规写入时限。
+	deadline := time.Now().Add(max(time.Minute, min(body.Profile.RequestTimeout(), 5*time.Minute)) + 5*time.Second)
+	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		common.WriteFailure(w, 500, "设置模型测试时限失败")
 		return
 	}
 	v, err := h.svcCtx.Settings.SaveModel(r.Context(), r.PathValue("id"), body, middleware.ActorFrom(r.Context()))

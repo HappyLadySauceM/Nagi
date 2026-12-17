@@ -23,7 +23,7 @@ func (w *ExtractionWorker) reviewSharedPreference(ctx context.Context, revision 
 	if !ok || !supported {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	item, found, err := repo.ClaimSharedPreferenceReview(ctx, revision)
 	if err != nil || !found {

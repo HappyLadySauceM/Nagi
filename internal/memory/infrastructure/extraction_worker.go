@@ -347,7 +347,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 	if options.TokenBudget <= 0 {
 		options.TokenBudget = 4096
 	}
-	budget, model, err := learningBudget(ctx, tx, scope, options.TokenBudget)
+	budget, profile, err := learningBudget(ctx, tx, scope, options.TokenBudget)
 	if err != nil {
 		return domain.ExtractionBatch{}, false, err
 	}
@@ -439,7 +439,7 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 			if planned != nil {
 				prompt = *planned
 			}
-			plan = newLearningInput(model, prompt, job.SocialOnly, budget)
+			plan = newLearningInput(profile.Model, prompt, job.SocialOnly, budget)
 			base = plan.count(input)
 		}
 		limit := budget
@@ -489,6 +489,15 @@ func (r *Repo) ClaimReadyExtractionBatch(ctx context.Context, options domain.Ext
 		}
 	}
 	claimToken := uuid.NewString()
+	// Extraction can require a second request for attribution before committing.
+	// 抽取后可能还需一次归属核验，两次调用都须在租约内完成。
+	if profile.Usage == "generation" {
+		calls := 1
+		if !jobs[0].SocialOnly {
+			calls++
+		}
+		options.Lease = max(options.Lease, time.Duration(calls)*profile.RequestTimeout()+20*time.Second)
+	}
 	leaseExpiresAt := time.Now().Add(options.Lease)
 	for _, job := range jobs {
 		result, err := tx.Exec(ctx, `

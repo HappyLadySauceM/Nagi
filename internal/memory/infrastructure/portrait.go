@@ -30,6 +30,9 @@ func NewPortraitGenerator(resolve func(context.Context, string, int64, string, i
 		}
 		p := r.Profile
 		limit := 768
+		if p.Thinking {
+			limit = min(learningOutput(p), contextbudget.Window(16384, p.ContextWindow)/2)
+		}
 		if p.MaxOutputTokens > 0 {
 			limit = min(limit, p.MaxOutputTokens)
 		}
@@ -52,7 +55,7 @@ func NewPortraitGenerator(resolve func(context.Context, string, int64, string, i
 		if n == 0 {
 			return "", 0, errors.New("portrait exceeds input budget")
 		}
-		model, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{BaseURL: p.BaseURL, APIKey: r.APIKey, Model: p.Model, MaxTokens: &limit, HTTPClient: modelhttp.Client(http.DefaultClient, p.HTTPHeaders)})
+		model, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{BaseURL: p.BaseURL, APIKey: r.APIKey, Model: p.Model, MaxTokens: &limit, ReasoningEffort: openai.ReasoningEffortLevel(p.EffectiveReasoningEffort()), Timeout: p.RequestTimeout(), HTTPClient: modelhttp.Client(&http.Client{Timeout: p.RequestTimeout()}, p.HTTPHeaders)})
 		if err != nil {
 			return "", 0, err
 		}

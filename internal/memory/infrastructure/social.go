@@ -86,22 +86,22 @@ func decodeTopic(raw string, req domain.ExtractionRequest, candidates *[]domain.
 
 // Resolve the same threshold when scheduling and claiming a conversation batch.
 // 入队和认领按同一会话模型计算新消息预算。
-func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, string, error) {
+func learningBudget(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, capTokens int) (int, models.Profile, error) {
 	var raw []byte
 	var percent, configured int
 	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT payload->'Models' FROM system_settings WHERE id=1),'{}'::jsonb),
  COALESCE((SELECT (payload#>>'{Context,LearningPercent}')::int FROM system_settings WHERE id=1),20),
  COALESCE((SELECT NULLIF(payload#>>'{Extraction,TokenBudget}','0')::int FROM system_settings WHERE id=1),4096)`).Scan(&raw, &percent, &configured)
 	if err != nil {
-		return 0, "", err
+		return 0, models.Profile{}, err
 	}
 	var catalog models.Catalog
 	if err := json.Unmarshal(raw, &catalog); err != nil {
-		return 0, "", err
+		return 0, models.Profile{}, err
 	}
 	p, _ := catalog.Selected("generation", scope.BotID, scope.ScopeType, scope.ScopeID)
-	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), 4096)
-	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), p.Model, nil
+	input := contextbudget.Input(contextbudget.Window(65536, p.ContextWindow), learningOutput(p))
+	return min(capTokens, configured, max(1, contextbudget.Share(input, percent))), p, nil
 }
 
 func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope, wait time.Duration, prompt domain.ExtractionPrompt) error {
@@ -109,7 +109,7 @@ func scheduleTopic(ctx context.Context, tx *db.Tx, scope domain.ExtractionScope,
 	if err != nil {
 		return err
 	}
-	plan := newLearningInput(model, prompt, false, threshold)
+	plan := newLearningInput(model.Model, prompt, false, threshold)
 	input := sourceInput(scope)
 	rows, err := tx.Query(ctx, `SELECT j.message_id,m.created_at,m.sender_id,m.text_content,m.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=20261206170000) FROM memory_extraction_jobs j JOIN messages m ON m.id=j.message_id WHERE j.conversation_id=$1 AND j.authorization_event_id=$2 AND j.status='pending' AND j.attempts=0 AND NOT j.expedited ORDER BY m.id`, scope.ConversationID, scope.AuthorizationEventID)
 	if err != nil {

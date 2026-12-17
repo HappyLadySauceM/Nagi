@@ -48,7 +48,7 @@ func (r *Repo) ClaimSharedPreferenceReview(ctx context.Context, revision int64) 
     LIMIT 1 FOR UPDATE OF m SKIP LOCKED
  ), claim AS (
     INSERT INTO memory_shared_preferences(id,memory_id,fact_version,source_message_id,authorization_event_id,retry_after)
-    SELECT $2,memory_id,authorization_version,source_id,authorization_event_id,statement_timestamp()+interval '5 minutes' FROM candidate
+    SELECT $2,memory_id,authorization_version,source_id,authorization_event_id,statement_timestamp()+interval '6 minutes' FROM candidate
     ON CONFLICT(memory_id) DO UPDATE SET retry_after=EXCLUDED.retry_after
     WHERE NOT memory_shared_preferences.disabled AND memory_shared_preferences.retry_after<=clock_timestamp()
     RETURNING memory_id,retry_after
