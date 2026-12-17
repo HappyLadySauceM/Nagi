@@ -470,11 +470,15 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		maintenanceModel.Configure(cfg.Memory.Maintenance, memoryRepo.ReserveDreamTokens, memoryRepo.RecordDreamUsage)
 		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, maintenanceModel, logger, cfg.Memory.Maintenance.Concurrency)
 		learningLimits := func() contextbudget.Config { return settingsProvider.Settings().Context }
+		indexModel := memoryinfra.NewModelExtractor(settingsService).WithLimits(learningLimits)
 		extractionWorker, extractionWorkerErr := memoryapp.NewExtractionWorker(
 			memoryRepo,
 			memoryinfra.NewModelExtractor(settingsService, promptService).WithImages(mediaService, attachmentRepo.HistoryImages).WithLimits(learningLimits),
 			rt.Scope,
 			memoryapp.ExtractionWorkerOptions{
+				IndexRecall: func(ctx context.Context, enabled func() bool) error {
+					return memoryRepo.IndexRecall(ctx, indexModel, enabled)
+				},
 				Runtime: func() memoryapp.ExtractionWorkerOptions {
 					snapshot := settingsProvider.Current()
 					live := snapshot.Settings

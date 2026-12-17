@@ -138,6 +138,8 @@ type Tx struct {
 	PrivateSourceRecall *PrivateSourceRecallClient
 	// QQGroup is the client for interacting with the QQGroup builders.
 	QQGroup *QQGroupClient
+	// RecallDocument is the client for interacting with the RecallDocument builders.
+	RecallDocument *RecallDocumentClient
 	// ScopeMemoryAuthorizationEvent is the client for interacting with the ScopeMemoryAuthorizationEvent builders.
 	ScopeMemoryAuthorizationEvent *ScopeMemoryAuthorizationEventClient
 	// ScopePolicy is the client for interacting with the ScopePolicy builders.
@@ -339,6 +341,7 @@ func (tx *Tx) init() {
 	tx.PersonalProfileObservation = NewPersonalProfileObservationClient(tx.config)
 	tx.PrivateSourceRecall = NewPrivateSourceRecallClient(tx.config)
 	tx.QQGroup = NewQQGroupClient(tx.config)
+	tx.RecallDocument = NewRecallDocumentClient(tx.config)
 	tx.ScopeMemoryAuthorizationEvent = NewScopeMemoryAuthorizationEventClient(tx.config)
 	tx.ScopePolicy = NewScopePolicyClient(tx.config)
 	tx.SendScopeSelection = NewSendScopeSelectionClient(tx.config)

@@ -753,6 +753,18 @@ func (f QQGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, err
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.QQGroupMutation", m)
 }
 
+// The RecallDocumentFunc type is an adapter to allow the use of ordinary
+// function as RecallDocument mutator.
+type RecallDocumentFunc func(context.Context, *ent.RecallDocumentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RecallDocumentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.RecallDocumentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.RecallDocumentMutation", m)
+}
+
 // The ScopeMemoryAuthorizationEventFunc type is an adapter to allow the use of ordinary
 // function as ScopeMemoryAuthorizationEvent mutator.
 type ScopeMemoryAuthorizationEventFunc func(context.Context, *ent.ScopeMemoryAuthorizationEventMutation) (ent.Value, error)

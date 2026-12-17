@@ -2351,6 +2351,58 @@ var (
 			},
 		},
 	}
+	// RecallDocumentsColumns holds the columns for the "recall_documents" table.
+	RecallDocumentsColumns = []*schema.Column{
+		{Name: "message_id", Type: field.TypeInt64, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "root_id", Type: field.TypeInt64},
+		{Name: "sender_id", Type: field.TypeInt64},
+		{Name: "revision", Type: field.TypeString},
+		{Name: "terms", Type: field.TypeJSON},
+		{Name: "concepts", Type: field.TypeJSON},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "next_run", Type: field.TypeTime, Nullable: true},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+	}
+	// RecallDocumentsTable holds the schema information for the "recall_documents" table.
+	RecallDocumentsTable = &schema.Table{
+		Name:       "recall_documents",
+		Columns:    RecallDocumentsColumns,
+		PrimaryKey: []*schema.Column{RecallDocumentsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "recall_roots",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[1], RecallDocumentsColumns[2]},
+			},
+			{
+				Name:    "recall_people",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[1], RecallDocumentsColumns[3], RecallDocumentsColumns[0]},
+			},
+			{
+				Name:    "recall_due",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[8]},
+			},
+			{
+				Name:    "recall_terms",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Type: "GIN",
+				},
+			},
+			{
+				Name:    "recall_concepts",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[6]},
+				Annotation: &entsql.IndexAnnotation{
+					Type: "GIN",
+				},
+			},
+		},
+	}
 	// ScopeMemoryAuthorizationEventsColumns holds the columns for the "scope_memory_authorization_events" table.
 	ScopeMemoryAuthorizationEventsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -2532,6 +2584,7 @@ var (
 		PersonalProfileObservationsTable,
 		PrivateSourceRecallsTable,
 		QqGroupsTable,
+		RecallDocumentsTable,
 		ScopeMemoryAuthorizationEventsTable,
 		ScopePoliciesTable,
 		SendScopeSelectionsTable,

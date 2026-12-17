@@ -58,6 +58,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/recalldocument"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/sendscopeselection"
@@ -1084,6 +1085,16 @@ func init() {
 	qqgroupDescMemberCount := qqgroupFields[4].Descriptor()
 	// qqgroup.DefaultMemberCount holds the default value on creation for the member_count field.
 	qqgroup.DefaultMemberCount = qqgroupDescMemberCount.Default.(int)
+	recalldocumentFields := nagi.RecallDocument{}.Fields()
+	_ = recalldocumentFields
+	// recalldocumentDescAttempts is the schema descriptor for attempts field.
+	recalldocumentDescAttempts := recalldocumentFields[7].Descriptor()
+	// recalldocument.DefaultAttempts holds the default value on creation for the attempts field.
+	recalldocument.DefaultAttempts = recalldocumentDescAttempts.Default.(int)
+	// recalldocumentDescUpdatedAt is the schema descriptor for updated_at field.
+	recalldocumentDescUpdatedAt := recalldocumentFields[9].Descriptor()
+	// recalldocument.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	recalldocument.DefaultUpdatedAt = recalldocumentDescUpdatedAt.Default.(func() time.Time)
 	scopememoryauthorizationeventFields := nagi.ScopeMemoryAuthorizationEvent{}.Fields()
 	_ = scopememoryauthorizationeventFields
 	// scopememoryauthorizationeventDescAuthorized is the schema descriptor for authorized field.
