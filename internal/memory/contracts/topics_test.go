@@ -45,3 +45,33 @@ func TestTopicRound(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+type exploringTopics struct {
+	countingTopics
+	extra int
+}
+
+func (e *exploringTopics) ExploreTopics(ctx context.Context, q TopicQuery, query string, prior TopicMatch) TopicMatch {
+	if _, ok := ctx.Deadline(); !ok {
+		panic("unbounded search")
+	}
+	e.extra++
+	return TopicMatch{Context: query, Search: query + "x"}
+}
+func TestExplorationRequiresReplyAndSharesLimit(t *testing.T) {
+	ctx := WithTopicRound(t.Context())
+	s := new(exploringTopics)
+	q := TopicQuery{Stage: "intent", ProfileRequest: ProfileRequest{TriggerID: 1}}
+	first := RecallTopics(ctx, s, q)
+	first.Search = "test"
+	ExploreTopics(ctx, s, q, first)
+	if s.extra != 0 {
+		t.Fatal(s.extra)
+	}
+	q.Stage = "reply"
+	for range 3 {
+		if got := ExploreTopics(ctx, s, q, first); got.Context != "testx" || s.extra != 2 {
+			t.Fatal(got, s.extra)
+		}
+	}
+}

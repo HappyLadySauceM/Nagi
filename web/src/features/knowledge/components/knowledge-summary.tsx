@@ -70,6 +70,9 @@ export function KnowledgeSummaryCards({ botId }: { botId?: number }) {
           <span className="tabular-nums">
             待处理 {formatCount(data.extraction.pendingJobs)} · 处理中 {formatCount(data.extraction.processingJobs)} · 失败 {formatCount(data.extraction.failedJobs)}
           </span>
+          <span className="tabular-nums text-muted-foreground">
+            · 已索引 {formatCount(data.extraction.indexTotal ?? 0)} 条消息 · 待扩展 {formatCount(data.extraction.indexPending ?? 0)} 条
+          </span>
           {data.extraction.lastErrorCode ? (
             <span className="font-mono text-warning">{data.extraction.lastErrorCode}</span>
           ) : null}

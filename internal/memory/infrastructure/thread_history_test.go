@@ -45,6 +45,16 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 		}
 	}
 	checkIndex(true)
+	checkSearch := func(want int) {
+		t.Helper()
+		selector := TopicSelector{Repo: repo}
+		var metrics contracts.TopicAudit
+		matches, err := selector.ranked(f.ctx, contracts.TopicQuery{ProfileRequest: req}, f.user, "供电", 2048, &metrics, true)
+		if err != nil || len(matches) != want || metrics.Routes["literal"] != want {
+			t.Fatal(matches, metrics, err)
+		}
+	}
+	checkSearch(1)
 	rows, err := snippets(f.ctx, f.pool.QueryRow, req, []int64{id})
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
@@ -69,6 +79,7 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 	if _, err := restoreTopics(f.ctx, f.pool.QueryRow, req, proof); err == nil {
 		t.Fatal("revoked sources restored")
 	}
+	checkSearch(0)
 	checkIndex(false)
 	out, err = repo.ImpressionSnapshot(f.ctx, req)
 	if err != nil || out.Intent != "" {

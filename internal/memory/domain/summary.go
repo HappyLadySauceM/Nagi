@@ -13,10 +13,11 @@ type MemorySummary struct {
 // ExtractionSummary is the aggregate read model of one bot's extraction jobs.
 // ExtractionSummary 是单个机器人抽取任务的聚合读模型。
 type ExtractionSummary struct {
-	PendingJobs    int64
-	ProcessingJobs int64
-	FailedJobs     int64
-	LastErrorCode  string
+	IndexTotal, IndexPending int64
+	PendingJobs              int64
+	ProcessingJobs           int64
+	FailedJobs               int64
+	LastErrorCode            string
 }
 
 // KnowledgeSummary combines memory and extraction aggregates for the

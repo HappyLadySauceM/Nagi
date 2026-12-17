@@ -313,6 +313,13 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 			var proof memorycontracts.TopicProof
 			if json.Unmarshal(output["metrics"], &metrics) == nil {
 				fields := map[string]any{"phase": metrics.Stage, "model": metrics.Model, "outcome": metrics.Outcome, "ms": metrics.Milliseconds, "tokens": metrics.Tokens, "candidates": metrics.Candidates, "hits": len(metrics.Roots)}
+				fields["routes"] = metrics.Routes
+				fields["round"] = metrics.Round
+				fields["pool"] = metrics.Pool
+				fields["excluded"] = metrics.Excluded
+				fields["filtered"] = metrics.Filtered
+				fields["budget"] = metrics.Budget
+				fields["used"] = metrics.Used
 				if retained && h.svcCtx != nil && h.svcCtx.Memory != nil && json.Unmarshal(output["proof"], &proof) == nil {
 					if sources, err := h.svcCtx.Memory.TopicSources(ctx, run.BotID, run.JobID, proof); err == nil {
 						fields["sources"] = sources

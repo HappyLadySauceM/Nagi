@@ -18,16 +18,30 @@ const stages: Record<string, string> = {
 }
 
 const recallOutcomes: Record<string, string> = {
-  matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
+  direct_after_timeout: '语义超时，按追问中的明确名称命中', matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
   denied: '敏感内容已跳过', invalid: '结果无效', stale: '来源失效', truncated: '模型输出达到上限', budget: '输入预算不足', ambiguous: '人物不明确',
+}
+
+const routeNames: Record<string, string> = {
+  quote: '直接引用', person: '人物', continuation: '追问', literal: '原文词项',
+  concept: '语义扩展', session: '当前会话', relation: '多人互动',
 }
 
 function TopicRecall({ data }: { data: Record<string, unknown> }) {
   const sources = Array.isArray(data.sources) ? data.sources.filter(isRecord) : []
   return <section className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
     <h4 className="font-medium">语义话题召回 · {recallOutcomes[String(data.outcome)] ?? '未记录'}</h4>
-    <p>{data.phase === 'intent' ? '意图判断前' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
+    <p>{data.phase === 'intent' ? '意图判断前' : data.phase === 'explore' ? '主动补查 · 第 ' + Number(data.round) + ' 轮' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
     <p className="text-muted-foreground">{String(data.model ?? '')} · {data.tokens ? String(data.tokens) + ' Tokens' : '用量未返回'}</p>
+    {isRecord(data.routes) && <div className="space-y-2 border-t pt-2">
+      <div className="flex flex-wrap gap-2">
+        {Object.entries(data.routes).map(([name, count]) => <span key={name} className="rounded-md border px-2 py-1 tabular-nums">
+          {routeNames[name] ?? name} {Number(count)}
+        </span>)}
+      </div>
+      <p>候选输入估算 {tokens(Number(data.used))} / {tokens(Number(data.budget))} Tokens · 各路命中可重叠</p>
+      <p className="text-muted-foreground">人物不符 {Number(data.excluded)} 个话题 · 无效来源 {Number(data.filtered)} 条 · 预算或证据不足 {Math.max(0, Number(data.pool) - Number(data.candidates))} 个话题</p>
+    </div>}
     {Array.from(new Set(sources.map(s => s.Root))).map(root => <details key={String(root)}>
       <summary className="cursor-pointer">话题 #{String(root)} · 查看来源</summary>
       {sources.filter(s => s.Root === root).map(s => <p key={String(s.ID)} className="mt-1 break-all">#{String(s.ID)} · {String(s.Speaker)} · {String(s.Text)}</p>)}

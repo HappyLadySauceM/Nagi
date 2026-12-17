@@ -398,6 +398,8 @@ export interface KnowledgeMemorySummary {
 
 export interface KnowledgeExtractionSummary {
   enabled: boolean
+  indexTotal?: number
+  indexPending?: number
   pendingJobs: number
   processingJobs: number
   failedJobs: number
