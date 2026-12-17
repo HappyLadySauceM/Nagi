@@ -278,6 +278,37 @@ var (
 		Columns:    BotAccountsColumns,
 		PrimaryKey: []*schema.Column{BotAccountsColumns[0]},
 	}
+	// ConsoleActivityColumns holds the columns for the "console_activity" table.
+	ConsoleActivityColumns = []*schema.Column{
+		{Name: "position", Type: field.TypeInt64, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "conversation_id", Type: field.TypeUUID},
+		{Name: "message_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "job_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "resource", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "state", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "budget", Type: field.TypeJSON, Nullable: true},
+		{Name: "occurred_at", Type: field.TypeTime, Default: schema.Expr("clock_timestamp()")},
+	}
+	// ConsoleActivityTable holds the schema information for the "console_activity" table.
+	ConsoleActivityTable = &schema.Table{
+		Name:       "console_activity",
+		Columns:    ConsoleActivityColumns,
+		PrimaryKey: []*schema.Column{ConsoleActivityColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "console_activity_bot",
+				Unique:  false,
+				Columns: []*schema.Column{ConsoleActivityColumns[1], ConsoleActivityColumns[0]},
+			},
+			{
+				Name:    "console_activity_expiry",
+				Unique:  false,
+				Columns: []*schema.Column{ConsoleActivityColumns[9]},
+			},
+		},
+	}
 	// ContactsColumns holds the columns for the "contacts" table.
 	ContactsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -915,19 +946,19 @@ var (
 				Symbol:     "intent_interaction_turns_messages_interaction_roots",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[13]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_interaction_turns_messages_interaction_sources",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[14]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 			{
 				Symbol:     "intent_interaction_turns_messages_interaction_replies",
 				Columns:    []*schema.Column{IntentInteractionTurnsColumns[15]},
 				RefColumns: []*schema.Column{MessagesColumns[0]},
-				OnDelete:   schema.NoAction,
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
@@ -2320,6 +2351,58 @@ var (
 			},
 		},
 	}
+	// RecallDocumentsColumns holds the columns for the "recall_documents" table.
+	RecallDocumentsColumns = []*schema.Column{
+		{Name: "message_id", Type: field.TypeInt64},
+		{Name: "bot_id", Type: field.TypeInt64},
+		{Name: "root_id", Type: field.TypeInt64},
+		{Name: "sender_id", Type: field.TypeInt64},
+		{Name: "revision", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "terms", Type: field.TypeJSON},
+		{Name: "concepts", Type: field.TypeJSON},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "next_run", Type: field.TypeTime, Nullable: true},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("now()")},
+	}
+	// RecallDocumentsTable holds the schema information for the "recall_documents" table.
+	RecallDocumentsTable = &schema.Table{
+		Name:       "recall_documents",
+		Columns:    RecallDocumentsColumns,
+		PrimaryKey: []*schema.Column{RecallDocumentsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "recall_roots",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[1], RecallDocumentsColumns[2]},
+			},
+			{
+				Name:    "recall_people",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[1], RecallDocumentsColumns[3], RecallDocumentsColumns[0]},
+			},
+			{
+				Name:    "recall_due",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[8]},
+			},
+			{
+				Name:    "recall_terms",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[5]},
+				Annotation: &entsql.IndexAnnotation{
+					Type: "GIN",
+				},
+			},
+			{
+				Name:    "recall_concepts",
+				Unique:  false,
+				Columns: []*schema.Column{RecallDocumentsColumns[6]},
+				Annotation: &entsql.IndexAnnotation{
+					Type: "GIN",
+				},
+			},
+		},
+	}
 	// ScopeMemoryAuthorizationEventsColumns holds the columns for the "scope_memory_authorization_events" table.
 	ScopeMemoryAuthorizationEventsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -2447,6 +2530,7 @@ var (
 		AgentRunBudgetsTable,
 		AgentSendingPoliciesTable,
 		BotAccountsTable,
+		ConsoleActivityTable,
 		ContactsTable,
 		ConversationsTable,
 		ConversationDigestsTable,
@@ -2500,6 +2584,7 @@ var (
 		PersonalProfileObservationsTable,
 		PrivateSourceRecallsTable,
 		QqGroupsTable,
+		RecallDocumentsTable,
 		ScopeMemoryAuthorizationEventsTable,
 		ScopePoliciesTable,
 		SendScopeSelectionsTable,
@@ -2548,6 +2633,9 @@ func init() {
 	}
 	BotAccountsTable.Annotation = &entsql.Annotation{
 		Table: "bot_accounts",
+	}
+	ConsoleActivityTable.Annotation = &entsql.Annotation{
+		Table: "console_activity",
 	}
 	ContactsTable.ForeignKeys[0].RefTable = BotAccountsTable
 	ContactsTable.Annotation = &entsql.Annotation{

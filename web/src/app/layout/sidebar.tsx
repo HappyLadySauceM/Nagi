@@ -15,7 +15,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <span
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-primary text-body font-semibold text-primary-foreground"
+        className="flex size-8 shrink-0 items-center justify-center nagi-mark rounded-xl text-title font-bold"
         aria-hidden
       >
         N
@@ -26,7 +26,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
             Nagi
           </span>
           <span className="block truncate text-caption leading-tight text-muted-foreground">
-            Agent Control Center
+            Agent Studio
           </span>
         </span>
       )}
@@ -43,7 +43,7 @@ function SidebarLink({
 }) {
   const matchRoute = useMatchRoute()
   const reduceMotion = useReducedMotion()
-  const isActive = Boolean(matchRoute({ to: item.to, fuzzy: item.to === '/decisions' }))
+  const isActive = (item.to === '/settings' && Boolean(matchRoute({to:'/accounts'}))) || Boolean(matchRoute({ to: item.to, fuzzy: ['/decisions', '/directory'].includes(item.to) }))
   const Icon = item.icon
 
   const link = (
@@ -51,7 +51,7 @@ function SidebarLink({
       to={item.to}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body transition-colors duration-150',
+        'rail-link group relative flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-meta transition-colors duration-150',
         isActive
           ? 'bg-sidebar-accent text-sidebar-foreground'
           : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
@@ -109,7 +109,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         <Brand compact={collapsed} />
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 space-y-8 overflow-y-auto px-3 py-6">
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
             {collapsed ? (

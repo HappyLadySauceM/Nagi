@@ -26,6 +26,7 @@ export const DIRECTORY_TABS = ['friends', 'groups'] as const
 export type DirectoryTab = (typeof DIRECTORY_TABS)[number]
 
 export const directorySearchSchema = z.object({
+  chat: z.string().regex(/^\d+$/).optional().catch(undefined),
   ...pageFields,
   tab: z.enum(DIRECTORY_TABS).catch('friends'),
 })

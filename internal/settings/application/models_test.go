@@ -102,13 +102,14 @@ func TestModelCredentialsSurviveEditsAndReset(t *testing.T) {
 	p.Name = "renamed"
 	p.Thinking = true
 	p.ReasoningEffort = "high"
+	p.TimeoutSeconds = 180
 	p.ContextWindow = 128000
 	v, err = s.SaveModel(ctx, p.ID, ModelEdit{Profile: p, Version: v.Version}, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := s.ResolveModel(ctx, "generation", 1, "group", 1)
-	if err != nil || resolved.APIKey != key || !resolved.Profile.Thinking || resolved.Profile.ReasoningEffort != "high" || resolved.Profile.ContextWindow != 128000 || resolved.Profile.TimeoutSeconds != 60 {
+	if err != nil || resolved.APIKey != key || !resolved.Profile.Thinking || resolved.Profile.ReasoningEffort != "high" || resolved.Profile.ContextWindow != 128000 || resolved.Profile.TimeoutSeconds != 180 {
 		t.Fatal("credential not retained")
 	}
 	if _, err = s.SaveModel(ctx, p.ID, ModelEdit{Profile: p, Version: v.Version - 1}, "stale"); err != ErrConflict {

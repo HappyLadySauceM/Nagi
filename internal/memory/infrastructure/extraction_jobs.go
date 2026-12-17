@@ -18,7 +18,9 @@ const extractionJobColumns = `
 	j.next_run_at, COALESCE(j.last_error_code, ''), j.manual_retries,
 	(j.message_id IS NOT NULL AND EXISTS(SELECT 1 FROM messages m WHERE m.id=j.message_id)) AS source_available,
 	COALESCE((SELECT m.memory_authorization_event_id FROM messages m WHERE m.id=j.message_id), 0) AS message_authorization_event_id,
-	j.created_at, j.updated_at, j.extraction_payload,COALESCE(j.learning_report->>'batch',''),COALESCE((j.learning_report->>'tokens')::int,0),COALESCE((j.learning_report->>'signals')::int,0),COALESCE((j.learning_report->>'size')::int,0)`
+	j.created_at, j.updated_at, j.extraction_payload,COALESCE(j.learning_report->>'batch',''),COALESCE((j.learning_report->>'tokens')::int,0),COALESCE((j.learning_report->>'signals')::int,0),COALESCE((j.learning_report->>'size')::int,0),
+ COALESCE((j.learning_report->>'threads')::int,0),COALESCE((j.learning_report->>'continued')::int,0),COALESCE((j.learning_report->>'rejected')::int,0),
+ COALESCE((j.learning_report->>'images')::int,0),COALESCE((j.learning_report->>'read_images')::int,0)`
 
 // ListExtractionJobs returns one page of extraction jobs for management.
 // ListExtractionJobs 返回一页管理用提取任务。
@@ -190,7 +192,7 @@ func scanExtractionJob(row extractionJobScanner) (domain.ExtractionJob, error) {
 		&item.ID, &item.BotID, &item.ConversationID, &item.ScopeType, &item.ScopeID,
 		&messageID, &item.AuthorizationEventID, &item.Status, &item.Attempts, &item.RoundAttempts,
 		&nextRunAt, &item.LastErrorCode, &item.ManualRetries, &item.SourceAvailable,
-		&item.MessageAuthorizationEventID, &createdAt, &updatedAt, &promptPayload, &item.BatchID, &item.InputTokens, &item.Signals, &item.BatchSize, &item.BatchSources,
+		&item.MessageAuthorizationEventID, &createdAt, &updatedAt, &promptPayload, &item.BatchID, &item.InputTokens, &item.Signals, &item.BatchSize, &item.ThreadCount, &item.Continued, &item.Rejected, &item.ImageCount, &item.ImagesRead, &item.BatchSources,
 	)
 	if err != nil {
 		return domain.ExtractionJob{}, err

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -17,80 +16,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 )
-
-// TestFitExtractionInputCountsLabelsAndTruncates verifies that source labels,
-// message ids and sender ids are included in the rune budget, and that an
-// oversized message carries an explicit truncation marker.
-// TestFitExtractionInputCountsLabelsAndTruncates 验证来源标签、消息 ID 与发送者 ID
-// 计入字符预算，超长消息带有明确截断标记。
-func TestFitExtractionInputCountsLabelsAndTruncates(t *testing.T) {
-	input := extractionInput{
-		BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700,
-		Messages: []extractionInputMessage{
-			{MessageID: 11, SenderID: 22, Text: strings.Repeat("茶", 10000)},
-			{MessageID: 12, SenderID: 23, Text: "短消息"},
-		},
-	}
-	fitted, err := fitExtractionInput(input, 500)
-	if err != nil {
-		t.Fatalf("fit extraction input: %v", err)
-	}
-	payload, err := json.Marshal(fitted)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	text := string(payload)
-	if got := utf8.RuneCountInString(text); got > 500 {
-		t.Fatalf("serialized extraction input = %d runes, want <= 500", got)
-	}
-	if !strings.Contains(text, `"message_id":11`) || !strings.Contains(text, `"sender_id":22`) || !strings.Contains(text, `"message_id":12`) {
-		t.Fatalf("source labels missing from bounded input: %s", text)
-	}
-	if !strings.Contains(text, "内容已截断") {
-		t.Fatalf("oversized message was truncated without marker: %s", text)
-	}
-	if !strings.Contains(text, "短消息") {
-		t.Fatalf("short message was over-trimmed after the budget was met: %s", text)
-	}
-}
-
-// TestFitExtractionInputRejectsImpossibleBudget verifies that an input whose
-// metadata alone exceeds the budget, or whose text cannot shrink further, is
-// rejected instead of being passed to the model over budget.
-// TestFitExtractionInputRejectsImpossibleBudget 验证仅元数据已超预算或正文无法继续缩短时
-// 返回错误，而不是把超预算输入传给模型。
-func TestFitExtractionInputRejectsImpossibleBudget(t *testing.T) {
-	cases := []struct {
-		name     string
-		input    extractionInput
-		maxRunes int
-	}{
-		{
-			name: "metadata exceeds budget",
-			input: extractionInput{
-				BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700,
-				Messages: []extractionInputMessage{{MessageID: 11, SenderID: 22, Text: "x"}},
-			},
-			maxRunes: 10,
-		},
-		{
-			name: "single rune cannot be trimmed",
-			input: extractionInput{
-				BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700,
-				Messages: []extractionInputMessage{{MessageID: 11, SenderID: 22, Text: "茶"}},
-			},
-			maxRunes: 1,
-		},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			_, err := fitExtractionInput(testCase.input, testCase.maxRunes)
-			if err == nil || !strings.Contains(err.Error(), "rune budget") {
-				t.Fatalf("error = %v, want explicit rune budget error", err)
-			}
-		})
-	}
-}
 
 type panicResolver struct{}
 
@@ -111,20 +36,28 @@ func TestModelExtractorRejectsOverBudgetBeforeResolve(t *testing.T) {
 		Messages: []domain.ExtractionSourceMessage{
 			{ID: 11, SenderID: 22, Text: "茶"},
 		},
-		MaxRunes: 1,
+		TokenBudget: 1,
 	})
-	if err == nil || !strings.Contains(err.Error(), "rune budget") {
-		t.Fatalf("error = %v, want explicit rune budget error", err)
+	if err != domain.ExtractionFailure("extract_budget_too_small") {
+		t.Fatalf("error = %v, want explicit token budget error", err)
 	}
 }
 
 func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Messages []struct{ Role, Content string }
+			Reasoning string `json:"reasoning_effort"`
+			MaxTokens int    `json:"max_tokens"`
+			Messages  []struct{ Role, Content string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
+		}
+		if request.MaxTokens != 16384 {
+			t.Errorf("max_tokens=%d", request.MaxTokens)
+		}
+		if request.Reasoning != "high" {
+			t.Errorf("unexpected reasoning effort %q", request.Reasoning)
 		}
 		if len(request.Messages) != 2 || request.Messages[0].Content != "版本 3 的抽取提示"+learningInstructions+topicInstructions() ||
 			!strings.Contains(request.Messages[1].Content, "仅本地验收正文") {
@@ -143,11 +76,12 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 		otel.SetTracerProvider(previous)
 		_ = provider.Shutdown(context.Background())
 	})
-	extractor := NewModelExtractor(staticModelResolver{profile: models.Profile{BaseURL: srv.URL, Model: "fixture"}})
+	extractor := NewModelExtractor(staticModelResolver{profile: models.Profile{BaseURL: srv.URL, Model: "fixture", Thinking: true, ReasoningEffort: "high", MaxOutputTokens: 16384}})
+	analysis := &domain.TopicAnalysis{}
 	_, err := extractor.Extract(context.Background(), domain.ExtractionRequest{
-		Scope:    domain.ExtractionScope{BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700},
-		Messages: []domain.ExtractionSourceMessage{{ID: 11, SenderID: 22, Text: "仅本地验收正文"}},
-		MaxRunes: 500,
+		Scope:       domain.ExtractionScope{BotID: 1, ConversationID: "conv", ScopeType: "group", ScopeID: 700},
+		Messages:    []domain.ExtractionSourceMessage{{ID: 11, SenderID: 22, Text: "仅本地验收正文"}},
+		TokenBudget: 4096, Analysis: analysis,
 		Prompt: &domain.ExtractionPrompt{
 			SystemPrompt: "版本 3 的抽取提示", UserTemplate: "{{messages_json}}",
 			Snapshot: domain.PromptSnapshot{FinalHash: "template-v3", RenderedHash: "rendered-v3",
@@ -156,6 +90,9 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if analysis.Tokens != 15 {
+		t.Errorf("provider tokens = %d", analysis.Tokens)
 	}
 	for _, span := range recorder.Ended() {
 		if span.Name() != "nagi.memory.extract.model" {
@@ -218,7 +155,7 @@ func TestExtractionRecoversOnlySourceBackedCorrectionPreviousValue(t *testing.T)
 			{ID: 23, SenderID: 24, Text: "我一直收集明信片。", ProfileLearning: true},
 			{ID: 24, SenderID: 25, Text: "请帮我记下，我一直修复古籍。", ProfileLearning: true},
 		},
-		MaxRunes: 600,
+		TokenBudget: 4096,
 	})
 	if err != nil || len(got) != 3 || got[0].Learning.Previous != "长跑" || !got[0].Learning.PreviousQuoted || !got[0].Learning.Verified || got[0].Learning.Explicit {
 		t.Fatalf("correction source binding failed: %+v %v", got, err)
@@ -241,21 +178,20 @@ func TestTopicSeparatesGameStateFromPersonalFacts(t *testing.T) {
 	}
 }
 
-func TestTopicRetryBudget(t *testing.T) {
-	limit := 4096
-	for _, tc := range []struct {
-		job  domain.ExtractionJob
-		want int
-	}{
-		{domain.ExtractionJob{}, 4096},
-		{domain.ExtractionJob{Attempts: 1, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 1024},
-		{domain.ExtractionJob{Attempts: 3, ManualRetries: 1}, 256},
-		{domain.ExtractionJob{Attempts: 2, LastErrorCode: string(domain.ExtractionModelCallFailed)}, 256},
-		{domain.ExtractionJob{}, 256},
-	} {
-		limit = learningTokenLimit(limit, 4096, tc.job)
-		if limit != tc.want {
-			t.Fatalf("limit %d, want %d", limit, tc.want)
-		}
+func TestLearningModelOptions(t *testing.T) {
+	p := models.Profile{Usage: "generation", ReasoningEffort: "high"}
+	if p.EffectiveReasoningEffort() != "none" || p.RequestTimeout().Seconds() != 180 {
+		t.Fatal("disabled switch or timeout ignored")
+	}
+	p.Thinking = true
+	p.ReasoningEffort = ""
+	p.TimeoutSeconds = 225
+	if p.EffectiveReasoningEffort() != "medium" || p.RequestTimeout().Seconds() != 225 {
+		t.Fatal("custom timeout or default effort ignored")
+	}
+	p.ReasoningEffort = "custom"
+	p.MaxOutputTokens = 512
+	if p.EffectiveReasoningEffort() != "custom" || learningOutput(p) != 512 {
+		t.Fatal("custom effort or output cap ignored")
 	}
 }

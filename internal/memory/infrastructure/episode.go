@@ -46,8 +46,8 @@ func episodeTrait(ctx context.Context, tx *db.Tx, b domain.ExtractionBatch, s do
 	var owner int64
 	err := tx.QueryRow(ctx, `SELECT o.id::text,o.trait,o.user_id FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
  JOIN (`+socialSources+`) src ON src.id=x.message_id AND src.sender_id=o.user_id AND src.conversation_id=o.conversation_id AND src.event_id=o.event_id
- WHERE o.bot_id=$1 AND o.conversation_id=$2 AND o.event_id=$3 AND x.message_id=$4 AND o.state='active' AND o.dimension='情景记忆' AND o.trait LIKE '%：问题'
- AND (SELECT count(*) FROM memory_observation_sources y JOIN memory_observations z ON y.observation_id=z.id WHERE y.message_id=$4 AND z.dimension='情景记忆' AND z.state='active')=1`, b.Scope.BotID, b.Scope.ConversationID, b.Scope.AuthorizationEventID, s.Root).Scan(&id, &trait, &owner)
+ WHERE o.bot_id=$1 AND x.message_id=$2 AND o.state='active' AND o.dimension='情景记忆' AND o.trait LIKE '%：问题'
+ AND (SELECT count(*) FROM memory_observation_sources y JOIN memory_observations z ON y.observation_id=z.id WHERE y.message_id=$2 AND z.dimension='情景记忆' AND z.state='active')=1`, b.Scope.BotID, s.Root).Scan(&id, &trait, &owner)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -65,14 +65,14 @@ const episodeSQL = `WITH steps AS MATERIALIZED (
  coalesce((SELECT nullif(trim(coalesce(nullif(g.card,''),g.nickname)),'') FROM group_members g WHERE s.kind='group' AND g.group_id=s.target_id AND g.bot_id=s.bot_id AND g.user_id=s.sender_id LIMIT 1),'群友') AS name
  FROM memory_observations o JOIN memory_observation_sources x ON x.observation_id=o.id
  JOIN (` + observationSources + `) s ON s.id=x.message_id AND s.sender_id=o.user_id AND s.conversation_id=o.conversation_id AND s.event_id=o.event_id AND s.bot_id=o.bot_id
- WHERE o.bot_id=$1 AND o.conversation_id=$2 AND s.id<$3 AND o.dimension='情景记忆' AND o.state='active'
+ WHERE o.bot_id=$1 AND s.id<$2 AND o.dimension='情景记忆' AND o.state='active'
  AND NOT EXISTS(SELECT FROM memories m LEFT JOIN memory_shared_preferences p ON p.memory_id=m.memory_id WHERE m.source_message_id=s.id AND (p.disabled OR EXISTS(SELECT FROM memory_consent_grants c WHERE c.memory_id=m.memory_id AND c.revoked_at IS NOT NULL)))
- ORDER BY s.id DESC,o.id LIMIT 512)
+ ORDER BY s.id DESC,o.id)
  SELECT coalesce(json_agg(steps ORDER BY source,oid),'[]') FROM steps`
 
 func episodes(ctx context.Context, query impressionQuery, q contracts.PersonQuery, user int64) ([]contracts.PersonValue, error) {
 	var raw []byte
-	if err := query(ctx, episodeSQL, q.BotID, q.ConversationID, q.TriggerID).Scan(&raw); err != nil {
+	if err := query(ctx, episodeSQL, q.BotID, q.TriggerID).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var steps []struct {

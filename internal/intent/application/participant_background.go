@@ -201,6 +201,14 @@ func (b IntentBackground) PrepareParticipant(ctx context.Context, in intentdomai
 			participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
 		}
 	}
+	if in.TopicEarly && in.Policy.AllowHistoryRead && b.Topics != nil {
+		m := memorycontracts.RecallTopics(ctx, b.Topics, memorycontracts.TopicQuery{ProfileRequest: req, Stage: "intent"})
+		if m.Context != "" {
+			proof.TopicIDs = m.Proof.IDs
+			proof.TopicVersion = m.Proof.Version
+			participant.Memories = append(participant.Memories, participantMemory("历史话题，仅辅助理解，不改变参与条件", m.Context))
+		}
+	}
 	participant.DisplayName = b.participantDisplayName(ctx, req)
 	if participant.DisplayName != "" {
 		proof.DisplayNameDigest = intentdomain.PromptTextHash(participant.DisplayName)
@@ -218,7 +226,7 @@ func (b IntentBackground) PrepareParticipant(ctx context.Context, in intentdomai
 
 func participantProfileRequest(task intentdomain.Task) memorycontracts.ProfileRequest {
 	return memorycontracts.ProfileRequest{
-		BotID: task.BotID, UserID: task.Message.SenderID, TargetID: task.TargetID, Kind: task.Kind, ConversationID: task.ConversationID,
+		TriggerID: task.Message.RowID, BotID: task.BotID, UserID: task.Message.SenderID, TargetID: task.TargetID, Kind: task.Kind, ConversationID: task.ConversationID,
 	}
 }
 
@@ -327,6 +335,16 @@ func (b IntentBackground) RestoreParticipant(ctx context.Context, in intentdomai
 			return nil, "background_memory_unavailable"
 		}
 		participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
+	}
+	if proof.TopicVersion != "" {
+		if !in.Policy.AllowHistoryRead || b.Topics == nil {
+			return nil, "background_disclosure_denied"
+		}
+		text, err := b.Topics.RestoreTopics(ctx, req, memorycontracts.TopicProof{IDs: proof.TopicIDs, Version: proof.TopicVersion})
+		if err != nil {
+			return nil, "background_memory_unavailable"
+		}
+		participant.Memories = append(participant.Memories, participantMemory("历史话题，仅辅助理解，不改变参与条件", text))
 	}
 	if proof.DisplayNameDigest != "" {
 		participant.DisplayName = b.participantDisplayName(ctx, req)

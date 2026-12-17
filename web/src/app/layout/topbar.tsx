@@ -12,11 +12,11 @@ import { SYSTEM_QUERY_KEYS, useLivez } from '../../features/system/queries'
 import { MobileNav } from './mobile-nav'
 
 const PAGE_TITLES: Record<string, string> = {
-  '/dashboard': '概览',
+  '/dashboard': '实时总览',
   '/directory': '联系人',
   '/accounts': '账号连接',
   '/memories': '知识与记忆',
-  '/decisions': '意图识别',
+  '/decisions': '运行记录',
   '/decisions/history': '决策记录',
   '/rules': '规则管理',
   '/agent-settings': 'Agent 配置',
@@ -74,7 +74,7 @@ export function Topbar() {
     : isLoading
       ? { tone: 'unknown', label: '检测账号' }
       : connected
-        ? { tone: 'ok', label: `${accounts.length} 个账号在线` }
+        ? { tone: 'ok', label: `${accounts.filter(a => a.connected).length} 个账号在线` }
         : { tone: 'warn', label: '账号未连接' }
 
   const databaseState: { tone: StatusTone; label: string } = dbConfigured
@@ -90,7 +90,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background">
+    <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-2 px-3 sm:px-5 lg:px-7">
         <MobileNav />
 

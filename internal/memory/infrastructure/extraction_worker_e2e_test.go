@@ -155,16 +155,15 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker, err := memoryapp.NewExtractionWorker(repo, extractor, scopeService, memoryapp.ExtractionWorkerOptions{
-		Enabled:          func() bool { return true },
-		Concurrency:      1,
-		BatchMaxMessages: 10,
-		BatchMaxRunes:    4000,
-		MaxWait:          0,
-		PollInterval:     10 * time.Millisecond,
-		MaxAttempts:      3,
-		RetryDelays:      []time.Duration{30 * time.Millisecond, 60 * time.Millisecond},
-		Lease:            time.Second,
-		PromptResolver:   stubExtractionPromptResolver{},
+		Enabled:        func() bool { return true },
+		Concurrency:    1,
+		TokenBudget:    8192,
+		MaxWait:        0,
+		PollInterval:   10 * time.Millisecond,
+		MaxAttempts:    3,
+		RetryDelays:    []time.Duration{30 * time.Millisecond, 60 * time.Millisecond},
+		Lease:          time.Second,
+		PromptResolver: stubExtractionPromptResolver{},
 	}, logger)
 	if err != nil {
 		t.Fatalf("new worker: %v", err)
@@ -189,8 +188,8 @@ func TestExtractionWorkerEndToEndWithRealPostgres(t *testing.T) {
 	if len(extractor.requests) != 1 || len(extractor.requests[0].Messages) != len(messages) {
 		t.Fatalf("extractor requests = %+v, want one request with the entire fixture", extractor.requests)
 	}
-	if extractor.requests[0].MaxRunes != 4000 {
-		t.Fatalf("max runes = %d, want 4000", extractor.requests[0].MaxRunes)
+	if extractor.requests[0].TokenBudget != 8192 {
+		t.Fatalf("token budget = %d, want 8192", extractor.requests[0].TokenBudget)
 	}
 	extractor.mu.Unlock()
 

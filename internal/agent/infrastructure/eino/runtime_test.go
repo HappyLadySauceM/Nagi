@@ -806,3 +806,42 @@ func TestGenerationDiscardsInvalidSubjectEvidenceAtFirstWrite(t *testing.T) {
 		t.Fatalf("generation accepted withdrawn proof: err=%v upstream calls=%d", err, calls.Load())
 	}
 }
+
+type draftModel struct {
+	*fakeModel
+	unsupported bool
+}
+
+func (f draftModel) Stream(context.Context, []*schema.Message, ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	if f.unsupported {
+		return nil, errors.New("stream not supported")
+	}
+	return schema.StreamReaderFromArray([]*schema.Message{
+		{Role: schema.Assistant, ReasoningContent: "hidden"},
+		{Role: schema.Assistant, Content: "收到"},
+		{Role: schema.Assistant, Content: "了", ResponseMeta: &schema.ResponseMeta{FinishReason: "stop"}},
+	}), nil
+}
+
+func TestPrivateDraft(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		f := draftModel{fakeModel: &fakeModel{replies: []*schema.Message{{Role: schema.Assistant, Content: "收到这条"}}}}
+		if fallback {
+			f.unsupported = true
+		}
+		req := testRequest()
+		var text string
+		req.OnDraft = func(s string) { text += s }
+		r := newRuntimeWithModel(Config{Model: "test", Timeout: time.Second}, f)
+		result, err := r.Run(context.Background(), req)
+		if fallback {
+			if err != nil || result.Text != "收到这条" || text != "" || f.calls != 1 {
+				t.Fatalf("fallback: %v %q %d", err, text, f.calls)
+			}
+			continue
+		}
+		if err != nil || text != "收到了" || result.Text != text || f.calls != 0 {
+			t.Fatalf("stream: %v %q %+v", err, text, result)
+		}
+	}
+}

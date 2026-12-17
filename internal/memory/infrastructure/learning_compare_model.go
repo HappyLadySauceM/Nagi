@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	einoschema "github.com/cloudwego/eino/schema"
-
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
+	einoschema "github.com/cloudwego/eino/schema"
 )
 
 const equivalentLearningRule = "只有主体的同一事实、仅换说法，且两边证据各自充分支持全部细节时，才允许归并。条件、时间、范围、目的、偏好强度、对象与角色不同的事实要分别保留。分类和短值相同都不足以证明等价。"
@@ -44,6 +44,12 @@ func (e *ModelExtractor) CompareLearningBatch(ctx context.Context, scope domain.
 	if err != nil {
 		return nil, err
 	}
+	limits := contextbudget.Default()
+	if e.limits != nil {
+		limits = e.limits()
+	}
+	available, output := contextbudget.Limits(limits.LearningTokens, limits.LearningOutputTokens, resolved.Profile.ContextWindow, resolved.Profile.MaxOutputTokens)
+	resolved.Profile.MaxOutputTokens = output
 	model, err := newExtractionChatModel(ctx, resolved)
 	if err != nil {
 		return nil, err
@@ -59,6 +65,10 @@ func (e *ModelExtractor) CompareLearningBatch(ctx context.Context, scope domain.
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
+	}
+	meter := contextbudget.For(resolved.Profile.Model)
+	if meter.Count(instructions)+meter.Count(string(payload))+chatFramingTokens > available {
+		return nil, domain.ExtractionFailure("extract_budget_too_small")
 	}
 	response, err := model.Generate(ctx, []*einoschema.Message{
 		einoschema.SystemMessage(instructions),
@@ -114,4 +124,11 @@ func learningMatchFromDecision(decision learningModelDecision, existing []domain
 		return nil, fmt.Errorf("memory learning: refinement missing specificity direction")
 	}
 	return match, nil
+}
+
+// WithLimits applies the current learning limits to follow-up comparisons.
+// WithLimits 为后续事实比对应用当前学习上限。
+func (e *ModelExtractor) WithLimits(limits func() contextbudget.Config) *ModelExtractor {
+	e.limits = limits
+	return e
 }

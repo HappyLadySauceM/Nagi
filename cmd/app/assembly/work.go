@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	modelinfra "github.com/HappyLadySauceM/Nagi/internal/models/infrastructure"
@@ -111,6 +112,7 @@ type Runtime struct {
 	MediaArchive   *auditinfra.MediaArchive
 	InboundArchive *mediainfra.InboundArchive
 	Worker         *conversationinfra.Worker
+	Drafts         *agentapp.Drafts
 	// Decisions reads recorded intent decisions; nil until intent is enabled.
 	// Decisions 读取已记录的意图决策；intent 未启用时为 nil。
 	Decisions       intentcontracts.DecisionReader
@@ -467,11 +469,16 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		maintenanceModel := memoryinfra.NewModelMaintenance(settingsService, memoryRepo.ValidateMaintenanceBatch)
 		maintenanceModel.Configure(cfg.Memory.Maintenance, memoryRepo.ReserveDreamTokens, memoryRepo.RecordDreamUsage)
 		rt.MemoryMaintenance = memoryapp.NewMaintenanceWorker(memoryRepo, maintenanceModel, logger, cfg.Memory.Maintenance.Concurrency)
+		learningLimits := func() contextbudget.Config { return settingsProvider.Settings().Context }
+		indexModel := memoryinfra.NewModelExtractor(settingsService).WithLimits(learningLimits)
 		extractionWorker, extractionWorkerErr := memoryapp.NewExtractionWorker(
 			memoryRepo,
-			memoryinfra.NewModelExtractor(settingsService, promptService),
+			memoryinfra.NewModelExtractor(settingsService, promptService).WithImages(mediaService, attachmentRepo.HistoryImages).WithLimits(learningLimits),
 			rt.Scope,
 			memoryapp.ExtractionWorkerOptions{
+				IndexRecall: func(ctx context.Context, enabled func() bool) error {
+					return memoryRepo.IndexRecall(ctx, indexModel, enabled)
+				},
 				Runtime: func() memoryapp.ExtractionWorkerOptions {
 					snapshot := settingsProvider.Current()
 					live := snapshot.Settings
@@ -480,16 +487,15 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 					for _, delay := range extraction.RetryDelays {
 						delays = append(delays, delay.D())
 					}
-					tokens, wait := 4096, 30
-					if live.Extraction != nil && live.Extraction.TokenBudget > 0 {
-						tokens = live.Extraction.TokenBudget
+					tokens, wait := live.Context.LearningTokens, 30
+					if live.Extraction != nil {
 						wait = live.Extraction.WaitMinutes
 					}
 					return memoryapp.ExtractionWorkerOptions{
 						SettingsRevision: snapshot.Version,
 						Enabled:          func() bool { return live.AI.Enabled && extraction.Enabled },
-						Concurrency:      extraction.Concurrency, BatchMaxMessages: 1000, TokenBudget: tokens,
-						BatchMaxRunes: 65536, MaxWait: time.Duration(wait) * time.Minute,
+						Concurrency:      extraction.Concurrency, TokenBudget: tokens,
+						MaxWait:      time.Duration(wait) * time.Minute,
 						PollInterval: extraction.PollInterval.D(), MaxAttempts: extraction.MaxAttempts,
 						RetryDelays: delays, Lease: extraction.LeaseDuration.D(),
 						BotName: func() string { return live.Role.BotName },
@@ -501,7 +507,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 						return models.Resolved{}, fmt.Errorf("memory learning disabled")
 					}
 					return settingsService.ResolveLiveModel(ctx, usage, bot, kind, id)
-				}),
+				}, learningLimits),
 				PromptResolver: memoryinfra.NewExtractionPromptResolver(promptService),
 			},
 			logger,
@@ -515,7 +521,8 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			"providers", len(toolRegistry.Manifests()))
 		mediaService.Models = settingsService
 		toolsResolver = buildToolsResolver(settingsProvider, toolRegistry, rt.Scope)
-		executor, executorErr := buildReplyExecutor(cfg, logger, pool, settingsProvider, settingsService, promptService, mediaService, attachmentRepo, rt.Directory.GroupMemberIdentities, rt.Directory.ContactNickname, rt.Scope, rt.Conversation, rt.Memory, registry, callbacks, sensitiveCallbacks, ledger,
+		rt.Drafts = &agentapp.Drafts{}
+		executor, executorErr := buildReplyExecutor(rt.Drafts, cfg, logger, pool, settingsProvider, settingsService, promptService, mediaService, attachmentRepo, rt.Directory.GroupMemberIdentities, rt.Directory.ContactNickname, rt.Scope, rt.Conversation, rt.Memory, registry, callbacks, sensitiveCallbacks, ledger,
 			func(ctx context.Context, botID int64, kind string, targetID int64) outbounddomain.Limits {
 				limits, err := sendingLimitsFor(ctx, policiesRepo, settingsProvider.Settings(), botID, kind, targetID)
 				if err != nil {

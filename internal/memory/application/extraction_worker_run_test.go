@@ -37,7 +37,7 @@ func (f *fakeExtractionRepo) ListUnregisteredMessages(context.Context, int64, st
 	return f.messages, nil
 }
 
-func (f *fakeExtractionRepo) CreateExtractionJobs(_ context.Context, _ domain.ExtractionScope, messages []domain.ExtractionSourceMessage, wait time.Duration, _ ...int64) (int, error) {
+func (f *fakeExtractionRepo) CreateExtractionJobs(_ context.Context, _ domain.ExtractionScope, messages []domain.ExtractionSourceMessage, wait time.Duration, _ ...domain.ExtractionSchedule) (int, error) {
 	f.created = len(messages)
 	f.createdWait = wait
 	return len(messages), nil
@@ -108,7 +108,7 @@ func newTestExtractionWorker(t *testing.T, repo ExtractionRepository, extractor 
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker, err := NewExtractionWorker(repo, extractor, authorizer, ExtractionWorkerOptions{
-		Enabled: func() bool { return true }, Concurrency: 1, BatchMaxMessages: 10, BatchMaxRunes: 4000, MaxWait: 5 * time.Second, PollInterval: time.Second,
+		Enabled: func() bool { return true }, Concurrency: 1, MaxWait: 5 * time.Second, PollInterval: time.Second,
 		PromptResolver: &fakeExtractionPromptResolver{resolved: domain.ExtractionPrompt{Snapshot: testPromptSnapshot(), SystemPrompt: "test system", UserTemplate: "test user {{messages_json}}"}},
 	}, logger)
 	if err != nil {

@@ -30,6 +30,9 @@ type AgentSendingPolicy func(*sql.Selector)
 // BotAccount is the predicate function for botaccount builders.
 type BotAccount func(*sql.Selector)
 
+// ConsoleActivity is the predicate function for consoleactivity builders.
+type ConsoleActivity func(*sql.Selector)
+
 // Contact is the predicate function for contact builders.
 type Contact func(*sql.Selector)
 
@@ -188,6 +191,9 @@ type PrivateSourceRecall func(*sql.Selector)
 
 // QQGroup is the predicate function for qqgroup builders.
 type QQGroup func(*sql.Selector)
+
+// RecallDocument is the predicate function for recalldocument builders.
+type RecallDocument func(*sql.Selector)
 
 // ScopeMemoryAuthorizationEvent is the predicate function for scopememoryauthorizationevent builders.
 type ScopeMemoryAuthorizationEvent func(*sql.Selector)

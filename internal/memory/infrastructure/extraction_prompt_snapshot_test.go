@@ -71,7 +71,7 @@ func TestExtractionPromptSnapshotPersistence(t *testing.T) {
 	if err != nil || created != 1 {
 		t.Fatalf("create jobs = %d err=%v", created, err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found || len(batch.Jobs) != 1 {
 		t.Fatalf("claim batch found=%v err=%v jobs=%d", found, err, len(batch.Jobs))
 	}
@@ -105,7 +105,7 @@ func TestExtractionPromptSnapshotPersistence(t *testing.T) {
 	if retried, err := repo.RetryExtractionJob(ctx, batch.Jobs[0].ID, 1); err != nil || !retried {
 		t.Fatalf("retry job: retried=%v err=%v", retried, err)
 	}
-	retryBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	retryBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found || retryBatch.PromptSnapshot == nil {
 		t.Fatalf("retry claim found=%v err=%v snapshot=%+v", found, err, retryBatch.PromptSnapshot)
 	}
@@ -175,7 +175,7 @@ func TestExtractionClaimSeparatesSnapshotAndFreshJobs(t *testing.T) {
 	}}, 0); err != nil || created != 1 {
 		t.Fatalf("create first job = %d err=%v", created, err)
 	}
-	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil || !found || len(batch.Jobs) != 1 {
 		t.Fatalf("claim first batch found=%v err=%v jobs=%d", found, err, len(batch.Jobs))
 	}
@@ -207,7 +207,7 @@ func TestExtractionClaimSeparatesSnapshotAndFreshJobs(t *testing.T) {
 		t.Fatalf("create second job = %d err=%v", created, err)
 	}
 
-	snapshotBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	snapshotBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil {
 		t.Fatalf("claim snapshot job: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestExtractionClaimSeparatesSnapshotAndFreshJobs(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE memory_extraction_jobs SET status='done', claim_token=NULL, lease_expires_at=NULL WHERE id=$1`, snapshotBatch.Jobs[0].ID); err != nil {
 		t.Fatalf("mark snapshot job done: %v", err)
 	}
-	freshBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	freshBatch, found, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{Lease: time.Minute})
 	if err != nil {
 		t.Fatalf("claim fresh job: %v", err)
 	}

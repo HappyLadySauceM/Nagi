@@ -1,0 +1,2 @@
+ALTER TABLE console_activity ALTER COLUMN position SET GENERATED ALWAYS;
+DELETE FROM schema_migrations WHERE version=20261216093000;

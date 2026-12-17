@@ -51,5 +51,8 @@ func (r *Repo) ExtractionSummary(ctx context.Context, botID int64) (domain.Extra
 	if err != nil {
 		return domain.ExtractionSummary{}, err
 	}
+	if err = r.pool.QueryRow(ctx, "SELECT count(*),count(*) FILTER(WHERE next_run IS NOT NULL) FROM recall_documents WHERE bot_id=$1", botID).Scan(&out.IndexTotal, &out.IndexPending); err != nil {
+		return domain.ExtractionSummary{}, err
+	}
 	return out, nil
 }

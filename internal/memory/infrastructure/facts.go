@@ -266,6 +266,16 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 	}
 	local := make([]contracts.ReadDependency, 0, len(reads))
 	for _, read := range reads {
+		if read.TopicSources != nil {
+			if !scope.AllowHistoryRead {
+				return false, nil
+			}
+			_, err := restoreTopics(ctx, tx.QueryRowContext, contracts.ProfileRequest{TriggerID: scope.InboundMessageID, BotID: scope.BotID, ConversationID: scope.ConversationID, Kind: scope.Kind, TargetID: scope.TargetID}, contracts.TopicProof{IDs: read.TopicSources.IDs, Version: read.ID})
+			if err != nil {
+				return false, err
+			}
+			continue
+		}
 		if dep := read.Person; dep != nil {
 			result, err := readPerson(ctx, tx.QueryRowContext, contracts.PersonQuery{ProfileRequest: contracts.ProfileRequest{BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, TriggerID: scope.InboundMessageID, ConversationID: scope.ConversationID, UserID: dep.Subject}, Category: dep.Category})
 			if err != nil || result.Version == "" || result.Version != read.ID || result.UserID != dep.Person {

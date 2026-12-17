@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { RefreshCw, Settings2, UserRoundSearch, UsersRound } from 'lucide-react'
 import { toast } from 'sonner'
@@ -138,7 +138,7 @@ function GroupRow({
 }
 
 export function DirectoryPage() {
-  const { tab, search, page, limit } = useSearch({ from: '/directory' })
+  const { tab, search, page, limit, chat } = useSearch({ from: '/directory' })
   const navigate = useNavigate({ from: '/directory' })
   const {
     selectedBotId,
@@ -159,7 +159,14 @@ export function DirectoryPage() {
   const sync = useSyncDirectory(selectedBotId)
 
   const [selectedKey, setSelectedKey] = useState<number | null>(null)
-  const [mobileDetail,setMobileDetail] = useState(false)
+  const [detail,setMobileDetail] = useState(false)
+  const mobileDetail = detail || Boolean(chat)
+  const [width, resize] = useState(34)
+  const clampWidth = (value:number) => resize(Math.max(26, Math.min(48, value)))
+  const closeChat = () => {
+    setMobileDetail(false)
+    if(chat) void navigate({search: (prev)=>({...prev,chat:undefined}),replace:true})
+  }
 
   const scopes = indexScopes(scopeIndex.data)
   const friendRows = pinnedFirst(contacts.data?.items ?? [], (row) =>
@@ -177,8 +184,8 @@ export function DirectoryPage() {
   const hasFilter = search.trim().length > 0
   const isSyncing = sync.isPending
 
-  const selectedContact = friendRows.find((row) => row.userId === selectedKey) ?? friendRows[0]
-  const selectedGroup = groupRows.find((row) => row.groupId === selectedKey) ?? groupRows[0]
+  const selectedContact = friendRows.find((row) => row.userId === (selectedKey ?? Number(chat))) ?? friendRows[0]
+  const selectedGroup = groupRows.find((row) => row.groupId === (selectedKey ?? Number(chat))) ?? groupRows[0]
 
   const selection: DirectorySelection | undefined =
     tab === 'friends'
@@ -206,13 +213,13 @@ export function DirectoryPage() {
   const changeTab = (next: DirectoryTab) => {
     setSelectedKey(null)
     setMobileDetail(false)
-    void navigate({ search: (prev) => ({ ...prev, tab: next, page: 1 }), replace: true })
+    void navigate({ search: (prev) => ({ ...prev, chat:undefined,search:chat ? "" : prev.search, tab: next, page: 1 }), replace: true })
   }
 
   const changeSearch = (value: string) => {
     setSelectedKey(null)
     setMobileDetail(false)
-    void navigate({ search: (prev) => ({ ...prev, search: value, page: 1 }), replace: true })
+    void navigate({ search: (prev) => ({ ...prev, chat:undefined, search: value, page: 1 }), replace: true })
   }
 
   const runSync = () => {
@@ -286,7 +293,7 @@ export function DirectoryPage() {
           />
         </Card>
       ) : (
-        <div className="grid min-h-0 grow grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-border bg-card xl:grid-cols-[clamp(400px,34%,560px)_minmax(0,1fr)]">
+        <div className="grid min-h-0 grow grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-border bg-card xl:grid-cols-[var(--pane)_6px_minmax(0,1fr)]" style={{'--pane':width+'%'} as CSSProperties}>
           <div className={cn('min-h-[520px] flex-col overflow-hidden xl:min-h-0', mobileDetail ? 'hidden xl:flex' : 'flex')}>
             <div className="space-y-3 border-b border-border/60 px-4 py-4">
               <DirectoryTabs
@@ -413,9 +420,21 @@ export function DirectoryPage() {
             </div>
           </div>
 
-          <div className={cn('min-h-0 min-w-0 flex-col overflow-hidden xl:border-l xl:border-border', mobileDetail ? 'flex' : 'hidden xl:flex')}>
-            <Button className="m-4 xl:hidden" variant="outline" onClick={()=>setMobileDetail(false)}>返回联系人列表</Button>
-            <ContactDetailPanel key={`${selectedBotId}:${tab}:${selection?.id}`} selection={selection} />
+          <div className="hidden cursor-col-resize touch-none items-center justify-center bg-border/30 hover:bg-primary/25 focus-visible:bg-primary/30 xl:flex"
+            role="separator" aria-label="调整联系人列表宽度" tabIndex={0} aria-orientation="vertical"
+            aria-valuemin={26} aria-valuemax={48} aria-valuenow={Math.round(width)}
+            onPointerDown={(e)=>e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e)=>{
+              const rect=e.currentTarget.parentElement?.getBoundingClientRect()
+              if(rect && e.currentTarget.hasPointerCapture(e.pointerId)) clampWidth((e.clientX-rect.left)*100/rect.width)
+            }}
+            onDoubleClick={()=>resize(34)}
+            onKeyDown={(e)=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();clampWidth(width+(e.key==='ArrowRight'?2:-2))}}}>
+            <div className="h-9 w-0.5 rounded-full bg-muted-foreground/40"/>
+          </div>
+          <div className={cn('min-h-0 min-w-0 flex-col overflow-hidden' , mobileDetail ? 'flex' : 'hidden xl:flex')}>
+            <Button className="m-4 xl:hidden" variant="outline" onClick={closeChat}>返回联系人列表</Button>
+            <ContactDetailPanel chat={chat===String(selection?.id)} key={`${selectedBotId}:${tab}:${selection?.id}:${chat}`} selection={selection} />
 
           </div>
         </div>

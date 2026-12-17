@@ -106,20 +106,10 @@ export function contextPayload(context: SettingsContext) {
   return {
     IntentTokens: context.intentTokens,
     AgentTokens: context.agentTokens,
-    CompressionEnabled: context.compressionEnabled,
-    CompressionThresholdPercent: context.compressionThresholdPercent,
-    CompressionTargetPercent: context.compressionTargetPercent,
-    RecentPercent: context.recentPercent,
-    SummaryPercent: context.summaryPercent,
-    FactPercent: context.factPercent,
-    StagePercent: context.stagePercent,
-    EpisodePercent: context.episodePercent,
-    PortraitPercent: context.portraitPercent,
-    RelationPercent: context.relationPercent,
-    IntentHistoryPercent: context.intentHistoryPercent,
-    IntentFactPercent: context.intentFactPercent,
-    IntentStylePercent: context.intentStylePercent,
-    LearningPercent: context.learningPercent,
+    IntentOutputTokens: context.intentOutputTokens,
+    AgentOutputTokens: context.agentOutputTokens,
+    LearningTokens: context.learningTokens,
+    LearningOutputTokens: context.learningOutputTokens,
   }
 }
 
@@ -128,20 +118,10 @@ function toContext(raw: unknown): SettingsContext {
   return {
     intentTokens: readNumber(record, 'IntentTokens', SETTINGS_ENDPOINT),
     agentTokens: readNumber(record, 'AgentTokens', SETTINGS_ENDPOINT),
-    compressionEnabled: readBoolean(record, 'CompressionEnabled', SETTINGS_ENDPOINT),
-    compressionThresholdPercent: readNumber(record, 'CompressionThresholdPercent', SETTINGS_ENDPOINT),
-    compressionTargetPercent: readNumber(record, 'CompressionTargetPercent', SETTINGS_ENDPOINT),
-    recentPercent: readNumber(record, 'RecentPercent', SETTINGS_ENDPOINT),
-    summaryPercent: readNumber(record, 'SummaryPercent', SETTINGS_ENDPOINT),
-    factPercent: readNumber(record, 'FactPercent', SETTINGS_ENDPOINT),
-    stagePercent: readNumber(record, 'StagePercent', SETTINGS_ENDPOINT),
-    episodePercent: readNumber(record, 'EpisodePercent', SETTINGS_ENDPOINT),
-    portraitPercent: readNumber(record, 'PortraitPercent', SETTINGS_ENDPOINT),
-    relationPercent: readNumber(record, 'RelationPercent', SETTINGS_ENDPOINT),
-    intentHistoryPercent: readNumber(record, 'IntentHistoryPercent', SETTINGS_ENDPOINT),
-    intentFactPercent: readNumber(record, 'IntentFactPercent', SETTINGS_ENDPOINT),
-    intentStylePercent: readNumber(record, 'IntentStylePercent', SETTINGS_ENDPOINT),
-    learningPercent: readNumber(record, 'LearningPercent', SETTINGS_ENDPOINT),
+    intentOutputTokens: record.IntentOutputTokens === undefined ? 2048 : readNumber(record, 'IntentOutputTokens', SETTINGS_ENDPOINT),
+    agentOutputTokens: record.AgentOutputTokens === undefined ? 16384 : readNumber(record, 'AgentOutputTokens', SETTINGS_ENDPOINT),
+    learningTokens: record.LearningTokens === undefined ? 16384 : readNumber(record, 'LearningTokens', SETTINGS_ENDPOINT),
+    learningOutputTokens: record.LearningOutputTokens === undefined ? 16384 : readNumber(record, 'LearningOutputTokens', SETTINGS_ENDPOINT),
   }
 }
 

@@ -1,3 +1,4 @@
+import { RelationMap } from './relation-map'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -41,7 +42,7 @@ export function SocialPortrait({ data, botId, group, onLocate }: {
               <p className="my-1">{s.detail}</p>
               <p className="text-meta text-muted-foreground">{group && name(s.user) + ' · '}{s.kind === 'group' ? '群' : '私聊'} {s.target} · {formatDateTime(s.at)}</p>
             </div>
-            {onLocate && <Button variant="outline" size="sm" onClick={() => onLocate(s.conversation, s.message)}>定位对话</Button>}
+            {onLocate && s.message && <Button variant="outline" size="sm" onClick={() => onLocate(s.conversation, s.message)}>定位对话</Button>}
           </div>
         ))}
       </div>}
@@ -58,30 +59,7 @@ export function SocialPortrait({ data, botId, group, onLocate }: {
           ))}
         </div>
       )}
-      <section className="border-t pt-4">
-        <h3 className="font-medium">互动关系 · 近 90 天（{data.relationships.length}）</h3>
-        <p className="py-2 text-meta text-muted-foreground">{group && '仅列本群有互动的双方。'}按当前账号已授权群聊中的提及、引用和助手回复合并统计，同一天只计一次。</p>
-        {!data.relationships.length && <p className="text-muted-foreground">暂无互动记录</p>}
-        <ul className="divide-y">
-          {data.relationships.map(r => (
-            <li key={[r.user, r.peer].join('-')} className="space-y-1.5 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{name(r.user)} ↔ {name(r.peer)}</span>
-                <span className="rounded bg-muted px-2 py-1 text-meta">{r.level}</span>
-              </div>
-              <p>{r.sent + r.received} 次互动 · {r.days} 天 · {r.groups} 个群</p>
-              <p className="text-meta text-muted-foreground">{name(r.user)} 发起 {r.sent} 次 · {name(r.peer)} 发起 {r.received} 次</p>
-              {(r.help > 0 || r.humor > 0) && <p className="text-meta">主动帮忙 {r.help} 次 · 玩笑互动 {r.humor} 次</p>}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted-foreground">
-                <span>最近互动 {formatDateTime(r.last)}</span>
-                {onLocate && <Button size="sm" variant="outline" onClick={() => onLocate(r.conversation, r.message)}>
-                  {group ? '查看本群互动' : '查看互动 · 群 ' + r.group}
-                </Button>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <RelationMap rows={data.relationships} botId={botId} group={group} onLocate={onLocate} />
     </section>
   )
 }
@@ -148,11 +126,12 @@ export function EpisodeTimeline({ data, onLocate }: {
   return <section aria-label="共同经历" className="space-y-3">
     <h3 className="font-medium">共同经历</h3>
     {[...threads].map(([id, rows]) => (
-      <article key={id} className="rounded-lg border p-3 text-sm">
+      <article key={id} className="rounded-2xl border bg-muted/15 p-5 text-sm">
         <h4 className="font-medium">{rows[0].trait.split('：').slice(0, 2).join(' · ')} · {rows[0].kind === 'group' ? '群' : '私聊'} {rows[0].target}</h4>
-        <ol className="mt-2 divide-y">
+        <ol className="ml-1 mt-4 border-l border-primary/30">
           {[...rows].reverse().map(step => (
-            <li key={step.id} className="flex flex-wrap items-center gap-2 py-2">
+            <li key={step.id} className="relative flex flex-wrap items-center gap-3 py-3 pl-5">
+              <span className="absolute -left-1 size-2 rounded-full bg-primary ring-4 ring-primary/10" />
               <span className="rounded bg-muted px-2 py-1 text-meta">{step.trait.split('：')[2]}</span>
               <div className="min-w-0 flex-1 break-words">
                 <p>{step.detail}</p>

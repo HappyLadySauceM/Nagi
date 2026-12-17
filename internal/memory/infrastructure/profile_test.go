@@ -171,7 +171,7 @@ func TestPersonalProfileAdmissionAndIsolation(t *testing.T) {
 	if created, err := repo.CreateExtractionJobs(ctx, a, unregistered, 0); err != nil || created != 1 {
 		t.Fatalf("queue profile source: %d, %v", created, err)
 	}
-	batch, claimed, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxAttempts: 1, MaxMessages: 10, MaxRunes: 4000, Lease: time.Minute})
+	batch, claimed, err := repo.ClaimReadyExtractionBatch(ctx, domain.ExtractionClaimOptions{MaxAttempts: 1, Lease: time.Minute})
 	if err != nil || !claimed || len(batch.Messages) != 1 || !batch.Messages[0].ProfileLearning {
 		t.Fatalf("claim profile source: %v, %v, %v", batch, claimed, err)
 	}

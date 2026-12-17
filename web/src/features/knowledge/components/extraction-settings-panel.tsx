@@ -14,7 +14,6 @@ import { useExtractionSettings, useSaveExtractionSettings } from '../queries'
 
 const EXTRACTION_FIELDS = [
   ['concurrency', '并发数', 1, 16],
-  ['tokenBudget', '新增内容阈值（tokens）', 1024, 8192],
   ['idleMinutes', '空闲触发（分钟）', 1, 120],
   ['waitMinutes', '最长等待（分钟）', 1, 120],
   ['pollIntervalMs', '轮询间隔（毫秒）', 1, 60000],

@@ -4,21 +4,21 @@
 
 @layer base {
   :root {
-    --background: 0 0% 99%;
-    --foreground: 240 6% 10%;
+    --background: 222 33% 97%;
+    --foreground: 225 20% 12%;
     --surface: 0 0% 100%;
     --card: 0 0% 100%;
-    --card-foreground: 240 6% 10%;
+    --card-foreground: 225 20% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 6% 10%;
-    --primary: 240 6% 10%;
+    --popover-foreground: 225 20% 12%;
+    --primary: 227 69% 45%;
     --primary-foreground: 0 0% 98%;
     --secondary: 240 5% 96%;
     --secondary-foreground: 240 6% 16%;
     --muted: 240 5% 96%;
     --muted-foreground: 240 4% 42%;
     --accent: 240 5% 94%;
-    --accent-foreground: 240 6% 10%;
+    --accent-foreground: 225 20% 12%;
     --destructive: 0 72% 44%;
     --destructive-foreground: 0 0% 100%;
     --success: 152 65% 29%;
@@ -32,23 +32,23 @@
     --sidebar-foreground: 240 6% 16%;
     --sidebar-accent: 240 5% 92%;
     --sidebar-border: 240 6% 90%;
-    --radius: 0.5rem;
+    --radius: 0.78rem;
   }
 
   .dark {
-    --background: 240 10% 4%;
+    --background: 226 25% 6%;
     --foreground: 0 0% 98%;
-    --surface: 240 6% 7%;
-    --card: 240 6% 7%;
+    --surface: 225 19% 9%;
+    --card: 225 19% 9%;
     --card-foreground: 0 0% 98%;
-    --popover: 240 6% 10%;
+    --popover: 225 20% 12%;
     --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 6% 10%;
-    --secondary: 240 4% 12%;
+    --primary: 211 100% 78%;
+    --primary-foreground: 225 20% 12%;
+    --secondary: 225 15% 14%;
     --secondary-foreground: 0 0% 92%;
-    --muted: 240 4% 12%;
-    --muted-foreground: 240 5% 65%;
+    --muted: 225 15% 14%;
+    --muted-foreground: 221 14% 68%;
     --accent: 240 4% 15%;
     --accent-foreground: 0 0% 98%;
     --destructive: 0 85% 70%;
@@ -57,13 +57,13 @@
     --success-foreground: 152 60% 8%;
     --warning: 38 85% 63%;
     --warning-foreground: 32 80% 10%;
-    --border: 240 4% 16%;
+    --border: 226 15% 17%;
     --input: 240 4% 22%;
-    --ring: 240 5% 75%;
-    --sidebar: 240 8% 5%;
+    --ring: 219 95% 73%;
+    --sidebar: 225 24% 7%;
     --sidebar-foreground: 0 0% 90%;
-    --sidebar-accent: 240 4% 12%;
-    --sidebar-border: 240 4% 16%;
+    --sidebar-accent: 225 15% 14%;
+    --sidebar-border: 226 15% 17%;
   }
 
   * {
@@ -166,5 +166,72 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .console-canvas {
+    background: radial-gradient(ellipse 75% 480px at 56% -130px, rgb(110 128 255 / .105), transparent);
+  }
+  .nagi-mark {
+    background: linear-gradient(140deg,#aeebff,#9aaaff 55%,#c4a5ff);
+    color:#101321;
+    box-shadow: inset 0 1px #ffffff88, 0 4px 20px #787fff33;
+  }
+  .rail-link::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    height: 1px;
+    width: 4px;
+    background: currentColor;
+    opacity: .3;
+    transition: width 160ms, opacity 160ms;
+  }
+  .rail-link:hover::before, .rail-link[aria-current=page]::before {
+    width: 10px;
+    opacity: 1;
+    color: hsl(var(--primary));
+  }
+  .rail-link[aria-current=page] {
+    background: linear-gradient(95deg, hsl(var(--primary)/.15), #967dff0d);
+    color: hsl(var(--primary));
+  }
+  [data-slot=card] {
+    box-shadow: inset 0 1px 0 #ffffff04, 0 3px 16px #080a1805;
+  }
+  button:enabled:active { scale: .98; }
+  .tab-surface {
+    background: linear-gradient(120deg,hsl(var(--primary)/.14),#9882ff12);
+    box-shadow: inset 0 0 0 1px hsl(var(--primary)/.13);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:enabled:active { scale: none; }
+}
+
+.studio-stage {
+  background-image: radial-gradient(ellipse 37% 88% at 50% 44%, hsl(var(--primary) / .13), transparent),
+    radial-gradient(ellipse 25% 65% at 61% 65%, rgb(143 114 252 / .09), transparent);
+}
+.studio-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(hsl(var(--foreground) / .13) .8px, transparent 1px) center / 17px 17px;
+  mask-image: radial-gradient(ellipse 35% 62% at 50% 45%, black, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flow-active {
+    background-image: linear-gradient(110deg, transparent 30%, hsl(var(--primary) / .16) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: flow-stage 1.8s ease-in-out infinite;
+  }
+  @keyframes flow-stage {
+    from { background-position: 130% 0; }
+    to { background-position: -40% 0; }
   }
 }

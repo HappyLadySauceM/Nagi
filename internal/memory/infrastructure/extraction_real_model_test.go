@@ -59,7 +59,7 @@ func TestModelExtractorRealModelProbe(t *testing.T) {
 			{ID: 3, SenderID: 9003, Text: "铜版画怎么入门？", ProfileLearning: true},
 			{ID: 4, SenderID: 9004, Text: "听说有个同学喜欢爵士鼓。", ProfileLearning: true},
 		},
-		MaxRunes: 4000,
+		TokenBudget: 4096,
 	})
 	if err != nil {
 		t.Fatalf("real model extraction: %v", err)

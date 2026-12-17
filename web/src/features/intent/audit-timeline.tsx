@@ -12,9 +12,82 @@ const statuses: Record<string, string> = {
   failed: '失败', unknown: '待核查', skipped: '跳过', blocked: '已拦截',
 }
 const stages: Record<string, string> = {
-  'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
+  'memory.topics': '语义话题召回', 'worker.process': '任务执行', 'intent.decision': '参与决策', 'agent.context': '准备上下文与媒体', 'agent.generation': '生成回复',
   'agent.material_use': '送达后的取材记录', 'tool.execute': '调用工具', 'outbound.deliver': '尝试投递到 QQ',
   'media.voice.transcribe': '转写语音', 'media.voice.synthesize': '合成语音',
+}
+
+const recallOutcomes: Record<string, string> = {
+  direct_after_timeout: '语义超时，已核实直接证据', direct_after_failure: '降级命中', interrupted: '流式响应中断', canceled: '已取消', matched: '已命中', empty: '无候选', no_match: '无匹配', timeout: '召回超时', unavailable: '召回服务不可用',
+  denied: '敏感内容已跳过', invalid: '结果无效', stale: '来源失效', truncated: '模型输出达到上限', budget: '输入预算不足', ambiguous: '人物不明确',
+}
+
+const routeNames: Record<string, string> = {
+  quote: '直接引用', person: '人物', continuation: '追问', literal: '原文词项',
+  concept: '语义扩展', session: '当前会话', relation: '多人互动',
+}
+
+const recallFailures: Record<string, string> = {
+  build_timeout: '构建上下文超时', first_timeout: '等待首个有效片段超时',
+  idle_timeout: '片段间空闲超时', total_timeout: '召回总预算耗尽',
+  model_timeout: '模型请求超时', interrupted: '流式响应中断',
+  canceled: '请求取消', truncated: '输出被截断', invalid: '结果校验失败',
+}
+
+const recallSteps: Record<string, string> = {
+  identity: '人物核实', retrieve: '检索与取证', sort: '候选排序',
+  prompt: '提示词组装', build: '构建合计', request: '发起请求（距开始）',
+  first: '首个有效片段', reason: '首个推理片段', text: '首个正文片段',
+  stream: '流结束', restore: '证据复核',
+}
+
+function RecallTiming({ data }: { data: Record<string, unknown> }) {
+  const times = data.timings
+  if (!isRecord(times)) return null
+  const failure = recallFailures[String(data.failure)]
+  const fallback = data.fallback === 'person_entity' ? '人物与明确实体' : routeNames[String(data.fallback)]
+  const span = (start: string, end: string) =>
+    typeof times[start] === 'number' && typeof times[end] === 'number'
+      ? (Number(times[end]) - Number(times[start])) + ' ms'
+      : '未报告'
+  return <div className="space-y-2 border-t pt-2 text-xs">
+    {failure && <p className="text-amber-500">{failure} · {fallback && Number(data.hits) > 0 ? '降级依据为' + fallback : '未采用降级证据'}</p>}
+    <p className="text-muted-foreground">首片段与流结束均从发起模型请求时计时</p>
+    <dl className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+      {Object.entries(recallSteps).map(([key, title]) => typeof times[key] === 'number' &&
+        <div key={key} className="flex flex-wrap justify-between gap-1 rounded bg-muted/50 p-2">
+          <dt>{title}</dt><dd className="font-mono tabular-nums">{Number(times[key])} ms</dd>
+        </div>)}
+    </dl>
+    {typeof times.stream === 'number' && <>
+      <p>可见推理跨度 {span('reason', 'lastReason')} · 正文跨度 {span('text', 'lastText')}</p>
+      <p>输入 {Number(data.inputTokens) || '未报告'} · 输出 {Number(data.outputTokens) || '未报告'} · 推理 {Number(data.reasoningTokens) || '未报告'} Tokens</p>
+    </>}
+  </div>
+}
+
+function TopicRecall({ data }: { data: Record<string, unknown> }) {
+  const sources = Array.isArray(data.sources) ? data.sources.filter(isRecord) : []
+  return <section className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
+    <h4 className="font-medium">语义话题召回 · {recallOutcomes[String(data.outcome)] ?? '未记录'}</h4>
+    <p>{data.phase === 'intent' ? '意图判断前' : data.phase === 'explore' ? '主动补查 · 第 ' + Number(data.round) + ' 轮' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
+    <p className="text-muted-foreground">{String(data.model ?? '')} · {data.tokens ? String(data.tokens) + ' Tokens' : '用量未返回'}</p>
+    <RecallTiming data={data} />
+    {isRecord(data.routes) && <div className="space-y-2 border-t pt-2">
+      <div className="flex flex-wrap gap-2">
+        {Object.entries(data.routes).map(([name, count]) => <span key={name} className="rounded-md border px-2 py-1 tabular-nums">
+          {routeNames[name] ?? name} {Number(count)}
+        </span>)}
+      </div>
+      <p>候选输入估算 {tokens(Number(data.used))} / {tokens(Number(data.budget))} Tokens · 各路命中可重叠</p>
+      <p className="text-muted-foreground">人物不符 {Number(data.excluded)} 个话题 · 无效来源 {Number(data.filtered)} 条 · 预算或证据不足 {Math.max(0, Number(data.pool) - Number(data.candidates))} 个话题</p>
+    </div>}
+    {Array.from(new Set(sources.map(s => s.Root))).map(root => <details key={String(root)}>
+      <summary className="cursor-pointer">话题 #{String(root)} · 查看来源</summary>
+      {sources.filter(s => s.Root === root).map(s => <p key={String(s.ID)} className="mt-1 break-all">#{String(s.ID)} · {String(s.Speaker)} · {String(s.Text)}</p>)}
+    </details>)}
+    {Number(data.hits) > 0 && !sources.length && <p>当前无法查看来源</p>}
+  </section>
 }
 
 const memoryOutcomes: Record<string, string> = {
@@ -186,6 +259,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
             const finishedAt = readOptionalString(event, 'FinishedAt', endpoint)
             const elapsed = startedAt && finishedAt ? Date.parse(finishedAt) - Date.parse(startedAt) : NaN
             return {
+              topics: stage === 'memory.topics' ? output : undefined,
               id: readString(event, 'ID', endpoint), stage,
               status, error: readString(event, 'ErrorCode', endpoint, ''),
               startedAt, durationMs: Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
@@ -222,12 +296,13 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
     const events = (query.data ?? [])
       .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
       .flatMap(run => run.events)
-      .filter(event => event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
+      .filter(event => event.topics || event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
     const hasSubjectMaterials = events.some(event => event.subjectMaterials)
     return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
       <h3 className="font-semibold">回复取材记录</h3>
       {!hasSubjectMaterials && <p className="text-muted-foreground">此记录未保存按人取材状态。</p>}
       {events.map(event => <div className="space-y-2" key={event.id}>
+        {event.topics && <TopicRecall data={event.topics} />}
         {event.budget && <p className="text-muted-foreground">{event.budget}</p>}
         {event.historyIds.length > 0 && <details>
           <summary className="cursor-pointer">历史消息来源</summary>
@@ -253,6 +328,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
         <p>{stages[event.stage] ?? event.stage} · {statuses[event.status] ?? event.status}{event.error ? ` · ${event.error}` : ''}</p>
         {event.startedAt && <time className="text-xs text-muted-foreground" dateTime={event.startedAt}>{formatDateTime(event.startedAt)}</time>}
         {event.durationMs !== undefined && <span className="text-xs text-muted-foreground"> · {event.durationMs} ms</span>}
+        {event.topics && <TopicRecall data={event.topics} />}
         {event.stage === 'agent.generation' && (event.model || event.inputUsage !== undefined || event.outputUsage !== undefined) &&
           <p>{[event.model, event.inputUsage === undefined ? '' : `输入 ${event.inputUsage} token`, event.outputUsage === undefined ? '' : `输出 ${event.outputUsage} token`].filter(Boolean).join(' · ')}</p>}
         {event.stage === 'agent.context' && event.historyIds.length > 0 && <p>历史消息 ID {event.historyIds.join('、')}</p>}

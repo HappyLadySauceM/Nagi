@@ -243,20 +243,10 @@ export interface SettingsRole {
 export interface SettingsContext {
   intentTokens: number
   agentTokens: number
-  compressionEnabled: boolean
-  compressionThresholdPercent: number
-  compressionTargetPercent: number
-  recentPercent: number
-  summaryPercent: number
-  factPercent: number
-  stagePercent: number
-  episodePercent: number
-  portraitPercent: number
-  relationPercent: number
-  intentHistoryPercent: number
-  intentFactPercent: number
-  intentStylePercent: number
-  learningPercent: number
+  intentOutputTokens: number
+  agentOutputTokens: number
+  learningTokens: number
+  learningOutputTokens: number
 }
 
 /** Intent pipeline section of the system settings. Connection fields mirror the model catalogue. */
@@ -408,6 +398,8 @@ export interface KnowledgeMemorySummary {
 
 export interface KnowledgeExtractionSummary {
   enabled: boolean
+  indexTotal?: number
+  indexPending?: number
   pendingJobs: number
   processingJobs: number
   failedJobs: number
@@ -435,6 +427,11 @@ export interface ExtractionJob {
   batchSize: number
   inputTokens: number
   signals: number
+  threadCount: number
+  continued: number
+  rejected: number
+  imageCount: number
+  imagesRead: number
   id: string
   botId: number
   conversationId: string

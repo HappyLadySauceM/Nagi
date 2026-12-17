@@ -88,7 +88,8 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			"Archived":   summary.Memories.Archived,
 		},
 		"Extraction": map[string]any{
-			"Enabled":        extractionEnabled,
+			"Enabled":    extractionEnabled,
+			"IndexTotal": summary.Extraction.IndexTotal, "IndexPending": summary.Extraction.IndexPending,
 			"PendingJobs":    summary.Extraction.PendingJobs,
 			"ProcessingJobs": summary.Extraction.ProcessingJobs,
 			"FailedJobs":     summary.Extraction.FailedJobs,

@@ -11,6 +11,7 @@ import (
 	intentcontracts "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	mediacontracts "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	outbound "github.com/HappyLadySauceM/Nagi/internal/outbound/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
@@ -49,15 +50,17 @@ const agentName = "nagi_replier"
 // Config 配置运行时。BaseURL 指向任意 OpenAI 兼容端点；
 // Timeout 限制单次 HTTP 调用，MaxOutputTokens 限制单条回复。
 type Config struct {
-	HTTPHeaders           map[string]string
-	ProviderDefaultOutput bool
-	Thinking              bool
-	ReasoningEffort       string
-	ContextWindow         int
-	BaseURL               string
-	APIKey                string
-	Model                 string
-	MaxOutputTokens       int
+	HTTPHeaders                 map[string]string
+	ProviderDefaultOutput       bool
+	Thinking                    bool
+	ReasoningEffort             string
+	DisabledReasoningEffort     string
+	OmitDisabledReasoningEffort bool
+	ContextWindow               int
+	BaseURL                     string
+	APIKey                      string
+	Model                       string
+	MaxOutputTokens             int
 	// Timeout bounds one whole run; HTTPTimeout bounds a single model call.
 	// Timeout 限制整次运行；HTTPTimeout 限制单次模型调用。
 	Timeout     time.Duration
@@ -153,12 +156,10 @@ func NewRuntime(ctx context.Context, cfg Config) (*Runtime, error) {
 	derivedTransport.Base = guardedModelTransport{endpoint: endpoint, model: cfg.Model, dial: (&net.Dialer{}).DialContext}
 	modelTransport := consentAwareModelTransport{ordinary: observedTransport, derived: derivedTransport}
 	builder := func(ctx context.Context, maxTokens int) (model.BaseModel[*einoschema.Message], error) {
-		effort := cfg.ReasoningEffort
-		if !cfg.Thinking {
-			effort = "none"
-		} else if effort == "" {
-			effort = "medium"
-		}
+		effort := (models.Profile{
+			Thinking: cfg.Thinking, ReasoningEffort: cfg.ReasoningEffort,
+			DisabledReasoningEffort: cfg.DisabledReasoningEffort, OmitDisabledReasoningEffort: cfg.OmitDisabledReasoningEffort,
+		}).EffectiveReasoningEffort()
 		tokenLimit := &maxTokens
 		if cfg.ProviderDefaultOutput && maxTokens <= 0 {
 			tokenLimit = nil
@@ -296,8 +297,11 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	}
 	var peak atomic.Int64
 	meter := contextbudget.For(r.cfg.Model)
-	window := contextbudget.Window(req.ContextTokens, r.cfg.ContextWindow)
+	window := contextbudget.Window(0, r.cfg.ContextWindow)
 	budget := contextbudget.Input(window, req.MaxOutputTokens)
+	if req.ContextTokens > 0 {
+		budget = min(budget, req.ContextTokens)
+	}
 	agent, err := adk.NewChatModelAgent(runCtx, &adk.ChatModelAgentConfig{
 		Name:          agentName,
 		Model:         chatModel,
@@ -354,7 +358,21 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if err != nil {
 		return contracts.Result{}, fmt.Errorf("agent: build eino agent: %w", err)
 	}
-	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: req.PlainReply})
+	onText := req.OnText
+	stream := req.PlainReply
+	if req.OnDraft != nil && exposed == 0 && !hasImages && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
+		stream = true
+		onText = func(chunk string) error {
+			if req.OnText != nil {
+				if err := req.OnText(chunk); err != nil {
+					return err
+				}
+			}
+			req.OnDraft(chunk)
+			return nil
+		}
+	}
+	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: stream})
 
 	opts := make([]adk.AgentRunOption, 0, 3)
 	type replyDelivered string
@@ -407,6 +425,16 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			break
 		}
 		if event.Err != nil {
+			// A provider may explicitly reject streaming. Retry only before any generated content or tool call.
+			// 仅在服务明确拒绝流式且尚未生成正文、未使用工具时重试普通请求。
+			detail := strings.ToLower(event.Err.Error())
+			if stream && !req.PlainReply && !answered && result.FirstTextAt.IsZero() && runCtx.Err() == nil && strings.Contains(detail, "stream") && (strings.Contains(detail, "unsupported") || strings.Contains(detail, "not support")) {
+				stream = false
+				onText = nil
+				runner = adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent})
+				iterator = runner.Run(runCtx, toSchemaMessages(req.Messages), opts...)
+				continue
+			}
 			return contracts.Result{}, privateRuntimeError(event.Err)
 		}
 		if req.FinishAfterTools != nil && event.Action != nil && event.Action.Interrupted != nil {
@@ -422,7 +450,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
-		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt, req.OnText)
+		message, outErr := materialize(event.Output.MessageOutput, &result.FirstTextAt, onText)
 		if outErr != nil {
 			var delivery replyDeliveryError
 			if errors.As(outErr, &delivery) {
@@ -433,7 +461,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		if message == nil || message.Role != einoschema.Assistant {
 			continue
 		}
-		if req.PlainReply && event.Output.MessageOutput.IsStreaming &&
+		if stream && event.Output.MessageOutput.IsStreaming &&
 			(message.ResponseMeta == nil || message.ResponseMeta.FinishReason != "stop") {
 			return contracts.Result{FirstTextAt: result.FirstTextAt}, fmt.Errorf("agent: plain reply stream did not finish a complete response")
 		}

@@ -1,3 +1,5 @@
+import { useId } from "react"
+import { motion } from "motion/react"
 import type { KeyboardEvent } from 'react'
 import { LayoutDashboard, ScrollText, Settings2, UsersRound } from 'lucide-react'
 import type { MemorySearch } from '../../../lib/search-params'
@@ -23,6 +25,7 @@ interface MemoryTabsProps {
  * 知识与记忆的视图共用一个 URL 参数，刷新或分享后可恢复同一入口。
  */
 export function MemoryTabs({ tab, onTabChange }: MemoryTabsProps) {
+  const group = useId()
   const keyNavigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = TABS.findIndex(({ value }) => value === tab)
     const destination = {
@@ -58,12 +61,13 @@ export function MemoryTabs({ tab, onTabChange }: MemoryTabsProps) {
             tabIndex={active ? 0 : -1}
             onClick={() => onTabChange(value)}
             className={cn(
-              'flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-body transition-colors duration-150',
+              'relative isolate flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-body transition-colors duration-150',
               active
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'text-primary'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
+            {active && <motion.span aria-hidden layoutId={group} className="tab-surface absolute inset-0 -z-10 rounded-lg" transition={{ type: "spring", stiffness: 425, damping: 28 }} />}
             <Icon className="size-4" aria-hidden />
             {label}
           </button>

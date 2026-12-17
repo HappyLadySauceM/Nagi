@@ -128,6 +128,7 @@ func Run(ctx context.Context, opts options.Options) error {
 		svcCtx.InboundArchive = rt.InboundArchive
 	}
 	svcCtx.Tools = rt.Tools
+	svcCtx.Drafts = rt.Drafts
 	svcCtx.Decisions = rt.Decisions
 	svcCtx.IntentSimulator = rt.IntentSimulator
 	svcCtx.Prompts = rt.Prompts

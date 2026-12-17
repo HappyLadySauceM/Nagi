@@ -105,6 +105,18 @@ func (f BotAccountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BotAccountMutation", m)
 }
 
+// The ConsoleActivityFunc type is an adapter to allow the use of ordinary
+// function as ConsoleActivity mutator.
+type ConsoleActivityFunc func(context.Context, *ent.ConsoleActivityMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ConsoleActivityFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ConsoleActivityMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ConsoleActivityMutation", m)
+}
+
 // The ContactFunc type is an adapter to allow the use of ordinary
 // function as Contact mutator.
 type ContactFunc func(context.Context, *ent.ContactMutation) (ent.Value, error)
@@ -739,6 +751,18 @@ func (f QQGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, err
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.QQGroupMutation", m)
+}
+
+// The RecallDocumentFunc type is an adapter to allow the use of ordinary
+// function as RecallDocument mutator.
+type RecallDocumentFunc func(context.Context, *ent.RecallDocumentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f RecallDocumentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.RecallDocumentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.RecallDocumentMutation", m)
 }
 
 // The ScopeMemoryAuthorizationEventFunc type is an adapter to allow the use of ordinary

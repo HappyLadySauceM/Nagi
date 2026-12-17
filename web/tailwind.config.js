@@ -63,12 +63,10 @@ export default {
       },
       fontSize: {
         xs: ['13px', { lineHeight: '1.5' }],
-        sm: ['16px', { lineHeight: '1.5' }],
-        // Semantic scale: small text never drops below 13px, body stays at 16px.
-        // 语义字号：辅助文字不小于 13px，正文固定 16px。
+        sm: ['14px', { lineHeight: '1.5' }],
         caption: ['13px', { lineHeight: '1.5' }],
         meta: ['14px', { lineHeight: '1.55' }],
-        body: ['16px', { lineHeight: '1.65' }],
+        body: ['15px', { lineHeight: '1.65' }],
         title: ['20px', { lineHeight: '1.3' }],
         display: ['28px', { lineHeight: '1.15' }],
       },

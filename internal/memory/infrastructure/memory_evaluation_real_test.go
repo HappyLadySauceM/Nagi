@@ -93,7 +93,7 @@ func TestMemoryRealModelEvaluation(t *testing.T) {
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			start := time.Now()
-			candidates, err := extractor.Extract(ctx, domain.ExtractionRequest{Scope: scope, Messages: fixture.messages, MaxRunes: 4000})
+			candidates, err := extractor.Extract(ctx, domain.ExtractionRequest{Scope: scope, Messages: fixture.messages, TokenBudget: 4096})
 			if err != nil {
 				t.Fatalf("real extraction failed after %s", time.Since(start).Round(time.Millisecond))
 			}

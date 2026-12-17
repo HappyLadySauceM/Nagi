@@ -12,18 +12,25 @@ var TraitDimensions = map[string]string{
 }
 
 type TopicLine struct {
+	PlatformID int64 `json:",omitempty"`
+	At         int64 `json:",omitempty"`
 	ID, Sender int64
 	Text       string
 	PriorFact  string
+	Thread     int64  `json:",omitempty"`
+	Topic      string `json:",omitempty"`
 }
 type Signal struct {
 	Source, Root                              int64
 	Trait, Detail, Scene, Topic, Action, Fact string
 }
 type TopicAnalysis struct {
-	Background  []TopicLine
-	Signals     []Signal
-	Initialized bool
-	Compact     bool
-	Tokens      int
+	ThreadCount, Continued, ImageCount, ImagesRead int
+	Rejected                                       int
+	Titles                                         map[int64]string
+	Roots                                          map[int64]int64
+	Background                                     []TopicLine
+	Signals                                        []Signal
+	Initialized                                    bool
+	Tokens                                         int
 }

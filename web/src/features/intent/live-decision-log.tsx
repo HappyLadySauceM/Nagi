@@ -4,13 +4,13 @@ import { Link } from '@tanstack/react-router'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { FeedbackState } from '../../components/feedback-state'
-import { ApiError } from '../../lib/api/client'
+import { conversationName } from './activity'
 import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { formatDateTime } from '../../lib/format'
 import { DecisionDetailSheet } from './flow/decision-detail-sheet'
 import { reasonText } from './flow/reason-text'
-import { compareRunRows, rowKey, stageLabel, type RunRow } from './live-decision-data'
+import { decisionHistoryClosed, compareRunRows, rowKey, stageLabel, type RunRow } from './live-decision-data'
 import { useLiveDecisions } from './use-live-decisions'
 
 const states: Record<string, string> = { running: '判断中', completed: '已结束', failed: '失败', interrupted: '中断', unknown: '历史记录 · 实时证据未知' }
@@ -18,14 +18,10 @@ const decisions: Record<string, string> = { reply: '回复', silent: '沉默', d
 const pageSize = 24
 const recentSize = 8
 
-export function decisionHistoryClosed(error: unknown) {
-  return error instanceof ApiError && error.message === 'decision history unavailable'
-}
-
 type SelectRow = (key: string, trigger: HTMLButtonElement | null) => void
 type LeaveRow = (key: string) => void
 
-const RunTableRow = memo(function RunTableRow({ row, recent, onSelect, onLeave }: { row: RunRow; recent: boolean; onSelect: SelectRow; onLeave: LeaveRow }) {
+const RunTableRow = memo(function RunTableRow({ row, label, recent, onSelect, onLeave }: { row: RunRow; label?:string; recent: boolean; onSelect: SelectRow; onLeave: LeaveRow }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const events = row.events
   const last = events.at(-1)
@@ -40,7 +36,10 @@ const RunTableRow = memo(function RunTableRow({ row, recent, onSelect, onLeave }
       <Button ref={trigger} className="h-auto min-h-9 max-w-56 justify-start px-2 text-left" variant="ghost" type="button"
         onBlur={() => onLeave(key)} aria-haspopup="dialog" aria-label={row.decisionId ? `查看决策 ${row.decisionId} · ${row.conversationId}` : `查看运行 ${row.conversationId}`}
       >
-        <span className="truncate font-mono">{row.conversationId}</span>
+        <span className="min-w-0">
+          {label && <span className="block truncate">{label}</span>}
+          <span title={row.conversationId} className="block truncate font-mono text-caption text-muted-foreground">{row.conversationId}</span>
+        </span>
       </Button>
     </TableCell>
     {!recent && <>
@@ -92,11 +91,15 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
 
   const byKey = new Map(live.view?.rows.map(row => [rowKey(row), row]))
   const current = byKey.get(selected)
+  const names = new Map<string,string>()
+  for (const event of live.view?.activity ?? []) {
+    if(!names.has(event.Conversation)) names.set(event.Conversation, conversationName(event))
+  }
   const dated = live.view ? [...live.view.rows].sort(compareRunRows) : []
   const all = live.view?.history?.map(row => byKey.get(rowKey(row)) ?? row) ?? dated
   const shown = recent
     ? all.filter(row => row.decisionId > 0)
-    : all.filter(row => row.conversationId.includes(conversation.trim()) && (reasonText(row.reason).includes(reason.trim()) || row.reason.includes(reason.trim())))
+    : all.filter(row => (row.conversationId.includes(conversation.trim()) || names.get(row.conversationId)?.includes(conversation.trim())) && (reasonText(row.reason).includes(reason.trim()) || row.reason.includes(reason.trim())))
   const first = Math.min(offset, Math.max(0, Math.ceil(shown.length / pageSize) - 1) * pageSize)
   const page = recent ? shown.slice(0, recentSize) : shown.slice(first, first + pageSize)
   const anchor = byKey.get(selection.key)
@@ -105,6 +108,16 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
     : page
   const hasFilters = Boolean(conversation.trim() || reason.trim())
   return <>
+    {recent && dated.some(row=>row.state==='running') && (
+      <section aria-label="正在判断" className="space-y-2 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+        <h2 className="font-medium">正在判断</h2>
+        {dated.filter(row=>row.state==='running').map(row=>
+          <button key={rowKey(row)} type="button" className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-card" onClick={e=>select(rowKey(row),e.currentTarget)}>
+            <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse"/>
+            <span className="flex-1 truncate">{names.get(row.conversationId) || row.conversationId}</span>
+            <span className="text-meta text-primary">{row.events.length ? stageLabel(row.events[row.events.length-1]) : '已开始'}</span>
+          </button>)}
+      </section>)}
     {renderSummary?.(live)}
     <section className="space-y-3" aria-label={title}>
       <header className="flex items-center justify-between gap-3">
@@ -116,7 +129,7 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
         : <FeedbackState compact={recent} variant="error" title={`暂无法读取${recent ? title : '决策记录'}`} error={live.error} onRetry={live.reset} />)
         : <p role="status" className="py-3 text-sm text-muted-foreground">{recent ? '正在读取最近决策…' : '正在核验实时连接…'}</p>) : <>
         {!recent && <div className="flex flex-wrap items-center gap-2">
-          <Input className="w-full sm:w-56" aria-label="会话 ID" placeholder="按会话 ID 筛选" value={conversation}
+          <Input className="w-full sm:w-56" aria-label="会话 ID" placeholder="按会话名称或 ID 筛选" value={conversation}
             onChange={event => { setConversation(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
           <Input className="w-full sm:w-56" aria-label="原因筛选" placeholder="按原因筛选" value={reason}
             onChange={event => { setReason(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
@@ -131,7 +144,7 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
               <TableHead>结论</TableHead><TableHead>原因</TableHead><TableHead>时间</TableHead>
               <TableHead><span className="sr-only">详情</span></TableHead>
             </TableRow></TableHeader>
-            <TableBody>{visible.map(row => <RunTableRow key={rowKey(row)} row={row} recent={recent} onSelect={select} onLeave={leave} />)}</TableBody>
+            <TableBody>{visible.map(row => <RunTableRow key={rowKey(row)} row={row} label={names.get(row.conversationId)} recent={recent} onSelect={select} onLeave={leave} />)}</TableBody>
           </Table>
         </div> : <FeedbackState compact={recent} variant="empty" title={hasFilters ? '已加载记录没有匹配项' : '还没有决策记录'} />}
         {!recent && <div className="flex flex-wrap gap-2">

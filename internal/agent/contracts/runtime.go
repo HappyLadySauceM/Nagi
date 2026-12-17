@@ -27,7 +27,10 @@ type Request struct {
 	DisableTools bool
 	// OnText observes incremental assistant prose synchronously during a plain reply.
 	// OnText 在普通回复期间同步接收增量正文。
-	OnText            func(string) error
+	OnText func(string) error
+	// OnDraft observes only isolated assistant text, never tool messages.
+	// OnDraft 只观察可独立识别的助手正文，不接收工具消息。
+	OnDraft           func(string)
 	CapabilitiesKnown bool
 	ModelImages       bool
 	ModelTools        bool

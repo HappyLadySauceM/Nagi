@@ -155,3 +155,33 @@ func TestMatchingCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestRecallStreamSettings(t *testing.T) {
+	for _, tc := range []struct {
+		p    models.Profile
+		want string
+	}{
+		{models.Profile{}, "none"},
+		{models.Profile{DisabledReasoningEffort: "no_think"}, "no_think"},
+		{models.Profile{DisabledReasoningEffort: "custom"}, "custom"},
+		{models.Profile{OmitDisabledReasoningEffort: true}, ""},
+		{models.Profile{Thinking: true, ReasoningEffort: "high", OmitDisabledReasoningEffort: true, PlainReplyReasoningEffort: "low"}, "high"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req map[string]any
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req["stream"] != true {
+				t.Error("missing stream")
+			}
+			if got, ok := req["reasoning_effort"]; ok != (tc.want != "") || ok && got != tc.want {
+				t.Errorf("effort=%v want %q", got, tc.want)
+			}
+			fmt.Fprintln(w, `data: {"choices":[{"delta":{"reasoning_content":"private","content":"OK"},"finish_reason":"stop"}]}`)
+		}))
+		tc.p.BaseURL = server.URL
+		notice, err := (HTTPTester{Client: server.Client()}).ProbeRecall(t.Context(), models.Resolved{Profile: tc.p})
+		server.Close()
+		if err != nil || strings.Contains(notice, "private") || strings.Contains(notice, "关闭") == tc.p.Thinking {
+			t.Fatal(notice, err)
+		}
+	}
+}

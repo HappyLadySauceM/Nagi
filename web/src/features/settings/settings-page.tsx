@@ -214,7 +214,7 @@ export function SettingsPage() {
     <div className="space-y-4 pb-4">
       <PageHeader
         title="系统配置"
-        description="管理模型、凭证、运行限制与消息留存；意图行为在“意图识别”中调整。"
+        description="管理模型、凭证、运行限制和消息留存。意图与上下文可在 Agent 配置中调整。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={data.credentials.ai ? 'success' : 'warning'}>

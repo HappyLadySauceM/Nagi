@@ -141,12 +141,12 @@ func (w *DigestWorker) process(ctx context.Context) error {
 		return err
 	}
 	meter := contextbudget.For(p.Model)
-	window := contextbudget.Window(config.AgentTokens, p.ContextWindow)
-	output := contextbudget.Share(contextbudget.Input(window, p.MaxOutputTokens), config.SummaryPercent)
+	input, capOutput := config.Reply(p.ContextWindow, p.MaxOutputTokens)
+	output := min(capOutput, contextbudget.Share(input, config.SummaryPercent))
 	if p.MaxOutputTokens > 0 {
 		output = min(output, p.MaxOutputTokens)
 	}
-	limit := contextbudget.Input(window, output) - 1024
+	limit := input - 1024
 	var prompt strings.Builder
 	prompt.WriteString(prior)
 	used := meter.Count(prior)

@@ -31,6 +31,16 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 	if !ok {
 		return domain.ProfileConsoleDetail{}, domain.ErrProfileConsoleUnavailable
 	}
+	if query.View == "topics" {
+		reader, ok := s.repo.(socialConsole)
+		if !ok {
+			return domain.ProfileConsoleDetail{}, domain.ErrProfileConsoleUnavailable
+		}
+		view, err := reader.SocialProfile(ctx, query, "")
+		detail := domain.ProfileConsoleDetail{Social: &view}
+		detail.Items = []domain.ProfileConsoleEntry{}
+		return detail, err
+	}
 	detail, err := repo.ProfileDetail(ctx, query)
 	if query.View == "archived" {
 		return detail, err
@@ -43,7 +53,7 @@ func (s *Service) ProfileDetail(ctx context.Context, query domain.ProfileConsole
 	if readErr != nil {
 		return detail, readErr
 	}
-	if len(social.Observations)+len(social.Revisions)+len(social.Relationships) == 0 {
+	if len(social.Topics)+len(social.Observations)+len(social.Revisions)+len(social.Relationships) == 0 {
 		return detail, err
 	}
 	if query.View == "portrait" {

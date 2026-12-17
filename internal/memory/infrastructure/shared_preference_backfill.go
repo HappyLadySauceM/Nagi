@@ -48,7 +48,7 @@ func (r *Repo) ClaimSharedPreferenceReview(ctx context.Context, revision int64) 
     LIMIT 1 FOR UPDATE OF m SKIP LOCKED
  ), claim AS (
     INSERT INTO memory_shared_preferences(id,memory_id,fact_version,source_message_id,authorization_event_id,retry_after)
-    SELECT $2,memory_id,authorization_version,source_id,authorization_event_id,statement_timestamp()+interval '5 minutes' FROM candidate
+    SELECT $2,memory_id,authorization_version,source_id,authorization_event_id,statement_timestamp()+interval '6 minutes' FROM candidate
     ON CONFLICT(memory_id) DO UPDATE SET retry_after=EXCLUDED.retry_after
     WHERE NOT memory_shared_preferences.disabled AND memory_shared_preferences.retry_after<=clock_timestamp()
     RETURNING memory_id,retry_after
@@ -127,7 +127,7 @@ func (e *ModelExtractor) ReviewSharedPreference(ctx context.Context, item domain
 	if err != nil {
 		return decision, err
 	}
-	items, err := verifyPersonalAttributions(ctx, model, resolved.Profile.Model, payload, []domain.ExtractionSourceMessage{item.Source},
+	items, err := verifyPersonalAttributions(ctx, model, resolved.Profile.Model, 4096, payload, []domain.ExtractionSourceMessage{item.Source},
 		[]domain.ExtractionCandidate{{Subject: "sender", SourceMessageID: item.Source.ID, Content: item.Content,
 			Learning: &domain.LearningProposal{Kind: domain.EvidenceSelfReport, Action: "remember", Evidence: item.Evidence}}}, refresh)
 	if err != nil || len(items) != 1 {

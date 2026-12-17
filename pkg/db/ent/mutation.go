@@ -20,6 +20,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/consoleactivity"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
@@ -74,6 +75,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/recalldocument"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/sendscopeselection"
@@ -98,6 +100,7 @@ const (
 	TypeAgentRunBudget                = "AgentRunBudget"
 	TypeAgentSendingPolicy            = "AgentSendingPolicy"
 	TypeBotAccount                    = "BotAccount"
+	TypeConsoleActivity               = "ConsoleActivity"
 	TypeContact                       = "Contact"
 	TypeConversation                  = "Conversation"
 	TypeConversationDigest            = "ConversationDigest"
@@ -151,6 +154,7 @@ const (
 	TypePersonalProfileObservation    = "PersonalProfileObservation"
 	TypePrivateSourceRecall           = "PrivateSourceRecall"
 	TypeQQGroup                       = "QQGroup"
+	TypeRecallDocument                = "RecallDocument"
 	TypeScopeMemoryAuthorizationEvent = "ScopeMemoryAuthorizationEvent"
 	TypeScopePolicy                   = "ScopePolicy"
 	TypeSendScopeSelection            = "SendScopeSelection"
@@ -9486,6 +9490,951 @@ func (m *BotAccountMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown BotAccount edge %s", name)
+}
+
+// ConsoleActivityMutation represents an operation that mutates the ConsoleActivity nodes in the graph.
+type ConsoleActivityMutation struct {
+	config
+	op              Op
+	typ             string
+	id              *int64
+	bot_id          *int64
+	addbot_id       *int64
+	conversation_id *uuid.UUID
+	message_id      *int64
+	addmessage_id   *int64
+	job_id          *int64
+	addjob_id       *int64
+	resource        *string
+	kind            *string
+	state           *string
+	budget          *jsontext.Value
+	appendbudget    jsontext.Value
+	occurred_at     *time.Time
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*ConsoleActivity, error)
+	predicates      []predicate.ConsoleActivity
+}
+
+var _ ent.Mutation = (*ConsoleActivityMutation)(nil)
+
+// consoleactivityOption allows management of the mutation configuration using functional options.
+type consoleactivityOption func(*ConsoleActivityMutation)
+
+// newConsoleActivityMutation creates new mutation for the ConsoleActivity entity.
+func newConsoleActivityMutation(c config, op Op, opts ...consoleactivityOption) *ConsoleActivityMutation {
+	m := &ConsoleActivityMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeConsoleActivity,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withConsoleActivityID sets the ID field of the mutation.
+func withConsoleActivityID(id int64) consoleactivityOption {
+	return func(m *ConsoleActivityMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ConsoleActivity
+		)
+		m.oldValue = func(ctx context.Context) (*ConsoleActivity, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ConsoleActivity.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withConsoleActivity sets the old ConsoleActivity of the mutation.
+func withConsoleActivity(node *ConsoleActivity) consoleactivityOption {
+	return func(m *ConsoleActivityMutation) {
+		m.oldValue = func(context.Context) (*ConsoleActivity, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ConsoleActivityMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ConsoleActivityMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ConsoleActivity entities.
+func (m *ConsoleActivityMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ConsoleActivityMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ConsoleActivityMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ConsoleActivity.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *ConsoleActivityMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *ConsoleActivityMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *ConsoleActivityMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *ConsoleActivityMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *ConsoleActivityMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *ConsoleActivityMutation) SetConversationID(u uuid.UUID) {
+	m.conversation_id = &u
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *ConsoleActivityMutation) ConversationID() (r uuid.UUID, exists bool) {
+	v := m.conversation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldConversationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *ConsoleActivityMutation) ResetConversationID() {
+	m.conversation_id = nil
+}
+
+// SetMessageID sets the "message_id" field.
+func (m *ConsoleActivityMutation) SetMessageID(i int64) {
+	m.message_id = &i
+	m.addmessage_id = nil
+}
+
+// MessageID returns the value of the "message_id" field in the mutation.
+func (m *ConsoleActivityMutation) MessageID() (r int64, exists bool) {
+	v := m.message_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMessageID returns the old "message_id" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldMessageID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMessageID: %w", err)
+	}
+	return oldValue.MessageID, nil
+}
+
+// AddMessageID adds i to the "message_id" field.
+func (m *ConsoleActivityMutation) AddMessageID(i int64) {
+	if m.addmessage_id != nil {
+		*m.addmessage_id += i
+	} else {
+		m.addmessage_id = &i
+	}
+}
+
+// AddedMessageID returns the value that was added to the "message_id" field in this mutation.
+func (m *ConsoleActivityMutation) AddedMessageID() (r int64, exists bool) {
+	v := m.addmessage_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearMessageID clears the value of the "message_id" field.
+func (m *ConsoleActivityMutation) ClearMessageID() {
+	m.message_id = nil
+	m.addmessage_id = nil
+	m.clearedFields[consoleactivity.FieldMessageID] = struct{}{}
+}
+
+// MessageIDCleared returns if the "message_id" field was cleared in this mutation.
+func (m *ConsoleActivityMutation) MessageIDCleared() bool {
+	_, ok := m.clearedFields[consoleactivity.FieldMessageID]
+	return ok
+}
+
+// ResetMessageID resets all changes to the "message_id" field.
+func (m *ConsoleActivityMutation) ResetMessageID() {
+	m.message_id = nil
+	m.addmessage_id = nil
+	delete(m.clearedFields, consoleactivity.FieldMessageID)
+}
+
+// SetJobID sets the "job_id" field.
+func (m *ConsoleActivityMutation) SetJobID(i int64) {
+	m.job_id = &i
+	m.addjob_id = nil
+}
+
+// JobID returns the value of the "job_id" field in the mutation.
+func (m *ConsoleActivityMutation) JobID() (r int64, exists bool) {
+	v := m.job_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldJobID returns the old "job_id" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldJobID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldJobID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldJobID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldJobID: %w", err)
+	}
+	return oldValue.JobID, nil
+}
+
+// AddJobID adds i to the "job_id" field.
+func (m *ConsoleActivityMutation) AddJobID(i int64) {
+	if m.addjob_id != nil {
+		*m.addjob_id += i
+	} else {
+		m.addjob_id = &i
+	}
+}
+
+// AddedJobID returns the value that was added to the "job_id" field in this mutation.
+func (m *ConsoleActivityMutation) AddedJobID() (r int64, exists bool) {
+	v := m.addjob_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearJobID clears the value of the "job_id" field.
+func (m *ConsoleActivityMutation) ClearJobID() {
+	m.job_id = nil
+	m.addjob_id = nil
+	m.clearedFields[consoleactivity.FieldJobID] = struct{}{}
+}
+
+// JobIDCleared returns if the "job_id" field was cleared in this mutation.
+func (m *ConsoleActivityMutation) JobIDCleared() bool {
+	_, ok := m.clearedFields[consoleactivity.FieldJobID]
+	return ok
+}
+
+// ResetJobID resets all changes to the "job_id" field.
+func (m *ConsoleActivityMutation) ResetJobID() {
+	m.job_id = nil
+	m.addjob_id = nil
+	delete(m.clearedFields, consoleactivity.FieldJobID)
+}
+
+// SetResource sets the "resource" field.
+func (m *ConsoleActivityMutation) SetResource(s string) {
+	m.resource = &s
+}
+
+// Resource returns the value of the "resource" field in the mutation.
+func (m *ConsoleActivityMutation) Resource() (r string, exists bool) {
+	v := m.resource
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResource returns the old "resource" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldResource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResource: %w", err)
+	}
+	return oldValue.Resource, nil
+}
+
+// ResetResource resets all changes to the "resource" field.
+func (m *ConsoleActivityMutation) ResetResource() {
+	m.resource = nil
+}
+
+// SetKind sets the "kind" field.
+func (m *ConsoleActivityMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *ConsoleActivityMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *ConsoleActivityMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetState sets the "state" field.
+func (m *ConsoleActivityMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *ConsoleActivityMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *ConsoleActivityMutation) ResetState() {
+	m.state = nil
+}
+
+// SetBudget sets the "budget" field.
+func (m *ConsoleActivityMutation) SetBudget(j jsontext.Value) {
+	m.budget = &j
+	m.appendbudget = nil
+}
+
+// Budget returns the value of the "budget" field in the mutation.
+func (m *ConsoleActivityMutation) Budget() (r jsontext.Value, exists bool) {
+	v := m.budget
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBudget returns the old "budget" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldBudget(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBudget is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBudget requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBudget: %w", err)
+	}
+	return oldValue.Budget, nil
+}
+
+// AppendBudget adds j to the "budget" field.
+func (m *ConsoleActivityMutation) AppendBudget(j jsontext.Value) {
+	m.appendbudget = append(m.appendbudget, j...)
+}
+
+// AppendedBudget returns the list of values that were appended to the "budget" field in this mutation.
+func (m *ConsoleActivityMutation) AppendedBudget() (jsontext.Value, bool) {
+	if len(m.appendbudget) == 0 {
+		return nil, false
+	}
+	return m.appendbudget, true
+}
+
+// ClearBudget clears the value of the "budget" field.
+func (m *ConsoleActivityMutation) ClearBudget() {
+	m.budget = nil
+	m.appendbudget = nil
+	m.clearedFields[consoleactivity.FieldBudget] = struct{}{}
+}
+
+// BudgetCleared returns if the "budget" field was cleared in this mutation.
+func (m *ConsoleActivityMutation) BudgetCleared() bool {
+	_, ok := m.clearedFields[consoleactivity.FieldBudget]
+	return ok
+}
+
+// ResetBudget resets all changes to the "budget" field.
+func (m *ConsoleActivityMutation) ResetBudget() {
+	m.budget = nil
+	m.appendbudget = nil
+	delete(m.clearedFields, consoleactivity.FieldBudget)
+}
+
+// SetOccurredAt sets the "occurred_at" field.
+func (m *ConsoleActivityMutation) SetOccurredAt(t time.Time) {
+	m.occurred_at = &t
+}
+
+// OccurredAt returns the value of the "occurred_at" field in the mutation.
+func (m *ConsoleActivityMutation) OccurredAt() (r time.Time, exists bool) {
+	v := m.occurred_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOccurredAt returns the old "occurred_at" field's value of the ConsoleActivity entity.
+// If the ConsoleActivity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConsoleActivityMutation) OldOccurredAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOccurredAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOccurredAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOccurredAt: %w", err)
+	}
+	return oldValue.OccurredAt, nil
+}
+
+// ResetOccurredAt resets all changes to the "occurred_at" field.
+func (m *ConsoleActivityMutation) ResetOccurredAt() {
+	m.occurred_at = nil
+}
+
+// Where appends a list predicates to the ConsoleActivityMutation builder.
+func (m *ConsoleActivityMutation) Where(ps ...predicate.ConsoleActivity) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ConsoleActivityMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ConsoleActivityMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ConsoleActivity, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ConsoleActivityMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ConsoleActivityMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ConsoleActivity).
+func (m *ConsoleActivityMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ConsoleActivityMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.bot_id != nil {
+		fields = append(fields, consoleactivity.FieldBotID)
+	}
+	if m.conversation_id != nil {
+		fields = append(fields, consoleactivity.FieldConversationID)
+	}
+	if m.message_id != nil {
+		fields = append(fields, consoleactivity.FieldMessageID)
+	}
+	if m.job_id != nil {
+		fields = append(fields, consoleactivity.FieldJobID)
+	}
+	if m.resource != nil {
+		fields = append(fields, consoleactivity.FieldResource)
+	}
+	if m.kind != nil {
+		fields = append(fields, consoleactivity.FieldKind)
+	}
+	if m.state != nil {
+		fields = append(fields, consoleactivity.FieldState)
+	}
+	if m.budget != nil {
+		fields = append(fields, consoleactivity.FieldBudget)
+	}
+	if m.occurred_at != nil {
+		fields = append(fields, consoleactivity.FieldOccurredAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ConsoleActivityMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case consoleactivity.FieldBotID:
+		return m.BotID()
+	case consoleactivity.FieldConversationID:
+		return m.ConversationID()
+	case consoleactivity.FieldMessageID:
+		return m.MessageID()
+	case consoleactivity.FieldJobID:
+		return m.JobID()
+	case consoleactivity.FieldResource:
+		return m.Resource()
+	case consoleactivity.FieldKind:
+		return m.Kind()
+	case consoleactivity.FieldState:
+		return m.State()
+	case consoleactivity.FieldBudget:
+		return m.Budget()
+	case consoleactivity.FieldOccurredAt:
+		return m.OccurredAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ConsoleActivityMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case consoleactivity.FieldBotID:
+		return m.OldBotID(ctx)
+	case consoleactivity.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case consoleactivity.FieldMessageID:
+		return m.OldMessageID(ctx)
+	case consoleactivity.FieldJobID:
+		return m.OldJobID(ctx)
+	case consoleactivity.FieldResource:
+		return m.OldResource(ctx)
+	case consoleactivity.FieldKind:
+		return m.OldKind(ctx)
+	case consoleactivity.FieldState:
+		return m.OldState(ctx)
+	case consoleactivity.FieldBudget:
+		return m.OldBudget(ctx)
+	case consoleactivity.FieldOccurredAt:
+		return m.OldOccurredAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ConsoleActivity field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConsoleActivityMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case consoleactivity.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case consoleactivity.FieldConversationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case consoleactivity.FieldMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMessageID(v)
+		return nil
+	case consoleactivity.FieldJobID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetJobID(v)
+		return nil
+	case consoleactivity.FieldResource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResource(v)
+		return nil
+	case consoleactivity.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case consoleactivity.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case consoleactivity.FieldBudget:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBudget(v)
+		return nil
+	case consoleactivity.FieldOccurredAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOccurredAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ConsoleActivity field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ConsoleActivityMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, consoleactivity.FieldBotID)
+	}
+	if m.addmessage_id != nil {
+		fields = append(fields, consoleactivity.FieldMessageID)
+	}
+	if m.addjob_id != nil {
+		fields = append(fields, consoleactivity.FieldJobID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ConsoleActivityMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case consoleactivity.FieldBotID:
+		return m.AddedBotID()
+	case consoleactivity.FieldMessageID:
+		return m.AddedMessageID()
+	case consoleactivity.FieldJobID:
+		return m.AddedJobID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConsoleActivityMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case consoleactivity.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case consoleactivity.FieldMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddMessageID(v)
+		return nil
+	case consoleactivity.FieldJobID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddJobID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ConsoleActivity numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ConsoleActivityMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(consoleactivity.FieldMessageID) {
+		fields = append(fields, consoleactivity.FieldMessageID)
+	}
+	if m.FieldCleared(consoleactivity.FieldJobID) {
+		fields = append(fields, consoleactivity.FieldJobID)
+	}
+	if m.FieldCleared(consoleactivity.FieldBudget) {
+		fields = append(fields, consoleactivity.FieldBudget)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ConsoleActivityMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ConsoleActivityMutation) ClearField(name string) error {
+	switch name {
+	case consoleactivity.FieldMessageID:
+		m.ClearMessageID()
+		return nil
+	case consoleactivity.FieldJobID:
+		m.ClearJobID()
+		return nil
+	case consoleactivity.FieldBudget:
+		m.ClearBudget()
+		return nil
+	}
+	return fmt.Errorf("unknown ConsoleActivity nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ConsoleActivityMutation) ResetField(name string) error {
+	switch name {
+	case consoleactivity.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case consoleactivity.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case consoleactivity.FieldMessageID:
+		m.ResetMessageID()
+		return nil
+	case consoleactivity.FieldJobID:
+		m.ResetJobID()
+		return nil
+	case consoleactivity.FieldResource:
+		m.ResetResource()
+		return nil
+	case consoleactivity.FieldKind:
+		m.ResetKind()
+		return nil
+	case consoleactivity.FieldState:
+		m.ResetState()
+		return nil
+	case consoleactivity.FieldBudget:
+		m.ResetBudget()
+		return nil
+	case consoleactivity.FieldOccurredAt:
+		m.ResetOccurredAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ConsoleActivity field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ConsoleActivityMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ConsoleActivityMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ConsoleActivityMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ConsoleActivityMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ConsoleActivityMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ConsoleActivityMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ConsoleActivityMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ConsoleActivity unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ConsoleActivityMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ConsoleActivity edge %s", name)
 }
 
 // ContactMutation represents an operation that mutates the Contact nodes in the graph.
@@ -64287,6 +65236,959 @@ func (m *QQGroupMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown QQGroup edge %s", name)
+}
+
+// RecallDocumentMutation represents an operation that mutates the RecallDocument nodes in the graph.
+type RecallDocumentMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *int64
+	bot_id         *int64
+	addbot_id      *int64
+	root_id        *int64
+	addroot_id     *int64
+	sender_id      *int64
+	addsender_id   *int64
+	revision       *string
+	terms          *[]string
+	appendterms    []string
+	concepts       *[]string
+	appendconcepts []string
+	attempts       *int
+	addattempts    *int
+	next_run       *time.Time
+	updated_at     *time.Time
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*RecallDocument, error)
+	predicates     []predicate.RecallDocument
+}
+
+var _ ent.Mutation = (*RecallDocumentMutation)(nil)
+
+// recalldocumentOption allows management of the mutation configuration using functional options.
+type recalldocumentOption func(*RecallDocumentMutation)
+
+// newRecallDocumentMutation creates new mutation for the RecallDocument entity.
+func newRecallDocumentMutation(c config, op Op, opts ...recalldocumentOption) *RecallDocumentMutation {
+	m := &RecallDocumentMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeRecallDocument,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withRecallDocumentID sets the ID field of the mutation.
+func withRecallDocumentID(id int64) recalldocumentOption {
+	return func(m *RecallDocumentMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *RecallDocument
+		)
+		m.oldValue = func(ctx context.Context) (*RecallDocument, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().RecallDocument.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withRecallDocument sets the old RecallDocument of the mutation.
+func withRecallDocument(node *RecallDocument) recalldocumentOption {
+	return func(m *RecallDocumentMutation) {
+		m.oldValue = func(context.Context) (*RecallDocument, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m RecallDocumentMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m RecallDocumentMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of RecallDocument entities.
+func (m *RecallDocumentMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *RecallDocumentMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *RecallDocumentMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().RecallDocument.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *RecallDocumentMutation) SetBotID(i int64) {
+	m.bot_id = &i
+	m.addbot_id = nil
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *RecallDocumentMutation) BotID() (r int64, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldBotID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// AddBotID adds i to the "bot_id" field.
+func (m *RecallDocumentMutation) AddBotID(i int64) {
+	if m.addbot_id != nil {
+		*m.addbot_id += i
+	} else {
+		m.addbot_id = &i
+	}
+}
+
+// AddedBotID returns the value that was added to the "bot_id" field in this mutation.
+func (m *RecallDocumentMutation) AddedBotID() (r int64, exists bool) {
+	v := m.addbot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *RecallDocumentMutation) ResetBotID() {
+	m.bot_id = nil
+	m.addbot_id = nil
+}
+
+// SetRootID sets the "root_id" field.
+func (m *RecallDocumentMutation) SetRootID(i int64) {
+	m.root_id = &i
+	m.addroot_id = nil
+}
+
+// RootID returns the value of the "root_id" field in the mutation.
+func (m *RecallDocumentMutation) RootID() (r int64, exists bool) {
+	v := m.root_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRootID returns the old "root_id" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldRootID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRootID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRootID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRootID: %w", err)
+	}
+	return oldValue.RootID, nil
+}
+
+// AddRootID adds i to the "root_id" field.
+func (m *RecallDocumentMutation) AddRootID(i int64) {
+	if m.addroot_id != nil {
+		*m.addroot_id += i
+	} else {
+		m.addroot_id = &i
+	}
+}
+
+// AddedRootID returns the value that was added to the "root_id" field in this mutation.
+func (m *RecallDocumentMutation) AddedRootID() (r int64, exists bool) {
+	v := m.addroot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRootID resets all changes to the "root_id" field.
+func (m *RecallDocumentMutation) ResetRootID() {
+	m.root_id = nil
+	m.addroot_id = nil
+}
+
+// SetSenderID sets the "sender_id" field.
+func (m *RecallDocumentMutation) SetSenderID(i int64) {
+	m.sender_id = &i
+	m.addsender_id = nil
+}
+
+// SenderID returns the value of the "sender_id" field in the mutation.
+func (m *RecallDocumentMutation) SenderID() (r int64, exists bool) {
+	v := m.sender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSenderID returns the old "sender_id" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldSenderID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSenderID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSenderID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSenderID: %w", err)
+	}
+	return oldValue.SenderID, nil
+}
+
+// AddSenderID adds i to the "sender_id" field.
+func (m *RecallDocumentMutation) AddSenderID(i int64) {
+	if m.addsender_id != nil {
+		*m.addsender_id += i
+	} else {
+		m.addsender_id = &i
+	}
+}
+
+// AddedSenderID returns the value that was added to the "sender_id" field in this mutation.
+func (m *RecallDocumentMutation) AddedSenderID() (r int64, exists bool) {
+	v := m.addsender_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSenderID resets all changes to the "sender_id" field.
+func (m *RecallDocumentMutation) ResetSenderID() {
+	m.sender_id = nil
+	m.addsender_id = nil
+}
+
+// SetRevision sets the "revision" field.
+func (m *RecallDocumentMutation) SetRevision(s string) {
+	m.revision = &s
+}
+
+// Revision returns the value of the "revision" field in the mutation.
+func (m *RecallDocumentMutation) Revision() (r string, exists bool) {
+	v := m.revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevision returns the old "revision" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldRevision(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevision: %w", err)
+	}
+	return oldValue.Revision, nil
+}
+
+// ResetRevision resets all changes to the "revision" field.
+func (m *RecallDocumentMutation) ResetRevision() {
+	m.revision = nil
+}
+
+// SetTerms sets the "terms" field.
+func (m *RecallDocumentMutation) SetTerms(s []string) {
+	m.terms = &s
+	m.appendterms = nil
+}
+
+// Terms returns the value of the "terms" field in the mutation.
+func (m *RecallDocumentMutation) Terms() (r []string, exists bool) {
+	v := m.terms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTerms returns the old "terms" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldTerms(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTerms is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTerms requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTerms: %w", err)
+	}
+	return oldValue.Terms, nil
+}
+
+// AppendTerms adds s to the "terms" field.
+func (m *RecallDocumentMutation) AppendTerms(s []string) {
+	m.appendterms = append(m.appendterms, s...)
+}
+
+// AppendedTerms returns the list of values that were appended to the "terms" field in this mutation.
+func (m *RecallDocumentMutation) AppendedTerms() ([]string, bool) {
+	if len(m.appendterms) == 0 {
+		return nil, false
+	}
+	return m.appendterms, true
+}
+
+// ResetTerms resets all changes to the "terms" field.
+func (m *RecallDocumentMutation) ResetTerms() {
+	m.terms = nil
+	m.appendterms = nil
+}
+
+// SetConcepts sets the "concepts" field.
+func (m *RecallDocumentMutation) SetConcepts(s []string) {
+	m.concepts = &s
+	m.appendconcepts = nil
+}
+
+// Concepts returns the value of the "concepts" field in the mutation.
+func (m *RecallDocumentMutation) Concepts() (r []string, exists bool) {
+	v := m.concepts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConcepts returns the old "concepts" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldConcepts(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConcepts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConcepts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConcepts: %w", err)
+	}
+	return oldValue.Concepts, nil
+}
+
+// AppendConcepts adds s to the "concepts" field.
+func (m *RecallDocumentMutation) AppendConcepts(s []string) {
+	m.appendconcepts = append(m.appendconcepts, s...)
+}
+
+// AppendedConcepts returns the list of values that were appended to the "concepts" field in this mutation.
+func (m *RecallDocumentMutation) AppendedConcepts() ([]string, bool) {
+	if len(m.appendconcepts) == 0 {
+		return nil, false
+	}
+	return m.appendconcepts, true
+}
+
+// ResetConcepts resets all changes to the "concepts" field.
+func (m *RecallDocumentMutation) ResetConcepts() {
+	m.concepts = nil
+	m.appendconcepts = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *RecallDocumentMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *RecallDocumentMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *RecallDocumentMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *RecallDocumentMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *RecallDocumentMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetNextRun sets the "next_run" field.
+func (m *RecallDocumentMutation) SetNextRun(t time.Time) {
+	m.next_run = &t
+}
+
+// NextRun returns the value of the "next_run" field in the mutation.
+func (m *RecallDocumentMutation) NextRun() (r time.Time, exists bool) {
+	v := m.next_run
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextRun returns the old "next_run" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldNextRun(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextRun is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextRun requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextRun: %w", err)
+	}
+	return oldValue.NextRun, nil
+}
+
+// ClearNextRun clears the value of the "next_run" field.
+func (m *RecallDocumentMutation) ClearNextRun() {
+	m.next_run = nil
+	m.clearedFields[recalldocument.FieldNextRun] = struct{}{}
+}
+
+// NextRunCleared returns if the "next_run" field was cleared in this mutation.
+func (m *RecallDocumentMutation) NextRunCleared() bool {
+	_, ok := m.clearedFields[recalldocument.FieldNextRun]
+	return ok
+}
+
+// ResetNextRun resets all changes to the "next_run" field.
+func (m *RecallDocumentMutation) ResetNextRun() {
+	m.next_run = nil
+	delete(m.clearedFields, recalldocument.FieldNextRun)
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *RecallDocumentMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *RecallDocumentMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the RecallDocument entity.
+// If the RecallDocument object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RecallDocumentMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *RecallDocumentMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the RecallDocumentMutation builder.
+func (m *RecallDocumentMutation) Where(ps ...predicate.RecallDocument) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the RecallDocumentMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *RecallDocumentMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.RecallDocument, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *RecallDocumentMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *RecallDocumentMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (RecallDocument).
+func (m *RecallDocumentMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *RecallDocumentMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.bot_id != nil {
+		fields = append(fields, recalldocument.FieldBotID)
+	}
+	if m.root_id != nil {
+		fields = append(fields, recalldocument.FieldRootID)
+	}
+	if m.sender_id != nil {
+		fields = append(fields, recalldocument.FieldSenderID)
+	}
+	if m.revision != nil {
+		fields = append(fields, recalldocument.FieldRevision)
+	}
+	if m.terms != nil {
+		fields = append(fields, recalldocument.FieldTerms)
+	}
+	if m.concepts != nil {
+		fields = append(fields, recalldocument.FieldConcepts)
+	}
+	if m.attempts != nil {
+		fields = append(fields, recalldocument.FieldAttempts)
+	}
+	if m.next_run != nil {
+		fields = append(fields, recalldocument.FieldNextRun)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, recalldocument.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *RecallDocumentMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case recalldocument.FieldBotID:
+		return m.BotID()
+	case recalldocument.FieldRootID:
+		return m.RootID()
+	case recalldocument.FieldSenderID:
+		return m.SenderID()
+	case recalldocument.FieldRevision:
+		return m.Revision()
+	case recalldocument.FieldTerms:
+		return m.Terms()
+	case recalldocument.FieldConcepts:
+		return m.Concepts()
+	case recalldocument.FieldAttempts:
+		return m.Attempts()
+	case recalldocument.FieldNextRun:
+		return m.NextRun()
+	case recalldocument.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *RecallDocumentMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case recalldocument.FieldBotID:
+		return m.OldBotID(ctx)
+	case recalldocument.FieldRootID:
+		return m.OldRootID(ctx)
+	case recalldocument.FieldSenderID:
+		return m.OldSenderID(ctx)
+	case recalldocument.FieldRevision:
+		return m.OldRevision(ctx)
+	case recalldocument.FieldTerms:
+		return m.OldTerms(ctx)
+	case recalldocument.FieldConcepts:
+		return m.OldConcepts(ctx)
+	case recalldocument.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case recalldocument.FieldNextRun:
+		return m.OldNextRun(ctx)
+	case recalldocument.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown RecallDocument field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *RecallDocumentMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case recalldocument.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case recalldocument.FieldRootID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRootID(v)
+		return nil
+	case recalldocument.FieldSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSenderID(v)
+		return nil
+	case recalldocument.FieldRevision:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevision(v)
+		return nil
+	case recalldocument.FieldTerms:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTerms(v)
+		return nil
+	case recalldocument.FieldConcepts:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConcepts(v)
+		return nil
+	case recalldocument.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case recalldocument.FieldNextRun:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextRun(v)
+		return nil
+	case recalldocument.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown RecallDocument field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *RecallDocumentMutation) AddedFields() []string {
+	var fields []string
+	if m.addbot_id != nil {
+		fields = append(fields, recalldocument.FieldBotID)
+	}
+	if m.addroot_id != nil {
+		fields = append(fields, recalldocument.FieldRootID)
+	}
+	if m.addsender_id != nil {
+		fields = append(fields, recalldocument.FieldSenderID)
+	}
+	if m.addattempts != nil {
+		fields = append(fields, recalldocument.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *RecallDocumentMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case recalldocument.FieldBotID:
+		return m.AddedBotID()
+	case recalldocument.FieldRootID:
+		return m.AddedRootID()
+	case recalldocument.FieldSenderID:
+		return m.AddedSenderID()
+	case recalldocument.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *RecallDocumentMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case recalldocument.FieldBotID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBotID(v)
+		return nil
+	case recalldocument.FieldRootID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRootID(v)
+		return nil
+	case recalldocument.FieldSenderID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSenderID(v)
+		return nil
+	case recalldocument.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown RecallDocument numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *RecallDocumentMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(recalldocument.FieldNextRun) {
+		fields = append(fields, recalldocument.FieldNextRun)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *RecallDocumentMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *RecallDocumentMutation) ClearField(name string) error {
+	switch name {
+	case recalldocument.FieldNextRun:
+		m.ClearNextRun()
+		return nil
+	}
+	return fmt.Errorf("unknown RecallDocument nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *RecallDocumentMutation) ResetField(name string) error {
+	switch name {
+	case recalldocument.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case recalldocument.FieldRootID:
+		m.ResetRootID()
+		return nil
+	case recalldocument.FieldSenderID:
+		m.ResetSenderID()
+		return nil
+	case recalldocument.FieldRevision:
+		m.ResetRevision()
+		return nil
+	case recalldocument.FieldTerms:
+		m.ResetTerms()
+		return nil
+	case recalldocument.FieldConcepts:
+		m.ResetConcepts()
+		return nil
+	case recalldocument.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case recalldocument.FieldNextRun:
+		m.ResetNextRun()
+		return nil
+	case recalldocument.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown RecallDocument field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *RecallDocumentMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *RecallDocumentMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *RecallDocumentMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *RecallDocumentMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *RecallDocumentMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *RecallDocumentMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *RecallDocumentMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown RecallDocument unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *RecallDocumentMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown RecallDocument edge %s", name)
 }
 
 // ScopeMemoryAuthorizationEventMutation represents an operation that mutates the ScopeMemoryAuthorizationEvent nodes in the graph.

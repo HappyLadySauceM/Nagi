@@ -80,9 +80,7 @@ func (w *MaintenanceWorker) runClaim(ctx context.Context) error {
 	if len(batch.Items) == 0 {
 		return w.repo.FinishMemoryMaintenance(ctx, batch, nil, "")
 	}
-	modelCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	decisions, err := w.model.AssessMemories(modelCtx, batch)
-	cancel()
+	decisions, err := w.model.AssessMemories(ctx, batch)
 	code := ""
 	if err != nil {
 		code = "model_failed"

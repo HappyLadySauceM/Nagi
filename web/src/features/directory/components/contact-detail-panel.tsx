@@ -39,7 +39,7 @@ function copyId(id: number) {
  * actually returned: no fabricated activity or member previews.
  * 主从布局的详情侧，只展示后端真实返回的事实，不编造活跃度或成员预览。
  */
-export function ContactDetailPanel({ selection }: { selection?: DirectorySelection }) {
+export function ContactDetailPanel({ selection, chat }: { selection?: DirectorySelection; chat?:boolean }) {
   const [editOpen, setEditOpen] = useState(false)
   const { selectedBotId } = useAccountContext()
 
@@ -61,7 +61,7 @@ export function ContactDetailPanel({ selection }: { selection?: DirectorySelecti
           </div>
           <Badge variant="secondary">{isGroup ? '群聊' : '好友'}</Badge>
         </header>
-        <ContactTabs key={`${selectedBotId}-${scopeType}-${selection.id}`} botId={selectedBotId}
+        <ContactTabs chat={chat} key={`${selectedBotId}-${scopeType}-${selection.id}`} botId={selectedBotId}
           kind={isGroup ? 'group' : 'personal'} id={selection.id}>
           <section className="pb-6" aria-label="联系人资料">
             <h3 className="mb-3 text-sm font-medium">基本资料</h3>

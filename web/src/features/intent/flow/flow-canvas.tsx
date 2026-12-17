@@ -95,7 +95,7 @@ export function FlowCanvas({
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
           {flow.nodes.map((node) => {
             const runNode = runNodes.get(node.nodeId)
             const meta = runNode ? STATUS_META[runNode.status] : displayed ? STATUS_META.unknown : undefined
@@ -120,6 +120,7 @@ export function FlowCanvas({
                 aria-label={`${node.title} ${statusLabel}`}
                 className={cn(
                   'flex min-h-36 flex-col rounded-xl border bg-background p-3 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  runNode?.branch==='live_started' && 'flow-active ring-1 ring-primary',
                   meta?.className ?? 'border-border bg-background',
                   selectedNodeId === node.nodeId && 'ring-2 ring-ring',
                 )}

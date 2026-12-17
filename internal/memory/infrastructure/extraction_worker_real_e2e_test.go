@@ -80,16 +80,14 @@ func TestExtractionWorkerRealModelEndToEnd(t *testing.T) {
 	}()
 
 	worker, err := memoryapp.NewExtractionWorker(repo, NewModelExtractor(memoryEvaluationResolver(t, ctx)), scopeService, memoryapp.ExtractionWorkerOptions{
-		Enabled:          func() bool { return true },
-		Concurrency:      1,
-		BatchMaxMessages: 10,
-		BatchMaxRunes:    4000,
-		MaxWait:          0,
-		PollInterval:     10 * time.Millisecond,
-		MaxAttempts:      2,
-		RetryDelays:      []time.Duration{time.Second},
-		Lease:            60 * time.Second,
-		PromptResolver:   stubExtractionPromptResolver{},
+		Enabled:        func() bool { return true },
+		Concurrency:    1,
+		MaxWait:        0,
+		PollInterval:   10 * time.Millisecond,
+		MaxAttempts:    2,
+		RetryDelays:    []time.Duration{time.Second},
+		Lease:          60 * time.Second,
+		PromptResolver: stubExtractionPromptResolver{},
 	}, testLogger())
 	if err != nil {
 		t.Fatalf("new worker: %v", err)

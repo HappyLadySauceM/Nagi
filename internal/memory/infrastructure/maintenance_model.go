@@ -127,10 +127,7 @@ func (m *ModelMaintenance) AssessMemories(ctx context.Context, batch domain.Main
 	if err != nil {
 		return nil, err
 	}
-	timeout := time.Duration(resolved.Profile.TimeoutSeconds) * time.Second
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
+	timeout := resolved.Profile.RequestTimeout()
 	maxTokens := m.options.BatchOutputTokens
 	if resolved.Profile.MaxOutputTokens > 0 {
 		maxTokens = min(maxTokens, resolved.Profile.MaxOutputTokens)
@@ -152,7 +149,7 @@ func (m *ModelMaintenance) AssessMemories(ctx context.Context, batch domain.Main
 	temperature := float32(0.1)
 	model, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL: resolved.Profile.BaseURL, APIKey: resolved.APIKey, Model: resolved.Profile.Model,
-		Temperature: &temperature, ReasoningEffort: openai.ReasoningEffortLevel("none"),
+		Temperature: &temperature, ReasoningEffort: openai.ReasoningEffortLevel(resolved.Profile.EffectiveReasoningEffort()),
 		Timeout: timeout, HTTPClient: modelhttp.Client(&http.Client{Timeout: timeout, Transport: transport}, resolved.Profile.HTTPHeaders),
 		MaxTokens: &maxTokens,
 	})

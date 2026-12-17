@@ -155,20 +155,10 @@ role:
 context:
   intent-tokens: 32768
   agent-tokens: 262144
-  compression-enabled: true
-  compression-threshold-percent: 70
-  compression-target-percent: 35
-  recent-percent: 45
-  summary-percent: 10
-  fact-percent: 15
-  stage-percent: 10
-  episode-percent: 10
-  portrait-percent: 6
-  relation-percent: 4
-  intent-history-percent: 80
-  intent-fact-percent: 15
-  intent-style-percent: 5
-  learning-percent: 20
+  intent-output-tokens: 2048
+  agent-output-tokens: 16384
+  learning-tokens: 16384
+  learning-output-tokens: 16384
 
 intent:
   # 意图决策。可选 systemone、openai 或 openai-decisions。

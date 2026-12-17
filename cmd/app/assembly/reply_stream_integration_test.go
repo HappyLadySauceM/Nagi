@@ -3,6 +3,7 @@
 package assembly
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,9 +12,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/HappyLadySauceM/Nagi/cmd/app/middleware"
+	intentroute "github.com/HappyLadySauceM/Nagi/cmd/app/routes/intent"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
@@ -21,6 +25,7 @@ import (
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
 	conversationinfra "github.com/HappyLadySauceM/Nagi/internal/conversation/infrastructure"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	intentinfra "github.com/HappyLadySauceM/Nagi/internal/intent/infrastructure"
 	obapp "github.com/HappyLadySauceM/Nagi/internal/onebot/application"
 	obdomain "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 	outboundapp "github.com/HappyLadySauceM/Nagi/internal/outbound/application"
@@ -29,6 +34,7 @@ import (
 	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
 	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
+	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
 
 var errFixtureTailPrepared = errors.New("fixture stops after tail preparation")
@@ -68,6 +74,7 @@ func testStreamedReplyReceipt(t *testing.T, scenario string) {
 	scopesRepo, err := scopeinfra.NewRepo(pool)
 	must(err)
 	policy := scopedomain.Default(scopedomain.ScopeGroup, group)
+	policy.AllowHistoryRead = true
 	policy.Enabled, policy.StoreMessages, policy.ReplyMode, policy.MinReplyIntervalMS = true, true, scopedomain.ModeIntentBased, 0
 	must(scopesRepo.Upsert(ctx, bot, policy))
 	scopes, err := scopeapp.NewService(scopesRepo)
@@ -95,9 +102,24 @@ func testStreamedReplyReceipt(t *testing.T, scenario string) {
 	if scenario == "unfinished" {
 		preview = "例如，可以"
 	}
+	previewSeen := make(chan struct{})
+	drafts := &agentapp.Drafts{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", first+"\n\n"+preview)
+		if scenario == "confirmed" {
+			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", "数组的长度固定")
+			w.(http.Flusher).Flush()
+			select {
+			case <-previewSeen:
+			case <-time.After(3 * time.Second):
+				t.Error("no authorized draft before receipt")
+			case <-r.Context().Done():
+				return
+			}
+			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", strings.TrimPrefix(first, "数组的长度固定")+"\n\n"+preview)
+		} else {
+			fmt.Fprintf(w, "data: {\"id\":\"fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q}}]}\n\n", first+"\n\n"+preview)
+		}
 		w.(http.Flusher).Flush()
 		deadline := time.NewTimer(5 * time.Second)
 		defer deadline.Stop()
@@ -145,12 +167,48 @@ func testStreamedReplyReceipt(t *testing.T, scenario string) {
 	if scenario == "prepared" {
 		delivery = preparedStreamTailLedger{Coordinator: ledger}
 	}
-	replier, err := agentapp.NewReplier(agentapp.Options{Runtime: runtime, Scopes: scopes, Senders: accounts, Recorder: conversation,
+	replier, err := agentapp.NewReplier(agentapp.Options{Drafts: drafts, Runtime: runtime, Scopes: scopes, Senders: accounts, Recorder: conversation,
 		Outbound: delivery, Logger: logger, Sending: outbounddomain.Limits{MaxMessages: 2, MaxCharsPerMessage: 300, MaxTotalChars: 600}})
 	must(err)
 	task := intentdomain.Task{JobID: job.ID, ClaimToken: job.ClaimToken, BotID: bot, TargetID: group, Kind: "group",
 		ConversationID: job.ConversationID, ReplyPath: intentdomain.ReplyPathOrdinary, Segments: inbound.Segments,
 		Message: intentdomain.Message{RowID: job.MessageID, MessageID: message, SenderID: user, Text: job.Message.Text}}
+	cleared := make(chan struct{})
+	if scenario == "confirmed" {
+		repo, err := intentinfra.NewDecisionsRepo(pool)
+		must(err)
+		cfg := &config.Config{}
+		cfg.Server.TrustedDecisionAudit = true
+		cfg.Server.AdminToken = "draft-fixture"
+		mux := http.NewServeMux()
+		intentroute.NewHandler(&svc.ServiceContext{Config: cfg, Accounts: accounts, Decisions: repo, Drafts: drafts}).Register(mux)
+		api := httptest.NewServer(middleware.Auth(cfg.Server.AdminToken)(mux))
+		defer api.Close()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/conversations/%s/drafts/stream?bot_id=%d", api.URL, job.ConversationID, bot), nil)
+		must(err)
+		req.Header.Set("Authorization", "Bearer "+cfg.Server.AdminToken)
+		res, err := api.Client().Do(req)
+		must(err)
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("stream status %d", res.StatusCode)
+		}
+		go func() {
+			scanner := bufio.NewScanner(res.Body)
+			var found bool
+			for scanner.Scan() {
+				line := scanner.Text()
+				if !found && strings.Contains(line, "数组的长度固定") {
+					found = true
+					close(previewSeen)
+				}
+				if found && line == "event: clear" {
+					close(cleared)
+					return
+				}
+			}
+		}()
+	}
 	if scenario == "prepared" {
 		if err := replier.ExecuteReply(ctx, task, nil); !errors.Is(err, errFixtureTailPrepared) {
 			t.Fatalf("expected interruption after prepared tail: %v", err)
@@ -203,6 +261,11 @@ func testStreamedReplyReceipt(t *testing.T, scenario string) {
 		}
 	} else {
 		must(replier.ExecuteReply(ctx, task, nil))
+		select {
+		case <-cleared:
+		case <-time.After(2 * time.Second):
+			t.Fatal("draft still visible after first delivery")
+		}
 		must(replier.ExecuteReply(ctx, task, nil))
 	}
 	wantReceipts := 2

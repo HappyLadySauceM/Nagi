@@ -14,6 +14,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/aiauditrun"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/botaccount"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/consoleactivity"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/contact"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/conversationdigest"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/forgottenmemory"
@@ -57,6 +58,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/recalldocument"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/sendscopeselection"
@@ -253,6 +255,12 @@ func init() {
 	botaccountDescNickname := botaccountFields[1].Descriptor()
 	// botaccount.DefaultNickname holds the default value on creation for the nickname field.
 	botaccount.DefaultNickname = botaccountDescNickname.Default.(string)
+	consoleactivityFields := nagi.ConsoleActivity{}.Fields()
+	_ = consoleactivityFields
+	// consoleactivityDescOccurredAt is the schema descriptor for occurred_at field.
+	consoleactivityDescOccurredAt := consoleactivityFields[9].Descriptor()
+	// consoleactivity.DefaultOccurredAt holds the default value on creation for the occurred_at field.
+	consoleactivity.DefaultOccurredAt = consoleactivityDescOccurredAt.Default.(func() time.Time)
 	contactFields := nagi.Contact{}.Fields()
 	_ = contactFields
 	// contactDescNickname is the schema descriptor for nickname field.
@@ -1077,6 +1085,16 @@ func init() {
 	qqgroupDescMemberCount := qqgroupFields[4].Descriptor()
 	// qqgroup.DefaultMemberCount holds the default value on creation for the member_count field.
 	qqgroup.DefaultMemberCount = qqgroupDescMemberCount.Default.(int)
+	recalldocumentFields := nagi.RecallDocument{}.Fields()
+	_ = recalldocumentFields
+	// recalldocumentDescAttempts is the schema descriptor for attempts field.
+	recalldocumentDescAttempts := recalldocumentFields[7].Descriptor()
+	// recalldocument.DefaultAttempts holds the default value on creation for the attempts field.
+	recalldocument.DefaultAttempts = recalldocumentDescAttempts.Default.(int)
+	// recalldocumentDescUpdatedAt is the schema descriptor for updated_at field.
+	recalldocumentDescUpdatedAt := recalldocumentFields[9].Descriptor()
+	// recalldocument.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	recalldocument.DefaultUpdatedAt = recalldocumentDescUpdatedAt.Default.(func() time.Time)
 	scopememoryauthorizationeventFields := nagi.ScopeMemoryAuthorizationEvent{}.Fields()
 	_ = scopememoryauthorizationeventFields
 	// scopememoryauthorizationeventDescAuthorized is the schema descriptor for authorized field.

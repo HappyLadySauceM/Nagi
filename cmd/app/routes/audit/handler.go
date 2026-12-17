@@ -308,6 +308,33 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 			if len(fields) > 0 {
 				event.Output, _ = json.Marshal(fields)
 			}
+		case "memory.topics":
+			var metrics memorycontracts.TopicAudit
+			var proof memorycontracts.TopicProof
+			if json.Unmarshal(output["metrics"], &metrics) == nil {
+				fields := map[string]any{"phase": metrics.Stage, "model": metrics.Model, "outcome": metrics.Outcome, "ms": metrics.Milliseconds, "tokens": metrics.Tokens, "candidates": metrics.Candidates, "hits": len(metrics.Roots)}
+				fields["routes"] = metrics.Routes
+				if metrics.Timings != nil {
+					fields["timings"] = metrics.Timings
+					fields["failure"] = metrics.Failure
+					fields["fallback"] = metrics.Fallback
+					fields["inputTokens"] = metrics.InputTokens
+					fields["outputTokens"] = metrics.OutputTokens
+					fields["reasoningTokens"] = metrics.ReasoningTokens
+				}
+				fields["round"] = metrics.Round
+				fields["pool"] = metrics.Pool
+				fields["excluded"] = metrics.Excluded
+				fields["filtered"] = metrics.Filtered
+				fields["budget"] = metrics.Budget
+				fields["used"] = metrics.Used
+				if retained && h.svcCtx != nil && h.svcCtx.Memory != nil && json.Unmarshal(output["proof"], &proof) == nil {
+					if sources, err := h.svcCtx.Memory.TopicSources(ctx, run.BotID, run.JobID, proof); err == nil {
+						fields["sources"] = sources
+					}
+				}
+				event.Output, _ = json.Marshal(fields)
+			}
 		case "agent.material_use":
 			if fields := replySubjectMetadata(output, retained); len(fields) > 0 {
 				event.Output, _ = json.Marshal(fields)

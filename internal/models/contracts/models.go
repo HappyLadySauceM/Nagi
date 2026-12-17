@@ -12,31 +12,63 @@ import (
 // Profile describes one model endpoint. Secret is encrypted at rest and omitted from public views.
 // Profile 描述一个模型端点。Secret 静态加密存储，公开视图会移除它。
 type Profile struct {
-	HTTPHeaders     map[string]string `json:",omitempty"`
-	HeaderSecrets   map[string]string `json:",omitempty"`
-	VerifiedVersion int64
-	VerifiedAt      time.Time
-	ID              string
-	Name            string
-	Usage           string
-	Protocol        string
-	BaseURL         string
-	Model           string
-	Images          bool
-	Tools           bool
-	Voice           string
-	Thinking        bool
-	ReasoningEffort string
-	ContextWindow   int
-	MaxOutputTokens int
-	TimeoutSeconds  int
-	Version         int64
-	HasCredential   bool
-	Secret          string `json:",omitempty"`
+	HTTPHeaders                 map[string]string `json:",omitempty"`
+	HeaderSecrets               map[string]string `json:",omitempty"`
+	VerifiedVersion             int64
+	VerifiedAt                  time.Time
+	ID                          string
+	Name                        string
+	Usage                       string
+	Protocol                    string
+	BaseURL                     string
+	Model                       string
+	Images                      bool
+	Tools                       bool
+	Voice                       string
+	Thinking                    bool
+	ReasoningEffort             string
+	DisabledReasoningEffort     string `json:",omitempty"`
+	OmitDisabledReasoningEffort bool   `json:",omitempty"`
+	ContextWindow               int
+	MaxOutputTokens             int
+	TimeoutSeconds              int
+	Version                     int64
+	HasCredential               bool
+	Secret                      string `json:",omitempty"`
 
 	// PlainReplyReasoningEffort overrides the tested profile only for ordinary group answers.
 	// PlainReplyReasoningEffort 只覆盖已测试档案在普通群聊问答中的思考级别。
 	PlainReplyReasoningEffort string `json:",omitempty"`
+}
+
+// EffectiveReasoningEffort uses the same switch and default for probes and model requests.
+// EffectiveReasoningEffort 让测试与运行使用相同的思考开关和默认级别。
+func (p Profile) EffectiveReasoningEffort() string {
+	if !p.Thinking {
+		if p.OmitDisabledReasoningEffort {
+			return ""
+		}
+		if p.DisabledReasoningEffort != "" {
+			return p.DisabledReasoningEffort
+		}
+		return "none"
+	}
+	if p.ReasoningEffort == "" {
+		return "medium"
+	}
+	return p.ReasoningEffort
+}
+
+// RequestTimeout preserves explicitly configured timeouts for existing profiles.
+// RequestTimeout 保留已有档案明确设置的请求时限。
+func (p Profile) RequestTimeout() time.Duration {
+	if p.TimeoutSeconds > 0 {
+		return time.Duration(p.TimeoutSeconds) * time.Second
+	}
+	if p.Usage == "generation" {
+		return 3 * time.Minute
+	}
+	return time.Minute
 }
 
 // Catalog is the versioned model catalogue persisted alongside system settings.

@@ -1,0 +1,14 @@
+DROP TRIGGER console_messages_insert ON messages;
+DROP TRIGGER console_agent_outbound_messages_insert ON agent_outbound_messages;
+DROP TRIGGER console_agent_outbound_messages_update ON agent_outbound_messages;
+DROP TRIGGER console_ai_audit_events_insert ON ai_audit_events;
+DROP TRIGGER console_ai_audit_events_update ON ai_audit_events;
+DROP TRIGGER console_intent_run_events_insert ON intent_run_events;
+DROP TRIGGER console_message_jobs_update ON message_jobs;
+DROP TRIGGER console_memories_insert ON memories;
+DROP TRIGGER console_memories_update ON memories;
+DROP TRIGGER console_memory_extraction_jobs_insert ON memory_extraction_jobs;
+DROP TRIGGER console_memory_extraction_jobs_update ON memory_extraction_jobs;
+DROP FUNCTION console_record();
+DROP TABLE console_activity;
+DELETE FROM schema_migrations WHERE version=20261216090000;

@@ -25,6 +25,7 @@ type intentBackgroundRoles interface {
 }
 
 type IntentBackground struct {
+	Topics           memorycontracts.TopicSelector
 	Roles            intentBackgroundRoles
 	Facts            memorycontracts.IntentFactReader
 	Grants           settingscontracts.IntentMemoryDisclosure

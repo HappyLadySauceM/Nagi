@@ -373,7 +373,7 @@ func buildLangfuseCallback(cfg observability.Config, logger *slog.Logger, provid
 // buildReplyExecutor 装配 Eino 驱动的回复执行器。运行时按实时配置惰性构建，
 // 控制台开启生成或切换模型因此无需重启。长期记忆通过独立的
 // allow_memory_read 作用域授权读取，绝不复用 allow_history_read。
-func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
+func buildReplyExecutor(drafts *agentapp.Drafts, cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	settings *settingsapp.Provider,
 	catalog *settingsapp.Service,
 	promptService *intentapp.PromptService,
@@ -407,7 +407,13 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if sensitiveHandler != nil {
 		runtime.sensitiveHandlers = []callbacks.Handler{sensitiveHandler}
 	}
+	topicRepo, err := memoryinfra.NewRepo(pool)
+	if err != nil {
+		return nil, err
+	}
 	return agentapp.NewReplier(agentapp.Options{
+		Topics: &memoryinfra.TopicSelector{Repo: topicRepo, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }},
+		Drafts: drafts,
 		Budget: func(ctx context.Context, task intentdomain.Task) agentapp.ReplyLimits {
 			config := executionSettings(ctx, settings).Context
 			resolved, err := catalog.ResolveModel(ctx, "generation", task.BotID, task.Kind, task.TargetID)
@@ -416,7 +422,8 @@ func buildReplyExecutor(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			}
 			p := resolved.Profile
 			meter := contextbudget.For(p.Model)
-			available := contextbudget.Input(contextbudget.Window(config.AgentTokens, p.ContextWindow), p.MaxOutputTokens) - meter.Count(task.Message.Text)
+			available, _ := config.Reply(p.ContextWindow, p.MaxOutputTokens)
+			available -= meter.Count(task.Message.Text)
 			return agentapp.ReplyLimits{Config: config, Meter: meter, Available: available}
 		},
 		CanSend: func(overrides map[string]bool) bool {
@@ -539,7 +546,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	semantic.background = intentapp.IntentBackground{Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts,
+	semantic.background = intentapp.IntentBackground{Topics: &memoryinfra.TopicSelector{Repo: facts, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }}, Roles: promptService, Facts: facts, Grants: catalog, Scopes: scope, Profiles: facts, Core: facts,
 		MemberIdentities: directory.GroupMemberIdentities, ContactNickname: directory.ContactNickname}
 	semantic.imageBackground = imageBackground(catalog, semantic.background)
 	decisionsRepo, err := intentinfra.NewDecisionsRepo(pool)
@@ -576,9 +583,9 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 			}
 			profile := resolved.Profile
 			config := executionSettings(ctx, settings).Context
-			window := contextbudget.Window(config.AgentTokens, profile.ContextWindow)
+			budget, _ := config.Reply(profile.ContextWindow, profile.MaxOutputTokens)
 			meter := contextbudget.For(profile.Model)
-			budget := contextbudget.Input(window, profile.MaxOutputTokens) - meter.Count(task.Message.Text)
+			budget -= meter.Count(task.Message.Text)
 			read, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
 			q := conversationinfra.ContextQuery{Bot: task.BotID, Target: task.TargetID, Speaker: task.Message.SenderID, Trigger: task.Message.RowID, At: task.Message.CreatedAt, Conversation: task.ConversationID, Kind: task.Kind, Evidence: evidence, Budget: budget, Meter: meter}

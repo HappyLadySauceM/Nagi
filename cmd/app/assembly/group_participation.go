@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"slices"
 	"strconv"
@@ -67,18 +68,17 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		if r.relationSource == nil {
 			return intentdomain.Classification{BackgroundFailure: "participation_source_unavailable"}, nil
 		}
-		output := 0
-		budget := contextbudget.Default().IntentTokens
+		limits := contextbudget.Default()
 		if r.settings != nil {
-			budget = executionSettings(ctx, r.settings).Context.IntentTokens
+			limits = executionSettings(ctx, r.settings).Context
 		}
+		budget, _ := limits.Intent(0, 0)
 		if r.models != nil {
 			resolved, err := r.models.ResolveModel(ctx, "intent", 0, "", 0)
 			if err != nil {
 				return intentdomain.Classification{}, err
 			}
-			budget = contextbudget.Window(budget, resolved.Profile.ContextWindow)
-			output = resolved.Profile.MaxOutputTokens
+			budget, _ = limits.Intent(resolved.Profile.ContextWindow, resolved.Profile.MaxOutputTokens)
 		}
 		windowInput.ConversationTokens = budget
 		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -108,7 +108,32 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 				}
 			}
 		}
-		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, contextbudget.Input(budget, output))
+		if in.Policy.AllowMemoryRead && in.UseParticipantContext && in.Task.JobID > 0 {
+			task := in.Task
+			called, _ := intentdomain.NameCall(task.Message.Text, in.CallNames())
+			early := called || in.MentionsBot()
+			var quote, prior int64
+			for _, m := range windowInput.Recent {
+				if task.QuotesMessage(m.MessageID) {
+					quote = m.RowID
+					early = early || m.SenderID == task.BotID
+				}
+			}
+			for _, a := range active {
+				if !a.Expired && !a.Paused && !a.ConversationSuperseded && a.OwnerSenderID == task.Message.SenderID && len(a.CompletedTurns) > 0 {
+					early = true
+					turn := a.CompletedTurns[len(a.CompletedTurns)-1]
+					if !turn.WithheldSharedReply && len(turn.MemorySubjects) == 1 && len(active) == 1 {
+						prior = turn.MemorySubjects[0].UserID
+					}
+				}
+			}
+			if early {
+				windowInput.TopicEarly = true
+				memory.RecallTopics(ctx, r.background.Topics, memory.TopicQuery{ProfileRequest: memory.ProfileRequest{BotID: task.BotID, TargetID: task.TargetID, Kind: task.Kind, ConversationID: task.ConversationID, UserID: task.Message.SenderID, TriggerID: task.Message.RowID}, Stage: "intent", Quote: quote, Prior: prior})
+			}
+		}
+		return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, active, budget)
 	}
 	return r.dispatchGroupParticipation(ctx, model, windowInput, dest, nil, nil, 0)
 }
@@ -259,8 +284,7 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 					return nil, err
 				}
 				profile := resolved.Profile
-				window := contextbudget.Window(executionSettings(stageCtx, r.settings).Context.IntentTokens, profile.ContextWindow)
-				available[stage] = contextbudget.Input(window, profile.MaxOutputTokens)
+				available[stage], _ = executionSettings(stageCtx, r.settings).Context.Intent(profile.ContextWindow, profile.MaxOutputTokens)
 				used[stage], err = participationCost(req, protocol, modelName)
 				if err != nil {
 					failure = "participation_input_invalid"
