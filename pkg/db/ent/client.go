@@ -77,6 +77,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/personalprofileobservation"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/privatesourcerecall"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/qqgroup"
+	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/recalldocument"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopememoryauthorizationevent"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/scopepolicy"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/sendscopeselection"
@@ -212,6 +213,8 @@ type Client struct {
 	PrivateSourceRecall *PrivateSourceRecallClient
 	// QQGroup is the client for interacting with the QQGroup builders.
 	QQGroup *QQGroupClient
+	// RecallDocument is the client for interacting with the RecallDocument builders.
+	RecallDocument *RecallDocumentClient
 	// ScopeMemoryAuthorizationEvent is the client for interacting with the ScopeMemoryAuthorizationEvent builders.
 	ScopeMemoryAuthorizationEvent *ScopeMemoryAuthorizationEventClient
 	// ScopePolicy is the client for interacting with the ScopePolicy builders.
@@ -292,6 +295,7 @@ func (c *Client) init() {
 	c.PersonalProfileObservation = NewPersonalProfileObservationClient(c.config)
 	c.PrivateSourceRecall = NewPrivateSourceRecallClient(c.config)
 	c.QQGroup = NewQQGroupClient(c.config)
+	c.RecallDocument = NewRecallDocumentClient(c.config)
 	c.ScopeMemoryAuthorizationEvent = NewScopeMemoryAuthorizationEventClient(c.config)
 	c.ScopePolicy = NewScopePolicyClient(c.config)
 	c.SendScopeSelection = NewSendScopeSelectionClient(c.config)
@@ -449,6 +453,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
 		PrivateSourceRecall:           NewPrivateSourceRecallClient(cfg),
 		QQGroup:                       NewQQGroupClient(cfg),
+		RecallDocument:                NewRecallDocumentClient(cfg),
 		ScopeMemoryAuthorizationEvent: NewScopeMemoryAuthorizationEventClient(cfg),
 		ScopePolicy:                   NewScopePolicyClient(cfg),
 		SendScopeSelection:            NewSendScopeSelectionClient(cfg),
@@ -533,6 +538,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		PersonalProfileObservation:    NewPersonalProfileObservationClient(cfg),
 		PrivateSourceRecall:           NewPrivateSourceRecallClient(cfg),
 		QQGroup:                       NewQQGroupClient(cfg),
+		RecallDocument:                NewRecallDocumentClient(cfg),
 		ScopeMemoryAuthorizationEvent: NewScopeMemoryAuthorizationEventClient(cfg),
 		ScopePolicy:                   NewScopePolicyClient(cfg),
 		SendScopeSelection:            NewSendScopeSelectionClient(cfg),
@@ -584,8 +590,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.MemoryRelationship, c.MemoryReplacement, c.MemoryResearchParticipant,
 		c.MemoryResearchStudy, c.MemorySharedPreference, c.Message, c.MessageJob,
 		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.RecallDocument, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Use(hooks...)
 	}
@@ -613,8 +619,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.MemoryRelationship, c.MemoryReplacement, c.MemoryResearchParticipant,
 		c.MemoryResearchStudy, c.MemorySharedPreference, c.Message, c.MessageJob,
 		c.PersonalProfileObservation, c.PrivateSourceRecall, c.QQGroup,
-		c.ScopeMemoryAuthorizationEvent, c.ScopePolicy, c.SendScopeSelection,
-		c.SystemSetting,
+		c.RecallDocument, c.ScopeMemoryAuthorizationEvent, c.ScopePolicy,
+		c.SendScopeSelection, c.SystemSetting,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -745,6 +751,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.PrivateSourceRecall.mutate(ctx, m)
 	case *QQGroupMutation:
 		return c.QQGroup.mutate(ctx, m)
+	case *RecallDocumentMutation:
+		return c.RecallDocument.mutate(ctx, m)
 	case *ScopeMemoryAuthorizationEventMutation:
 		return c.ScopeMemoryAuthorizationEvent.mutate(ctx, m)
 	case *ScopePolicyMutation:
@@ -10583,6 +10591,139 @@ func (c *QQGroupClient) mutate(ctx context.Context, m *QQGroupMutation) (Value, 
 	}
 }
 
+// RecallDocumentClient is a client for the RecallDocument schema.
+type RecallDocumentClient struct {
+	config
+}
+
+// NewRecallDocumentClient returns a client for the RecallDocument from the given config.
+func NewRecallDocumentClient(c config) *RecallDocumentClient {
+	return &RecallDocumentClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `recalldocument.Hooks(f(g(h())))`.
+func (c *RecallDocumentClient) Use(hooks ...Hook) {
+	c.hooks.RecallDocument = append(c.hooks.RecallDocument, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `recalldocument.Intercept(f(g(h())))`.
+func (c *RecallDocumentClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RecallDocument = append(c.inters.RecallDocument, interceptors...)
+}
+
+// Create returns a builder for creating a RecallDocument entity.
+func (c *RecallDocumentClient) Create() *RecallDocumentCreate {
+	mutation := newRecallDocumentMutation(c.config, OpCreate)
+	return &RecallDocumentCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RecallDocument entities.
+func (c *RecallDocumentClient) CreateBulk(builders ...*RecallDocumentCreate) *RecallDocumentCreateBulk {
+	return &RecallDocumentCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RecallDocumentClient) MapCreateBulk(slice any, setFunc func(*RecallDocumentCreate, int)) *RecallDocumentCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RecallDocumentCreateBulk{err: fmt.Errorf("calling to RecallDocumentClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RecallDocumentCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RecallDocumentCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RecallDocument.
+func (c *RecallDocumentClient) Update() *RecallDocumentUpdate {
+	mutation := newRecallDocumentMutation(c.config, OpUpdate)
+	return &RecallDocumentUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RecallDocumentClient) UpdateOne(_m *RecallDocument) *RecallDocumentUpdateOne {
+	mutation := newRecallDocumentMutation(c.config, OpUpdateOne, withRecallDocument(_m))
+	return &RecallDocumentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RecallDocumentClient) UpdateOneID(id int64) *RecallDocumentUpdateOne {
+	mutation := newRecallDocumentMutation(c.config, OpUpdateOne, withRecallDocumentID(id))
+	return &RecallDocumentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RecallDocument.
+func (c *RecallDocumentClient) Delete() *RecallDocumentDelete {
+	mutation := newRecallDocumentMutation(c.config, OpDelete)
+	return &RecallDocumentDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RecallDocumentClient) DeleteOne(_m *RecallDocument) *RecallDocumentDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RecallDocumentClient) DeleteOneID(id int64) *RecallDocumentDeleteOne {
+	builder := c.Delete().Where(recalldocument.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RecallDocumentDeleteOne{builder}
+}
+
+// Query returns a query builder for RecallDocument.
+func (c *RecallDocumentClient) Query() *RecallDocumentQuery {
+	return &RecallDocumentQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRecallDocument},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RecallDocument entity by its id.
+func (c *RecallDocumentClient) Get(ctx context.Context, id int64) (*RecallDocument, error) {
+	return c.Query().Where(recalldocument.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RecallDocumentClient) GetX(ctx context.Context, id int64) *RecallDocument {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *RecallDocumentClient) Hooks() []Hook {
+	return c.hooks.RecallDocument
+}
+
+// Interceptors returns the client interceptors.
+func (c *RecallDocumentClient) Interceptors() []Interceptor {
+	return c.inters.RecallDocument
+}
+
+func (c *RecallDocumentClient) mutate(ctx context.Context, m *RecallDocumentMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RecallDocumentCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RecallDocumentUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RecallDocumentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RecallDocumentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown RecallDocument mutation op: %q", m.Op())
+	}
+}
+
 // ScopeMemoryAuthorizationEventClient is a client for the ScopeMemoryAuthorizationEvent schema.
 type ScopeMemoryAuthorizationEventClient struct {
 	config
@@ -11181,7 +11322,7 @@ type (
 		MemoryObservationSource, MemoryPortrait, MemoryPortraitRevision,
 		MemoryRelationship, MemoryReplacement, MemoryResearchParticipant,
 		MemoryResearchStudy, MemorySharedPreference, Message, MessageJob,
-		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		PersonalProfileObservation, PrivateSourceRecall, QQGroup, RecallDocument,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
 		SystemSetting []ent.Hook
 	}
@@ -11201,7 +11342,7 @@ type (
 		MemoryObservationSource, MemoryPortrait, MemoryPortraitRevision,
 		MemoryRelationship, MemoryReplacement, MemoryResearchParticipant,
 		MemoryResearchStudy, MemorySharedPreference, Message, MessageJob,
-		PersonalProfileObservation, PrivateSourceRecall, QQGroup,
+		PersonalProfileObservation, PrivateSourceRecall, QQGroup, RecallDocument,
 		ScopeMemoryAuthorizationEvent, ScopePolicy, SendScopeSelection,
 		SystemSetting []ent.Interceptor
 	}

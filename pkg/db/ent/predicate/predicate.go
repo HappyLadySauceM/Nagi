@@ -189,6 +189,9 @@ type PrivateSourceRecall func(*sql.Selector)
 // QQGroup is the predicate function for qqgroup builders.
 type QQGroup func(*sql.Selector)
 
+// RecallDocument is the predicate function for recalldocument builders.
+type RecallDocument func(*sql.Selector)
+
 // ScopeMemoryAuthorizationEvent is the predicate function for scopememoryauthorizationevent builders.
 type ScopeMemoryAuthorizationEvent func(*sql.Selector)
 

@@ -71,6 +71,7 @@ type ExtractionPromptSnapshotRepository interface {
 // ExtractionWorkerOptions bounds scanning, coalescing and retry behavior.
 // ExtractionWorkerOptions 限定扫描、合批与重试行为。
 type ExtractionWorkerOptions struct {
+	IndexRecall func(context.Context, func() bool) error
 	// Runtime supplies an immutable scheduling snapshot for each claim.
 	// Runtime 为每次领取提供一份不可变的调度配置。
 	Runtime          func() ExtractionWorkerOptions
@@ -159,6 +160,25 @@ func (w *ExtractionWorker) Run(ctx context.Context) error {
 	var active atomic.Int32
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	if w.opts.IndexRecall != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			enabled := func() bool { return w.runtimeOptions().Enabled() }
+			for ctx.Err() == nil {
+				if enabled() {
+					if err := w.opts.IndexRecall(ctx, enabled); err != nil && ctx.Err() == nil {
+						w.logger.Warn("recall index refresh failed", "error_type", fmt.Sprintf("%T", err))
+					}
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Minute):
+				}
+			}
+		}()
+	}
 	var lastPoll time.Duration
 	var nextSweep time.Time
 	var nextPreferenceReview time.Time

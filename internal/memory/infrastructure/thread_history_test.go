@@ -34,6 +34,17 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	req := contracts.ProfileRequest{BotID: f.bot, ConversationID: f.conversation.String(), Kind: "group", UserID: f.user, TargetID: f.group, TriggerID: trigger}
+	checkIndex := func(want bool) {
+		t.Helper()
+		if err := repo.refreshDocuments(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		if err := f.pool.QueryRow(f.ctx, "SELECT EXISTS(SELECT FROM recall_documents WHERE bot_id=$1 AND message_id=$2 AND terms ? '供电')", f.bot, id).Scan(&found); err != nil || found != want {
+			t.Fatal(found, err)
+		}
+	}
+	checkIndex(true)
 	rows, err := snippets(f.ctx, f.pool.QueryRow, req, []int64{id})
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
@@ -58,6 +69,7 @@ func TestThreadEvidenceLifecycle(t *testing.T) {
 	if _, err := restoreTopics(f.ctx, f.pool.QueryRow, req, proof); err == nil {
 		t.Fatal("revoked sources restored")
 	}
+	checkIndex(false)
 	out, err = repo.ImpressionSnapshot(f.ctx, req)
 	if err != nil || out.Intent != "" {
 		t.Fatal(out, err)
