@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
@@ -94,6 +95,11 @@ func fuse(rows []signal, q contracts.TopicQuery, subject int64, a *contracts.Top
 }
 
 func (s *TopicSelector) ranked(ctx context.Context, q contracts.TopicQuery, subject int64, text string, budget int, a *contracts.TopicAudit, history bool) ([]snippet, error) {
+	if a.Timings == nil {
+		a.Timings = make(map[string]int64)
+	}
+	start := time.Now()
+	defer func() { a.Timings["retrieve"] = time.Since(start).Milliseconds() - a.Timings["sort"] }()
 	rows, err := s.Repo.pool.Query(ctx, indexSources+`
  SELECT e.id,e.root,e.sender_id,e.conversation_id=$3,
  CASE WHEN d.terms ?| $4 THEN (SELECT count(*) FROM unnest($4::text[]) w WHERE d.terms ? w) ELSE 0 END,
@@ -116,6 +122,7 @@ func (s *TopicSelector) ranked(ctx context.Context, q contracts.TopicQuery, subj
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
+	sorting := time.Now()
 	groups := fuse(signals, q, subject, a)
 	// Fetch a page of anchors first, then other speakers in round-robin order.
 	// 先为各话题保留锚点，再轮流补齐相关发言。
@@ -153,6 +160,7 @@ func (s *TopicSelector) ranked(ctx context.Context, q contracts.TopicQuery, subj
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	a.Timings["sort"] = time.Since(sorting).Milliseconds()
 	evidence, err := snippets(ctx, s.Repo.pool.QueryRow, q.ProfileRequest, ids)
 	if err != nil {
 		return nil, err

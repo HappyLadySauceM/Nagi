@@ -27,6 +27,10 @@ type TopicMatch struct {
 	Audit             TopicAudit
 }
 type TopicAudit struct {
+	Timings                                    map[string]int64 `json:",omitempty"`
+	Failure, Fallback                          string
+	InputTokens, OutputTokens, ReasoningTokens int
+
 	Round                                  int
 	Stage, Outcome, Model                  string
 	Routes                                 map[string]int
@@ -61,7 +65,7 @@ func RecallTopics(ctx context.Context, s TopicSelector, q TopicQuery) TopicMatch
 	}
 	r.once.Do(func() {
 		start := time.Now()
-		deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
+		deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		r.request = q.ProfileRequest
 		r.result = s.SelectTopics(deadline, q)
@@ -129,7 +133,9 @@ func ExploreTopics(ctx context.Context, s TopicSelector, q TopicQuery, initial T
 			start := time.Now()
 			m := explorer.ExploreTopics(deadline, q, query, r.expanded)
 			if deadline.Err() != nil {
-				m = TopicMatch{Audit: TopicAudit{Outcome: "timeout"}}
+				m = TopicMatch{Audit: m.Audit}
+				m.Audit.Outcome = "timeout"
+				m.Audit.Roots = nil
 			}
 			m.Audit.Stage = "explore"
 			m.Audit.Round = round
