@@ -86,3 +86,20 @@ func TestCommittedReplyInputUsesV4ActionAndEffect(t *testing.T) {
 		})
 	}
 }
+
+func TestImageSupplementRequiresTextOrVisualEvidence(t *testing.T) {
+	origin := d.Task{Message: d.Message{SenderID: 12}}
+	update := d.Message{MessageID: 20, SenderID: 12, Text: "[CQ:image,file=private]", Segments: []ob.Segment{{Type: ob.SegImage}}}
+	for _, evidence := range []*d.IntentImageEvidence{nil, {Status: d.IntentImageUnavailable}, {Status: d.IntentImageRequestFailed}, {Status: d.IntentImageNotConfigured}} {
+		if supportedReplyInput(origin, update, evidence) {
+			t.Fatalf("unreadable image accepted as text: %+v", evidence)
+		}
+	}
+	if !supportedReplyInput(origin, update, &d.IntentImageEvidence{Status: d.IntentImageDescribed, Description: "报错截图"}) || supplementText(update) != "" {
+		t.Fatal("described image should contribute media without raw CQ text")
+	}
+	update.Segments = append(update.Segments, ob.Text("版本改成二"))
+	if !supportedReplyInput(origin, update, nil) || supplementText(update) != "版本改成二" {
+		t.Fatal("caption lost when image unavailable")
+	}
+}
