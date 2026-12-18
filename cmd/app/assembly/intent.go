@@ -24,6 +24,7 @@ import (
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	einoinfra "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/eino"
 	replytool "github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/replytool"
+	"github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/webpage"
 	auditcontracts "github.com/HappyLadySauceM/Nagi/internal/audit/contracts"
 	conversationapp "github.com/HappyLadySauceM/Nagi/internal/conversation/application"
 	conversationdomain "github.com/HappyLadySauceM/Nagi/internal/conversation/domain"
@@ -412,8 +413,9 @@ func buildReplyExecutor(drafts *agentapp.Drafts, cfg *config.Config, logger *slo
 		return nil, err
 	}
 	return agentapp.NewReplier(agentapp.Options{
-		Topics: &memoryinfra.TopicSelector{Repo: topicRepo, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }},
-		Drafts: drafts,
+		ReadPage: webpage.Read,
+		Topics:   &memoryinfra.TopicSelector{Repo: topicRepo, Models: catalog, Limits: func(c context.Context) contextbudget.Config { return executionSettings(c, settings).Context }},
+		Drafts:   drafts,
 		Budget: func(ctx context.Context, task intentdomain.Task) agentapp.ReplyLimits {
 			config := executionSettings(ctx, settings).Context
 			resolved, err := catalog.ResolveModel(ctx, "generation", task.BotID, task.Kind, task.TargetID)

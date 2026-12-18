@@ -9,6 +9,7 @@ import (
 	"time"
 
 	agentapp "github.com/HappyLadySauceM/Nagi/internal/agent/application"
+	"github.com/HappyLadySauceM/Nagi/internal/agent/infrastructure/webpage"
 	intentapp "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -18,6 +19,7 @@ import (
 	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	memoryinfra "github.com/HappyLadySauceM/Nagi/internal/memory/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	scopeinfra "github.com/HappyLadySauceM/Nagi/internal/scope/infrastructure"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
@@ -168,8 +170,15 @@ func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.P
 		return nil
 	}
 	out.Generate = func(call context.Context, input intent.InboundReplyInput, check intent.InboundDispatchGuard) (string, access.Usage, error) {
-		generated, err := generatePreview(call, generation, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second,
-			agentapp.InboundReplyMessages(previewContext{call}, input, prompt), check)
+		messages := agentapp.InboundReplyMessages(previewContext{call}, input, prompt)
+		if rt.Scope != nil && input.Task.ReplyPlan != nil && input.Task.ReplyPlan.Participation == intentdomain.ParticipationRequired {
+			policy, err := rt.Scope.Resolve(call, tuple.BotID, scopedomain.ScopeType(tuple.Kind), tuple.TargetID)
+			if err != nil {
+				return "", access.Usage{}, err
+			}
+			agentapp.AddWebContext(call, messages, input.Task, policy.Enabled && policy.PermissionGranted("web.search"), webpage.Read)
+		}
+		generated, err := generatePreview(call, generation, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second, messages, check)
 		usage := access.Usage{Requests: int64(generated.Call.Requests), InputTokens: generated.Call.InputTokens, OutputTokens: generated.Call.OutputTokens}
 		return generated.Text, usage, inboundModelError(call, err)
 	}

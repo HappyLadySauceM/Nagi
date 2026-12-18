@@ -460,7 +460,7 @@ const PERMISSION_PRESENTATION: Record<
 > = {
   'web.search': {
     label: '联网搜索',
-    description: '按系统配置顺序使用已启用的服务搜索公开网页。检索词会发送给尝试的服务，需要生成模型支持工具调用。',
+    description: '回复时可直接访问当前消息中的首个公开网页链接，读取标题和正文。关键词搜索按配置顺序向搜索服务发送检索词，需要模型支持工具调用。',
     icon: Globe,
     category: '基础',
   },
