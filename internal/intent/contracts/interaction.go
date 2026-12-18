@@ -50,7 +50,7 @@ const (
 )
 
 type InteractionTurn struct {
-	WithheldSharedReply                                     bool
+	WithheldSharedReply, InvalidSubjectEvidence             bool
 	MemorySubjects                                          []domain.MemorySubject
 	SourceMessageRowID, ReplyMessageRowID, RootMessageRowID int64
 	SupplementMessageRowIDs                                 []int64

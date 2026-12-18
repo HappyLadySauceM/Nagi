@@ -32,6 +32,7 @@ func TestInboundPreviewRepositoryHistoricalWindow(t *testing.T) {
 			`DELETE FROM private_source_recalls WHERE bot_id=$1`,
 			`DELETE FROM intent_interaction_turns WHERE source_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`,
 			`DELETE FROM agent_outbound_messages WHERE bot_id=$1`,
+			`DELETE FROM intent_decisions WHERE job_id IN (SELECT j.id FROM message_jobs j JOIN messages m ON j.incoming_message_id=m.id WHERE m.bot_id=$1)`,
 			`DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)`,
 			`DELETE FROM messages WHERE bot_id=$1`,
 			`DELETE FROM conversations WHERE bot_id=$1`,
@@ -132,11 +133,13 @@ func TestInboundPreviewRepositoryHistoricalWindow(t *testing.T) {
 			if err != nil || len(without.Input.Recent) != 0 || len(without.Turns) != 0 {
 				t.Fatalf("history without permission: %+v %v", without, err)
 			}
+			exec(`UPDATE agent_outbound_messages SET memory_dependencies='[{"person_read":{}}]'
+ WHERE id=(SELECT outbound_id FROM messages WHERE id=$1)`, reply)
 			snapshot, err := repo.ReadInbound(ctx, tuple, trigger, true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(snapshot.Input.Recent) != 2 || snapshot.Input.Recent[0].RowID != source || snapshot.Input.Recent[1].RowID != reply ||
+			if len(snapshot.Input.Recent) != 2 || snapshot.Input.Recent[0].RowID != source || snapshot.Input.Recent[1].RowID != reply || snapshot.Input.Recent[1].Text != "这是正文" ||
 				len(snapshot.Turns) != 1 || snapshot.Turns[0].CurrentSourceMessageRowID != source {
 				t.Fatalf("wrong historical window: %+v, %+v", snapshot.Input.Recent, snapshot.Turns)
 			}
@@ -148,11 +151,28 @@ func TestInboundPreviewRepositoryHistoricalWindow(t *testing.T) {
 				t.Fatalf("legacy turn missing from historical projection: %+v %v", window.Interactions, err)
 			}
 			if scenario.kind == "group" {
+				exec(`WITH job AS (
+ INSERT INTO message_jobs(incoming_message_id,status) VALUES($1,'done') RETURNING id
+), decision AS (
+ INSERT INTO intent_decisions(job_id,provider,decision,reason_code) SELECT id,'fixture','silent','test' FROM job RETURNING id
+)
+INSERT INTO intent_decision_snapshots(decision_id,input)
+ SELECT decision.id,jsonb_build_object('group_participation_freeze',jsonb_build_object('messages',
+ jsonb_agg(jsonb_build_object('RowID',m.id,'PlatformMessageID',m.platform_message_id,'SenderID',m.sender_id))))
+ FROM decision CROSS JOIN messages m WHERE m.id IN ($2,$3,$4,$5,$6,$7) GROUP BY decision.id`,
+					trigger, source, reply, bystander, control, expired, future)
+				withPeer, err := repo.ReadInboundQuoteAuthors(ctx, tuple, trigger, true, []int64{scenario.bystander})
+				if err != nil || len(withPeer.Input.Recent) != 3 || withPeer.Input.Recent[2].RowID != bystander || withPeer.Input.Recent[2].Text == "" {
+					t.Fatalf("unexpected authorized snapshot history: %+v %v", withPeer.Input.Recent, err)
+				}
 				turn := window.Interactions[0].Turns[0]
 				if turn.Interrupted || turn.InterruptionOmitted {
 					t.Fatalf("ungranted bystander influenced preview evidence: %+v", turn)
 				}
 				exec(`UPDATE messages SET control_kind='memory_consent_command' WHERE id=$1`, bystander)
+				if err := repo.RecheckInbound(ctx, withPeer); !errors.Is(err, access.ErrDenied) {
+					t.Fatalf("changed evidence survived recheck: %v", err)
+				}
 				withoutAside, err := repo.ReadInbound(ctx, tuple, trigger, true)
 				if err != nil {
 					t.Fatal(err)

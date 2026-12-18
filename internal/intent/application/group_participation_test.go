@@ -1041,11 +1041,15 @@ func TestBoundTaskRetainsReferencedCorrection(t *testing.T) {
 		name   string
 		sender int64
 		ref    string
-		want   bool
+		want   string
 	}{
-		{"same speaker", 1, "m3", true},
-		{"another speaker", 2, "m3", false},
-		{"unreferenced", 1, "m1", false},
+		{"same speaker", 1, "m3", "correction"},
+		{"another speaker", 2, "m3", ""},
+		{"split correction", 1, "m1", "correction"},
+		{"plain followup", 1, "m1", ""},
+		{"referenced followup", 1, "m3", "supplement"},
+		{"addressed elsewhere", 1, "m1", ""},
+		{"unrelated speaker", 2, "m1", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := participationTestWindow()
@@ -1059,9 +1063,21 @@ func TestBoundTaskRetainsReferencedCorrection(t *testing.T) {
 			in.Messages[1].Text = "GTNH。"
 			in.Messages[2].Text = "他其实喜欢玩农场物语"
 			in.Messages[3].Text = "就是这个 https://example.org/game"
+			switch tc.name {
+			case "plain followup", "referenced followup":
+				in.Messages[3].Text = "你再想想"
+			case "addressed elsewhere":
+				in.Messages[2].QQ.Mentions = []string{"member_2"}
+			}
 			got := ParseGroupParticipation(in, v4Answer("m4", "revise@t2", map[string]any{"refs": []string{"m4", tc.ref}}))
 			p := got.GroupParticipation
-			if !got.Available || !p.CandidateBound || slices.Contains(p.TaskMaterials, domain.ReplyMaterial{RowID: 3, MessageID: 103, SenderID: tc.sender, Role: "supplement"}) != tc.want {
+			var role string
+			for _, m := range p.TaskMaterials {
+				if m.RowID == 3 {
+					role = m.Role
+				}
+			}
+			if !got.Available || !p.CandidateBound || role != tc.want {
 				t.Fatalf("unexpected task materials %+v", p)
 			}
 		})

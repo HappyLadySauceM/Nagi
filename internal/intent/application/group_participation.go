@@ -819,7 +819,7 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 					{RowID: reply.rowID, MessageID: reply.PlatformMessageID, SenderID: reply.senderID, Role: "delivered_invitation"},
 				}
 			} else {
-				p.TaskMaterials = replyTaskMaterials(in, *bound, wire.Refs, index)
+				p.TaskMaterials = replyTaskMaterials(in, *bound, wire, index)
 			}
 			for _, material := range p.TaskMaterials {
 				for _, message := range in.Messages[:index] {
@@ -867,7 +867,12 @@ func bindPartialAnswer(in RelationShadowInput, triggerIndex int, result *domain.
 	return len(result.TaskMaterials) != 0
 }
 
-func replyTaskMaterials(in RelationShadowInput, bound participationCandidate, refs []string, triggerIndex int) []domain.ReplyMaterial {
+func hasParticipationMaterial(in RelationShadowInput, index int) bool {
+	text := strings.ToLower(in.Messages[index].Text)
+	return len(in.CurrentImage) > 0 || strings.Contains(text, "https://") || strings.Contains(text, "http://")
+}
+
+func replyTaskMaterials(in RelationShadowInput, bound participationCandidate, wire GroupParticipationWire, triggerIndex int) []domain.ReplyMaterial {
 	boundSource := participationMessageByID(in.Messages, bound.SourceID)
 	for _, interaction := range slices.Concat(in.Interactions, in.RecentExpired) {
 		if !slices.ContainsFunc(interaction.Turns, func(turn RelationShadowTurn) bool {
@@ -903,14 +908,24 @@ func replyTaskMaterials(in RelationShadowInput, bound participationCandidate, re
 			if turn.ReplyID == bound.ReplyID {
 				materials = append(materials, domain.ReplyMaterial{RowID: reply.rowID, MessageID: reply.PlatformMessageID, SenderID: reply.senderID, Role: "delivered_reply"})
 				trigger := in.Messages[triggerIndex]
-				// 绑定较早答复时，只补入语义判定明确引用的同一提问者后续原话。
+				// A correction and its attachment may arrive separately before the next reply.
+				// 更正和附件分开发送时，保留已送达答复与附件之间唯一的同人原话。
+				split := bound.recent && triggerIndex >= 2 && in.Messages[triggerIndex-2].ID == reply.ID &&
+					(wire.Relation == "correction" || wire.Relation == "supplement") && hasParticipationMaterial(in, triggerIndex) &&
+					len(trigger.QQ.Mentions) == 0 && len(trigger.QQ.Replies) == 0 && !trigger.QQ.Incomplete
 				if in.HistoryAllowed && trigger.senderID > 0 && trigger.senderID == boundSource.senderID && reply.rowID > 0 {
 					for _, item := range in.Messages[:triggerIndex] {
-						if item.rowID > reply.rowID && item.rowID < trigger.rowID && item.senderID == trigger.senderID &&
-							item.PlatformMessageID != 0 && !item.TextTruncated && !item.QQ.Incomplete &&
-							strings.TrimSpace(item.Text) != "" && slices.Contains(refs, item.ID) {
-							materials = append(materials, domain.ReplyMaterial{RowID: item.rowID, MessageID: item.PlatformMessageID, SenderID: item.senderID, Role: "supplement"})
+						if item.rowID <= reply.rowID || item.rowID >= trigger.rowID || item.senderID != trigger.senderID ||
+							item.PlatformMessageID == 0 || item.TextTruncated || item.QQ.Incomplete || strings.TrimSpace(item.Text) == "" {
+							continue
 						}
+						role := "supplement"
+						if split && item.ID == in.Messages[triggerIndex-1].ID && len(item.QQ.Mentions) == 0 && len(item.QQ.Replies) == 0 {
+							role = "correction"
+						} else if !slices.Contains(wire.Refs, item.ID) {
+							continue
+						}
+						materials = append(materials, domain.ReplyMaterial{RowID: item.rowID, MessageID: item.PlatformMessageID, SenderID: item.senderID, Role: role})
 					}
 				}
 				break

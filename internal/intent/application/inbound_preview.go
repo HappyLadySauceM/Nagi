@@ -23,6 +23,7 @@ import (
 // InboundPreviewModels 将一次只读工具调用绑定到已配置模型路径。
 // 每个客户端必须在写出请求体时使用传入的授权校验。
 type InboundPreviewModels struct {
+	Window                             func(domain.Input, []contracts.InteractionSnapshot) (RelationShadowInput, error)
 	CheckRole                          func(context.Context) error
 	IntentModel, GenerationModel       string
 	IntentProtocol, GenerationProtocol string
@@ -216,7 +217,11 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	if reason != "" {
 		return nil, access.ErrDenied
 	}
-	window, err := BuildRelationShadowInput(in, snapshot.Turns)
+	build := models.Window
+	if build == nil {
+		build = BuildRelationShadowInput
+	}
+	window, err := build(in, snapshot.Turns)
 	if err != nil {
 		return nil, access.ErrDenied
 	}
@@ -559,9 +564,7 @@ func (s *inboundPreview) generateInboundReply(ctx context.Context, result *contr
 		}
 	}
 	if plan.NeedsInformation("personal_memory") && slices.ContainsFunc(materials.Subjects, func(subject agent.ReplySubjectMaterials) bool { return subject.Source == agent.MaterialSameGroup }) || plan.SubjectResolution == domain.SubjectAmbiguous {
-		// Raw historical replies can contain material whose current sharing grant has expired.
-		// 旧回复正文可能包含当前分享授权已失效的资料。
-		in.Recent = nil
+		in.Recent = agent.BoundQuestionHistory(in.Task, in.Recent)
 	}
 	check := func(ctx context.Context) error {
 		if err := recheck(ctx); err != nil {

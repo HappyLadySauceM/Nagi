@@ -219,3 +219,46 @@ func MatchesMaterialCategory(category, predicate string) bool {
 	}
 	return slices.ContainsFunc(markers, func(marker string) bool { return strings.Contains(predicate, marker) })
 }
+
+// BoundQuestionHistory keeps only the speaker's task and its confirmed answer.
+// BoundQuestionHistory 只保留当前发言人的任务原话、补充和绑定的已送达回答。
+func BoundQuestionHistory(task intent.Task, history []intent.Message) []intent.Message {
+	plan := task.ReplyPlan
+	if plan == nil || plan.Binding == nil {
+		return nil
+	}
+	var selected []intent.Message
+	for _, m := range history {
+		switch PlannedMaterial(plan, m) {
+		case "original_request", "supplement", "correction":
+			if m.SenderID == task.Message.SenderID {
+				selected = append(selected, m)
+			}
+		case "delivered_reply":
+			if m.SenderID == task.BotID && m.RowID == plan.Binding.ReplyRowID {
+				selected = append(selected, m)
+			}
+		}
+	}
+	return selected
+}
+
+// PlannedMaterial returns the role of a message verified against the reply plan.
+// PlannedMaterial 返回与回复计划核对过的消息角色。
+func PlannedMaterial(p *intent.ReplyPlan, m intent.Message) string {
+	for _, materials := range [][]intent.ReplyMaterial{p.TaskMaterials, p.Supplements} {
+		if i := slices.IndexFunc(materials, func(material intent.ReplyMaterial) bool { return MatchesPlanMaterial(material, m) }); i >= 0 {
+			return materials[i].Role
+		}
+	}
+	return ""
+}
+
+// MatchesPlanMaterial verifies the available IDs and speaker of a message.
+// MatchesPlanMaterial 核对消息的可用标识和发言人。
+func MatchesPlanMaterial(material intent.ReplyMaterial, m intent.Message) bool {
+	return (material.RowID > 0 || material.MessageID != 0) &&
+		(material.RowID == 0 || m.RowID == material.RowID) &&
+		(material.MessageID == 0 || m.MessageID == material.MessageID) &&
+		m.SenderID == material.SenderID
+}

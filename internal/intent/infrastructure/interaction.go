@@ -393,7 +393,7 @@ func readInteractionSnapshots(ctx context.Context, db interface {
 		if err := rows.Scan(&s.ID, &s.OpenedAt, &s.LastActivityAt, &s.ExpiresAt, &completed.SourceMessageRowID, &completed.ReplyMessageRowID, &completed.RootMessageRowID, &supplementIDs,
 			&completed.OutboundID, &completed.TopicID, &completed.SourceAt, &completed.RepliedAt, &s.State,
 			&s.CurrentSourceMessageRowID, &s.Version, &s.Expired, &s.ConversationSuperseded, &s.ConversationValidUntil,
-			&completed.InterruptionCount, &focus, &body, &completed.Kind, &slots, &s.Paused, &s.TaskState, &subjects, &completed.WithheldSharedReply); err != nil {
+			&completed.InterruptionCount, &focus, &body, &completed.Kind, &slots, &s.Paused, &s.TaskState, &subjects, &completed.WithheldSharedReply, &completed.InvalidSubjectEvidence); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(supplementIDs, &completed.SupplementMessageRowIDs); err != nil {
@@ -442,6 +442,7 @@ var activeInteractionsSQL = `WITH eligible AS (
              THEN o.payload->'interaction_focus' END AS focus,
         CASE WHEN ` + memory.SharedPreferenceOutputSQL + ` THEN '' ELSE h.text_content END AS body,
         validated_subjects.subjects AS memory_subjects,
+        proposed_subjects.subjects IS NOT NULL AND validated_subjects.subjects IS NULL AS invalid_subject_evidence,
         COALESCE(` + memory.SharedPreferenceOutputSQL + `,false) OR EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(proposed_subjects.subjects)='array'
           THEN proposed_subjects.subjects ELSE '[]'::jsonb END) prior_subject
           WHERE prior_subject->'UserID'<>to_jsonb(src.sender_id)) AS withheld_shared_reply,
@@ -630,6 +631,23 @@ SELECT r.interaction_id,r.opened_at,a.last_at,CASE WHEN $7 OR $9 THEN a.expires_
             ELSE COALESCE(r.current_source_message_id,0) END,
        COALESCE(r.version,0),a.expired,a.conversation_superseded OR a.paused,a.conversation_deadline,
        r.interruption_count,r.focus,r.body,r.kind,CASE WHEN r.withheld_shared_reply THEN '[]'::jsonb ELSE r.expected_slots END,
-       a.paused,a.task_state,r.memory_subjects,r.withheld_shared_reply
+       a.paused,a.task_state,r.memory_subjects,r.withheld_shared_reply,r.invalid_subject_evidence
 FROM visible a JOIN recent r USING (interaction_id) WHERE r.n<=4 OR r.quoted OR r.source_message_id=r.root_message_id
 ORDER BY a.expired,a.paused,a.quoted DESC,a.last_at DESC,r.interaction_id,r.segment_at,r.segment_id`
+
+// Omit replies tied to invalid evidence while keeping the receipt for turn matching.
+// 证据失效时只保留用于回合匹配的回执，正常送达的回复保留正文和引用。
+func omitInvalidSubjectReplies(history []domain.Message, turns []contracts.InteractionSnapshot) {
+	for _, interaction := range turns {
+		for _, turn := range interaction.CompletedTurns {
+			if !turn.InvalidSubjectEvidence {
+				continue
+			}
+			for i := range history {
+				if history[i].RowID == turn.ReplyMessageRowID {
+					history[i].Text, history[i].Segments = "", nil
+				}
+			}
+		}
+	}
+}

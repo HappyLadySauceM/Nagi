@@ -12,7 +12,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
-	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
@@ -182,11 +181,8 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
   AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.incoming_message_id=messages.id AND j.source_recalled)
   ORDER BY created_at DESC,id DESC LIMIT $6)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,
- CASE WHEN shared.blocked THEN '' ELSE m.text_content END,
- CASE WHEN shared.blocked THEN '[]'::jsonb ELSE `+relationShadowSegmentsSQL+` END
+ m.text_content, `+relationShadowSegmentsSQL+`
  FROM selected JOIN messages m USING(id)
- CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM agent_outbound_messages o
-   WHERE o.id=m.outbound_id AND `+memory.SharedPreferenceOutputSQL+`) AS blocked) shared
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND ($9::bigint=0 OR m.sender_id IN ($3,$9))
   AND (m.id=$1 OR NOT $8 OR (
    `+replyHistoryRetainedSQL+` AND
@@ -234,6 +230,7 @@ func (r *DecisionsRepo) readRelationShadowSource(ctx context.Context, source Rel
 	if !dbNow.Before(fence.expiresAt) {
 		return domain.Input{}, nil, fence, ErrRelationShadowStale
 	}
+	omitInvalidSubjectReplies(in.Recent, active)
 	return in, active, fence, tx.Commit()
 }
 

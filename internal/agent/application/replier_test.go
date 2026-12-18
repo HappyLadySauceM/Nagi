@@ -2939,6 +2939,7 @@ func TestBoundQuestionHistoryForPersonRecall(t *testing.T) {
 		{RowID: 11, MessageID: 21, SenderID: 300, Text: "别人的问题"},
 		{RowID: 12, MessageID: 22, SenderID: 100, Text: "哪款游戏？"},
 		{RowID: 13, MessageID: 23, SenderID: 100, Text: "其他回复"},
+		{RowID: 14, MessageID: 24, SenderID: 200, Text: "我指的是另一款游戏"},
 	}
 	task.ReplyPlan = &intentdomain.ReplyPlan{
 		Binding: &intentdomain.GroupTurnBinding{SourceRowID: 10, ReplyRowID: 12},
@@ -2947,14 +2948,15 @@ func TestBoundQuestionHistoryForPersonRecall(t *testing.T) {
 			{RowID: 11, MessageID: 21, SenderID: 300, Role: "supplement"},
 			{RowID: 12, MessageID: 22, SenderID: 100, Role: "delivered_reply"},
 			{RowID: 13, MessageID: 23, SenderID: 100, Role: "delivered_reply"},
+			{RowID: 14, MessageID: 24, SenderID: 200, Role: "correction"},
 		},
 	}
-	got := boundQuestionHistory(task, plannedHistory(task, history))
-	if len(got) != 2 || got[0].RowID != 10 || got[1].RowID != 12 {
+	got := agentcontracts.BoundQuestionHistory(task, plannedHistory(task, history))
+	if len(got) != 3 || got[0].RowID != 10 || got[1].RowID != 12 || got[2].RowID != 14 {
 		t.Fatalf("unexpected task context: %+v", got)
 	}
 	task.ReplyPlan.Binding = nil
-	if len(boundQuestionHistory(task, history)) != 0 {
+	if len(agentcontracts.BoundQuestionHistory(task, history)) != 0 {
 		t.Fatal("unbound question inherited history")
 	}
 }

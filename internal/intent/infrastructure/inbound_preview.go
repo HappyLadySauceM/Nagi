@@ -11,7 +11,6 @@ import (
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
-	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"github.com/HappyLadySauceM/Nagi/pkg/db"
 )
@@ -171,8 +170,8 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 	p.AllowHistoryRead = p.AllowHistoryRead && withHistory
 	in.HistoryWindowSkipped = !p.AllowHistoryRead
 	if s.Kind == "group" && p.AllowHistoryRead {
-		// The speaker-only history omits bystanders even when a group window exists.
-		// 即使群聊存在完整历史，当前发言人的专属窗口也会省略其他人。
+		// A historical preview can omit messages outside the current grants.
+		// 当前授权范围可能无法覆盖群聊的完整历史。
 		in.HistoryWindowSkipped = true
 	}
 	if dbCutoff != nil {
@@ -200,13 +199,9 @@ func (r *InboundPreviewRepo) readInbound(ctx context.Context, tx *sql.Tx, s acce
 func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contracts.InboundContext, cutoff any) ([]domain.Message, error) {
 	task := snapshot.Input.Task
 	turnRows := make([]int64, 0, 24)
-	var withheld []int64
 	for _, interaction := range snapshot.Turns {
 		for _, turn := range interaction.CompletedTurns {
 			turnRows = append(turnRows, turn.SourceMessageRowID, turn.ReplyMessageRowID)
-			if turn.WithheldSharedReply {
-				withheld = append(withheld, turn.ReplyMessageRowID)
-			}
 			turnRows = append(turnRows, turn.SupplementMessageRowIDs...)
 		}
 	}
@@ -214,15 +209,40 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
 	if err != nil {
 		return nil, err
 	}
-	withheldIDs, err := json.Marshal(withheld)
-	if err != nil {
-		return nil, err
-	}
 	ids, err := json.Marshal(turnRows)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `WITH selected AS (
+	// Reuse only row identities from the original decision. Read content under current grants.
+	// 原决策只提供消息标识，正文按当前授权和撤回状态重新读取。
+	rows, err := tx.QueryContext(ctx, `WITH allowed AS (
+ SELECT $4::bigint AS sender_id
+ UNION SELECT value::bigint FROM jsonb_array_elements_text(COALESCE(NULLIF($8::jsonb,'null'),'[]'::jsonb))
+), recorded AS (
+ SELECT snapshot.input#>'{group_participation_freeze,messages}' AS refs
+ FROM message_jobs job JOIN intent_decisions decision ON decision.job_id=job.id
+ JOIN intent_decision_snapshots snapshot ON snapshot.decision_id=decision.id
+ WHERE job.incoming_message_id=$5 AND jsonb_typeof(snapshot.input#>'{group_participation_freeze,messages}')='array'
+ ORDER BY decision.id DESC LIMIT 1
+), authorized AS (
+ SELECT m.id FROM recorded
+ CROSS JOIN LATERAL jsonb_to_recordset(recorded.refs) ref("RowID" bigint,"PlatformMessageID" bigint,"SenderID" bigint)
+ JOIN messages m ON m.id=ref."RowID" AND m.platform_message_id=ref."PlatformMessageID" AND m.sender_id=ref."SenderID"
+ JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
+ WHERE c.id=$2 AND c.bot_id=$3 AND c.kind='group' AND m.id<$5 AND m.created_at<=$6 AND m.control_kind=''
+ AND `+previewUnrecalledSQL+`
+ AND (m.direction='incoming' AND m.sender_id IN (SELECT sender_id FROM allowed)
+      OR m.direction='outgoing' AND m.sender_id=$3 AND m.sent_status='sent' AND EXISTS(
+        SELECT 1 FROM agent_outbound_messages o JOIN message_jobs j ON j.id=o.job_id
+        JOIN messages src ON src.id=j.incoming_message_id AND src.conversation_id=c.id AND src.bot_id=c.bot_id
+        WHERE o.id=m.outbound_id AND o.status='sent' AND o.platform_message_id=m.platform_message_id AND NOT j.source_recalled
+          AND src.sender_id IN (SELECT sender_id FROM allowed) AND src.control_kind=''
+          AND ($7::timestamptz IS NULL OR src.created_at>=$7)
+          AND NOT EXISTS(SELECT 1 FROM group_source_recalls r WHERE r.bot_id=c.bot_id AND r.group_id=c.target_id
+             AND r.platform_message_id=src.platform_message_id AND r.sender_id=src.sender_id)))
+), selected AS (
+ SELECT id FROM authorized
+ UNION
  SELECT value::bigint AS id FROM jsonb_array_elements_text($1::jsonb)
  UNION (
   SELECT DISTINCT m.id FROM messages trigger
@@ -231,7 +251,7 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
     AND m.platform_message_id::text=seg#>>'{data,id}'
   JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
   WHERE trigger.id=$5 AND m.id<$5 AND m.created_at<=$6 AND m.direction='incoming' AND m.control_kind=''
-   AND m.sender_id IN (SELECT value::bigint FROM jsonb_array_elements_text(COALESCE(NULLIF($8::jsonb,'null'),'[]'::jsonb)))
+   AND m.sender_id<>$4 AND m.sender_id IN (SELECT sender_id FROM allowed)
    AND ($7::timestamptz IS NULL OR m.created_at>=$7) AND `+previewUnrecalledSQL+`
    AND NOT EXISTS(SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=m.conversation_id AND duplicate.bot_id=m.bot_id
       AND duplicate.platform_message_id=m.platform_message_id AND duplicate.id<>m.id)
@@ -239,21 +259,17 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
  )
  UNION (
   SELECT m.id FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.bot_id=m.bot_id
-  WHERE c.id=$2 AND c.bot_id=$3 AND m.sender_id=$4 AND m.id<$5 AND m.created_at BETWEEN $6::timestamptz-interval '10 minutes' AND $6
+  WHERE (c.kind<>'group' OR NOT EXISTS(SELECT 1 FROM recorded)) AND c.id=$2 AND c.bot_id=$3 AND m.sender_id=$4 AND m.id<$5 AND m.created_at BETWEEN $6::timestamptz-interval '10 minutes' AND $6
   AND m.direction='incoming' AND m.control_kind='' AND `+previewUnrecalledSQL+`
   AND ($7::timestamptz IS NULL OR m.created_at>=$7)
   ORDER BY m.id DESC LIMIT 16)
  ) SELECT m.id,m.sender_id,COALESCE(m.platform_message_id,0),m.created_at,
- CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL AND NOT shared.blocked THEN m.text_content ELSE '' END,
- CASE WHEN m.sender_id IN ($3,$4) AND withheld.id IS NULL AND NOT shared.blocked THEN `+relationShadowSegmentsSQL+` ELSE '[]'::jsonb END
+ CASE WHEN m.sender_id IN ($3,$4) OR m.id IN (SELECT id FROM authorized) THEN m.text_content ELSE '' END,
+ CASE WHEN m.sender_id IN ($3,$4) OR m.id IN (SELECT id FROM authorized) THEN `+relationShadowSegmentsSQL+` ELSE '[]'::jsonb END
  FROM selected JOIN messages m USING(id)
- CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM agent_outbound_messages o
-   WHERE o.id=m.outbound_id AND `+memory.SharedPreferenceOutputSQL+`) AS blocked) shared
- LEFT JOIN LATERAL (SELECT value::bigint id FROM jsonb_array_elements_text(COALESCE(NULLIF($9::jsonb,'null'),'[]'::jsonb))
-  WHERE value=m.id::text LIMIT 1) withheld ON true
  WHERE m.conversation_id=$2 AND m.bot_id=$3 AND m.id<$5 AND m.created_at<=$6
  AND ($7::timestamptz IS NULL OR m.created_at>=$7)
- ORDER BY m.created_at,m.id`, ids, task.ConversationID, task.BotID, task.Message.SenderID, task.Message.RowID, task.Message.CreatedAt, cutoff, string(quoteAuthors), string(withheldIDs))
+ ORDER BY m.created_at,m.id`, ids, task.ConversationID, task.BotID, task.Message.SenderID, task.Message.RowID, task.Message.CreatedAt, cutoff, string(quoteAuthors))
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +287,7 @@ func readInboundPreviewHistory(ctx context.Context, tx *sql.Tx, snapshot contrac
 		m.IsBot = m.SenderID == task.BotID
 		history = append(history, m)
 	}
+	omitInvalidSubjectReplies(history, snapshot.Turns)
 	return history, rows.Err()
 }
 
