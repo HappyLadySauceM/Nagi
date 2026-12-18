@@ -331,8 +331,11 @@ func (b IntentBackground) RestoreParticipant(ctx context.Context, in intentdomai
 			return nil, "background_disclosure_denied"
 		}
 		s, err := reader.ImpressionSnapshot(ctx, req)
-		if err != nil || s.Version != proof.ImpressionVersion {
+		if err != nil {
 			return nil, "background_memory_unavailable"
+		}
+		if s.Version != proof.ImpressionVersion {
+			return nil, "background_impression_changed"
 		}
 		participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
 	}

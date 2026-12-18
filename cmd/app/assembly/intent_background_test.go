@@ -552,3 +552,71 @@ func TestParticipationImageDisclosureRevokedDuringConnect(t *testing.T) {
 		})
 	}
 }
+
+type learningProfile struct {
+	version  atomic.Int32
+	unstable bool
+}
+
+func (*learningProfile) PersonalProfile(context.Context, memorycontracts.ProfileRequest) ([]memorycontracts.ProfileItem, error) {
+	return nil, nil
+}
+
+func (p *learningProfile) ImpressionSnapshot(context.Context, memorycontracts.ProfileRequest) (memorycontracts.Impression, error) {
+	v := p.version.Load()
+	if p.unstable && v > 0 {
+		v = p.version.Add(1)
+	}
+	return memorycontracts.Impression{Version: fmt.Sprint(v), Intent: fmt.Sprintf("STYLE_%d", v)}, nil
+}
+
+func TestIntentImpressionRefresh(t *testing.T) {
+	for _, mode := range []string{"learn", "revoke", "unstable", "after_send"} {
+		t.Run(mode, func(t *testing.T) {
+			var requests atomic.Int32
+			profile := &learningProfile{unstable: mode == "unstable"}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				body, _ := io.ReadAll(r.Body)
+				if mode == "after_send" {
+					profile.version.Store(1)
+				} else if strings.Contains(string(body), "STYLE_0") || !strings.Contains(string(body), "STYLE_1") {
+					t.Error("model received stale or missing impression")
+				}
+				writeParticipationFixture(t, w, "openai", "m1", body)
+			}))
+			defer server.Close()
+			router, probe, in := newBackgroundFixture("openai", server.URL)
+			in.Policy.AllowHistoryRead = true
+			probe.policy = in.Policy
+			router.background.Profiles = profile
+			router.relationSource = func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+				return intentdomain.Input{}, nil, nil
+			}
+			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if mode != "after_send" {
+					profile.version.CompareAndSwap(0, 1)
+				}
+				if mode == "revoke" {
+					probe.allowed.Store(false)
+				}
+				return conn, err
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			out, err := router.Decide(ctx, in)
+			if mode == "learn" {
+				if err != nil || !out.Available || requests.Load() != 1 || out.ExternalRequests != 1 {
+					t.Fatalf("sent=%d recorded=%d failure=%s err=%v", requests.Load(), out.ExternalRequests, out.BackgroundFailure, err)
+				}
+			} else if mode == "after_send" {
+				if out.Available || requests.Load() != 1 || out.ExternalRequests != 1 || out.BackgroundFailure != "background_impression_changed" {
+					t.Fatalf("unexpected post-send recovery: sent=%d failure=%s", requests.Load(), out.BackgroundFailure)
+				}
+			} else if out.Available || requests.Load() != 0 || out.ExternalRequests != 0 || ctx.Err() != nil || mode == "unstable" && out.BackgroundFailure != "background_impression_changed" {
+				t.Fatalf("unsafe retry: sent=%d failure=%s err=%v", requests.Load(), out.BackgroundFailure, err)
+			}
+		})
+	}
+}

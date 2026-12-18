@@ -838,7 +838,7 @@ func (d *Decider) decideSemantic(ctx context.Context, in domain.Input) (domain.C
 		}
 	}
 	switch reason := answer.BackgroundFailure; reason {
-	case "background_destination_unavailable", "background_destination_changed", "background_scope_denied", "background_history_denied", "background_disclosure_denied", "background_role_unavailable", "background_memory_unavailable", "background_participant_changed", "background_evidence_missing", "participation_source_unavailable", "semantic_replay_budget_exhausted":
+	case "background_destination_unavailable", "background_destination_changed", "background_scope_denied", "background_history_denied", "background_disclosure_denied", "background_role_unavailable", "background_memory_unavailable", "background_impression_changed", "background_participant_changed", "background_evidence_missing", "participation_source_unavailable", "semantic_replay_budget_exhausted":
 		if answer.ExternalRequests == 0 && answer.UnknownRequests == 0 {
 			status = "skipped"
 			span.SetAttributes(attribute.String(classifyMetadata+"skip_reason", reason))
