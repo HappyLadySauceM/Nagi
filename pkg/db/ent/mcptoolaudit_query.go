@@ -300,12 +300,12 @@ func (_q *MCPToolAuditQuery) WithClient(opts ...func(*MCPClientQuery)) *MCPToolA
 // Example:
 //
 //	var v []struct {
-//		ClientID int64 `json:"client_id,omitempty"`
+//		ConversationID int64 `json:"conversation_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.MCPToolAudit.Query().
-//		GroupBy(mcptoolaudit.FieldClientID).
+//		GroupBy(mcptoolaudit.FieldConversationID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *MCPToolAuditQuery) GroupBy(field string, fields ...string) *MCPToolAuditGroupBy {
@@ -323,11 +323,11 @@ func (_q *MCPToolAuditQuery) GroupBy(field string, fields ...string) *MCPToolAud
 // Example:
 //
 //	var v []struct {
-//		ClientID int64 `json:"client_id,omitempty"`
+//		ConversationID int64 `json:"conversation_id,omitempty"`
 //	}
 //
 //	client.MCPToolAudit.Query().
-//		Select(mcptoolaudit.FieldClientID).
+//		Select(mcptoolaudit.FieldConversationID).
 //		Scan(ctx, &v)
 func (_q *MCPToolAuditQuery) Select(fields ...string) *MCPToolAuditSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

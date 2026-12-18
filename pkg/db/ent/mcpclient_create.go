@@ -24,6 +24,20 @@ type MCPClientCreate struct {
 	conflict []sql.ConflictOption
 }
 
+// SetRecordContent sets the "record_content" field.
+func (_c *MCPClientCreate) SetRecordContent(v bool) *MCPClientCreate {
+	_c.mutation.SetRecordContent(v)
+	return _c
+}
+
+// SetNillableRecordContent sets the "record_content" field if the given value is not nil.
+func (_c *MCPClientCreate) SetNillableRecordContent(v *bool) *MCPClientCreate {
+	if v != nil {
+		_c.SetRecordContent(*v)
+	}
+	return _c
+}
+
 // SetName sets the "name" field.
 func (_c *MCPClientCreate) SetName(v string) *MCPClientCreate {
 	_c.mutation.SetName(v)
@@ -166,6 +180,10 @@ func (_c *MCPClientCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *MCPClientCreate) defaults() {
+	if _, ok := _c.mutation.RecordContent(); !ok {
+		v := mcpclient.DefaultRecordContent
+		_c.mutation.SetRecordContent(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := mcpclient.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -241,6 +259,10 @@ func (_c *MCPClientCreate) createSpec() (*MCPClient, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
+	if value, ok := _c.mutation.RecordContent(); ok {
+		_spec.SetField(mcpclient.FieldRecordContent, field.TypeBool, value)
+		_node.RecordContent = value
+	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(mcpclient.FieldName, field.TypeString, value)
 		_node.Name = value
@@ -300,7 +322,7 @@ func (_c *MCPClientCreate) createSpec() (*MCPClient, *sqlgraph.CreateSpec) {
 // of the `INSERT` statement. For example:
 //
 //	client.MCPClient.Create().
-//		SetName(v).
+//		SetRecordContent(v).
 //		OnConflict(
 //			// Update the row with the new values
 //			// the was proposed for insertion.
@@ -309,7 +331,7 @@ func (_c *MCPClientCreate) createSpec() (*MCPClient, *sqlgraph.CreateSpec) {
 //		// Override some of the fields with custom
 //		// update values.
 //		Update(func(u *ent.MCPClientUpsert) {
-//			SetName(v+v).
+//			SetRecordContent(v+v).
 //		}).
 //		Exec(ctx)
 func (_c *MCPClientCreate) OnConflict(opts ...sql.ConflictOption) *MCPClientUpsertOne {
@@ -344,6 +366,18 @@ type (
 		*sql.UpdateSet
 	}
 )
+
+// SetRecordContent sets the "record_content" field.
+func (u *MCPClientUpsert) SetRecordContent(v bool) *MCPClientUpsert {
+	u.Set(mcpclient.FieldRecordContent, v)
+	return u
+}
+
+// UpdateRecordContent sets the "record_content" field to the value that was provided on create.
+func (u *MCPClientUpsert) UpdateRecordContent() *MCPClientUpsert {
+	u.SetExcluded(mcpclient.FieldRecordContent)
+	return u
+}
 
 // SetName sets the "name" field.
 func (u *MCPClientUpsert) SetName(v string) *MCPClientUpsert {
@@ -502,6 +536,20 @@ func (u *MCPClientUpsertOne) Update(set func(*MCPClientUpsert)) *MCPClientUpsert
 		set(&MCPClientUpsert{UpdateSet: update})
 	}))
 	return u
+}
+
+// SetRecordContent sets the "record_content" field.
+func (u *MCPClientUpsertOne) SetRecordContent(v bool) *MCPClientUpsertOne {
+	return u.Update(func(s *MCPClientUpsert) {
+		s.SetRecordContent(v)
+	})
+}
+
+// UpdateRecordContent sets the "record_content" field to the value that was provided on create.
+func (u *MCPClientUpsertOne) UpdateRecordContent() *MCPClientUpsertOne {
+	return u.Update(func(s *MCPClientUpsert) {
+		s.UpdateRecordContent()
+	})
 }
 
 // SetName sets the "name" field.
@@ -765,7 +813,7 @@ func (_c *MCPClientCreateBulk) ExecX(ctx context.Context) {
 //		// Override some of the fields with custom
 //		// update values.
 //		Update(func(u *ent.MCPClientUpsert) {
-//			SetName(v+v).
+//			SetRecordContent(v+v).
 //		}).
 //		Exec(ctx)
 func (_c *MCPClientCreateBulk) OnConflict(opts ...sql.ConflictOption) *MCPClientUpsertBulk {
@@ -845,6 +893,20 @@ func (u *MCPClientUpsertBulk) Update(set func(*MCPClientUpsert)) *MCPClientUpser
 		set(&MCPClientUpsert{UpdateSet: update})
 	}))
 	return u
+}
+
+// SetRecordContent sets the "record_content" field.
+func (u *MCPClientUpsertBulk) SetRecordContent(v bool) *MCPClientUpsertBulk {
+	return u.Update(func(s *MCPClientUpsert) {
+		s.SetRecordContent(v)
+	})
+}
+
+// UpdateRecordContent sets the "record_content" field to the value that was provided on create.
+func (u *MCPClientUpsertBulk) UpdateRecordContent() *MCPClientUpsertBulk {
+	return u.Update(func(s *MCPClientUpsert) {
+		s.UpdateRecordContent()
+	})
 }
 
 // SetName sets the "name" field.

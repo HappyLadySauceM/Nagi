@@ -58,6 +58,7 @@ type InboundModelCall struct {
 }
 
 type InboundEvaluation struct {
+	RecordedInput        string                        `json:"-"`
 	SubjectResolution    domain.SubjectResolution      `json:"subject_resolution,omitempty"`
 	MemorySubjects       []string                      `json:"memory_subjects,omitempty"`
 	MentionRoles         map[string]domain.MentionRole `json:"mention_roles,omitempty"`

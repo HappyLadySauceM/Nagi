@@ -14,6 +14,10 @@ const (
 	Label = "mcp_tool_audit"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
+	// FieldConversationID holds the string denoting the conversation_id field in the database.
+	FieldConversationID = "conversation_id"
+	// FieldDialogue holds the string denoting the dialogue field in the database.
+	FieldDialogue = "dialogue"
 	// FieldClientID holds the string denoting the client_id field in the database.
 	FieldClientID = "client_id"
 	// FieldClientVersion holds the string denoting the client_version field in the database.
@@ -50,6 +54,8 @@ const (
 // Columns holds all SQL columns for mcptoolaudit fields.
 var Columns = []string{
 	FieldID,
+	FieldConversationID,
+	FieldDialogue,
 	FieldClientID,
 	FieldClientVersion,
 	FieldTool,
@@ -87,6 +93,11 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
+}
+
+// ByConversationID orders the results by the conversation_id field.
+func ByConversationID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldConversationID, opts...).ToFunc()
 }
 
 // ByClientID orders the results by the client_id field.

@@ -24,6 +24,26 @@ type MCPToolAuditCreate struct {
 	conflict []sql.ConflictOption
 }
 
+// SetConversationID sets the "conversation_id" field.
+func (_c *MCPToolAuditCreate) SetConversationID(v int64) *MCPToolAuditCreate {
+	_c.mutation.SetConversationID(v)
+	return _c
+}
+
+// SetNillableConversationID sets the "conversation_id" field if the given value is not nil.
+func (_c *MCPToolAuditCreate) SetNillableConversationID(v *int64) *MCPToolAuditCreate {
+	if v != nil {
+		_c.SetConversationID(*v)
+	}
+	return _c
+}
+
+// SetDialogue sets the "dialogue" field.
+func (_c *MCPToolAuditCreate) SetDialogue(v jsontext.Value) *MCPToolAuditCreate {
+	_c.mutation.SetDialogue(v)
+	return _c
+}
+
 // SetClientID sets the "client_id" field.
 func (_c *MCPToolAuditCreate) SetClientID(v int64) *MCPToolAuditCreate {
 	_c.mutation.SetClientID(v)
@@ -234,6 +254,14 @@ func (_c *MCPToolAuditCreate) createSpec() (*MCPToolAudit, *sqlgraph.CreateSpec)
 		_node.ID = id
 		_spec.ID.Value = id
 	}
+	if value, ok := _c.mutation.ConversationID(); ok {
+		_spec.SetField(mcptoolaudit.FieldConversationID, field.TypeInt64, value)
+		_node.ConversationID = &value
+	}
+	if value, ok := _c.mutation.Dialogue(); ok {
+		_spec.SetField(mcptoolaudit.FieldDialogue, field.TypeJSON, value)
+		_node.Dialogue = value
+	}
 	if value, ok := _c.mutation.ClientVersion(); ok {
 		_spec.SetField(mcptoolaudit.FieldClientVersion, field.TypeInt64, value)
 		_node.ClientVersion = value
@@ -294,7 +322,7 @@ func (_c *MCPToolAuditCreate) createSpec() (*MCPToolAudit, *sqlgraph.CreateSpec)
 // of the `INSERT` statement. For example:
 //
 //	client.MCPToolAudit.Create().
-//		SetClientID(v).
+//		SetConversationID(v).
 //		OnConflict(
 //			// Update the row with the new values
 //			// the was proposed for insertion.
@@ -303,7 +331,7 @@ func (_c *MCPToolAuditCreate) createSpec() (*MCPToolAudit, *sqlgraph.CreateSpec)
 //		// Override some of the fields with custom
 //		// update values.
 //		Update(func(u *ent.MCPToolAuditUpsert) {
-//			SetClientID(v+v).
+//			SetConversationID(v+v).
 //		}).
 //		Exec(ctx)
 func (_c *MCPToolAuditCreate) OnConflict(opts ...sql.ConflictOption) *MCPToolAuditUpsertOne {
@@ -338,6 +366,48 @@ type (
 		*sql.UpdateSet
 	}
 )
+
+// SetConversationID sets the "conversation_id" field.
+func (u *MCPToolAuditUpsert) SetConversationID(v int64) *MCPToolAuditUpsert {
+	u.Set(mcptoolaudit.FieldConversationID, v)
+	return u
+}
+
+// UpdateConversationID sets the "conversation_id" field to the value that was provided on create.
+func (u *MCPToolAuditUpsert) UpdateConversationID() *MCPToolAuditUpsert {
+	u.SetExcluded(mcptoolaudit.FieldConversationID)
+	return u
+}
+
+// AddConversationID adds v to the "conversation_id" field.
+func (u *MCPToolAuditUpsert) AddConversationID(v int64) *MCPToolAuditUpsert {
+	u.Add(mcptoolaudit.FieldConversationID, v)
+	return u
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (u *MCPToolAuditUpsert) ClearConversationID() *MCPToolAuditUpsert {
+	u.SetNull(mcptoolaudit.FieldConversationID)
+	return u
+}
+
+// SetDialogue sets the "dialogue" field.
+func (u *MCPToolAuditUpsert) SetDialogue(v jsontext.Value) *MCPToolAuditUpsert {
+	u.Set(mcptoolaudit.FieldDialogue, v)
+	return u
+}
+
+// UpdateDialogue sets the "dialogue" field to the value that was provided on create.
+func (u *MCPToolAuditUpsert) UpdateDialogue() *MCPToolAuditUpsert {
+	u.SetExcluded(mcptoolaudit.FieldDialogue)
+	return u
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (u *MCPToolAuditUpsert) ClearDialogue() *MCPToolAuditUpsert {
+	u.SetNull(mcptoolaudit.FieldDialogue)
+	return u
+}
 
 // SetOutcome sets the "outcome" field.
 func (u *MCPToolAuditUpsert) SetOutcome(v string) *MCPToolAuditUpsert {
@@ -496,6 +566,55 @@ func (u *MCPToolAuditUpsertOne) Update(set func(*MCPToolAuditUpsert)) *MCPToolAu
 		set(&MCPToolAuditUpsert{UpdateSet: update})
 	}))
 	return u
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (u *MCPToolAuditUpsertOne) SetConversationID(v int64) *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.SetConversationID(v)
+	})
+}
+
+// AddConversationID adds v to the "conversation_id" field.
+func (u *MCPToolAuditUpsertOne) AddConversationID(v int64) *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.AddConversationID(v)
+	})
+}
+
+// UpdateConversationID sets the "conversation_id" field to the value that was provided on create.
+func (u *MCPToolAuditUpsertOne) UpdateConversationID() *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.UpdateConversationID()
+	})
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (u *MCPToolAuditUpsertOne) ClearConversationID() *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.ClearConversationID()
+	})
+}
+
+// SetDialogue sets the "dialogue" field.
+func (u *MCPToolAuditUpsertOne) SetDialogue(v jsontext.Value) *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.SetDialogue(v)
+	})
+}
+
+// UpdateDialogue sets the "dialogue" field to the value that was provided on create.
+func (u *MCPToolAuditUpsertOne) UpdateDialogue() *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.UpdateDialogue()
+	})
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (u *MCPToolAuditUpsertOne) ClearDialogue() *MCPToolAuditUpsertOne {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.ClearDialogue()
+	})
 }
 
 // SetOutcome sets the "outcome" field.
@@ -745,7 +864,7 @@ func (_c *MCPToolAuditCreateBulk) ExecX(ctx context.Context) {
 //		// Override some of the fields with custom
 //		// update values.
 //		Update(func(u *ent.MCPToolAuditUpsert) {
-//			SetClientID(v+v).
+//			SetConversationID(v+v).
 //		}).
 //		Exec(ctx)
 func (_c *MCPToolAuditCreateBulk) OnConflict(opts ...sql.ConflictOption) *MCPToolAuditUpsertBulk {
@@ -837,6 +956,55 @@ func (u *MCPToolAuditUpsertBulk) Update(set func(*MCPToolAuditUpsert)) *MCPToolA
 		set(&MCPToolAuditUpsert{UpdateSet: update})
 	}))
 	return u
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (u *MCPToolAuditUpsertBulk) SetConversationID(v int64) *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.SetConversationID(v)
+	})
+}
+
+// AddConversationID adds v to the "conversation_id" field.
+func (u *MCPToolAuditUpsertBulk) AddConversationID(v int64) *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.AddConversationID(v)
+	})
+}
+
+// UpdateConversationID sets the "conversation_id" field to the value that was provided on create.
+func (u *MCPToolAuditUpsertBulk) UpdateConversationID() *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.UpdateConversationID()
+	})
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (u *MCPToolAuditUpsertBulk) ClearConversationID() *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.ClearConversationID()
+	})
+}
+
+// SetDialogue sets the "dialogue" field.
+func (u *MCPToolAuditUpsertBulk) SetDialogue(v jsontext.Value) *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.SetDialogue(v)
+	})
+}
+
+// UpdateDialogue sets the "dialogue" field to the value that was provided on create.
+func (u *MCPToolAuditUpsertBulk) UpdateDialogue() *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.UpdateDialogue()
+	})
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (u *MCPToolAuditUpsertBulk) ClearDialogue() *MCPToolAuditUpsertBulk {
+	return u.Update(func(s *MCPToolAuditUpsert) {
+		s.ClearDialogue()
+	})
 }
 
 // SetOutcome sets the "outcome" field.

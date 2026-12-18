@@ -45,10 +45,11 @@ type Scope struct {
 }
 
 type Principal struct {
-	ClientID    int64
-	Version     int64
-	Permissions []Permission
-	Scopes      []Scope
+	RecordContent bool
+	ClientID      int64
+	Version       int64
+	Permissions   []Permission
+	Scopes        []Scope
 }
 
 func (p Principal) Has(permission Permission) bool {
@@ -75,6 +76,7 @@ type Usage struct {
 // Call guards one durably started tool invocation.
 // Call 保护一次已持久化开始记录的工具调用。
 type Call interface {
+	RecordTurn(Dialogue)
 	Check(context.Context, ...Permission) error
 	Finish(context.Context, Outcome, Usage) error
 	// Discard records a final authorization or cancellation failure after Finish.

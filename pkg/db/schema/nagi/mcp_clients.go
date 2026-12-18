@@ -16,6 +16,7 @@ type MCPClient struct{ ent.Schema }
 func (MCPClient) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id"),
+		field.Bool("record_content").Default(false).Annotations(entsql.DefaultExpr("false")),
 		field.String("name").SchemaType(map[string]string{"postgres": "text"}).NotEmpty().Unique(),
 		field.Bytes("token_digest").Optional().Sensitive().Unique(),
 		field.String("token_prefix").SchemaType(map[string]string{"postgres": "text"}).NotEmpty(),

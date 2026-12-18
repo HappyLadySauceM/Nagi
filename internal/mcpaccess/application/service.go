@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -36,15 +38,17 @@ type Repository interface {
 	List(context.Context, int64, int) ([]contracts.Client, error)
 	Update(context.Context, contracts.Client, []byte) (contracts.Client, error)
 	StartAudit(context.Context, contracts.AuditEntry) (int64, error)
-	FinishAudit(context.Context, int64, contracts.Outcome, time.Duration, contracts.Usage) error
+	FinishAudit(context.Context, int64, contracts.Outcome, time.Duration, contracts.Usage, *contracts.Dialogue) error
 	DiscardAudit(context.Context, int64, contracts.Outcome) error
+	Conversations(context.Context, AuditQuery) ([]contracts.Conversation, error)
 	ListAudit(context.Context, AuditQuery) ([]contracts.AuditEntry, error)
 }
 
 type AuditQuery struct {
-	ClientID int64
-	BeforeID int64
-	Limit    int
+	ConversationID int64
+	ClientID       int64
+	BeforeID       int64
+	Limit          int
 }
 
 type Service struct {
@@ -162,8 +166,15 @@ func (s *Service) editable(ctx context.Context, id, version int64) (contracts.Cl
 	return client, nil
 }
 
+func (s *Service) Conversations(ctx context.Context, q AuditQuery) ([]contracts.Conversation, error) {
+	if q.ClientID < 0 || q.BeforeID < 0 || q.Limit < 1 || q.Limit > 100 {
+		return nil, ErrInvalid
+	}
+	return s.repo.Conversations(ctx, q)
+}
+
 func (s *Service) ListAudit(ctx context.Context, query AuditQuery) ([]contracts.AuditEntry, error) {
-	if query.ClientID < 0 || query.BeforeID < 0 || query.Limit < 1 || query.Limit > 100 {
+	if query.ConversationID < 0 || query.ClientID < 0 || query.BeforeID < 0 || query.Limit < 1 || query.Limit > 100 {
 		return nil, ErrInvalid
 	}
 	return s.repo.ListAudit(ctx, query)
@@ -228,7 +239,7 @@ func (s *Service) Begin(ctx context.Context, authenticated contracts.Principal, 
 	if !allowed {
 		return nil, contracts.ErrDenied
 	}
-	call := &invocation{service: s, entry: entry, id: id, required: required}
+	call := &invocation{recordContent: client.RecordContent, service: s, entry: entry, id: id, required: required}
 	if err := call.Check(ctx); err != nil {
 		outcome := contracts.Failed
 		switch {
@@ -248,10 +259,11 @@ func (s *Service) Begin(ctx context.Context, authenticated contracts.Principal, 
 }
 
 type invocation struct {
-	service  *Service
-	entry    contracts.AuditEntry
-	id       int64
-	required []contracts.Permission
+	recordContent bool
+	service       *Service
+	entry         contracts.AuditEntry
+	id            int64
+	required      []contracts.Permission
 }
 
 func (c *invocation) Check(ctx context.Context, extra ...contracts.Permission) error {
@@ -271,6 +283,25 @@ func (c *invocation) Check(ctx context.Context, extra ...contracts.Permission) e
 		return contracts.ErrDenied
 	}
 	return nil
+}
+
+var mcpSecret = regexp.MustCompile("nagi_mcp_[A-Za-z0-9_-]+")
+
+func recordedText(raw string) string {
+	text := mcpSecret.ReplaceAllString(observability.RedactString(strings.ReplaceAll(raw, "\x00", "")), "[已隐藏]")
+	if utf8.RuneCountInString(text) > 4096 {
+		return string([]rune(text)[:4096]) + "…"
+	}
+	return text
+}
+
+func (c *invocation) RecordTurn(turn contracts.Dialogue) {
+	if c.recordContent {
+		turn.Input, turn.Output = recordedText(turn.Input), recordedText(turn.Output)
+	} else {
+		turn.Input, turn.Output = "", ""
+	}
+	c.entry.Dialogue = &turn
 }
 
 func (c *invocation) Finish(ctx context.Context, outcome contracts.Outcome, usage contracts.Usage) error {
@@ -302,7 +333,10 @@ func (c *invocation) Finish(ctx context.Context, outcome contracts.Outcome, usag
 			checkErr = ctx.Err()
 		}
 	}
-	if err := c.service.repo.FinishAudit(auditCtx, c.id, outcome, time.Since(c.entry.StartedAt), usage); err != nil {
+	if outcome != contracts.Succeeded {
+		c.entry.Dialogue = nil
+	}
+	if err := c.service.repo.FinishAudit(auditCtx, c.id, outcome, time.Since(c.entry.StartedAt), usage, c.entry.Dialogue); err != nil {
 		return contracts.ErrUnavailable
 	}
 	return checkErr
@@ -325,7 +359,7 @@ func (c *invocation) Discard(ctx context.Context, outcome contracts.Outcome) err
 func principal(client contracts.Client) contracts.Principal {
 	return contracts.Principal{
 		ClientID: client.ID, Version: client.Version,
-		Permissions: slices.Clone(client.Permissions), Scopes: slices.Clone(client.Scopes),
+		RecordContent: client.RecordContent, Permissions: slices.Clone(client.Permissions), Scopes: slices.Clone(client.Scopes),
 	}
 }
 

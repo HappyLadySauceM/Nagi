@@ -157,3 +157,66 @@ func TestClientCredentialTransitionsAndDurableAudit(t *testing.T) {
 		t.Fatalf("revoked credential was rotated: %v", err)
 	}
 }
+
+func TestConversationContentRequiresOptIn(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := t.Context()
+	repo, err := infrastructure.NewRepository(pool.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := application.New(repo, "test-admin", "test-research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := contracts.ClientSettings{Name: "conversation-" + uuid.NewString()}
+	issued, err := service.Create(ctx, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := issued.Client.ID
+	t.Cleanup(func() {
+		if _, err := pool.Client.MCPToolAudit.Delete().Where(mcptoolaudit.ClientIDEQ(id)).Exec(context.Background()); err != nil {
+			t.Error(err)
+		}
+		if err := pool.Client.MCPClient.DeleteOneID(id).Exec(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	for i, enabled := range []bool{false, true} {
+		if enabled {
+			settings.RecordContent = true
+			if _, err := service.Edit(ctx, id, 1, settings, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		principal, err := service.Authenticate(ctx, issued.Token)
+		if err != nil || principal.RecordContent != enabled {
+			t.Fatal(err)
+		}
+		for range 3 {
+			call, err := service.Begin(ctx, principal, contracts.Capabilities, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			call.RecordTurn(contracts.Dialogue{Question: "摘要", Answer: "完成", Input: "测试", Output: issued.Token})
+			if err := call.Finish(ctx, contracts.Succeeded, contracts.Usage{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		threads, err := service.Conversations(ctx, application.AuditQuery{ClientID: id, Limit: 10})
+		if err != nil || len(threads) != i+1 || threads[0].Turns != 3 {
+			t.Fatalf("threads %v %v", threads, err)
+		}
+		turns, err := service.ListAudit(ctx, application.AuditQuery{ConversationID: threads[0].ID, Limit: 10})
+		if err != nil || len(turns) != 3 {
+			t.Fatal(err)
+		}
+		for _, turn := range turns {
+			d := turn.Dialogue
+			if d == nil || d.Question != "摘要" || (d.Input != "") != enabled || strings.Contains(d.Output, issued.Token) || !enabled && d.Output != "" {
+				t.Fatal("unexpected dialogue disclosure")
+			}
+		}
+	}
+}

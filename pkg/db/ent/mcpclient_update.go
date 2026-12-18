@@ -31,6 +31,20 @@ func (_u *MCPClientUpdate) Where(ps ...predicate.MCPClient) *MCPClientUpdate {
 	return _u
 }
 
+// SetRecordContent sets the "record_content" field.
+func (_u *MCPClientUpdate) SetRecordContent(v bool) *MCPClientUpdate {
+	_u.mutation.SetRecordContent(v)
+	return _u
+}
+
+// SetNillableRecordContent sets the "record_content" field if the given value is not nil.
+func (_u *MCPClientUpdate) SetNillableRecordContent(v *bool) *MCPClientUpdate {
+	if v != nil {
+		_u.SetRecordContent(*v)
+	}
+	return _u
+}
+
 // SetName sets the "name" field.
 func (_u *MCPClientUpdate) SetName(v string) *MCPClientUpdate {
 	_u.mutation.SetName(v)
@@ -240,6 +254,9 @@ func (_u *MCPClientUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			}
 		}
 	}
+	if value, ok := _u.mutation.RecordContent(); ok {
+		_spec.SetField(mcpclient.FieldRecordContent, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(mcpclient.FieldName, field.TypeString, value)
 	}
@@ -343,6 +360,20 @@ type MCPClientUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *MCPClientMutation
+}
+
+// SetRecordContent sets the "record_content" field.
+func (_u *MCPClientUpdateOne) SetRecordContent(v bool) *MCPClientUpdateOne {
+	_u.mutation.SetRecordContent(v)
+	return _u
+}
+
+// SetNillableRecordContent sets the "record_content" field if the given value is not nil.
+func (_u *MCPClientUpdateOne) SetNillableRecordContent(v *bool) *MCPClientUpdateOne {
+	if v != nil {
+		_u.SetRecordContent(*v)
+	}
+	return _u
 }
 
 // SetName sets the "name" field.
@@ -583,6 +614,9 @@ func (_u *MCPClientUpdateOne) sqlSave(ctx context.Context) (_node *MCPClient, er
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.RecordContent(); ok {
+		_spec.SetField(mcpclient.FieldRecordContent, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(mcpclient.FieldName, field.TypeString, value)

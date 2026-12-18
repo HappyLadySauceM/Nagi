@@ -55,6 +55,11 @@ func IDLTE(id int64) predicate.MCPClient {
 	return predicate.MCPClient(sql.FieldLTE(FieldID, id))
 }
 
+// RecordContent applies equality check predicate on the "record_content" field. It's identical to RecordContentEQ.
+func RecordContent(v bool) predicate.MCPClient {
+	return predicate.MCPClient(sql.FieldEQ(FieldRecordContent, v))
+}
+
 // Name applies equality check predicate on the "name" field. It's identical to NameEQ.
 func Name(v string) predicate.MCPClient {
 	return predicate.MCPClient(sql.FieldEQ(FieldName, v))
@@ -88,6 +93,16 @@ func CreatedAt(v time.Time) predicate.MCPClient {
 // UpdatedAt applies equality check predicate on the "updated_at" field. It's identical to UpdatedAtEQ.
 func UpdatedAt(v time.Time) predicate.MCPClient {
 	return predicate.MCPClient(sql.FieldEQ(FieldUpdatedAt, v))
+}
+
+// RecordContentEQ applies the EQ predicate on the "record_content" field.
+func RecordContentEQ(v bool) predicate.MCPClient {
+	return predicate.MCPClient(sql.FieldEQ(FieldRecordContent, v))
+}
+
+// RecordContentNEQ applies the NEQ predicate on the "record_content" field.
+func RecordContentNEQ(v bool) predicate.MCPClient {
+	return predicate.MCPClient(sql.FieldNEQ(FieldRecordContent, v))
 }
 
 // NameEQ applies the EQ predicate on the "name" field.

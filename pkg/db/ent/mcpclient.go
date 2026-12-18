@@ -19,6 +19,8 @@ type MCPClient struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
+	// RecordContent holds the value of the "record_content" field.
+	RecordContent bool `json:"record_content,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
 	// TokenDigest holds the value of the "token_digest" field.
@@ -68,6 +70,8 @@ func (*MCPClient) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case mcpclient.FieldTokenDigest, mcpclient.FieldPermissions, mcpclient.FieldScopes:
 			values[i] = new([]byte)
+		case mcpclient.FieldRecordContent:
+			values[i] = new(sql.NullBool)
 		case mcpclient.FieldID, mcpclient.FieldVersion:
 			values[i] = new(sql.NullInt64)
 		case mcpclient.FieldName, mcpclient.FieldTokenPrefix, mcpclient.FieldStatus:
@@ -95,6 +99,12 @@ func (_m *MCPClient) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
+		case mcpclient.FieldRecordContent:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field record_content", values[i])
+			} else if value.Valid {
+				_m.RecordContent = value.Bool
+			}
 		case mcpclient.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
@@ -194,6 +204,9 @@ func (_m *MCPClient) String() string {
 	var builder strings.Builder
 	builder.WriteString("MCPClient(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	builder.WriteString("record_content=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RecordContent))
+	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
 	builder.WriteString(", ")

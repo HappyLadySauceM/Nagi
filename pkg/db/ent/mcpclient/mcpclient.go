@@ -14,6 +14,8 @@ const (
 	Label = "mcp_client"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "id"
+	// FieldRecordContent holds the string denoting the record_content field in the database.
+	FieldRecordContent = "record_content"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
 	// FieldTokenDigest holds the string denoting the token_digest field in the database.
@@ -48,6 +50,7 @@ const (
 // Columns holds all SQL columns for mcpclient fields.
 var Columns = []string{
 	FieldID,
+	FieldRecordContent,
 	FieldName,
 	FieldTokenDigest,
 	FieldTokenPrefix,
@@ -70,6 +73,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultRecordContent holds the default value on creation for the "record_content" field.
+	DefaultRecordContent bool
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
 	// TokenPrefixValidator is a validator for the "token_prefix" field. It is called by the builders before save.
@@ -92,6 +97,11 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
+}
+
+// ByRecordContent orders the results by the record_content field.
+func ByRecordContent(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecordContent, opts...).ToFunc()
 }
 
 // ByName orders the results by the name field.

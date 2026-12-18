@@ -35149,6 +35149,7 @@ type MCPClientMutation struct {
 	op                 Op
 	typ                string
 	id                 *int64
+	record_content     *bool
 	name               *string
 	token_digest       *[]byte
 	token_prefix       *string
@@ -35272,6 +35273,42 @@ func (m *MCPClientMutation) IDs(ctx context.Context) ([]int64, error) {
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
+}
+
+// SetRecordContent sets the "record_content" field.
+func (m *MCPClientMutation) SetRecordContent(b bool) {
+	m.record_content = &b
+}
+
+// RecordContent returns the value of the "record_content" field in the mutation.
+func (m *MCPClientMutation) RecordContent() (r bool, exists bool) {
+	v := m.record_content
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecordContent returns the old "record_content" field's value of the MCPClient entity.
+// If the MCPClient object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPClientMutation) OldRecordContent(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecordContent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecordContent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecordContent: %w", err)
+	}
+	return oldValue.RecordContent, nil
+}
+
+// ResetRecordContent resets all changes to the "record_content" field.
+func (m *MCPClientMutation) ResetRecordContent() {
+	m.record_content = nil
 }
 
 // SetName sets the "name" field.
@@ -35749,7 +35786,10 @@ func (m *MCPClientMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MCPClientMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 10)
+	if m.record_content != nil {
+		fields = append(fields, mcpclient.FieldRecordContent)
+	}
 	if m.name != nil {
 		fields = append(fields, mcpclient.FieldName)
 	}
@@ -35785,6 +35825,8 @@ func (m *MCPClientMutation) Fields() []string {
 // schema.
 func (m *MCPClientMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case mcpclient.FieldRecordContent:
+		return m.RecordContent()
 	case mcpclient.FieldName:
 		return m.Name()
 	case mcpclient.FieldTokenDigest:
@@ -35812,6 +35854,8 @@ func (m *MCPClientMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *MCPClientMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case mcpclient.FieldRecordContent:
+		return m.OldRecordContent(ctx)
 	case mcpclient.FieldName:
 		return m.OldName(ctx)
 	case mcpclient.FieldTokenDigest:
@@ -35839,6 +35883,13 @@ func (m *MCPClientMutation) OldField(ctx context.Context, name string) (ent.Valu
 // type.
 func (m *MCPClientMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case mcpclient.FieldRecordContent:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecordContent(v)
+		return nil
 	case mcpclient.FieldName:
 		v, ok := value.(string)
 		if !ok {
@@ -35975,6 +36026,9 @@ func (m *MCPClientMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *MCPClientMutation) ResetField(name string) error {
 	switch name {
+	case mcpclient.FieldRecordContent:
+		m.ResetRecordContent()
+		return nil
 	case mcpclient.FieldName:
 		m.ResetName()
 		return nil
@@ -36093,30 +36147,34 @@ func (m *MCPClientMutation) ResetEdge(name string) error {
 // MCPToolAuditMutation represents an operation that mutates the MCPToolAudit nodes in the graph.
 type MCPToolAuditMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *int64
-	client_version    *int64
-	addclient_version *int64
-	tool              *string
-	scope             *jsontext.Value
-	appendscope       jsontext.Value
-	outcome           *string
-	started_at        *time.Time
-	duration_ms       *int64
-	addduration_ms    *int64
-	requests          *int64
-	addrequests       *int64
-	input_tokens      *int64
-	addinput_tokens   *int64
-	output_tokens     *int64
-	addoutput_tokens  *int64
-	clearedFields     map[string]struct{}
-	client            *int64
-	clearedclient     bool
-	done              bool
-	oldValue          func(context.Context) (*MCPToolAudit, error)
-	predicates        []predicate.MCPToolAudit
+	op                 Op
+	typ                string
+	id                 *int64
+	conversation_id    *int64
+	addconversation_id *int64
+	dialogue           *jsontext.Value
+	appenddialogue     jsontext.Value
+	client_version     *int64
+	addclient_version  *int64
+	tool               *string
+	scope              *jsontext.Value
+	appendscope        jsontext.Value
+	outcome            *string
+	started_at         *time.Time
+	duration_ms        *int64
+	addduration_ms     *int64
+	requests           *int64
+	addrequests        *int64
+	input_tokens       *int64
+	addinput_tokens    *int64
+	output_tokens      *int64
+	addoutput_tokens   *int64
+	clearedFields      map[string]struct{}
+	client             *int64
+	clearedclient      bool
+	done               bool
+	oldValue           func(context.Context) (*MCPToolAudit, error)
+	predicates         []predicate.MCPToolAudit
 }
 
 var _ ent.Mutation = (*MCPToolAuditMutation)(nil)
@@ -36221,6 +36279,141 @@ func (m *MCPToolAuditMutation) IDs(ctx context.Context) ([]int64, error) {
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (m *MCPToolAuditMutation) SetConversationID(i int64) {
+	m.conversation_id = &i
+	m.addconversation_id = nil
+}
+
+// ConversationID returns the value of the "conversation_id" field in the mutation.
+func (m *MCPToolAuditMutation) ConversationID() (r int64, exists bool) {
+	v := m.conversation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConversationID returns the old "conversation_id" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldConversationID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConversationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConversationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConversationID: %w", err)
+	}
+	return oldValue.ConversationID, nil
+}
+
+// AddConversationID adds i to the "conversation_id" field.
+func (m *MCPToolAuditMutation) AddConversationID(i int64) {
+	if m.addconversation_id != nil {
+		*m.addconversation_id += i
+	} else {
+		m.addconversation_id = &i
+	}
+}
+
+// AddedConversationID returns the value that was added to the "conversation_id" field in this mutation.
+func (m *MCPToolAuditMutation) AddedConversationID() (r int64, exists bool) {
+	v := m.addconversation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (m *MCPToolAuditMutation) ClearConversationID() {
+	m.conversation_id = nil
+	m.addconversation_id = nil
+	m.clearedFields[mcptoolaudit.FieldConversationID] = struct{}{}
+}
+
+// ConversationIDCleared returns if the "conversation_id" field was cleared in this mutation.
+func (m *MCPToolAuditMutation) ConversationIDCleared() bool {
+	_, ok := m.clearedFields[mcptoolaudit.FieldConversationID]
+	return ok
+}
+
+// ResetConversationID resets all changes to the "conversation_id" field.
+func (m *MCPToolAuditMutation) ResetConversationID() {
+	m.conversation_id = nil
+	m.addconversation_id = nil
+	delete(m.clearedFields, mcptoolaudit.FieldConversationID)
+}
+
+// SetDialogue sets the "dialogue" field.
+func (m *MCPToolAuditMutation) SetDialogue(j jsontext.Value) {
+	m.dialogue = &j
+	m.appenddialogue = nil
+}
+
+// Dialogue returns the value of the "dialogue" field in the mutation.
+func (m *MCPToolAuditMutation) Dialogue() (r jsontext.Value, exists bool) {
+	v := m.dialogue
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDialogue returns the old "dialogue" field's value of the MCPToolAudit entity.
+// If the MCPToolAudit object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPToolAuditMutation) OldDialogue(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDialogue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDialogue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDialogue: %w", err)
+	}
+	return oldValue.Dialogue, nil
+}
+
+// AppendDialogue adds j to the "dialogue" field.
+func (m *MCPToolAuditMutation) AppendDialogue(j jsontext.Value) {
+	m.appenddialogue = append(m.appenddialogue, j...)
+}
+
+// AppendedDialogue returns the list of values that were appended to the "dialogue" field in this mutation.
+func (m *MCPToolAuditMutation) AppendedDialogue() (jsontext.Value, bool) {
+	if len(m.appenddialogue) == 0 {
+		return nil, false
+	}
+	return m.appenddialogue, true
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (m *MCPToolAuditMutation) ClearDialogue() {
+	m.dialogue = nil
+	m.appenddialogue = nil
+	m.clearedFields[mcptoolaudit.FieldDialogue] = struct{}{}
+}
+
+// DialogueCleared returns if the "dialogue" field was cleared in this mutation.
+func (m *MCPToolAuditMutation) DialogueCleared() bool {
+	_, ok := m.clearedFields[mcptoolaudit.FieldDialogue]
+	return ok
+}
+
+// ResetDialogue resets all changes to the "dialogue" field.
+func (m *MCPToolAuditMutation) ResetDialogue() {
+	m.dialogue = nil
+	m.appenddialogue = nil
+	delete(m.clearedFields, mcptoolaudit.FieldDialogue)
 }
 
 // SetClientID sets the "client_id" field.
@@ -36801,7 +36994,13 @@ func (m *MCPToolAuditMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MCPToolAuditMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 12)
+	if m.conversation_id != nil {
+		fields = append(fields, mcptoolaudit.FieldConversationID)
+	}
+	if m.dialogue != nil {
+		fields = append(fields, mcptoolaudit.FieldDialogue)
+	}
 	if m.client != nil {
 		fields = append(fields, mcptoolaudit.FieldClientID)
 	}
@@ -36840,6 +37039,10 @@ func (m *MCPToolAuditMutation) Fields() []string {
 // schema.
 func (m *MCPToolAuditMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		return m.ConversationID()
+	case mcptoolaudit.FieldDialogue:
+		return m.Dialogue()
 	case mcptoolaudit.FieldClientID:
 		return m.ClientID()
 	case mcptoolaudit.FieldClientVersion:
@@ -36869,6 +37072,10 @@ func (m *MCPToolAuditMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *MCPToolAuditMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		return m.OldConversationID(ctx)
+	case mcptoolaudit.FieldDialogue:
+		return m.OldDialogue(ctx)
 	case mcptoolaudit.FieldClientID:
 		return m.OldClientID(ctx)
 	case mcptoolaudit.FieldClientVersion:
@@ -36898,6 +37105,20 @@ func (m *MCPToolAuditMutation) OldField(ctx context.Context, name string) (ent.V
 // type.
 func (m *MCPToolAuditMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConversationID(v)
+		return nil
+	case mcptoolaudit.FieldDialogue:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDialogue(v)
+		return nil
 	case mcptoolaudit.FieldClientID:
 		v, ok := value.(int64)
 		if !ok {
@@ -36976,6 +37197,9 @@ func (m *MCPToolAuditMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *MCPToolAuditMutation) AddedFields() []string {
 	var fields []string
+	if m.addconversation_id != nil {
+		fields = append(fields, mcptoolaudit.FieldConversationID)
+	}
 	if m.addclient_version != nil {
 		fields = append(fields, mcptoolaudit.FieldClientVersion)
 	}
@@ -36999,6 +37223,8 @@ func (m *MCPToolAuditMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *MCPToolAuditMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		return m.AddedConversationID()
 	case mcptoolaudit.FieldClientVersion:
 		return m.AddedClientVersion()
 	case mcptoolaudit.FieldDurationMs:
@@ -37018,6 +37244,13 @@ func (m *MCPToolAuditMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *MCPToolAuditMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddConversationID(v)
+		return nil
 	case mcptoolaudit.FieldClientVersion:
 		v, ok := value.(int64)
 		if !ok {
@@ -37061,6 +37294,12 @@ func (m *MCPToolAuditMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *MCPToolAuditMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(mcptoolaudit.FieldConversationID) {
+		fields = append(fields, mcptoolaudit.FieldConversationID)
+	}
+	if m.FieldCleared(mcptoolaudit.FieldDialogue) {
+		fields = append(fields, mcptoolaudit.FieldDialogue)
+	}
 	if m.FieldCleared(mcptoolaudit.FieldScope) {
 		fields = append(fields, mcptoolaudit.FieldScope)
 	}
@@ -37084,6 +37323,12 @@ func (m *MCPToolAuditMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *MCPToolAuditMutation) ClearField(name string) error {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		m.ClearConversationID()
+		return nil
+	case mcptoolaudit.FieldDialogue:
+		m.ClearDialogue()
+		return nil
 	case mcptoolaudit.FieldScope:
 		m.ClearScope()
 		return nil
@@ -37101,6 +37346,12 @@ func (m *MCPToolAuditMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *MCPToolAuditMutation) ResetField(name string) error {
 	switch name {
+	case mcptoolaudit.FieldConversationID:
+		m.ResetConversationID()
+		return nil
+	case mcptoolaudit.FieldDialogue:
+		m.ResetDialogue()
+		return nil
 	case mcptoolaudit.FieldClientID:
 		m.ResetClientID()
 		return nil

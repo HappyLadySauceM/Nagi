@@ -20,6 +20,10 @@ type MCPToolAudit struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
+	// ConversationID holds the value of the "conversation_id" field.
+	ConversationID *int64 `json:"conversation_id,omitempty"`
+	// Dialogue holds the value of the "dialogue" field.
+	Dialogue jsontext.Value `json:"dialogue,omitempty"`
 	// ClientID holds the value of the "client_id" field.
 	ClientID int64 `json:"client_id,omitempty"`
 	// ClientVersion holds the value of the "client_version" field.
@@ -71,9 +75,9 @@ func (*MCPToolAudit) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case mcptoolaudit.FieldScope:
+		case mcptoolaudit.FieldDialogue, mcptoolaudit.FieldScope:
 			values[i] = new([]byte)
-		case mcptoolaudit.FieldID, mcptoolaudit.FieldClientID, mcptoolaudit.FieldClientVersion, mcptoolaudit.FieldDurationMs, mcptoolaudit.FieldRequests, mcptoolaudit.FieldInputTokens, mcptoolaudit.FieldOutputTokens:
+		case mcptoolaudit.FieldID, mcptoolaudit.FieldConversationID, mcptoolaudit.FieldClientID, mcptoolaudit.FieldClientVersion, mcptoolaudit.FieldDurationMs, mcptoolaudit.FieldRequests, mcptoolaudit.FieldInputTokens, mcptoolaudit.FieldOutputTokens:
 			values[i] = new(sql.NullInt64)
 		case mcptoolaudit.FieldTool, mcptoolaudit.FieldOutcome:
 			values[i] = new(sql.NullString)
@@ -100,6 +104,21 @@ func (_m *MCPToolAudit) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
+		case mcptoolaudit.FieldConversationID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field conversation_id", values[i])
+			} else if value.Valid {
+				_m.ConversationID = new(int64)
+				*_m.ConversationID = value.Int64
+			}
+		case mcptoolaudit.FieldDialogue:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field dialogue", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Dialogue); err != nil {
+					return fmt.Errorf("unmarshal field dialogue: %w", err)
+				}
+			}
 		case mcptoolaudit.FieldClientID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field client_id", values[i])
@@ -205,6 +224,14 @@ func (_m *MCPToolAudit) String() string {
 	var builder strings.Builder
 	builder.WriteString("MCPToolAudit(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	if v := _m.ConversationID; v != nil {
+		builder.WriteString("conversation_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("dialogue=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Dialogue))
+	builder.WriteString(", ")
 	builder.WriteString("client_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ClientID))
 	builder.WriteString(", ")

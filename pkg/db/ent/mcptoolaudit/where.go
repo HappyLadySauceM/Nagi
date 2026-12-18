@@ -55,6 +55,11 @@ func IDLTE(id int64) predicate.MCPToolAudit {
 	return predicate.MCPToolAudit(sql.FieldLTE(FieldID, id))
 }
 
+// ConversationID applies equality check predicate on the "conversation_id" field. It's identical to ConversationIDEQ.
+func ConversationID(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldEQ(FieldConversationID, v))
+}
+
 // ClientID applies equality check predicate on the "client_id" field. It's identical to ClientIDEQ.
 func ClientID(v int64) predicate.MCPToolAudit {
 	return predicate.MCPToolAudit(sql.FieldEQ(FieldClientID, v))
@@ -98,6 +103,66 @@ func InputTokens(v int64) predicate.MCPToolAudit {
 // OutputTokens applies equality check predicate on the "output_tokens" field. It's identical to OutputTokensEQ.
 func OutputTokens(v int64) predicate.MCPToolAudit {
 	return predicate.MCPToolAudit(sql.FieldEQ(FieldOutputTokens, v))
+}
+
+// ConversationIDEQ applies the EQ predicate on the "conversation_id" field.
+func ConversationIDEQ(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldEQ(FieldConversationID, v))
+}
+
+// ConversationIDNEQ applies the NEQ predicate on the "conversation_id" field.
+func ConversationIDNEQ(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldNEQ(FieldConversationID, v))
+}
+
+// ConversationIDIn applies the In predicate on the "conversation_id" field.
+func ConversationIDIn(vs ...int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldIn(FieldConversationID, vs...))
+}
+
+// ConversationIDNotIn applies the NotIn predicate on the "conversation_id" field.
+func ConversationIDNotIn(vs ...int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldNotIn(FieldConversationID, vs...))
+}
+
+// ConversationIDGT applies the GT predicate on the "conversation_id" field.
+func ConversationIDGT(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldGT(FieldConversationID, v))
+}
+
+// ConversationIDGTE applies the GTE predicate on the "conversation_id" field.
+func ConversationIDGTE(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldGTE(FieldConversationID, v))
+}
+
+// ConversationIDLT applies the LT predicate on the "conversation_id" field.
+func ConversationIDLT(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldLT(FieldConversationID, v))
+}
+
+// ConversationIDLTE applies the LTE predicate on the "conversation_id" field.
+func ConversationIDLTE(v int64) predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldLTE(FieldConversationID, v))
+}
+
+// ConversationIDIsNil applies the IsNil predicate on the "conversation_id" field.
+func ConversationIDIsNil() predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldIsNull(FieldConversationID))
+}
+
+// ConversationIDNotNil applies the NotNil predicate on the "conversation_id" field.
+func ConversationIDNotNil() predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldNotNull(FieldConversationID))
+}
+
+// DialogueIsNil applies the IsNil predicate on the "dialogue" field.
+func DialogueIsNil() predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldIsNull(FieldDialogue))
+}
+
+// DialogueNotNil applies the NotNil predicate on the "dialogue" field.
+func DialogueNotNil() predicate.MCPToolAudit {
+	return predicate.MCPToolAudit(sql.FieldNotNull(FieldDialogue))
 }
 
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
