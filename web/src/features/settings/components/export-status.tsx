@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ExternalLink, RefreshCw } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { Button } from '../../../components/ui/button'
 import { apiRequest } from '../../../lib/api/client'
 import type { SettingsLangfuse } from '../../../lib/api/contracts'
@@ -31,7 +31,6 @@ export function ExportStatus({ saved }: { saved?: SettingsLangfuse }) {
           {site && /^https?:\/\//i.test(site) && <Button asChild variant="outline" size="sm">
             <a href={site} target="_blank" rel="noreferrer">打开已保存站点 <ExternalLink /></a>
           </Button>}
-          <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw />刷新统计</Button>
         </div>
       </div>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

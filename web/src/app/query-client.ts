@@ -27,3 +27,22 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+// Only visible, subscribed lists without a live stream need periodic updates.
+// 仅为没有实时推送且当前页面正在使用的列表和摘要定时更新。
+for (const key of [
+  ['directory', 'contacts'],
+  ['directory', 'groups'],
+  ['knowledge', 'summary'],
+  ['knowledge', 'extraction', 'jobs'],
+  ['memory-maintenance'],
+  ['memory-profiles'],
+  ['memory-profile-events'],
+  ['intent', 'overview'],
+  ['intent', 'replay-evaluations'],
+  ['inbound'],
+  ['prompts', 'catalog'],
+]) {
+  queryClient.setQueryDefaults(key, { refetchInterval: 30_000, refetchOnWindowFocus: true })
+}
+queryClient.setQueryDefaults(['settings', 'current'], { refetchOnWindowFocus: true })

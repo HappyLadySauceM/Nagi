@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { Card } from '../../components/ui/card'
 import { FeedbackState } from '../../components/feedback-state'
@@ -10,10 +9,7 @@ import { PageHeader } from '../../components/page-header'
 import { Pagination } from '../../components/pagination'
 import { Select } from '../../components/ui/select'
 import { Skeleton } from '../../components/ui/skeleton'
-import { ApiError } from '../../lib/api/client'
-import { describeError } from '../../lib/errors'
 import { formatCount } from '../../lib/format'
-import { cn } from '../../lib/utils'
 import { useAccountContext } from '../accounts/account-context'
 import { DirectoryToolbar } from './components/directory-toolbar'
 import { MembersTable } from './components/members-table'
@@ -25,18 +21,6 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: '管理员' },
   { value: 'member', label: '成员' },
 ]
-
-function refreshFailureHint(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.kind === 'conflict') {
-      return '后端还没有可关联的机器人账号。请先在联系人页执行「同步目录」，成功后再刷新成员。'
-    }
-    if (error.kind === 'server') {
-      return '刷新成员时后端调用 OneBot 失败。请确认机器人已连接、群号有效后重试。'
-    }
-  }
-  return describeError(error).description
-}
 
 export function GroupDetailPage() {
   const { groupId } = useParams({ from: '/directory/$groupId' })
@@ -54,18 +38,19 @@ export function GroupDetailPage() {
 
   // Entering the page refreshes once: the stored list may be empty or stale.
   // 进入页面自动刷新一次：存量成员列表可能为空或已过期。
-  const autoRefreshed = useRef(false)
+  const autoRefreshed = useRef('')
   useEffect(() => {
-    if (!validGroup || selectedBotId === undefined || autoRefreshed.current) {
+    const scope = `${selectedBotId}:${numericId}`
+    if (!validGroup || selectedBotId === undefined || autoRefreshed.current === scope) {
       return
     }
-    autoRefreshed.current = true
+    autoRefreshed.current = scope
     refresh.mutate(undefined, {
       onError: (error: unknown) => {
         console.error('auto refresh group members failed', error)
       },
     })
-  }, [validGroup, selectedBotId, refresh])
+  }, [validGroup, selectedBotId, numericId, refresh])
 
   const rows = members.data?.items ?? []
   const visibleRows = roleFilter ? rows.filter((row) => row.role === roleFilter) : rows
@@ -75,17 +60,6 @@ export function GroupDetailPage() {
     void navigate({
       search: (prev) => ({ ...prev, search: value, page: 1 }),
       replace: true,
-    })
-  }
-
-  const runRefresh = () => {
-    refresh.mutate(undefined, {
-      onSuccess: (result) =>
-        toast.success('成员已刷新', {
-          description: `后端返回 ${result.items.length} 人，该群共 ${result.total} 人`,
-        }),
-      onError: (error) =>
-        toast.error('刷新成员失败', { description: refreshFailureHint(error) }),
     })
   }
 
@@ -135,7 +109,7 @@ export function GroupDetailPage() {
     <div className="space-y-4">
       <PageHeader
         title={name || `群 ${groupId}`}
-        description={`群号 ${groupId} · ${selectedAccount?.nickname || selectedBotId || '当前账号'} · 成员列表按需从 OneBot 刷新，未刷新时展示上次同步结果。`}
+        description={`群号 ${groupId} · ${selectedAccount?.nickname || selectedBotId || '当前账号'} · 进入页面时自动同步群成员。`}
         actions={
           <div className="flex items-center gap-2">
             <Button asChild variant="ghost" size="sm">
@@ -143,18 +117,6 @@ export function GroupDetailPage() {
                 <ArrowLeft aria-hidden />
                 联系人
               </Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={runRefresh}
-              disabled={refresh.isPending}
-            >
-              <RefreshCw
-                className={cn('size-3.5', refresh.isPending && 'animate-spin')}
-                aria-hidden
-              />
-              {refresh.isPending ? '刷新中…' : '刷新成员'}
             </Button>
             <Button asChild size="sm">
               <Link
@@ -254,14 +216,8 @@ export function GroupDetailPage() {
           ) : (
             <FeedbackState
               variant="empty"
-              title="尚未刷新群成员"
-              description="该群还没有成员记录，或成员已被清空。刷新会从 OneBot 拉取最新成员列表。"
-              action={
-                <Button size="sm" onClick={runRefresh} disabled={refresh.isPending}>
-                  <RefreshCw aria-hidden />
-                  刷新成员
-                </Button>
-              }
+              title="暂无群成员"
+              description="该群还没有成员记录，或成员已被清空。进入页面时自动从 OneBot 获取成员列表。"
             />
           )
         ) : (

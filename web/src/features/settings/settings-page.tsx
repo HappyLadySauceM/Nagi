@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, BrainCircuit, RefreshCw, Wrench } from 'lucide-react'
+import { Archive, BrainCircuit, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../components/confirm-dialog'
 import { FeedbackState } from '../../components/feedback-state'
 import { PageHeader } from '../../components/page-header'
 import { Badge } from '../../components/ui/badge'
-import { Button } from '../../components/ui/button'
 import { Skeleton } from '../../components/ui/skeleton'
 import { ApiError } from '../../lib/api/client'
 import type { SystemSettings, SystemSettingsView } from '../../lib/api/contracts'
@@ -229,13 +228,6 @@ function SettingsEditor({ tracing }: { tracing: boolean }) {
             <Badge variant={data.persisted ? 'outline' : 'destructive'}>
               {data.persisted ? `修订 v${data.version}` : '未持久化'}
             </Badge>
-            <Button variant="outline" size="sm" onClick={async () => {
-              const result = await settingsQuery.refetch()
-              if (result.error) flash({ tone: 'warning', text: describeError(result.error).description })
-            }}>
-              <RefreshCw className="size-3.5" aria-hidden />
-              刷新
-            </Button>
           </div>
         }
       />

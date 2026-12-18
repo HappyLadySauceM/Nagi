@@ -1,32 +1,20 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { LivePanel } from './components/live-panel'
-import { RefreshCw } from 'lucide-react'
-import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/page-header'
 import { formatUpdatedAt } from '../../lib/format'
-import { cn } from '../../lib/utils'
 import { DECISION_LABELS, JOB_STATUS_LABELS, MEMORY_STATUS_LABELS } from '../../lib/api/contracts'
 import { reasonText } from '../intent/flow/reason-text'
 import { accountLabel, useAccountContext } from '../accounts/account-context'
-import { SYSTEM_QUERY_KEYS, useMetrics, useStatus } from '../system/queries'
+import { useMetrics, useStatus } from '../system/queries'
 import { ConnectionCard } from './components/connection-card'
 import { DistributionCard, type DistributionRow } from './components/distribution-card'
 import { KpiCards } from './components/kpi-cards'
 
 export function DashboardPage() {
-  const queryClient = useQueryClient()
   const { selectedBotId, selectedAccount } = useAccountContext()
   const metrics = useMetrics(selectedBotId)
   const status = useStatus()
 
   const refreshedAt = Math.max(metrics.dataUpdatedAt, status.dataUpdatedAt)
-  const isRefreshing = metrics.isFetching || status.isFetching
-
-  const refreshAll = () => {
-    for (const queryKey of SYSTEM_QUERY_KEYS) {
-      void queryClient.invalidateQueries({ queryKey })
-    }
-  }
 
   const jobRows: DistributionRow[] | undefined = metrics.data?.messageJobs.map((row) => ({
     key: row.key,
@@ -58,10 +46,6 @@ export function DashboardPage() {
             <span className="hidden text-meta text-muted-foreground sm:inline">
               更新于 {formatUpdatedAt(refreshedAt)}
             </span>
-            <Button variant="outline" size="sm" onClick={refreshAll} disabled={isRefreshing}>
-              <RefreshCw className={cn('size-3.5', isRefreshing && 'animate-spin')} aria-hidden />
-              刷新
-            </Button>
           </div>
         }
       />

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { reasonText } from './reason-text'
-import { GitCompareArrows, History, RefreshCw } from 'lucide-react'
+import { GitCompareArrows, History } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Card } from '../../../components/ui/card'
@@ -135,10 +135,6 @@ export function ReplayEvaluationsPanel({ decisionId }: { decisionId: number }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => void list.refetch()} disabled={list.isFetching}>
-            <RefreshCw className={list.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden />
-            刷新
-          </Button>
           <Button
             size="sm"
             variant="outline"
