@@ -6,7 +6,7 @@ import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { FeedbackState } from '../../../components/feedback-state'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../../../components/ui/dialog'
 import { Input } from '../../../components/ui/input'
 import { MessageExamples } from './message-examples'
 import { McpConversations } from './mcp-conversations'
@@ -161,10 +161,18 @@ export function McpAccessSection() {
   return (
     <SettingsCard id="mcp-access" title="MCP 客户端" description="签发独立的客户端凭据，配置工具权限与真实会话授权，并查看对话记录。" icon={KeyRound}>
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-        <details className="min-w-0 flex-1 text-sm">
-          <summary className="cursor-pointer font-medium text-primary">查看接入示例</summary>
-          <div className="pt-4"><MessageExamples /></div>
-        </details>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm">查看接入示例</Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-4xl">
+            <DialogHeader>
+              <DialogTitle>接入示例</DialogTitle>
+              <DialogDescription>复制示例，在已接入 Nagi 的助手中使用。</DialogDescription>
+            </DialogHeader>
+            <div className="mt-4"><MessageExamples /></div>
+          </DialogContent>
+        </Dialog>
         <Button size="sm" disabled={busy || clients.isPending || clients.isError} onClick={() => { setError(undefined); setEditor({}) }}>
           <Plus aria-hidden />
           新建客户端
@@ -176,9 +184,9 @@ export function McpAccessSection() {
       {!clients.isPending && !clients.error && rows.length === 0 ? (
         <FeedbackState compact variant="empty" title={cursors.length ? '本页暂无客户端' : '暂无 MCP 客户端'} />
       ) : null}
-      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(17rem,32%)_minmax(0,1fr)]">
-        <aside className="min-w-0 space-y-3">
-          <ul className="max-h-72 divide-y overflow-auto rounded-lg border xl:max-h-[64vh]">
+      <div className="grid min-w-0 gap-4 lg:h-[max(24rem,calc(100dvh-18rem))] lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(17rem,32%)_minmax(0,1fr)]">
+        <aside className="flex min-h-0 min-w-0 flex-col gap-2">
+          <ul className="max-h-72 divide-y overflow-auto rounded-lg border lg:max-h-none lg:flex-1">
             {rows.map((client) => {
               const [status, badge] = statuses[client.status]
               return <li key={client.id}>
@@ -195,7 +203,7 @@ export function McpAccessSection() {
           </ul>
           <CursorButtons cursors={cursors} update={setCursors} next={rows.length === MCP_PAGE_LIMIT ? rows.at(-1)?.id : undefined} busy={clients.isFetching || busy} />
         </aside>
-        {selected && <section className="min-w-0 space-y-4 rounded-lg border p-4">
+        {selected && <section key={selected.id} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-lg border p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="break-all text-base font-semibold">{selected.name}</h3>
             <div className="flex flex-wrap gap-1">
@@ -213,7 +221,7 @@ export function McpAccessSection() {
             <div className="my-2 flex flex-wrap gap-2">{selected.permissions.map((key) => <Badge key={key} variant="outline">{MCP_PERMISSIONS[key][0]}</Badge>)}</div>
             {selected.scopes.map((scope) => <p key={scopeLabel(scope)}>{scopeLabel(scope)}</p>)}
           </details>
-          <McpConversations key={selected.id} client={selected} />
+          <McpConversations client={selected} />
         </section>}
       </div>
 
