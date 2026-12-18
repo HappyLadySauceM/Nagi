@@ -2469,6 +2469,7 @@ func TestSocialReplyGuidanceAndReceiptFocus(t *testing.T) {
 		{"celebration can invite an update", intentdomain.ReplyPlan{Action: "direct_social", SocialIntent: "celebrate"}, "报喜时先接住好消息", true},
 		{"offline invitation stays online", intentdomain.ReplyPlan{Action: "direct_social", SocialIntent: "invitation"}, "保持线上助手身份", true},
 		{"optional limits the interruption", intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional}, "避开真人已经讲清楚的内容", false},
+		{"revision attributes the preference", intentdomain.ReplyPlan{Action: "revise"}, "转述他人偏好", false},
 		{"task reply keeps task state", intentdomain.ReplyPlan{Action: "follow_up"}, "当前发言人的明确要求", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

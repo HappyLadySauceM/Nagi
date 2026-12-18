@@ -848,7 +848,17 @@ func TestDialogueV5SubjectLimitAndContinuation(t *testing.T) {
 	if p.SubjectResolution != domain.SubjectAmbiguous || len(p.MemorySubjects) != 0 {
 		t.Fatalf("new request inherited an old subject: %+v", p)
 	}
+	trigger.Text = "所以你现在觉得小林喜欢玩什么？"
+	unknown, ok := DecodeGroupParticipation(in, v4Answer(in.TriggerID, "new_to_bot", map[string]any{
+		"memory_action": "recall", "information_needs": []string{"personal_memory"},
+	}))
+	if !ok || !slices.Contains(PlanParticipationReview(in, unknown).Reasons, DialogueConflictSubject) {
+		t.Fatalf("missing review for unresolved repeat query: %+v", unknown)
+	}
 	in.Messages[0].Sender = "different_speaker"
+	if slices.Contains(PlanParticipationReview(in, unknown).Reasons, DialogueConflictSubject) {
+		t.Fatal("another speaker triggered a continuation review")
+	}
 	if choices := GroupParticipationRequest(in).Choices["memory_subjects"]; slices.Contains(choices, "member_2") {
 		t.Fatalf("another speaker's subject became a candidate: %v", choices)
 	}
@@ -1023,5 +1033,54 @@ func TestMissingSubjectFromMentionAndBoundAnswer(t *testing.T) {
 	fresh := parse("new_to_bot", map[string]string{})
 	if len(fresh.MemorySubjects) != 0 || !slices.Contains(fresh.InformationNeeds, "personal_memory") {
 		t.Fatal(fresh)
+	}
+}
+
+func TestBoundTaskRetainsReferencedCorrection(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sender int64
+		ref    string
+		want   bool
+	}{
+		{"same speaker", 1, "m3", true},
+		{"another speaker", 2, "m3", false},
+		{"unreferenced", 1, "m1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := participationTestWindow()
+			for i, id := range []int64{1, 9, tc.sender} {
+				in.Messages[i].rowID, in.Messages[i].senderID = int64(i+1), id
+			}
+			if tc.sender == 1 {
+				in.Messages[2].Sender = "member_1"
+			}
+			in.Messages[0].Text = "小林喜欢玩什么？"
+			in.Messages[1].Text = "GTNH。"
+			in.Messages[2].Text = "他其实喜欢玩农场物语"
+			in.Messages[3].Text = "就是这个 https://example.org/game"
+			got := ParseGroupParticipation(in, v4Answer("m4", "revise@t2", map[string]any{"refs": []string{"m4", tc.ref}}))
+			p := got.GroupParticipation
+			if !got.Available || !p.CandidateBound || slices.Contains(p.TaskMaterials, domain.ReplyMaterial{RowID: 3, MessageID: 103, SenderID: tc.sender, Role: "supplement"}) != tc.want {
+				t.Fatalf("unexpected task materials %+v", p)
+			}
+		})
+	}
+}
+
+func TestReviewAcknowledgmentWithNewMaterial(t *testing.T) {
+	in := dialogue85Window()
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"就是这个 https://example.org/game", true},
+		{"好的，谢谢", false},
+	} {
+		in.Messages[2].Text = tc.text
+		first, ok := DecodeGroupParticipation(in, v4Answer(in.TriggerID, "ack", nil))
+		if !ok || slices.Contains(PlanParticipationReview(in, first).Reasons, DialogueConflictMaterial) != tc.want {
+			t.Fatalf("unexpected review for %q", tc.text)
+		}
 	}
 }
