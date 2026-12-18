@@ -63,7 +63,7 @@ func (d *Decider) applyCommittedReplyInput(ctx context.Context, task intentdomai
 		case wire.Control != string(intentdomain.ControlNone):
 		case pendingBound && effect.CandidateID == "pending" && (effect.Effect == "cancel" || effect.Effect == "complete" || effect.Effect == "transfer"):
 			result.Action = intentcontracts.ReplyInputCancel
-		case pendingBound && (wire.Action == "answer@pending" || wire.Action == "revise@pending") && supportedReplyInput(origin, update):
+		case pendingBound && (wire.Action == "answer@pending" || wire.Action == "revise@pending") && supportedReplyInput(origin, update, snapshot.Input.IntentImage):
 			result.Action = intentcontracts.ReplyInputAdd
 			result.Needs = intentdomain.ReplyNeeds{InformationNeeds: p.InformationNeeds, CapabilityNeeds: p.CapabilityNeeds,
 				SubjectResolution: p.SubjectResolution, MemorySubjects: p.MemorySubjects}
@@ -242,7 +242,7 @@ func (e ReplyInputMerger) generate(ctx context.Context, task intentdomain.Task, 
 			current.Segments = append(current.Segments, ob.Text(suffix))
 		}
 		for _, m := range members {
-			current.Message.Text += "\n" + m.Text
+			current.Message.Text += "\n" + supplementText(m)
 			current.Segments = append(current.Segments, ob.Text("\n"))
 			if len(m.Segments) == 0 {
 				current.Segments = append(current.Segments, ob.Text(m.Text))
@@ -276,10 +276,24 @@ func replyInputText(text string) bool {
 	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 512
 }
 
-func supportedReplyInput(task intentdomain.Task, update intentdomain.Message) bool {
-	hasImage := slices.ContainsFunc(update.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage })
-	if update.MessageID == 0 || update.SenderID != task.Message.SenderID ||
-		(!replyInputText(update.Text) && !(hasImage && strings.TrimSpace(update.Text) == "")) {
+func supplementText(m intentdomain.Message) string {
+	if slices.ContainsFunc(m.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
+		return ob.PlainText(m.Segments)
+	}
+	return m.Text
+}
+
+func supportedReplyInput(task intentdomain.Task, update intentdomain.Message, image *intentdomain.IntentImageEvidence) bool {
+	if update.MessageID == 0 || update.SenderID != task.Message.SenderID {
+		return false
+	}
+	text := supplementText(update)
+	if strings.TrimSpace(text) == "" {
+		if image == nil || image.Status != intentdomain.IntentImageDescribed || strings.TrimSpace(image.Description) == "" ||
+			!slices.ContainsFunc(update.Segments, func(seg ob.Segment) bool { return seg.Type == ob.SegImage }) {
+			return false
+		}
+	} else if !replyInputText(text) {
 		return false
 	}
 	quotes := 0
