@@ -224,3 +224,55 @@ func TestInboundFailsClosedBeforeAndAfterAuditing(t *testing.T) {
 		})
 	}
 }
+
+type searchableSource struct {
+	inboundMetadataStub
+	recalled bool
+}
+
+func (s *searchableSource) SearchMessages(_ context.Context, scope access.Scope, query intent.MessageQuery) (intent.MessagePage, error) {
+	if scope != s.scope || query.Keyword != "通知" {
+		return intent.MessagePage{}, errors.New("unexpected search")
+	}
+	if s.recalled && s.lists.Add(1) > 1 {
+		return intent.MessagePage{}, nil
+	}
+	return intent.MessagePage{Items: []intent.MessageMatch{{RowID: 99, Excerpt: "通知内容"}}}, nil
+}
+
+func TestMessageSearchIsIndependentAndRechecksRecall(t *testing.T) {
+	scope := access.Scope{BotID: 1, Kind: "group", TargetID: 2, SenderID: 3}
+	for _, tc := range []struct {
+		name           string
+		grant          access.Permission
+		sender         string
+		recalled, want bool
+	}{
+		{"opted in", access.MessageSearch, "3", false, true},
+		{"wrong sender", access.MessageSearch, "4", false, false},
+		{"prior permission", access.RealInbound, "3", false, false},
+		{"recalled", access.MessageSearch, "3", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := access.Principal{ClientID: 1, Version: 1, Permissions: []access.Permission{tc.grant}, Scopes: []access.Scope{scope}}
+			auth := &testsupport.MCPAccessFake{Clients: map[string]access.Principal{fixtureToken: p}}
+			src := &searchableSource{recalled: tc.recalled}
+			src.scope = scope
+			handler, err := Mount(http.NotFoundHandler(), NewServer(nil, auth, src, nil), auth, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(handler)
+			defer server.Close()
+			client := authenticatedMCP(t, server.URL, fixtureToken)
+			result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: string(access.SearchMessages), Arguments: searchArgs{BotID: "1", Kind: "group", TargetID: "2", SenderID: tc.sender, Keyword: "通知"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(result)
+			if err != nil || result.IsError == tc.want || strings.Contains(string(raw), "通知内容") != tc.want {
+				t.Fatalf("search release: %s %v", raw, err)
+			}
+		})
+	}
+}

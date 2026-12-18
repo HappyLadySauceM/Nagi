@@ -21,6 +21,7 @@ const (
 	Regression        Permission = "regression"
 	GenerateReply     Permission = "generate_reply"
 	RealInbound       Permission = "real_inbound"
+	MessageSearch     Permission = "message_search"
 	RealHistory       Permission = "real_history"
 	RealMemory        Permission = "real_memory"
 	RealContextReply  Permission = "real_context_reply"
@@ -33,6 +34,7 @@ const (
 	IntentEvaluate   Tool = "nagi_intent_evaluate"
 	IntentRegression Tool = "nagi_intent_regression"
 	ReplyPreview     Tool = "nagi_reply_preview"
+	SearchMessages   Tool = "nagi_message_search"
 	InboundList      Tool = "nagi_inbound_list"
 	InboundEvaluate  Tool = "nagi_inbound_evaluate"
 )

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
+	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
@@ -121,6 +122,17 @@ func TestInboundPreviewRepositoryHistoricalWindow(t *testing.T) {
 			if _, err := repo.ResolveInbound(ctx, trigger, []access.Scope{other}); !errors.Is(err, access.ErrDenied) {
 				t.Fatalf("wrong owner can resolve: %v", err)
 			}
+			query := contracts.MessageQuery{Keyword: "例子", Since: at.Add(-time.Hour)}
+			matches, err := repo.SearchMessages(ctx, tuple, query)
+			if err != nil || len(matches.Items) != 1 || matches.Items[0].RowID != trigger || matches.Items[0].Excerpt != "这个例子呢？" {
+				t.Fatalf("search: %+v %v", matches, err)
+			}
+			exec(`UPDATE scope_policies SET allow_history_read=false WHERE bot_id=$1 AND scope_type=$2`, bot, tuple.Kind)
+			matches, err = repo.SearchMessages(ctx, tuple, query)
+			if err != nil || len(matches.Items) != 0 {
+				t.Fatalf("history disabled: %+v %v", matches, err)
+			}
+			exec(`UPDATE scope_policies SET allow_history_read=true WHERE bot_id=$1 AND scope_type=$2`, bot, tuple.Kind)
 			page, err := repo.ListInbound(ctx, tuple, 0, 1)
 			if err != nil || len(page.Items) != 1 || page.Items[0].RowID != future || page.NextBeforeRowID != future {
 				t.Fatalf("first page: %+v %v", page, err)

@@ -358,3 +358,31 @@ func (r *InboundPreviewRepo) memorySourcesCurrent(ctx context.Context, reader in
 	}
 	return valid, rows.Err()
 }
+
+// SearchMessages applies the same recall and retention checks as inbound evaluation.
+// SearchMessages 复用入站评估的撤回与留存检查，并额外要求会话可读历史。
+func (r *InboundPreviewRepo) SearchMessages(ctx context.Context, s access.Scope, q contracts.MessageQuery) (contracts.MessagePage, error) {
+	const limit = 20
+	rows, err := r.pool.Query(ctx, `SELECT m.id,m.created_at,
+ substring(m.text_content FROM greatest(1,strpos(lower(m.text_content),lower($8::text))-120) FOR 600)`+inboundPreviewSourceSQL+inboundPreviewTupleSQL+`
+ AND p.allow_history_read AND m.created_at >= $6 AND ($7::bigint=0 OR m.id<$7)
+ AND btrim(m.text_content)<>'' AND strpos(lower(m.text_content),lower($8::text))>0
+ ORDER BY m.id DESC LIMIT $9`, r.cutoff(), s.BotID, s.Kind, s.TargetID, s.SenderID, q.Since, q.Before, q.Keyword, limit+1)
+	if err != nil {
+		return contracts.MessagePage{}, err
+	}
+	defer rows.Close()
+	page := contracts.MessagePage{Items: make([]contracts.MessageMatch, 0, limit)}
+	for rows.Next() {
+		if len(page.Items) == limit {
+			page.NextBeforeRowID = page.Items[limit-1].RowID
+			break
+		}
+		var item contracts.MessageMatch
+		if err := rows.Scan(&item.RowID, &item.CreatedAt, &item.Excerpt); err != nil {
+			return contracts.MessagePage{}, err
+		}
+		page.Items = append(page.Items, item)
+	}
+	return page, rows.Err()
+}

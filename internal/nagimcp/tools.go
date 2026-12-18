@@ -33,9 +33,10 @@ var (
 )
 
 type capabilities struct {
-	SyntheticOnly bool     `json:"synthetic_only"`
-	SendsMessages bool     `json:"sends_messages"`
-	Tools         []string `json:"tools"`
+	Sources       []access.Scope `json:"search_sources,omitempty"`
+	SyntheticOnly bool           `json:"synthetic_only"`
+	SendsMessages bool           `json:"sends_messages"`
+	Tools         []string       `json:"tools"`
 }
 
 type invocationContextKey struct{}
@@ -50,7 +51,12 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 	registerAuthorized(server, access.Capabilities, "Inspect Nagi's preview capabilities.", false,
 		func(ctx context.Context, p access.Principal, _ struct{}) toolResult[capabilities] {
 			return authorize(ctx, auth, p, access.Capabilities, nil, nil, func(context.Context, access.Call) toolResult[capabilities] {
-				return toolResult[capabilities]{turn: access.Dialogue{Question: "我能用哪些功能？", Answer: countAnswer(len(availableTools(p)), "项可用工具")}, output: capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}}
+				out := capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}
+				if p.Has(access.MessageSearch) && len(p.Scopes) > 0 {
+					out.Sources = slices.Clone(p.Scopes)
+					out.SyntheticOnly = false
+				}
+				return toolResult[capabilities]{turn: access.Dialogue{Question: "我能用哪些功能？", Answer: countAnswer(len(out.Tools), "项可用工具")}, output: out}
 			})
 		})
 	registerAuthorized(server, access.IntentEvaluate, "Evaluate a fictional conversation and return the recipient, verified memory subjects, and mention roles using fictional aliases.", true,
@@ -96,6 +102,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 			})
 		})
 	registerInbound(server, auth, source, inbound)
+	registerSearch(server, auth, source)
 	slots := make(chan struct{}, maxConcurrent)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, resultErr error) {
@@ -200,6 +207,9 @@ func availableTools(p access.Principal) []string {
 	}
 	if p.Has(access.RealInbound) && len(p.Scopes) != 0 {
 		names = append(names, string(access.InboundList), string(access.InboundEvaluate))
+	}
+	if p.Has(access.MessageSearch) && len(p.Scopes) > 0 {
+		names = append(names, string(access.SearchMessages))
 	}
 	return names
 }

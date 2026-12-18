@@ -630,7 +630,7 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
   await waitFor(() => expect(create).toBeEnabled())
   fireEvent.click(create)
   const editor = within(screen.getByRole('dialog'))
-  expect(within(editor.getByRole('group', { name: '调用权限' })).getAllByRole('checkbox')).toHaveLength(7)
+  expect(within(editor.getByRole('group', { name: '调用权限' })).getAllByRole('checkbox')).toHaveLength(8)
   expect(editor.getByRole('checkbox', { name: /记录问答正文/ })).not.toBeChecked()
   expect(editor.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
   fireEvent.change(editor.getByLabelText('客户端名称'), { target: { value: '验收客户端' } })
