@@ -82,9 +82,10 @@ type OutboundRecorder interface {
 // Options configure the replier.
 // Options 配置回复器。
 type Options struct {
-	Topics memorycontracts.TopicSelector
-	Drafts *Drafts
-	Budget ReplyBudget
+	ReadPage PageReader
+	Topics   memorycontracts.TopicSelector
+	Drafts   *Drafts
+	Budget   ReplyBudget
 	// CanSend resolves the live sending grant, including configured defaults.
 	// CanSend 解析包含配置默认值的实时发送授权。
 	CanSend               func(map[string]bool) bool
@@ -120,6 +121,7 @@ type Options struct {
 // Replier generates, checks, sends and records replies for intent decisions.
 // Replier 为意图决策生成、检查、发送并记录回复。
 type Replier struct {
+	readPage              PageReader
 	topics                memorycontracts.TopicSelector
 	drafts                *Drafts
 	budget                ReplyBudget
@@ -156,8 +158,8 @@ func NewReplier(opts Options) (*Replier, error) {
 	}
 	return &Replier{
 		topics: opts.Topics, drafts: opts.Drafts, budget: opts.Budget, canSend: opts.CanSend, media: opts.Media, historyImages: opts.HistoryImages, groupMemberIdentities: opts.GroupMemberIdentities, memory: opts.Memory, runtime: opts.Runtime, scopes: opts.Scopes, senders: opts.Senders,
-		privatePeerName: opts.PrivatePeerName,
-		recorder:        opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
+		privatePeerName: opts.PrivatePeerName, readPage: opts.ReadPage,
+		recorder: opts.Recorder, outbound: opts.Outbound, sending: opts.Sending, sendingLimits: opts.SendingLimits,
 		botName: opts.BotName, maxTokens: opts.MaxTokens, prompts: opts.Prompts,
 		botNameNow: opts.BotNameProvider, maxTokensNow: opts.MaxTokensProvider,
 		logger: opts.Logger,
@@ -515,6 +517,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
+	if AddWebContext(ctx, runtimeMessages, task, policy.PermissionGranted("web.search"), r.readPage) {
+		disableTools = true
+	}
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
 	if !plainReply && r.media != nil && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) {
 		remaining := 8
@@ -544,7 +549,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			return parts, err
 		}
 		phaseStart = time.Now()
-		parts, prepareErr := prepare(ctx, currentSegments, messages[len(messages)-1].Content)
+		parts, prepareErr := prepare(ctx, currentSegments, runtimeMessages[len(runtimeMessages)-1].Content)
 		phaseMS["current_media"] = time.Since(phaseStart).Milliseconds()
 		if prepareErr != nil {
 			if err := auditcontracts.FinishEvent(ctx, contextEvent, "failed", "current_media_failed", map[string]any{"phase_ms": phaseMS}); err != nil {
