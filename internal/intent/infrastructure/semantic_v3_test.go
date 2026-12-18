@@ -818,6 +818,20 @@ func TestV4OpenAIProjectsTheSameDecisionContract(t *testing.T) {
 	}
 }
 
+func TestCorrectionEvidenceInInitialAndReviewPrompts(t *testing.T) {
+	req := v4ParticipationProtocolFixture("他其实喜欢另一款游戏。")
+	req.Choices["action"] = []string{"revise@t2", "to_other", "uncertain"}
+	for _, reasons := range [][]string{nil, {"human_recipient_conflict"}} {
+		req.ReviewReasons = reasons
+		for _, protocol := range []string{"systemone", "openai-decisions", "openai"} {
+			prompt := GroupParticipationPrompt(req, protocol)
+			if !strings.Contains(prompt, "纠正机器人刚回答的事实") || !strings.Contains(prompt, "多个解释同样合理") {
+				t.Fatalf("%s omitted correction guidance during %v", protocol, reasons)
+			}
+		}
+	}
+}
+
 func TestV4HumanRecipientChoiceReachesBothDecisionProtocols(t *testing.T) {
 	req := v4ParticipationProtocolFixture("两张都能用。")
 	req.Choices["human_recipient_evidence"] = []string{"none", "m3"}

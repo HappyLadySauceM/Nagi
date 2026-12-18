@@ -117,6 +117,15 @@ const ParticipantContextInstructions = "current_participant 的 alias 和 qq_id 
 
 const LeadingNameCallEvidence = "当前正文的句首称呼匹配已配置的机器人别名。当前发言者的昵称不是这一呼语指向的收话人。若随后直接对该机器人提出问题，选择机器人；若正文在转述或实际转向其他人，按真正收话人判断。"
 
+func (r GroupParticipationRequest) CorrectionInstructions() string {
+	for _, action := range r.Choices["action"] {
+		if strings.HasPrefix(action, "revise@") {
+			return "\n对照原问题、已送达回答和中间发言，分清收话人、代词指向的讨论对象和需要查记忆的人。原提问者用陈述句纠正机器人刚回答的事实时，选择对应的 revise@候选，即使没再点名或提问。链接等补充材料要核对具体指代。明确转向真人时选 to_other，多个解释同样合理时选 uncertain。纠正本轮回答不代表要求修改长期记忆。"
+		}
+	}
+	return ""
+}
+
 const HumanRecipientEvidencePrompt = "将真人候选原话与旧任务的原请求、机器人已送达的答复相比较。当前发言实际在回答、追问或接哪一句？若真人原话具体引出了当前发言，且这个解释至少同样有据，human_recipient_evidence 选择该原话的消息 ID；若真人只是插话、同一话题或时间接近，选择 none。真人证据更强时 action 选 to_other，旧任务照常保留，除非有明确处置的原文。没有对应真人候选仍可选 to_other。"
 
 func (r GroupParticipationRequest) HumanEvidenceReviewInstructions() string {
@@ -168,7 +177,7 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 		roleChoices, _ := json.Marshal(roles)
 		choices = append(choices, []byte("。mention_roles 是对象（键是别名，值是角色），每项都必填，选项为 "+string(roleChoices)+"。memory_subjects 是别名数组，未明确主体时为空")...)
 	}
-	instructions := r.Instructions + r.HumanEvidenceReviewInstructions()
+	instructions := r.Instructions + r.CorrectionInstructions() + r.HumanEvidenceReviewInstructions()
 	if r.LeadingNameCall {
 		instructions += "\n" + LeadingNameCallEvidence
 	}

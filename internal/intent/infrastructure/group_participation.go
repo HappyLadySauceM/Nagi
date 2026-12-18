@@ -153,6 +153,7 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 		}
 	}
 	action := questions["action"]
+	action.Instructions += req.CorrectionInstructions()
 	if len(req.Choices["human_recipient_evidence"]) > 0 {
 		action.Instructions += "\n" + contracts.HumanRecipientEvidencePrompt + req.HumanEvidenceReviewInstructions()
 	}
