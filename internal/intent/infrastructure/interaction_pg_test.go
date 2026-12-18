@@ -614,6 +614,57 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		return task
 	}
 
+	t.Run("deferred followup retains its claim across recovery", func(t *testing.T) {
+		const sender = int64(901)
+		root := start(ingest("group", group, sender, "你知道他喜欢什么游戏吗"),
+			domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, receipt := deliver(root, "final", "他喜欢推理游戏。", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, root.JobID, root.ClaimToken))
+		task := ingest("group", group, sender, "你说的是这个吗")
+		window := read(task)
+		if len(window) != 1 {
+			t.Fatalf("expected one delivered turn: %+v", window)
+		}
+		binding := bind(window[0])
+		task = start(task, domain.GroupParticipationResult{
+			Relation: domain.GroupRelationContinuation, TaskScope: "same_request", CandidateBound: true, Action: "follow_up@t1",
+			Binding: binding, BoundSourceMessageID: root.Message.MessageID, BoundReplyMessageID: receipt,
+		})
+		task.MergeBeforeSend = true
+		enabled, err := journal.StartReplyInputCheck(ctx, task)
+		must(err)
+		if !enabled {
+			t.Fatal("reply input check disabled")
+		}
+		next := ingest("group", group, sender, "还有这个")
+		deferred, err := journal.DeferReplyInputs(ctx, task)
+		must(err)
+		if !deferred {
+			t.Fatal("followup did not defer")
+		}
+		restarted, err := NewDecisionsRepo(pool)
+		must(err)
+		must(restarted.RecoverInteractions(ctx))
+		next, _ = decision(next, domain.GroupParticipationResult{}, domain.DecisionSilent, domain.ReasonNoResponseNeeded)
+		must(jobs.CompleteJob(ctx, next.JobID, next.ClaimToken))
+		must(restarted.RecoverInteractions(ctx))
+		task.ClaimToken = dbtest.Claim(t, pool, task.JobID)
+		saved, found, err := restarted.LoadDecisionRecovery(ctx, task)
+		must(err)
+		if !found {
+			t.Fatal("missing decision on resume")
+		}
+		ok, err := restarted.BeginDecisionReply(ctx, task, saved.RunID)
+		must(err)
+		if !ok {
+			t.Fatal("could not resume decision")
+		}
+		task.ReplyPlan = &domain.ReplyPlan{Binding: binding, PolicyVersion: 1, TemplateVersion: 1}
+		must(restarted.WithReplyPlanDisclosure(ctx, task, func() error { return nil }))
+		deliver(task, "final", "是的。", outbound.StatusSent)
+		must(jobs.CompleteJob(ctx, task.JobID, task.ClaimToken))
+	})
+
 	t.Run("confirmed receipt retains the verified memory subject until evidence is recalled", func(t *testing.T) {
 		const subjectGroup = group + 20
 		exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,reply_mode,allow_history_read,store_messages,message_interval_ms)
