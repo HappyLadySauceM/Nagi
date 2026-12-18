@@ -633,6 +633,7 @@ export interface ReplyPlan {
 }
 
 export interface DecisionDetailEntry extends DecisionEntry {
+  awaitingJobId?: number
   firstQQReceiptMs?: number
   interactionChanges?: InteractionChangeEntry[]
   scores: Record<string, number>

@@ -58,6 +58,7 @@ type DecisionInfo struct {
 // DecisionDetail adds the explainable steps to the list representation.
 // DecisionDetail 在列表表示之上附带可解释步骤。
 type DecisionDetail struct {
+	AwaitingJobID int64 `json:",omitempty"`
 	DecisionInfo
 	Scores  map[string]float64
 	Steps   []StepInfo

@@ -66,11 +66,20 @@ function RecallTiming({ data }: { data: Record<string, unknown> }) {
   </div>
 }
 
+const imageStates: Record<string, string> = {
+  described: '已生成图片说明', image_unavailable: '图片不可用，未取得说明',
+  request_failed: '图片说明请求失败', not_configured: '未配置可用的图片说明模型',
+}
+
+function metric(value: unknown, unit = '') {
+  return typeof value === 'number' && Number.isFinite(value) ? value + unit : '未记录'
+}
+
 function TopicRecall({ data }: { data: Record<string, unknown> }) {
   const sources = Array.isArray(data.sources) ? data.sources.filter(isRecord) : []
   return <section className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
     <h4 className="font-medium">语义话题召回 · {recallOutcomes[String(data.outcome)] ?? '未记录'}</h4>
-    <p>{data.phase === 'intent' ? '意图判断前' : data.phase === 'explore' ? '主动补查 · 第 ' + Number(data.round) + ' 轮' : '回复生成前'} · {Number(data.ms)} ms · 候选 {Number(data.candidates)} · 命中 {Number(data.hits)}</p>
+    <p>{data.phase === 'intent' ? '意图判断前' : data.phase === 'explore' ? '主动补查 · 第 ' + metric(data.round) + ' 轮' : data.phase === 'reply' ? '回复生成前' : '阶段未记录'} · {metric(data.ms, ' ms')} · 候选 {metric(data.candidates)} · 命中 {metric(data.hits)}</p>
     <p className="text-muted-foreground">{String(data.model ?? '')} · {data.tokens ? String(data.tokens) + ' Tokens' : '用量未返回'}</p>
     <RecallTiming data={data} />
     {isRecord(data.routes) && <div className="space-y-2 border-t pt-2">
@@ -147,6 +156,7 @@ type SubjectMaterial = {
   outcome: string
   category?: string
   evidence?: string
+  counts: string
   adopted: number
   literalReuse: number
 }
@@ -171,6 +181,8 @@ function subjectMaterials(raw: unknown, confirmed: boolean, retained: boolean): 
       outcome,
       category: subjectCodeLabel(SUBJECT_CATEGORIES, item.category),
       evidence: subjectCodeLabel(SUBJECT_EVIDENCE, item.evidence_kind),
+      counts: retained ? [['本人自述', item.self_report_count], ['阶段进度', item.progress_count], ['经历', item.episode_count]]
+        .flatMap(([label, count]) => typeof count === 'number' && count > 0 ? [label + ' ' + count] : []).join(' · ') : '',
       adopted: retained && typeof item.adopted === 'number' && Number.isSafeInteger(item.adopted) && item.adopted > 0 ? item.adopted : 0,
       literalReuse: retained && confirmed && typeof item.literal_reuse === 'number' && Number.isSafeInteger(item.literal_reuse) && item.literal_reuse > 0
         ? item.literal_reuse : 0,
@@ -192,6 +204,7 @@ function SubjectMaterials({ materials, confirmed, labels }: { labels?: unknown; 
           <p className="break-words text-xs text-muted-foreground">
             {[material.source, material.category, material.evidence].filter(Boolean).join(' · ')}
           </p>
+          {!confirmed && material.counts && <p>{material.counts}</p>}
           {!confirmed && material.adopted > 0 && <p>实际提供 {material.adopted} 条</p>}
           {confirmed && material.adopted > 0 && <p>字面复用 {material.literalReuse} 条</p>}
         </li>
@@ -259,6 +272,7 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
             const finishedAt = readOptionalString(event, 'FinishedAt', endpoint)
             const elapsed = startedAt && finishedAt ? Date.parse(finishedAt) - Date.parse(startedAt) : NaN
             return {
+              imageState: stage === 'intent.decision' && isRecord(output.decision) ? imageStates[String(output.decision.ImageStatus)] : undefined,
               topics: stage === 'memory.topics' ? output : undefined,
               id: readString(event, 'ID', endpoint), stage,
               status, error: readString(event, 'ErrorCode', endpoint, ''),
@@ -296,12 +310,13 @@ export function AuditTimeline({ botId, jobId, decisionRunId, labels, evidenceOnl
     const events = (query.data ?? [])
       .filter(run => !decisionRunId || run.events.some(event => event.decisionRunId === decisionRunId))
       .flatMap(run => run.events)
-      .filter(event => event.topics || event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
+      .filter(event => event.imageState || event.topics || event.budget || event.historyIds.length || event.historyRequested || event.memoryReads.length > 0 || event.answerEvidenceSupport || event.subjectMaterials)
     const hasSubjectMaterials = events.some(event => event.subjectMaterials)
     return <section aria-label="回复取材记录" className="space-y-2 rounded-lg border p-4 text-sm">
       <h3 className="font-semibold">回复取材记录</h3>
       {!hasSubjectMaterials && <p className="text-muted-foreground">此记录未保存按人取材状态。</p>}
       {events.map(event => <div className="space-y-2" key={event.id}>
+        {event.imageState && <p>意图图片 · {event.imageState}</p>}
         {event.topics && <TopicRecall data={event.topics} />}
         {event.budget && <p className="text-muted-foreground">{event.budget}</p>}
         {event.historyIds.length > 0 && <details>

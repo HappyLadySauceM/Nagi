@@ -26,6 +26,8 @@ export function OutboundTimeline({ botId, jobId }: { botId: number; jobId: numbe
   const outcomes: Record<string,string> = { restricted:'仅展示获准查看的投递记录', completed:'完整送达', partial:'部分完成', failed:'投递失败', unknown:'存在结果不明的投递', blocked:'已被阻止', no_output:'没有输出', processing:'处理中，投递尚未结束' }
   if (['unavailable', 'restricted'].includes(query.data?.outcome ?? '') && !rows.length) return <p role="status">无法确认此任务是否发送。</p>
   const reasons: Record<string, string> = {
+    reply_inputs_pending: '等待补充消息，取消本次草稿',
+    reply_draft_invalidated: '草稿依据已失效，已停止发送',
     topic_routing_pending: '等待同群新消息归属',
     topic_version_stale: '话题已更新，旧稿已取消',
     topic_routing_expired: '新消息归属已超时，旧稿已取消',
@@ -36,5 +38,8 @@ export function OutboundTimeline({ botId, jobId }: { botId: number; jobId: numbe
     budget_changed: '投递额度已变更',
   }
   const reason = query.data?.reason
+  if (query.data?.outcome === 'failed' && rows.length && rows.every(row => row.status === 'cancelled' && row.error === 'reply_inputs_pending' && !row.receipt)) {
+    outcomes.failed = '草稿已取消，QQ 实际发送 0 次'
+  }
   return <section className="mt-5 space-y-3"><p>{outcomes[query.data?.outcome ?? ''] ?? ''} · 拒绝 {query.data?.denied ?? 0} 次</p>{reason ? <p role="alert">投递说明：{reasons[reason] ?? reason}</p>:null}<h3 className="font-semibold">任务全部批次的 QQ 投递 · {sent}/{rows.length} 条已确认送达</h3>{rows.length===0 ? <p className="text-muted-foreground">本任务没有消息投递记录。</p> : rows.map(row=><article key={row.id} className="rounded-lg border p-3 text-sm"><p>第 {row.sequence} 条 · {labels[row.status] ?? row.status}</p><p className="whitespace-pre-wrap break-words">{row.text}</p>{row.receipt ? <p>平台回执：{row.receipt}</p>:null}{row.error ? <p>原因：{reasons[row.error] ?? row.error}</p>:null}</article>)}</section>
 }

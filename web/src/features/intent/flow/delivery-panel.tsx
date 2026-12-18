@@ -28,6 +28,8 @@ export function DeliveryPanel({ run }: { run?: IntentRun }) {
   const { delivery, summary } = run
   const sent = delivery.items.filter((item) => item.status === 'sent').length
   const evidenceMissing = ['query_failed', 'restricted', 'unavailable'].includes(delivery.outcome) || (!delivery.outcome && !delivery.items.length) || (!delivery.outcome && !delivery.items.length)
+  const paused = !evidenceMissing && delivery.items.length > 0 && delivery.items.every(item =>
+    item.status === 'cancelled' && item.errorCode === 'reply_inputs_pending' && !item.platformMessageId)
   const isReply = summary.decision === 'reply'
   return (
     <Card className="p-5">
@@ -41,7 +43,7 @@ export function DeliveryPanel({ run }: { run?: IntentRun }) {
         <Badge variant={evidenceMissing || (isReply && delivery.items.length === 0) ? 'warning' : delivery.outcome === 'completed' ? 'success' : 'secondary'}>
           {evidenceMissing ? '投递证据不完整' : isReply && delivery.items.length === 0
             ? '任务尚无实际发送记录'
-            : OUTCOME_LABELS[delivery.outcome] ?? (delivery.items.length ? '有发送记录' : '未发送')}
+            : paused ? '草稿已取消，未发送至 QQ' : OUTCOME_LABELS[delivery.outcome] ?? (delivery.items.length ? '有发送记录' : '未发送')}
         </Badge>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
@@ -50,6 +52,7 @@ export function DeliveryPanel({ run }: { run?: IntentRun }) {
           : evidenceMissing ? '无法确认此任务是否发送。' : isReply
             ? '投递台账暂未记录本任务的发送。'
             : '任务没有实际发送。'}
+        {paused && ' · 等待补充消息，QQ 实际发送 0 次'}
         {delivery.reason ? ` · 终止原因：${delivery.reason}` : ''}
       </p>
       {delivery.items.length > 0 ? (

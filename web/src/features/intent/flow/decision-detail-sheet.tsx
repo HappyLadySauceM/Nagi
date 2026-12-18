@@ -344,6 +344,13 @@ export function DecisionDetailSheet({
           )}
           {formal && <GroupParticipationSummary detail={formal} />}
           {dialogue && <DialogueSubjectSummary run={run} />}
+          {formal?.awaitingJobId && <p className="text-sm text-muted-foreground">
+            关联任务 #{formal.awaitingJobId} · {formal.ingress?.jobError === 'reply_draft_invalidated'
+              ? '等待补充消息后恢复失败，草稿依据已失效'
+              : formal.ingress?.jobStatus === 'pending' ? '等待补充消息判定或恢复' : '已等待补充消息判定'}
+          </p>}
+          {formal?.ingress?.media?.atIngress?.images.some(image => image.status === 'archive_disabled') &&
+            <p className="text-sm text-muted-foreground">入站时图片归档未开启</p>}
           {formal && <InteractionChanges detail={formal} />}
           {hasFlow && <FlowRunView run={run} recording={recording} showDelivery={false} showReplay={false} />}
           {formal && (formal.groupParticipation?.replyPlan || run?.nodes.some(node => node.nodeId === 'decision' && node.detail.ReplyPlan)) &&

@@ -96,6 +96,7 @@ export function toDecisionDetail(raw: unknown): DecisionDetailEntry {
   const shadowDecision = DECISION_KINDS.find(kind => kind === participation?.ShadowDecision)
   const detail: DecisionDetailEntry = {
     ...toDecisionEntry(record),
+    awaitingJobId: readOptionalNumber(record, 'AwaitingJobID', DECISIONS_ENDPOINT),
     firstQQReceiptMs: readOptionalNumber(record, 'FirstQQReceiptMS', DECISIONS_ENDPOINT),
     ingress: ingress && {
       attachments: readAttachments(ingress.Attachments),

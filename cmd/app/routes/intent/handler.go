@@ -216,6 +216,12 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ingress != nil && history && h.auditSourceAllowed(r.Context(), record.BotID, record.ConversationID, ingress.Message.ID) {
+			if ingress.AwaitingJobID > 0 {
+				related, err := h.svcCtx.Conversation.JobIngress(r.Context(), record.BotID, ingress.AwaitingJobID)
+				if err == nil && related != nil && related.Kind == ingress.Kind && related.TargetID == ingress.TargetID && h.auditSourceAllowed(r.Context(), record.BotID, record.ConversationID, related.Message.ID) {
+					detail.AwaitingJobID = ingress.AwaitingJobID
+				}
+			}
 			if ingress.ReceivedAt != nil && firstReceiptAt != nil && !firstReceiptAt.Before(*ingress.ReceivedAt) {
 				elapsed := firstReceiptAt.Sub(*ingress.ReceivedAt).Milliseconds()
 				detail.FirstQQReceiptMS = &elapsed

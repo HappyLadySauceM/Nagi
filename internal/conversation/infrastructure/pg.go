@@ -337,8 +337,17 @@ func (r *Repo) JobIngress(ctx context.Context, botID, jobID int64) (*domain.JobI
 	if err != nil {
 		return nil, err
 	}
+	var input struct {
+		AwaitingJobID int64 `json:"awaiting_job"`
+	}
+	if len(job.ReplyInputState) > 0 {
+		if err := json.Unmarshal(job.ReplyInputState, &input); err != nil {
+			return nil, err
+		}
+	}
 	return &domain.JobIngress{
-		Kind: domain.Kind(conversation.Kind), TargetID: conversation.TargetID,
+		AwaitingJobID: input.AwaitingJobID,
+		Kind:          domain.Kind(conversation.Kind), TargetID: conversation.TargetID,
 		Message: message, TraceParent: job.Traceparent, Status: job.Status, ReceivedAt: job.IngressReceivedAt, ErrorCode: job.LastErrorCode,
 	}, nil
 }

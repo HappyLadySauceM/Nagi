@@ -199,3 +199,12 @@ func TestReplySubjectAuditKeepsEvidenceCountsOnlyWhileRetained(t *testing.T) {
 		}
 	}
 }
+
+func TestTopicAuditRetainsCountsWhenTokensRedacted(t *testing.T) {
+	run := auditdomain.AIRun{Events: []auditdomain.AIEvent{{Stage: "memory.topics", Output: []byte(`{"metrics":{"Stage":"intent","Tokens":"[REDACTED]","InputTokens":"[REDACTED]","OutputTokens":"[REDACTED]","ReasoningTokens":"[REDACTED]","Milliseconds":2,"Candidates":0,"Roots":null}}`)}}}
+	(&Handler{}).projectRun(t.Context(), nil, &run, false)
+	var result map[string]any
+	if json.Unmarshal(run.Events[0].Output, &result) != nil || result["ms"] != float64(2) || result["hits"] != float64(0) || result["candidates"] != float64(0) || result["tokens"] != nil {
+		t.Fatalf("invalid metrics: %v", result)
+	}
+}
