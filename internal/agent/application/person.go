@@ -62,7 +62,10 @@ func (r *Replier) personMaterials(ctx context.Context, t intent.Task, p scope.Po
 	}
 	for _, v := range result.Values {
 		kind := "self_report"
-		if strings.HasPrefix(v.Category, "情景：") {
+		switch {
+		case strings.HasPrefix(v.Category, "游戏："), strings.HasPrefix(v.Category, "项目："):
+			kind = "progress"
+		case strings.HasPrefix(v.Category, "情景："):
 			kind = "episode"
 		}
 		subject.Values = append(subject.Values, agent.ReplyMaterialValue{Category: v.Category, Value: v.Value, EvidenceKind: kind})

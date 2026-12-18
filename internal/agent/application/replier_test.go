@@ -2880,6 +2880,9 @@ func TestStageRecallWhenIntentUnavailable(t *testing.T) {
 	if len(sender.texts) != 1 || len(runtime.req.Messages) == 0 || !strings.Contains(runtime.req.Messages[0].Content, "我在lv时期") || !runtime.req.DisableTools || runtime.req.AllowMemoryWrite {
 		t.Fatal("expected grounded read-only reply")
 	}
+	if !strings.Contains(runtime.req.Messages[0].Content, `"value":"我在lv时期","evidence_kind":"progress"`) {
+		t.Fatal("stage evidence must stay distinct from preferences")
+	}
 }
 
 func TestGroupAndPersonMemoryRequests(t *testing.T) {
