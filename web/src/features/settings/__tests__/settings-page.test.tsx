@@ -650,11 +650,12 @@ it('opens a conversation chronologically and distinguishes summaries from opted-
   mockedRequest.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/v1/mcp/clients')) return [{ id: '2', version: 1, name: '阅读助手', scopes: [], permissions: [], status: 'revoked', updated_at: '', token_prefix: '' }]
     if (path.startsWith('/api/v1/mcp/conversations')) return [{
-      id: '19', name: '阅读助手', client_id: '2', client_version: 1, turns: 2, issues: 0, requests: 1, last_at: '2026-12-04T00:00:00Z',
+      id: '19', name: '阅读助手', client_id: '2', client_version: 1, turns: 3, issues: 0, requests: 1, last_at: '2026-12-04T00:00:00Z',
     }]
     expect(path).toContain('conversation_id=19')
     const base = { client_id: '2', client_version: 1, tool: 'nagi_reply_preview', outcome: 'succeeded', started_at: '2026-12-04T00:00:00Z', duration_ms: 20, usage: { requests: 1 } }
     return [
+      { ...base, id: '21' },
       { ...base, id: '20', dialogue: { question: '预览', answer: '完成', input: '明天有空吗', output: '下午有空' } },
       { ...base, id: '19', dialogue: { question: '判断', answer: '建议回复' } },
     ]
@@ -665,6 +666,10 @@ it('opens a conversation chronologically and distinguishes summaries from opted-
   const turns = within(screen.getByRole('list', { name: '对话轮次' })).getAllByRole('listitem')
   expect(turns[0]).toHaveTextContent('问答摘要')
   expect(turns[1]).toHaveTextContent('明天有空吗')
+  expect(turns[2]).toHaveTextContent('预览回复')
+  expect(turns[2]).not.toHaveTextContent('本轮未记录返回内容')
+  fireEvent.click(within(turns[2]).getByText('预览回复'))
+  expect(within(turns[2]).getByText(/仅保存操作摘要/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '删除' }))
   expect(await screen.findByText(/将永久删除此客户端/)).toBeVisible()
 })
