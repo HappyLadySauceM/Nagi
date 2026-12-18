@@ -645,6 +645,10 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		restarted, err := NewDecisionsRepo(pool)
 		must(err)
 		must(restarted.RecoverInteractions(ctx))
+		ingress, err := jobs.JobIngress(ctx, bot, task.JobID)
+		if err != nil || ingress == nil || ingress.AwaitingJobID != next.JobID {
+			t.Fatalf("missing related task on resume: %v", err)
+		}
 		next, _ = decision(next, domain.GroupParticipationResult{}, domain.DecisionSilent, domain.ReasonNoResponseNeeded)
 		must(jobs.CompleteJob(ctx, next.JobID, next.ClaimToken))
 		must(restarted.RecoverInteractions(ctx))

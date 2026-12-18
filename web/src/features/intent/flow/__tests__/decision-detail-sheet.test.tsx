@@ -273,7 +273,8 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
     if (path === '/api/v1/audit/runs/audit-1') return Promise.resolve(response({
       Status: 'succeeded',
       Events: [
-        safeEvent('intent', 'intent.decision', { decision: { RunID: 'run-42' } }),
+        safeEvent('intent', 'intent.decision', { decision: { RunID: 'run-42', ImageStatus: 'image_unavailable' } }),
+        safeEvent('topics', 'memory.topics', { phase: 'intent', candidates: 0 }),
         safeEvent('context', 'agent.context', { subject_materials: subjects, summary_tokens: 750, summary_revision: 2 }),
         safeEvent('generation', 'agent.generation', { context_window: 32768, context_requested: 262144, input_budget: 29600, peak_input: 12000, input_usage: 11800 }),
         safeEvent('tool', 'tool.execute', { subject_materials: [{ ...subjects[0], alias: 'member_555', adopted: 7 }] }),
@@ -295,6 +296,8 @@ it('shows dialogue roles, verified subject sources, and redacted material-use st
   expect(card.getByText('讨论对象').nextElementSibling).toHaveTextContent('小青（123456）')
   expect(card.getByText('查询主体').nextElementSibling).toHaveTextContent('小青（123456） · 休闲偏好 · 延续同一任务 · 原始依据 消息中的 @')
   const evidence = within(await screen.findByLabelText('回复取材记录'))
+  expect(evidence.getByText(/意图判断前 · 未记录 · 候选 0 · 命中 未记录/)).toBeVisible()
+  expect(evidence.getByText(/图片不可用，未取得说明/)).toBeVisible()
   expect(evidence.getByText(/有效窗口 32K（设置 256K/)).toBeVisible()
   expect(evidence.getByText(/已使用话题摘要 · 750 tokens · 第 2 版/)).toBeVisible()
   expect(evidence.getAllByText('小青（123456）')).toHaveLength(2)

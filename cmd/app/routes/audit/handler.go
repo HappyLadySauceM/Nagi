@@ -286,7 +286,15 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 		case "intent.decision":
 			var decision map[string]json.RawMessage
 			if json.Unmarshal(output["decision"], &decision) == nil {
-				if fields := auditMetadata(decision, "RunID"); len(fields) != 0 {
+				var image struct{ Status string }
+				delete(decision, "ImageStatus")
+				if retained && json.Unmarshal(decision["IntentImage"], &image) == nil {
+					switch image.Status {
+					case "described", "image_unavailable", "request_failed", "not_configured":
+						decision["ImageStatus"], _ = json.Marshal(image.Status)
+					}
+				}
+				if fields := auditMetadata(decision, "RunID", "ImageStatus"); len(fields) != 0 {
 					event.Output, _ = json.Marshal(map[string]json.RawMessage{"decision": fields})
 				}
 			}
@@ -309,18 +317,39 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 				event.Output, _ = json.Marshal(fields)
 			}
 		case "memory.topics":
-			var metrics memorycontracts.TopicAudit
+			var metrics struct {
+				memorycontracts.TopicAudit
+				Tokens, InputTokens, OutputTokens, ReasoningTokens json.RawMessage
+				Milliseconds, Candidates                           *int
+				Roots                                              json.RawMessage
+			}
 			var proof memorycontracts.TopicProof
-			if json.Unmarshal(output["metrics"], &metrics) == nil {
-				fields := map[string]any{"phase": metrics.Stage, "model": metrics.Model, "outcome": metrics.Outcome, "ms": metrics.Milliseconds, "tokens": metrics.Tokens, "candidates": metrics.Candidates, "hits": len(metrics.Roots)}
+			if json.Unmarshal(output["metrics"], &metrics) == nil && metrics.Stage != "" {
+				fields := map[string]any{"phase": metrics.Stage, "model": metrics.Model, "outcome": metrics.Outcome}
+				if metrics.Milliseconds != nil {
+					fields["ms"] = *metrics.Milliseconds
+				}
+				if metrics.Candidates != nil {
+					fields["candidates"] = *metrics.Candidates
+				}
+				var roots []int64
+				if json.Unmarshal(metrics.Roots, &roots) == nil {
+					fields["hits"] = len(roots)
+				}
+				for key, raw := range map[string]json.RawMessage{
+					"tokens": metrics.Tokens, "inputTokens": metrics.InputTokens,
+					"outputTokens": metrics.OutputTokens, "reasoningTokens": metrics.ReasoningTokens,
+				} {
+					var count *int
+					if json.Unmarshal(raw, &count) == nil && count != nil {
+						fields[key] = *count
+					}
+				}
 				fields["routes"] = metrics.Routes
 				if metrics.Timings != nil {
 					fields["timings"] = metrics.Timings
 					fields["failure"] = metrics.Failure
 					fields["fallback"] = metrics.Fallback
-					fields["inputTokens"] = metrics.InputTokens
-					fields["outputTokens"] = metrics.OutputTokens
-					fields["reasoningTokens"] = metrics.ReasoningTokens
 				}
 				fields["round"] = metrics.Round
 				fields["pool"] = metrics.Pool
