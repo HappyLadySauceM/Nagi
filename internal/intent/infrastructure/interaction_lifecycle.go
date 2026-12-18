@@ -404,7 +404,12 @@ const recoverInteractionStateSQL = `WITH next AS MATERIALIZED (
       WHEN EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status IN ('unknown','sending')) THEN 'frozen'
       WHEN expired.deadline AND NOT timely.pending AND t.state<>'frozen' THEN 'expired'
       WHEN t.state<>'frozen' AND t.claim_job_id IS NOT NULL
-            AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=t.claim_job_id AND (j.status='processing' OR (j.status='pending' AND j.delivery_continuation))) AND
+            AND NOT EXISTS(SELECT 1 FROM message_jobs j WHERE j.id=t.claim_job_id AND (
+              j.status='processing' OR j.status='pending' AND (
+                j.delivery_continuation OR j.last_error_code='decision_resume' AND NOT j.source_recalled
+                AND (` + replyInputRecoverySafe + `)
+              )
+            )) AND
             NOT EXISTS(SELECT 1 FROM agent_outbound_messages o WHERE o.job_id=t.claim_job_id AND o.bot_id=c.bot_id AND o.target_kind=c.kind AND o.target_id=c.target_id AND o.status='sent') THEN
         CASE WHEN expired.deadline AND NOT timely.pending
              THEN 'expired' ELSE 'open' END
