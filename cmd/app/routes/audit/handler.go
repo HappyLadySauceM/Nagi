@@ -429,7 +429,9 @@ func replySubjectMetadata(output map[string]json.RawMessage, retained bool) map[
 		default:
 			return true
 		}
-		return subject.Adopted < 0 || subject.Adopted > 3 || subject.LiteralReuse < 0 || subject.LiteralReuse > subject.Adopted
+		return subject.Adopted < 0 || subject.ProgressCount < 0 || subject.EpisodeCount < 0 || subject.SelfReportCount < 0 ||
+			subject.ProgressCount > subject.Adopted || subject.EpisodeCount > subject.Adopted || subject.SelfReportCount > subject.Adopted ||
+			subject.ProgressCount+subject.EpisodeCount+subject.SelfReportCount > subject.Adopted || subject.LiteralReuse < 0 || subject.LiteralReuse > subject.Adopted
 	})
 	for i := range subjects {
 		subject := &subjects[i]
@@ -458,6 +460,7 @@ func replySubjectMetadata(output map[string]json.RawMessage, retained bool) map[
 		}
 		if !retained {
 			subject.Alias, subject.Adopted, subject.LiteralReuse = "", 0, 0
+			subject.ProgressCount, subject.EpisodeCount, subject.SelfReportCount = 0, 0, 0
 			if subject.Outcome == agentcontracts.MaterialMatched {
 				subject.Outcome = agentcontracts.MaterialUnverified
 			}

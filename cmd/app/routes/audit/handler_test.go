@@ -188,3 +188,14 @@ func TestReplySubjectAuditKeepsLeisureScope(t *testing.T) {
 		t.Fatalf("unexpected sanitized subject materials: %s, %v", raw, err)
 	}
 }
+
+func TestReplySubjectAuditKeepsEvidenceCountsOnlyWhileRetained(t *testing.T) {
+	output := map[string]json.RawMessage{"subject_materials": []byte(`[{"source":"same_group_member","outcome":"matched","adopted":5,"progress_count":3,"episode_count":2}]`)}
+	for _, retained := range []bool{true, false} {
+		raw, err := json.Marshal(replySubjectMetadata(output, retained))
+		if err != nil || !strings.Contains(string(raw), "same_group_member") ||
+			strings.Contains(string(raw), `"progress_count":3`) != retained || strings.Contains(string(raw), `"episode_count":2`) != retained {
+			t.Fatalf("retained=%t output=%s err=%v", retained, raw, err)
+		}
+	}
+}
