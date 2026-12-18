@@ -220,3 +220,44 @@ func TestConversationContentRequiresOptIn(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteRevokedClientWithTurns(t *testing.T) {
+	pool := dbtest.Open(t)
+	ctx := t.Context()
+	repo, err := infrastructure.NewRepository(pool.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := application.New(repo, "test-admin", "test-research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := service.Create(ctx, contracts.ClientSettings{Name: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := issued.Client.ID
+	principal, err := service.Authenticate(ctx, issued.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Begin(ctx, principal, contracts.Capabilities, nil); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := service.Revoke(ctx, id, issued.Client.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Delete(ctx, id, issued.Client.Version); !errors.Is(err, application.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := service.Delete(ctx, id, revoked.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Get(ctx, id); !errors.Is(err, application.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if rows, err := service.ListAudit(ctx, application.AuditQuery{ClientID: id, Limit: 5}); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

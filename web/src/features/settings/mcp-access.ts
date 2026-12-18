@@ -111,6 +111,12 @@ export function changeMcpClientStatus(client: McpClient, action: 'disable' | 're
   })
 }
 
+export function deleteMcpClient(client: McpClient) {
+  return request(z.literal(true), MCP_CLIENTS + '/' + client.id, {
+    method: 'DELETE', body: { version: client.version },
+  })
+}
+
 export function rotateMcpClient(client: McpClient) {
   return request(issuedSchema, `${MCP_CLIENTS}/${client.id}/rotate`, {
     method: 'POST', body: { version: client.version },
@@ -130,9 +136,9 @@ export function mcpWriteError(error: unknown) {
       case 'conflict': return '当前版本或客户端名称存在冲突。请检查是否重名，或刷新后重新打开操作。'
       case 'invalid': return '后端拒绝了提交。请检查名称、权限和会话授权。'
       case 'unauthorized': return '管理端鉴权失败，请检查管理服务配置。'
-      case 'not-found': return '客户端已不可用，请刷新列表。'
+      case 'not-found': return '客户端已不可用，列表将自动更新。'
       case 'unavailable': return 'MCP 管理服务暂不可用，请稍后再试。'
     }
   }
-  return '未能确认操作结果。请刷新列表并核对状态后再试。'
+  return '未能确认操作结果。列表将自动更新并核对状态后再试。'
 }

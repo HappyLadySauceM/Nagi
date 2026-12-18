@@ -20,6 +20,7 @@ func Register(mux *http.ServeMux, service *application.Service) {
 	mux.HandleFunc("POST /api/v1/mcp/clients", admin(h.create))
 	mux.HandleFunc("GET /api/v1/mcp/clients", admin(h.list))
 	mux.HandleFunc("GET /api/v1/mcp/clients/{id}", admin(h.get))
+	mux.HandleFunc("DELETE /api/v1/mcp/clients/{id}", admin(h.change("delete")))
 	mux.HandleFunc("PUT /api/v1/mcp/clients/{id}", admin(h.edit))
 	mux.HandleFunc("POST /api/v1/mcp/clients/{id}/disable", admin(h.change("disable")))
 	mux.HandleFunc("POST /api/v1/mcp/clients/{id}/revoke", admin(h.change("revoke")))
@@ -105,6 +106,9 @@ func (h handler) change(action string) http.HandlerFunc {
 			return
 		}
 		switch action {
+		case "delete":
+			err := h.service.Delete(r.Context(), id, body.Version)
+			respond(w, err == nil, err)
 		case "disable":
 			result, err := h.service.Disable(r.Context(), id, body.Version)
 			respond(w, result, err)

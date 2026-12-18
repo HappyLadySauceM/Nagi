@@ -37,6 +37,7 @@ type Repository interface {
 	ByDigest(context.Context, []byte) (contracts.Client, error)
 	List(context.Context, int64, int) ([]contracts.Client, error)
 	Update(context.Context, contracts.Client, []byte) (contracts.Client, error)
+	Delete(context.Context, int64, int64) error
 	StartAudit(context.Context, contracts.AuditEntry) (int64, error)
 	FinishAudit(context.Context, int64, contracts.Outcome, time.Duration, contracts.Usage, *contracts.Dialogue) error
 	DiscardAudit(context.Context, int64, contracts.Outcome) error
@@ -118,6 +119,13 @@ func (s *Service) Edit(ctx context.Context, id, version int64, settings contract
 		}
 	}
 	return s.repo.Update(ctx, client, nil)
+}
+
+func (s *Service) Delete(ctx context.Context, id, version int64) error {
+	if id < 1 || version < 1 {
+		return ErrInvalid
+	}
+	return s.repo.Delete(ctx, id, version)
 }
 
 func (s *Service) Disable(ctx context.Context, id, version int64) (contracts.Client, error) {

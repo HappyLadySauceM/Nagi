@@ -1,7 +1,6 @@
 import { CursorButtons, ReadError } from './mcp-list-controls'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { Button } from '../../../components/ui/button'
 import { Badge } from '../../../components/ui/badge'
 import { FeedbackState } from '../../../components/feedback-state'
@@ -25,7 +24,7 @@ function Timeline({ thread }: { thread: McpConversation }) {
   const query = useQuery({
     queryKey: ['mcp-access', 'turns', thread.id, cursor],
     queryFn: ({ signal }) => listTurns(thread.id, cursor, signal),
-    gcTime: 0, retry: false,
+    gcTime: 0, refetchInterval: cursor ? false : 10000, retry: false,
   })
   const turns = query.data ?? []
   return <div className="min-w-0 flex-1 space-y-4">
@@ -41,7 +40,7 @@ function Timeline({ thread }: { thread: McpConversation }) {
     {before.length > 0 && <Button variant="ghost" size="sm" onClick={() => setBefore(before.slice(0, -1))}>查看较新轮次</Button>}
     {turns.length === MCP_PAGE_LIMIT && <Button size="sm" variant="outline" onClick={() => setBefore([...before, turns[turns.length - 1].id])}>查看更早轮次</Button>}
     {!query.isPending && !query.error && !turns.length && <p className="text-muted-foreground">已到对话开头</p>}
-    <ol className="space-y-6">
+    <ol aria-label="对话轮次" className="space-y-6">
       {[...turns].reverse().map((turn) => {
         const data = turn.dialogue
         return <li key={turn.id} className="space-y-2 text-sm">
@@ -64,42 +63,33 @@ function Timeline({ thread }: { thread: McpConversation }) {
   </div>
 }
 
-export function McpConversations({ client, onClose }: { client?: McpClient; onClose: () => void }) {
+export function McpConversations({ client }: { client: McpClient }) {
   const [cursors, setCursors] = useState<string[]>([])
   const [active, setActive] = useState<string>()
   const cursor = cursors.at(-1)
   const query = useQuery({
-    queryKey: ['mcp-access', 'conversations', client?.id, cursor],
-    queryFn: ({ signal }) => listConversations(client?.id, cursor, signal),
-    retry: false,
+    queryKey: ['mcp-access', 'conversations', client.id, cursor],
+    queryFn: ({ signal }) => listConversations(client.id, cursor, signal),
+    refetchInterval: 10000, retry: false,
   })
   const threads = query.data ?? []
   const selected = threads.find((item) => item.id === active) ?? threads[0]
-  const [revision, setRevision] = useState(0)
-  return <section className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Button variant="outline" size="sm" onClick={onClose}><ArrowLeft />返回客户端</Button>
-      <h2 className="text-sm font-medium">{client?.name} 对话记录</h2>
-      <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => { void query.refetch(); setRevision(revision + 1) }}><RefreshCw />刷新对话</Button>
-    </div>
+  return <section className="space-y-4 border-t pt-4">
+    <h2 className="text-sm font-medium">对话记录</h2>
     <p className="text-meta text-muted-foreground">按客户端、授权版本与会话范围归组。超过 30 分钟无调用会另开对话。仅显示 MCP 工具交互，外部助手的其他聊天不可见。</p>
     {query.isPending && <FeedbackState compact variant="loading" />}
     {query.error && <ReadError error={query.error} retry={() => void query.refetch()} />}
     {!query.isPending && !query.error && !threads.length && <FeedbackState compact variant="empty" title="暂无对话" />}
-    <div className="flex flex-col gap-5 lg:flex-row">
-      <div className="min-w-0 space-y-2 lg:w-80">
-        <div className="max-h-64 space-y-2 overflow-auto lg:max-h-[64vh]">
-          {threads.map((item) => <button key={item.id} type="button" onClick={() => setActive(item.id)}
-            aria-pressed={item.id === selected?.id}
-            className="block w-full rounded-lg border p-3 text-left text-sm hover:bg-muted aria-pressed:border-primary/50 aria-pressed:bg-primary/10">
-            <span className="block truncate font-medium">{item.name}</span>
-            <span className="block truncate text-meta text-muted-foreground">{item.scope ? scopeLabel(item.scope) : '未指定真实会话'}</span>
-            <span className="text-meta text-muted-foreground">{formatDateTime(item.last_at)} · {item.turns} 轮 {item.issues > 0 && <span className="text-destructive"> · {item.issues} 异常</span>}</span>
-          </button>)}
-        </div>
+    <div className="space-y-3">
+      <div>
+        {selected && <select className="w-full rounded-lg border bg-background p-2 text-sm" aria-label="选择对话" value={selected.id} onChange={(event) => setActive(event.target.value)}>
+          {threads.map((item) => <option key={item.id} value={item.id}>
+            #{item.id} · {formatDateTime(item.last_at)} · {item.turns} 轮 · {item.issues} 异常 · {item.scope ? scopeLabel(item.scope) : '未指定真实会话'}
+          </option>)}
+        </select>}
         <CursorButtons cursors={cursors} update={setCursors} next={threads.length === MCP_PAGE_LIMIT ? threads.at(-1)?.id : undefined} busy={query.isFetching} />
       </div>
-      {selected && <Timeline key={selected.id + '-' + revision} thread={selected} />}
+      {selected && <Timeline key={selected.id} thread={selected} />}
     </div>
   </section>
 }
