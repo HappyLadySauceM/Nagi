@@ -268,7 +268,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if unplannedGroup {
 		history = nil
 	} else if restrictedSubjectReply(task) {
-		history = boundQuestionHistory(task, history)
+		history = agentcontracts.BoundQuestionHistory(task, history)
 	}
 	plainReply := ordinaryGroupReply(task)
 	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan)
@@ -364,7 +364,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if task.ReplyPlan != nil {
 		if person, ok := r.personMaterials(ctx, task, policy, identityHistory); ok {
 			materials = person
-			history = boundQuestionHistory(task, history)
+			history = agentcontracts.BoundQuestionHistory(task, history)
 			disableTools = true
 			updated := *task.ReplyPlan
 			updated.ReplyStyle = intentdomain.ReplyStyleAnswerQuestion
@@ -388,7 +388,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			updated.MemorySubjects = nil
 			task.ReplyPlan = &updated
 			disableTools = true
-			history = boundQuestionHistory(task, history)
+			history = agentcontracts.BoundQuestionHistory(task, history)
 		}
 	} else if !unplannedGroup {
 		core = r.replyCore(ctx, task, policy, merged)
@@ -1402,6 +1402,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 	runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
 	for _, materials := range subjectMaterial {
 		runtimeText.WriteString(materials.Prompt())
+	}
+	if task.ReplyPlan != nil && slices.ContainsFunc(task.ReplyPlan.TaskMaterials, func(m intentdomain.ReplyMaterial) bool { return m.Role == "correction" }) {
+		runtimeText.WriteString("本轮材料紧接着发言人的补充。依据补充原话解释材料指向的名称，按发言人的说法回应。旧回答和个人记忆只说明之前的说法，不能用它们猜链接或图片的内容。指代不明确时简短澄清。\n")
 	}
 	if marker != "" && task.ReplyPlan.SocialTurn() && task.ReplyPlan.ReplyStyle != intentdomain.ReplyStyleListen {
 		fmt.Fprintf(&runtimeText, "只有在可见正文确实邀请当前发言人以后带回某条消息时，可另起末行，以 %s 加空格开头，紧跟 kind 为 invitation 的 JSON 对象。anchor 是正文连续原文，expected_slots 是其中一至四个被邀请分享的短语。以实际送达正文确认社交邀请。\n", marker)

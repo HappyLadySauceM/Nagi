@@ -34,55 +34,18 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 			continue
 		}
 		if m.TopicBackground {
-			if matchesPlanMaterial(background[m.RowID], m) && !restrictedSubjectReply(task) && !p.NeedsInformation("personal_memory") && !p.NeedsInformation("group_memory") {
+			if agentcontracts.MatchesPlanMaterial(background[m.RowID], m) && !restrictedSubjectReply(task) && !p.NeedsInformation("personal_memory") && !p.NeedsInformation("group_memory") {
 				selected = append(selected, m)
 			}
 			continue
 		}
-		if plannedMaterial(p, m) != "" || slices.ContainsFunc(p.HistoryMaterials, func(material intentdomain.ReplyMaterial) bool {
-			return matchesPlanMaterial(material, m) && (p.NeedsInformation("history") || material.Role == "quoted_message" && task.QuotesMessage(m.MessageID))
+		if agentcontracts.PlannedMaterial(p, m) != "" || slices.ContainsFunc(p.HistoryMaterials, func(material intentdomain.ReplyMaterial) bool {
+			return agentcontracts.MatchesPlanMaterial(material, m) && (p.NeedsInformation("history") || material.Role == "quoted_message" && task.QuotesMessage(m.MessageID))
 		}) {
 			selected = append(selected, m)
 		}
 	}
 	return selected
-}
-
-func boundQuestionHistory(task intentdomain.Task, history []intentdomain.Message) []intentdomain.Message {
-	plan := task.ReplyPlan
-	if plan.Binding == nil {
-		return nil
-	}
-	var selected []intentdomain.Message
-	for _, m := range history {
-		switch plannedMaterial(plan, m) {
-		case "original_request", "supplement", "correction":
-			if m.SenderID == task.Message.SenderID {
-				selected = append(selected, m)
-			}
-		case "delivered_reply":
-			if m.SenderID == task.BotID && m.RowID == plan.Binding.ReplyRowID {
-				selected = append(selected, m)
-			}
-		}
-	}
-	return selected
-}
-
-func plannedMaterial(p *intentdomain.ReplyPlan, m intentdomain.Message) string {
-	for _, materials := range [][]intentdomain.ReplyMaterial{p.TaskMaterials, p.Supplements} {
-		if i := slices.IndexFunc(materials, func(material intentdomain.ReplyMaterial) bool { return matchesPlanMaterial(material, m) }); i >= 0 {
-			return materials[i].Role
-		}
-	}
-	return ""
-}
-
-func matchesPlanMaterial(material intentdomain.ReplyMaterial, m intentdomain.Message) bool {
-	return (material.RowID > 0 || material.MessageID != 0) &&
-		(material.RowID == 0 || m.RowID == material.RowID) &&
-		(material.MessageID == 0 || m.MessageID == material.MessageID) &&
-		m.SenderID == material.SenderID
 }
 
 func historySearchOnly(p *intentdomain.ReplyPlan) bool {
@@ -154,7 +117,7 @@ func markPlanMessage(task intentdomain.Task, message intentdomain.Message, text 
 	if message.TopicBackground {
 		return "[话题背景] " + text
 	}
-	switch plannedMaterial(task.ReplyPlan, message) {
+	switch agentcontracts.PlannedMaterial(task.ReplyPlan, message) {
 	case "original_request":
 		return "[绑定原请求] " + text
 	case "delivered_reply":
@@ -165,7 +128,9 @@ func markPlanMessage(task intentdomain.Task, message intentdomain.Message, text 
 		return "[社交邀请的来由] " + text
 	case "partial_answer":
 		return "[群友已经提供的部分答案] " + text
-	case "supplement", "correction":
+	case "correction":
+		return "[当前发言人紧接着补充的原话，供理解下一条材料的指代] " + text
+	case "supplement":
 		return "[已绑定补充或更正] " + text
 	default:
 		return text

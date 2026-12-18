@@ -118,6 +118,16 @@ func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.P
 			model, err := newPreviewSemantic(semantic, nil, intentinfra.NewRequestTransport())
 			if err == nil {
 				out.IntentModel, out.IntentProtocol, out.Destination = semantic.Profile.Model, semantic.Profile.Protocol, dest
+				out.Window = func(in intentdomain.Input, turns []intent.InteractionSnapshot) (intentapp.RelationShadowInput, error) {
+					if live.Context.IntentHistoryPercent == 0 {
+						in.Recent = nil
+					}
+					in.ConversationTokens, _ = live.Context.Intent(semantic.Profile.ContextWindow, semantic.Profile.MaxOutputTokens)
+					return intentapp.BudgetedWindow(in, turns, in.ConversationTokens, func(w intentapp.RelationShadowInput) int {
+						cost, _ := participationCost(intentapp.GroupParticipationRequest(w), semantic.Profile.Protocol, semantic.Profile.Model)
+						return cost
+					})
+				}
 				out.Decide = func(call context.Context, request intent.GroupParticipationRequest, check intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
 					invocation := *model
 					invocation.guard = check

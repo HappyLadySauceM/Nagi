@@ -149,8 +149,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 					candidate.Kind == "clarification" || candidate.Kind == "confirmation" || candidate.Kind == "material" || candidate.Kind == "invitation"))
 		})
 		if first.Action == "ack" && recentParticipation(candidates) {
-			text := strings.ToLower(in.Messages[index].Text)
-			if len(in.CurrentImage) > 0 || strings.Contains(text, "https://") || strings.Contains(text, "http://") {
+			if hasParticipationMaterial(in, index) {
 				plan.Reasons = append(plan.Reasons, DialogueConflictMaterial)
 			}
 		}

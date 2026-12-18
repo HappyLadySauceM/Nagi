@@ -10,6 +10,7 @@ import (
 
 	app "github.com/HappyLadySauceM/Nagi/internal/intent/application"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	access "github.com/HappyLadySauceM/Nagi/internal/mcpaccess/contracts"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/dbtest"
 )
@@ -106,10 +107,14 @@ func TestRelationShadowSourcePG(t *testing.T) {
 	if msg.RowID != trigger || msg.Text != "stored trigger" || len(msg.Segments) != 3 || msg.Segments[0].Data["id"] != "101" || msg.Segments[1].Data["qq"] != "102" || msg.Segments[2].Data["text"] != "trigger segment" || len(in.Recent) != 4 {
 		t.Fatalf("wrong row or history %+v / %+v", msg, in.Recent)
 	}
+	foundReply := false
 	for _, prior := range in.Recent {
-		if prior.RowID == ownerReply && (prior.Text != "" || len(prior.Segments) != 0) {
-			t.Fatalf("quoted shared reply retains its body: %+v", prior)
+		if prior.RowID == ownerReply {
+			foundReply = prior.Text == "confirmed answer" && len(prior.Segments) == 1 && prior.Segments[0].Data["text"] == prior.Text
 		}
+	}
+	if !foundReply {
+		t.Fatal("missing delivered answer from the speaker's conversation")
 	}
 	if len(active) != 1 || active[0].OwnerSenderID != owner || len(active[0].CompletedTurns) != 1 || active[0].CompletedTurns[0].ReplyMessageRowID != ownerReply || !active[0].CompletedTurns[0].WithheldSharedReply {
 		t.Fatalf("owner interaction %+v", active)
@@ -151,6 +156,8 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		exec(`UPDATE scope_policies SET reply_mode='intent_based' WHERE bot_id=$1 AND scope_id=$2`, bot, group)
 		const requester, bystander = int64(501), int64(502)
 		root := proof(conv, group, requester, 700, now.Add(-105*time.Second))
+		exec(`UPDATE agent_outbound_messages SET memory_dependencies='[{"person_read":{}}]'
+ WHERE id=(SELECT outbound_id FROM messages WHERE id=$1)`, root)
 		proof(conv, group, bystander, 800, now.Add(-103*time.Second))
 		for i := int64(0); i < 30; i++ {
 			row(conv, bystander, 1000+i, "incoming", "插话", `[]`, "", "", now.Add(time.Duration(-100+i)*time.Second))
@@ -170,6 +177,23 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		projection, owned, err := freshRepo.ReadGroupParticipationSource(ctx, firstSource, 10*time.Minute, 25)
 		if err != nil || len(owned) != 1 || owned[0].CompletedTurns[0].ReplyMessageRowID != root {
 			t.Fatalf("queued owner interaction %+v, %v", owned, err)
+		}
+		preview, err := NewInboundPreviewRepo(pool, func() int { return 0 }).ReadInbound(ctx, access.Scope{
+			BotID: bot, Kind: "group", TargetID: group, SenderID: requester,
+		}, origin, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, input := range []domain.Input{projection, preview.Input} {
+			found := false
+			for _, m := range input.Recent {
+				if m.RowID == root {
+					found = m.Text == "confirmed answer" && len(m.Segments) == 1 && m.Segments[0].Data["text"] == m.Text
+				}
+			}
+			if !found {
+				t.Fatal("live and MCP history must both retain the confirmed answer")
+			}
 		}
 		tx, err := pool.Begin(ctx)
 		if err != nil {

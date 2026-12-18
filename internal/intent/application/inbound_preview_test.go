@@ -268,7 +268,7 @@ func (f *inboundDisclosureFixture) WithIntentDisclosure(_ context.Context, _, _ 
 }
 
 func (f *inboundDisclosureFixture) PersonalProfile(context.Context, memory.ProfileRequest) ([]memory.ProfileItem, error) {
-	return []memory.ProfileItem{{ID: "preference", SourceMessageID: 41, Predicate: "food", Value: "南瓜汤"}}, nil
+	return []memory.ProfileItem{{ID: "preference", SourceMessageID: 41, Predicate: "food", Value: "南瓜汤", Content: "我喜欢喝南瓜汤"}}, nil
 }
 
 func TestInboundSemanticRechecksInsideDisclosureFence(t *testing.T) {
