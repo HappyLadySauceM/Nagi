@@ -648,7 +648,7 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
 
 it('opens a conversation chronologically and distinguishes summaries from opted-in content', async () => {
   mockedRequest.mockImplementation(async (path: string) => {
-    if (path.startsWith('/api/v1/mcp/clients')) return []
+    if (path.startsWith('/api/v1/mcp/clients')) return [{ id: '2', version: 1, name: '阅读助手', scopes: [], permissions: [], status: 'revoked', updated_at: '', token_prefix: '' }]
     if (path.startsWith('/api/v1/mcp/conversations')) return [{
       id: '19', name: '阅读助手', client_id: '2', client_version: 1, turns: 2, issues: 0, requests: 1, last_at: '2026-12-04T00:00:00Z',
     }]
@@ -660,11 +660,11 @@ it('opens a conversation chronologically and distinguishes summaries from opted-
     ]
   })
   renderPage(undefined, McpAccessSection)
-  fireEvent.click(await screen.findByRole('button', { name: '对话记录' }))
+  await screen.findByRole('heading', { name: '对话记录' })
   await screen.findByText('下午有空')
-  const turns = screen.getAllByRole('listitem')
+  const turns = within(screen.getByRole('list', { name: '对话轮次' })).getAllByRole('listitem')
   expect(turns[0]).toHaveTextContent('问答摘要')
   expect(turns[1]).toHaveTextContent('明天有空吗')
-  fireEvent.click(screen.getByRole('button', { name: '返回客户端' }))
-  expect(screen.queryByText('下午有空')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '删除' }))
+  expect(await screen.findByText(/将永久删除此客户端/)).toBeVisible()
 })

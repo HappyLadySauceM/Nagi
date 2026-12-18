@@ -298,3 +298,27 @@ func (r *Repository) Conversations(ctx context.Context, q application.AuditQuery
 	}
 	return out, rows.Err()
 }
+
+// Delete locks the same client as StartAudit so no turns can appear between deletes.
+// Delete 与 StartAudit 锁定同一客户端，防止清理期间插入新轮次。
+func (r *Repository) Delete(ctx context.Context, id, version int64) error {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	row, err := tx.MCPClient.Query().Where(mcpclient.IDEQ(id)).ForUpdate().Only(ctx)
+	if err != nil {
+		return readError(err)
+	}
+	if row.Version != version {
+		return application.ErrConflict
+	}
+	if _, err := tx.MCPToolAudit.Delete().Where(mcptoolaudit.ClientIDEQ(id)).Exec(ctx); err != nil {
+		return err
+	}
+	if err := tx.MCPClient.DeleteOneID(id).Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
