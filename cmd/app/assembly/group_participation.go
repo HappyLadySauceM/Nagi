@@ -149,7 +149,6 @@ func participationCost(req intentcontracts.GroupParticipationRequest, protocol, 
 
 func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, restored *intentapp.RelationShadowInput, active []intentcontracts.InteractionSnapshot, limit int) (intentdomain.Classification, error) {
 	var err error
-	var window intentapp.RelationShadowInput
 	if in.FrozenParticipation == nil {
 		in.IntentImage, err = r.describeIntentImages(ctx, in)
 		if err != nil {
@@ -157,6 +156,13 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 	}
 	ctx = r.withIntentImageDisclosure(ctx, in)
+	return r.participationAttempt(ctx, model, in, dest, restored, active, limit, nil)
+}
+
+func (r *semanticRouter) participationAttempt(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, restored *intentapp.RelationShadowInput, active []intentcontracts.InteractionSnapshot, limit int, previous *intentdomain.BackgroundParticipantEvidence) (intentdomain.Classification, error) {
+	original, originalCtx := in, ctx
+	var window intentapp.RelationShadowInput
+	var err error
 	shares := contextbudget.Default()
 	if r.settings != nil {
 		shares = executionSettings(ctx, r.settings).Context
@@ -248,6 +254,14 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 			if reason != "" {
 				return intentdomain.Classification{BackgroundFailure: reason}, nil
 			}
+		}
+	}
+	if previous != nil {
+		if evidence.Participant == nil || evidence.Participant.GrantRevision != previous.GrantRevision {
+			return intentdomain.Classification{BackgroundFailure: "background_disclosure_denied", IntentImage: in.IntentImage}, intentapp.ErrIntentBackgroundDenied
+		}
+		if evidence.Participant.ImpressionVersion == "" {
+			return intentdomain.Classification{BackgroundFailure: "background_memory_unavailable", IntentImage: in.IntentImage}, intentapp.ErrIntentBackgroundDenied
 		}
 	}
 	answer, err := background.Dispatch(ctx, in, dest, evidence, func(runCtx context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
@@ -381,6 +395,13 @@ func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model g
 		}
 		return answer, err
 	})
+	// Rebuild the live request once, only before any possible model write.
+	// 仅在确认尚未向意图模型写入时，重新装配一次实时请求。
+	if previous == nil && restored == nil && !in.FixedBackground && in.FrozenParticipation == nil &&
+		answer.BackgroundFailure == "background_impression_changed" && answer.ExternalRequests == 0 &&
+		answer.UnknownRequests == 0 && evidence != nil && evidence.Participant != nil && ctx.Err() == nil {
+		return r.participationAttempt(originalCtx, model, original, dest, restored, active, limit, evidence.Participant)
+	}
 	answer.IntentImage = in.IntentImage
 	if freeze.Dialogue != nil {
 		freeze.Dialogue.SemanticRequests = answer.ExternalRequests
