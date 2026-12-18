@@ -20,6 +20,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/decisions/history': '决策记录',
   '/rules': '规则管理',
   '/agent-settings': 'Agent 配置',
+  '/langfuse': 'Langfuse 追踪',
+  '/mcp-clients': 'MCP 客户端',
   '/settings': '系统配置',
 }
 

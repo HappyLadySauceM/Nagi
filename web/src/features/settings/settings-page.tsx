@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, BrainCircuit, KeyRound, RefreshCw, Wrench } from 'lucide-react'
+import { Archive, BrainCircuit, RefreshCw, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../components/confirm-dialog'
 import { FeedbackState } from '../../components/feedback-state'
@@ -12,7 +12,7 @@ import type { SystemSettings, SystemSettingsView } from '../../lib/api/contracts
 import { describeError } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { LangfuseSection } from './components/langfuse-section'
-import { McpAccessSection } from './components/mcp-access-section'
+import { ExportStatus } from './components/export-status'
 import { ModelSection } from './components/model-section'
 import { RetentionSection } from './components/retention-section'
 import { SaveBar } from './components/save-bar'
@@ -26,9 +26,7 @@ import { useResetSystemSettings, useSaveSystemSettings, useSystemSettings } from
 const SECTIONS: SectionNavItem[] = [
   { id: 'model', label: '模型配置', hint: '模型、凭证与默认选择', icon: BrainCircuit },
   { id: 'tools', label: '工具与能力', hint: '联网搜索与运行限制', icon: Wrench },
-  { id: 'langfuse', label: 'Langfuse 追踪', hint: '追踪站点、密钥与已保存状态', icon: Activity },
   { id: 'retention', label: '消息与留存', hint: '全局消息保留期限', icon: Archive },
-  { id: 'mcp-access', label: 'MCP 客户端', hint: '凭据、调用授权与审计', icon: KeyRound },
 ]
 
 /**
@@ -39,6 +37,14 @@ const SECTIONS: SectionNavItem[] = [
  * 下一次会话无需重启即可使用新配置。
  */
 export function SettingsPage() {
+  return <SettingsEditor tracing={false} />
+}
+
+export function LangfusePage() {
+  return <SettingsEditor tracing />
+}
+
+function SettingsEditor({ tracing }: { tracing: boolean }) {
   const settingsQuery = useSystemSettings()
   const credentialInput = useRef<HTMLInputElement>(null)
   const [credentialOperation, setCredentialOperation] = useState<'keep' | 'replace' | 'clear'>('keep')
@@ -74,7 +80,7 @@ export function SettingsPage() {
   // 滚动高亮：导航标记当前处于视口内的分区。
   const ready = draft !== null
   useEffect(() => {
-    if (!ready || typeof IntersectionObserver === 'undefined') {
+    if (tracing || !ready || typeof IntersectionObserver === 'undefined') {
       return
     }
     const observer = new IntersectionObserver(
@@ -95,7 +101,7 @@ export function SettingsPage() {
       }
     }
     return () => observer.disconnect()
-  }, [ready])
+  }, [ready, tracing])
 
   const clientErrors = useMemo(() => {
     if (!draft) return {}
@@ -213,13 +219,13 @@ export function SettingsPage() {
   return (
     <div className="space-y-4 pb-4">
       <PageHeader
-        title="系统配置"
-        description="管理模型、凭证、运行限制和消息留存。意图与上下文可在 Agent 配置中调整。"
+        title={tracing ? 'Langfuse 追踪' : '系统配置'}
+        description={tracing ? '查看追踪数据的投递情况，管理接收站点和正文上传范围。' : '管理模型、凭证、运行限制和消息留存。意图与上下文可在 Agent 配置中调整。'}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={data.credentials.ai ? 'success' : 'warning'}>
+            {!tracing && <Badge variant={data.credentials.ai ? 'success' : 'warning'}>
               模型凭证在模型配置中管理
-            </Badge>
+            </Badge>}
             <Badge variant={data.persisted ? 'outline' : 'destructive'}>
               {data.persisted ? `修订 v${data.version}` : '未持久化'}
             </Badge>
@@ -242,46 +248,49 @@ export function SettingsPage() {
       </p>
 
       <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
-        <SectionNav items={SECTIONS} activeId={activeSection} onSelect={scrollTo} />
+        {!tracing && <SectionNav items={SECTIONS} activeId={activeSection} onSelect={scrollTo} />}
         <div className="min-w-0 flex-1 space-y-4">
-          <div data-field="AI.Enabled">
-            <ModelSection {...sectionProps} />
-          </div>
-          <div data-field="Agent.MaxSteps">
-            <ToolsSection
-              {...sectionProps}
-              credentialInput={credentialInput}
-              clearCredential={credentialOperation === 'clear'}
-              onCredentialOperation={(operation) => {
-                setCredentialOperation(operation)
+          {tracing ? <>
+            <ExportStatus saved={baseline?.settings.langfuse} />
+            <LangfuseSection
+              draft={draft.langfuse}
+              saved={baseline?.settings.langfuse}
+              errors={errors}
+              secretInput={langfuseSecretInput}
+              clearSecret={langfuseSecretOperation === 'clear'}
+              busy={saveMutation.isPending || resetMutation.isPending}
+              update={(patch) => update((next) => {
+                next.langfuse = {
+                  ...(next.langfuse ?? { enabled: false, baseURL: '', publicKey: '', exportRawContent: false, secretKeyConfigured: false }),
+                  ...patch,
+                }
+              })}
+              onSecretOperation={(operation) => {
+                setLangfuseSecretOperation(operation)
                 setServerErrors({})
               }}
-              busy={saveMutation.isPending || resetMutation.isPending}
             />
-          </div>
-          <LangfuseSection
-            draft={draft.langfuse}
-            saved={baseline?.settings.langfuse}
-            errors={errors}
-            secretInput={langfuseSecretInput}
-            clearSecret={langfuseSecretOperation === 'clear'}
-            busy={saveMutation.isPending || resetMutation.isPending}
-            update={(patch) => update((next) => {
-              next.langfuse = {
-                ...(next.langfuse ?? { enabled: false, baseURL: '', publicKey: '', exportRawContent: false, secretKeyConfigured: false }),
-                ...patch,
-              }
-            })}
-            onSecretOperation={(operation) => {
-              setLangfuseSecretOperation(operation)
-              setServerErrors({})
-            }}
-          />
-          <div data-field="Messages.RetentionDays">
-            <RetentionSection {...sectionProps} />
-          </div>
+          </> : <>
+            <div data-field="AI.Enabled">
+              <ModelSection {...sectionProps} />
+            </div>
+            <div data-field="Agent.MaxSteps">
+              <ToolsSection
+                {...sectionProps}
+                credentialInput={credentialInput}
+                clearCredential={credentialOperation === 'clear'}
+                onCredentialOperation={(operation) => {
+                  setCredentialOperation(operation)
+                  setServerErrors({})
+                }}
+                busy={saveMutation.isPending || resetMutation.isPending}
+              />
+            </div>
+            <div data-field="Messages.RetentionDays">
+              <RetentionSection {...sectionProps} />
+            </div>
 
-          <McpAccessSection />
+          </>}
 
           <SaveBar
             dirtyCount={dirtyCount}
@@ -296,7 +305,7 @@ export function SettingsPage() {
               forgetCredentials()
               flash({ tone: 'success', text: '已放弃未保存的修改' })
             }}
-            onReset={() => setResetOpen(true)}
+            onReset={tracing ? undefined : () => setResetOpen(true)}
           />
         </div>
       </div>

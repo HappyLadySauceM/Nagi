@@ -11,6 +11,7 @@ import (
 	"github.com/HappyLadySauceM/Nagi/cmd/app/svc"
 	"github.com/HappyLadySauceM/Nagi/cmd/app/types/common"
 	v1 "github.com/HappyLadySauceM/Nagi/cmd/app/types/v1"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
 )
@@ -36,6 +37,7 @@ func NewHandler(svcCtx *svc.ServiceContext) *Handler {
 // Register 以 Go 1.22 的方法+路径模式注册路由。
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/settings", h.Get)
+	mux.HandleFunc("GET /api/v1/settings/langfuse/exports", func(w http.ResponseWriter, _ *http.Request) { common.WriteSuccess(w, observability.CurrentExports()) })
 	h.registerModels(mux)
 	mux.HandleFunc("PUT /api/v1/settings", h.Put)
 	mux.HandleFunc("POST /api/v1/settings/reset", h.Reset)

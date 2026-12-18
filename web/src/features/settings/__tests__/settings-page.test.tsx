@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../lib/api/client'
-import { SettingsPage } from '../settings-page'
+import { McpAccessSection } from '../components/mcp-access-section'
+import { LangfusePage, SettingsPage } from '../settings-page'
 
 vi.mock('../../../lib/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/api/client')>()
@@ -84,10 +85,10 @@ const toolsCatalog = {
 
 function renderPage(client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })) {
+  }), Page = SettingsPage) {
   return render(
     <QueryClientProvider client={client}>
-      <SettingsPage />
+      <Page />
     </QueryClientProvider>,
   )
 }
@@ -510,7 +511,9 @@ it('uses a saved key, forgets unsaved replacements, and removes the key only whe
 it('preserves inherited tracing during unrelated saves', async () => {
   const puts = mockSearchSettings()
   renderPage()
-  expect(await screen.findByRole('switch', { name: '启用 Langfuse 追踪' })).toBeVisible()
+  await screen.findByLabelText('最大推理步数')
+  expect(screen.queryByRole('switch', { name: '启用 Langfuse 追踪' })).toBeNull()
+  expect(screen.queryByText('新建客户端')).toBeNull()
   expect(screen.queryByText('沿用服务端配置')).toBeNull()
   expect(screen.queryByRole('button', { name: '停用继承的追踪' })).toBeNull()
   fireEvent.change(screen.getByLabelText('最大推理步数'), { target: { value: '7' } })
@@ -534,7 +537,7 @@ it('keeps raw tracing off for older settings and reloads an explicitly saved opt
     }
     return Promise.resolve(stored)
   })
-  const rendered = renderPage()
+  const rendered = renderPage(undefined, LangfusePage)
   const optIn = await screen.findByRole('switch', { name: '上传消息和工具调用正文' })
   const save = screen.getByRole('button', { name: '保存配置' })
   expect(optIn).not.toBeChecked()
@@ -543,7 +546,7 @@ it('keeps raw tracing off for older settings and reloads an explicitly saved opt
   fireEvent.click(save)
   expect(await screen.findByText('配置已保存，立即生效')).toBeVisible()
   rendered.unmount()
-  renderPage()
+  renderPage(undefined, LangfusePage)
   expect(await screen.findByRole('switch', { name: '上传消息和工具调用正文' })).toBeChecked()
   expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
 })
@@ -570,7 +573,7 @@ it('writes the tracing secret once and keeps it out of the caches and displayed 
     }
     return Promise.resolve(stored)
   })
-  renderPage(client)
+  renderPage(client, LangfusePage)
   const section = within(await screen.findByRole('group', { name: 'Langfuse 配置' }))
   const secret = section.getByLabelText('Langfuse 密钥')
   const save = screen.getByRole('button', { name: '保存配置' })
@@ -622,7 +625,7 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
     return { client, token }
   })
 
-  renderPage(query)
+  renderPage(query, McpAccessSection)
   const create = await screen.findByRole('button', { name: '新建客户端' })
   await waitFor(() => expect(create).toBeEnabled())
   fireEvent.click(create)
