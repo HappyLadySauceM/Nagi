@@ -463,3 +463,5 @@ func TestParticipantSocialVersion(t *testing.T) {
 		t.Fatal("stale impression")
 	}
 }
+
+func (c inboundCallFixture) RecordTurn(access.Dialogue) {}

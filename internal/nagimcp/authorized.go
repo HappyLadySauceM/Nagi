@@ -26,6 +26,7 @@ type inboundEvaluateArgs struct {
 }
 
 type toolResult[Out any] struct {
+	turn    access.Dialogue
 	output  Out
 	usage   access.Usage
 	outcome access.Outcome
@@ -85,6 +86,9 @@ func authorize[Out any](
 	if result.err != nil || outcome == "" {
 		outcome = toolOutcome(result.err)
 	}
+	if outcome == access.Succeeded && result.err == nil {
+		call.RecordTurn(result.turn)
+	}
 	err = call.Finish(ctx, outcome, result.usage)
 	finished = true
 	if err != nil {
@@ -137,7 +141,7 @@ func registerInbound(server *mcp.Server, auth access.Access, source intent.Inbou
 						return toolResult[intent.InboundPage]{err: access.ErrUnavailable}
 					}
 					page, err := source.ListInbound(ctx, tuple, before, 32)
-					return toolResult[intent.InboundPage]{output: page, err: err}
+					return toolResult[intent.InboundPage]{output: page, turn: access.Dialogue{Question: "列出可用的入站消息", Answer: countAnswer(len(page.Items), "条消息")}, err: err}
 				})
 		})
 	registerAuthorized(server, access.InboundEvaluate, "Use the configured models to evaluate an authorized inbound message by row ID.", true,
@@ -169,7 +173,7 @@ func registerInbound(server *mcp.Server, auth access.Access, source intent.Inbou
 						result.Reply = ""
 					}
 					outcome := decisionOutcome(result.PreviewStatus == "generation_failed", result.ReviewStatus)
-					return toolResult[intent.InboundEvaluation]{output: result, usage: result.Usage, outcome: outcome, recheck: recheck, err: err}
+					return toolResult[intent.InboundEvaluation]{output: result, turn: inboundTurn(id, result), usage: result.Usage, outcome: outcome, recheck: recheck, err: err}
 				})
 		})
 }

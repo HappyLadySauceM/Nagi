@@ -24,6 +24,7 @@ func Register(mux *http.ServeMux, service *application.Service) {
 	mux.HandleFunc("POST /api/v1/mcp/clients/{id}/disable", admin(h.change("disable")))
 	mux.HandleFunc("POST /api/v1/mcp/clients/{id}/revoke", admin(h.change("revoke")))
 	mux.HandleFunc("POST /api/v1/mcp/clients/{id}/rotate", admin(h.change("rotate")))
+	mux.HandleFunc("GET /api/v1/mcp/conversations", admin(h.conversations))
 	mux.HandleFunc("GET /api/v1/mcp/audit", admin(h.audit))
 }
 
@@ -117,7 +118,7 @@ func (h handler) change(action string) http.HandlerFunc {
 	}
 }
 
-func (h handler) audit(w http.ResponseWriter, r *http.Request) {
+func (h handler) conversations(w http.ResponseWriter, r *http.Request) {
 	client, clientOK := cursor(r, "client_id", 0)
 	before, beforeOK := cursor(r, "before_id", 0)
 	limit, limitOK := cursor(r, "limit", 50)
@@ -125,8 +126,23 @@ func (h handler) audit(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, application.ErrInvalid)
 		return
 	}
-	result, err := h.service.ListAudit(r.Context(), application.AuditQuery{
+	result, err := h.service.Conversations(r.Context(), application.AuditQuery{
 		ClientID: client, BeforeID: before, Limit: int(limit),
+	})
+	respond(w, result, err)
+}
+
+func (h handler) audit(w http.ResponseWriter, r *http.Request) {
+	thread, threadOK := cursor(r, "conversation_id", 0)
+	client, clientOK := cursor(r, "client_id", 0)
+	before, beforeOK := cursor(r, "before_id", 0)
+	limit, limitOK := cursor(r, "limit", 50)
+	if !threadOK || !clientOK || !beforeOK || !limitOK || limit > 100 {
+		respond(w, nil, application.ErrInvalid)
+		return
+	}
+	result, err := h.service.ListAudit(r.Context(), application.AuditQuery{
+		ConversationID: thread, ClientID: client, BeforeID: before, Limit: int(limit),
 	})
 	respond(w, result, err)
 }

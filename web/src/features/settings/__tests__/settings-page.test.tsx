@@ -616,7 +616,7 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
   mockedRequest.mockImplementation(async (path, request) => {
     if (!path.startsWith('/api/v1/mcp/clients')) return settingsView()
     if (request?.method !== 'POST') return clients
-    expect(request.body).toEqual({ name: '验收客户端', permissions: [], scopes: [] })
+    expect(request.body).toEqual({ name: '验收客户端', record_content: false, permissions: [], scopes: [] })
     const client = {
       name: '验收客户端', permissions: [], scopes: [], id: '9007199254740993', version: 1,
       status: 'active', token_prefix: 'nagi_mcp_prefix', updated_at: '2026-12-04T00:00:00Z',
@@ -630,7 +630,8 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
   await waitFor(() => expect(create).toBeEnabled())
   fireEvent.click(create)
   const editor = within(screen.getByRole('dialog'))
-  expect(editor.getAllByRole('checkbox')).toHaveLength(7)
+  expect(within(editor.getByRole('group', { name: '调用权限' })).getAllByRole('checkbox')).toHaveLength(7)
+  expect(editor.getByRole('checkbox', { name: /记录问答正文/ })).not.toBeChecked()
   expect(editor.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
   fireEvent.change(editor.getByLabelText('客户端名称'), { target: { value: '验收客户端' } })
   fireEvent.click(editor.getByRole('button', { name: '创建客户端' }))
@@ -643,4 +644,27 @@ it('starts an MCP client with no grants and keeps its issued credential out of t
   const cachedStates = [...query.getQueryCache().getAll(), ...query.getMutationCache().getAll()]
     .map((entry) => entry.state)
   expect(JSON.stringify(cachedStates)).not.toContain(token)
+})
+
+it('opens a conversation chronologically and distinguishes summaries from opted-in content', async () => {
+  mockedRequest.mockImplementation(async (path: string) => {
+    if (path.startsWith('/api/v1/mcp/clients')) return []
+    if (path.startsWith('/api/v1/mcp/conversations')) return [{
+      id: '19', name: '阅读助手', client_id: '2', client_version: 1, turns: 2, issues: 0, requests: 1, last_at: '2026-12-04T00:00:00Z',
+    }]
+    expect(path).toContain('conversation_id=19')
+    const base = { client_id: '2', client_version: 1, tool: 'nagi_reply_preview', outcome: 'succeeded', started_at: '2026-12-04T00:00:00Z', duration_ms: 20, usage: { requests: 1 } }
+    return [
+      { ...base, id: '20', dialogue: { question: '预览', answer: '完成', input: '明天有空吗', output: '下午有空' } },
+      { ...base, id: '19', dialogue: { question: '判断', answer: '建议回复' } },
+    ]
+  })
+  renderPage(undefined, McpAccessSection)
+  fireEvent.click(await screen.findByRole('button', { name: '对话记录' }))
+  await screen.findByText('下午有空')
+  const turns = screen.getAllByRole('listitem')
+  expect(turns[0]).toHaveTextContent('问答摘要')
+  expect(turns[1]).toHaveTextContent('明天有空吗')
+  fireEvent.click(screen.getByRole('button', { name: '返回客户端' }))
+  expect(screen.queryByText('下午有空')).toBeNull()
 })

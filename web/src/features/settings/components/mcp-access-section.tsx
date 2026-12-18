@@ -8,29 +8,23 @@ import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog'
 import { Input } from '../../../components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/table'
-import { ApiError } from '../../../lib/api/client'
-import { describeError } from '../../../lib/errors'
+import { McpConversations } from './mcp-conversations'
+import { CursorButtons, ReadError } from './mcp-list-controls'
 import { formatDateTime } from '../../../lib/format'
 import {
   MCP_PAGE_LIMIT, MCP_PERMISSIONS, changeMcpClientStatus, createMcpClient, editMcpClient,
-  listMcpAudit, listMcpClients, mcpWriteError, rotateMcpClient, scopeLabel,
+  listMcpClients, mcpWriteError, rotateMcpClient, scopeLabel,
   type ClientSettings, type McpClient,
 } from '../mcp-access'
 import { McpClientEditor } from './mcp-client-editor'
 import { SettingsCard } from './settings-card'
 
 const clientsKey = ['mcp-access', 'clients'] as const
-const auditKey = ['mcp-access', 'audit'] as const
 const statuses = {
   active: ['启用', 'success'],
   disabled: ['已停用', 'warning'],
   revoked: ['已撤销', 'destructive'],
 } as const
-const outcomes: Record<string, string> = {
-  started: '处理中', succeeded: '成功', denied: '拒绝', failed: '失败',
-  canceled: '已取消', timed_out: '超时', invalid: '参数无效',
-}
 const actions = {
   enable: { label: '重新启用', detail: '客户端将恢复现有授权，原有凭据重新生效。' },
   disable: { label: '停用', detail: '当前凭据将失效。重新启用后，现有权限与凭据会恢复。' },
@@ -38,98 +32,6 @@ const actions = {
   rotate: { label: '轮换凭据', detail: '当前凭据将立即失效。新凭据只显示一次，请及时复制并更新客户端配置。' },
 } as const
 type ClientAction = keyof typeof actions
-
-function ReadError({ error, retry }: { error: unknown; retry: () => void }) {
-  if (error instanceof ApiError && error.status === 403) {
-    return <FeedbackState compact variant="unauthorized" title="MCP 管理需要管理员令牌" description="请在服务端配置管理端鉴权后重试。" onRetry={retry} />
-  }
-  const presentation = describeError(error)
-  return <FeedbackState compact variant={presentation.variant} error={error} onRetry={retry} />
-}
-
-function CursorButtons({
-  cursors, update, next, busy,
-}: {
-  cursors: string[]
-  update: (cursors: string[]) => void
-  next?: string
-  busy: boolean
-}) {
-  if (!cursors.length && !next) return null
-  return (
-    <div className="flex items-center justify-end gap-2 py-2">
-      <Button variant="outline" size="sm" disabled={busy || !cursors.length} onClick={() => update(cursors.slice(0, -1))}>上一页</Button>
-      <span className="text-meta text-muted-foreground">第 {cursors.length + 1} 页</span>
-      <Button variant="outline" size="sm" disabled={busy || !next} onClick={() => { if (next) update([...cursors, next]) }}>下一页</Button>
-    </div>
-  )
-}
-
-function AuditDialog({ client, onClose }: { client?: McpClient; onClose: () => void }) {
-  const [cursors, setCursors] = useState<string[]>([])
-  const cursor = cursors.at(-1)
-  const audit = useQuery({
-    queryKey: [...auditKey, client?.id, cursor],
-    queryFn: ({ signal }) => listMcpAudit(client?.id, cursor, signal),
-    retry: false,
-  })
-  const entries = audit.data ?? []
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>{client ? `${client.name}的调用审计` : 'MCP 调用审计'}</DialogTitle>
-          <DialogDescription>查看调用时间、权限判定结果与模型用量。</DialogDescription>
-        </DialogHeader>
-        <div className="mt-3 flex justify-end">
-          <Button variant="outline" size="sm" disabled={audit.isFetching} onClick={() => void audit.refetch()}>
-            <RefreshCw aria-hidden />
-            刷新审计
-          </Button>
-        </div>
-        {audit.isLoading ? <FeedbackState compact variant="loading" /> : null}
-        {audit.error ? <ReadError error={audit.error} retry={() => void audit.refetch()} /> : null}
-        {!audit.isPending && !audit.error && entries.length === 0 ? (
-          <FeedbackState compact variant="empty" title="暂无调用记录" />
-        ) : null}
-        {entries.length > 0 ? (
-          <Table label="MCP 调用审计" className="mt-2">
-            <TableHeader><TableRow>
-              <TableHead>时间</TableHead><TableHead>客户端</TableHead><TableHead>工具与范围</TableHead>
-              <TableHead>结果</TableHead><TableHead>耗时</TableHead><TableHead>模型用量</TableHead>
-            </TableRow></TableHeader>
-            <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell className="whitespace-nowrap">{formatDateTime(entry.started_at)}</TableCell>
-                  <TableCell className="whitespace-nowrap">#{entry.client_id} · v{entry.client_version}</TableCell>
-                  <TableCell>
-                    <code className="text-meta">{entry.tool}</code>
-                    {entry.scope ? <div className="mt-1 text-meta text-muted-foreground">{scopeLabel(entry.scope)}</div> : null}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">{Object.hasOwn(outcomes, entry.outcome) ? outcomes[entry.outcome] : entry.outcome}</TableCell>
-                  <TableCell className="whitespace-nowrap">{entry.duration_ms} ms</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <div>请求 {entry.usage.requests} 次</div>
-                    <div className="text-meta text-muted-foreground">
-                      输入 Token {entry.usage.input_tokens ?? '—'} · 输出 Token {entry.usage.output_tokens ?? '—'}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : null}
-        <CursorButtons
-          cursors={cursors}
-          update={setCursors}
-          next={entries.length === MCP_PAGE_LIMIT ? entries.at(-1)?.id : undefined}
-          busy={audit.isFetching}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 function IssuedTokenDialog({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
   const value = useRef<HTMLInputElement>(null)
@@ -184,7 +86,7 @@ export function McpAccessSection() {
   const queryClient = useQueryClient()
   const [cursors, setCursors] = useState<string[]>([])
   const [editor, setEditor] = useState<{ client?: McpClient } | null>(null)
-  const [audit, setAudit] = useState<{ client?: McpClient } | null>(null)
+  const [conversation, setConversation] = useState<{ client?: McpClient } | null>(null)
   const [pendingAction, setPendingAction] = useState<{ client: McpClient; action: ClientAction } | null>(null)
   const [issued, setIssued] = useState<{ name: string; token: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -235,7 +137,7 @@ export function McpAccessSection() {
         setIssued({ name: result.client.name, token: result.token })
         toast.success('凭据已轮换')
       } else if (action === 'enable') {
-        await editMcpClient(client, { name: client.name, permissions: client.permissions, scopes: client.scopes }, true)
+        await editMcpClient(client, { name: client.name, permissions: client.permissions, scopes: client.scopes, record_content: client.record_content }, true)
         toast.success('客户端已重新启用')
       } else {
         await changeMcpClientStatus(client, action)
@@ -246,15 +148,16 @@ export function McpAccessSection() {
   }
 
   return (
-    <SettingsCard id="mcp-access" title="MCP 客户端" description="签发独立的客户端凭据，配置工具权限与真实会话授权，并查看调用审计。" icon={KeyRound}>
+    <SettingsCard id="mcp-access" title="MCP 客户端" description="签发独立的客户端凭据，配置工具权限与真实会话授权，并查看对话记录。" icon={KeyRound}>
+      {conversation ? <McpConversations client={conversation.client} onClose={() => setConversation(null)} /> : <>
       <div className="flex flex-wrap items-center justify-end gap-2 pb-2">
         <Button variant="outline" size="sm" disabled={busy || clients.isFetching} onClick={() => void clients.refetch()}>
           <RefreshCw aria-hidden />
           刷新列表
         </Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => setAudit({})}>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setConversation({})}>
           <ScrollText aria-hidden />
-          查看调用审计
+          对话记录
         </Button>
         <Button size="sm" disabled={busy || clients.isPending || clients.isError} onClick={() => { setError(undefined); setEditor({}) }}>
           <Plus aria-hidden />
@@ -278,6 +181,7 @@ export function McpAccessSection() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="break-all text-sm font-medium">{client.name}</h3>
                     <Badge variant={badge}>{status}</Badge>
+                    <Badge variant={client.record_content ? 'warning' : 'outline'}>{client.record_content ? '记录正文' : '仅摘要'}</Badge>
                   </div>
                   <p className="text-meta text-muted-foreground">
                     #{client.id} · v{client.version} · 更新于 {formatDateTime(client.updated_at)}
@@ -285,7 +189,7 @@ export function McpAccessSection() {
                   {client.token_prefix ? <p className="text-meta text-muted-foreground">凭据前缀 <code>{client.token_prefix}</code></p> : null}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAudit({ client })}>审计</Button>
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConversation({ client })}>对话</Button>
                   {client.status !== 'revoked' ? (
                     <>
                       <Button variant="outline" size="sm" disabled={disabled} onClick={() => { setError(undefined); setEditor({ client }) }}>编辑</Button>
@@ -351,7 +255,7 @@ export function McpAccessSection() {
         />
       ) : null}
       {issued ? <IssuedTokenDialog {...issued} onClose={() => setIssued(null)} /> : null}
-      {audit ? <AuditDialog client={audit.client} onClose={() => setAudit(null)} /> : null}
+      </>}
     </SettingsCard>
   )
 }

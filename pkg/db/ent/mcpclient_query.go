@@ -301,12 +301,12 @@ func (_q *MCPClientQuery) WithToolAudits(opts ...func(*MCPToolAuditQuery)) *MCPC
 // Example:
 //
 //	var v []struct {
-//		Name string `json:"name,omitempty"`
+//		RecordContent bool `json:"record_content,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.MCPClient.Query().
-//		GroupBy(mcpclient.FieldName).
+//		GroupBy(mcpclient.FieldRecordContent).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *MCPClientQuery) GroupBy(field string, fields ...string) *MCPClientGroupBy {
@@ -324,11 +324,11 @@ func (_q *MCPClientQuery) GroupBy(field string, fields ...string) *MCPClientGrou
 // Example:
 //
 //	var v []struct {
-//		Name string `json:"name,omitempty"`
+//		RecordContent bool `json:"record_content,omitempty"`
 //	}
 //
 //	client.MCPClient.Query().
-//		Select(mcpclient.FieldName).
+//		Select(mcpclient.FieldRecordContent).
 //		Scan(ctx, &v)
 func (_q *MCPClientQuery) Select(fields ...string) *MCPClientSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

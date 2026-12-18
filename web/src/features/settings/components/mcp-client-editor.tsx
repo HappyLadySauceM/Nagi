@@ -35,6 +35,7 @@ interface Props {
 
 export function McpClientEditor({ client, busy, error, onClose, onSave }: Props) {
   const [name, setName] = useState(client?.name ?? '')
+  const [record, setRecord] = useState(client?.record_content ?? false)
   const [permissions, setPermissions] = useState(client?.permissions ?? [])
   const [scopes, setScopes] = useState(client?.scopes ?? [])
   const [scope, setScope] = useState(EMPTY_SCOPE)
@@ -82,7 +83,7 @@ export function McpClientEditor({ client, busy, error, onClose, onSave }: Props)
     }
     const next = scopeDirty ? validateScope() : null
     if (scopeDirty && !next) return
-    onSave({ name: trimmed, permissions, scopes: next ? [...scopes, next] : scopes })
+    onSave({ name: trimmed, record_content: record, permissions, scopes: next ? [...scopes, next] : scopes })
   }
 
   return (
@@ -107,6 +108,12 @@ export function McpClientEditor({ client, busy, error, onClose, onSave }: Props)
                 onChange={(event) => { setName(event.target.value); setNameError('') }}
               />
             </FormField>
+            <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+              <input className="mt-1 size-4 accent-primary" type="checkbox" checked={record} onChange={(event) => setRecord(event.target.checked)} />
+              <span>记录问答正文
+                <span className="mt-1 block text-meta text-muted-foreground">默认仅保留摘要。开启后会另存后续成功调用的触发消息和回复草稿，每段最多 4096 字，管理员可查看。关闭不会删除已保存的内容。</span>
+              </span>
+            </label>
             <div role="group" aria-labelledby="mcp-permission-title" className="space-y-2">
               <h3 id="mcp-permission-title" className="text-sm font-medium">调用权限</h3>
               <div className="grid gap-2 sm:grid-cols-2">

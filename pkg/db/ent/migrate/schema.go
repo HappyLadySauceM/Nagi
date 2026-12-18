@@ -1262,6 +1262,7 @@ var (
 	// McpClientsColumns holds the columns for the "mcp_clients" table.
 	McpClientsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "record_content", Type: field.TypeBool, Default: schema.Expr("false")},
 		{Name: "name", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "token_digest", Type: field.TypeBytes, Unique: true, Nullable: true},
 		{Name: "token_prefix", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
@@ -1281,6 +1282,8 @@ var (
 	// McpToolAuditsColumns holds the columns for the "mcp_tool_audits" table.
 	McpToolAuditsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "conversation_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "dialogue", Type: field.TypeJSON, Nullable: true},
 		{Name: "client_version", Type: field.TypeInt64},
 		{Name: "tool", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "scope", Type: field.TypeJSON, Nullable: true},
@@ -1300,16 +1303,21 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "mcp_tool_audit_client_fk",
-				Columns:    []*schema.Column{McpToolAuditsColumns[10]},
+				Columns:    []*schema.Column{McpToolAuditsColumns[12]},
 				RefColumns: []*schema.Column{McpClientsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
+				Name:    "mcp_dialogue_turn_idx",
+				Unique:  false,
+				Columns: []*schema.Column{McpToolAuditsColumns[1], McpToolAuditsColumns[0]},
+			},
+			{
 				Name:    "mcp_tool_audit_client_id_idx",
 				Unique:  false,
-				Columns: []*schema.Column{McpToolAuditsColumns[10], McpToolAuditsColumns[0]},
+				Columns: []*schema.Column{McpToolAuditsColumns[12], McpToolAuditsColumns[0]},
 			},
 		},
 	}

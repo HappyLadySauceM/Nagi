@@ -99,6 +99,9 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 		return result, nil, err
 	}
 	in := snapshot.Input
+	if principal.RecordContent {
+		result.RecordedInput = in.Task.Message.Text
+	}
 	in.GroupParticipation = true
 	checkSource := func(ctx context.Context) error {
 		return s.Source.RecheckInbound(ctx, snapshot)

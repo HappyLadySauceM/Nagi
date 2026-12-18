@@ -50,7 +50,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 	registerAuthorized(server, access.Capabilities, "Inspect Nagi's preview capabilities.", false,
 		func(ctx context.Context, p access.Principal, _ struct{}) toolResult[capabilities] {
 			return authorize(ctx, auth, p, access.Capabilities, nil, nil, func(context.Context, access.Call) toolResult[capabilities] {
-				return toolResult[capabilities]{output: capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}}
+				return toolResult[capabilities]{turn: access.Dialogue{Question: "我能用哪些功能？", Answer: countAnswer(len(availableTools(p)), "项可用工具")}, output: capabilities{SyntheticOnly: !p.Has(access.RealInbound) || len(p.Scopes) == 0, Tools: availableTools(p)}}
 			})
 		})
 	registerAuthorized(server, access.IntentEvaluate, "Evaluate a fictional conversation and return the recipient, verified memory subjects, and mention roles using fictional aliases.", true,
@@ -61,7 +61,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 				}
 				out, err := preview.Evaluate(ctx, in)
 				outcome := decisionOutcome(out.Status == "failed", out.ReviewStatus, out.FirstCall, out.ReviewCall)
-				return toolResult[intent.SyntheticDecision]{output: out, usage: modelUsage(out.FirstCall, out.ReviewCall), outcome: outcome, err: err}
+				return toolResult[intent.SyntheticDecision]{output: out, turn: syntheticTurn(in, out, ""), usage: modelUsage(out.FirstCall, out.ReviewCall), outcome: outcome, err: err}
 			})
 		})
 	registerAuthorized(server, access.ReplyPreview, "Preview a reply for a fictional conversation without sending it. Optional synthetic_memories are filtered by subject, kind and visibility.", true,
@@ -73,7 +73,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 				out, err := preview.ReplyPreview(ctx, in)
 				outcome := decisionOutcome(out.Status == "decision_failed" || out.Status == "generation_failed",
 					out.Decision.ReviewStatus, out.Decision.FirstCall, out.Decision.ReviewCall, out.Generation)
-				return toolResult[intent.SyntheticReply]{output: out, usage: modelUsage(out.Decision.FirstCall, out.Decision.ReviewCall, out.Generation), outcome: outcome, err: err}
+				return toolResult[intent.SyntheticReply]{output: out, turn: syntheticTurn(in, out.Decision, out.Text), usage: modelUsage(out.Decision.FirstCall, out.Decision.ReviewCall, out.Generation), outcome: outcome, err: err}
 			})
 		})
 	registerAuthorized(server, access.IntentRegression, "Use the configured model provider to run a regression on a built-in dataset or fictional cases.", true,
@@ -92,7 +92,7 @@ func NewServer(preview intent.SyntheticPreview, auth access.Access, source inten
 						outcome = rowOutcome
 					}
 				}
-				return toolResult[intent.SyntheticRegression]{output: out, usage: modelUsage(calls...), outcome: outcome, err: err}
+				return toolResult[intent.SyntheticRegression]{output: out, turn: access.Dialogue{Question: "批量检查对话判断", Answer: countAnswer(out.Valid, "条有效") + "，" + countAnswer(out.Failed, "条失败")}, usage: modelUsage(calls...), outcome: outcome, err: err}
 			})
 		})
 	registerInbound(server, auth, source, inbound)

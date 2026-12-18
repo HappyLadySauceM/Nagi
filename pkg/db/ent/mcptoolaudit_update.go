@@ -4,11 +4,13 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/mcptoolaudit"
 	"github.com/HappyLadySauceM/Nagi/pkg/db/ent/predicate"
@@ -24,6 +26,51 @@ type MCPToolAuditUpdate struct {
 // Where appends a list predicates to the MCPToolAuditUpdate builder.
 func (_u *MCPToolAuditUpdate) Where(ps ...predicate.MCPToolAudit) *MCPToolAuditUpdate {
 	_u.mutation.Where(ps...)
+	return _u
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (_u *MCPToolAuditUpdate) SetConversationID(v int64) *MCPToolAuditUpdate {
+	_u.mutation.ResetConversationID()
+	_u.mutation.SetConversationID(v)
+	return _u
+}
+
+// SetNillableConversationID sets the "conversation_id" field if the given value is not nil.
+func (_u *MCPToolAuditUpdate) SetNillableConversationID(v *int64) *MCPToolAuditUpdate {
+	if v != nil {
+		_u.SetConversationID(*v)
+	}
+	return _u
+}
+
+// AddConversationID adds value to the "conversation_id" field.
+func (_u *MCPToolAuditUpdate) AddConversationID(v int64) *MCPToolAuditUpdate {
+	_u.mutation.AddConversationID(v)
+	return _u
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (_u *MCPToolAuditUpdate) ClearConversationID() *MCPToolAuditUpdate {
+	_u.mutation.ClearConversationID()
+	return _u
+}
+
+// SetDialogue sets the "dialogue" field.
+func (_u *MCPToolAuditUpdate) SetDialogue(v jsontext.Value) *MCPToolAuditUpdate {
+	_u.mutation.SetDialogue(v)
+	return _u
+}
+
+// AppendDialogue appends value to the "dialogue" field.
+func (_u *MCPToolAuditUpdate) AppendDialogue(v jsontext.Value) *MCPToolAuditUpdate {
+	_u.mutation.AppendDialogue(v)
+	return _u
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (_u *MCPToolAuditUpdate) ClearDialogue() *MCPToolAuditUpdate {
+	_u.mutation.ClearDialogue()
 	return _u
 }
 
@@ -189,6 +236,26 @@ func (_u *MCPToolAuditUpdate) sqlSave(ctx context.Context) (_node int, err error
 			}
 		}
 	}
+	if value, ok := _u.mutation.ConversationID(); ok {
+		_spec.SetField(mcptoolaudit.FieldConversationID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedConversationID(); ok {
+		_spec.AddField(mcptoolaudit.FieldConversationID, field.TypeInt64, value)
+	}
+	if _u.mutation.ConversationIDCleared() {
+		_spec.ClearField(mcptoolaudit.FieldConversationID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.Dialogue(); ok {
+		_spec.SetField(mcptoolaudit.FieldDialogue, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedDialogue(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, mcptoolaudit.FieldDialogue, value)
+		})
+	}
+	if _u.mutation.DialogueCleared() {
+		_spec.ClearField(mcptoolaudit.FieldDialogue, field.TypeJSON)
+	}
 	if _u.mutation.ScopeCleared() {
 		_spec.ClearField(mcptoolaudit.FieldScope, field.TypeJSON)
 	}
@@ -243,6 +310,51 @@ type MCPToolAuditUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *MCPToolAuditMutation
+}
+
+// SetConversationID sets the "conversation_id" field.
+func (_u *MCPToolAuditUpdateOne) SetConversationID(v int64) *MCPToolAuditUpdateOne {
+	_u.mutation.ResetConversationID()
+	_u.mutation.SetConversationID(v)
+	return _u
+}
+
+// SetNillableConversationID sets the "conversation_id" field if the given value is not nil.
+func (_u *MCPToolAuditUpdateOne) SetNillableConversationID(v *int64) *MCPToolAuditUpdateOne {
+	if v != nil {
+		_u.SetConversationID(*v)
+	}
+	return _u
+}
+
+// AddConversationID adds value to the "conversation_id" field.
+func (_u *MCPToolAuditUpdateOne) AddConversationID(v int64) *MCPToolAuditUpdateOne {
+	_u.mutation.AddConversationID(v)
+	return _u
+}
+
+// ClearConversationID clears the value of the "conversation_id" field.
+func (_u *MCPToolAuditUpdateOne) ClearConversationID() *MCPToolAuditUpdateOne {
+	_u.mutation.ClearConversationID()
+	return _u
+}
+
+// SetDialogue sets the "dialogue" field.
+func (_u *MCPToolAuditUpdateOne) SetDialogue(v jsontext.Value) *MCPToolAuditUpdateOne {
+	_u.mutation.SetDialogue(v)
+	return _u
+}
+
+// AppendDialogue appends value to the "dialogue" field.
+func (_u *MCPToolAuditUpdateOne) AppendDialogue(v jsontext.Value) *MCPToolAuditUpdateOne {
+	_u.mutation.AppendDialogue(v)
+	return _u
+}
+
+// ClearDialogue clears the value of the "dialogue" field.
+func (_u *MCPToolAuditUpdateOne) ClearDialogue() *MCPToolAuditUpdateOne {
+	_u.mutation.ClearDialogue()
+	return _u
 }
 
 // SetOutcome sets the "outcome" field.
@@ -436,6 +548,26 @@ func (_u *MCPToolAuditUpdateOne) sqlSave(ctx context.Context) (_node *MCPToolAud
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.ConversationID(); ok {
+		_spec.SetField(mcptoolaudit.FieldConversationID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedConversationID(); ok {
+		_spec.AddField(mcptoolaudit.FieldConversationID, field.TypeInt64, value)
+	}
+	if _u.mutation.ConversationIDCleared() {
+		_spec.ClearField(mcptoolaudit.FieldConversationID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.Dialogue(); ok {
+		_spec.SetField(mcptoolaudit.FieldDialogue, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedDialogue(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, mcptoolaudit.FieldDialogue, value)
+		})
+	}
+	if _u.mutation.DialogueCleared() {
+		_spec.ClearField(mcptoolaudit.FieldDialogue, field.TypeJSON)
 	}
 	if _u.mutation.ScopeCleared() {
 		_spec.ClearField(mcptoolaudit.FieldScope, field.TypeJSON)

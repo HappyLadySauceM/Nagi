@@ -24,6 +24,7 @@ const scopeSchema = z.object({
   sender_id: z.string(),
 })
 const clientSettingsSchema = z.object({
+  record_content: z.boolean().default(false),
   name: z.string(),
   permissions: z.array(permissionSchema),
   scopes: z.array(scopeSchema),
@@ -36,7 +37,16 @@ const clientSchema = clientSettingsSchema.extend({
   updated_at: z.string(),
 })
 const issuedSchema = z.object({ client: clientSchema, token: z.string().min(1) })
+const conversationSchema = z.object({
+  id: z.string(), name: z.string(), client_id: z.string(), client_version: z.number(),
+  turns: z.number(), issues: z.number(), requests: z.number(), last_at: z.string(), scope: scopeSchema.optional(),
+})
+export type McpConversation = z.infer<typeof conversationSchema>
+
 const auditSchema = z.object({
+  dialogue: z.object({
+    question: z.string(), answer: z.string(), input: z.string().optional(), output: z.string().optional(),
+  }).optional(),
   id: z.string(),
   client_id: z.string(),
   client_version: z.number(),
@@ -72,9 +82,15 @@ export function listMcpClients(afterID: string | undefined, signal: AbortSignal)
   }), { signal })
 }
 
-export function listMcpAudit(clientID: string | undefined, beforeID: string | undefined, signal: AbortSignal) {
-  return request(z.array(auditSchema), MCP_AUDIT + toQueryString({
+export function listConversations(clientID: string | undefined, beforeID: string | undefined, signal: AbortSignal) {
+  return request(z.array(conversationSchema), '/api/v1/mcp/conversations' + toQueryString({
     client_id: clientID, before_id: beforeID, limit: MCP_PAGE_LIMIT,
+  }), { signal })
+}
+
+export function listTurns(conversationID: string, beforeID: string | undefined, signal: AbortSignal) {
+  return request(z.array(auditSchema), MCP_AUDIT + toQueryString({
+    conversation_id: conversationID, before_id: beforeID, limit: MCP_PAGE_LIMIT,
   }), { signal })
 }
 

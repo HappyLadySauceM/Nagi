@@ -130,3 +130,5 @@ func (f *MCPAccessFake) Audits() []MCPAudit {
 	defer f.Mutex.Unlock()
 	return slices.Clone(f.Calls)
 }
+
+func (c *fakeMCPCall) RecordTurn(access.Dialogue) {}

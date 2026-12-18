@@ -17,6 +17,8 @@ type MCPToolAudit struct{ ent.Schema }
 func (MCPToolAudit) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id"),
+		field.Int64("conversation_id").Optional().Nillable(),
+		field.JSON("dialogue", json.RawMessage{}).Optional(),
 		field.Int64("client_id").Immutable(),
 		field.Int64("client_version").Immutable(),
 		field.String("tool").SchemaType(map[string]string{"postgres": "text"}).Immutable(),
@@ -38,7 +40,7 @@ func (MCPToolAudit) Edges() []ent.Edge {
 }
 
 func (MCPToolAudit) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("client_id", "id").StorageKey("mcp_tool_audit_client_id_idx")}
+	return []ent.Index{index.Fields("conversation_id", "id").StorageKey("mcp_dialogue_turn_idx"), index.Fields("client_id", "id").StorageKey("mcp_tool_audit_client_id_idx")}
 }
 
 func (MCPToolAudit) Annotations() []schema.Annotation {
