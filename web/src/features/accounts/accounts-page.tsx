@@ -102,7 +102,6 @@ export function AccountsPage() {
     dbConfigured,
     connected,
     isLoading,
-    isFetching,
     isError,
     error,
     refetch,
@@ -146,10 +145,6 @@ export function AccountsPage() {
         description="每个 SnowLuma OneBot 端点对应一个 QQ 账号。连接后用 get_login_info 自动识别身份，预期号码不一致时会拒绝该端点。"
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={refetch} disabled={isFetching}>
-              <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} aria-hidden />
-              刷新
-            </Button>
             <Button size="sm" onClick={runSync} disabled={selectedBotId === undefined || sync.isPending}>
               <RefreshCw className={cn('size-3.5', sync.isPending && 'animate-spin')} aria-hidden />
               {sync.isPending ? '同步中…' : '同步选中账号目录'}
@@ -273,7 +268,7 @@ export function AccountsPage() {
               <FeedbackState
                 variant="empty"
                 title="尚未识别账号身份"
-                description="端点已配置，但还没有收到登录信息。确认 SnowLuma 已登录后刷新。"
+                description="端点已配置，但还没有收到登录信息。请确认 SnowLuma 已登录。"
                 onRetry={refetch}
               />
             )}

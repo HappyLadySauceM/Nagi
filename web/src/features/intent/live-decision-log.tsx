@@ -133,7 +133,6 @@ function AccountDecisionLog({ botId, recent = false, renderSummary }: Props) {
             onChange={event => { setConversation(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
           <Input className="w-full sm:w-56" aria-label="原因筛选" placeholder="按原因筛选" value={reason}
             onChange={event => { setReason(event.target.value); setOffset(0); setSelection({ key: '', open: false }) }} />
-          <Button variant="outline" size="sm" onClick={live.reset}>刷新</Button>
           <span className="ml-auto text-xs text-muted-foreground">实时连接已授权</span>
         </div>}
         {visible.length ? <div className="overflow-hidden rounded-lg border border-border bg-card">

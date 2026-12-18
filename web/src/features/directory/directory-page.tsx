@@ -259,13 +259,6 @@ export function DirectoryPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
-            <Button variant="outline" size="sm" onClick={() => void activeQuery.refetch()}>
-              <RefreshCw
-                className={cn('size-3.5', activeQuery.isFetching && 'animate-spin')}
-                aria-hidden
-              />
-              刷新
-            </Button>
             <Button size="sm" onClick={runSync} disabled={isSyncing || selectedBotId === undefined}>
               <RefreshCw className={cn('size-3.5', isSyncing && 'animate-spin')} aria-hidden />
               {isSyncing ? '同步中…' : '同步目录'}

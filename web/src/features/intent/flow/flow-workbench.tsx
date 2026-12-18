@@ -1,6 +1,6 @@
 import { reasonText } from './reason-text'
 import { useState } from 'react'
-import { ArrowRight, RefreshCw } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
@@ -53,10 +53,6 @@ function InboundWorkbench({ botId, onViewAll, history }: { botId?: number; onVie
             {decisions.data && <p className="mt-1 text-meta text-muted-foreground">本进程中因作用域策略未入库 {decisions.data.blocked} 条（全账号会话）</p>}
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => void decisions.refetch()} disabled={decisions.isFetching}>
-              <RefreshCw className={cn('size-3.5', decisions.isFetching && 'animate-spin')} aria-hidden />
-              刷新
-            </Button>
             {onViewAll ? <Button variant="ghost" size="sm" onClick={onViewAll}>查看全部<ArrowRight aria-hidden /></Button> : null}
           </div>
         </div>

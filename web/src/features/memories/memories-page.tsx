@@ -89,7 +89,6 @@ function Changes({ bot, corrections }: { bot: number, corrections: boolean }) {
     <section className="rounded-lg border bg-card px-5">
       <div className="flex items-center justify-between py-3">
         <h2 className="font-semibold">{corrections ? '认知修正' : '行为观察'} · 最近 100 条</h2>
-        <Button variant="outline" size="sm" onClick={() => void result.refetch()}>刷新</Button>
       </div>
       {result.isPending ? <p>正在加载…</p> : result.isError ? <p role="alert">读取失败，请刷新。</p> :
         !result.data.length ? <p className="pb-4 text-muted-foreground">暂无记录</p> :

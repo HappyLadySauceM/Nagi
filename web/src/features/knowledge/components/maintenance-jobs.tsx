@@ -81,7 +81,6 @@ export function MaintenanceJobs({ botId }: { botId: number }) {
             <option value="">全部状态</option>
             {Object.entries(states).map(([key, state]) => <option key={key} value={key}>{state.label}</option>)}
           </Select>
-          <Button variant="outline" size="sm" disabled={jobs.isFetching} onClick={() => void jobs.refetch()}>刷新维护任务</Button>
         </div>
       </div>
       {jobs.isLoading && <FeedbackState variant="loading" />}

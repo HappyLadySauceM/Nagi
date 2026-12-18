@@ -2,7 +2,6 @@ import { useModels, modelReady } from '../settings/models'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
 import { apiRequest } from '../../lib/api/client'
 import { asRecord, readNumber } from '../../lib/api/adapters/guard'
 import { Select } from '../../components/ui/select'
@@ -61,7 +60,6 @@ function DecisionSummary({ botId, live }: { botId: number; live: ReturnType<type
           <Select aria-label="统计时间范围" containerClassName="w-36" value={hours} onChange={event => setHours(event.target.value)}>
             <option value="24">最近 24 小时</option><option value="168">最近 7 天</option><option value="720">最近 30 天</option>
           </Select>
-          <Button variant="outline" size="icon" aria-label="刷新统计" disabled={!authorized || query.isFetching} onClick={() => void query.refetch()}><RefreshCw className={cn('size-4', query.isFetching && 'animate-spin')} /></Button>
         </div>
       </div>
       {!authorized ? live.error ? (decisionHistoryClosed(live.error)

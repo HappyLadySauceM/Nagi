@@ -1,7 +1,5 @@
-import { RefreshCw } from 'lucide-react'
 import { FeedbackState } from '../../../components/feedback-state'
 import { Badge } from '../../../components/ui/badge'
-import { Button } from '../../../components/ui/button'
 import { Card } from '../../../components/ui/card'
 import { Skeleton } from '../../../components/ui/skeleton'
 import { formatCount } from '../../../lib/format'
@@ -77,15 +75,6 @@ export function KnowledgeSummaryCards({ botId }: { botId?: number }) {
             <span className="font-mono text-warning">{data.extraction.lastErrorCode}</span>
           ) : null}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-meta sm:ml-auto"
-          onClick={() => void summary.refetch()}
-        >
-          <RefreshCw className="size-3" aria-hidden />
-          刷新摘要
-        </Button>
       </Card>
     </div>
   )

@@ -3,7 +3,6 @@ import {
   BookOpen,
   History,
   Pencil,
-  RefreshCw,
   RotateCcw,
   Save,
   Send,
@@ -281,10 +280,6 @@ export function PromptManagementPage({
               ))
             : null}
         </div>
-        <Button variant="outline" size="sm" onClick={() => void catalog.refetch()}>
-          <RefreshCw className={cn('size-3.5', catalog.isFetching && 'animate-spin')} aria-hidden />
-          刷新
-        </Button>
       </div>
 
       {detail.isLoading ? <Skeleton className="h-64 w-full" /> : null}

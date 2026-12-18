@@ -158,7 +158,6 @@ function ProfileBrowser({ botId }: { botId: number }) {
               value={query}
               onChange={(value) => { setQuery(Array.from(value.trim()).slice(0, 100).join('')); setPage(1) }}
             />
-            <Button variant="outline" disabled={profiles.isFetching} onClick={() => void profiles.refetch()}>刷新</Button>
           </div>
           {profiles.isLoading ? <FeedbackState variant="loading" className="px-4" /> : null}
           {profiles.isError ? (
@@ -288,7 +287,6 @@ export function ProfileDetails({ botId, kind, id, onBack, portrait, timeline, ma
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">{profileLabels[kind]} · {id}</h2>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={profile.isFetching} onClick={() => void profile.refetch()}>刷新</Button>
           {onBack && <Button variant="outline" size="sm" onClick={onBack}>{manageObservations ? '返回维护列表' : '返回档案列表'}</Button>}
           {entries && !archived && <MemoryArchive botId={botId} kind={kind} id={id} count={profile.data?.archived} />}
           {entries && !archived && <Button size="sm" onClick={() => setEditor('new')}>新增记忆</Button>}

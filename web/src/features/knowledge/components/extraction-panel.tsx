@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw, RotateCcw } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../../../components/confirm-dialog'
 import { FeedbackState } from '../../../components/feedback-state'
@@ -110,20 +110,6 @@ export function ExtractionPanel() {
       <PageHeader
         title="记忆维护"
         description={`学习任务按当前会话授权处理。当前账号：${selectedAccount?.nickname || selectedBotId || '未识别'}。`}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!selectedBotId || jobs.isFetching}
-            onClick={() => void jobs.refetch()}
-          >
-            <RefreshCw
-              className={jobs.isFetching ? 'size-3.5 animate-spin' : 'size-3.5'}
-              aria-hidden
-            />
-            刷新
-          </Button>
-        }
       />
 
       <Card className="overflow-hidden">

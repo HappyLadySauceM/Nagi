@@ -1,14 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { ChevronRight, RefreshCw } from 'lucide-react'
-import { Button } from '../../components/ui/button'
+import { ChevronRight } from 'lucide-react'
 import { StatusPill, type StatusTone } from '../../components/status-indicator'
 import { ThemeToggle } from '../../components/theme-toggle'
 import { ApiError } from '../../lib/api/client'
-import { cn } from '../../lib/utils'
 import { AccountSwitcher } from '../../features/accounts/components/account-switcher'
 import { useAccountContext } from '../../features/accounts/account-context'
-import { SYSTEM_QUERY_KEYS, useLivez } from '../../features/system/queries'
+import { useLivez } from '../../features/system/queries'
 import { MobileNav } from './mobile-nav'
 
 const PAGE_TITLES: Record<string, string> = {
@@ -50,14 +47,12 @@ function accountsTone(error: unknown): { tone: StatusTone; label: string } {
 }
 
 export function Topbar() {
-  const queryClient = useQueryClient()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const livez = useLivez()
   const {
     connected,
     dbConfigured,
     isLoading,
-    isFetching,
     isError,
     error,
     accounts,
@@ -82,14 +77,6 @@ export function Topbar() {
   const databaseState: { tone: StatusTone; label: string } = dbConfigured
     ? { tone: 'ok', label: '数据库已配置' }
     : { tone: 'warn', label: '数据库未配置' }
-
-  const isRefreshing = livez.isFetching || isFetching
-
-  const refreshAll = () => {
-    for (const queryKey of SYSTEM_QUERY_KEYS) {
-      void queryClient.invalidateQueries({ queryKey })
-    }
-  }
 
   return (
     <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-xl">
@@ -127,16 +114,6 @@ export function Topbar() {
           </div>
 
           <AccountSwitcher />
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={refreshAll}
-            aria-label="刷新全部数据"
-            title="刷新全部数据"
-          >
-            <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden />
-          </Button>
           <ThemeToggle />
         </div>
       </div>

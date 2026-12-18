@@ -70,12 +70,3 @@ export function useMetrics(botId?: number) {
     refetchInterval: METRICS_INTERVAL_MS,
   })
 }
-
-/** Keys invalidated by the manual refresh control. */
-export const SYSTEM_QUERY_KEYS = [
-  queryKeys.livez,
-  queryKeys.readyz,
-  queryKeys.status,
-  queryKeys.accounts,
-  ['metrics'],
-] as const
