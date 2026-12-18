@@ -113,3 +113,26 @@ type InboundReplyInput struct {
 }
 
 type InboundDispatchGuard func(context.Context, func() error) error
+
+// MessageSearchSource searches text from one explicitly authorized sender.
+// MessageSearchSource 仅检索单个已授权发言人在指定会话中的文本。
+type MessageSearchSource interface {
+	SearchMessages(context.Context, access.Scope, MessageQuery) (MessagePage, error)
+}
+
+type MessageQuery struct {
+	Keyword string
+	Since   time.Time
+	Before  int64
+}
+
+type MessageMatch struct {
+	RowID     int64     `json:"row_id,string"`
+	CreatedAt time.Time `json:"created_at"`
+	Excerpt   string    `json:"excerpt"`
+}
+
+type MessagePage struct {
+	Items           []MessageMatch `json:"items"`
+	NextBeforeRowID int64          `json:"next_before_row_id,string,omitempty"`
+}

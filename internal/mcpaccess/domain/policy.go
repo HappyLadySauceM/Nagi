@@ -22,7 +22,7 @@ func ValidScope(scope contracts.Scope) bool {
 func ValidPermission(permission contracts.Permission) bool {
 	switch permission {
 	case contracts.SyntheticEvaluate, contracts.Regression, contracts.GenerateReply,
-		contracts.RealInbound, contracts.RealHistory, contracts.RealMemory, contracts.RealContextReply:
+		contracts.MessageSearch, contracts.RealInbound, contracts.RealHistory, contracts.RealMemory, contracts.RealContextReply:
 		return true
 	default:
 		return false
@@ -39,6 +39,8 @@ func ToolPolicy(tool contracts.Tool) (required []contracts.Permission, real, kno
 		return []contracts.Permission{contracts.Regression, contracts.SyntheticEvaluate}, false, true
 	case contracts.ReplyPreview:
 		return []contracts.Permission{contracts.SyntheticEvaluate, contracts.GenerateReply}, false, true
+	case contracts.SearchMessages:
+		return []contracts.Permission{contracts.MessageSearch}, true, true
 	case contracts.InboundList, contracts.InboundEvaluate:
 		return []contracts.Permission{contracts.RealInbound}, true, true
 	default:

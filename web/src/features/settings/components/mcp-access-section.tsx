@@ -8,6 +8,7 @@ import { Badge } from '../../../components/ui/badge'
 import { Button } from '../../../components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog'
 import { Input } from '../../../components/ui/input'
+import { MessageExamples } from './message-examples'
 import { McpConversations } from './mcp-conversations'
 import { CursorButtons, ReadError } from './mcp-list-controls'
 import { formatDateTime } from '../../../lib/format'
@@ -150,6 +151,7 @@ export function McpAccessSection() {
   return (
     <SettingsCard id="mcp-access" title="MCP 客户端" description="签发独立的客户端凭据，配置工具权限与真实会话授权，并查看对话记录。" icon={KeyRound}>
       {conversation ? <McpConversations client={conversation.client} onClose={() => setConversation(null)} /> : <>
+      <MessageExamples />
       <div className="flex flex-wrap items-center justify-end gap-2 pb-2">
         <Button variant="outline" size="sm" disabled={busy || clients.isFetching} onClick={() => void clients.refetch()}>
           <RefreshCw aria-hidden />

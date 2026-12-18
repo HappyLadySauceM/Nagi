@@ -83,6 +83,10 @@ export function McpClientEditor({ client, busy, error, onClose, onSave }: Props)
     }
     const next = scopeDirty ? validateScope() : null
     if (scopeDirty && !next) return
+    if (permissions.includes('message_search') && !scopes.length && !next) {
+      setScopeError('请为聊天消息检索添加至少一个真实会话范围。')
+      return
+    }
     onSave({ name: trimmed, record_content: record, permissions, scopes: next ? [...scopes, next] : scopes })
   }
 
@@ -101,7 +105,7 @@ export function McpClientEditor({ client, busy, error, onClose, onSave }: Props)
               <Input
                 id="mcp-client-name"
                 value={name}
-                placeholder="例如：意图回归测试"
+                placeholder="例如：群聊小助手"
                 autoComplete="off"
                 aria-invalid={Boolean(nameError)}
                 aria-describedby={nameError ? 'mcp-client-name-error' : undefined}
@@ -111,7 +115,7 @@ export function McpClientEditor({ client, busy, error, onClose, onSave }: Props)
             <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
               <input className="mt-1 size-4 accent-primary" type="checkbox" checked={record} onChange={(event) => setRecord(event.target.checked)} />
               <span>记录问答正文
-                <span className="mt-1 block text-meta text-muted-foreground">默认仅保留摘要。开启后会另存后续成功调用的触发消息和回复草稿，每段最多 4096 字，管理员可查看。关闭不会删除已保存的内容。</span>
+                <span className="mt-1 block text-meta text-muted-foreground">默认仅保留摘要。检索只额外记录关键词，不另存命中正文。开启后会另存后续成功调用的触发消息和回复草稿，每段最多 4096 字，管理员可查看。关闭不会删除已保存的内容。</span>
               </span>
             </label>
             <div role="group" aria-labelledby="mcp-permission-title" className="space-y-2">

@@ -14,6 +14,7 @@ const outcomes: Record<string, string> = {
 }
 
 const actions: Record<string, string> = {
+  nagi_message_search: '查找聊天消息',
   nagi_capabilities: '查看可用能力', nagi_inbound_list: '列出入站消息', nagi_inbound_evaluate: '评估入站消息',
   nagi_reply_preview: '预览回复', nagi_intent_evaluate: '判断发言意图', nagi_intent_regression: '批量检查对话',
 }
