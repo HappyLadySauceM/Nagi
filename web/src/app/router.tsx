@@ -150,6 +150,18 @@ const scopeEditRedirectRoute = createRoute({
   },
 })
 
+const langfuseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/langfuse',
+  component: lazyRouteComponent(() => import('../features/settings/settings-page'), 'LangfusePage'),
+})
+
+const mcpClientsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mcp-clients',
+  component: lazyRouteComponent(() => import('../features/settings/components/mcp-access-section'), 'McpAccessSection'),
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -203,6 +215,8 @@ const routeTree = rootRoute.addChildren([
   memoriesRoute,
   agentSettingsRoute,
   settingsRoute,
+  langfuseRoute,
+  mcpClientsRoute,
 ])
 
 export const router = createRouter({

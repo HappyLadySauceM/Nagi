@@ -10,7 +10,7 @@ interface SaveBarProps {
   message: { tone: 'success' | 'warning'; text: string } | null
   onSave: () => void
   onDiscard: () => void
-  onReset: () => void
+  onReset?: () => void
 }
 
 /**
@@ -74,10 +74,10 @@ export function SaveBar({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onReset} disabled={busy}>
+          {onReset && <Button variant="ghost" size="sm" onClick={onReset} disabled={busy}>
             <RotateCcw className="size-3.5" aria-hidden />
             恢复默认
-          </Button>
+          </Button>}
           <Button
             variant="outline"
             size="sm"

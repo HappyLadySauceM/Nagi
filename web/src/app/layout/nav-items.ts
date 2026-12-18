@@ -1,4 +1,6 @@
 import {
+  Activity,
+  KeyRound,
   BrainCircuit,
   LayoutDashboard,
   ScrollText,
@@ -14,6 +16,8 @@ export type NavPath =
   | '/decisions'
   | '/memories'
   | '/settings'
+  | '/langfuse'
+  | '/mcp-clients'
   | '/agent-settings'
 
 export interface NavItem {
@@ -52,6 +56,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: '配置',
     items: [
       { to: '/settings', label: '系统配置', hint: '模型、限额与工具开关', icon: Settings2 },
+      { to: '/langfuse', label: 'Langfuse 追踪', hint: '追踪导出与数据范围', icon: Activity },
+      { to: '/mcp-clients', label: 'MCP 客户端', hint: '接入、授权与对话记录', icon: KeyRound },
     ],
   },
 ]

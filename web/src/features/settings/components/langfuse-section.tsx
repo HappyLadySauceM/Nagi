@@ -23,7 +23,7 @@ export function LangfuseSection({ draft, saved, errors, secretInput, clearSecret
   const publicKeyError = errors['Langfuse.PublicKey']
   const secretError = errors.LangfuseSecretKey
   return (
-    <SettingsCard id="langfuse" title="Langfuse 追踪" icon={Activity}
+    <SettingsCard id="langfuse" title="站点与凭据" icon={Activity}
       description="启用后，Nagi 会将追踪数据发送到配置的 Langfuse 站点。保存后对后续运行生效。">
       <fieldset aria-label="Langfuse 配置" disabled={busy} className="space-y-4 py-3">
         {saved ? (

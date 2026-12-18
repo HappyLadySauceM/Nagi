@@ -201,7 +201,7 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		exporter = metadataExporter{SpanExporter: otlp, resource: resource}
 	}
 	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
+		sdktrace.WithBatcher(monitoredExporter{exporter, &exports}),
 		// Identity attributes must reach every span created after the identity is
 		// attached, not only the span that set them, otherwise Langfuse cannot
 		// filter those spans by session/user. The session id is only known after
