@@ -120,7 +120,7 @@ const LeadingNameCallEvidence = "当前正文的句首称呼匹配已配置的�
 func (r GroupParticipationRequest) CorrectionInstructions() string {
 	for _, action := range r.Choices["action"] {
 		if strings.HasPrefix(action, "revise@") {
-			return "\n对照原问题、已送达回答和中间发言，分清收话人、代词指向的讨论对象和需要查记忆的人。原提问者用陈述句纠正机器人刚回答的事实时，选择对应的 revise@候选，即使没再点名或提问。链接等补充材料要核对具体指代。明确转向真人时选 to_other，多个解释同样合理时选 uncertain。纠正本轮回答不代表要求修改长期记忆。"
+			return "\n对照原问题、已送达回答和中间发言，分清收话人、代词指向的讨论对象和需要查记忆的人。原提问者用陈述句纠正机器人刚回答的事实时，选择对应的 revise@候选，即使没再点名或提问。原话给出了与旧答案不同的具体内容，属于更正而非附和。纠正后又用链接、图片等明确指认更正对象，仍属更正，优先绑定直接说明该对象的更正回合；若绑定较早的答案，在 refs 选中间那条更正原话。单纯附和才选 ack，不能仅凭有链接就判为更正。明确转向真人时选 to_other，多个解释同样合理时选 uncertain。更正后再次询问同一对象的同一问题，要求结合刚才的更正重新作答时，选 follow_up@ 并绑定包含更正内容的回合，即使本句重述了完整问题。纠正本轮回答不代表要求修改长期记忆。"
 		}
 	}
 	return ""

@@ -11,6 +11,7 @@ import (
 const (
 	DialogueConflictAddress        = "address_conflict"
 	DialogueConflictCandidate      = "candidate_ambiguous"
+	DialogueConflictMaterial       = "material_ack_conflict"
 	DialogueConflictAwaiting       = "awaiting_input_conflict"
 	DialogueConflictTaskEffect     = "task_effect_conflict"
 	DialogueConflictTaskBinding    = "task_binding_conflict"
@@ -43,13 +44,16 @@ func (review ParticipationReview) Request() contracts.GroupParticipationRequest 
 		req.SubjectInstructions += addressReview
 		req.Instructions += addressReview
 	}
+	if slices.Contains(review.Reasons, DialogueConflictMaterial) {
+		req.Instructions += "\n复核被当作收尾的材料。若它具体指明了提问者刚更正的内容，选择 revise@ 对应回合；若只是在附和、致谢或分享无关内容，不因出现链接或图片而接话。"
+	}
 	if slices.Contains(review.Reasons, DialogueConflictSubject) {
-		const subjectReview = "\n先核对当前问题客观上在问谁的事实，再判断是否还需要历史。历史能协助作答，不能代替明确的个人资料需求。逐一核对每个有证据的讨论对象是否被本轮询问。只被提及而未被问到的人不选；共同询问多人时，检查是否漏了其中任何人。当前发言者询问自己的偏好时选发言者别名和 personal_memory。已绑定的续问省略主语且未明确换人时，核对原任务的 continuation_subjects。当前发言者身份本身不能替换该任务的原主体。单纯问以前说过什么使用 history。无法确认时保持空主体。"
+		const subjectReview = "\n先核对当前问题客观上在问谁的事实，再判断是否还需要历史。历史能协助作答，不能代替明确的个人资料需求。逐一核对每个有证据的讨论对象是否被本轮询问。只被提及而未被问到的人不选；共同询问多人时，检查是否漏了其中任何人。当前发言者询问自己的偏好时选发言者别名和 personal_memory。若首判为新查询但无法确定主体，核对是否在更正后重问同一对象的同一问题。确有依赖时用 follow_up@ 绑定包含更正的回合，否则不沿用旧对象。已绑定的续问省略主语且未明确换人时，核对原任务的 continuation_subjects。当前发言者身份本身不能替换该任务的原主体。单纯问以前说过什么使用 history。无法确认时保持空主体。"
 		req.SubjectInstructions += subjectReview
 		req.Instructions += subjectReview
 	}
 	if slices.Contains(review.Reasons, DialogueConflictTaskBinding) {
-		const bindingReview = "\n本轮问的是已明确指向人物的个人资料。只有原请求或已送达答复确实提供当前所需的对象、范围、未答问题或其他条件时，才绑定原任务，并在 refs 选择该证据。普通交谈产生的已送达回执只能证实听者。无需原任务就能理解本轮问题时选 new_to_bot。"
+		const bindingReview = "\n本轮问的是已明确指向人物的个人资料。只有原请求或已送达答复确实提供当前所需的对象、范围、更正内容、未答问题或其他条件时，才绑定原任务，并在 refs 选择该证据。普通交谈产生的已送达回执只能证实听者。无需原任务就能理解本轮问题时选 new_to_bot。"
 		req.EvidenceInstructions = "refs 必须包含当前触发。若仍绑定原任务，另一条优先选择实际提供当前所需条件的原请求或已送达答复（" +
 			strings.Join(review.TaskBindingRefs, "、") + "）。仅能证明机器人刚回过话的消息不能用作任务依赖。若没有原任务依赖，按新请求选择本轮证据。"
 		req.SubjectInstructions += bindingReview
@@ -101,7 +105,13 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 	}
 	unprovenRedirect := first.Action == "to_other" && !address.group &&
 		(address.recentListener || !concreteOther && recentParticipation(candidates))
-	if dialogueSubjectsConflict(in, index, first, bound, address) {
+	// 新查询缺少主体时，已有同一发言人的资料问答只能用于复核，不能直接继承其主体。
+	recheckContinuation := first.Action == "new_to_bot" && first.SubjectResolution == domain.SubjectAmbiguous &&
+		!address.other && !address.group && slices.ContainsFunc(candidates, func(c participationCandidate) bool {
+		return c.current && c.ReplyID != "" && len(c.memorySubjects) > 0 &&
+			participationMessageByID(in.Messages[:index], c.SourceID).Sender == in.Messages[index].Sender
+	})
+	if recheckContinuation || dialogueSubjectsConflict(in, index, first, bound, address) {
 		plan.Reasons = append(plan.Reasons, DialogueConflictSubject)
 	} else if !address.other && !address.group {
 		if status, subjects := resolvedDialogueSubjects(in, index, first, bound); status == domain.SubjectResolved {
@@ -138,6 +148,12 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 				(first.Action == "ack" || first.Action == "uncertain") && (candidate.State == "awaiting_input" || candidate.State == "generating" ||
 					candidate.Kind == "clarification" || candidate.Kind == "confirmation" || candidate.Kind == "material" || candidate.Kind == "invitation"))
 		})
+		if first.Action == "ack" && recentParticipation(candidates) {
+			text := strings.ToLower(in.Messages[index].Text)
+			if len(in.CurrentImage) > 0 || strings.Contains(text, "https://") || strings.Contains(text, "http://") {
+				plan.Reasons = append(plan.Reasons, DialogueConflictMaterial)
+			}
+		}
 		if awaiting {
 			plan.Reasons = append(plan.Reasons, DialogueConflictAwaiting)
 		}

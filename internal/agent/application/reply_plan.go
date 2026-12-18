@@ -99,7 +99,7 @@ func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
 	if p.ReadOnlyFallback {
 		w.WriteString("请根据当前原话区分收话人和问题所指的人。点名助手时，另一个被提及的人可能是查询对象。有歧义先澄清。只能回答或只读查询，不能声称已执行操作。\n")
 	}
-	w.WriteString("当前发言人的明确要求和更正优先。只有收到确认写入成功的结果时，才能说已保存记忆。\n")
+	w.WriteString("以当前发言人的明确要求确定任务范围。只有收到确认写入成功的结果时，才能说已保存记忆。\n")
 
 	switch p.ReplyStyle {
 	case intentdomain.ReplyStyleCompleteTask:
@@ -132,8 +132,9 @@ func writeReplyPlan(w *strings.Builder, p *intentdomain.ReplyPlan) {
 	if len(p.TaskMaterials) == 0 {
 		w.WriteString("以当前请求为本轮任务，只有与当前问题直接相关的证据可用。\n")
 	}
-	if p.Action == "revise" {
-		w.WriteString("以当前发言人明确纠正的原话为准，旧答复和记忆与之冲突时采用最新更正。没有确认写入时不要声称已经保存。\n")
+	if p.Action == "revise" || p.Action == "follow_up" || p.Action == "answer" {
+		w.WriteString("结合发言人补充的原话理解指代。链接承接前文已给出的名称时，在答复中说出该名称，不再索要名称或截图。无法打开链接时不要声称已核实页面。\n")
+		w.WriteString("转述他人偏好时只复述发言人明确说出的内容，用简短措辞标明来源。例如旧答是喜欢甲，群友说他其实喜欢乙，就答“听你说，他喜欢乙”。不要自行加上“不喜欢甲”或“不是甲”，即使先前机器人这么说过。只有明确询问旧说法时才比较两者。\n")
 	}
 	if p.NeedsInformation("history") || p.NeedsInformation("personal_memory") || p.NeedsInformation("group_memory") {
 		w.WriteString("仅凭现有证据回答额外事实。个人事实必须与当前询问的主体对应，区分本人自述、观察和推断。证据缺失、主体不明或事实无法核实时，简洁说明这一点。\n")

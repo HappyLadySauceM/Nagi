@@ -219,7 +219,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	}{in, domain.DialogueVersion, candidates, subjects, hints})
 	req := contracts.GroupParticipationRequest{State: state, TriggerID: in.TriggerID,
 		Choices: GroupParticipationChoices(), Instructions: GroupParticipationPrompt,
-		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
+		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。若链接、代词或追问依赖原提问者中途的更正或补充，额外证据优先选那条原话，不要重复选择自动恢复的消息。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	req.Turns = make(map[string]string)
 	if index >= 0 {
 		req.MentionSpans = in.Messages[index].mentionSpans
@@ -819,7 +819,7 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 					{RowID: reply.rowID, MessageID: reply.PlatformMessageID, SenderID: reply.senderID, Role: "delivered_invitation"},
 				}
 			} else {
-				p.TaskMaterials = replyTaskMaterials(in, *bound)
+				p.TaskMaterials = replyTaskMaterials(in, *bound, wire.Refs, index)
 			}
 			for _, material := range p.TaskMaterials {
 				for _, message := range in.Messages[:index] {
@@ -867,7 +867,7 @@ func bindPartialAnswer(in RelationShadowInput, triggerIndex int, result *domain.
 	return len(result.TaskMaterials) != 0
 }
 
-func replyTaskMaterials(in RelationShadowInput, bound participationCandidate) []domain.ReplyMaterial {
+func replyTaskMaterials(in RelationShadowInput, bound participationCandidate, refs []string, triggerIndex int) []domain.ReplyMaterial {
 	boundSource := participationMessageByID(in.Messages, bound.SourceID)
 	for _, interaction := range slices.Concat(in.Interactions, in.RecentExpired) {
 		if !slices.ContainsFunc(interaction.Turns, func(turn RelationShadowTurn) bool {
@@ -902,6 +902,17 @@ func replyTaskMaterials(in RelationShadowInput, bound participationCandidate) []
 			}
 			if turn.ReplyID == bound.ReplyID {
 				materials = append(materials, domain.ReplyMaterial{RowID: reply.rowID, MessageID: reply.PlatformMessageID, SenderID: reply.senderID, Role: "delivered_reply"})
+				trigger := in.Messages[triggerIndex]
+				// 绑定较早答复时，只补入语义判定明确引用的同一提问者后续原话。
+				if in.HistoryAllowed && trigger.senderID > 0 && trigger.senderID == boundSource.senderID && reply.rowID > 0 {
+					for _, item := range in.Messages[:triggerIndex] {
+						if item.rowID > reply.rowID && item.rowID < trigger.rowID && item.senderID == trigger.senderID &&
+							item.PlatformMessageID != 0 && !item.TextTruncated && !item.QQ.Incomplete &&
+							strings.TrimSpace(item.Text) != "" && slices.Contains(refs, item.ID) {
+							materials = append(materials, domain.ReplyMaterial{RowID: item.rowID, MessageID: item.PlatformMessageID, SenderID: item.senderID, Role: "supplement"})
+						}
+					}
+				}
 				break
 			}
 		}
