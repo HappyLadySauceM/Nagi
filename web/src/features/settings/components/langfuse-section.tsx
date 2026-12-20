@@ -47,13 +47,6 @@ export function LangfuseSection({ draft, saved, errors, secretInput, clearSecret
             onChange={(exportRawContent) => update({ exportRawContent })}
           />
         </div>
-        <div className="space-y-2" data-field="Langfuse.Environment">
-          <Label htmlFor="langfuse-environment">追踪环境</Label>
-          <Input id="langfuse-environment" placeholder="留空使用 default" value={draft?.environment ?? ''}
-            aria-invalid={Boolean(errors['Langfuse.Environment'])}
-            onChange={(event) => update({ environment: event.currentTarget.value })} />
-          {errors['Langfuse.Environment'] && <p role="alert" className="text-meta text-destructive">{errors['Langfuse.Environment']}</p>}
-        </div>
         <div className="space-y-2" data-field="Langfuse.BaseURL">
           <Label htmlFor="langfuse-base-url">Langfuse 站点地址</Label>
           <Input id="langfuse-base-url" type="url" value={draft?.baseURL ?? ''} placeholder="https://langfuse.example.org"

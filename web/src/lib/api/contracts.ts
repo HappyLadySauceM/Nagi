@@ -302,7 +302,6 @@ export interface SettingsLangfuse {
   enabled: boolean
   baseURL: string
   publicKey: string
-  environment: string
   exportRawContent: boolean
   secretKeyConfigured: boolean
 }

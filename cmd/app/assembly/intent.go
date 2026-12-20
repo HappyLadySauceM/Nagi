@@ -357,7 +357,6 @@ func buildLangfuseCallback(cfg observability.Config, logger *slog.Logger, provid
 		BaseURL:       cfg.BaseURL,
 		PublicKey:     cfg.PublicKey,
 		SecretKey:     cfg.SecretKey,
-		Environment:   cfg.Environment,
 		RedactContent: !cfg.ExportRawContent,
 	})
 	if err != nil {

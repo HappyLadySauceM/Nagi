@@ -643,15 +643,14 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			attribute.String("nagi.memory.hits", memoryHitsJSON(memories)),
 		)
 	}
-	truncated := false
-	// Bounded JSON keeps the payload below the exporter truncation limit;
-	// truncated JSON would break the Langfuse session transcript. The payload
-	// is still written when content export is off, as a redaction placeholder.
-	// 有界 JSON 保证载荷低于导出截断阈值；截断的 JSON 会破坏会话 transcript。
-	// 关闭正文导出时仍写入占位值，避免观测内容留空。
-	if payload, clipped, jsonErr := traceMessagesJSON(messages); jsonErr == nil && payload != "" {
-		truncated = clipped
-		observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.input", json.RawMessage(payload))
+	if observability.ContentEnabled() {
+		// Web context is added after prompt assembly. Eino records each model turn including media.
+		// 网页摘录在组装提示后加入。每轮含媒体的模型输入由 Eino 回调记录。
+		input := make([]domain.ChatMessage, len(runtimeMessages))
+		for i, message := range runtimeMessages {
+			input[i] = domain.ChatMessage{Role: message.Role, Content: message.Content}
+		}
+		observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.input", input)
 	}
 	// Tool runs are reported by the guard through the run context, so the
 	// runtime contract stays free of plugin types.
@@ -894,14 +893,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if len(result.ToolRuns) > 0 {
 		genSpan.SetAttributes(attribute.String("nagi.agent.tool_summary", toolSummaryJSON(result.ToolRuns)))
 	}
-	if payload, clipped, jsonErr := traceReplyJSON(result.Text); jsonErr == nil && payload != "" {
-		truncated = truncated || clipped
-		observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.output", json.RawMessage(payload))
-	}
-	// The marker distinguishes "the model said only this much" from "the traced
-	// payload was clipped".
-	// 该标记用于区分"模型只说了这么多"与"追踪载荷被裁剪"。
-	genSpan.SetAttributes(attribute.Bool("nagi.trace.truncated", truncated))
+	observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.output", []domain.ChatMessage{{Role: "assistant", Content: result.Text}})
 	genSpan.End()
 
 	sendAttempted := false
@@ -1855,99 +1847,6 @@ func (r *Replier) send(ctx context.Context, task intentdomain.Task, segments []o
 		return sender.SendGroupMessageReceipt(ctx, obdomain.GroupID(task.TargetID), segments...)
 	}
 	return sender.SendPrivateMessageReceipt(ctx, obdomain.UserID(task.TargetID), segments...)
-}
-
-// maxTraceMessages bounds how many chat messages are exported to the trace;
-// the system prompt plus the newest turns is enough to explain one reply.
-// maxTraceMessages 限制导出到 trace 的消息条数；系统提示加最近若干轮足以解释一次回复。
-const maxTraceMessages = 12
-
-// maxTraceMessageRunes bounds one exported message body.
-// maxTraceMessageRunes 限制单条导出消息的长度。
-const maxTraceMessageRunes = 600
-
-// maxTracePayloadBytes keeps the rendered prompt below the observability cap,
-// with headroom for the JSON envelope. Chinese text costs three bytes per rune,
-// so a rune budget alone would overflow the cap and replace the whole prompt
-// with a truncation marker.
-// maxTracePayloadBytes 让渲染后的 prompt 保持在可观测上限之内，并为 JSON 结构留出余量。
-// 中文每字约三字节，只按字数设限会超出上限，导致整份 prompt 被替换为截断标记。
-const maxTracePayloadBytes = observability.MaxObservationBytes - 1024
-
-// traceMessagesJSON renders the prompt as a JSON message array for Langfuse.
-// The payload is bounded by both message count and bytes: an oversized document
-// would be replaced by the exporter, hiding the very prompt that explains the
-// reply.
-// traceMessagesJSON 把 prompt 渲染成 Langfuse 使用的 JSON 消息数组。
-// 载荷同时受条数与字节预算约束：超限文档会被导出层整体替换，
-// 恰好隐藏了用于解释本次回复的 prompt。
-func traceMessagesJSON(messages []domain.ChatMessage) (string, bool, error) {
-	if len(messages) == 0 {
-		return "", false, nil
-	}
-	start := 0
-	truncated := false
-	if len(messages) > maxTraceMessages {
-		start = len(messages) - (maxTraceMessages - 1)
-		truncated = true
-	}
-	trimmed := make([]domain.ChatMessage, 0, maxTraceMessages)
-	if start > 0 && messages[0].Role == "system" {
-		clipped, cut := clipChatMessage(messages[0])
-		trimmed = append(trimmed, clipped)
-		truncated = truncated || cut
-	}
-	for _, message := range messages[start:] {
-		clipped, cut := clipChatMessage(message)
-		trimmed = append(trimmed, clipped)
-		truncated = truncated || cut
-	}
-	payload, err := json.Marshal(trimmed)
-	if err != nil {
-		return "", truncated, fmt.Errorf("agent: marshal trace input: %w", err)
-	}
-	// Drop the oldest turns until the document fits. The system prompt and the
-	// newest message are always kept: they explain personality and the reply.
-	// 从最旧的轮次开始丢弃直到文档符合预算；系统提示与最新消息始终保留，
-	// 它们分别解释人格与本次回复。
-	for len(payload) > maxTracePayloadBytes {
-		drop := 0
-		minimum := 1
-		if trimmed[0].Role == "system" {
-			drop = 1
-			minimum = 2
-		}
-		if len(trimmed) <= minimum {
-			break
-		}
-		trimmed = append(trimmed[:drop], trimmed[drop+1:]...)
-		truncated = true
-		if payload, err = json.Marshal(trimmed); err != nil {
-			return "", truncated, fmt.Errorf("agent: marshal trace input: %w", err)
-		}
-	}
-	return string(payload), truncated, nil
-}
-
-// traceReplyJSON renders one assistant reply as a JSON message array.
-// traceReplyJSON 把一条助手回复渲染成 JSON 消息数组。
-func traceReplyJSON(text string) (string, bool, error) {
-	clipped, truncated := clipChatMessage(domain.ChatMessage{Role: "assistant", Content: text})
-	payload, err := json.Marshal([]domain.ChatMessage{clipped})
-	if err != nil {
-		return "", truncated, fmt.Errorf("agent: marshal trace output: %w", err)
-	}
-	return string(payload), truncated, nil
-}
-
-// clipChatMessage truncates one message body and reports whether it was cut.
-// clipChatMessage 截断单条消息正文并报告是否发生裁剪。
-func clipChatMessage(message domain.ChatMessage) (domain.ChatMessage, bool) {
-	if utf8.RuneCountInString(message.Content) <= maxTraceMessageRunes {
-		return message, false
-	}
-	message.Content = string([]rune(message.Content)[:maxTraceMessageRunes]) + "…"
-	return message, true
 }
 
 // toolRunSummary is the compact per-run tool record written to the trace.

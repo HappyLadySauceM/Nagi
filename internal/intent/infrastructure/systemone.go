@@ -170,8 +170,6 @@ func (c *SystemOneClient) Decide(ctx context.Context, in domain.Input) (domain.C
 		span.SetAttributes(
 			attribute.String("langfuse.observation.metadata.prompt_rendered_hash", prompt.RenderedHash),
 			attribute.String("langfuse.observation.metadata.prompt_layers", string(layerJSON)),
-			attribute.String("langfuse.observation.type", "generation"),
-			attribute.String("langfuse.observation.model.name", c.cfg.Model),
 			attribute.String("langfuse.observation.metadata.prompt_source", prompt.Source),
 			attribute.Int("langfuse.observation.metadata.prompt_version", prompt.Version),
 			attribute.String("langfuse.observation.metadata.prompt_template_hash", templateHash),
@@ -204,6 +202,8 @@ func (c *SystemOneClient) ask(ctx context.Context, state any, wireQuestions map[
 	if err != nil {
 		return nil, domain.Classification{}, fmt.Errorf("systemone: encode request: %w", err)
 	}
+	ctx, generation := startIntentModel(ctx, c.cfg.Model, body)
+	defer generation.End()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, domain.Classification{}, fmt.Errorf("systemone: build request: %w", err)
@@ -239,7 +239,7 @@ func (c *SystemOneClient) ask(ctx context.Context, state any, wireQuestions map[
 		Answers map[string]json.RawMessage `json:"answers"`
 		Usage   json.RawMessage            `json:"usage"`
 	}
-	if err := decodeSemanticResponse(resp.Body, &parsed, strict); err != nil {
+	if err := decodeSemanticResponse(ctx, resp.Body, &parsed, strict); err != nil {
 		return nil, attempt, fmt.Errorf("systemone: decode response: %w", err)
 	}
 	attempt.Usage = parseSemanticUsage(parsed.Usage)

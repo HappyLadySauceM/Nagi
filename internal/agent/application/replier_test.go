@@ -19,7 +19,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -683,41 +682,54 @@ func TestReplierKeepsHistoryWithoutMessageID(t *testing.T) {
 	}
 }
 
-// TestTraceMessagesJSONIsBoundedAndValid verifies the exported payload stays
-// valid JSON within the exporter truncation limit.
-// TestTraceMessagesJSONIsBoundedAndValid 验证导出载荷在截断阈值内仍是合法 JSON。
-func TestTraceMessagesJSONIsBoundedAndValid(t *testing.T) {
-	messages := []agentdomain.ChatMessage{{Role: "system", Content: "系统提示"}}
-	for i := 0; i < 40; i++ {
-		messages = append(messages, agentdomain.ChatMessage{Role: "user", Content: strings.Repeat("长", 2000)})
+func TestAgentTraceMatchesRuntimeMessages(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	defer provider.Shutdown(t.Context())
+	defer otel.SetTracerProvider(otel.GetTracerProvider())
+	defer observability.SetContentExport(observability.ContentEnabled())
+	otel.SetTracerProvider(provider)
+	observability.SetContentExport(true)
+	fake := &fakeRuntime{text: strings.Repeat("回复", 400)}
+	r := newReplier(t, fake, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	history := make([]intentdomain.Message, 16)
+	for i := range history {
+		history[i] = intentdomain.Message{MessageID: int64(4000 + i), SenderID: 200, Text: fmt.Sprintf("第%d轮", i)}
 	}
-	payload, truncated, err := traceMessagesJSON(messages)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
+	task := groupTaskForAgent()
+	task.Message.Text = strings.Repeat("完整问题", 800)
+	if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+		t.Fatal(err)
 	}
-	if !truncated {
-		t.Fatal("dropping or clipping messages must mark the payload as truncated")
+	if len(fake.req.Messages) <= 12 {
+		t.Fatalf("expected long history, got %d messages", len(fake.req.Messages))
 	}
-	// Chinese text costs three bytes per rune, so the rune budget alone would
-	// overflow the exporter cap and replace the whole prompt with a marker.
-	// 中文每字三字节，只看字数会超出导出上限，令整份 prompt 被替换成标记。
-	if len(payload) > maxTracePayloadBytes {
-		t.Fatalf("payload too large: %d bytes", len(payload))
-	}
-	var decoded []agentdomain.ChatMessage
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
-		t.Fatalf("payload must stay valid JSON: %v", err)
-	}
-	if len(decoded) >= maxTraceMessages || len(decoded) < 2 {
-		t.Fatalf("messages = %d, want a bounded set that keeps system and the newest turn", len(decoded))
-	}
-	if decoded[0].Role != "system" {
-		t.Fatalf("system prompt must be kept first: %+v", decoded[0])
-	}
-	for _, message := range decoded {
-		if utf8.RuneCountInString(message.Content) > maxTraceMessageRunes+1 {
-			t.Fatalf("message not clipped: %d runes", utf8.RuneCountInString(message.Content))
+	values := map[string][]agentdomain.ChatMessage{}
+	for _, span := range recorder.Ended() {
+		if span.Name() != "nagi.agent.run" {
+			continue
 		}
+		for _, attr := range span.Attributes() {
+			if attr.Key == "langfuse.observation.input" || attr.Key == "langfuse.observation.output" {
+				var messages []agentdomain.ChatMessage
+				if err := json.Unmarshal([]byte(attr.Value.AsString()), &messages); err != nil {
+					t.Fatal(err)
+				}
+				values[string(attr.Key)] = messages
+			}
+		}
+	}
+	input := values["langfuse.observation.input"]
+	if len(input) != len(fake.req.Messages) {
+		t.Fatalf("message count = %d, want %d", len(input), len(fake.req.Messages))
+	}
+	for i, m := range fake.req.Messages {
+		if input[i].Role != m.Role || input[i].Content != m.Content {
+			t.Fatalf("message %d differs from runtime", i)
+		}
+	}
+	if output := values["langfuse.observation.output"]; len(output) != 1 || output[0].Content != fake.text {
+		t.Fatal("incomplete reply")
 	}
 }
 
@@ -768,31 +780,8 @@ func TestReplierAttributesGenerationMetadata(t *testing.T) {
 	if _, ok := attrs["langfuse.observation.model.name"]; ok {
 		t.Fatal("the run span must not carry a model attribute that infers a generation")
 	}
-	if attrs["nagi.trace.truncated"] != "false" {
-		t.Fatalf("truncated = %q, want false", attrs["nagi.trace.truncated"])
-	}
 	if _, ok := attrs["langfuse.observation.usage_details"]; ok {
 		t.Fatal("model usage belongs to the Eino callback, not the run span")
-	}
-}
-
-// TestTraceMessagesJSONMarksSmallPayloadsUncut verifies ordinary prompts are
-// not reported as truncated.
-// TestTraceMessagesJSONMarksSmallPayloadsUncut 验证普通 prompt 不会被标记为裁剪。
-func TestTraceMessagesJSONMarksSmallPayloadsUncut(t *testing.T) {
-	payload, truncated, err := traceMessagesJSON([]agentdomain.ChatMessage{
-		{Role: "system", Content: "系统提示"},
-		{Role: "user", Content: "你好"},
-	})
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if truncated {
-		t.Fatal("small payload must not be marked truncated")
-	}
-	var decoded []agentdomain.ChatMessage
-	if err := json.Unmarshal([]byte(payload), &decoded); err != nil || len(decoded) != 2 {
-		t.Fatalf("payload = %q err=%v", payload, err)
 	}
 }
 

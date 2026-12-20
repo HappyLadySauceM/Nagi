@@ -1,17 +1,36 @@
 package infrastructure
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"sync/atomic"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 )
 
 const maxSemanticResponseBytes = 1 << 20
 
-func decodeSemanticResponse(r io.Reader, out any, strict bool) error {
+func decodeSemanticResponse(ctx context.Context, r io.Reader, out any, strict bool) error {
+	var body json.RawMessage
+	if err := readSemanticResponse(r, &body, strict); err != nil {
+		return err
+	}
+	observability.RecordObservationSecure(ctx, trace.SpanFromContext(ctx), "langfuse.observation.output", body)
+	return json.Unmarshal(body, out)
+}
+
+func startIntentModel(ctx context.Context, model string, body []byte) (context.Context, trace.Span) {
+	ctx, span := observability.StartGeneration(ctx, "nagi.intent.model", model)
+	observability.RecordObservationSecure(ctx, span, "langfuse.observation.input", json.RawMessage(body))
+	return ctx, span
+}
+
+func readSemanticResponse(r io.Reader, out *json.RawMessage, strict bool) error {
 	if !strict {
 		return json.NewDecoder(io.LimitReader(r, maxSemanticResponseBytes)).Decode(out)
 	}
@@ -25,7 +44,8 @@ func decodeSemanticResponse(r io.Reader, out any, strict bool) error {
 	if len(body) == 0 || !json.Valid(body) {
 		return errors.New("invalid semantic response JSON")
 	}
-	return json.Unmarshal(body, out)
+	*out = body
+	return nil
 }
 
 type semanticWireUsage struct {

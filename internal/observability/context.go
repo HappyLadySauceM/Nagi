@@ -340,14 +340,11 @@ func withBaggageValues(ctx context.Context, values map[string]string) context.Co
 
 // identityProcessor copies identity baggage onto every started span.
 // identityProcessor 把身份 baggage 复制到每个新开始的 span 上。
-type identityProcessor struct{ environment string }
+type identityProcessor struct{}
 
 // OnStart implements sdktrace.SpanProcessor.
 // OnStart 实现 sdktrace.SpanProcessor。
-func (p identityProcessor) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
-	if p.environment != "" {
-		span.SetAttributes(attribute.String("langfuse.environment", p.environment))
-	}
+func (identityProcessor) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
 	if prompt, ok := ctx.Value(promptTraceKey{}).(PromptTrace); ok {
 		for _, attr := range span.Attributes() {
 			if attr.Key == "langfuse.observation.type" && attr.Value.AsString() == "generation" {

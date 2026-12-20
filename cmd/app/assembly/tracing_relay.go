@@ -236,7 +236,7 @@ func tracingFingerprint(cfg observability.Config, enabled bool) string {
 		return "off"
 	}
 	return strings.Join([]string{
-		cfg.BaseURL, cfg.PublicKey, cfg.SecretKey, cfg.Environment,
+		cfg.BaseURL, cfg.PublicKey, cfg.SecretKey,
 		strconv.FormatBool(cfg.ExportRawContent), strconv.FormatBool(cfg.MetadataOnly), strconv.FormatBool(cfg.Dashboard),
 	}, "\n")
 }

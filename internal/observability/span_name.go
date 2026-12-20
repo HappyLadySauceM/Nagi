@@ -39,7 +39,8 @@ func safeSpanName(span sdktrace.ReadOnlySpan) string {
 		return einoSpanName(name, spanString(span, einoComponentKey))
 	}
 	switch name {
-	case RelationShadowCaptureSpan, "nagi.startup", "nagi.message.receive", "nagi.ingress.scope", "nagi.message.persist",
+	case "nagi.memory.extract.verify", "nagi.memory.route", "nagi.memory.image", "nagi.memory.compare", "nagi.memory.portrait", "nagi.memory.index",
+		"nagi.conversation.digest", "nagi.intent.model", RelationShadowCaptureSpan, "nagi.startup", "nagi.message.receive", "nagi.ingress.scope", "nagi.message.persist",
 		"nagi.message.process", "nagi.message.finalize", "nagi.agent.run", "nagi.response.validate",
 		"nagi.outbound.reserve", "nagi.onebot.send", "nagi.intent.classify", "nagi.intent.load_context",
 		"nagi.media.archive", "nagi.memory.rewrite", "nagi.memory.extract.model", "nagi.memory.rewrite.model", "nagi.memory.maintenance.model", "nagi.memory.core.load", "nagi.memory.lookup":

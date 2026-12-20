@@ -119,7 +119,7 @@ func resolveTracing(settings *settingsapp.Service, logger *slog.Logger) (observa
 		return observability.Config{}, false
 	}
 	return observability.Config{BaseURL: saved.BaseURL, PublicKey: saved.PublicKey, SecretKey: secretKey,
-		Environment: saved.Environment, Dashboard: true,
+		Dashboard:        true,
 		ExportRawContent: saved.ExportRawContent, MetadataOnly: !saved.ExportRawContent}, true
 }
 

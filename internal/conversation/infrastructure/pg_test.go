@@ -6,6 +6,7 @@ package infrastructure
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -201,7 +202,14 @@ func TestQQIngressWorkerOTLP(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		body, err := io.ReadAll(r.Body)
+		reader, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer reader.Close()
+		body, err := io.ReadAll(reader)
 		var payload collector.ExportTraceServiceRequest
 		if err != nil || proto.Unmarshal(body, &payload) != nil {
 			t.Error("invalid OTLP protobuf")

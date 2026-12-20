@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	intentdomain "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
 	"github.com/HappyLadySauceM/Nagi/internal/memory/domain"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type panicResolver struct{}
@@ -44,6 +44,8 @@ func TestModelExtractorRejectsOverBudgetBeforeResolve(t *testing.T) {
 }
 
 func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
+	defer observability.SetContentExport(observability.ContentEnabled())
+	observability.SetContentExport(true)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Reasoning string `json:"reasoning_effort"`
@@ -101,9 +103,12 @@ func TestExtractionGenerationRecordsFrozenPrompt(t *testing.T) {
 		values := make(map[string]string)
 		for _, attr := range span.Attributes() {
 			values[string(attr.Key)] = attr.Value.Emit()
-			if strings.Contains(attr.Value.Emit(), "仅本地验收正文") {
+			if attr.Key != "langfuse.observation.input" && strings.Contains(attr.Value.Emit(), "仅本地验收正文") {
 				t.Fatal("chat content leaked into prompt metadata")
 			}
+		}
+		if !strings.Contains(values["langfuse.observation.input"], "仅本地验收正文") || !strings.Contains(values["langfuse.observation.input"], "版本 3 的抽取提示") || !strings.Contains(values["langfuse.observation.output"], "candidates") {
+			t.Fatal("incomplete model observation")
 		}
 		if values["langfuse.observation.metadata.prompt_system_hash"] != intentdomain.PromptTextHash("版本 3 的抽取提示"+learningInstructions+topicInstructions()) ||
 			values["langfuse.observation.metadata.prompt_rendered_hash"] != "rendered-v3" ||

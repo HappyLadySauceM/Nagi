@@ -278,10 +278,9 @@ func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.In
 				"error: tool result too large")
 		}
 		if descriptor.Multimodal {
-			if scope.Record != nil {
-				scope.Record(contracts.ToolRun{ToolID: descriptor.ID, Status: StatusOK, Duration: time.Since(started), Bytes: len(result)})
+			if _, err := finish(ctx, span, scope, descriptor, started, StatusOK, len(result), result); err != nil {
+				return "", err
 			}
-			span.SetAttributes(attribute.String("nagi.tool_status", StatusOK), attribute.Int("nagi.tool_bytes", len(result)))
 			if auditErr := auditcontracts.FinishEvent(ctx, auditEvent, "succeeded", "", map[string]any{
 				"status": StatusOK, "bytes": len(result), "media_result": true,
 			}); auditErr != nil {
