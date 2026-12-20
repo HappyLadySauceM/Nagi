@@ -673,3 +673,11 @@ it('opens a conversation chronologically and distinguishes summaries from opted-
   fireEvent.click(screen.getByRole('button', { name: '删除' }))
   expect(await screen.findByText(/将永久删除此客户端/)).toBeVisible()
 })
+
+it('does not reserve the split view when there are no MCP clients', async () => {
+  mockedRequest.mockResolvedValue([])
+  renderPage(undefined, McpAccessSection)
+  await screen.findByText('暂无 MCP 客户端')
+  expect(screen.queryByRole('complementary')).toBeNull()
+  expect(screen.getByRole('button', { name: '新建客户端' })).toBeEnabled()
+})
