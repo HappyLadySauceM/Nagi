@@ -112,6 +112,8 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err
 	}
+	ctx, generation := startIntentModel(ctx, modelhttp.OpenAIDecisionsModel, body)
+	defer generation.End()
 	request, err := http.NewRequestWithContext(context.WithValue(ctx, decisionsRequestKey{}, true), http.MethodPost, modelhttp.OpenAIDecisionsEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, domain.SemanticUsage{}, err
@@ -133,7 +135,7 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 		Answers json.RawMessage `json:"answers"`
 		Usage   json.RawMessage `json:"usage"`
 	}
-	if err := decodeSemanticResponse(response.Body, &result, true); err != nil {
+	if err := decodeSemanticResponse(ctx, response.Body, &result, true); err != nil {
 		return nil, domain.SemanticUsage{}, contracts.ErrParticipationInvalidAnswer
 	}
 	usage := parseSemanticUsage(result.Usage)

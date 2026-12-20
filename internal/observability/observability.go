@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -40,25 +39,11 @@ type Config struct {
 	ExportRawContent bool
 	MetadataOnly     bool
 	Dashboard        bool
-	// Environment labels the deployment; empty omits the resource attribute.
-	// Environment 标记部署环境；为空时不写该资源属性。
-	Environment string
 }
 
 // exportRawContent follows the saved console setting.
 // exportRawContent 遵循已保存的控制台正文开关。
 var exportRawContent atomic.Bool
-
-// maxContentRunes bounds one exported body so a long reply cannot bloat a trace.
-// maxContentRunes 限制单段导出正文长度，避免超长回复撑大 trace。
-const maxContentRunes = 8192
-
-// MaxObservationBytes bounds one structured input/output payload. Callers that
-// build JSON themselves should stay below it so the payload is not replaced by
-// a truncation marker.
-// MaxObservationBytes 限制单份结构化输入/输出载荷的大小。自行构造 JSON 的调用方
-// 应保持在此预算内，避免载荷被整体替换为截断标记。
-const MaxObservationBytes = 8192
 
 // ContentEnabled reports whether raw bodies may be exported, letting callers
 // skip building a payload that would be discarded.
@@ -74,9 +59,6 @@ func SetContentExport(enabled bool) { exportRawContent.Store(enabled) }
 func RecordContent(span trace.Span, key, value string) {
 	if span == nil || value == "" || !exportRawContent.Load() {
 		return
-	}
-	if utf8.RuneCountInString(value) > maxContentRunes {
-		value = string([]rune(value)[:maxContentRunes]) + "…(truncated)"
 	}
 	span.SetAttributes(attribute.String(key, value))
 }
@@ -103,12 +85,6 @@ func RecordObservation(span trace.Span, key string, value any) {
 		// 无法渲染的载荷绝不能破坏 span；标记保证文档仍是合法 JSON。
 		span.SetAttributes(attribute.String(key, `{"unserializable":true}`))
 		return
-	}
-	if len(payload) > MaxObservationBytes {
-		// Truncating JSON would produce an invalid document; replace it with a
-		// marker that still tells the reader how much was dropped.
-		// 截断 JSON 会产生非法文档；改为写入仍能说明丢弃大小的标记。
-		payload = []byte(fmt.Sprintf(`{"truncated":true,"bytes":%d}`, len(payload)))
 	}
 	span.SetAttributes(attribute.String(key, string(payload)))
 }
@@ -159,6 +135,9 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		otlptracehttp.WithURLPath(endpoint.Path),
 		otlptracehttp.WithHeaders(headers),
 	}
+	if cfg.Dashboard && cfg.ExportRawContent && !cfg.MetadataOnly {
+		opts = append(opts, otlptracehttp.WithCompression(otlptracehttp.GzipCompression), otlptracehttp.WithMaxRequestSize(0))
+	}
 	if cfg.Dashboard || cfg.MetadataOnly {
 		if (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Hostname() == "" ||
 			endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
@@ -177,9 +156,6 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		semconv.ServiceName("nagi"),
 		semconv.ServiceVersion(version.Version),
 	}
-	if cfg.Environment != "" {
-		attrs = append(attrs, attribute.String("deployment.environment", cfg.Environment))
-	}
 	resource := sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...)
 	if !cfg.MetadataOnly && !cfg.Dashboard {
 		resource, err = sdkresource.Merge(sdkresource.Default(), sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...))
@@ -195,8 +171,16 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 	if cfg.MetadataOnly {
 		exporter = metadataExporter{SpanExporter: otlp, resource: resource}
 	}
+	exporter = monitoredExporter{exporter, &exports}
+	if cfg.ExportRawContent && !cfg.MetadataOnly {
+		exporter = contentBatchExporter{exporter}
+	}
+	limits := sdktrace.NewSpanLimits()
+	limits.AttributeValueLengthLimit = -1
+	limits.AttributeCountLimit = -1
 	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(monitoredExporter{exporter, &exports}),
+		sdktrace.WithRawSpanLimits(limits),
+		sdktrace.WithBatcher(exporter),
 		// Identity attributes must reach every span created after the identity is
 		// attached, not only the span that set them, otherwise Langfuse cannot
 		// filter those spans by session/user. The session id is only known after
@@ -204,7 +188,7 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		// 身份属性必须落到身份附加之后创建的每个 span，而不只是最先设置它的 span，
 		// 否则 Langfuse 无法按会话/用户过滤这些 span。会话 ID 只在落库后才知道，
 		// 因此只出现在根 span 及其后的 span 上。
-		sdktrace.WithSpanProcessor(identityProcessor{environment: cfg.Environment}),
+		sdktrace.WithSpanProcessor(identityProcessor{}),
 		sdktrace.WithResource(resource),
 	)
 	otel.SetTracerProvider(provider)

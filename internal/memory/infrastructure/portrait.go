@@ -74,7 +74,7 @@ func NewPortraitGenerator(resolve func(context.Context, string, int64, string, i
 		if err := validate(); err != nil {
 			return "", 0, err
 		}
-		reply, err := model.Generate(ctx, []*schema.Message{schema.SystemMessage(prompt), schema.UserMessage(input.String())})
+		reply, err := generateMemory(ctx, "nagi.memory.portrait", p.Model, model, []*schema.Message{schema.SystemMessage(prompt), schema.UserMessage(input.String())})
 		if err != nil || reply == nil {
 			return "", 0, domain.ErrProfileConsoleUnavailable
 		}

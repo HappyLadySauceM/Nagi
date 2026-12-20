@@ -253,7 +253,7 @@ function SettingsEditor({ tracing }: { tracing: boolean }) {
               busy={saveMutation.isPending || resetMutation.isPending}
               update={(patch) => update((next) => {
                 next.langfuse = {
-                  ...(next.langfuse ?? { enabled: false, baseURL: '', publicKey: '', environment: '', exportRawContent: false, secretKeyConfigured: false }),
+                  ...(next.langfuse ?? { enabled: false, baseURL: '', publicKey: '', exportRawContent: false, secretKeyConfigured: false }),
                   ...patch,
                 }
               })}

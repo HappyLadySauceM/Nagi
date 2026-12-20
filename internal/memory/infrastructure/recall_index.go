@@ -192,7 +192,7 @@ func (r *Repo) describe(ctx context.Context, e *ModelExtractor, batch []indexSou
 		return err
 	}
 	payload, _ := json.Marshal(chosen)
-	response, err := client.Generate(ctx, []*schema.Message{schema.SystemMessage(describePrompt), schema.UserMessage(string(payload))})
+	response, err := generateMemory(ctx, "nagi.memory.index", model.Profile.Model, client, []*schema.Message{schema.SystemMessage(describePrompt), schema.UserMessage(string(payload))})
 	var output map[string][]string
 	if err == nil && response != nil {
 		raw, _ := extractionObject(response.Content)

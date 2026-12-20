@@ -29,10 +29,10 @@ import (
 // LangfuseConfig 配置回调。BaseURL 是 Langfuse 主机地址；
 // handler 自行拼接 OTLP 路径。
 type LangfuseConfig struct {
-	BaseURL       string
-	PublicKey     string
-	SecretKey     string
-	Environment   string
+	BaseURL   string
+	PublicKey string
+	SecretKey string
+
 	Timeout       time.Duration
 	RedactContent bool
 }
@@ -57,13 +57,14 @@ func NewLangfuseHandler(ctx context.Context, provider *sdktrace.TracerProvider, 
 		timeout = 5 * time.Second
 	}
 	callbackCfg := &langfusecb.Config{
-		Host:        cfg.BaseURL,
-		PublicKey:   cfg.PublicKey,
-		SecretKey:   cfg.SecretKey,
-		ServiceName: "nagi",
-		Environment: cfg.Environment,
-		Version:     version.Version,
-		Timeout:     timeout,
+		Host:                    cfg.BaseURL,
+		PublicKey:               cfg.PublicKey,
+		SecretKey:               cfg.SecretKey,
+		ServiceName:             "nagi",
+		MaxAttributeValueLength: -1,
+		MaxSpanAttributeBytes:   -1,
+		Version:                 version.Version,
+		Timeout:                 timeout,
 		// Eino's own ReAct/Init/Lambda wrappers add no information for an
 		// operator; collapsing them keeps agent -> model/tool readable.
 		// Eino 自身的 ReAct/Init/Lambda 包装对运维没有信息量；

@@ -531,7 +531,7 @@ it('keeps raw tracing off for older settings and reloads an explicitly saved opt
       return Promise.resolve({ Catalog: { Profiles: [], Defaults: {}, Selections: {} }, Version: 1 })
     }
     if (options?.method === 'PUT') {
-      expect(options.body).toMatchObject({ Version: 1, Settings: { Langfuse: { ExportRawContent: true, Environment: 'dev-nagi' } } })
+      expect(options.body).toMatchObject({ Version: 1, Settings: { Langfuse: { ExportRawContent: true } } })
       const body = options.body as { Settings: typeof initial.Settings & { Langfuse: { ExportRawContent: boolean } } }
       stored = settingsView({ Version: 2, Settings: { ...body.Settings, Langfuse: { ...tracing, ...body.Settings.Langfuse } } })
     }
@@ -542,14 +542,14 @@ it('keeps raw tracing off for older settings and reloads an explicitly saved opt
   const save = screen.getByRole('button', { name: '保存配置' })
   expect(optIn).not.toBeChecked()
   expect(save).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('追踪环境'), { target: { value: 'dev-nagi' } })
+  expect(screen.queryByLabelText('追踪环境')).not.toBeInTheDocument()
+  expect(screen.queryByText('控制台配置')).not.toBeInTheDocument()
   fireEvent.click(optIn)
   fireEvent.click(save)
   expect(await screen.findByText('配置已保存，立即生效')).toBeVisible()
   rendered.unmount()
   renderPage(undefined, LangfusePage)
   expect(await screen.findByRole('switch', { name: '上传消息和工具调用正文' })).toBeChecked()
-  expect(screen.getByLabelText('追踪环境')).toHaveValue('dev-nagi')
   expect(screen.getByRole('button', { name: '保存配置' })).toBeDisabled()
 })
 

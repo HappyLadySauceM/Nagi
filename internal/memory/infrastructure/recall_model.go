@@ -97,7 +97,7 @@ func (r *ModelRecallRewriter) Rewrite(ctx context.Context, request contracts.Rec
 		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(prompt.OpenAI.SystemPrompt)),
 	))
 	defer span.End()
-	response, err := model.Generate(ctx, []*schema.Message{
+	response, err := generateOnSpan(ctx, model, []*schema.Message{
 		schema.SystemMessage(prompt.OpenAI.SystemPrompt),
 		schema.UserMessage(request.Query),
 	})

@@ -14,12 +14,23 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	"github.com/HappyLadySauceM/Nagi/pkg/modelhttp"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type decisionsTransport func(*http.Request) (*http.Response, error)
 
 func TestParticipationIdentityWireOnFirstAndReview(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	defer provider.Shutdown(t.Context())
+	defer otel.SetTracerProvider(otel.GetTracerProvider())
+	defer observability.SetContentExport(observability.ContentEnabled())
+	observability.SetContentExport(true)
+	otel.SetTracerProvider(provider)
 	const text = "手写 member_2 和 member_20。问 member_2"
 	makeReq := func(review bool) contracts.GroupParticipationRequest {
 		req := contracts.GroupParticipationRequest{
@@ -94,6 +105,23 @@ func TestParticipationIdentityWireOnFirstAndReview(t *testing.T) {
 		if _, _, err := decisions.GroupParticipation(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
+	}
+	count := 0
+	for _, span := range recorder.Ended() {
+		if span.Name() != "nagi.intent.model" {
+			continue
+		}
+		count++
+		values := map[string]string{}
+		for _, attr := range span.Attributes() {
+			values[string(attr.Key)] = attr.Value.Emit()
+		}
+		if !strings.Contains(values["langfuse.observation.input"], "旁观消息") || !strings.Contains(values["langfuse.observation.output"], "new_to_bot") {
+			t.Fatal("incomplete intent trace")
+		}
+	}
+	if count != 4 {
+		t.Fatalf("got %d intent spans, expected separate first and review calls for both clients", count)
 	}
 }
 

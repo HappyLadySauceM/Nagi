@@ -70,7 +70,7 @@ func (e *ModelExtractor) CompareLearningBatch(ctx context.Context, scope domain.
 	if meter.Count(instructions)+meter.Count(string(payload))+chatFramingTokens > available {
 		return nil, domain.ExtractionFailure("extract_budget_too_small")
 	}
-	response, err := model.Generate(ctx, []*einoschema.Message{
+	response, err := generateMemory(ctx, "nagi.memory.compare", resolved.Profile.Model, model, []*einoschema.Message{
 		einoschema.SystemMessage(instructions),
 		einoschema.UserMessage(string(payload)),
 	})

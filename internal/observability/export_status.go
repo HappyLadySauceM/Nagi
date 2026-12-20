@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -50,4 +51,31 @@ func (e monitoredExporter) ExportSpans(ctx context.Context, spans []sdktrace.Rea
 		s.LastSuccess = &now
 	}
 	return err
+}
+
+// Split batches between spans, leaving space for OTLP framing and metadata
+// under Langfuse Cloud's 5 MB request limit. Never split or clip a single span.
+// 在 span 之间拆分批次，为 Langfuse Cloud 的 5 MB 请求上限预留封装及元数据空间。
+// 单条 span 始终完整发送。
+type contentBatchExporter struct{ sdktrace.SpanExporter }
+
+func (e contentBatchExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	const targetBytes = 4_000_000
+	var result error
+	start, size := 0, 0
+	for i, span := range spans {
+		n := 0
+		for _, attr := range span.Attributes() {
+			n += len(attr.Value.AsString())
+		}
+		if i > start && size+n > targetBytes {
+			result = errors.Join(result, e.SpanExporter.ExportSpans(ctx, spans[start:i]))
+			start, size = i, 0
+		}
+		size += n
+	}
+	if start < len(spans) {
+		result = errors.Join(result, e.SpanExporter.ExportSpans(ctx, spans[start:]))
+	}
+	return result
 }

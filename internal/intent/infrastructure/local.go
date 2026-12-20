@@ -218,6 +218,8 @@ func (c *LocalClient) chatResponse(ctx context.Context, systemPrompt string, use
 		base = http.DefaultClient
 	}
 	client := modelhttp.Client(&http.Client{Transport: audit.ModelMediaTransport{Base: base.Transport}, Timeout: c.Config.Timeout, CheckRedirect: base.CheckRedirect}, c.Config.HTTPHeaders)
+	ctx, generation := startIntentModel(ctx, c.Config.Model, body)
+	defer generation.End()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Config.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("local: build request: %w", err)
@@ -245,7 +247,7 @@ func (c *LocalClient) chatResponse(ctx context.Context, systemPrompt string, use
 		} `json:"choices"`
 		Usage json.RawMessage `json:"usage"`
 	}
-	if err := decodeSemanticResponse(resp.Body, &parsed, strict); err != nil {
+	if err := decodeSemanticResponse(ctx, resp.Body, &parsed, strict); err != nil {
 		return "", fmt.Errorf("local: decode response: %w", err)
 	}
 	usage.add(parseSemanticUsage(parsed.Usage))

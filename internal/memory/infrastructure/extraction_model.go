@@ -193,7 +193,7 @@ func (e *ModelExtractor) extractThread(ctx context.Context, request domain.Extra
 		attribute.String("langfuse.observation.metadata.prompt_layers", string(layers)),
 		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(profileSystem)),
 	))
-	response, err := chatModel.Generate(modelContext, []*einoschema.Message{
+	response, err := generateOnSpan(modelContext, chatModel, []*einoschema.Message{
 		einoschema.SystemMessage(profileSystem),
 		einoschema.UserMessage(userMessage),
 	})
@@ -379,7 +379,7 @@ func verifyPersonalAttributions(ctx context.Context, model *openai.ChatModel, mo
 		attribute.String("langfuse.observation.metadata.prompt_system_hash", intentdomain.PromptTextHash(personalAttributionInstructions)),
 	))
 	defer span.End()
-	response, err := model.Generate(ctx, []*einoschema.Message{
+	response, err := generateOnSpan(ctx, model, []*einoschema.Message{
 		einoschema.SystemMessage(personalAttributionInstructions),
 		einoschema.UserMessage(string(payload)),
 	})

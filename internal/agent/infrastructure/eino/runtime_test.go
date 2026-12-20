@@ -3,6 +3,7 @@
 package eino
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -442,7 +443,11 @@ func TestGenerationTelemetryPreservesModelAndUsage(t *testing.T) {
 			}
 			info := &callbacks.RunInfo{Name: "fixture generation", Component: components.ComponentOfChatModel}
 			ctx = callbacks.InitCallbacks(ctx, info, handler)
-			in := []*schema.Message{schema.UserMessage("fixture-prompt")}
+			prompt := "fixture-prompt"
+			if !tc.redact {
+				prompt += strings.Repeat("长", 1_400_000) + "末尾"
+			}
+			in := []*schema.Message{schema.UserMessage(prompt)}
 			var msg *schema.Message
 			if tc.stream {
 				stream, err := r.model.Stream(ctx, in)
@@ -485,6 +490,9 @@ func TestGenerationTelemetryPreservesModelAndUsage(t *testing.T) {
 				if value, exists := attrs[key]; exists != tc.usage || exists && value.AsInt64() != want {
 					t.Errorf("usage %s = %v (exists %v), want %d (exists %v)", key, value, exists, want, tc.usage)
 				}
+			}
+			if !tc.redact && !strings.Contains(attrs["langfuse.observation.input"].AsString(), prompt) {
+				t.Fatal("generation input truncated")
 			}
 			if tc.redact {
 				for _, key := range []attribute.Key{"langfuse.observation.input", "langfuse.observation.output"} {
@@ -586,8 +594,8 @@ func TestValidateSendCallIDsRequiresUniqueIdentity(t *testing.T) {
 // TestRunExportsOTLPContent verifies model and Guard observations on the wire.
 func TestRunExportsOTLPContent(t *testing.T) {
 	const question = "田中花子今天在做什么？ Authorization: Bearer example-question"
-	const argument = "查询田中花子"
-	const answer = "田中花子正在练琴。 Cookie: example-answer"
+	argument := strings.Repeat("查询田中花子", 700) + "参数末尾"
+	answer := strings.Repeat("田中花子正在练琴。", 450) + " Cookie: example-answer"
 	const private = "opaque-test-credential"
 	for _, tc := range []struct {
 		name                     string
@@ -609,7 +617,14 @@ func TestRunExportsOTLPContent(t *testing.T) {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/public/otel/v1/traces" {
-					b, err := io.ReadAll(r.Body)
+					reader, err := gzip.NewReader(r.Body)
+					if err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					defer reader.Close()
+					b, err := io.ReadAll(reader)
 					if err != nil {
 						t.Error(err)
 						return
@@ -637,6 +652,7 @@ func TestRunExportsOTLPContent(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_COMPRESSION", "none")
+			t.Setenv("OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT", "256")
 			telemetry, err := observability.Setup(ctx, observability.Config{BaseURL: server.URL, Dashboard: true, ExportRawContent: true, PublicKey: "fixture-public", SecretKey: "fixture-secret"}, logger)
 			if err != nil {
 				t.Fatal(err)
@@ -714,7 +730,7 @@ func TestRunExportsOTLPContent(t *testing.T) {
 						return
 					}
 				}
-				t.Errorf("%s %s omitted %q (span count %d)", name, key, want, len(seen[name]))
+				t.Errorf("%s %s missing %d bytes (span count %d)", name, key, len(want), len(seen[name]))
 			}
 			if tc.sensitive {
 				check("nagi.agent.run", in, question)

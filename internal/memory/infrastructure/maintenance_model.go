@@ -162,7 +162,7 @@ func (m *ModelMaintenance) AssessMemories(ctx context.Context, batch domain.Main
 		attribute.String("langfuse.observation.metadata.prompt_system_hash", fmt.Sprintf("%x", sha256.Sum256([]byte(maintenancePrompt)))),
 	))
 	defer span.End()
-	response, err := model.Generate(ctx, []*einoschema.Message{einoschema.SystemMessage(maintenancePrompt), einoschema.UserMessage(string(payload))})
+	response, err := generateOnSpan(ctx, model, []*einoschema.Message{einoschema.SystemMessage(maintenancePrompt), einoschema.UserMessage(string(payload))})
 	if err != nil {
 		span.SetStatus(codes.Error, "model call failed")
 		return nil, err

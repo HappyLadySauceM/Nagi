@@ -198,7 +198,6 @@ type WebSearch struct {
 // Langfuse holds the tracing destination and its encrypted project credential.
 // Langfuse 保存追踪目的地及其加密后的项目密钥。
 type Langfuse struct {
-	Environment         string `json:"Environment"`
 	Enabled             bool   `json:"Enabled"`
 	BaseURL             string `json:"BaseURL"`
 	PublicKey           string `json:"PublicKey"`
@@ -317,7 +316,6 @@ func (s *Settings) Normalize() {
 		tracing := *s.Langfuse
 		tracing.BaseURL = strings.TrimRight(strings.TrimSpace(tracing.BaseURL), "/")
 		tracing.PublicKey = strings.TrimSpace(tracing.PublicKey)
-		tracing.Environment = strings.TrimSpace(tracing.Environment)
 		s.Langfuse = &tracing
 	}
 	s.AI.BaseURL = strings.TrimSpace(s.AI.BaseURL)
@@ -472,15 +470,10 @@ func (s Settings) validateRole(problems *ValidationError) {
 	}
 }
 
-var langfuseEnvironment = regexp.MustCompile(`^[a-z0-9_-]{1,40}$`)
-
 func (s Settings) validateLangfuse(problems *ValidationError) {
 	l := s.Langfuse
 	if l == nil {
 		return
-	}
-	if l.Environment != "" && (strings.HasPrefix(l.Environment, "langfuse") || !langfuseEnvironment.MatchString(l.Environment)) {
-		problems.Add("Langfuse.Environment", "环境名限 40 位小写字母、数字、短横线或下划线，不能以 langfuse 开头")
 	}
 	if (l.Enabled || l.BaseURL != "" || l.Secret != "") && l.Origin() == "" {
 		problems.Add("Langfuse.BaseURL", "请输入不含凭据、查询参数或片段的 HTTPS 地址；回环地址可使用 HTTP")

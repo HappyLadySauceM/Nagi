@@ -96,7 +96,7 @@ func (e *ModelExtractor) Extract(ctx context.Context, r domain.ExtractionRequest
 	if err = r.RefreshSources(ctx); err != nil {
 		return nil, err
 	}
-	response, err := client.Generate(ctx, []*einoschema.Message{einoschema.SystemMessage(routeInstructions), einoschema.UserMessage(body)})
+	response, err := generateMemory(ctx, "nagi.memory.route", p.Model, client, []*einoschema.Message{einoschema.SystemMessage(routeInstructions), einoschema.UserMessage(body)})
 	if err != nil {
 		return nil, extractionFailure("extract", err)
 	}

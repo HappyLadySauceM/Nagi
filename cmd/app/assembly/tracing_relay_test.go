@@ -65,12 +65,12 @@ func TestTracingRelayDropsThePipelineWhenDashboardTracingIsDisabled(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := &settingsdomain.Langfuse{Enabled: true, BaseURL: "http://127.0.0.1:9", PublicKey: "pk-test", Secret: "sealed", Environment: "dev-test", ExportRawContent: true}
+	saved := &settingsdomain.Langfuse{Enabled: true, BaseURL: "http://127.0.0.1:9", PublicKey: "pk-test", Secret: "sealed", ExportRawContent: true}
 	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: saved}, Version: 1})
 	relay := newTracingRelay(service, logger)
 	identities := observability.ContentIdentities()
 	cfg, enabled := resolveTracing(service, logger)
-	if !enabled || cfg.Environment != "dev-test" {
+	if !enabled || !cfg.ExportRawContent {
 		t.Fatalf("missing console tracing options")
 	}
 	if err := relay.Sync(context.Background()); err != nil {
