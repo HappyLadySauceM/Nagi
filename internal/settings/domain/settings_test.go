@@ -344,3 +344,13 @@ func TestObsoleteTopicSettingsAreIgnored(t *testing.T) {
 		t.Fatalf("intent = %+v, JSON = %s", intent, encoded)
 	}
 }
+
+func TestValidateLangfuseEnvironment(t *testing.T) {
+	for _, v := range []string{"langfuse-internal", "Dev", "two words", strings.Repeat("a", 41)} {
+		s := validSettings()
+		s.Langfuse = &Langfuse{Environment: v}
+		if fieldsOf(t, s.Validate(nil))["Langfuse.Environment"] == "" {
+			t.Errorf("accepted %q", v)
+		}
+	}
+}

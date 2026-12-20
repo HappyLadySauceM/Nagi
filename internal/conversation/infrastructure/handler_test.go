@@ -174,6 +174,7 @@ func TestIngressObservationContentGate(t *testing.T) {
 				scopedomainScopeKey(100, "group", 700): {Enabled: true, StoreMessages: tc.store},
 			}}
 			h := newTestIngress(t, auth, &fakeIngestor{})
+			h.identities = observability.ContentIdentities()
 			ctx := observability.WithContentState(context.Background())
 			if tc.suppressed {
 				observability.SuppressContent(ctx)
@@ -187,6 +188,22 @@ func TestIngressObservationContentGate(t *testing.T) {
 			for _, span := range recorder.Ended() {
 				if span.Name() != "nagi.message.receive" {
 					continue
+				}
+				var user, content string
+				for _, kv := range span.Attributes() {
+					switch kv.Key {
+					case observability.UserIDKey:
+						user = kv.Value.AsString()
+					case "langfuse.trace.input":
+						var msg struct{ Content string }
+						if err := json.Unmarshal([]byte(kv.Value.AsString()), &msg); err != nil {
+							t.Fatal(err)
+						}
+						content = msg.Content
+					}
+				}
+				if content != tc.want || (user != "") != (tc.want != "") {
+					t.Fatalf("invalid trace input or user: %q %q", content, user)
 				}
 				for _, kv := range span.Attributes() {
 					if kv.Key != "langfuse.observation.input" {

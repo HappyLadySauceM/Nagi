@@ -9,9 +9,9 @@ import (
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/schema"
 
+	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	settingsdomain "github.com/HappyLadySauceM/Nagi/internal/settings/domain"
-	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
 
 type recordingCallback struct {
@@ -53,15 +53,26 @@ func TestLiveCallbackPinsTheHandlerThatStartedTheRun(t *testing.T) {
 	}
 }
 
+type tracingTestCipher struct{}
+
+func (tracingTestCipher) Open(string) (string, error) { return "sk-test", nil }
+func (tracingTestCipher) Seal(string) (string, error) { return "sealed", nil }
+
 func TestTracingRelayDropsThePipelineWhenDashboardTracingIsDisabled(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	provider := settingsapp.NewProvider(settingsapp.Snapshot{})
-	service, err := settingsapp.NewService(settingsapp.Options{Provider: provider, Logger: logger})
+	service, err := settingsapp.NewService(settingsapp.Options{Provider: provider, Logger: logger, Cipher: tracingTestCipher{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := config.Observability{Enabled: true, BaseURL: "http://127.0.0.1:9", PublicKey: "pk-test", SecretKey: "sk-test"}
-	relay := newTracingRelay(legacy, service, logger)
+	saved := &settingsdomain.Langfuse{Enabled: true, BaseURL: "http://127.0.0.1:9", PublicKey: "pk-test", Secret: "sealed", Environment: "dev-test", ExportRawContent: true}
+	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: saved}, Version: 1})
+	relay := newTracingRelay(service, logger)
+	identities := observability.ContentIdentities()
+	cfg, enabled := resolveTracing(service, logger)
+	if !enabled || cfg.Environment != "dev-test" {
+		t.Fatalf("missing console tracing options")
+	}
 	if err := relay.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -69,10 +80,19 @@ func TestTracingRelayDropsThePipelineWhenDashboardTracingIsDisabled(t *testing.T
 		_ = relay.shutdownCallbacks(context.Background())
 		_ = relay.shutdownTelemetry(context.Background())
 	})
-	if relay.normalLive.load() == nil {
-		t.Fatal("file credentials should install a callback")
+	if relay.normalLive.load() == nil || identities.For(1, 2, 3).UserID != "2" {
+		t.Fatal("expected a callback and raw sender ID")
 	}
-	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: &settingsdomain.Langfuse{}}, Version: 2})
+	metadata := *saved
+	metadata.ExportRawContent = false
+	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: &metadata}, Version: 2})
+	if err := relay.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if relay.normalLive.load() == nil || identities.For(1, 2, 3) != (observability.Identity{}) || observability.ContentEnabled() {
+		t.Fatal("metadata-only mode leaked content or identifiers")
+	}
+	provider.Store(settingsapp.Snapshot{Settings: settingsdomain.Settings{Langfuse: &settingsdomain.Langfuse{}}, Version: 3})
 	if err := relay.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}

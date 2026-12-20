@@ -146,8 +146,15 @@ func validTraceParent(raw string) string {
 // 实例为 nil 表示两种模式都未配置：方法返回空值，调用方必须跳过属性，
 // 不得伪造标识。
 type Identities struct {
-	key []byte
-	raw bool
+	followContent bool
+	key           []byte
+	raw           bool
+}
+
+// ContentIdentities follows the console switch without rebuilding the worker.
+// ContentIdentities 随控制台正文开关生效，无需重建工作器。
+func ContentIdentities() *Identities {
+	return &Identities{raw: true, followContent: true}
 }
 
 // MinSecretLen is the shortest accepted pseudonym key. QQ numbers are an
@@ -201,7 +208,7 @@ func NewIdentities(secret string, raw bool) *Identities {
 // keyed pseudonym scoped to the account otherwise.
 // UserID 返回某个发送者的标识：原始模式下是 QQ 号，否则是按账号隔离的假名。
 func (i *Identities) UserID(botID, senderID int64) string {
-	if i == nil {
+	if i == nil || (i.followContent && !ContentEnabled()) {
 		return ""
 	}
 	if i.raw {
@@ -213,7 +220,7 @@ func (i *Identities) UserID(botID, senderID int64) string {
 // For resolves every identity attribute of one message.
 // For 解析单条消息的全部身份属性。
 func (i *Identities) For(botID, senderID, targetID int64) Identity {
-	if i == nil {
+	if i == nil || (i.followContent && !ContentEnabled()) {
 		return Identity{}
 	}
 	if i.raw {
@@ -333,11 +340,14 @@ func withBaggageValues(ctx context.Context, values map[string]string) context.Co
 
 // identityProcessor copies identity baggage onto every started span.
 // identityProcessor 把身份 baggage 复制到每个新开始的 span 上。
-type identityProcessor struct{}
+type identityProcessor struct{ environment string }
 
 // OnStart implements sdktrace.SpanProcessor.
 // OnStart 实现 sdktrace.SpanProcessor。
-func (identityProcessor) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
+func (p identityProcessor) OnStart(ctx context.Context, span sdktrace.ReadWriteSpan) {
+	if p.environment != "" {
+		span.SetAttributes(attribute.String("langfuse.environment", p.environment))
+	}
 	if prompt, ok := ctx.Value(promptTraceKey{}).(PromptTrace); ok {
 		for _, attr := range span.Attributes() {
 			if attr.Key == "langfuse.observation.type" && attr.Value.AsString() == "generation" {

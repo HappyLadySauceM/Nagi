@@ -61,8 +61,8 @@ func invalidLangfuseSecret(message string) error {
 	return &settingsdomain.ValidationError{Fields: map[string]string{"LangfuseSecretKey": message}}
 }
 
-// LangfuseConfig returns nil for an inherited config. An enabled override requires its own decryptable key.
-// LangfuseConfig 用 nil 表示继承环境配置。已启用的系统设置必须有自己的可解密密钥。
+// LangfuseConfig returns nil when tracing is unconfigured. An enabled override requires its own decryptable key.
+// LangfuseConfig 用 nil 表示尚未配置。已启用的系统设置必须有自己的可解密密钥。
 func (s *Service) LangfuseConfig() (config *settingsdomain.Langfuse, secretKey string, err error) {
 	stored := s.provider.Current().Settings.Langfuse
 	if stored == nil {

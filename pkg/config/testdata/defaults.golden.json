@@ -82,10 +82,6 @@
   },
   "observability": {
     "base-url": "",
-    "enabled": false,
-    "environment": "",
-    "export-raw-content": true,
-    "ingestion-version": "",
     "media-archive": {
       "access-key": "",
       "bucket": "",
@@ -98,7 +94,6 @@
       "secret-key": ""
     },
     "public-key": "",
-    "raw-identifiers": false,
     "relation-shadow-capture": null,
     "secret-key": "",
     "user-id-secret": ""

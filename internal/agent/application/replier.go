@@ -483,11 +483,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if len(currentSegments) == 0 {
 		currentSegments = task.Message.Segments
 	}
-	// Sender identity suppresses trace export even for ordinary local replies.
-	// 发言人身份会禁止追踪导出。授权控制台的草稿在拼入身份前判断敏感来源。
 	draftAllowed := policy.AllowHistoryRead && !observability.ContentSuppressed(ctx) && !restrictedSubjectReply(task)
 	identities, identitiesUseHistory := r.replyIdentities(ctx, task, identityHistory)
-	if len(identities) > 0 {
+	if len(identities) > 0 && !observability.ContentEnabled() {
 		observability.SuppressContent(ctx)
 	}
 	mentionNames := make(map[int64]string, len(identities))

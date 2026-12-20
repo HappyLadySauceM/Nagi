@@ -148,6 +148,9 @@ func TestMetadataOnlyExportsSafeOTLP(t *testing.T) {
 		if username, password, ok := r.BasicAuth(); !ok || username != "fixture-public" || password != "fixture-secret" {
 			t.Error("expected dashboard Basic authentication")
 		}
+		if r.Header.Get("x-langfuse-ingestion-version") != "4" {
+			t.Error("expected v4 ingestion")
+		}
 		if r.Header.Get("x-legacy-header") != "" {
 			t.Error("unexpected legacy OTLP header")
 		}
@@ -170,7 +173,7 @@ func TestMetadataOnlyExportsSafeOTLP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	telemetry, err := Setup(ctx, Config{BaseURL: server.URL, PublicKey: "fixture-public", SecretKey: "fixture-secret",
-		MetadataOnly: true, ExportRawContent: true, Environment: "private-environment"}, testLogger())
+		MetadataOnly: true, ExportRawContent: true, Environment: "test-console"}, testLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +218,7 @@ func TestMetadataOnlyExportsSafeOTLP(t *testing.T) {
 		if !json.Valid([]byte(payload)) || strings.Contains(payload, "private-") || strings.Contains(payload, "fixture-secret") {
 			t.Fatalf("invalid or sensitive OTLP payload: %s", payload)
 		}
-		for _, want := range []string{`"nagi.startup"`, `"nagi.model.generate"`, `"nagi.operation"`, `"parentSpanId"`,
+		for _, want := range []string{`"test-console"`, `"nagi.startup"`, `"nagi.model.generate"`, `"nagi.operation"`, `"parentSpanId"`,
 			`"startTimeUnixNano"`, `"endTimeUnixNano"`, `"status":{"code":2}`, `"service.name"`,
 			`"gen_ai.usage.input_tokens"`, `"intValue":"13"`,
 			`"nagi.intent.relation_shadow.capture"`, `"nagi.relation_shadow.message_count"`, `"nagi.relation_shadow.offset_ms"`, `"-234"`} {

@@ -42,10 +42,17 @@ export function LangfuseSection({ draft, saved, errors, secretInput, clearSecret
           <SwitchField
             id="langfuse-export-raw-content"
             label="上传消息和工具调用正文"
-            description="默认关闭。启用追踪并打开此开关后，正文可能包含敏感信息，会发送到此处配置的追踪站点。"
+            description="开启后会上传消息、模型和工具调用正文，以及发送者、机器人、群或私聊对象的真实 QQ 号。关闭后仅上传运行指标等元数据。凭据与受限记忆仍会脱敏。"
             checked={draft?.exportRawContent ?? false}
             onChange={(exportRawContent) => update({ exportRawContent })}
           />
+        </div>
+        <div className="space-y-2" data-field="Langfuse.Environment">
+          <Label htmlFor="langfuse-environment">追踪环境</Label>
+          <Input id="langfuse-environment" placeholder="留空使用 default" value={draft?.environment ?? ''}
+            aria-invalid={Boolean(errors['Langfuse.Environment'])}
+            onChange={(event) => update({ environment: event.currentTarget.value })} />
+          {errors['Langfuse.Environment'] && <p role="alert" className="text-meta text-destructive">{errors['Langfuse.Environment']}</p>}
         </div>
         <div className="space-y-2" data-field="Langfuse.BaseURL">
           <Label htmlFor="langfuse-base-url">Langfuse 站点地址</Label>

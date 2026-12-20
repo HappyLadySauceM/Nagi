@@ -199,7 +199,10 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 	// session id only exists after the row is written and stays on the root.
 	// 账号、发送者与目标在落库前就已知，因此在此写入并随上下文传给
 	// scope/persist 子 span；会话 ID 只在写库后存在，仅落在根 span。
-	identity := h.identities.For(botID, int64(event.Sender.ID), targetID)
+	var identity observability.Identity
+	if policy.StoreMessages && !observability.ContentSuppressed(ctx) {
+		identity = h.identities.For(botID, int64(event.Sender.ID), targetID)
+	}
 	ctx = observability.WithIdentity(ctx, identity)
 	observability.SetIdentity(span, identity)
 
@@ -281,6 +284,9 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 			text = obdomain.PlainText(obdomain.ParseCQ(text))
 		}
 		observation["text"] = text
+		if text != "" {
+			observability.RecordObservationSecure(ctx, span, "langfuse.trace.input", map[string]string{"role": "user", "content": text})
+		}
 	}
 
 	// Session and message ids are only known after the row exists; attributes

@@ -35,7 +35,7 @@ export function ExportStatus({ saved }: { saved?: SettingsLangfuse }) {
       </div>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ['控制台配置', !saved ? '沿用服务端' : !saved.enabled ? '已关闭' : saved.exportRawContent ? '包含正文' : '仅元数据'],
+          ['控制台配置', !saved ? '未配置' : !saved.enabled ? '已关闭' : saved.exportRawContent ? '正文与真实 QQ 号' : '仅元数据'],
           ['成功批次', stats?.Sent ?? '—'], ['失败批次', stats?.Failed ?? '—'], ['已发送 Span', stats?.Spans ?? '—'],
         ].map(([key, value]) => <div key={key} className="rounded-lg bg-muted/50 p-4">
           <dt className="text-meta text-muted-foreground">{key}</dt><dd className="mt-2 text-lg font-semibold tabular-nums">{value}</dd>

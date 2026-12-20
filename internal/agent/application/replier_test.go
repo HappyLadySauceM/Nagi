@@ -1877,11 +1877,18 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name       string
+		raw        bool
 		batches    [][]schema.ToolCall
 		want       []string
 		modelCalls int32
 		maxSteps   int
 	}{
+		{
+			name:    "console includes user input in model traces",
+			raw:     true,
+			batches: [][]schema.ToolCall{{send("answer", first, 700)}},
+			want:    []string{first}, modelCalls: 1,
+		},
 		{
 			name:       "one simple answer",
 			batches:    [][]schema.ToolCall{{send("answer", first, 700)}, {repeats[0]}, {repeats[1]}, {repeats[2]}},
@@ -1902,6 +1909,9 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			previous := observability.ContentEnabled()
+			observability.SetContentExport(tc.raw)
+			t.Cleanup(func() { observability.SetContentExport(previous) })
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				var body struct {
@@ -1944,11 +1954,20 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer handler.Shutdown(ctx)
+			var normal []callbacks.Handler
+			if tc.raw {
+				rawHandler, err := einoinfra.NewLangfuseHandler(ctx, provider, einoinfra.LangfuseConfig{BaseURL: server.URL, PublicKey: "fixture", SecretKey: "fixture"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer rawHandler.Shutdown(ctx)
+				normal = []callbacks.Handler{rawHandler}
+			}
 			ledger := &fakeLedger{deliveredTargets: make(map[string]bool)}
 			sender := &fakeSender{msgID: 7}
 			runtime, err := einoinfra.NewRuntime(ctx, einoinfra.Config{
 				BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Timeout: 5 * time.Second,
-				MaxSteps: tc.maxSteps, SensitiveHandlers: []callbacks.Handler{handler},
+				MaxSteps: tc.maxSteps, Handlers: normal, SensitiveHandlers: []callbacks.Handler{handler},
 				Tools: func(_ context.Context, req agentcontracts.Request) []tool.BaseTool {
 					scope := pluginsapp.Scope{Permissions: map[string]bool{"qq.reply.current": true, "history.read": true},
 						Record: func(run pluginscontracts.ToolRun) {
@@ -2005,13 +2024,20 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 				t.Fatalf("sent %q, want %q", sender.texts, tc.want)
 			}
 			generations := 0
+			sawInput := false
 			for _, span := range recorder.Ended() {
 				if span.Status().Code == codes.Error {
 					t.Errorf("successful delivery marked span %q as failed", span.Name())
 				}
 				for _, attr := range span.Attributes() {
 					if strings.Contains(attr.Value.AsString(), "审计测试群名片") || strings.Contains(attr.Value.AsString(), "参与者身份数据") {
-						t.Errorf("identity context escaped in span %q attribute %q", span.Name(), attr.Key)
+						if tc.raw {
+							if attr.Key == "langfuse.observation.input" && strings.Contains(attr.Value.AsString(), question) {
+								sawInput = true
+							}
+						} else {
+							t.Errorf("identity context escaped in span %q attribute %q", span.Name(), attr.Key)
+						}
 					}
 					if attr.Key == "langfuse.observation.type" && attr.Value.AsString() == "generation" {
 						generations++
@@ -2020,6 +2046,9 @@ func TestGroupToolReplyEndsAfterSourceDeliveryBatch(t *testing.T) {
 						t.Errorf("successful delivery set span %q to ERROR", span.Name())
 					}
 				}
+			}
+			if tc.raw && !sawInput {
+				t.Error("missing opted-in user message in model input")
 			}
 			if generations != int(tc.modelCalls) {
 				t.Errorf("recorded %d generations, want %d", generations, tc.modelCalls)

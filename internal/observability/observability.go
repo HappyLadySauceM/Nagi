@@ -37,7 +37,6 @@ type Config struct {
 	BaseURL          string
 	PublicKey        string
 	SecretKey        string
-	IngestionVersion string
 	ExportRawContent bool
 	MetadataOnly     bool
 	Dashboard        bool
@@ -46,10 +45,8 @@ type Config struct {
 	Environment string
 }
 
-// exportRawContent gates span attributes that carry message bodies. It follows
-// observability.export-raw-content, which is enabled by default.
-// exportRawContent 控制 span 是否携带消息正文，跟随 observability.export-raw-content，
-// 该开关默认开启。
+// exportRawContent follows the saved console setting.
+// exportRawContent 遵循已保存的控制台正文开关。
 var exportRawContent atomic.Bool
 
 // maxContentRunes bounds one exported body so a long reply cannot bloat a trace.
@@ -156,9 +153,7 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		"Authorization": "Basic " + base64.StdEncoding.EncodeToString(
 			[]byte(cfg.PublicKey+":"+cfg.SecretKey)),
 	}
-	if cfg.IngestionVersion != "" {
-		headers["x-langfuse-ingestion-version"] = cfg.IngestionVersion
-	}
+	headers["x-langfuse-ingestion-version"] = "4"
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpoint(endpoint.Host),
 		otlptracehttp.WithURLPath(endpoint.Path),
@@ -182,11 +177,11 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		semconv.ServiceName("nagi"),
 		semconv.ServiceVersion(version.Version),
 	}
+	if cfg.Environment != "" {
+		attrs = append(attrs, attribute.String("deployment.environment", cfg.Environment))
+	}
 	resource := sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...)
-	if !cfg.MetadataOnly {
-		if cfg.Environment != "" {
-			attrs = append(attrs, attribute.String("deployment.environment", cfg.Environment))
-		}
+	if !cfg.MetadataOnly && !cfg.Dashboard {
 		resource, err = sdkresource.Merge(sdkresource.Default(), sdkresource.NewWithAttributes(semconv.SchemaURL, attrs...))
 		if err != nil {
 			return nil, fmt.Errorf("observability: build resource: %w", err)
@@ -209,7 +204,7 @@ func Setup(ctx context.Context, cfg Config, logger *slog.Logger) (*Telemetry, er
 		// 身份属性必须落到身份附加之后创建的每个 span，而不只是最先设置它的 span，
 		// 否则 Langfuse 无法按会话/用户过滤这些 span。会话 ID 只在落库后才知道，
 		// 因此只出现在根 span 及其后的 span 上。
-		sdktrace.WithSpanProcessor(identityProcessor{}),
+		sdktrace.WithSpanProcessor(identityProcessor{environment: cfg.Environment}),
 		sdktrace.WithResource(resource),
 	)
 	otel.SetTracerProvider(provider)
