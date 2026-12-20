@@ -184,46 +184,50 @@ export function McpAccessSection() {
       {!clients.isPending && !clients.error && rows.length === 0 ? (
         <FeedbackState compact variant="empty" title={cursors.length ? '本页暂无客户端' : '暂无 MCP 客户端'} />
       ) : null}
-      <div className="grid min-w-0 gap-4 lg:h-[max(24rem,calc(100dvh-18rem))] lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(17rem,32%)_minmax(0,1fr)]">
-        <aside className="flex min-h-0 min-w-0 flex-col gap-2">
-          <ul className="max-h-72 divide-y overflow-auto rounded-lg border lg:max-h-none lg:flex-1">
-            {rows.map((client) => {
-              const [status, badge] = statuses[client.status]
-              return <li key={client.id}>
-                <button type="button" aria-pressed={client.id === selected?.id} onClick={() => select(client.id)}
-                  className="block w-full border-l-2 border-transparent p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium" title={client.name}>{client.name}</span>
-                    <Badge variant={badge}>{status}</Badge>
-                  </span>
-                  <span className="mt-2 block text-meta text-muted-foreground">#{client.id} · {client.scopes.length} 个授权范围 · {client.record_content ? '记录正文' : '仅摘要'}</span>
-                </button>
-              </li>
-            })}
-          </ul>
-          <CursorButtons cursors={cursors} update={setCursors} next={rows.length === MCP_PAGE_LIMIT ? rows.at(-1)?.id : undefined} busy={clients.isFetching || busy} />
-        </aside>
-        {selected && <section key={selected.id} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-lg border p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="break-all text-base font-semibold">{selected.name}</h3>
-            <div className="flex flex-wrap gap-1">
-              {selected.status !== 'revoked' && <>
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => { setError(undefined); setEditor({ client: selected }) }}>编辑</Button>
-                {([selected.status === 'active' ? 'disable' : 'enable', 'rotate', 'revoke'] as const).map((action) =>
-                  <Button key={action} variant="ghost" size="sm" disabled={busy} onClick={() => setPendingAction({ client: selected, action })}>{actions[action].label}</Button>)}
-              </>}
-              <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setPendingAction({ client: selected, action: 'delete' })}><Trash2 />删除</Button>
+      {rows.length === 0 ? (
+        <CursorButtons cursors={cursors} update={setCursors} busy={clients.isFetching || busy} />
+      ) : (
+        <div className="grid min-w-0 gap-4 lg:h-[max(24rem,calc(100dvh-18rem))] lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(17rem,32%)_minmax(0,1fr)]">
+          <aside className="flex min-h-0 min-w-0 flex-col gap-2">
+            <ul className="max-h-72 divide-y overflow-auto rounded-lg border lg:max-h-none lg:flex-1">
+              {rows.map((client) => {
+                const [status, badge] = statuses[client.status]
+                return <li key={client.id}>
+                  <button type="button" aria-pressed={client.id === selected?.id} onClick={() => select(client.id)}
+                    className="block w-full border-l-2 border-transparent p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium" title={client.name}>{client.name}</span>
+                      <Badge variant={badge}>{status}</Badge>
+                    </span>
+                    <span className="mt-2 block text-meta text-muted-foreground">#{client.id} · {client.scopes.length} 个授权范围 · {client.record_content ? '记录正文' : '仅摘要'}</span>
+                  </button>
+                </li>
+              })}
+            </ul>
+            <CursorButtons cursors={cursors} update={setCursors} next={rows.length === MCP_PAGE_LIMIT ? rows.at(-1)?.id : undefined} busy={clients.isFetching || busy} />
+          </aside>
+          {selected && <section key={selected.id} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-lg border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="break-all text-base font-semibold">{selected.name}</h3>
+              <div className="flex flex-wrap gap-1">
+                {selected.status !== 'revoked' && <>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => { setError(undefined); setEditor({ client: selected }) }}>编辑</Button>
+                  {([selected.status === 'active' ? 'disable' : 'enable', 'rotate', 'revoke'] as const).map((action) =>
+                    <Button key={action} variant="ghost" size="sm" disabled={busy} onClick={() => setPendingAction({ client: selected, action })}>{actions[action].label}</Button>)}
+                </>}
+                <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setPendingAction({ client: selected, action: 'delete' })}><Trash2 />删除</Button>
+              </div>
             </div>
-          </div>
-          <details className="text-meta text-muted-foreground">
-            <summary className="cursor-pointer">授权详情 · v{selected.version} · 更新于 {formatDateTime(selected.updated_at)}</summary>
-            <p className="mt-2 break-all">凭据前缀 {selected.token_prefix || '—'}</p>
-            <div className="my-2 flex flex-wrap gap-2">{selected.permissions.map((key) => <Badge key={key} variant="outline">{MCP_PERMISSIONS[key][0]}</Badge>)}</div>
-            {selected.scopes.map((scope) => <p key={scopeLabel(scope)}>{scopeLabel(scope)}</p>)}
-          </details>
-          <McpConversations client={selected} />
-        </section>}
-      </div>
+            <details className="text-meta text-muted-foreground">
+              <summary className="cursor-pointer">授权详情 · v{selected.version} · 更新于 {formatDateTime(selected.updated_at)}</summary>
+              <p className="mt-2 break-all">凭据前缀 {selected.token_prefix || '—'}</p>
+              <div className="my-2 flex flex-wrap gap-2">{selected.permissions.map((key) => <Badge key={key} variant="outline">{MCP_PERMISSIONS[key][0]}</Badge>)}</div>
+              {selected.scopes.map((scope) => <p key={scopeLabel(scope)}>{scopeLabel(scope)}</p>)}
+            </details>
+            <McpConversations client={selected} />
+          </section>}
+        </div>
+      )}
 
       {editor ? (
         <McpClientEditor
