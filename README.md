@@ -35,7 +35,7 @@ just init-config
 #    database.dsn：postgres://nagi:nagi-local@127.0.0.1:5434/nagi_v2?sslmode=disable
 #    ai.api-key：LLM 密钥（ai.enabled=true 时必填）
 #    intent.api-key：SystemOne 密钥（留空则降级为仅响应 @/引用）
-#    observability.{base-url,public-key,secret-key}：Langfuse 地址与项目凭据
+#    可选的 Langfuse 追踪在控制台配置
 #    server.admin-token：本机可留空；非回环监听必须填写
 #    configs/config.yaml 已被 gitignore，明文密钥不会入库
 
@@ -176,30 +176,13 @@ curl -s -X PUT "http://$BOT/api/v1/scopes/group/123456789?bot_id=10001" \
 ## Langfuse 追踪
 
 本地 `docker compose` 仅包含 PostgreSQL、Redis、MinIO；Langfuse 需使用自有实例（云或自建）。
-在 `configs/config.yaml` 填写项目凭据后即可开启导出，例如：
+在「配置 → Langfuse 追踪」填写站点、项目公钥、密钥和可选环境名。服务端统一使用 OTLP v4 上报。
+未保存控制台配置时不导出。仅通过 YAML 配置的旧部署需在控制台重新保存，独立的 nagi-eval 读取配置不变。
 
-```yaml
-observability:
-  enabled: true
-  base-url: "http://127.0.0.1:3010"
-  public-key: "pk-lf-nagi-local"
-  secret-key: "sk-lf-nagi-local"
-  ingestion-version: "4"
-  environment: "local"        # deployment.environment 资源属性，留空不写
-  export-raw-content: true    # 默认导出 prompt、回复与工具结果；false 时正文打码
-  user-id-secret: ""          # openssl rand -hex 32；至少 32 字符，留空则无用户维度
-  raw-identifiers: false      # true 时直接导出原始 QQ 号，仅建议本机调试
-```
-
-`export-raw-content=true`（默认）时消息正文与工具参数/结果都会进入 Langfuse；设为 false 时 span 结构、
-耗时与 token 用量照常导出，正文替换为 `{"redacted":true}`，详情页不会出现空白。
-用户维度二选一：`user-id-secret` 生成稳定 HMAC 假名（占位符或少于 32 字符会被拒绝，启动日志给出原因并关闭该维度）；
-`raw-identifiers=true` 则直接写入发送者 QQ、机器人 QQ 与群号/私聊对象，启动时会额外告警，需自行限制 Langfuse 访问。
+「上传消息和工具调用正文」默认关闭。开启后会发送消息正文、普通模型与工具调用内容、发送者和机器人的真实 QQ 号、群号或私聊对象。
+请限制追踪项目的访问权限。关闭时只发送运行元数据。凭据、敏感工具和受限记忆仍受保护。
+在 `nagi.message.receive` 的 Input 中查看已授权入库的原话。后续模型节点可能因敏感上下文而脱敏。
 凭据缺失或导出失败只影响追踪，不影响聊天链路。
-
-一条消息的每个业务节点都会写入 `langfuse.observation.input/output`：入站判定、作用域结果、规则结论、
-SystemOne 分数、最终决策与原因、Agent 提示与回复、输出净化、发送状态、任务终态，因此详情页可以直接阅读，
-不需要展开 Attributes。Eino 内部 `Init`/`Lambda`/`ReAct` 包装已收敛，trace 保持 `agent → 模型/工具` 的结构。
 
 ## Agent 运行时与工具
 

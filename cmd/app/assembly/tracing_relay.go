@@ -19,7 +19,6 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
-	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
 
 // liveCallback forwards a run to the handler that was current when the run
@@ -119,8 +118,8 @@ func (h *liveCallback) OnEndWithStreamOutput(ctx context.Context, info *callback
 // tracingRelay 在已保存的快照变化时重新安装 Langfuse 管线。
 // 已经开始的运行继续使用它钉住的回调。
 type tracingRelay struct {
-	mu            sync.Mutex
-	legacy        config.Observability
+	mu sync.Mutex
+
 	settings      *settingsapp.Service
 	logger        *slog.Logger
 	fingerprint   string
@@ -132,9 +131,9 @@ type tracingRelay struct {
 	sensitiveLive *liveCallback
 }
 
-func newTracingRelay(legacy config.Observability, settings *settingsapp.Service, logger *slog.Logger) *tracingRelay {
+func newTracingRelay(settings *settingsapp.Service, logger *slog.Logger) *tracingRelay {
 	return &tracingRelay{
-		legacy: legacy, settings: settings, logger: logger,
+		settings: settings, logger: logger,
 		normalLive: &liveCallback{}, sensitiveLive: &liveCallback{},
 	}
 }
@@ -146,9 +145,9 @@ func (r *tracingRelay) callbacks() (callbacks.Handler, callbacks.Handler) {
 func (r *tracingRelay) Sync(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cfg, enabled, err := resolveTracing(r.legacy, r.settings, r.logger)
-	if err != nil || ctx.Err() != nil {
-		return err
+	cfg, enabled := resolveTracing(r.settings, r.logger)
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	fingerprint := tracingFingerprint(cfg, enabled)
 	if fingerprint == r.fingerprint {
@@ -156,9 +155,12 @@ func (r *tracingRelay) Sync(ctx context.Context) error {
 	}
 	var telemetry *observability.Telemetry
 	if enabled {
-		telemetry, err = installTracing(ctx, cfg, r.legacy, r.logger)
+		var err error
+		telemetry, err = observability.Setup(ctx, cfg, r.logger)
 		if err != nil {
-			return err
+			r.logger.Warn("dashboard langfuse setup failed; tracing disabled")
+		} else if cfg.ExportRawContent {
+			r.logger.Warn("langfuse exports message content and raw QQ identifiers; restrict project access")
 		}
 		if telemetry == nil || telemetry.Provider == nil {
 			enabled = false
@@ -234,7 +236,7 @@ func tracingFingerprint(cfg observability.Config, enabled bool) string {
 		return "off"
 	}
 	return strings.Join([]string{
-		cfg.BaseURL, cfg.PublicKey, cfg.SecretKey, cfg.IngestionVersion, cfg.Environment,
+		cfg.BaseURL, cfg.PublicKey, cfg.SecretKey, cfg.Environment,
 		strconv.FormatBool(cfg.ExportRawContent), strconv.FormatBool(cfg.MetadataOnly), strconv.FormatBool(cfg.Dashboard),
 	}, "\n")
 }

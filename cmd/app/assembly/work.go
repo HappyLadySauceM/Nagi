@@ -195,7 +195,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 	var relay *tracingRelay
 	startTracing := func(settings *settingsapp.Service) error {
 		if relay == nil {
-			relay = newTracingRelay(cfg.Observability, settings, logger)
+			relay = newTracingRelay(settings, logger)
 			rt.ShutdownLangfuse = relay.shutdownCallbacks
 			rt.Telemetry = &observability.Telemetry{Shutdown: relay.shutdownTelemetry}
 		}
@@ -212,7 +212,7 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 		}
 	}()
 
-	identities := observability.NewIdentities(cfg.Observability.UserIDSecret, cfg.Observability.RawIdentifiers)
+	identities := observability.ContentIdentities()
 
 	var memoryRepo *memoryinfra.Repo
 	if pool != nil {

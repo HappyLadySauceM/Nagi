@@ -337,15 +337,14 @@ type Tools struct {
 	MaxResultBytes int `yaml:"max-result-bytes"`
 }
 
-// Observability 是 OpenTelemetry/Langfuse 观测配置域；地址与凭据直接写在配置文件中。
-// Observability is the OpenTelemetry/Langfuse config domain; endpoint and credentials are plain values.
+// Observability holds media storage, capture and offline evaluation settings.
+// Observability 保存媒体存储、采集和离线评测配置。服务追踪由控制台配置。
 type Observability struct {
 	// RelationShadowCapture opts one group into worker capture summaries.
 	// RelationShadowCapture 仅允许一个群导出工作器采集摘要。
 	RelationShadowCapture *RelationShadowCapture `yaml:"relation-shadow-capture,omitempty"`
-	// Enabled 为 false 时不初始化任何导出器，业务零开销。
-	// When Enabled is false no exporter is initialized; business runs at zero cost.
-	Enabled bool `yaml:"enabled"`
+	// Only nagi-eval reads these credentials.
+	// 以下凭据仅供 nagi-eval 使用。
 	// BaseURL 是 Langfuse 服务地址。
 	// BaseURL is the Langfuse base URL.
 	BaseURL string `yaml:"base-url"`
@@ -353,27 +352,10 @@ type Observability struct {
 	// PublicKey and SecretKey are the Langfuse project credentials.
 	PublicKey string `yaml:"public-key"`
 	SecretKey string `yaml:"secret-key"`
-	// IngestionVersion 为 "4" 时携带 Langfuse v4 ingestion header。
-	// IngestionVersion "4" adds the Langfuse v4 ingestion header.
-	IngestionVersion string `yaml:"ingestion-version"`
-	// ExportRawContent 控制是否上传消息正文；默认开启，关闭后 span 结构保留、
-	// 正文替换为脱敏标记。
-	// ExportRawContent controls whether message bodies are exported; it is on by
-	// default, and disabling it keeps the span shape while replacing content
-	// with a redaction marker.
-	ExportRawContent bool `yaml:"export-raw-content"`
 	// UserIDSecret 是生成发送者与账号假名的 HMAC 密钥；为空时不导出用户维度。
 	// UserIDSecret keys the HMAC pseudonyms of senders and accounts; empty omits
 	// the user dimension from traces.
 	UserIDSecret string `yaml:"user-id-secret"`
-	// RawIdentifiers 为 true 时直接导出原始 QQ 号，便于对照真实用户调试；
-	// 默认 false，使用 HMAC 假名。
-	// RawIdentifiers exports raw QQ numbers for debugging; false keeps the
-	// default HMAC pseudonyms.
-	RawIdentifiers bool `yaml:"raw-identifiers"`
-	// Environment 标记部署环境（如 local/prod），为空时不写资源属性。
-	// Environment labels the deployment; empty omits the resource attribute.
-	Environment string `yaml:"environment"`
 	// MediaArchive retains authorized media in S3-compatible storage and signs
 	// short-lived administrator replay URLs.
 	// MediaArchive 在兼容 S3 的存储中保留已授权媒体，并签发短时管理员回放 URL。
@@ -478,7 +460,7 @@ func defaults() Config {
 			PermissionDefaults: map[string]bool{"qq.reply.current": true},
 		},
 		Observability: Observability{
-			ExportRawContent: true,
+
 			MediaArchive: MediaArchive{
 				Prefix:        "nagi/",
 				RetentionDays: 30,
@@ -576,15 +558,6 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) {
 	// 假名密钥属于运行时密钥；环境变量优先于配置文件，部署时无需落盘。
 	if v, ok := lookup("NAGI_OBSERVABILITY_USER_ID_SECRET"); ok && strings.TrimSpace(v) != "" {
 		cfg.Observability.UserIDSecret = strings.TrimSpace(v)
-	}
-	// Raw identifiers are a per-deployment debugging switch; an unparsable value
-	// leaves the file setting untouched instead of silently relaxing privacy.
-	// 原始标识属于按部署切换的调试开关；无法解析时保留文件配置，
-	// 不因拼写错误悄悄放宽隐私设置。
-	if v, ok := lookup("NAGI_OBSERVABILITY_RAW_IDENTIFIERS"); ok && strings.TrimSpace(v) != "" {
-		if enabled, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
-			cfg.Observability.RawIdentifiers = enabled
-		}
 	}
 	if v, ok := lookup("NAGI_MEMORY_RESEARCH_TOKEN"); ok {
 		cfg.Memory.ResearchToken = strings.TrimSpace(v)

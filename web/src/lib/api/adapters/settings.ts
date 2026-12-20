@@ -172,6 +172,7 @@ function toLangfuse(raw: unknown): SettingsLangfuse {
     enabled: readBoolean(record, 'Enabled', SETTINGS_ENDPOINT),
     baseURL: readString(record, 'BaseURL', SETTINGS_ENDPOINT, ''),
     publicKey: readString(record, 'PublicKey', SETTINGS_ENDPOINT, ''),
+    environment: readString(record, 'Environment', SETTINGS_ENDPOINT, ''),
     exportRawContent: readBoolean(record, 'ExportRawContent', SETTINGS_ENDPOINT, false),
     secretKeyConfigured: readBoolean(record, 'SecretKeyConfigured', SETTINGS_ENDPOINT),
   }
@@ -233,6 +234,7 @@ export function toSettingsPutBody(
       ...(settings.langfuse ? {
         Langfuse: {
           Enabled: settings.langfuse.enabled,
+          Environment: settings.langfuse.environment.trim(),
           ExportRawContent: settings.langfuse.exportRawContent,
           BaseURL: settings.langfuse.baseURL.trim(),
           PublicKey: settings.langfuse.publicKey.trim(),

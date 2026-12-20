@@ -35,14 +35,13 @@ import (
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
 )
 
-func TestSetupTracingUsesLegacyOnlyWhenDashboardConfigIsAbsent(t *testing.T) {
+func TestTracingRequiresUsableConsoleSettings(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	legacy := config.Observability{Enabled: true, BaseURL: "http://legacy.invalid", ExportRawContent: false}
 	for _, tc := range []struct {
 		name  string
 		saved *settingsdomain.Langfuse
 	}{
-		{name: "inherited"},
+		{name: "not configured"},
 		{name: "explicitly disabled", saved: &settingsdomain.Langfuse{}},
 		{name: "unusable credentials", saved: &settingsdomain.Langfuse{Enabled: true}},
 	} {
@@ -52,16 +51,8 @@ func TestSetupTracingUsesLegacyOnlyWhenDashboardConfigIsAbsent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg, telemetry, err := setupTracing(context.Background(), legacy, service, logger)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.saved == nil {
-				if telemetry == nil || telemetry.Provider != nil || cfg.BaseURL != legacy.BaseURL || cfg.MetadataOnly {
-					t.Fatal("absent dashboard config should inherit legacy no-credential mode")
-				}
-			} else if telemetry != nil || cfg.BaseURL != "" {
-				t.Fatal("disabled or unusable dashboard config must not inherit the legacy destination")
+			if _, enabled := resolveTracing(service, logger); enabled {
+				t.Fatal("missing, disabled or unusable settings must disable tracing")
 			}
 		})
 	}

@@ -114,6 +114,10 @@ export function validateSettings(
   }
   checkRange(errors, 'Messages.RetentionDays', draft.messages.retentionDays)
 
+  const environment = draft.langfuse?.environment.trim()
+  if (environment && !/^(?!langfuse)[a-z0-9_-]{1,40}$/.test(environment)) {
+    add(errors, 'Langfuse.Environment', '环境名限 40 位小写字母、数字、短横线或下划线，不能以 langfuse 开头')
+  }
   if (draft.langfuse?.enabled) {
     if (!draft.langfuse.baseURL.trim()) add(errors, 'Langfuse.BaseURL', '启用追踪前请填写站点地址')
     if (!draft.langfuse.publicKey.trim()) add(errors, 'Langfuse.PublicKey', '启用追踪前请填写公钥')

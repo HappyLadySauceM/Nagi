@@ -84,13 +84,8 @@ flowchart LR
 见 `configs/config-example.yaml`。端点列表 `onebot.endpoints[]`（`url`、`access-token`、
 可选 `expect-qq`）是唯一的连接配置形态；未显式配置时使用默认端点
 `ws://127.0.0.1:3001`，显式配置为空列表会在启动时报错。
-端点 token、`database.dsn`、`observability.{base-url,public-key,secret-key}`
-与 `observability.user-id-secret` 都直接写在配置文件中；提交仓库的示例文件只含占位符，真实值只存在于
-gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl rand -hex 32`，至少 32 字符），
-示例占位符或过短的值会被启动检查拒绝并关闭用户维度。`observability.raw-identifiers=true` 是可回退的
-调试开关，开启后 trace 直接写原始 QQ 号。
-通用运行时覆盖：`NAGI_SERVER_LISTEN`、`NAGI_LOG_LEVEL`、`NAGI_OBSERVABILITY_USER_ID_SECRET`、
-`NAGI_OBSERVABILITY_RAW_IDENTIFIERS`，以及 `--config`、`--listen`、`--log-level` Flags，优先级高于 YAML。
+端点 token 和数据库凭据由部署配置。服务端 Langfuse 导出仅使用控制台保存的设置。
+通用运行时覆盖包括 `NAGI_SERVER_LISTEN`、`NAGI_LOG_LEVEL` 和 `--config`、`--listen`、`--log-level` Flags，优先级高于 YAML。
 `onebot.heartbeat-timeout` 默认 60s，仅经 YAML 或默认值提供。
 
 `agent.sending`（`max-messages-per-run` / `max-chars-per-message` / `max-total-chars-per-run`，
@@ -194,9 +189,8 @@ gitignored 的 `configs/config.yaml`。假名密钥必须自行生成（`openssl
 - `internal/observability`：OTel 全局 tracer + 可选 Langfuse OTLP/HTTP 导出（Basic Auth、
   v4 ingestion header、默认关闭、凭据缺失保持 no-op）；`GET /api/v1/metrics` 提供聚合计数。
   `RecordObservation` 为每个业务 span 写入 `langfuse.observation.input/output`，内容受
-  `export-raw-content`（默认 true）控制；关闭时写入 `{"redacted":true}`，结构与指标照常导出。
-  会话维度用 conversation id，用户维度默认是 HMAC 假名（无可用密钥则不写），
-  `raw-identifiers=true` 时改为原始 QQ 号。入站消息的 W3C traceparent 随 `message_jobs` 落库，
+  控制台的正文开关控制。默认只导出元数据，开启时同时上传真实 QQ 号和会话标识。
+  入站消息的 W3C traceparent 随 `message_jobs` 落库，
   上下文有效时，工作器的消费 span 以入库生产 span 为父级，沿用接收 trace。缺少有效上下文的任务开启独立 trace。
   正文导出开启时，接收 span 记录通过作用域授权并首次成功入库的消息文本。
   意图、生成和发送记录在处理链路，Eino 回调复用同一 `TracerProvider`。

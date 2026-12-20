@@ -81,11 +81,7 @@
     "retention-days": 30
   },
   "observability": {
-    "base-url": "http://127.0.0.1:3010",
-    "enabled": false,
-    "environment": "local",
-    "export-raw-content": true,
-    "ingestion-version": "4",
+    "base-url": "",
     "media-archive": {
       "access-key": "",
       "bucket": "nagi-audit",
@@ -97,10 +93,9 @@
       "retention-days": 30,
       "secret-key": ""
     },
-    "public-key": "pk-lf-nagi-local",
-    "raw-identifiers": false,
+    "public-key": "",
     "relation-shadow-capture": null,
-    "secret-key": "sk-lf-nagi-local",
+    "secret-key": "",
     "user-id-secret": ""
   },
   "onebot": {
