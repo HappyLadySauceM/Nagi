@@ -18,10 +18,8 @@ var (
 )
 
 // Redact converts a value to JSON-compatible data after removing credentials
-// from nested fields and strings. It is used for both local audit facts and
-// telemetry so the two stores have the same privacy boundary.
-// Redact 将值转为 JSON 兼容数据并移除嵌套字段和字符串中的凭证。本地审计事实与
-// 遥测都使用它，以保持相同的隐私边界。
+// from nested fields and strings for local audit records.
+// Redact 将值转为 JSON 兼容数据并移除嵌套字段和字符串中的凭证，用于本地审计。
 func Redact(value any) any {
 	b, err := json.Marshal(value)
 	if err != nil {

@@ -67,3 +67,12 @@ func TestNestedAndUnionSchemasSurviveAdapter(t *testing.T) {
 		t.Fatalf("schema lost: %s", raw)
 	}
 }
+
+func TestMultimodalCredentialsFollowDescriptor(t *testing.T) {
+	for _, sensitive := range []bool{false, true} {
+		tools := ToBaseTools([]contracts.RegisteredTool{{Descriptor: contracts.ToolDescriptor{ID: "lookup", Multimodal: true, Sensitive: sensitive}}})
+		if tools[0].(interface{ Sensitive() bool }).Sensitive() != sensitive {
+			t.Fatalf("credential flag changed for multimodal tool, want %t", sensitive)
+		}
+	}
+}

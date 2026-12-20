@@ -810,9 +810,6 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	if err == nil {
 		err = memorycontracts.ValidateCrossGroupOutput(ctx)
 	}
-	if observability.ContentSuppressed(ctx) {
-		observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.input", nil)
-	}
 	if err != nil {
 		genSpan.RecordError(err)
 		genSpan.End()

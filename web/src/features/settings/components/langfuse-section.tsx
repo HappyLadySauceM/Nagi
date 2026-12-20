@@ -42,7 +42,7 @@ export function LangfuseSection({ draft, saved, errors, secretInput, clearSecret
           <SwitchField
             id="langfuse-export-raw-content"
             label="上传消息和工具调用正文"
-            description="开启后会上传消息、模型和工具调用正文，以及发送者、机器人、群或私聊对象的真实 QQ 号。关闭后仅上传运行指标等元数据。凭据与受限记忆仍会脱敏。"
+            description="开启后原样上传消息、模型输入输出、记忆上下文、工具参数和结果，以及真实 QQ 号。正文中的敏感信息不会脱敏。登录凭证工具结果不上传。关闭后仅上传运行指标等元数据。"
             checked={draft?.exportRawContent ?? false}
             onChange={(exportRawContent) => update({ exportRawContent })}
           />

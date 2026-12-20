@@ -20,7 +20,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
-	memorycontracts "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/observability"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
 )
@@ -79,7 +78,7 @@ func NewLangfuseHandler(ctx context.Context, provider *sdktrace.TracerProvider, 
 		if cfg.RedactContent {
 			return redactedValue
 		}
-		return observability.RedactString(value)
+		return value
 	}
 	handler, err := langfusecb.NewHandler(ctx, callbackCfg)
 	if err != nil {
@@ -202,15 +201,11 @@ func (h privateErrorHandler) Needed(ctx context.Context, info *callbacks.RunInfo
 	return true
 }
 
-type memoryRunHandler struct {
+type generationHandler struct {
 	privateErrorHandler
-	redacted bool
+	credentials bool
 }
 
-func (h memoryRunHandler) Needed(ctx context.Context, info *callbacks.RunInfo, timing callbacks.CallbackTiming) bool {
-	if !isChatGeneration(info) {
-		return false
-	}
-	protected := observability.ContentSuppressed(ctx) || memorycontracts.CrossGroupReadUsed(ctx)
-	return protected == h.redacted && h.privateErrorHandler.Needed(ctx, info, timing)
+func (h generationHandler) Needed(ctx context.Context, info *callbacks.RunInfo, timing callbacks.CallbackTiming) bool {
+	return isChatGeneration(info) && observability.CredentialsUsed(ctx) == h.credentials && h.privateErrorHandler.Needed(ctx, info, timing)
 }

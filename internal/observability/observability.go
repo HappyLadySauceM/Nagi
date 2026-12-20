@@ -96,7 +96,7 @@ func RecordObservation(span trace.Span, key string, value any) {
 		span.SetAttributes(attribute.String(key, `{"redacted":true}`))
 		return
 	}
-	payload, err := json.Marshal(Redact(value))
+	payload, err := json.Marshal(value)
 	if err != nil {
 		// An unrenderable payload must never break the span; the marker keeps
 		// the document valid JSON.
@@ -306,8 +306,8 @@ func WithContentState(ctx context.Context) context.Context {
 	return context.WithValue(ctx, contentStateKey{}, &contentState{})
 }
 
-// SuppressContent disables raw export for the run and all its descendants.
-// SuppressContent 关闭本次运行及其后代的原始正文导出。
+// SuppressContent limits local audit bodies and drafts independently of Langfuse.
+// SuppressContent 限制本轮的本地审计正文及草稿，不影响 Langfuse。
 func SuppressContent(ctx context.Context) {
 	if state, ok := ctx.Value(contentStateKey{}).(*contentState); ok {
 		state.redacted.Store(true)
@@ -330,17 +330,17 @@ func CredentialsUsed(ctx context.Context) bool {
 	return ok && state.credentials.Load()
 }
 
-// ContentSuppressed reports the run-specific export restriction.
-// ContentSuppressed 报告运行级别的导出限制。
+// ContentSuppressed reports the local audit and draft restriction.
+// ContentSuppressed 报告本轮的本地审计及草稿限制。
 func ContentSuppressed(ctx context.Context) bool {
 	state, ok := ctx.Value(contentStateKey{}).(*contentState)
 	return ok && state.redacted.Load()
 }
 
-// RecordObservationSecure respects both global and per-run redaction.
-// RecordObservationSecure 同时遵循全局与运行级脱敏设置。
+// RecordObservationSecure excludes credential tool results from the transcript.
+// RecordObservationSecure 排除登录凭证工具返回的内容。
 func RecordObservationSecure(ctx context.Context, span trace.Span, key string, value any) {
-	if ContentSuppressed(ctx) {
+	if CredentialsUsed(ctx) {
 		span.SetAttributes(attribute.String(key, `{"redacted":true}`))
 		return
 	}

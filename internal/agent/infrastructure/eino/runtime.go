@@ -393,23 +393,24 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			openai.WithReasoningEffort(openai.ReasoningEffortLevel(r.cfg.PlainReplyReasoningEffort)),
 		}))
 	}
-	// Sensitive runs keep metrics while their model and tool contents stay redacted.
-	// 敏感运行继续记录指标，但隐藏模型及工具内容。
+	// Guard records tools and marks actual credential access. Only subsequent
+	// model calls can contain the returned login credentials.
+	// Guard 记录工具并标记实际取用凭证的时刻，只有后续模型调用会包含返回的登录凭证。
 	handlers := r.cfg.Handlers
-	if credentialTools || hasImages || observability.ContentSuppressed(ctx) || memorycontracts.CrossGroupReadUsed(ctx) {
+	if observability.CredentialsUsed(ctx) || len(handlers) == 0 {
 		handlers = make([]callbacks.Handler, len(r.cfg.SensitiveHandlers))
 		for i, h := range r.cfg.SensitiveHandlers {
 			handlers[i] = privateErrorHandler{h}
 		}
-	} else if req.AllowMemoryRead && exposed > 0 {
-		// A later tool call can introduce protected memory. Guard traces tools
-		// with its own content check; Eino only traces individual model calls.
+	} else if credentialTools || req.AllowMemoryRead && exposed > 0 {
 		handlers = make([]callbacks.Handler, 0, len(r.cfg.Handlers)+len(r.cfg.SensitiveHandlers))
 		for _, h := range r.cfg.Handlers {
-			handlers = append(handlers, memoryRunHandler{privateErrorHandler: privateErrorHandler{h}})
+			handlers = append(handlers, generationHandler{privateErrorHandler: privateErrorHandler{h}})
 		}
-		for _, h := range r.cfg.SensitiveHandlers {
-			handlers = append(handlers, memoryRunHandler{privateErrorHandler: privateErrorHandler{h}, redacted: true})
+		if credentialTools {
+			for _, h := range r.cfg.SensitiveHandlers {
+				handlers = append(handlers, generationHandler{privateErrorHandler: privateErrorHandler{h}, credentials: true})
+			}
 		}
 	}
 	if len(handlers) > 0 {
