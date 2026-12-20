@@ -127,7 +127,7 @@ func (t invokableTool) Sensitive() bool { return t.sensitive }
 type multimodalTool struct{ base invokableTool }
 
 func (t multimodalTool) Info(ctx context.Context) (*schema.ToolInfo, error) { return t.base.Info(ctx) }
-func (t multimodalTool) Sensitive() bool                                    { return true }
+func (t multimodalTool) Sensitive() bool                                    { return t.base.Sensitive() }
 func (t multimodalTool) InvokableRun(ctx context.Context, arg *schema.ToolArgument, _ ...tool.Option) (*schema.ToolResult, error) {
 	raw, err := t.base.InvokableRun(ctx, arg.Text)
 	if err != nil {

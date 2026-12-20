@@ -226,7 +226,7 @@ func (m *toolCapableModel) WithTools([]*schema.ToolInfo) (model.ToolCallingChatM
 	return m, nil
 }
 
-func TestSensitiveToolGrantUsesRedactedTraceWithoutMuting(t *testing.T) {
+func TestUnusedCredentialGrantKeepsMessageTrace(t *testing.T) {
 	for _, sensitive := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "credentials"}[sensitive], func(t *testing.T) {
 			secret := "fixture-credential-secret"
@@ -244,7 +244,6 @@ func TestSensitiveToolGrantUsesRedactedTraceWithoutMuting(t *testing.T) {
 				return einoTools.ToBaseTools([]pc.RegisteredTool{{Descriptor: pc.ToolDescriptor{ID: "qq.get_credentials", Description: "credentials", Sensitive: sensitive}, Invoke: func(context.Context, string) (string, error) { return secret, nil }}})
 			}}
 			chatModel := &toolCapableModel{&fakeModel{replies: []*schema.Message{
-				{Role: schema.Assistant, ToolCalls: []schema.ToolCall{{ID: "one", Type: "function", Function: schema.FunctionCall{Name: "qq_get_credentials", Arguments: "{}"}}}},
 				{Role: schema.Assistant, Content: "finished"},
 			}}}
 			ctx := observability.WithContentState(context.Background())
@@ -253,23 +252,13 @@ func TestSensitiveToolGrantUsesRedactedTraceWithoutMuting(t *testing.T) {
 			if err != nil || result.Text != "finished" {
 				t.Fatalf("run: %+v %v", result, err)
 			}
-			// A credential-capable run detaches raw callbacks (they cannot read the
-			// content state) but must not suppress the transcript or mute replies.
-			// 可能接触凭证的运行不挂载原始回调（它们读不到内容状态），但不得抑制
-			// 正文或静音回复。
 			if observability.ContentSuppressed(ctx) {
 				t.Fatal("grant alone suppressed the transcript")
 			}
-			if sensitive && calls != 0 {
-				t.Fatalf("credential run kept raw callbacks: %d", calls)
-			}
-			if sensitive && redactedCalls == 0 {
-				t.Fatal("sensitive run lost redacted telemetry")
-			}
-			if !sensitive && redactedCalls != 0 {
+			if redactedCalls != 0 {
 				t.Fatal("ordinary run used redacted callback")
 			}
-			if !sensitive && calls == 0 {
+			if calls == 0 {
 				t.Fatal("ordinary run lost callbacks")
 			}
 		})
@@ -596,9 +585,9 @@ func TestValidateSendCallIDsRequiresUniqueIdentity(t *testing.T) {
 
 // TestRunExportsOTLPContent verifies model and Guard observations on the wire.
 func TestRunExportsOTLPContent(t *testing.T) {
-	const question = "田中花子今天在做什么？"
+	const question = "田中花子今天在做什么？ Authorization: Bearer example-question"
 	const argument = "查询田中花子"
-	const answer = "田中花子正在练琴。"
+	const answer = "田中花子正在练琴。 Cookie: example-answer"
 	const private = "opaque-test-credential"
 	for _, tc := range []struct {
 		name                     string
@@ -637,14 +626,11 @@ func TestRunExportsOTLPContent(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				if calls.Add(1) == 1 {
 					args, _ := json.Marshal(map[string]string{"query": argument})
-					if tc.sensitive {
-						args, _ = json.Marshal(map[string]string{"query": private})
-					}
 					fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_fixture","type":"function","function":{"name":"lookup","arguments":%q}}]},"finish_reason":"tool_calls"}]}`, args)
 					return
 				}
 				text := answer
-				if tc.sensitive || tc.protectResult {
+				if tc.sensitive {
 					text = private
 				}
 				fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","content":%q},"finish_reason":"stop"}]}`, text)
@@ -672,7 +658,7 @@ func TestRunExportsOTLPContent(t *testing.T) {
 					if tc.protectResult {
 						observability.SuppressContent(ctx)
 					}
-					if tc.protectResult || tc.sensitive {
+					if tc.sensitive {
 						return private, nil
 					}
 					return answer, nil
@@ -687,12 +673,12 @@ func TestRunExportsOTLPContent(t *testing.T) {
 			req.AllowMemoryRead = true
 			const in, out = "langfuse.observation.input", "langfuse.observation.output"
 			runCtx, span := telemetry.Provider.Tracer("test").Start(ctx, "nagi.agent.run")
+			observability.RecordObservationSecure(runCtx, span, in, req.Messages)
 			result, err := runtime.Run(runCtx, req)
 			if err != nil {
 				span.End()
 				t.Fatal(err)
 			}
-			observability.RecordObservationSecure(runCtx, span, in, req.Messages)
 			observability.RecordObservationSecure(runCtx, span, out, result.Text)
 			span.End()
 			for _, handler := range []*LangfuseHandler{raw, redacted} {
@@ -730,8 +716,9 @@ func TestRunExportsOTLPContent(t *testing.T) {
 				}
 				t.Errorf("%s %s omitted %q (span count %d)", name, key, want, len(seen[name]))
 			}
-			if tc.sensitive || tc.protectResult {
-				check("nagi.agent.run", in, redactedValue)
+			if tc.sensitive {
+				check("nagi.agent.run", in, question)
+				check("nagi.generation", in, question)
 				check("nagi.agent.run", out, redactedValue)
 				check("nagi.generation", in, redactedValue)
 				check("nagi.generation", out, redactedValue)

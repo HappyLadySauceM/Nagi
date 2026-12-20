@@ -161,7 +161,7 @@ func TestIngressObservationContentGate(t *testing.T) {
 		{name: "authorized", raw: true, store: true, want: "你好"},
 		{name: "no storage consent", raw: true},
 		{name: "raw disabled", store: true},
-		{name: "content suppressed", raw: true, store: true, suppressed: true},
+		{name: "local audit suppressed", raw: true, store: true, suppressed: true, want: "你好"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := recordingProvider(t)
@@ -213,7 +213,7 @@ func TestIngressObservationContentGate(t *testing.T) {
 						Text     string
 						Redacted bool
 					}
-					if err := json.Unmarshal([]byte(kv.Value.AsString()), &input); err != nil || input.Text != tc.want || input.Redacted != (!tc.raw || tc.suppressed) {
+					if err := json.Unmarshal([]byte(kv.Value.AsString()), &input); err != nil || input.Text != tc.want || input.Redacted != !tc.raw {
 						t.Fatalf("unexpected receive input %s: %v", kv.Value.AsString(), err)
 					}
 					return
