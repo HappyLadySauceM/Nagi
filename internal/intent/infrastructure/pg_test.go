@@ -452,3 +452,53 @@ func TestInboundLedgerProjectsMentionsOnlyWithHistoryAccess(t *testing.T) {
 		t.Fatalf("restricted inbound rows = %+v, err = %v", rows, err)
 	}
 }
+
+func TestDecisionStatsExcludeSkippedClassification(t *testing.T) {
+	pool := dbtest.Open(t)
+	repo, err := NewDecisionsRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	since := time.Now().Add(-time.Minute)
+	for _, status := range []string{domain.NodeStatusSkipped, domain.NodeStatusExecuted, domain.NodeStatusDegraded} {
+		job, bot, conversation := seedJob(t, pool)
+		if _, err := pool.Exec(ctx, `INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read)
+    SELECT bot_id,kind,target_id,true,true,true FROM conversations WHERE id=$1`, conversation); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(), `DELETE FROM scope_policies p USING conversations c WHERE c.id=$1 AND p.bot_id=c.bot_id AND p.scope_type=c.kind AND p.scope_id=c.target_id`, conversation); err != nil {
+				t.Error(err)
+			}
+		})
+		before, err := repo.Stats(ctx, bot, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := domain.FinalDecision{Decision: domain.DecisionReply, ReasonCode: domain.ReasonDirectNameCall, Provider: "systemone", Model: "test",
+			Steps: []domain.Step{{Phase: domain.StepClassify, NodeID: domain.NodeClassify, NodeVersion: 2, Status: status, Detail: map[string]any{"Available": status == domain.NodeStatusExecuted}}}}
+		if err := repo.Record(ctx, job, d, dbtest.Claim(t, pool, job)); err != nil {
+			t.Fatal(err)
+		}
+		after, err := repo.Stats(ctx, bot, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := before
+		want.Total++
+		want.Replies++
+		if status != domain.NodeStatusSkipped {
+			want.SemanticCalls++
+		}
+		if status == domain.NodeStatusExecuted {
+			want.SemanticSuccess++
+		}
+		if status == domain.NodeStatusDegraded {
+			want.Degraded++
+		}
+		if after.Total != want.Total || after.Replies != want.Replies || after.SemanticCalls != want.SemanticCalls || after.SemanticSuccess != want.SemanticSuccess || after.Degraded != want.Degraded {
+			t.Fatalf("%s: got %+v, want %+v", status, after, want)
+		}
+	}
+}

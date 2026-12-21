@@ -160,9 +160,18 @@ func (s *inboundPreview) EvaluateInbound(ctx context.Context, principal access.P
 	var participation *domain.GroupParticipationResult
 	var identityRefs []ParticipantRef
 	if in.Policy.ReplyMode == scope.ModeIntentBased {
-		recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed, &participation, &identityRefs)
-		if err != nil {
-			return result, nil, err
+		meta = ParticipationMetadata(in)
+		if meta.LocalReason != "" {
+			cls := LocalAddressClassification(in, meta)
+			rule := domain.EvaluateParticipationRules(in, cls, meta)
+			result.Outcome, result.Reason, result.DecisionSource = string(rule.Action), rule.ReasonCode, "local_address"
+			participation = cls.GroupParticipation
+			projectInboundParticipation(&result, rule.Action, participation)
+		} else {
+			recheck, err = s.evaluateSemantic(ctx, &result, in, snapshot, principal, models, recheck, memoryAllowed, &participation, &identityRefs)
+			if err != nil {
+				return result, nil, err
+			}
 		}
 	}
 	plan := domain.PlanReply(domain.Decision(result.Outcome), participation)
@@ -340,13 +349,18 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	result.DecisionSource, result.ResponseObligation, result.ObligationBlock = audit.DecisionSource, audit.ResponseObligation, audit.ObligationBlock
 	result.ObligationRefs = audit.ObligationRefs
 	*participation = answer.GroupParticipation
-	if p := answer.GroupParticipation; p != nil {
+	projectInboundParticipation(result, rule.Action, answer.GroupParticipation)
+	return check, nil
+}
+
+func projectInboundParticipation(result *contracts.InboundEvaluation, action domain.Decision, p *domain.GroupParticipationResult) {
+	if p != nil {
 		result.DialogueAction = contracts.ProjectDialogueAction(p)
-		if rule.Action == domain.DecisionReply && p.SubjectResolution != "" {
+		if action == domain.DecisionReply && p.SubjectResolution != "" {
 			result.SubjectResolution = p.SubjectResolution
 		}
 		result.MentionRoles = p.MentionRoles
-		if rule.Action == domain.DecisionReply {
+		if action == domain.DecisionReply {
 			for _, subject := range p.MemorySubjects {
 				result.MemorySubjects = append(result.MemorySubjects, subject.Alias)
 			}
@@ -357,7 +371,6 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		}
 		result.Target, result.ResponseNeed, result.Relation, result.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 	}
-	return check, nil
 }
 
 func semanticMemorySourceIDs(evidence *domain.BackgroundEvidence) []int64 {

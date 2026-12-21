@@ -242,7 +242,19 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	}
 	first, review, final := &steps[2], &steps[3], &steps[5]
 	final.Detail["SemanticRequests"], final.Detail["SemanticUnknown"] = cls.ExternalRequests, cls.UnknownRequests
+	if in.GroupParticipation && in.Task.Kind == "group" {
+		steps[1].Detail["AddressKind"] = meta.AddressKind()
+	}
+	if meta.AddressSource != "" {
+		steps[1].Detail["AddressSource"] = meta.AddressSource
+		steps[1].Detail["NamePosition"] = meta.Address.Position
+		steps[1].Detail["AddressReason"] = meta.Address.Reason
+	}
 	if !asked {
+		if meta.LocalReason != "" && meta.LocalReason == in.ClassificationSkip {
+			first.Summary = "本地收话人判断已完成，跳过语义首判"
+			first.Detail = map[string]any{"DecisionSource": "local_address"}
+		}
 		final.Detail["SemanticLimit"] = 0
 		return steps
 	}

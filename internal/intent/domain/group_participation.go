@@ -178,6 +178,9 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		rule, reason = "R09", ReasonFocusFollowup
 	case p.Relation == GroupRelationDirected:
 		reason = ReasonSceneDirected
+		if meta.LocalReason == ReasonDirectNameCall && p.VerifiedDirectAddress {
+			reason = ReasonDirectNameCall
+		}
 
 	case p.Relation == GroupRelationOpen:
 		switch {

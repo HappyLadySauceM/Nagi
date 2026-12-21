@@ -88,7 +88,7 @@ func PrepareSyntheticParticipation(sample contracts.SyntheticCase, role domain.C
 		role.CallName = "Nagi"
 	}
 	in := SyntheticParticipationInput{Input: domain.Input{
-		BotName: role.CallName, CallIdentity: &role, GroupParticipation: true, Engine: engine,
+		BotName: role.CallName, CallIdentity: &role, GroupParticipation: mode == scope.ModeIntentBased, Engine: engine,
 		Now: time.UnixMilli(st.DecisionAtMS).UTC(), HistoryWindowSkipped: st.Truncated,
 		Activity: domain.BotActivity{Known: true},
 		Policy:   scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: historyAllowed, AllowMemoryRead: memoryAllowed, ReplyMode: mode, ToolPermissions: map[string]bool{"qq.reply.current": true}},
@@ -313,12 +313,17 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	start := time.Now()
 	out := contracts.SyntheticDecision{ID: id, Status: "complete", ToolLimit: syntheticToolLimit, SubjectResolution: string(domain.SubjectNone)}
 	meta := ParticipationMetadata(in.Input)
-	if in.Policy.ReplyMode != scope.ModeIntentBased {
-		rule := domain.EvaluateParticipationRules(in.Input, domain.Classification{}, meta)
+	if in.Policy.ReplyMode != scope.ModeIntentBased || meta.LocalReason != "" {
+		cls := LocalAddressClassification(in.Input, meta)
+		rule := domain.EvaluateParticipationRules(in.Input, cls, meta)
 		out.Outcome, out.Reason, out.DecisionSource, out.LatencyMS = string(rule.Action), rule.ReasonCode, "policy", time.Since(start).Milliseconds()
-		out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(rule.Action, nil))
+		if meta.LocalReason != "" {
+			out.DecisionSource = "local_address"
+			projectSyntheticParticipation(&out, in, rule.Action, cls.GroupParticipation, nil)
+		}
+		out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(rule.Action, cls.GroupParticipation))
 		if generation != nil {
-			*generation = syntheticGenerationInput(in, rule.Action, nil)
+			*generation = syntheticGenerationInput(in, rule.Action, cls.GroupParticipation)
 		}
 		return out, nil
 	}
@@ -398,14 +403,24 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if audit.First != nil {
 		out.FirstOutcome = string(domain.EvaluateParticipationRules(in.Input, FirstDialogueParticipation(window, *audit.First), meta).Action)
 	}
-	if p := answer.GroupParticipation; p != nil {
+	projectSyntheticParticipation(&out, in, final.Action, answer.GroupParticipation, subjectAliases)
+	out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(final.Action, answer.GroupParticipation))
+	if generation != nil {
+		*generation = syntheticGenerationInput(in, final.Action, answer.GroupParticipation)
+	}
+	out.LatencyMS = time.Since(start).Milliseconds()
+	return out, nil
+}
+
+func projectSyntheticParticipation(out *contracts.SyntheticDecision, in SyntheticParticipationInput, action domain.Decision, p *domain.GroupParticipationResult, subjectAliases map[string]string) {
+	if p != nil {
 		out.Target, out.ResponseNeed, out.FocusRelation, out.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 		out.DialogueAction = contracts.ProjectDialogueAction(p)
-		if final.Action == domain.DecisionReply && p.SubjectResolution != "" {
+		if action == domain.DecisionReply && p.SubjectResolution != "" {
 			out.SubjectResolution = string(p.SubjectResolution)
 		}
 		out.MentionRoles = syntheticMentionRoles(p.MentionRoles, subjectAliases)
-		if final.Action == domain.DecisionReply {
+		if action == domain.DecisionReply {
 			for _, subject := range p.MemorySubjects {
 				if alias := in.subjectNames[subject.UserID]; alias != "" {
 					out.MemorySubjects = append(out.MemorySubjects, alias)
@@ -429,12 +444,6 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 			}
 		}
 	}
-	out.ReplyPlan = contracts.ProjectReplyPlan(domain.PlanReply(final.Action, answer.GroupParticipation))
-	if generation != nil {
-		*generation = syntheticGenerationInput(in, final.Action, answer.GroupParticipation)
-	}
-	out.LatencyMS = time.Since(start).Milliseconds()
-	return out, nil
 }
 
 func syntheticGenerationInput(in SyntheticParticipationInput, decision domain.Decision, result *domain.GroupParticipationResult) *contracts.SyntheticReplyInput {

@@ -277,7 +277,7 @@ func ParticipationMetadata(in domain.Input) domain.MetadataSignals {
 		PrivateQuestion: in.Task.Kind == "private" && questionEvidence(in.Task.Message.Text),
 	}
 	if in.GroupParticipation && in.Task.Kind == "group" {
-		meta.NameCalled, meta.NameReferenceOnly, meta.UnsafeAddressFallback = participationAddressSignals(in)
+		collectAddressSignals(in, &meta)
 	} else {
 		meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
 	}
@@ -473,7 +473,7 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 
 	// Intent-based scopes use structured semantics, with a focused review when warranted.
 	// 意图模式使用结构化语义判定，在有必要时进行定向复核。
-	in.ClassificationSkip = d.classificationSkip(in, runtime)
+	in.ClassificationSkip = d.classificationSkip(in, runtime, meta)
 	asked := in.ClassificationSkip == ""
 	var cls domain.Classification
 	var latency int64
@@ -494,6 +494,13 @@ func (d *Decider) ProcessTask(ctx context.Context, task domain.Task) (runErr err
 			return auditcontracts.ErrModelMediaStart
 		}
 	} else {
+		cls = LocalAddressClassification(in, meta)
+		if meta.LocalReason != "" {
+			cls.ParticipationFreeze, err = d.localReplyInputFreeze(ctx, task)
+			if err != nil {
+				return err
+			}
+		}
 		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
 	hard := domain.EvaluateParticipationRules(in, cls, meta)
@@ -783,10 +790,12 @@ func replyEvidence(in domain.Input, decision domain.FinalDecision) []domain.Mess
 	return in.Recent
 }
 
-func (d *Decider) classificationSkip(in domain.Input, runtime RuntimeConfig) string {
+func (d *Decider) classificationSkip(in domain.Input, runtime RuntimeConfig, meta domain.MetadataSignals) string {
 	switch {
 	case !runtime.AIEnabled:
 		return "intent_disabled"
+	case meta.LocalReason != "":
+		return meta.LocalReason
 	case d.semantic == nil:
 		return "classifier_unconfigured"
 	case in.Policy.ReplyMode == scopedomain.ModeMentionOnly:
@@ -1419,7 +1428,7 @@ func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full 
 	meta := d.metadataSignals(ctx, in.Task, in)
 	in.ClassificationSkip = domain.ParticipationTriggerReason(in, meta)
 	if in.ClassificationSkip == "" {
-		in.ClassificationSkip = d.classificationSkip(in, runtime)
+		in.ClassificationSkip = d.classificationSkip(in, runtime, meta)
 	}
 	if !full && in.ClassificationSkip == "" {
 		in.ClassificationSkip = "simulation_rules_only"
@@ -1430,6 +1439,7 @@ func (d *Decider) EvaluateSimulation(ctx context.Context, in domain.Input, full 
 	if asked {
 		cls, latency = d.decideSemantic(ctx, in)
 	} else {
+		cls = LocalAddressClassification(in, meta)
 		recordClassificationSkip(ctx, in.ClassificationSkip)
 	}
 	hard := domain.EvaluateParticipationRules(in, cls, meta)
