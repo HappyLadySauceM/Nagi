@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	GroupParticipationVersion   = "dialogue.6"
+	GroupParticipationVersion   = "dialogue.7"
 	GroupParticipationFreshness = 90 * time.Second
-	DialogueVersion             = 6
+	DialogueVersion             = 7
+	verifiedAddressVersion      = 6
 
 	GroupRelationContinuation = "same_speaker_continuation"
 	GroupRelationDirected     = "directed_to_nagi"
@@ -131,7 +132,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		}
 	}
 	if cls.Available && p != nil && p.Status == "complete" &&
-		(p.VerifiedDirectAddress || p.AddressReason == AddressDirectName && p.DialogueVersion < DialogueVersion) &&
+		(p.VerifiedDirectAddress || p.AddressReason == AddressDirectName && p.DialogueVersion < verifiedAddressVersion) &&
 		p.Addressee == "bot" && in.Policy.ReplyMode == scope.ModeIntentBased &&
 		!slices.ContainsFunc(in.Task.Segments, func(s ob.Segment) bool { return s.Type == ob.SegAt && s.Data["qq"] == "all" }) {
 		foreign = false
@@ -190,7 +191,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 			return silent(ReasonRateLimited)
 		case !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current"):
 			return silent(ReasonNoResponseNeeded)
-		case p.DialogueVersion == DialogueVersion && !proactiveRequestAllowed(in, p):
+		case p.DialogueVersion >= verifiedAddressVersion && !proactiveRequestAllowed(in, p):
 			return silent(ReasonNoResponseNeeded)
 		case p.MessageState == MessageStateComplete && p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
 			return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonOpenGroupReply}
@@ -203,8 +204,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 }
 
 func proactiveRequestAllowed(in Input, p *GroupParticipationResult) bool {
-	if p.Participation != ParticipationOptional || p.MemoryAction == "remember" || p.MemoryAction == "correct" ||
-		p.MemoryAction == "recall" && len(p.InformationNeeds) == 0 {
+	if p.Participation != ParticipationOptional || p.MemoryAction == "remember" || p.MemoryAction == "correct" {
 		return false
 	}
 	plan := PlanReply(DecisionReply, p)

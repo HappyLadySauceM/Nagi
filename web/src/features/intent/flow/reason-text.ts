@@ -337,7 +337,7 @@ const DIALOGUE_SOCIAL_INTENTS: Record<string, string> = {
   listen_continuation: '让发言人继续讲',
 }
 const DIALOGUE_MEMORY_ACTIONS: Record<string, string> = {
-  recall: '查找记忆', remember: '记住信息', correct: '更正记忆',
+  recall: '查询资料（旧版群聊或私聊）', remember: '记住信息', correct: '更正记忆',
 }
 
 const REPLY_STYLES: Record<string, string> = {

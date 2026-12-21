@@ -24,7 +24,7 @@ const dialogueActionPrompt = `判断当前发言最后一个仍然需要行动�
 
 const GroupParticipationPrompt = dialogueActionPrompt + `
 previous_task_progress 只判断当前发言到达前同一候选是仍待补材料或兑现承诺（awaiting_input）、已交付（delivered），还是无法确定（unknown）。previous_task_effect 给出 keep、pause、complete、cancel 或 transfer 及对应候选。task_effect_evidence 选择实际提出暂停、结束、撤回或转交的同一发言者原文消息，缺少明确证据时选 none。仅有明确原文支持时结束、取消或转交；新请求可以与旧任务的处置同时出现。普通插话通常保留旧任务。不要同时处理又取消或转交同一个候选。暂停回合要有唯一的原文关联才能再接续。
-information_needs 独立列出回答不可缺少的 task_context、history、personal_memory、group_memory；capability_needs 独立列出 tool、media。若去掉所问人物的偏好或既往事实就无法回答，选 personal_memory，即使没有可用资料。仅把往事当背景时不需要查询。允许依赖多项信息和能力。memory_action 表示发言人是否在查询、要求记住或纠正记忆；不能授权读取或写入。social_intent 根据发言目的选相应社交意图，控制意图另列。`
+information_needs 独立列出回答不可缺少的 task_context、history、personal_memory、group_memory；capability_needs 独立列出 tool、media。若去掉所问人物的偏好或既往事实就无法回答，选 personal_memory，即使没有可用资料。仅把往事当背景时不需要查询。允许依赖多项信息和能力。memory_action 只按给出的动作选择，群聊仅识别明确要求记住或纠正长期记忆；不能授权读取或写入。social_intent 根据发言目的选相应社交意图，控制意图另列。`
 
 type GroupParticipationWire = domain.ParticipationDecision
 
@@ -45,7 +45,7 @@ func GroupParticipationChoices() map[string][]string {
 		"capability_needs":       {"tool", "media"},
 		"social_intent":          {"none", "greeting", "listen", "listen_continuation", "celebrate", "comfort", "playful", "invitation", "open_help", "open_help_partial", "open_lookup"},
 		"control":                {"none", "mute_request", "unmute_request", "stop_task", "overreach_request"},
-		"memory_action":          {"none", "recall", "remember", "correct"},
+		"memory_action":          {"none", "remember", "correct"},
 	}
 }
 
@@ -227,7 +227,7 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	if req.Choices["previous_task_effect"] != nil {
 		req.Instructions += "previous_task_effect 选择保留、暂停、完成、取消或转交。task_effect_evidence 只选同一发言者明确提出处置的原话，无证据选 none 并保持 keep。不要同时推进和取消同一任务。"
 	}
-	req.Instructions += "旧任务只有明确原话支持才可变更。memory_action 只表示本句是否在追问历史、群内事实或个人偏好（recall）、要求记住（remember）或纠正（correct），其余为 none。"
+	req.Instructions += "旧任务只有明确原话支持才可变更。memory_action 只表示本句是否明确要求记住（remember）或纠正长期记忆（correct）。询问偏好、历史或更正当前任务参数均选 none。"
 	return req
 }
 
@@ -257,6 +257,9 @@ func participationSchema(in RelationShadowInput, restrictTaskEvidence bool) cont
 	req := contracts.GroupParticipationRequest{AdjacentListener: listener, State: state, TriggerID: in.TriggerID,
 		Choices: GroupParticipationChoices(), Instructions: GroupParticipationPrompt,
 		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。若链接、代词或追问依赖原提问者中途的更正或补充，额外证据优先选那条原话，不要重复选择自动恢复的消息。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
+	if in.ConversationKind == "private" {
+		req.Choices["memory_action"] = []string{"none", "recall", "remember", "correct"}
+	}
 	req.Turns = make(map[string]string)
 	if index >= 0 {
 		req.MentionSpans = in.Messages[index].mentionSpans
@@ -659,7 +662,7 @@ func verifiedParticipationAddress(in RelationShadowInput, index int, wire GroupP
 	}
 	text := strings.TrimSpace(trigger.Text)
 	request := addressedSecondPerson(text) || strings.HasSuffix(text, "?") || strings.HasSuffix(text, "？") ||
-		wire.MemoryAction == "recall" || len(wire.InformationNeeds)+len(wire.CapabilityNeeds) > 0
+		len(wire.InformationNeeds)+len(wire.CapabilityNeeds) > 0
 	if !address.self && !address.other && !address.group && !address.botMentionConflict && address.foreignReferents &&
 		!groupNameQuestion.MatchString(text) && request {
 		candidates := participationCandidates(in)
@@ -793,6 +796,10 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		} else {
 			wire.SocialIntent = domain.SocialListening
 		}
+	}
+	if in.ConversationKind == "group" && wire.Action == "new_to_bot" && model.Action == wire.Action && !address.other && !address.group && !trigger.TextTruncated && len(wire.InformationNeeds) == 0 && len(wire.MemorySubjects) == 0 && wire.SubjectResolution != domain.SubjectAmbiguous {
+		bindPreferenceSubject(in, index, &wire)
+		projectParticipation(&wire)
 	}
 	status, subjects := resolvedDialogueSubjects(in, index, wire, bound)
 	if status == domain.SubjectResolved && !slices.Contains(wire.InformationNeeds, "personal_memory") {
@@ -1092,8 +1099,6 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 						audit.ReviewStatus, audit.ReviewVeto = "rejected", "task_effect_conflict"
 					case taskReview && reviewedID != "" && reviewedID != initial.PreviousTaskEffect.CandidateID:
 						audit.ReviewStatus, audit.ReviewVeto = "rejected", "task_target_out_of_scope"
-					case len(plan.Reasons) == 1 && plan.Reasons[0] == DialogueConflictHistoryPath && reviewed.Action != initial.Action:
-						audit.ReviewStatus, audit.ReviewVeto = "rejected", "action_out_of_scope"
 					case reviewed.Addressee == "bot" && verifiedHumanRecipient(in, initial):
 						audit.ReviewStatus, audit.ReviewVeto = "rejected", "verified_human_recipient"
 					default:

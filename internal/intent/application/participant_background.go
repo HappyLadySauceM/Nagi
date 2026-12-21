@@ -162,51 +162,56 @@ func (b IntentBackground) PrepareParticipant(ctx context.Context, in intentdomai
 	req := participantProfileRequest(task)
 	participant := &intentdomain.ParticipantContext{Alias: alias, QQID: strconv.FormatInt(req.UserID, 10)}
 	proof := &intentdomain.BackgroundParticipantEvidence{Alias: alias, Binding: participantBinding(task, alias), GrantRevision: revision}
-	memoryOutcome := "no_match"
-	if b.Profiles != nil {
-		profiles, err := b.Profiles.PersonalProfile(ctx, req)
-		if err != nil {
-			memoryOutcome = "read_unavailable"
-		}
-		for _, item := range profiles {
-			proof.Profile = append(proof.Profile, participantProfileRef(item))
-			participant.Memories = append(participant.Memories, participantMemory(item.Predicate, item.Value))
-		}
-	}
-	if b.Core != nil {
-		core, err := b.Core.IntentCoreFacts(ctx, req, task.Message.RowID)
-		if err != nil {
-			memoryOutcome = "read_unavailable"
-		}
-		for _, item := range core {
-			proof.Core = append(proof.Core, participantCoreRef(item))
-			participant.Memories = append(participant.Memories, participantMemory(item.Kind, item.Content))
-		}
-	}
+	// Group routing needs verified identity only. The agent reads facts after commitment.
+	// 群聊路由只使用核验后的身份，个人事实由回复阶段按需读取。
 	var facts []intentdomain.BackgroundMemoryRef
-	if b.Facts != nil {
-		current, topic := intentFactQueries(in)
-		matches, err := b.Facts.IntentFacts(ctx, req.BotID, req.TargetID, req.ConversationID, current, topic, []string{participant.QQID}, nil)
-		if err != nil {
-			memoryOutcome = "read_unavailable"
+	memoryOutcome := "not_requested"
+	if task.Kind != "group" {
+		memoryOutcome = "no_match"
+		if b.Profiles != nil {
+			profiles, err := b.Profiles.PersonalProfile(ctx, req)
+			if err != nil {
+				memoryOutcome = "read_unavailable"
+			}
+			for _, item := range profiles {
+				proof.Profile = append(proof.Profile, participantProfileRef(item))
+				participant.Memories = append(participant.Memories, participantMemory(item.Predicate, item.Value))
+			}
 		}
-		for _, fact := range matches {
-			facts = append(facts, IntentFactRef(fact))
-			participant.Memories = append(participant.Memories, participantMemory("fact", fact.Content))
+		if b.Core != nil {
+			core, err := b.Core.IntentCoreFacts(ctx, req, task.Message.RowID)
+			if err != nil {
+				memoryOutcome = "read_unavailable"
+			}
+			for _, item := range core {
+				proof.Core = append(proof.Core, participantCoreRef(item))
+				participant.Memories = append(participant.Memories, participantMemory(item.Kind, item.Content))
+			}
 		}
-	}
-	if reader, ok := b.Profiles.(memorycontracts.ImpressionReader); ok && in.Policy.AllowHistoryRead {
-		if s, err := reader.ImpressionSnapshot(ctx, req); err == nil && s.Intent != "" {
-			proof.ImpressionVersion, proof.ImpressionSources = s.Version, s.Sources
-			participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
+		if b.Facts != nil {
+			current, topic := intentFactQueries(in)
+			matches, err := b.Facts.IntentFacts(ctx, req.BotID, req.TargetID, req.ConversationID, current, topic, []string{participant.QQID}, nil)
+			if err != nil {
+				memoryOutcome = "read_unavailable"
+			}
+			for _, fact := range matches {
+				facts = append(facts, IntentFactRef(fact))
+				participant.Memories = append(participant.Memories, participantMemory("fact", fact.Content))
+			}
 		}
-	}
-	if in.TopicEarly && in.Policy.AllowHistoryRead && b.Topics != nil {
-		m := memorycontracts.RecallTopics(ctx, b.Topics, memorycontracts.TopicQuery{ProfileRequest: req, Stage: "intent"})
-		if m.Context != "" {
-			proof.TopicIDs = m.Proof.IDs
-			proof.TopicVersion = m.Proof.Version
-			participant.Memories = append(participant.Memories, participantMemory("历史话题，仅辅助理解，不改变参与条件", m.Context))
+		if reader, ok := b.Profiles.(memorycontracts.ImpressionReader); ok && in.Policy.AllowHistoryRead {
+			if s, err := reader.ImpressionSnapshot(ctx, req); err == nil && s.Intent != "" {
+				proof.ImpressionVersion, proof.ImpressionSources = s.Version, s.Sources
+				participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
+			}
+		}
+		if in.TopicEarly && in.Policy.AllowHistoryRead && b.Topics != nil {
+			m := memorycontracts.RecallTopics(ctx, b.Topics, memorycontracts.TopicQuery{ProfileRequest: req, Stage: "intent"})
+			if m.Context != "" {
+				proof.TopicIDs = m.Proof.IDs
+				proof.TopicVersion = m.Proof.Version
+				participant.Memories = append(participant.Memories, participantMemory("历史话题，仅辅助理解，不改变参与条件", m.Context))
+			}
 		}
 	}
 	participant.DisplayName = b.participantDisplayName(ctx, req)

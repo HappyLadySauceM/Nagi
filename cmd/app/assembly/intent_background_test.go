@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,7 +48,7 @@ func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedAddress(t *testing.T) {
 			}
 			answer := fixtureParticipationOptions("m1", "to_other")
 			answer["information_needs.personal_memory"] = "yes"
-			answer["memory_action"] = "recall"
+			answer["memory_action"] = "none"
 			answer["subject_resolution"], answer["memory_subjects.member_1"] = "resolved", "yes"
 			writeFixtureParticipation(t, w, answer, fixtureQuestionSet(raw))
 		case 2:
@@ -428,8 +429,8 @@ func TestLiveIntentRejectsAnswerFromChangedRoute(t *testing.T) {
 	oldServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		oldCount.Add(1)
 		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "SYNTH_FACT") {
-			t.Error("first request missing approved fact")
+		if strings.Contains(string(body), "SYNTH_FACT") {
+			t.Error("first request leaked a fact")
 		}
 		current := route.profile
 		current.BaseURL = newServer.URL
@@ -460,8 +461,8 @@ func TestIntentBackgroundRedirectLeavesTargetUntouched(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				source.Add(1)
 				body, _ := io.ReadAll(r.Body)
-				if !strings.Contains(string(body), "SYNTH_FACT") {
-					t.Error("approved facts missing from initial dispatch")
+				if strings.Contains(string(body), "SYNTH_FACT") {
+					t.Error("initial dispatch leaked facts")
 				}
 				http.Redirect(w, r, receiver.URL, http.StatusTemporaryRedirect)
 			}))
@@ -616,16 +617,16 @@ func TestImpressionDuringDialogueReview(t *testing.T) {
 				options := fixtureParticipationOptions("m3", "follow_up@t2")
 				switch calls.Add(1) {
 				case 1:
-					if !strings.Contains(string(body), "STYLE_BEFORE") {
-						t.Error("first missing initial impression")
+					if strings.Contains(string(body), "STYLE_BEFORE") {
+						t.Error("first read an impression")
 					}
-					options["memory_action"] = "recall"
+					options["memory_action"] = "none"
 					profile.changed.Store(true)
 					if mode == "revoked" {
 						probe.allowed.Store(false)
 					}
 				case 2:
-					if !strings.Contains(string(body), "独立核对") || !strings.Contains(string(body), "STYLE_BEFORE") {
+					if !strings.Contains(string(body), "独立核对") || strings.Contains(string(body), "STYLE_BEFORE") {
 						t.Error("review changed its evidence")
 					}
 				default:
@@ -652,22 +653,22 @@ func TestImpressionDuringDialogueReview(t *testing.T) {
 				t.Fatalf("no audit calls=%d failure=%s err=%v", calls.Load(), out.BackgroundFailure, err)
 			}
 			audit := out.ParticipationFreeze.Dialogue
-			if mode == "append" {
-				if err != nil || !out.Available || out.GroupParticipation == nil || out.GroupParticipation.Binding == nil || out.GroupParticipation.Participation != intentdomain.ParticipationRequired || calls.Load() != 2 || out.ExternalRequests != 2 || audit.ReviewStatus != "applied" {
+			if mode != "revoked" {
+				if err != nil || !out.Available || out.GroupParticipation == nil || out.GroupParticipation.Binding == nil || out.GroupParticipation.Participation != intentdomain.ParticipationRequired || calls.Load() != 1 || out.ExternalRequests != 1 || audit.ReviewStatus != "not_needed" {
 					t.Fatalf("available=%t calls=%d review=%s failure=%s err=%v", out.Available, calls.Load(), audit.ReviewStatus, out.BackgroundFailure, err)
 				}
 				fixed := in
 				fixed.FixedBackground = true
 				_, dest, _ := router.resolve(t.Context())
-				if _, reason := router.background.RestoreParticipant(t.Context(), fixed, dest, dest.Endpoint, out.BackgroundEvidence); reason != "background_impression_changed" {
-					t.Fatalf("fixed replay unexpectedly accepted changed evidence: %s", reason)
+				if _, reason := router.background.RestoreParticipant(t.Context(), fixed, dest, dest.Endpoint, out.BackgroundEvidence); reason != "" {
+					t.Fatalf("unused impression invalidated replay: %s", reason)
 				}
 				committed := 0
 				reason, err := router.WithSemanticResult(t.Context(), in, out, func() error { committed++; return nil })
 				if err != nil || reason != "" || committed != 1 {
 					t.Fatalf("commit blocked: reason=%s calls=%d err=%v", reason, committed, err)
 				}
-			} else if out.Available || calls.Load() != 1 || out.ExternalRequests != 1 || out.BackgroundFailure == "" || audit.ReviewStatus != "blocked" {
+			} else if out.Available || calls.Load() != 1 || out.ExternalRequests != 1 || out.BackgroundFailure == "" {
 				t.Fatalf("unsafe review: calls=%d status=%s failure=%s", calls.Load(), audit.ReviewStatus, out.BackgroundFailure)
 			}
 		})
@@ -684,7 +685,7 @@ func TestIntentImpressionRefresh(t *testing.T) {
 				body, _ := io.ReadAll(r.Body)
 				if mode == "after_send" {
 					profile.version.Store(1)
-				} else if strings.Contains(string(body), "STYLE_0") || !strings.Contains(string(body), "STYLE_1") {
+				} else if strings.Contains(string(body), "STYLE_0") || strings.Contains(string(body), "STYLE_1") {
 					t.Error("model received stale or missing impression")
 				}
 				writeParticipationFixture(t, w, "openai", "m1", body)
@@ -710,15 +711,11 @@ func TestIntentImpressionRefresh(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			out, err := router.Decide(ctx, in)
-			if mode == "learn" {
+			if mode != "revoke" {
 				if err != nil || !out.Available || requests.Load() != 1 || out.ExternalRequests != 1 {
 					t.Fatalf("sent=%d recorded=%d failure=%s err=%v", requests.Load(), out.ExternalRequests, out.BackgroundFailure, err)
 				}
-			} else if mode == "after_send" {
-				if out.Available || requests.Load() != 1 || out.ExternalRequests != 1 || out.BackgroundFailure != "background_impression_changed" {
-					t.Fatalf("unexpected post-send recovery: sent=%d failure=%s", requests.Load(), out.BackgroundFailure)
-				}
-			} else if out.Available || requests.Load() != 0 || out.ExternalRequests != 0 || ctx.Err() != nil || mode == "unstable" && out.BackgroundFailure != "background_impression_changed" {
+			} else if out.Available || requests.Load() != 0 || out.ExternalRequests != 0 || ctx.Err() != nil {
 				t.Fatalf("unsafe retry: sent=%d failure=%s err=%v", requests.Load(), out.BackgroundFailure, err)
 			}
 		})
@@ -778,9 +775,8 @@ func TestCompactParticipationQuestions(t *testing.T) {
 			t.Errorf("missing participation evidence in %s", protocol)
 		}
 	}
-	first := intentdomain.ParticipationDecision{Action: "new_to_bot", Addressee: "bot", MemoryAction: "recall", Control: "none", PreviousTaskEffect: intentdomain.PreviousTaskEffect{Effect: "keep"}}
-	review := intentapp.PlanParticipationReview(window, first).Request()
-	if len(review.Choices["information_needs"]) == 0 || review.Choices["action"] != nil || review.Choices["control"] != nil || review.Choices["previous_task_effect"] != nil {
-		t.Fatalf("material request must not change the addressee or task: %v", review.Choices)
+	first := intentdomain.ParticipationDecision{Action: "new_to_bot", Addressee: "bot", MemoryAction: "none", Control: "none", PreviousTaskEffect: intentdomain.PreviousTaskEffect{Effect: "keep"}}
+	if review := intentapp.PlanParticipationReview(window, first); len(review.Reasons) != 0 || slices.Contains(req.Choices["memory_action"], "recall") {
+		t.Fatalf("unexpected review or obsolete choice: %v", review.Reasons)
 	}
 }

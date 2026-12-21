@@ -15,7 +15,6 @@ const (
 	DialogueConflictAwaiting       = "awaiting_input_conflict"
 	DialogueConflictTaskEffect     = "task_effect_conflict"
 	DialogueConflictTaskBinding    = "task_binding_conflict"
-	DialogueConflictHistoryPath    = "history_reply_path"
 	DialogueConflictHumanRecipient = "human_recipient_conflict"
 	DialogueConflictSubject        = "subject_conflict"
 )
@@ -160,12 +159,6 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		if awaiting {
 			plan.Reasons = append(plan.Reasons, DialogueConflictAwaiting)
 		}
-	}
-	if !concreteOther && first.MemoryAction == "recall" && (first.Addressee == "bot" || first.Addressee == "group" && first.ResponseNeed == "can_help" || address.self || recentParticipation(candidates)) &&
-		!slices.ContainsFunc(first.InformationNeeds, func(need string) bool {
-			return need == "history" || need == "personal_memory" || need == "group_memory"
-		}) {
-		plan.Reasons = append(plan.Reasons, DialogueConflictHistoryPath)
 	}
 	if !address.other && !address.group && effect.Effect == "keep" && first.Action == "uncertain" && len(candidates) > 1 {
 		plan.Reasons = append(plan.Reasons, DialogueConflictCandidate)
@@ -338,7 +331,7 @@ func scopeReview(req *contracts.GroupParticipationRequest, first GroupParticipat
 	case slices.Contains(req.ReviewReasons, DialogueConflictTaskBinding) || slices.Contains(req.ReviewReasons, DialogueConflictAwaiting) || slices.Contains(req.ReviewReasons, DialogueConflictMaterial) || slices.Contains(req.ReviewReasons, DialogueConflictCandidate):
 		delete(req.Fixed, "action")
 	}
-	if !task && (slices.Contains(req.ReviewReasons, DialogueConflictHistoryPath) || slices.Contains(req.ReviewReasons, DialogueConflictSubject)) {
+	if !task && slices.Contains(req.ReviewReasons, DialogueConflictSubject) {
 		delete(req.Fixed, "memory_subjects")
 		delete(req.Fixed, "memory_category")
 		delete(req.Fixed, "information_needs")

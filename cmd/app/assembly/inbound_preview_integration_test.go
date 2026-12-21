@@ -104,7 +104,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 				return
 			}
 			choices := fixtureParticipationOptions(wire.State.TriggerID, "new_to_bot")
-			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
+			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "none"
 			choices["subject_resolution"] = "resolved"
 			choices["memory_subjects."+wire.State.Messages[len(wire.State.Messages)-1].Sender] = "yes"
 			if crossEnabled.Load() {
@@ -117,7 +117,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 						break
 					}
 				}
-				choices["information_needs.personal_memory"], choices["memory_action"], choices["memory_category"] = "yes", "recall", "game"
+				choices["information_needs.personal_memory"], choices["memory_action"], choices["memory_category"] = "yes", "none", "game"
 				choices["subject_resolution"] = "ambiguous"
 				if selected != "" {
 					choices["subject_resolution"], choices["memory_subjects."+selected] = "resolved", "yes"
@@ -129,7 +129,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 				choices["control"] = "mute_request"
 			} else {
 				if len(wire.State.Interactions) != 1 || wire.State.Interactions[0].Turns[0].Kind != "general" ||
-					!strings.Contains(text, ownMemory) || !strings.Contains(text, ownCard) || !strings.Contains(text, strconv.FormatInt(speaker, 10)) {
+					strings.Contains(text, ownMemory) || !strings.Contains(text, ownCard) || !strings.Contains(text, strconv.FormatInt(speaker, 10)) {
 					t.Error("semantic model missing authorized historical evidence")
 				}
 				if count == 1 {
@@ -240,7 +240,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	memoryID, err := memoryRepo.Insert(ctx, memorydomain.Memory{
 		BotID: bot, OwnerKey: conv, Visibility: memorydomain.VisibilityConversation, SourceConversationID: conv,
 		SourceMessageID: sourceRow, SourceSenderID: speaker, SubjectType: memorydomain.SubjectUser,
-		SubjectID: strconv.FormatInt(speaker, 10), Content: ownMemory, Category: "preference",
+		SubjectID: strconv.FormatInt(speaker, 10), Content: ownMemory, Category: "food",
 		Status: memorydomain.StatusActive, Origin: memorydomain.OriginExtraction, EvidenceKind: memorydomain.EvidenceSelfReport,
 		StructuredContent: map[string]any{"profile": true, "explicit": true, "value": ownMemory},
 	})
@@ -319,7 +319,7 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 	if out.Outcome != "reply" || out.Reply != finalReply || out.ReplyPath != "history_or_memory" || out.ConversationState != "verified_candidates" ||
 		out.DialogueAction == nil || out.DialogueAction.Action != "new_to_bot" ||
 		out.ReplyPlan == nil || out.ReplyPlan.TaskBound || out.ReplyEvidence == nil || !out.ReplyEvidence.MemoryQueried ||
-		out.ReplyEvidence.PersonalMemoryHits != 1 || out.ReplyEvidence.HistoryMessages != 0 || out.MemoryHits < 1 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
+		out.ReplyEvidence.PersonalMemoryHits != 1 || out.ReplyEvidence.HistoryMessages != 0 || out.MemoryHits != 0 || out.GenerationMemoryHits < 1 || out.Generation == nil || out.Generation.Requests != 1 ||
 		out.Generation.InputTokens == nil || *out.Generation.InputTokens != 17 || semanticCalls.Load() != 2 || generationCalls.Load() != 1 {
 		t.Fatalf("unexpected full preview: %+v, %d semantic calls / %d generation calls", out, semanticCalls.Load(), generationCalls.Load())
 	}
@@ -364,12 +364,12 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 		var viaStdio intent.InboundEvaluation
 		decodeMCPPreview(t, result.StructuredContent, &viaStdio)
 		if viaStdio.Outcome != "reply" || viaStdio.Reply != finalReply || viaStdio.Generation == nil ||
-			viaStdio.Generation.Requests != 1 || generationCalls.Load() != beforeGeneration+1 || semanticCalls.Load() != beforeSemantic+2 {
+			viaStdio.Generation.Requests != 1 || generationCalls.Load() != beforeGeneration+1 || semanticCalls.Load() != beforeSemantic+1 {
 			t.Fatalf("unexpected stdio preview: %+v", viaStdio)
 		}
 		latest, err := auth.ListAudit(ctx, accessapp.AuditQuery{ClientID: client.Client.ID, Limit: 1})
 		if err != nil || len(latest) != 1 || latest[0].Tool != access.InboundEvaluate ||
-			latest[0].Outcome != access.Succeeded || latest[0].Usage.Requests != 3 {
+			latest[0].Outcome != access.Succeeded || latest[0].Usage.Requests != 2 {
 			t.Fatalf("stdio call audit missing: %+v, %v", latest, err)
 		}
 	})

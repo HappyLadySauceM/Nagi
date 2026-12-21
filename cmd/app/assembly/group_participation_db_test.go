@@ -99,7 +99,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				}
 			}
 		case 6, 7, 8, 9:
-			fields["memory_action"] = "recall"
+			fields["memory_action"] = "none"
 			if n == 7 || n == 9 {
 				fields["information_needs.history"] = "yes"
 			}
@@ -301,10 +301,10 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		audit := freeze.Dialogue
 		wantCandidates := 1 + 2*i
 		if decision != "reply" || status != "sent" || audit == nil || audit.CandidateCount != wantCandidates ||
-			audit.DecisionSource != "review" || audit.ReviewStatus != "applied" ||
+			audit.DecisionSource != "first" || audit.ReviewStatus != "not_needed" ||
 			audit.First == nil || audit.First.Action != "new_to_bot" || audit.First.ReplyPath != id.ReplyPathOrdinary ||
-			audit.Final == nil || audit.Final.Action != "new_to_bot" || audit.SemanticRequests != 2 ||
-			participation.ReplyPath != id.ReplyPathHistory || participation.TaskScope != "new_request" ||
+			audit.Final == nil || audit.Final.Action != "new_to_bot" || audit.SemanticRequests != 1 ||
+			participation.ReplyPath != id.ReplyPathOrdinary || participation.TaskScope != "new_request" ||
 			participation.Binding != nil || participation.BoundSourceMessageID != 0 || participation.BoundReplyMessageID != 0 ||
 			!slices.Equal(participation.EvidenceMessageIDs, []int64{startID + 1}) {
 			t.Fatalf("independent personal question: decision=%s status=%s audit=%+v participation=%+v", decision, status, audit, participation)

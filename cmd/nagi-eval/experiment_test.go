@@ -360,9 +360,7 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, pa
 	}
 	switch path {
 	case "history_or_memory":
-		options["information_needs.history"], options["memory_action"] = "yes", "recall"
-	case "recall_without_need":
-		options["memory_action"] = "recall"
+		options["information_needs.history"], options["memory_action"] = "yes", "none"
 	case "invalid_control":
 		options["control"] = "mute_request"
 	}
@@ -427,10 +425,8 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 					bytes.Contains(raw, []byte("acceptableActions")) {
 					t.Error("unexpected participant binding or evaluation data in model request")
 				}
-				path := "recall_without_need"
-				if requests.Add(1) == 2 {
-					path = "history_or_memory"
-				}
+				requests.Add(1)
+				path := "ordinary"
 				writeSystemOneParticipation(t, w, "new_to_bot", path, "", "m3", false, nil, raw)
 			}))
 			defer server.Close()
@@ -448,11 +444,9 @@ func TestDialogueGeneralE3Offline(t *testing.T) {
 				t.Fatal(err)
 			}
 			audit := row.Dialogue
-			if row.ID != tc.id || row.FirstAction != "reply" || row.FirstReplyPath != "ordinary" ||
-				row.Action != "reply" || row.Addressee != "bot" || row.ReplyPath != "history_or_memory" ||
-				row.BoundSourceId != "" || row.BoundReplyId != "" || requests.Load() != 2 ||
-				audit.CandidateCount != 1 || !slices.Contains(audit.ConflictReasons, "history_reply_path") ||
-				audit.ReviewStatus != "applied" || audit.DecisionSource != "review" ||
+			if row.ID != tc.id || row.FirstAction != "reply" || row.FirstReplyPath != "history_or_memory" ||
+				row.Action != "reply" || row.Addressee != "bot" || row.ReplyPath != row.FirstReplyPath ||
+				row.BoundSourceId != "" || row.BoundReplyId != "" || requests.Load() != 1 || audit.CandidateCount != 1 || len(audit.ConflictReasons) > 0 || audit.ReviewStatus != "not_needed" || audit.DecisionSource != "first" ||
 				audit.First == nil || !slices.Equal(audit.First.Refs, []string{"m3"}) ||
 				audit.Final == nil || audit.Final.Action != "new_to_bot" {
 				t.Fatalf("unexpected observation: %s", &out)
@@ -477,18 +471,18 @@ func TestDialogue85E3Offline(t *testing.T) {
 		calls              int
 		historyAllowed     bool
 	}{
-		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
-		{false, "unavailable", "reply", "reply", "ordinary", 2, true},
-		{false, "invalid_answer", "reply", "reply", "ordinary", 2, true},
-		{false, "invalid_answer", "reply", "reply", "ordinary", 2, true},
-		{true, "applied", "reply", "reply", "ordinary", 2, true},
-		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{true, "applied", "silent", "reply", "history_or_memory", 2, true},
+		{false, "unavailable", "silent", "silent", "ordinary", 2, true},
+		{false, "invalid_answer", "silent", "silent", "ordinary", 2, true},
+		{false, "invalid_answer", "silent", "silent", "ordinary", 2, true},
+		{true, "applied", "silent", "reply", "ordinary", 2, true},
+		{true, "applied", "silent", "reply", "history_or_memory", 2, true},
 		{false, "applied", "silent", "silent", "ordinary", 2, true},
 		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
 		{false, "not_needed", "silent", "silent", "ordinary", 1, true},
-		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
+		{false, "not_needed", "reply", "reply", "history_or_memory", 1, true},
 		{false, "not_needed", "silent", "silent", "ordinary", 1, false},
-		{false, "budget_skipped", "reply", "reply", "ordinary", 1, true},
+		{false, "budget_skipped", "silent", "silent", "ordinary", 1, true},
 	}
 	var observedRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -545,8 +539,8 @@ func TestDialogue85E3Offline(t *testing.T) {
 			return
 		}
 		action, route := "to_other", "ordinary"
-		if !isReview && tc.first == "reply" {
-			action, route = "new_to_bot", "recall_without_need"
+		if !isReview && index == 9 {
+			action, route = "new_to_bot", "history_or_memory"
 		}
 		if isReview && tc.reviewBot {
 			action, route = "new_to_bot", tc.path
@@ -736,7 +730,7 @@ func TestV41PreferenceDiagnosticProjectsConversationEvidence(t *testing.T) {
 				raw, _ := io.ReadAll(r.Body)
 				alias := window.Messages[2].Sender
 				category := "food"
-				options := map[string]string{"subject_resolution": "resolved", "information_needs.personal_memory": "yes", "memory_action": "recall"}
+				options := map[string]string{"subject_resolution": "resolved", "information_needs.personal_memory": "yes", "memory_action": "none"}
 				if wantMentions > 0 {
 					alias = window.Messages[2].QQ.Mentions[0]
 					options["mention_roles."+alias] = "referent"

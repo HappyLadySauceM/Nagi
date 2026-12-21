@@ -182,12 +182,12 @@ function contextAuthRows(detail: Record<string, unknown>): Array<[string, string
   const historySource = detail.HistorySource === 'database' ? '会话消息' : detail.HistorySource === 'none' ? '未读取' : valueText(detail.HistorySource)
   return [
     ['历史读取', authState(detail.AllowHistoryRead)],
-    ['记忆读取', authState(detail.AllowMemoryRead)],
+    ['记忆读取权限', authState(detail.AllowMemoryRead)],
     ['记忆写入', authState(detail.AllowMemoryWrite)],
     ['历史来源', historySource],
     ['历史条数', detail.HistoryCount === undefined ? '—' : String(detail.HistoryCount)],
     ...(Array.isArray(detail.TopicCandidates) ? [['候选话题', detail.TopicCandidates.join('、') || '无'] as [string, string]] : []),
-    ['记忆条数', detail.MemoryCount === undefined ? '—' : String(detail.MemoryCount)],
+    ['本次判定使用的记忆条数', detail.MemoryCount === undefined ? '—' : String(detail.MemoryCount)],
     ['跳过', valueText(detail.Skipped)],
     ['降级', valueText(detail.Degraded)],
   ]
@@ -723,7 +723,7 @@ const DIALOGUE_CONFLICTS: Record<string, string> = {
   confirmed_bot_quote: 'QQ 引用已核实为机器人的回复',
   speaker_preference_path: '当前问题可能需要查阅发言者的偏好',
   response_obligation: '首判与已核实的回应义务冲突',
-  history_reply_path: '首判路径与查阅历史或记忆的需求不符',
+  history_reply_path: '旧版首判的资料查询与回复路径不一致',
 }
 
 const DIALOGUE_OBLIGATIONS: Record<string, string> = {

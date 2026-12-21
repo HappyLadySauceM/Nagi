@@ -323,8 +323,8 @@ func TestInboundSemanticRechecksInsideDisclosureFence(t *testing.T) {
 					return InboundPreviewModels{
 						Destination: settings.IntentDestination{Endpoint: "https://fixture.invalid/", Fingerprint: "fixture"},
 						Decide: func(ctx context.Context, req intent.GroupParticipationRequest, guard intent.InboundDispatchGuard) ([]byte, access.Usage, error) {
-							if req.Participant == nil || len(req.Participant.Memories) != 1 {
-								t.Fatal("fixture did not authorize a memory")
+							if req.Participant == nil || len(req.Participant.Memories) != 0 {
+								t.Fatal("routing must use identity without memories")
 							}
 							err := guard(ctx, func() error { dispatched = true; return nil })
 							return nil, access.Usage{}, err
@@ -333,6 +333,12 @@ func TestInboundSemanticRechecksInsideDisclosureFence(t *testing.T) {
 				},
 			})
 			_, _, err := preview.EvaluateInbound(t.Context(), principal, call, tuple, 42, false)
+			if change == "memory" {
+				if !disclosure.entered || !dispatched {
+					t.Fatal("unread memory blocked routing")
+				}
+				return
+			}
 			if !errors.Is(err, access.ErrDenied) || !disclosure.entered || dispatched {
 				t.Fatalf("revoked disclosure: error=%v, entered=%v, dispatched=%v", err, disclosure.entered, dispatched)
 			}
@@ -451,7 +457,7 @@ func TestParticipantSocialVersion(t *testing.T) {
 	in := domain.Input{UseParticipantContext: true, GroupParticipation: true, Policy: scope.Policy{AllowHistoryRead: true, AllowMemoryRead: true}, Task: domain.Task{Kind: "group", BotID: 11, TargetID: 22, ConversationID: "conversation", Message: domain.Message{RowID: 12, SenderID: 33}}}
 	dest := settings.IntentDestination{}
 	bg, evidence := b.PrepareParticipant(t.Context(), in, dest, "speaker")
-	if bg.Participant == nil || evidence.Participant.ImpressionVersion != "v1" {
+	if bg.Participant == nil || evidence.Participant.ImpressionVersion != "" || len(bg.Participant.Memories) != 0 {
 		t.Fatal(bg, evidence)
 	}
 	current, reason := b.RestoreParticipant(t.Context(), in, dest, "", evidence)
@@ -459,8 +465,8 @@ func TestParticipantSocialVersion(t *testing.T) {
 		t.Fatal(reason, current)
 	}
 	f.version = "v2"
-	if _, reason = b.RestoreParticipant(t.Context(), in, dest, "", evidence); reason == "" {
-		t.Fatal("stale impression")
+	if _, reason = b.RestoreParticipant(t.Context(), in, dest, "", evidence); reason != "" {
+		t.Fatal("unread impression blocked routing")
 	}
 }
 

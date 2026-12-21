@@ -247,7 +247,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		select {
 		case state := <-requests:
-			for _, value := range []string{field, strconv.FormatInt(sender, 10), card, profileMemory, groupMemory, relationshipMemory, relevantFact} {
+			for _, value := range []string{field, strconv.FormatInt(sender, 10), card} {
 				if strings.Contains(state, value) != allowed {
 					t.Fatalf("authorization mismatch for %s", value)
 				}
@@ -256,7 +256,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 			if field == opposite {
 				opposite = "speaker_background_untrusted"
 			}
-			for _, value := range []string{opposite, strconv.FormatInt(peer, 10), peerCard, peerMemory, otherGroupCard} {
+			for _, value := range []string{opposite, strconv.FormatInt(peer, 10), peerCard, peerMemory, otherGroupCard, profileMemory, groupMemory, relationshipMemory, relevantFact} {
 				if strings.Contains(state, value) {
 					t.Fatalf("unrelated identity or memory present: %s", value)
 				}
@@ -297,9 +297,8 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		out.ExternalRequests != 1 || out.Usage.Responses != 1) {
 		t.Fatalf("native decision usage or audit missing: %+v / %+v", out.Usage, out.ParticipationFreeze)
 	}
-	if out.BackgroundEvidence.Participant == nil || len(out.BackgroundEvidence.Participant.Profile) != 1 ||
-		out.BackgroundEvidence.Participant.Profile[0].SourceMessageID != profileSource.Message.RowID {
-		t.Fatal("profile source missing from frozen references")
+	if out.BackgroundEvidence.Participant == nil || len(out.BackgroundEvidence.Participant.Profile) != 0 || len(out.BackgroundEvidence.Participant.Core) != 0 || len(out.BackgroundEvidence.Memories) != 0 {
+		t.Fatal("routing captured memory references")
 	}
 	frozen, err := json.Marshal(out.ParticipationFreeze)
 	must(err)
@@ -421,9 +420,8 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 	_, err = pool.Exec(ctx, `INSERT INTO group_source_recalls(bot_id,group_id,platform_message_id,sender_id,operator_id) VALUES($1,$2,$3,$4,$4)`, bot, group, profileSource.Message.MessageID, sender)
 	must(err)
 	if reason, err := router.WithSemanticResult(ctx, live, out, func() error {
-		t.Error("withdrawn profile result was persisted")
 		return nil
-	}); reason != "background_memory_unavailable" || err != nil {
+	}); reason != "" || err != nil {
 		t.Fatalf("late profile withdrawal: %s / %v", reason, err)
 	}
 	stored.Intent.Enabled = false
@@ -610,10 +608,13 @@ func TestIntentLivePolicyRecheckedAfterFacts(t *testing.T) {
 				return nil
 			}
 			answer, _ := router.Decide(context.Background(), in)
-			want := "background_history_denied"
-			if mode != "mention_only" {
-				want = "background_history_denied"
+			if mode == "history_during_fact_read" {
+				if !answer.Available || reads.Load() != 0 || requests.Load() != 1 {
+					t.Fatal("unexpected fact dependency")
+				}
+				return
 			}
+			want := "background_history_denied"
 			if requests.Load() > 2 || answer.ExternalRequests != int(requests.Load()) || answer.Available || answer.BackgroundFailure != want {
 				t.Fatalf("requests=%d reason=%s answer=%+v", requests.Load(), want, answer)
 			}
@@ -697,8 +698,8 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 				}
 				if protocol == "systemone" {
 					choices := fixtureParticipationOptions("m1", "new_to_bot")
-					if tc.review {
-						choices["memory_action"] = "recall"
+					if tc.review && !strings.Contains(string(body), "独立核对") {
+						choices["action"] = "to_other"
 					}
 					if strings.Contains(string(body), "独立核对") {
 						choices["information_needs.history"] = "yes"
@@ -1001,14 +1002,13 @@ func TestIntentAdaptersKeepQuotedTopicTermsBeforeLimit(t *testing.T) {
 			probe.policy.AllowHistoryRead = true
 			in.Policy = probe.policy
 			answer, _ := router.Decide(ctx, in)
-			// 单请求分类：话题记忆事实必须出现在唯一一次请求的载荷里。
+			// The quoted message remains visible without a fact lookup.
+			// 保留引用正文，无需查询记忆。
 			want := int32(1)
 			if requests.Load() != want || hit.Load() != want {
 				t.Fatalf("requests=%d topic_hits=%d", requests.Load(), hit.Load())
 			}
-			// 引用文本作为主题查询，命中的事实数可以超过 1（近因 + 引用），
-			// 但必须全部携带 SYNTH 事实且 wire 中出现主题词。
-			if answer.BackgroundEvidence == nil || len(answer.BackgroundEvidence.Memories) == 0 {
+			if answer.BackgroundEvidence == nil || len(answer.BackgroundEvidence.Memories) != 0 {
 				t.Fatalf("evidence=%+v memories=%d", answer.BackgroundEvidence, len(answer.BackgroundEvidence.Memories))
 			}
 			t.Logf("current_terms=8 requests=%d older_topic_fact_in_wire=%d", requests.Load(), hit.Load())

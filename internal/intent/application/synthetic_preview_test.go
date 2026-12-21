@@ -41,7 +41,7 @@ func TestSyntheticRegressionUsesFictionalCasesWithoutLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requests < 32 || requests > 64 || withMemory == 0 || len(result.Results) != 32 || result.Score == nil || result.Score.Total != 32 {
+	if requests < 32 || requests > 64 || withMemory != 0 || len(result.Results) != 32 || result.Score == nil || result.Score.Total != 32 {
 		t.Fatalf("unexpected regression result: requests=%d memory=%d rows=%d score=%+v", requests, withMemory, len(result.Results), result.Score)
 	}
 	if result.Results[0].FirstCall.InputTokens != nil || result.Results[0].FirstCall.OutputTokens != nil {
@@ -106,7 +106,7 @@ func TestSyntheticGenerationUsesSelectedTaskAndPersonalEvidenceIndependently(t *
 					}
 				}
 				if tc.recall {
-					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "recall",
+					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "none",
 						"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": fixtureSubjectAliases(r)}
 				}
 				return v4Answer(r.TriggerID, action, fields), domain.SemanticUsage{}, nil
@@ -314,7 +314,7 @@ func TestSyntheticRecipientEvidenceTakesPrecedenceOverDeliveredListener(t *testi
 				}
 				return v4Answer(req.TriggerID, tc.action, map[string]any{
 					"mention_roles": roles, "memory_subjects": aliases[:1], "memory_category": "general",
-					"memory_action": "recall", "information_needs": []string{"personal_memory"},
+					"memory_action": "none", "information_needs": []string{"personal_memory"},
 				}), domain.SemanticUsage{}, nil
 			})
 			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
@@ -329,46 +329,18 @@ func TestSyntheticRecipientEvidenceTakesPrecedenceOverDeliveredListener(t *testi
 	}
 }
 
-func TestSyntheticMissingRecallSubjectRequiresModelConfirmation(t *testing.T) {
-	for _, tc := range []struct {
-		name, question string
-		reviewConfirm  bool
-	}{
-		{"confirmed preference", "Nagi，按你记得的，我平时选什么饮料？", true},
-		{"history with first person", "Nagi，帮我找找我上次问过哪些事。", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sample := contracts.SyntheticCase{ID: "missing-subject", State: contracts.SyntheticDialogueState{
-				SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 1,
-				Messages: []contracts.SyntheticMessage{{ID: "ask", Sender: "speaker", Text: tc.question, AtMS: 1}},
-			}}
-			calls := 0
-			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-				calls++
-				fields := map[string]any{
-					"memory_action": "recall", "information_needs": []string{"history"}, "mention_roles": map[string]string{},
-					"memory_subjects": []string{}, "memory_category": "general",
-				}
-				if calls == 2 {
-					if !slices.Contains(req.ReviewReasons, DialogueConflictSubject) {
-						t.Fatalf("review did not see missing subject evidence: %v", req.ReviewReasons)
-					}
-					if tc.reviewConfirm {
-						fields["memory_subjects"] = fixtureSubjectAliases(req)
-						fields["memory_category"] = "drink"
-					}
-				}
-				return v4Answer(req.TriggerID, "new_to_bot", fields), domain.SemanticUsage{}, nil
-			})
-			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Helper", GroupNickname: "Nagi"}, domain.EngineConfig{})
-			got, err := preview.Evaluate(t.Context(), sample)
-			if err != nil || calls != 2 || got.Outcome != "reply" {
-				t.Fatalf("unexpected review: calls=%d, decision=%+v, err=%v", calls, got, err)
-			}
-			if tc.reviewConfirm && !slices.Equal(got.MemorySubjects, []string{"speaker"}) || !tc.reviewConfirm && len(got.MemorySubjects) != 0 {
-				t.Fatalf("personal subject escaped verification: %+v", got)
-			}
+func TestSyntheticUnspecifiedSubjectDoesNotTriggerReview(t *testing.T) {
+	for _, question := range []string{"Nagi，按你记得的，我平时选什么饮料？", "Nagi，帮我找找我上次问过哪些事。"} {
+		sample := contracts.SyntheticCase{ID: "missing-subject", State: contracts.SyntheticDialogueState{SelfSender: "bot", TriggerID: "ask", DecisionAtMS: 1, Messages: []contracts.SyntheticMessage{{ID: "ask", Sender: "speaker", Text: question, AtMS: 1}}}}
+		calls := 0
+		model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+			calls++
+			return v4Answer(req.TriggerID, "new_to_bot", nil), domain.SemanticUsage{}, nil
 		})
+		got, err := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Helper", GroupNickname: "Nagi"}, domain.EngineConfig{}).Evaluate(t.Context(), sample)
+		if err != nil || calls != 1 || got.Outcome != "reply" || len(got.MemorySubjects) != 0 {
+			t.Fatalf("calls=%d result=%+v err=%v", calls, got, err)
+		}
 	}
 }
 
@@ -456,7 +428,7 @@ func TestSyntheticContinuationRequiresEvidenceToReplaceAnotherPersonWithSpeaker(
 				}
 				return v4Answer(req.TriggerID, "follow_up@t2", map[string]any{
 					"mention_roles": map[string]string{}, "memory_subjects": subjects,
-					"memory_category": "hobby", "memory_action": "recall", "information_needs": []string{"personal_memory", "task_context"},
+					"memory_category": "hobby", "memory_action": "none", "information_needs": []string{"personal_memory", "task_context"},
 				}), domain.SemanticUsage{}, nil
 			})
 			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
@@ -504,7 +476,7 @@ func TestSyntheticReviewSeparatesOldReceiptFromIndependentProfileQuestion(t *tes
 				}
 				return v4Answer(req.TriggerID, "follow_up@t2", map[string]any{
 					"refs": refs, "mention_roles": map[string]string{}, "memory_subjects": fixtureSubjectAliases(req),
-					"memory_action": "recall", "memory_category": "general", "information_needs": []string{"personal_memory", "task_context"},
+					"memory_action": "none", "memory_category": "general", "information_needs": []string{"personal_memory", "task_context"},
 				}), domain.SemanticUsage{}, nil
 			})
 			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
@@ -541,7 +513,7 @@ func TestSyntheticOpenLeisureRecallUsesOnlyRelatedCategories(t *testing.T) {
 				peer := fixtureSubjectAliases(req)[0]
 				return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
 					"mention_roles": map[string]string{peer: "referent"}, "memory_subjects": []string{peer},
-					"memory_action": "recall", "memory_category": tc.category, "information_needs": []string{"personal_memory"},
+					"memory_action": "none", "memory_category": tc.category, "information_needs": []string{"personal_memory"},
 				}), domain.SemanticUsage{}, nil
 			})
 			generator := func(_ context.Context, in contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
@@ -584,7 +556,7 @@ func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 		}
 		peer := fixtureSubjectAliases(req)[0]
 		return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
-			"memory_action": "recall", "information_needs": []string{"personal_memory"},
+			"memory_action": "none", "information_needs": []string{"personal_memory"},
 			"memory_subjects": fixtureSubjectAliases(req), "memory_category": "game", "subject_resolution": "resolved",
 			"mention_roles": map[string]string{peer: "referent"},
 		}), domain.SemanticUsage{}, nil
@@ -650,7 +622,7 @@ func TestSyntheticMemoryReviewAndOrdinaryPreviewKeepIndependentEvidence(t *testi
 			if !ordinary {
 				alias := fixtureSubjectAliases(req)[0]
 				fields["mention_roles"], fields["memory_subjects"] = map[string]string{alias: "referent"}, []string{alias}
-				fields["memory_category"], fields["subject_resolution"], fields["memory_action"] = "game", "resolved", "recall"
+				fields["memory_category"], fields["subject_resolution"], fields["memory_action"] = "game", "resolved", "none"
 				fields["information_needs"] = []string{"personal_memory"}
 				if calls == 1 {
 					action = "to_other"

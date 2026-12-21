@@ -100,6 +100,9 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 		"memory_action":          "识别当前人物是否向机器人查询、要求记住或纠正记忆。提到过去只作为背景时选择 none。",
 		"control":                "识别明确向机器人提出的控制意图。",
 	}
+	if !slices.Contains(req.Choices["memory_action"], "recall") {
+		fieldInstructions["memory_action"] = "仅明确要求记住或纠正长期偏好时选择 remember 或 correct。一般询问、查询往事和修正本次任务选 none。"
+	}
 	fullInstructions := instructions
 	for key, options := range req.Choices {
 		instructions := fullInstructions
