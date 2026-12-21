@@ -841,8 +841,14 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 			wire.SocialIntent = domain.SocialListening
 		}
 	}
-	if in.ConversationKind == "group" && wire.Action == "new_to_bot" && model.Action == wire.Action && !address.other && !address.group && !trigger.TextTruncated && len(wire.InformationNeeds) == 0 && len(wire.MemorySubjects) == 0 && wire.SubjectResolution != domain.SubjectAmbiguous {
+	// A social label cannot erase an explicit first-person recall question.
+	// 已确认问机器人时，闲聊标签不能覆盖明确的本人回忆请求。
+	socialRecall := wire.Action == "direct_social" && wire.SocialIntent == "none" && len(trigger.QQ.Mentions)+len(trigger.QQ.Replies) == 0 && personalQuestion.MatchString(strings.TrimSpace(trigger.Text))
+	if in.ConversationKind == "group" && (wire.Action == "new_to_bot" || socialRecall) && model.Action == wire.Action && !address.other && !address.group && !trigger.TextTruncated && len(wire.InformationNeeds) == 0 && len(wire.MemorySubjects) == 0 && wire.SubjectResolution != domain.SubjectAmbiguous {
 		bindPreferenceSubject(in, index, &wire)
+		if socialRecall && len(wire.InformationNeeds) > 0 {
+			wire.Action = "new_to_bot"
+		}
 		projectParticipation(&wire)
 	}
 	if wire.Action == "to_group" && wire.SocialIntent == "open_help" && !trigger.TextTruncated && !trigger.QQ.Incomplete && !speakerSubjectCue(trigger) && (address.foreignReferents || len(trigger.QQ.Replies) > 0 && strings.Contains(trigger.Text, "被引用的人")) {

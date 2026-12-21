@@ -539,7 +539,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 
 	phaseStart = time.Now()
 	marker := ""
-	if task.ReplyParticipation && policy.AllowHistoryRead &&
+	if !optional && (!simple || task.ReplyPlan.Binding != nil) && task.ReplyParticipation && policy.AllowHistoryRead &&
 		(task.Kind == "group" || task.Kind == "private" && task.TargetID == task.Message.SenderID) &&
 		task.Message.SenderID > 0 && task.Message.SenderID != task.BotID {
 		marker = "NAGI_FOCUS_" + uuid.NewString()
@@ -806,6 +806,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	var firstTextBuilder strings.Builder
+	separator := -1
 	var emittedPrefix string
 	var onText func(string) error
 	if !useHistoryImage && (plainReply || resources && ordinaryGroupReply(task)) && len(materials.Subjects) == 0 && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
@@ -816,16 +817,33 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 				if earlyAttempted {
 					return nil
 				}
+				if err := genCtx.Err(); err != nil {
+					return err
+				}
+				previous := firstTextBuilder.Len()
 				firstTextBuilder.WriteString(chunk)
 				text := firstTextBuilder.String()
-				part, prefix := firstReplyParagraph(text, limits)
-				if part == "" {
-					if len(text) >= domain.MaxReplyRunes*utf8.UTFMax {
-						earlyAttempted = true
+				// Revisit only the possible separator overlap between stream chunks.
+				// 仅回看跨分片的段落分隔符，完整段落只校验一次。
+				if separator < 0 {
+					start := max(0, previous-3)
+					if i := strings.Index(text[start:], "\n\n"); i >= 0 {
+						separator = start + i + 2
 					}
+					if i := strings.Index(text[start:], "\r\n\r\n"); i >= 0 && (separator < 0 || start+i+4 < separator) {
+						separator = start + i + 4
+					}
+				}
+				if separator < 0 || strings.TrimSpace(text[max(previous, separator):]) == "" {
+					earlyAttempted = len(text) >= domain.MaxReplyRunes*utf8.UTFMax
 					return nil
 				}
 				earlyAttempted = true
+				prefix := text[:separator]
+				part := firstReplyParagraph(prefix, limits)
+				if part == "" {
+					return nil
+				}
 				if !canSplitReply(r.limitsFor(genCtx, task)) {
 					return nil
 				}
@@ -1195,26 +1213,22 @@ func canSplitReply(limits outbounddomain.Limits) bool {
 	return (limits.MaxMessages == 0 || limits.MaxMessages >= 2) && (limits.MaxPerHour == 0 || limits.MaxPerHour >= 2)
 }
 
-func firstReplyParagraph(text string, limits outbounddomain.Limits) (part, prefix string) {
-	first, rest, ok := strings.Cut(text, "\n\n")
-	if !ok || strings.TrimSpace(rest) == "" {
-		return "", ""
-	}
-	part = strings.TrimSpace(first)
+func firstReplyParagraph(first string, limits outbounddomain.Limits) string {
+	part := strings.TrimSpace(first)
 	length := utf8.RuneCountInString(part)
 	if length < 20 || length > domain.MaxReplyRunes || (limits.MaxTotalChars > 0 && length >= limits.MaxTotalChars) ||
 		outbounddomain.CheckBudgetChars(limits, outbounddomain.Usage{}, length) != nil {
-		return "", ""
+		return ""
 	}
 	last, _ := utf8.DecodeLastRuneInString(part)
 	if !strings.ContainsRune("。！？.!?", last) || strings.ContainsAny(part, "`[]|<>") ||
 		strings.Contains(part, "NAGI_FOCUS_") || strings.HasPrefix(part, "#") {
-		return "", ""
+		return ""
 	}
 	if safe, err := domain.SanitizeReply(part); err != nil || safe != part {
-		return "", ""
+		return ""
 	}
-	return part, first + "\n\n"
+	return part
 }
 
 func (r *Replier) deliverReply(ctx context.Context, task intentdomain.Task, reply, suggestion, slot string, historyAllowed bool) (bool, error) {
@@ -1510,10 +1524,16 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 		}
 	}
 	var runtimeText strings.Builder
-	if task.ReplyPlan != nil {
+	if simple, _ := narrowReadTools(task); simple && len(history) == 0 && len(task.ReplyPlan.TaskMaterials) == 0 && task.ReplyPlan.Binding == nil {
+		runtimeText.WriteString("直接回答当前问题，结论放在首句。不要声称调用工具或保存资料。\n")
+	} else if task.ReplyPlan != nil {
 		writeReplyPlan(&runtimeText, task.ReplyPlan)
 	}
-	runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
+	if task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationOptional {
+		runtimeText.WriteString("这不是指名求助。缺细节时仅给出不依赖未知条件的可行步骤，或明确说明不同情况的做法。不要只反问或索要材料，无法提供具体帮助时只返回 NAGI_SKIP。\n")
+	} else {
+		runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
+	}
 	for _, materials := range subjectMaterial {
 		runtimeText.WriteString(materials.Prompt())
 	}

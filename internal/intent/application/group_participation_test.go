@@ -1260,3 +1260,19 @@ func TestOpenPreferenceNeedsVerifiedReferentAndGrant(t *testing.T) {
 		t.Fatal("missing proactive grant")
 	}
 }
+
+func TestSocialLabelPreservesExplicitSelfRecall(t *testing.T) {
+	for _, tc := range []struct {
+		text   string
+		recall bool
+	}{{"你还记得我说过喜欢哪本书吗", true}, {"你知道Negev嘛", false}, {"你记得我吗", false}} {
+		w := participationTestWindow()
+		w.subjectUsers = map[string]int64{"member_1": 1}
+		w.Messages[3].Text = tc.text
+		cls := ParseGroupParticipation(w, v4Answer("m4", "direct_social", nil))
+		p := domain.PlanReply(domain.DecisionReply, cls.GroupParticipation)
+		if p.NeedsInformation("personal_memory") != tc.recall || p.SocialTurn() == tc.recall || tc.recall && (len(p.MemorySubjects) != 1 || p.MemorySubjects[0].UserID != 1) {
+			t.Fatalf("%s: %+v", tc.text, p)
+		}
+	}
+}
