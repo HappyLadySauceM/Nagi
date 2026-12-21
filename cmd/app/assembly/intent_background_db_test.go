@@ -86,14 +86,14 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		switch protocol {
 		case "systemone":
 			var questions map[string]json.RawMessage
-			if json.Unmarshal(wire.Questions, &questions) != nil || !hasFixtureSubjectQuestions(questions) {
+			if json.Unmarshal(wire.Questions, &questions) != nil || !hasFixtureParticipationQuestions(questions) {
 				t.Error("SystemOne must receive the V5 questions")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 		case "openai":
 			if r.URL.Path != "/chat/completions" || len(wire.Messages) != 2 || wire.Messages[0].Role != "system" || wire.Messages[1].Role != "user" ||
-				!strings.Contains(wire.Messages[0].Content, "previous_task_effect") || !strings.Contains(wire.Messages[0].Content, "refs") {
+				strings.Contains(wire.Messages[0].Content, "previous_task_progress") || !strings.Contains(wire.Messages[0].Content, "refs") {
 				t.Error("OpenAI-compatible provider must receive the V5 classification prompt")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -115,7 +115,7 @@ func testGroupParticipationSpeakerContext(t *testing.T, protocol string) {
 		}
 		requests <- string(wire.State)
 		if protocol == "openai" {
-			raw, _ := json.Marshal(fixtureParticipationJSON(window.TriggerID, "new_to_bot"))
+			raw, _ := json.Marshal(openAISelection(window.TriggerID, []byte(wire.Messages[0].Content)))
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(raw)}}}})
 			return
 		}
@@ -706,7 +706,7 @@ func TestConfirmedIntentReplayBudgetThroughHTTP(t *testing.T) {
 					writeFixtureParticipation(t, w, choices, fixtureQuestionSet(body))
 					return
 				}
-				answer, _ := json.Marshal(fixtureParticipationJSON("m1", "new_to_bot"))
+				answer, _ := json.Marshal(openAISelection("m1", body))
 				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, string(answer))
 			}))
 			defer server.Close()

@@ -639,6 +639,10 @@ func TestRunExportsOTLPContent(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error(err)
+					return
+				}
 				if calls.Add(1) == 1 {
 					args, _ := json.Marshal(map[string]string{"query": argument})
 					fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_fixture","type":"function","function":{"name":"lookup","arguments":%q}}]},"finish_reason":"tool_calls"}]}`, args)

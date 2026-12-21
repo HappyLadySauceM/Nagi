@@ -137,7 +137,7 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 			return
 		}
 		window := request.State
-		if !hasFixtureSubjectQuestions(request.Questions) {
+		if !hasFixtureParticipationQuestions(request.Questions) {
 			t.Error("subject choice fields missing from the standard model")
 		}
 		addressee, relation, responseNeed, path, control, refs := "directed_to_this_robot", "new", "needed", "ordinary", "none", window.TriggerID

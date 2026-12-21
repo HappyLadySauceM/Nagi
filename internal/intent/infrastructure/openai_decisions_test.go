@@ -284,3 +284,17 @@ func TestOpenAIDecisionsProjectsSubjectRolesAndMultipleChoices(t *testing.T) {
 		t.Fatalf("combined response %s: %v", raw, err)
 	}
 }
+
+func TestLocalReviewRejectsUnrequestedChanges(t *testing.T) {
+	req := contracts.GroupParticipationRequest{Fixed: map[string]any{"action": "new_to_bot", "control": "none", "previous_task_effect": domain.PreviousTaskEffect{Effect: "keep"}}}
+	for _, raw := range []string{`{"action":"ack"}`, `{"control":"stop_task"}`, `{"previous_task_effect":{"effect":"cancel"}}`, `{"refs":[],"refs":["m1"]}`} {
+		if _, err := completeParticipation(req, []byte(raw)); !errors.Is(err, contracts.ErrParticipationInvalidAnswer) {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	raw, err := completeParticipation(req, []byte(`{"refs":["m1"]}`))
+	var result domain.ParticipationDecision
+	if err != nil || json.Unmarshal(raw, &result) != nil || result.Action != "new_to_bot" || result.PreviousTaskEffect.Effect != "keep" {
+		t.Fatal("did not preserve the first decision")
+	}
+}

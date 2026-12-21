@@ -364,12 +364,12 @@ func TestHistoricalInboundPreviewThroughMCP(t *testing.T) {
 		var viaStdio intent.InboundEvaluation
 		decodeMCPPreview(t, result.StructuredContent, &viaStdio)
 		if viaStdio.Outcome != "reply" || viaStdio.Reply != finalReply || viaStdio.Generation == nil ||
-			viaStdio.Generation.Requests != 1 || generationCalls.Load() != beforeGeneration+1 || semanticCalls.Load() != beforeSemantic+1 {
+			viaStdio.Generation.Requests != 1 || generationCalls.Load() != beforeGeneration+1 || semanticCalls.Load() != beforeSemantic+2 {
 			t.Fatalf("unexpected stdio preview: %+v", viaStdio)
 		}
 		latest, err := auth.ListAudit(ctx, accessapp.AuditQuery{ClientID: client.Client.ID, Limit: 1})
 		if err != nil || len(latest) != 1 || latest[0].Tool != access.InboundEvaluate ||
-			latest[0].Outcome != access.Succeeded || latest[0].Usage.Requests != 2 {
+			latest[0].Outcome != access.Succeeded || latest[0].Usage.Requests != 3 {
 			t.Fatalf("stdio call audit missing: %+v, %v", latest, err)
 		}
 	})

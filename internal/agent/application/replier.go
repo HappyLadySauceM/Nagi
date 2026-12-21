@@ -272,8 +272,16 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	} else if restrictedSubjectReply(task) {
 		history = agentcontracts.BoundQuestionHistory(task, history)
 	}
-	plainReply := ordinaryGroupReply(task)
-	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan)
+	// Offer authorized read tools with the first generation, without a separate planning call.
+	// 定向问题在首次生成时按授权提供只读入口，省去单独规划调用。
+	resources := task.Kind == "group" && task.ReplyParticipation && task.ReplyPlan != nil &&
+		task.ReplyPlan.Participation == intentdomain.ParticipationRequired && !task.ReplyPlan.SocialTurn() &&
+		task.ReplyPlan.ReplyStyle == intentdomain.ReplyStyleAnswerQuestion && !restrictedSubjectReply(task) &&
+		len(task.ReplyPlan.InformationNeeds) == 0 && len(task.ReplyPlan.CapabilityNeeds) == 0 &&
+		(policy.PermissionGranted("web.search") || policy.PermissionGranted("system.time.read") ||
+			policy.AllowHistoryRead && policy.PermissionGranted("history.search") || policy.AllowMemoryRead && policy.PermissionGranted("memory.search"))
+	plainReply := ordinaryGroupReply(task) && !resources
+	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan) && !resources
 	contextEvent, auditErr := auditcontracts.StartEvent(ctx, "agent.context", map[string]any{
 		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead, "reply_path": task.ReplyPath, "plain_reply": plainReply,
 	})
@@ -756,7 +764,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
 		OnDraft:      onDraft,
 		PlainReply:   plainReply,
-		DisableTools: disableTools, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
+		DisableTools: disableTools, ResourceToolsOnly: resources, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
 		FinishAfterTools:    finishAfterTools,
 		OnText:              onText,
 		BotID:               task.BotID,
@@ -771,7 +779,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		PermissionOverrides: policy.ToolPermissions,
 		AllowHistoryRead:    policy.AllowHistoryRead && !unplannedGroup && !restrictedSubjectReply(task),
 		AllowMemoryRead:     policy.AllowMemoryRead && !unplannedGroup && !restrictedSubjectReply(task),
-		AllowMemoryWrite:    policy.AllowMemoryWrite && !unplannedGroup && !restrictedSubjectReply(task) && (task.ReplyPlan == nil || !task.ReplyPlan.ReadOnlyFallback),
+		AllowMemoryWrite:    policy.AllowMemoryWrite && !resources && !unplannedGroup && !restrictedSubjectReply(task) && (task.ReplyPlan == nil || !task.ReplyPlan.ReadOnlyFallback),
 		MaxOutputTokens:     r.currentMaxTokens(ctx),
 		OnToolRun: func(run agentcontracts.ToolRun) {
 			toolMu.Lock()

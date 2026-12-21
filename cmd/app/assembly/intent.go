@@ -298,6 +298,17 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		budget := int64(live.Agent.MaxToolCalls)
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
+			if req.ResourceToolsOnly {
+				d := registered.Descriptor
+				if !d.ReadOnly || d.EffectiveRiskLevel() != pluginscontracts.RiskRead || d.SideEffect || d.ReplyCurrent || d.Sensitive {
+					continue
+				}
+				switch d.ID {
+				case "web.search", "system.current_time", pluginscontracts.HistorySearchToolID, pluginscontracts.MemorySearchToolID:
+				default:
+					continue
+				}
+			}
 			if req.HistorySearchOnly && registered.Descriptor.ID != pluginscontracts.HistorySearchToolID {
 				continue
 			}

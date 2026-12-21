@@ -159,7 +159,7 @@ func TestGroupReplyAddressCorrectionFromOneBot(t *testing.T) {
 			State     intentapp.RelationShadowInput
 			Questions map[string]json.RawMessage
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !hasFixtureSubjectQuestions(req.Questions) {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !hasFixtureParticipationQuestions(req.Questions) {
 			t.Error("invalid participation request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
