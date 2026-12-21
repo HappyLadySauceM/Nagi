@@ -103,7 +103,8 @@ type Worker struct {
 	opts      WorkerOptions
 	logger    *slog.Logger
 
-	pending atomic.Int64
+	pending      atomic.Int64
+	ready, route chan struct{}
 }
 
 // NewWorker validates options and builds the worker.
@@ -130,7 +131,21 @@ func NewWorker(repo application.Repository, processor JobProcessor, opts WorkerO
 	if opts.RetryBackoff <= 0 {
 		opts.RetryBackoff = 5 * time.Second
 	}
-	return &Worker{repo: repo, processor: processor, opts: opts, logger: logger}, nil
+	return &Worker{ready: make(chan struct{}, 1), route: make(chan struct{}, 1), repo: repo, processor: processor, opts: opts, logger: logger}, nil
+}
+
+// Wake signals committed input. Hints may coalesce because polling remains authoritative.
+// Wake 通知已提交的入站。重复信号可以合并，轮询继续兜底。
+func (w *Worker) Wake() {
+	signalWorker(w.route)
+	signalWorker(w.ready)
+}
+
+func signalWorker(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 // Run recovers stale jobs and loops until ctx is cancelled; it drains in-flight
@@ -160,8 +175,10 @@ func (w *Worker) Run(ctx context.Context) error {
 					if !more {
 						break
 					}
+					signalWorker(w.ready)
 				}
 				select {
+				case <-w.route:
 				case <-routerCtx.Done():
 					return
 				case <-ticker.C:
@@ -288,6 +305,7 @@ func (w *Worker) Run(ctx context.Context) error {
 					wg.Add(1)
 					go func(job domain.Job) {
 						defer wg.Done()
+						defer signalWorker(w.ready)
 						defer w.pending.Add(-1)
 						defer cancel()
 						defer func() { mu.Lock(); delete(active, job.ClaimToken); mu.Unlock() }()
@@ -300,6 +318,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		case <-w.ready:
 		}
 	}
 }

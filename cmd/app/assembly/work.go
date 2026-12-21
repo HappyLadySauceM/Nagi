@@ -604,6 +604,9 @@ func Assemble(ctx context.Context, cfg *config.Config, logger *slog.Logger, pool
 			})
 		}
 		rt.Worker = worker
+		if worker != nil {
+			ingress.SetJobWakeup(worker.Wake)
+		}
 		rt.Decisions = decisions
 		rt.IntentSimulator = simulator
 		rt.Prompts = prompts

@@ -737,7 +737,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	var firstTextBuilder strings.Builder
 	var emittedPrefix string
 	var onText func(string) error
-	if plainReply && len(materials.Subjects) == 0 && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
+	if (plainReply || resources && ordinaryGroupReply(task)) && len(materials.Subjects) == 0 && task.Message.MessageID != 0 && (task.ReplyPlan == nil ||
 		task.ReplyPlan.Binding == nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.Participation != intentdomain.ParticipationOptional) {
 		limits := r.limitsFor(ctx, task)
 		if canSplitReply(limits) {

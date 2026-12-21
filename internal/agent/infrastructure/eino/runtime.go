@@ -294,6 +294,15 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			}
 		}
 	}
+	// A text-only request can stream once the final model and tool snapshot rule out tool use.
+	// 最终模型和工具快照确认无法调用工具后，纯文本请求才可提前发送首段。
+	if req.ResourceToolsOnly {
+		if exposed == 0 && !hasImages && !req.Proactive && req.OnText != nil && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
+			req.PlainReply = true
+		} else {
+			req.OnText = nil
+		}
+	}
 	chatModel, err := r.modelFor(runCtx, req.MaxOutputTokens)
 	if err != nil {
 		return contracts.Result{}, err
