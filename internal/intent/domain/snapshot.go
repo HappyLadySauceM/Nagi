@@ -117,6 +117,8 @@ type ParticipationMentionSpan struct {
 }
 
 type ParticipationCall struct {
+	QuestionCount       int    `json:"question_count,omitempty"`
+	OptionCount         int    `json:"option_count,omitempty"`
 	IdentityContextHash string `json:"identity_context_hash,omitempty"`
 	Request             string `json:"request,omitempty"`
 	Response            string `json:"response,omitempty"`

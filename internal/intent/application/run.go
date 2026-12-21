@@ -306,6 +306,12 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 	}
 	review.Status, review.Branch, review.DurationMS = domain.NodeStatusSkipped, audit.ReviewStatus, audit.ReviewLatencyMS
 	review.Detail = map[string]any{"InputUsed": audit.InputUsed[1], "InputLimit": audit.InputLimit[1], "Judgment": audit.Reviewed, "ConflictReasons": audit.ConflictReasons, "EvidenceRefs": audit.EvidenceRefs}
+	if freeze.First.QuestionCount > 0 {
+		first.Detail["QuestionCount"], first.Detail["OptionCount"] = freeze.First.QuestionCount, freeze.First.OptionCount
+	}
+	if call := freeze.Review; call != nil && call.QuestionCount > 0 {
+		review.Detail["QuestionCount"], review.Detail["OptionCount"] = call.QuestionCount, call.OptionCount
+	}
 	switch audit.ReviewStatus {
 	case "applied":
 		review.Status, review.Summary = domain.NodeStatusExecuted, "复核通过，采用复核结论"
