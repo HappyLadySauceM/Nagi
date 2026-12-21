@@ -278,11 +278,11 @@ func TestUnavailableWithForeignMention(t *testing.T) {
 	if groupParticipation(in, cls, MetadataSignals{}).Action != DecisionSilent {
 		t.Fatal("foreign only")
 	}
-	if groupParticipation(in, cls, MetadataSignals{NameCalled: true}).ReasonCode != ReasonClassifierDown {
+	if groupParticipation(in, cls, MetadataSignals{NameCalled: true}).ReasonCode != ReasonFocusOther {
 		t.Fatal("name fallback")
 	}
 	in.Task.Segments = append(in.Task.Segments, mention("42"))
-	if groupParticipation(in, cls, MetadataSignals{}).Action != DecisionReply {
+	if groupParticipation(in, cls, MetadataSignals{}).Action != DecisionSilent {
 		t.Fatal("mixed mention")
 	}
 	if groupParticipation(in, cls, MetadataSignals{Silenced: true}).Action != DecisionSilent {

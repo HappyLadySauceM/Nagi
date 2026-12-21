@@ -276,7 +276,11 @@ func ParticipationMetadata(in domain.Input) domain.MetadataSignals {
 		SelfMessage:     in.Task.Message.IsSelf(in.Task.BotID),
 		PrivateQuestion: in.Task.Kind == "private" && questionEvidence(in.Task.Message.Text),
 	}
-	meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
+	if in.GroupParticipation && in.Task.Kind == "group" {
+		meta.NameCalled, meta.NameReferenceOnly, meta.UnsafeAddressFallback = participationAddressSignals(in)
+	} else {
+		meta.NameCalled, meta.NameReferenceOnly = nameCalled(in)
+	}
 	return meta
 }
 
