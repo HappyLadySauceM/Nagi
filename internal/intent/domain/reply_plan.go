@@ -151,6 +151,18 @@ func (p *ReplyPlan) NeedsCapability(need string) bool {
 	return p != nil && slices.Contains(p.CapabilityNeeds, need)
 }
 
+// MayRequestResources treats a verified task context as supplied material, never as a grant.
+// MayRequestResources 将任务上下文视为已提供的材料，实际读取仍需独立授权。
+func (p *ReplyPlan) MayRequestResources() bool {
+	if p == nil || p.Participation != ParticipationRequired || p.SocialTurn() || p.SubjectResolution == SubjectAmbiguous || len(p.MemorySubjects) > 0 || len(p.CapabilityNeeds) > 0 {
+		return false
+	}
+	if p.ReplyStyle != ReplyStyleAnswerQuestion && p.ReplyStyle != ReplyStyleCompleteTask {
+		return false
+	}
+	return !slices.ContainsFunc(p.InformationNeeds, func(need string) bool { return need != "task_context" })
+}
+
 func (p *ReplyPlan) Path() ReplyPath {
 	switch {
 	case p.NeedsInformation("history"), p.NeedsInformation("personal_memory"), p.NeedsInformation("group_memory"):

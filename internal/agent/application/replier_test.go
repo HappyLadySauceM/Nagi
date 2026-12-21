@@ -3156,3 +3156,31 @@ func TestProactiveMediaAndMaterialsFailClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundQuestionKeepsOnlyAuthorizedReadTools(t *testing.T) {
+	for _, action := range []string{"follow_up", "answer", "revise"} {
+		for _, permission := range []string{"web.search", "system.time.read", "history.search", "memory.search", ""} {
+			t.Run(action+"/"+permission, func(t *testing.T) {
+				task := groupTaskForAgent()
+				task.ReplyParticipation = true
+				task.Message.Text = "那再核实一下呢？"
+				task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, &intentdomain.GroupParticipationResult{Status: "complete", Action: action + "@t2", CandidateBound: true, Binding: &intentdomain.GroupTurnBinding{Version: 1}, InformationNeeds: []string{"task_context"}})
+				policies := enabledGroupPolicy()
+				for k, p := range policies {
+					p.AllowMemoryRead, p.AllowHistoryRead = true, true
+					p.ToolPermissions = map[string]bool{permission: true}
+					policies[k] = p
+				}
+				rt := &fakeRuntime{text: "目前无法核实。"}
+				r := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, policies)
+				if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+					t.Fatal(err)
+				}
+				allowed := permission != ""
+				if rt.calls != 1 || rt.req.ResourceToolsOnly != allowed || rt.req.DisableTools == allowed || allowed && rt.req.AllowMemoryWrite {
+					t.Fatalf("calls=%d resources=%v disabled=%v", rt.calls, rt.req.ResourceToolsOnly, rt.req.DisableTools)
+				}
+			})
+		}
+	}
+}

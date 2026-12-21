@@ -303,6 +303,7 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		// The budget is per run and shared by every tool the model may call.
 		// 调用预算按单次运行计算，并由模型可调用的全部工具共享。
 		var calls atomic.Int64
+		var internalRead atomic.Bool
 		budget := int64(live.Agent.MaxToolCalls)
 		if req.Proactive {
 			budget = 1
@@ -359,6 +360,21 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 			}
 			guarded := pluginsapp.Guard(scope, registered.Descriptor, registered.Invoke)
 			registered.Invoke = func(ctx context.Context, argumentsInJSON string) (string, error) {
+				// Never forward retrieved group or personal data into a subsequent public query.
+				// 取用内部资料后禁止继续外部搜索，避免模型把检索结果带出会话。
+				if req.ResourceToolsOnly {
+					switch registered.Descriptor.ID {
+					case pluginscontracts.HistorySearchToolID, pluginscontracts.MemorySearchToolID:
+						internalRead.Store(true)
+					case "web.search":
+						if internalRead.Load() {
+							if scope.Record != nil {
+								scope.Record(pluginscontracts.ToolRun{ToolID: registered.Descriptor.ID, Status: pluginsapp.StatusDenied, ErrorCode: "internal_read"})
+							}
+							return "error: 已请求内部资料，本轮不能再联网搜索", nil
+						}
+					}
+				}
 				callNumber := calls.Add(1)
 				if budget > 0 && callNumber > budget {
 					if scope.Record != nil {

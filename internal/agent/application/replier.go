@@ -277,10 +277,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	// Offer authorized read tools with the first generation, without a separate planning call.
 	// 定向问题在首次生成时按授权提供只读入口，省去单独规划调用。
-	resources := task.Kind == "group" && task.ReplyParticipation && task.ReplyPlan != nil &&
-		task.ReplyPlan.Participation == intentdomain.ParticipationRequired && !task.ReplyPlan.SocialTurn() &&
-		task.ReplyPlan.ReplyStyle == intentdomain.ReplyStyleAnswerQuestion && !restrictedSubjectReply(task) &&
-		len(task.ReplyPlan.InformationNeeds) == 0 && len(task.ReplyPlan.CapabilityNeeds) == 0 &&
+	resources := task.Kind == "group" && task.ReplyParticipation && task.ReplyPlan.MayRequestResources() &&
 		(policy.PermissionGranted("web.search") || policy.PermissionGranted("system.time.read") ||
 			policy.AllowHistoryRead && policy.PermissionGranted("history.search") || policy.AllowMemoryRead && policy.PermissionGranted("memory.search"))
 	optional := task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationOptional
