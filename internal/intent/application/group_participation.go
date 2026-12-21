@@ -207,7 +207,7 @@ func humanRecipientCandidates(in RelationShadowInput, index int, candidates []pa
 // GroupParticipationRequest projects only the semantic questions needed for the current turn.
 // GroupParticipationRequest 只投影当前回合需要的语义问题。
 func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipationRequest {
-	req := participationSchema(in)
+	req := participationSchema(in, true)
 	if in.ConversationKind != "group" {
 		return req
 	}
@@ -231,13 +231,21 @@ func GroupParticipationRequest(in RelationShadowInput) contracts.GroupParticipat
 	return req
 }
 
-func participationSchema(in RelationShadowInput) contracts.GroupParticipationRequest {
+func participationSchema(in RelationShadowInput, restrictTaskEvidence bool) contracts.GroupParticipationRequest {
 	candidates := participationCandidates(in)
 	index := participationTrigger(in)
 	subjects := dialogueSubjectCandidates(in, index)
 	var hints map[string]domain.MentionRole
 	if index >= 0 {
 		hints = mentionRoleHints(in.Messages[index])
+	}
+	var listener bool
+	if in.ConversationKind == "group" && index > 0 && len(candidates) == 1 {
+		c := candidates[0]
+		trigger := in.Messages[index]
+		if c.ListenerOnly && c.recent && c.current && c.ReplyID == in.Messages[index-1].ID && !trigger.QQ.Incomplete && len(trigger.QQ.Mentions)+len(trigger.QQ.Replies) == 0 {
+			listener = true
+		}
 	}
 	state, _ := json.Marshal(struct {
 		RelationShadowInput
@@ -246,7 +254,7 @@ func participationSchema(in RelationShadowInput) contracts.GroupParticipationReq
 		Subjects        []subjectIdentity             `json:"subject_candidates,omitempty"`
 		MentionHints    map[string]domain.MentionRole `json:"mention_role_hints,omitempty"`
 	}{in, domain.DialogueVersion, candidates, subjects, hints})
-	req := contracts.GroupParticipationRequest{State: state, TriggerID: in.TriggerID,
+	req := contracts.GroupParticipationRequest{AdjacentListener: listener, State: state, TriggerID: in.TriggerID,
 		Choices: GroupParticipationChoices(), Instructions: GroupParticipationPrompt,
 		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。若链接、代词或追问依赖原提问者中途的更正或补充，额外证据优先选那条原话，不要重复选择自动恢复的消息。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	req.Turns = make(map[string]string)
@@ -279,7 +287,25 @@ func participationSchema(in RelationShadowInput) contracts.GroupParticipationReq
 	}
 	if index >= 0 {
 		trigger := in.Messages[index]
-		for _, message := range in.Messages[:index+1] {
+		// Only messages after a live task anchor can authorize changing that task.
+		// 只有当前任务锚点之后的原话能作为改变该任务的证据。
+		start := 0
+		if restrictTaskEvidence && in.ConversationKind == "group" {
+			start = index
+			for _, c := range candidates {
+				if !c.current || c.ListenerOnly || c.Kind == "social" || c.Kind == "invitation" {
+					continue
+				}
+				anchor := c.ReplyID
+				if anchor == "" {
+					anchor = c.SourceID
+				}
+				if pos := slices.IndexFunc(in.Messages[:index], func(m RelationShadowMessage) bool { return m.ID == anchor }); pos >= 0 {
+					start = min(start, pos+1)
+				}
+			}
+		}
+		for _, message := range in.Messages[start : index+1] {
 			if message.Sender == trigger.Sender && !message.TextTruncated && message.PlatformMessageID != 0 && strings.TrimSpace(message.Text) != "" {
 				req.Choices["task_effect_evidence"] = append(req.Choices["task_effect_evidence"], message.ID)
 			}
@@ -366,7 +392,9 @@ func trailingNameCall(text string, names map[string]string) bool {
 // DecodeGroupParticipation 按本次请求的白名单校验模型字段。
 func DecodeGroupParticipation(in RelationShadowInput, raw []byte) (GroupParticipationWire, bool) {
 	var wire GroupParticipationWire
-	req := participationSchema(in)
+	// Decode old snapshots too. The task validator independently checks the selected anchor.
+	// 兼容旧快照，处置任务前仍须对具体候选独立核验原话位置。
+	req := participationSchema(in, false)
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return wire, false

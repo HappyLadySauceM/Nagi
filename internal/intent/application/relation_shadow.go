@@ -14,6 +14,11 @@ import (
 )
 
 const (
+	GroupBackgroundAge         = participationAddressAge
+	GroupBackgroundLimit       = 12
+	groupBackgroundDefault     = 6
+	groupInputTarget           = 4096
+	groupExtendedTarget        = 8192
 	RelationShadowHistoryLimit = 24
 	RelationShadowHistoryAge   = 10 * time.Minute
 	shadowTextLimit            = 256
@@ -143,6 +148,11 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 			if in.ConversationTokens > 0 || protectedRows[msg.RowID] || !msg.CreatedAt.Before(trigger.CreatedAt.Add(-RelationShadowHistoryAge)) {
 				history = append(history, msg)
 			}
+		}
+		if in.GroupParticipation && task.Kind == "group" {
+			before := len(history)
+			history = groupBackground(history, trigger, task.BotID, protectedRows)
+			out.HistoryGap = out.HistoryGap || len(history) < before
 		}
 		if len(history) > historyLimit {
 			out.HistoryGap = true
@@ -431,6 +441,41 @@ func buildRelationShadowInput(in domain.Input, active []contracts.InteractionSna
 		out.subjectUsers[alias] = id
 	}
 	return out, nil
+}
+
+// groupBackground keeps receipt and quote evidence outside the ordinary suffix.
+// groupBackground 独立保留回执和引用，邻近真人竞争或改向时才扩展普通背景。
+func groupBackground(history []domain.Message, trigger domain.Message, botID int64, protected map[int64]bool) []domain.Message {
+	cutoff := trigger.CreatedAt.Add(-GroupBackgroundAge)
+	limit := groupBackgroundDefault
+	start := len(history)
+	for i, m := range slices.Backward(history) {
+		if m.CreatedAt.Before(cutoff) || len(history)-i > GroupBackgroundLimit {
+			break
+		}
+		if competingAddress(m, trigger, botID) {
+			limit = GroupBackgroundLimit
+		}
+		if len(history)-i <= limit {
+			start = i
+		}
+	}
+	if start == 0 {
+		return history
+	}
+	kept := history[:0]
+	for i, m := range history {
+		if i >= start || protected[m.RowID] {
+			kept = append(kept, m)
+		}
+	}
+	return kept
+}
+
+func competingAddress(m, trigger domain.Message, botID int64) bool {
+	return m.SenderID != trigger.SenderID && m.SenderID != botID || slices.ContainsFunc(m.Segments, func(seg ob.Segment) bool {
+		return seg.Type == ob.SegAt || seg.Type == ob.SegReply && m.SenderID != botID
+	})
 }
 
 func interactionMatchesTask(interaction contracts.InteractionSnapshot, task domain.Task) bool {
@@ -828,9 +873,44 @@ func BudgetedWindow(in domain.Input, active []contracts.InteractionSnapshot, all
 			return window, err
 		}
 		used := cost(window)
+		if start == 0 && in.GroupParticipation && in.Task.Kind == "group" && used <= allowed {
+			if cut := groupBudgetCut(original, window, trigger, in.Task.BotID, protected, used); cut > 0 {
+				start = cut
+				continue
+			}
+		}
 		if used <= allowed || start == len(original) {
 			return window, nil
 		}
 		start += max(1, (len(original)-start)/10, (len(original)-start)*(used-allowed)/used)
 	}
+}
+
+// groupBudgetCut makes at most one soft cut. Keep adjacency, competing recipients and protected rows.
+// groupBudgetCut 最多按软预算裁一次，保留邻接问答、竞争收话人和受保护的行。
+func groupBudgetCut(original []domain.Message, window RelationShadowInput, trigger domain.Message, botID int64, protected map[int64]bool, used int) int {
+	target := groupInputTarget
+	if len(protected) > 0 || len(window.Messages) > groupBackgroundDefault+1 {
+		target = groupExtendedTarget
+	}
+	if used <= target || len(window.Messages) <= 3 {
+		return 0
+	}
+	optional := make(map[int64]bool)
+	for _, m := range window.Messages[:len(window.Messages)-3] {
+		optional[m.rowID] = true
+	}
+	cut := 0
+	for i, m := range original {
+		if protected[m.RowID] {
+			continue
+		}
+		if optional[m.RowID] {
+			if competingAddress(m, trigger, botID) {
+				break
+			}
+			cut = i + 1
+		}
+	}
+	return cut
 }

@@ -320,3 +320,14 @@ func TestLocalReviewRejectsUnrequestedChanges(t *testing.T) {
 		t.Fatal("did not preserve the first decision")
 	}
 }
+
+func TestParticipationPromptMarksOnlyVerifiedGreeting(t *testing.T) {
+	for _, protocol := range []string{"systemone", modelhttp.OpenAIDecisionsProtocol} {
+		for _, adjacent := range []bool{false, true} {
+			req := contracts.GroupParticipationRequest{AdjacentListener: adjacent, TriggerID: "m3", Choices: map[string][]string{"action": {"new_to_bot", "to_other"}}}
+			if strings.Contains(GroupParticipationPrompt(req, protocol), "机器人自己的回复不能作为真人证据") != adjacent {
+				t.Fatalf("%s adjacent=%v", protocol, adjacent)
+			}
+		}
+	}
+}

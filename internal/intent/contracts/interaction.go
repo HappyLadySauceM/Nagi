@@ -82,6 +82,7 @@ type InteractionReader interface {
 
 // GroupParticipationRequest carries the same bounded evidence and choices across model protocols.
 type GroupParticipationRequest struct {
+	AdjacentListener bool `json:",omitempty"`
 	// Fixed values are supplied by the server, never offered as model choices.
 	// 固定值由服务端提供，不交给模型改写。
 	Fixed                    map[string]any `json:"-"`
