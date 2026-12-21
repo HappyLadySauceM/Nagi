@@ -28,6 +28,7 @@ import (
 	outboundinfra "github.com/HappyLadySauceM/Nagi/internal/outbound/infrastructure"
 	pluginsapp "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
 	scopeapp "github.com/HappyLadySauceM/Nagi/internal/scope/application"
+	scopedomain "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	settingsapp "github.com/HappyLadySauceM/Nagi/internal/settings/application"
 	"github.com/HappyLadySauceM/Nagi/pkg/config"
 	"github.com/HappyLadySauceM/Nagi/pkg/version"
@@ -127,6 +128,9 @@ func (s *ServiceContext) KnownToolPermissions() map[string]bool {
 	// Voice transcription is a pipeline capability rather than a model tool,
 	// but scope policies must still be able to persist its explicit override.
 	known["media.voice.transcribe"] = true
+	for _, permission := range scopedomain.ProactivePermissions() {
+		known[permission] = true
+	}
 	return known
 }
 

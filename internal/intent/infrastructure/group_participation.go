@@ -41,6 +41,7 @@ var participationCriteria = map[string]string{
 	"direct_social":       "明确向机器人问候、报喜、闲聊或请它倾听",
 	"to_other":            "真正收话人是其他人，或当前明确把话交给其他人",
 	"to_group":            "面向全群，配合社交目的判断有没有适合机器人的空位",
+	"open_lookup":         "开放求助需要查询公开资料、最新动态或其他时效信息",
 	"open_help":           "开放求助无人充分作答，机器人有实质帮助可提供",
 	"open_help_partial":   "真人已作答一部分，机器人有具体可补的缺口",
 	"playful":             "有自然的玩笑接话机会且不会打断真人；若定向给机器人可简短接话",

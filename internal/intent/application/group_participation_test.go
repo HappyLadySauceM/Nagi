@@ -592,6 +592,15 @@ func TestV4OptionalParticipationNeedsAnOpeningAndAuthority(t *testing.T) {
 			in.Policy.AllowProactive = false
 		}},
 		{name: "human already answered", social: "none", reason: domain.ReasonNoResponseNeeded},
+		{name: "explicit group lookup", social: "open_lookup", reason: domain.ReasonOpenGroupReply, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.ScopeType, in.Policy.ScopeID, in.Task.TargetID = scope.ScopeGroup, 42, 42
+			in.Policy.ToolPermissions = map[string]bool{"proactive.web.search": true}
+			in.Policy.EffectiveToolPermissions["web.search"] = true
+		}},
+		{name: "direct grant cannot authorize proactive search", social: "open_lookup", reason: domain.ReasonNoResponseNeeded, prepare: func(_ *RelationShadowInput, in *domain.Input) {
+			in.Policy.ScopeType, in.Policy.ScopeID, in.Task.TargetID = scope.ScopeGroup, 42, 42
+			in.Policy.EffectiveToolPermissions["web.search"] = true
+		}},
 		{name: "needs an actual search", social: "open_help", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"capability_needs": []string{"tool"}}},
 		{name: "needs unavailable history", social: "open_help", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"information_needs": []string{"history"}}},
 		{name: "given to another person", social: "open_help", reason: domain.ReasonFocusOther, prepare: func(w *RelationShadowInput, _ *domain.Input) {

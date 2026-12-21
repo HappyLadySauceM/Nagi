@@ -217,6 +217,9 @@ func (r *Replier) ExecuteReply(ctx context.Context, task intentdomain.Task, hist
 	ctx = auditcontracts.WithSideEffectState(ctx)
 	for draft := 0; ; draft++ {
 		err := r.executeDraft(ctx, task, history, draft)
+		if plan != nil && plan.Participation == intentdomain.ParticipationOptional && replyDraftInvalid(err) {
+			return nil
+		}
 		if !replyDraftInvalid(err) {
 			return err
 		}
@@ -280,8 +283,24 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		len(task.ReplyPlan.InformationNeeds) == 0 && len(task.ReplyPlan.CapabilityNeeds) == 0 &&
 		(policy.PermissionGranted("web.search") || policy.PermissionGranted("system.time.read") ||
 			policy.AllowHistoryRead && policy.PermissionGranted("history.search") || policy.AllowMemoryRead && policy.PermissionGranted("memory.search"))
-	plainReply := ordinaryGroupReply(task) && !resources
+	optional := task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationOptional
+	image := false
+	if optional {
+		if !proactiveAuthorized(task, policy) {
+			return nil
+		}
+		var allowed bool
+		image, allowed = proactiveMedia(task, policy)
+		if !allowed || image && r.media == nil {
+			return nil
+		}
+		resources = task.ReplyPlan.NeedsCapability("tool")
+	}
+	plainReply := ordinaryGroupReply(task) && !resources && !optional
 	disableTools := unplannedGroup || restrictedSubjectReply(task) || task.ReplyPlan != nil && !planTools(task.ReplyPlan) && !resources
+	if optional {
+		disableTools = !resources
+	}
 	contextEvent, auditErr := auditcontracts.StartEvent(ctx, "agent.context", map[string]any{
 		"job_id": task.JobID, "history_allowed": policy.AllowHistoryRead, "reply_path": task.ReplyPath, "plain_reply": plainReply,
 	})
@@ -300,7 +319,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	// 群聊已携带当前回合，仅在明确需要历史或记忆时调用深度选题。
 	needTopics := task.Kind != "group" || task.ReplyPlan.NeedsInformation("history") ||
 		task.ReplyPlan.NeedsInformation("personal_memory") || task.ReplyPlan.NeedsInformation("group_memory")
-	if needTopics && r.topics != nil && r.budget != nil && (task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) <= 1) && policy.AllowMemoryRead && policy.AllowHistoryRead && !merged && !unplannedGroup && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || !planTools(task.ReplyPlan) || historySearchOnly(task.ReplyPlan)) {
+	if !optional && needTopics && r.topics != nil && r.budget != nil && (task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) <= 1) && policy.AllowMemoryRead && policy.AllowHistoryRead && !merged && !unplannedGroup && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || !planTools(task.ReplyPlan) || historySearchOnly(task.ReplyPlan)) {
 		q := memorycontracts.TopicQuery{ProfileRequest: topicReq, Stage: "reply"}
 		if plan := task.ReplyPlan; plan != nil && len(plan.MemorySubjects) == 1 && plan.SubjectResolution == intentdomain.SubjectResolved {
 			q.Prior = plan.MemorySubjects[0].UserID
@@ -394,7 +413,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			}
 			task.ReplyPlan = &updated
 		} else {
-			materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged)
+			materials, memories, profile = r.recallPlannedMemories(ctx, task, policy, history, merged || optional)
 		}
 		if len(materials.Subjects) > 0 && materials.Subjects[0].Source == "unresolved" {
 			updated := *task.ReplyPlan
@@ -459,7 +478,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 
 	var impression, relation string
-	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && len(materials.Subjects) == 0 && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
+	if reader, ok := r.memory.(memorycontracts.ImpressionReader); ok && !optional && len(materials.Subjects) == 0 && !merged && !unplannedGroup && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) && policy.AllowMemoryRead && policy.AllowHistoryRead {
 		req := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, Kind: task.Kind, UserID: task.Message.SenderID, TargetID: task.TargetID, ConversationID: task.ConversationID}
 		readCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		snapshot, err := reader.ImpressionSnapshot(readCtx, req)
@@ -530,11 +549,11 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	runtimeMessages := toRuntimeMessages(messages)
 	runtimeMessages[len(messages)-1].CurrentInbound = true
-	if AddWebContext(ctx, runtimeMessages, task, policy.PermissionGranted("web.search"), r.readPage) {
+	if !optional && AddWebContext(ctx, runtimeMessages, task, policy.PermissionGranted("web.search"), r.readPage) {
 		disableTools = true
 	}
 	phaseMS["prompt_messages"] = time.Since(phaseStart).Milliseconds()
-	if !plainReply && r.media != nil && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) {
+	if (!optional || image) && !plainReply && r.media != nil && !restrictedSubjectReply(task) && !memorycontracts.CrossGroupReadUsed(ctx) {
 		remaining := 8
 		prepare := func(mediaCtx context.Context, segments []obdomain.Segment, text string) ([]media.Part, error) {
 			bounded := make([]obdomain.Segment, 0, len(segments))
@@ -570,6 +589,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			}
 			return fmt.Errorf("agent: prepare current media: %w", prepareErr)
 		}
+		if image && !slices.ContainsFunc(parts, func(p media.Part) bool { return p.Base64 != "" }) {
+			return auditcontracts.FinishEvent(ctx, contextEvent, "succeeded", "", map[string]any{"abstention": "image_unavailable"})
+		}
 		runtimeMessages[len(messages)-1].Parts = parts
 		phaseStart = time.Now()
 		index := len(messages) - 2
@@ -578,7 +600,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 			if task.Message.MessageID != 0 && m.MessageID == task.Message.MessageID {
 				continue
 			}
-			if !m.IsSelf(task.BotID) && r.historyImages != nil && slices.ContainsFunc(m.Segments, func(seg obdomain.Segment) bool {
+			if !optional && !m.IsSelf(task.BotID) && r.historyImages != nil && slices.ContainsFunc(m.Segments, func(seg obdomain.Segment) bool {
 				return seg.Type == obdomain.SegImage
 			}) {
 				segments, err := r.historyImages(ctx, task.BotID, task.ConversationID, task.Kind, task.TargetID, m.MessageID)
@@ -765,7 +787,8 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		}
 	}
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
-		OnDraft:      onDraft,
+		OnDraft:   onDraft,
+		Proactive: optional, PolicyVersion: policy.Version, ProactiveVersion: policy.ProactiveVersion,
 		PlainReply:   plainReply,
 		DisableTools: disableTools, ResourceToolsOnly: resources, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
 		FinishAfterTools:    finishAfterTools,
@@ -782,7 +805,7 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		PermissionOverrides: policy.ToolPermissions,
 		AllowHistoryRead:    policy.AllowHistoryRead && !unplannedGroup && !restrictedSubjectReply(task),
 		AllowMemoryRead:     policy.AllowMemoryRead && !unplannedGroup && !restrictedSubjectReply(task),
-		AllowMemoryWrite:    policy.AllowMemoryWrite && !resources && !unplannedGroup && !restrictedSubjectReply(task) && (task.ReplyPlan == nil || !task.ReplyPlan.ReadOnlyFallback),
+		AllowMemoryWrite:    policy.AllowMemoryWrite && !optional && !resources && !unplannedGroup && !restrictedSubjectReply(task) && (task.ReplyPlan == nil || !task.ReplyPlan.ReadOnlyFallback),
 		MaxOutputTokens:     r.currentMaxTokens(ctx),
 		OnToolRun: func(run agentcontracts.ToolRun) {
 			toolMu.Lock()
@@ -884,6 +907,17 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 		"tools_exposed": result.ToolsExposed, "tool_runs": result.ToolRuns,
 		"answer_evidence_support": "not_evaluated",
 	}
+	abstention := ""
+	if optional {
+		abstention = proactiveAbstention(task.ReplyPlan, result, materials, history, topic.Context)
+		current, err := r.scopes.Resolve(ctx, task.BotID, scopedomain.ScopeGroup, task.TargetID)
+		if err != nil || !proactiveAuthorized(task, current) || validateReplyDraft(ctx) != nil {
+			abstention = "authorization_changed"
+		}
+		if abstention != "" {
+			auditOutput["abstention"] = abstention
+		}
+	}
 	if !result.FirstTextAt.IsZero() {
 		auditOutput["first_text_at"] = result.FirstTextAt
 	}
@@ -910,7 +944,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	}
 	observability.RecordObservationSecure(ctx, genSpan, "langfuse.observation.output", []domain.ChatMessage{{Role: "assistant", Content: result.Text}})
 	genSpan.End()
-
+	if abstention != "" {
+		return nil
+	}
 	sendAttempted := false
 	sendToSource := false
 	for _, run := range result.ToolRuns {

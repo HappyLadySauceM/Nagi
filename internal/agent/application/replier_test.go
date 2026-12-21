@@ -3072,3 +3072,87 @@ func TestDirectedGroupQuestionCanReadWithoutClassifierToolPrediction(t *testing.
 		t.Fatal("expected read-only generation")
 	}
 }
+
+func TestProactiveLookupRequiresLiveGrantAndEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send bool
+	}{
+		{"success", true}, {"no_permission", false}, {"no_result", false}, {"failed", false}, {"toggle", false}, {"skip", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.ReplyParticipation = true
+			task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional, SocialIntent: "open_lookup", Addressee: "group", Action: "to_group", ReplyStyle: intentdomain.ReplyStyleAnswerQuestion, CapabilityNeeds: []string{"tool"}, ProactiveVersion: 7, PolicyVersion: 3}
+			policies := enabledGroupPolicy()
+			key := scopeKey(100, "group", 700)
+			p := policies[key]
+			p.Enabled, p.AllowHistoryRead, p.StoreMessages, p.AllowProactive = true, true, true, true
+			p.ReplyMode, p.ProactiveVersion, p.Version = scopedomain.ModeIntentBased, 7, 3
+			p.ToolPermissions = map[string]bool{"web.search": true, "qq.reply.current": true, "proactive.web.search": tc.name != "no_permission"}
+			policies[key] = p
+			runtime := &fakeRuntime{text: "气象台预计明天有雨。", toolRuns: []agentcontracts.ToolRun{{ToolID: "web.search", Status: "ok", Bytes: 32}}}
+			switch tc.name {
+			case "no_result":
+				runtime.toolRuns = nil
+			case "failed":
+				runtime.toolRuns[0].Status = "failed"
+			case "toggle":
+				runtime.onRun = func(agentcontracts.Request) { p.ProactiveVersion += 2; policies[key] = p }
+			case "skip":
+				runtime.text = "NAGI_SKIP"
+			}
+			sender := &fakeSender{}
+			r := newReplier(t, runtime, sender, &fakeRecorder{}, policies)
+			if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if (len(sender.group) > 0) != tc.send || tc.name == "no_permission" && runtime.calls != 0 {
+				t.Fatalf("sent=%d calls=%d", len(sender.group), runtime.calls)
+			}
+			if runtime.calls > 0 && (!runtime.req.ResourceToolsOnly || !runtime.req.Proactive || runtime.req.AllowMemoryWrite || runtime.req.OnText != nil || runtime.req.OnDraft != nil) {
+				t.Fatal("unsafe proactive execution")
+			}
+		})
+	}
+}
+
+func TestProactiveMediaAndMaterialsFailClosed(t *testing.T) {
+	task := groupTaskForAgent()
+	p := enabledGroupPolicy()[scopeKey(100, "group", 700)]
+	p.Enabled, p.StoreMessages, p.AllowHistoryRead, p.AllowProactive, p.AllowMemoryRead = true, true, true, true, true
+	p.ReplyMode = scopedomain.ModeIntentBased
+	p.ToolPermissions = map[string]bool{"qq.reply.current": true, "proactive.media": true, "proactive.history": true, "proactive.group_memory": true}
+	task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional, SocialIntent: "open_help", CapabilityNeeds: []string{"media"}}
+	task.Segments = []obdomain.Segment{obdomain.Image("source")}
+	if image, ok := proactiveMedia(task, p); !image || !ok {
+		t.Fatal("authorized image was unavailable")
+	}
+	task.Segments = append(task.Segments, task.Segments[0])
+	if _, ok := proactiveMedia(task, p); ok {
+		t.Fatal("extra image exceeded budget")
+	}
+	task.Segments = []obdomain.Segment{{Type: obdomain.SegRecord, Data: map[string]string{}}}
+	if _, ok := proactiveMedia(task, p); ok {
+		t.Fatal("unverified voice")
+	}
+	task.Segments[0].Data[media.TranscriptMarker] = "true"
+	if _, ok := proactiveMedia(task, p); !ok {
+		t.Fatal("verified voice was unavailable")
+	}
+	task.ReplyPlan.CapabilityNeeds = nil
+	result := agentcontracts.Result{Text: "answer"}
+	for _, need := range []string{"history", "group_memory"} {
+		task.ReplyPlan.InformationNeeds = []string{need}
+		if !task.ReplyPlan.ProactiveReadsAllowed(p, 700, 200) || task.ReplyPlan.ProactiveReadsAllowed(p, 701, 200) {
+			t.Fatal("wrong scope")
+		}
+		if proactiveAbstention(task.ReplyPlan, result, agentcontracts.ReplyMaterials{}, nil, "") == "" {
+			t.Fatal("missing evidence")
+		}
+		data := agentcontracts.ReplyMaterials{Subjects: []agentcontracts.ReplySubjectMaterials{{Values: []agentcontracts.ReplyMaterialValue{{Value: "source"}}}}}
+		if reason := proactiveAbstention(task.ReplyPlan, result, data, []intentdomain.Message{{Text: "source"}}, ""); reason != "" {
+			t.Fatal(reason)
+		}
+	}
+}

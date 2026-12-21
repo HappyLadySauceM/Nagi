@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	plugins "github.com/HappyLadySauceM/Nagi/internal/plugins/application"
+	"github.com/HappyLadySauceM/Nagi/internal/plugins/contracts"
 )
 
 func TestWebSearch(t *testing.T) {
@@ -233,5 +234,20 @@ func TestSearXNGSearch(t *testing.T) {
 				t.Fatal("unexpected extra request")
 			}
 		})
+	}
+}
+
+func TestProactiveEmptySearchStopsAtFirstProvider(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search" {
+			t.Error("unbudgeted fallback")
+		}
+		fmt.Fprint(w, `{"results":[]}`)
+	}))
+	defer server.Close()
+	provider := NewWebSearchProvider(func() ([]string, string, string, error) { return []string{"searxng", "keenable"}, server.URL, "", nil }).(webSearchProvider)
+	provider.endpoints["keenable"] = server.URL + "/fallback"
+	if text, err := provider.search(contracts.WithProactiveLookup(t.Context()), `{"query":"fixture"}`); err == nil || text != "" {
+		t.Fatal("empty result must not count as evidence")
 	}
 }

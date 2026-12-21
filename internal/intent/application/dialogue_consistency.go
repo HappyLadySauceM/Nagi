@@ -161,7 +161,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 			plan.Reasons = append(plan.Reasons, DialogueConflictAwaiting)
 		}
 	}
-	if !concreteOther && first.MemoryAction == "recall" && (first.Addressee == "bot" || address.self || recentParticipation(candidates)) &&
+	if !concreteOther && first.MemoryAction == "recall" && (first.Addressee == "bot" || first.Addressee == "group" && first.ResponseNeed == "can_help" || address.self || recentParticipation(candidates)) &&
 		!slices.ContainsFunc(first.InformationNeeds, func(need string) bool {
 			return need == "history" || need == "personal_memory" || need == "group_memory"
 		}) {

@@ -268,6 +268,9 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		for j := range parts {
 			if parts[j].Base64 != "" {
 				hasImages = true
+				if req.Proactive && !req.ModelImages {
+					return contracts.Result{}, nil
+				}
 				if !req.ModelImages {
 					parts[j].Base64 = ""
 					parts[j].Text = "[当前模型不支持图片输入]"

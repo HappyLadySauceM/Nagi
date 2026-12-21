@@ -921,7 +921,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				usedHistory && (!current.AllowHistoryRead || current.Version != frozen.Version || current.TemplateVersion != frozen.TemplateVersion) {
 				return nil
 			}
-			if decision.ReasonCode == domain.ReasonOpenGroupReply && !current.AllowProactive {
+			if decision.ReasonCode == domain.ReasonOpenGroupReply && (!current.AllowProactive || current.ProactiveVersion != frozen.ProactiveVersion || current.Version != frozen.Version) {
 				return nil
 			}
 			_, explicit := current.ToolPermissions["qq.reply.current"]
@@ -952,6 +952,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 			if p := decision.Snapshot.Classification.GroupParticipation; p != nil && p.Status == "complete" {
 				if p.DialogueVersion == domain.DialogueVersion {
 					task.ReplyPlan = domain.PlanReply(decision.Decision, p)
+					task.ReplyPlan.ProactiveVersion = input.Policy.ProactiveVersion
 					task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
 					related := task.Kind == "private" || p.CandidateBound || task.ReplyPlan.NeedsInformation("history") || slices.ContainsFunc(p.EvidenceMessageIDs, func(id int64) bool { return id != 0 && id != task.Message.MessageID })
 					if related && input.Policy.AllowHistoryRead && d.topicHistory != nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.SubjectResolution != domain.SubjectAmbiguous && !task.ReplyPlan.NeedsInformation("personal_memory") && !task.ReplyPlan.NeedsInformation("group_memory") {

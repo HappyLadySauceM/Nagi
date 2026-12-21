@@ -55,7 +55,9 @@ type Request struct {
 	// permissions; the tool resolver merges them with the configured baseline.
 	// PermissionOverrides 携带作用域策略中的工具权限覆盖；
 	// 工具解析器把它与配置基线合并。
-	PermissionOverrides map[string]bool
+	PermissionOverrides             map[string]bool
+	Proactive                       bool
+	PolicyVersion, ProactiveVersion int64
 	// MaxOutputTokens, MaxSteps and Timeout bound one run; zero falls back to
 	// the configured defaults.
 	// MaxOutputTokens、MaxSteps 与 Timeout 限定单次运行；零值使用配置默认。
