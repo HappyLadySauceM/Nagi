@@ -620,3 +620,42 @@ func TestIntentImpressionRefresh(t *testing.T) {
 		})
 	}
 }
+
+type intentTopicCounter struct{ calls atomic.Int32 }
+
+func (p *intentTopicCounter) SelectTopics(context.Context, memorycontracts.TopicQuery) memorycontracts.TopicMatch {
+	p.calls.Add(1)
+	return memorycontracts.TopicMatch{}
+}
+
+func (*intentTopicCounter) RestoreTopics(context.Context, memorycontracts.ProfileRequest, memorycontracts.TopicProof) (string, error) {
+	return "", nil
+}
+
+func TestGroupFirstDecisionSkipsTopicSelection(t *testing.T) {
+	for _, protocol := range []string{"systemone", "openai"} {
+		t.Run(protocol, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				body, _ := io.ReadAll(r.Body)
+				writeParticipationFixture(t, w, protocol, "m1", body)
+			}))
+			defer server.Close()
+			router, probe, in := newBackgroundFixture(protocol, server.URL)
+			in.Policy.AllowHistoryRead = true
+			in.CallIdentity = &intentdomain.CallIdentity{BotID: 1, CallName: "nagi"}
+			in.Task.Message.Text = "nagi，怎么反转数组？"
+			probe.policy = in.Policy
+			topics := new(intentTopicCounter)
+			router.background.Topics = topics
+			router.relationSource = func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+				return intentdomain.Input{}, nil, nil
+			}
+			out, err := router.Decide(memorycontracts.WithTopicRound(t.Context()), in)
+			if err != nil || !out.Available || requests.Load() != 1 || topics.calls.Load() != 0 {
+				t.Fatalf("intent calls=%d topic calls=%d available=%t failure=%s err=%v", requests.Load(), topics.calls.Load(), out.Available, out.BackgroundFailure, err)
+			}
+		})
+	}
+}

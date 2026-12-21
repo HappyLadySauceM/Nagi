@@ -2990,6 +2990,35 @@ func (*topicProbe) RestoreTopics(context.Context, memorycontracts.ProfileRequest
 	return "基地使用小发电机", nil
 }
 
+func TestOrdinaryGroupQuestionSkipsTopicSelection(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.RowID, task.Message.Text = 238, "nagi，如何反转数组？"
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.InformationNeeds = nil
+	task.ReplyPlan.Addressee = "bot"
+	task.ReplyPath = task.ReplyPlan.Path()
+	policies := memoryReadGroupPolicy()
+	k := scopeKey(100, "group", 700)
+	p := policies[k]
+	p.AllowHistoryRead = true
+	policies[k] = p
+	runtime := &fakeRuntime{text: "可以从两端交换元素。"}
+	replier := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+	replier.memory = personStageReader{&fakeMemoryReader{}}
+	selector := new(topicProbe)
+	replier.topics = selector
+	replier.budget = func(context.Context, intentdomain.Task) ReplyLimits {
+		return ReplyLimits{Available: 16000, Meter: contextbudget.For("gpt-4o"), Config: contextbudget.Default()}
+	}
+	ctx := memorycontracts.WithTopicRound(t.Context())
+	if err := replier.ExecuteReply(ctx, task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if selector.calls != 0 || len(runtime.req.Messages) == 0 {
+		t.Fatalf("topic calls=%d, generated messages=%d", selector.calls, len(runtime.req.Messages))
+	}
+}
+
 func TestTopicFollowupWithoutPersonKeywords(t *testing.T) {
 	task := groupTaskForAgent()
 	task.Message.RowID, task.Message.Text = 238, "nagi free 那边还得手摇吗？"
@@ -3011,7 +3040,6 @@ func TestTopicFollowupWithoutPersonKeywords(t *testing.T) {
 		return ReplyLimits{Available: 16000, Meter: contextbudget.For("gpt-4o"), Config: contextbudget.Default()}
 	}
 	ctx := memorycontracts.WithTopicRound(t.Context())
-	memorycontracts.RecallTopics(ctx, selector, memorycontracts.TopicQuery{ProfileRequest: memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, UserID: task.Message.SenderID, BotID: task.BotID, ConversationID: task.ConversationID}, Stage: "intent"})
 	if err := replier.ExecuteReply(ctx, task, nil); err != nil {
 		t.Fatal(err)
 	}

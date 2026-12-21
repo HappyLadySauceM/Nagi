@@ -108,7 +108,7 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 				}
 			}
 		}
-		if in.Policy.AllowMemoryRead && in.UseParticipantContext && in.Task.JobID > 0 {
+		if in.Task.Kind == "private" && in.Policy.AllowMemoryRead && in.UseParticipantContext && in.Task.JobID > 0 {
 			task := in.Task
 			called, _ := intentdomain.NameCall(task.Message.Text, in.CallNames())
 			early := called || in.MentionsBot()
