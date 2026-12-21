@@ -588,6 +588,92 @@ func (p *learningProfile) ImpressionSnapshot(context.Context, memorycontracts.Pr
 	return memorycontracts.Impression{Version: fmt.Sprint(v), Intent: fmt.Sprintf("STYLE_%d", v)}, nil
 }
 
+type evolvingImpression struct {
+	learningProfile
+	changed atomic.Bool
+	mode    string
+}
+
+func (p *evolvingImpression) ImpressionSnapshot(context.Context, memorycontracts.ProfileRequest) (memorycontracts.Impression, error) {
+	if !p.changed.Load() {
+		return memorycontracts.Impression{Version: "v1", Intent: "STYLE_BEFORE", Sources: "one two"}, nil
+	}
+	s := memorycontracts.Impression{Version: "v2", Intent: "STYLE_AFTER", Sources: "three one two"}
+	if p.mode == "removed" {
+		s.Sources = "three four two"
+	}
+	return s, nil
+}
+
+func TestImpressionDuringDialogueReview(t *testing.T) {
+	for _, mode := range []string{"append", "removed", "revoked"} {
+		t.Run(mode, func(t *testing.T) {
+			profile := &evolvingImpression{mode: mode}
+			var calls atomic.Int32
+			var probe *backgroundProbe
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				options := fixtureParticipationOptions("m3", "follow_up@t2")
+				switch calls.Add(1) {
+				case 1:
+					if !strings.Contains(string(body), "STYLE_BEFORE") {
+						t.Error("first missing initial impression")
+					}
+					options["memory_action"] = "recall"
+					profile.changed.Store(true)
+					if mode == "revoked" {
+						probe.allowed.Store(false)
+					}
+				case 2:
+					if !strings.Contains(string(body), "独立核对") || !strings.Contains(string(body), "STYLE_BEFORE") {
+						t.Error("review changed its evidence")
+					}
+				default:
+					t.Error("repeated classification")
+				}
+				writeFixtureParticipation(t, w, options, fixtureQuestionSet(body))
+			}))
+			defer server.Close()
+			router, p, in := newBackgroundFixture("systemone", server.URL)
+			probe = p
+			in.Policy.AllowHistoryRead = true
+			probe.policy = in.Policy
+			router.background.Profiles = profile
+			router.relationSource = func(context.Context, intentinfra.RelationShadowSource, time.Duration, int) (intentdomain.Input, []intentcontracts.InteractionSnapshot, error) {
+				source := intentdomain.Message{RowID: 10, MessageID: 10, SenderID: 42, Text: "这是什么术语", CreatedAt: in.Now.Add(-20 * time.Second)}
+				reply := intentdomain.Message{RowID: 11, MessageID: 11, SenderID: 1, Text: "你说的是哪个词？", CreatedAt: in.Now.Add(-10 * time.Second)}
+				turn := intentcontracts.InteractionTurn{SourceMessageRowID: 10, RootMessageRowID: 10, ReplyMessageRowID: 11, SourceAt: source.CreatedAt, RepliedAt: reply.CreatedAt, OutboundID: "delivered"}
+				active := intentcontracts.InteractionSnapshot{ID: "topic", ConversationID: in.Task.ConversationID, BotID: 1, Kind: "group", TargetID: 22, OwnerSenderID: 42, CurrentSourceMessageRowID: 10, Version: 1, OpenedAt: source.CreatedAt, LastActivityAt: reply.CreatedAt, ExpiresAt: in.Now.Add(time.Minute), CompletedTurns: []intentcontracts.InteractionTurn{turn}}
+				return intentdomain.Input{Recent: []intentdomain.Message{source, reply}}, []intentcontracts.InteractionSnapshot{active}, nil
+			}
+			in.Task.Message.Text = "你知道这个术语嘛"
+			out, err := router.Decide(t.Context(), in)
+			if out.ParticipationFreeze == nil || out.ParticipationFreeze.Dialogue == nil {
+				t.Fatalf("no audit calls=%d failure=%s err=%v", calls.Load(), out.BackgroundFailure, err)
+			}
+			audit := out.ParticipationFreeze.Dialogue
+			if mode == "append" {
+				if err != nil || !out.Available || out.GroupParticipation == nil || out.GroupParticipation.Binding == nil || out.GroupParticipation.Participation != intentdomain.ParticipationRequired || calls.Load() != 2 || out.ExternalRequests != 2 || audit.ReviewStatus != "applied" {
+					t.Fatalf("available=%t calls=%d review=%s failure=%s err=%v", out.Available, calls.Load(), audit.ReviewStatus, out.BackgroundFailure, err)
+				}
+				fixed := in
+				fixed.FixedBackground = true
+				_, dest, _ := router.resolve(t.Context())
+				if _, reason := router.background.RestoreParticipant(t.Context(), fixed, dest, dest.Endpoint, out.BackgroundEvidence); reason != "background_impression_changed" {
+					t.Fatalf("fixed replay unexpectedly accepted changed evidence: %s", reason)
+				}
+				committed := 0
+				reason, err := router.WithSemanticResult(t.Context(), in, out, func() error { committed++; return nil })
+				if err != nil || reason != "" || committed != 1 {
+					t.Fatalf("commit blocked: reason=%s calls=%d err=%v", reason, committed, err)
+				}
+			} else if out.Available || calls.Load() != 1 || out.ExternalRequests != 1 || out.BackgroundFailure == "" || audit.ReviewStatus != "blocked" {
+				t.Fatalf("unsafe review: calls=%d status=%s failure=%s", calls.Load(), audit.ReviewStatus, out.BackgroundFailure)
+			}
+		})
+	}
+}
+
 func TestIntentImpressionRefresh(t *testing.T) {
 	for _, mode := range []string{"learn", "revoke", "unstable", "after_send"} {
 		t.Run(mode, func(t *testing.T) {

@@ -13,6 +13,7 @@ type BackgroundEvidence struct {
 type BackgroundParticipantEvidence struct {
 	TopicIDs          []int64 `json:",omitempty"`
 	TopicVersion      string  `json:",omitempty"`
+	ImpressionSources string  `json:"-"`
 	ImpressionVersion string  `json:",omitempty"`
 	Alias             string
 	Binding           string

@@ -98,7 +98,7 @@ const REASON_TEXT: Record<string, string> = {
   background_history_denied: '当前会话未授权读取历史消息',
   background_disclosure_denied: '当前授权不允许向模型提供相关信息',
   background_role_unavailable: '缺少可用的发言者角色信息',
-  background_impression_changed: '交流印象版本已变化，原判断失效',
+  background_impression_changed: '交流印象的依据已变化，未采用原判断',
   background_memory_unavailable: '相关记忆无法读取',
   background_evidence_missing: '缺少可用于语义回放的证据',
   frozen_replay: '重算沿用原决策的语义结果',

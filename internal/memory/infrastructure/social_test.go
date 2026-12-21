@@ -117,6 +117,15 @@ func TestSocialObservation(t *testing.T) {
 		}
 	}
 	check(true)
+	step(f.message(t, "这个我也可以帮忙看看"))
+	newer, err := r.ImpressionSnapshot(ctx, req)
+	if err != nil || newer.Version == snap.Version {
+		t.Fatal("missing new observation", err)
+	}
+	if err = contracts.ValidateRunReads(ctx); err != nil {
+		t.Fatal("new observation invalidated reply", err)
+	}
+	check(true)
 	req.TargetID++
 	if other, err := r.ImpressionSnapshot(ctx, req); err != nil || other.Text != "" {
 		t.Fatal(other, err)

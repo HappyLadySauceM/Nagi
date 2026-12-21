@@ -46,6 +46,11 @@ func BuildRunFromRecord(record contracts.DecisionRecord, delivery contracts.Deli
 		if node.NodeID == "" {
 			node.NodeID = step.Phase
 		}
+		// Older interrupted reviews retained the default unsupported branch.
+		// 旧记录中，背景核验中断会留下未提供复核的默认分支。
+		if node.NodeID == domain.NodeReview && node.Branch == "not_supported" && node.DurationMS > 0 && record.ReasonCode == "background_impression_changed" {
+			node.Branch, node.Status, node.Summary = "blocked", domain.NodeStatusFailed, blockedReviewSummary(record.ReasonCode)
+		}
 		run.Nodes = append(run.Nodes, node)
 	}
 	run.Edges = deriveEdges(run.FlowVersion, run.Nodes)
@@ -217,6 +222,13 @@ func dialogueEdges(status map[string]string) []contracts.RunEdge {
 	return out
 }
 
+func blockedReviewSummary(reason string) string {
+	if reason == "background_impression_changed" {
+		return "复核中断，交流印象依据已变化，首判未采用"
+	}
+	return "复核中断，未取得复核结论"
+}
+
 // dialogueSteps records the six stages of the dialogue pipeline.
 // dialogueSteps 记录交谈流水线的六个阶段。
 func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.MetadataSignals,
@@ -309,6 +321,8 @@ func dialogueSteps(in domain.Input, cls domain.Classification, meta domain.Metad
 		}
 	case "not_needed":
 		review.Summary = "未发现需要复核的冲突"
+	case "blocked":
+		review.Status, review.Summary = domain.NodeStatusFailed, blockedReviewSummary(audit.FailureReason)
 	case "not_supported":
 		review.Summary = "存在冲突，当前模型通道未提供复核"
 	case "first_unavailable":

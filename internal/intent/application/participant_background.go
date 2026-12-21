@@ -197,7 +197,7 @@ func (b IntentBackground) PrepareParticipant(ctx context.Context, in intentdomai
 	}
 	if reader, ok := b.Profiles.(memorycontracts.ImpressionReader); ok && in.Policy.AllowHistoryRead {
 		if s, err := reader.ImpressionSnapshot(ctx, req); err == nil && s.Intent != "" {
-			proof.ImpressionVersion = s.Version
+			proof.ImpressionVersion, proof.ImpressionSources = s.Version, s.Sources
 			participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
 		}
 	}
@@ -330,7 +330,9 @@ func (b IntentBackground) RestoreParticipant(ctx context.Context, in intentdomai
 		if err != nil {
 			return nil, "background_memory_unavailable"
 		}
-		if s.Version != proof.ImpressionVersion {
+		// Live decisions can keep their original style when every input is still valid.
+		// 实时决策只在原依据全部有效时保留本轮语气，固定回放仍要求版本一致。
+		if s.Version != proof.ImpressionVersion && (in.FixedBackground || in.FrozenParticipation != nil || !s.Covers(proof.ImpressionVersion, proof.ImpressionSources)) {
 			return nil, "background_impression_changed"
 		}
 		participant.Memories = append(participant.Memories, participantMemory("交流印象", s.Intent))
