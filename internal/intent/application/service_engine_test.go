@@ -739,3 +739,7 @@ func TestCommittedMemoryActionsCanQueueWhetherReplyOrSilence(t *testing.T) {
 		})
 	}
 }
+
+func (*recordingRecorder) WithReplyPlanDisclosure(_ context.Context, _ domain.Task, use func() error) error {
+	return use()
+}

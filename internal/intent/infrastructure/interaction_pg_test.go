@@ -785,6 +785,12 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 				if tc.change != nil {
 					tc.change(task)
 				}
+				task.ReplyPlan = &domain.ReplyPlan{Participation: domain.ParticipationOptional}
+				allowed := false
+				reviewErr := journal.WithReplyPlanDisclosure(ctx, task, func() error { allowed = true; return nil })
+				if allowed != (tc.want == "") || !allowed && !errors.Is(reviewErr, contracts.ErrReplyInputPolicyChanged) {
+					t.Fatalf("early review allowed=%v err=%v", allowed, reviewErr)
+				}
 				err = coordinator.MarkSending(ctx, id, task.ClaimToken)
 				if tc.want == "" {
 					must(err)

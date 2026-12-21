@@ -995,7 +995,7 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 				task.ReplyPath = task.ReplyPlan.Path()
 			}
 		}
-		if plan := task.ReplyPlan; plan != nil && (plan.DigestID != "" || plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) > 0) {
+		if plan := task.ReplyPlan; plan != nil && (plan.Participation == domain.ParticipationOptional || plan.DigestID != "" || plan.Binding != nil || len(plan.TaskMaterials)+len(plan.HistoryMaterials)+len(plan.MemorySubjects) > 0) {
 			if fence, ok := d.recorder.(interface {
 				WithReplyPlanDisclosure(context.Context, domain.Task, func() error) error
 			}); ok {
@@ -1003,6 +1003,10 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 					return fence.WithReplyPlanDisclosure(ctx, task, use)
 				}
 				if err := check(ctx, func() error { return nil }); err != nil {
+					if plan.Participation == domain.ParticipationOptional && errors.Is(err, contracts.ErrReplyInputPolicyChanged) {
+						d.logger.Info("proactive reply yielded before generation", "job_id", task.JobID)
+						return nil
+					}
 					if errors.Is(err, contracts.ErrReplyInputPolicyChanged) {
 						return errors.Join(contracts.ErrReplyDraftInvalid, err)
 					}

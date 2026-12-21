@@ -225,5 +225,8 @@ func proactiveRequestAllowed(in Input, p *GroupParticipationResult) bool {
 			return false
 		}
 	}
+	if count > 0 && (len(plan.InformationNeeds) > 0 || in.IntentImage != nil && (in.IntentImage.Requests > 0 || in.IntentImage.UnknownRequests > 0) && plan.NeedsCapability("tool")) {
+		return false
+	}
 	return count == 0 && !plan.NeedsCapability("media") || count == 1 && p.SocialIntent != "playful" && in.Policy.AllowsProactiveRead(in.Task.TargetID, "media")
 }

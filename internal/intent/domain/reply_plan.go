@@ -237,7 +237,9 @@ func (p *ReplyPlan) ProactiveReadsAllowed(policy scope.Policy, target, speaker i
 	if p.Participation != ParticipationOptional || p.SubjectResolution == SubjectAmbiguous {
 		return false
 	}
-	if p.NeedsCapability("tool") && len(p.InformationNeeds) != 0 {
+	if len(p.InformationNeeds)+len(p.CapabilityNeeds) > 2 || p.NeedsCapability("tool") && len(p.InformationNeeds) != 0 ||
+		p.NeedsInformation("personal_memory") && len(p.InformationNeeds)+len(p.CapabilityNeeds) != 1 ||
+		len(p.MemorySubjects) > 0 && !p.NeedsInformation("personal_memory") {
 		return false
 	}
 	if len(p.InformationNeeds)+len(p.CapabilityNeeds) == 0 {
@@ -250,8 +252,8 @@ func (p *ReplyPlan) ProactiveReadsAllowed(policy scope.Policy, target, speaker i
 		switch need {
 		case "history", "group_memory":
 		case "personal_memory":
-			if p.SubjectResolution != SubjectResolved || len(p.MemorySubjects) == 0 || slices.ContainsFunc(p.MemorySubjects, func(subject MemorySubject) bool {
-				return subject.UserID == speaker || subject.EvidenceKind != SubjectMention && subject.EvidenceKind != SubjectQuote
+			if p.SubjectResolution != SubjectResolved || len(p.MemorySubjects) != 1 || slices.ContainsFunc(p.MemorySubjects, func(subject MemorySubject) bool {
+				return subject.UserID <= 0 || subject.UserID == speaker || subject.EvidenceKind != SubjectMention && subject.EvidenceKind != SubjectQuote
 			}) {
 				return false
 			}

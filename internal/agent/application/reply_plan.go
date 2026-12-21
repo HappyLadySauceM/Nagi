@@ -81,14 +81,18 @@ func narrowReadTools(task intentdomain.Task) (plain bool, query string) {
 	if p.MayRequestResources() && (arithmeticRequest.MatchString(text) || definitionRequest.MatchString(text) && !contextualRequest.MatchString(text)) {
 		return true, ""
 	}
+	return false, publicReleaseQuery(text)
+}
+
+func publicReleaseQuery(text string) string {
 	if match := releaseRequest.FindStringSubmatch(text); match != nil {
 		query := match[1] + " 官方 最新" + match[2] + "版本"
 		if match[3] == "号" {
-			return false, query + "号"
+			return query + "号"
 		}
-		return false, strings.TrimSpace(query + " " + match[3])
+		return strings.TrimSpace(query + " " + match[3])
 	}
-	return false, ""
+	return ""
 }
 
 func planTools(p *intentdomain.ReplyPlan) bool {
