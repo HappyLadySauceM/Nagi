@@ -276,9 +276,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		t.Fatalf("unsupported turn produced a delivery or extra request: job=%d requests=%d deliveries=%d", job, requests.Load(), len(wire.actions))
 	}
 
-	for i, scenario := range []struct{ topic, question string }{
-		{"金属的热膨胀", "你知道我平时喜欢哪种运动吗？"},
-		{"木材的纹理", "你还知道我的家乡在哪里吗？"},
+	for i, scenario := range []struct {
+		topic, question string
+		path            id.ReplyPath
+	}{
+		{"金属的热膨胀", "你知道我平时喜欢哪种运动吗？", id.ReplyPathHistory},
+		{"木材的纹理", "你还知道我的家乡在哪里吗？", id.ReplyPathOrdinary},
 	} {
 		sender := owner + 2
 		startID := int64(7520 + 2*i)
@@ -304,7 +307,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			audit.DecisionSource != "first" || audit.ReviewStatus != "not_needed" ||
 			audit.First == nil || audit.First.Action != "new_to_bot" || audit.First.ReplyPath != id.ReplyPathOrdinary ||
 			audit.Final == nil || audit.Final.Action != "new_to_bot" || audit.SemanticRequests != 1 ||
-			participation.ReplyPath != id.ReplyPathOrdinary || participation.TaskScope != "new_request" ||
+			participation.ReplyPath != scenario.path || audit.Final.ReplyPath != scenario.path || participation.TaskScope != "new_request" ||
 			participation.Binding != nil || participation.BoundSourceMessageID != 0 || participation.BoundReplyMessageID != 0 ||
 			!slices.Equal(participation.EvidenceMessageIDs, []int64{startID + 1}) {
 			t.Fatalf("independent personal question: decision=%s status=%s audit=%+v participation=%+v", decision, status, audit, participation)
