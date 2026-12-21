@@ -1,8 +1,10 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 
@@ -27,7 +29,11 @@ func (c *LocalClient) GroupParticipation(ctx context.Context, req contracts.Grou
 		return nil, domain.SemanticUsage{}, err
 	}
 	out, err := c.chatResponse(ctx, req.SystemPrompt(), string(state), usage, true)
-	return []byte(out), usage.value(), err
+	if err != nil {
+		return nil, usage.value(), err
+	}
+	raw, err := completeParticipation(req, []byte(out))
+	return raw, usage.value(), err
 }
 
 var participationCriteria = map[string]string{
@@ -166,7 +172,9 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 	if strings.Contains(req.Instructions, domain.IntentImageInstruction) {
 		action.Instructions += "\n" + domain.IntentImageInstruction
 	}
-	questions["action"] = action
+	if len(action.Criteria) > 0 {
+		questions["action"] = action
+	}
 	questions["refs"] = systemOneQuestion{Type: "choice", Criteria: refs,
 		Instructions: req.EvidenceInstructions + "如有需要，选择一条最重要的额外证据。open_help_partial 时选真人现有答案。"}
 	return questions
@@ -198,6 +206,9 @@ func (c *SystemOneClient) GroupParticipation(ctx context.Context, req contracts.
 	if err != nil {
 		return nil, attempt.Usage, err
 	}
+	if req.Fixed != nil && len(answers) != len(questions) {
+		return nil, attempt.Usage, contracts.ErrParticipationInvalidAnswer
+	}
 	selectedChoices := make(map[string]string, len(questions))
 	for key, question := range questions {
 		var answer struct{ Choice, Label, Category string }
@@ -215,7 +226,7 @@ func (c *SystemOneClient) GroupParticipation(ctx context.Context, req contracts.
 		}
 		selectedChoices[key] = selected
 	}
-	raw, err := encodeParticipationChoices(selectedChoices)
+	raw, err := encodeScopedParticipation(req, selectedChoices)
 	return raw, attempt.Usage, err
 }
 
@@ -230,6 +241,7 @@ func encodeParticipationChoices(choices map[string]string) ([]byte, error) {
 	for key, selected := range choices {
 		switch field, option, _ := strings.Cut(key, "."); field {
 		case "mention_roles":
+			fields["mention_roles"] = roles
 			roles[option] = selected
 		case "information_needs", "capability_needs", "memory_subjects":
 			if selected == "yes" {
@@ -253,4 +265,79 @@ func encodeParticipationChoices(choices map[string]string) ([]byte, error) {
 		fields["refs"] = append(refs, evidence)
 	}
 	return json.Marshal(fields)
+}
+
+// completeParticipation rejects out-of-scope or duplicate fields before merging a local review.
+// completeParticipation 在合并局部复核之前拒绝越界字段和重复字段。
+func completeParticipation(req contracts.GroupParticipationRequest, raw []byte) ([]byte, error) {
+	if req.Fixed == nil {
+		return raw, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := decoder.Token(); err != nil || t != json.Delim('{') {
+		return nil, contracts.ErrParticipationInvalidAnswer
+	}
+	answers := map[string]json.RawMessage{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		name, ok := key.(string)
+		var value json.RawMessage
+		if err != nil || !ok || answers[name] != nil || decoder.Decode(&value) != nil {
+			return nil, contracts.ErrParticipationInvalidAnswer
+		}
+		_, offered := req.Choices[name]
+		if _, frozen := req.Fixed[name]; frozen || !offered && name != "refs" && !(name == "mention_roles" && requiresRoles(req.Choices)) {
+			return nil, contracts.ErrParticipationInvalidAnswer
+		}
+		answers[name] = value
+	}
+	if t, err := decoder.Token(); err != nil || t != json.Delim('}') {
+		return nil, contracts.ErrParticipationInvalidAnswer
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, contracts.ErrParticipationInvalidAnswer
+	}
+	return withFixedParticipation(req, answers)
+}
+
+func withFixedParticipation(req contracts.GroupParticipationRequest, answers map[string]json.RawMessage) ([]byte, error) {
+	for key, v := range req.Fixed {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		if string(raw) == "null" {
+			if key == "mention_roles" {
+				raw = []byte("{}")
+			} else {
+				raw = []byte("[]")
+			}
+		}
+		answers[key] = raw
+	}
+	if answers["mention_roles"] == nil && !requiresRoles(req.Choices) {
+		answers["mention_roles"] = []byte("{}")
+	}
+	return json.Marshal(answers)
+}
+
+func encodeScopedParticipation(req contracts.GroupParticipationRequest, choices map[string]string) ([]byte, error) {
+	raw, err := encodeParticipationChoices(choices)
+	if err != nil || req.Fixed == nil {
+		return raw, err
+	}
+	var answers map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &answers); err != nil {
+		return nil, err
+	}
+	return withFixedParticipation(req, answers)
+}
+
+func requiresRoles(choices map[string][]string) bool {
+	for k := range choices {
+		if strings.HasPrefix(k, "mention_roles.") {
+			return true
+		}
+	}
+	return false
 }

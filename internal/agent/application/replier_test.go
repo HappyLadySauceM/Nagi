@@ -3051,3 +3051,24 @@ func TestTopicFollowupWithoutPersonKeywords(t *testing.T) {
 		t.Fatal("expected shared topic and verified person stage")
 	}
 }
+
+func TestDirectedGroupQuestionCanReadWithoutClassifierToolPrediction(t *testing.T) {
+	task := groupTaskForAgent()
+	task.ReplyParticipation = true
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.Action = "new_to_bot"
+	task.Message.Text = "最新版本有哪些变化？"
+	policies := enabledGroupPolicy()
+	for key, p := range policies {
+		p.ToolPermissions = map[string]bool{"web.search": true}
+		policies[key] = p
+	}
+	runtime := &fakeRuntime{text: "无法确认最新版本。"}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, policies)
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.req.PlainReply || runtime.req.DisableTools || !runtime.req.ResourceToolsOnly || runtime.req.AllowMemoryWrite {
+		t.Fatal("expected read-only generation")
+	}
+}

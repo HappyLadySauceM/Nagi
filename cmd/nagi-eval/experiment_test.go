@@ -367,8 +367,12 @@ func writeSystemOneParticipation(t *testing.T, w http.ResponseWriter, action, pa
 		options["control"] = "mute_request"
 	}
 	answers := make(map[string]map[string]string, len(options))
-	for field, choice := range options {
+	for field := range model.Questions {
+		choice := options[field]
 		answers[field] = map[string]string{"choice": choice}
+	}
+	if path == "invalid_control" {
+		answers["control"] = map[string]string{"choice": "mute_request"}
 	}
 	if err := json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 21, "output_tokens": 10}}); err != nil {
 		t.Error(err)
@@ -476,7 +480,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
 		{false, "unavailable", "reply", "reply", "ordinary", 2, true},
 		{false, "invalid_answer", "reply", "reply", "ordinary", 2, true},
-		{false, "rejected", "reply", "reply", "ordinary", 2, true},
+		{false, "invalid_answer", "reply", "reply", "ordinary", 2, true},
 		{true, "applied", "reply", "reply", "ordinary", 2, true},
 		{true, "applied", "reply", "reply", "history_or_memory", 2, true},
 		{false, "applied", "silent", "silent", "ordinary", 2, true},
@@ -523,7 +527,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 		isReview := n == 2
 		if wire.Model != "fixture" || req.Header.Get("Authorization") != "" ||
 			strings.Contains(string(raw), "acceptableActions") || strings.Contains(string(raw), "budget-review") ||
-			strings.Contains(wire.Questions["action"].Instructions, "独立核对") != isReview {
+			strings.Contains(string(raw), "独立核对") != isReview {
 			t.Errorf("unexpected request shape in case %d stage %d", index, n)
 		}
 		if isReview && strings.Contains(string(raw), "本周读书会") {
@@ -536,7 +540,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 			http.Error(w, "PRIVATE_TEST_ERROR", http.StatusBadGateway)
 			return
 		}
-		if isReview && tc.reviewStatus == "invalid_answer" {
+		if isReview && tc.reviewStatus == "invalid_answer" && index != 3 {
 			fmt.Fprint(w, `{"answers":{}}`)
 			return
 		}
@@ -547,7 +551,7 @@ func TestDialogue85E3Offline(t *testing.T) {
 		if isReview && tc.reviewBot {
 			action, route = "new_to_bot", tc.path
 		}
-		if isReview && tc.reviewStatus == "rejected" {
+		if isReview && index == 3 {
 			route = "invalid_control"
 		}
 		_, hasHumanRecipientQuestion := wire.Questions["human_recipient_evidence"]

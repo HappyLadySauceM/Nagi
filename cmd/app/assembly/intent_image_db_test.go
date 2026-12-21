@@ -82,7 +82,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				return
 			}
 			if _, participated := wire.Questions["action"]; participated {
-				if !hasFixtureSubjectQuestions(wire.Questions) || wire.State.TriggerID == "" {
+				if !hasFixtureParticipationQuestions(wire.Questions) || wire.State.TriggerID == "" {
 					t.Error("image description must feed one V4 participation decision")
 					w.WriteHeader(http.StatusBadRequest)
 					return

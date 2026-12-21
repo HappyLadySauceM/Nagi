@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -106,7 +107,7 @@ func TestSyntheticGenerationUsesSelectedTaskAndPersonalEvidenceIndependently(t *
 				}
 				if tc.recall {
 					fields = map[string]any{"information_needs": []string{"personal_memory"}, "memory_action": "recall",
-						"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": r.Choices["memory_subjects"]}
+						"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": fixtureSubjectAliases(r)}
 				}
 				return v4Answer(r.TriggerID, action, fields), domain.SemanticUsage{}, nil
 			})
@@ -306,7 +307,7 @@ func TestSyntheticRecipientEvidenceTakesPrecedenceOverDeliveredListener(t *testi
 				Candidates: []contracts.SyntheticTurn{{ID: "receipt", SourceID: "source", ReplyID: "delivered"}},
 			}}
 			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-				aliases := req.Choices["memory_subjects"]
+				aliases := fixtureSubjectAliases(req)
 				roles := make(map[string]string)
 				for _, alias := range aliases[:len(aliases)-1] {
 					roles[alias] = "referent"
@@ -353,7 +354,7 @@ func TestSyntheticMissingRecallSubjectRequiresModelConfirmation(t *testing.T) {
 						t.Fatalf("review did not see missing subject evidence: %v", req.ReviewReasons)
 					}
 					if tc.reviewConfirm {
-						fields["memory_subjects"] = req.Choices["memory_subjects"]
+						fields["memory_subjects"] = fixtureSubjectAliases(req)
 						fields["memory_category"] = "drink"
 					}
 				}
@@ -393,7 +394,7 @@ func TestSyntheticReviewChecksReferencedSubjectsAcrossRecipientConflict(t *testi
 			calls := 0
 			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
 				calls++
-				known := req.Choices["memory_subjects"][:2]
+				known := fixtureSubjectAliases(req)[:2]
 				action, count := "to_other", tc.initialSubjects
 				needs := []string{"history"}
 				if count != 0 {
@@ -443,7 +444,7 @@ func TestSyntheticContinuationRequiresEvidenceToReplaceAnotherPersonWithSpeaker(
 				calls++
 				subjects := []string{}
 				if calls > 1 {
-					known := req.Choices["memory_subjects"]
+					known := fixtureSubjectAliases(req)
 					if len(known) != 2 || !slices.Contains(req.ReviewReasons, DialogueConflictSubject) {
 						t.Fatalf("continuation evidence missing: choices=%v, reasons=%v", known, req.ReviewReasons)
 					}
@@ -502,7 +503,7 @@ func TestSyntheticReviewSeparatesOldReceiptFromIndependentProfileQuestion(t *tes
 					}
 				}
 				return v4Answer(req.TriggerID, "follow_up@t2", map[string]any{
-					"refs": refs, "mention_roles": map[string]string{}, "memory_subjects": req.Choices["memory_subjects"],
+					"refs": refs, "mention_roles": map[string]string{}, "memory_subjects": fixtureSubjectAliases(req),
 					"memory_action": "recall", "memory_category": "general", "information_needs": []string{"personal_memory", "task_context"},
 				}), domain.SemanticUsage{}, nil
 			})
@@ -537,7 +538,7 @@ func TestSyntheticOpenLeisureRecallUsesOnlyRelatedCategories(t *testing.T) {
 				},
 			}}
 			model := syntheticModelStub(func(_ context.Context, req contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
-				peer := req.Choices["memory_subjects"][0]
+				peer := fixtureSubjectAliases(req)[0]
 				return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
 					"mention_roles": map[string]string{peer: "referent"}, "memory_subjects": []string{peer},
 					"memory_action": "recall", "memory_category": tc.category, "information_needs": []string{"personal_memory"},
@@ -578,13 +579,13 @@ func TestSyntheticSubjectMemoryUsesAliasCategoryAndVisibility(t *testing.T) {
 				t.Fatalf("preference was sent before subject and visibility verification: %s", fact.ID)
 			}
 		}
-		if len(req.Choices["memory_subjects"]) != 2 {
+		if len(fixtureSubjectAliases(req)) != 2 {
 			t.Fatalf("unexpected aliases: %v", req.Choices)
 		}
-		peer := req.Choices["memory_subjects"][0]
+		peer := fixtureSubjectAliases(req)[0]
 		return v4Answer(req.TriggerID, "new_to_bot", map[string]any{
 			"memory_action": "recall", "information_needs": []string{"personal_memory"},
-			"memory_subjects": req.Choices["memory_subjects"], "memory_category": "game", "subject_resolution": "resolved",
+			"memory_subjects": fixtureSubjectAliases(req), "memory_category": "game", "subject_resolution": "resolved",
 			"mention_roles": map[string]string{peer: "referent"},
 		}), domain.SemanticUsage{}, nil
 	})
@@ -647,7 +648,7 @@ func TestSyntheticMemoryReviewAndOrdinaryPreviewKeepIndependentEvidence(t *testi
 			fields := map[string]any{"mention_roles": map[string]string{}, "memory_subjects": []string{}, "memory_category": "general", "subject_resolution": "none"}
 			action := "new_to_bot"
 			if !ordinary {
-				alias := req.Choices["memory_subjects"][0]
+				alias := fixtureSubjectAliases(req)[0]
 				fields["mention_roles"], fields["memory_subjects"] = map[string]string{alias: "referent"}, []string{alias}
 				fields["memory_category"], fields["subject_resolution"], fields["memory_action"] = "game", "resolved", "recall"
 				fields["information_needs"] = []string{"personal_memory"}
@@ -676,4 +677,26 @@ func TestSyntheticMemoryReviewAndOrdinaryPreviewKeepIndependentEvidence(t *testi
 			t.Fatalf("review or final evidence was lost: %+v", out)
 		}
 	}
+}
+
+func fixtureSubjectAliases(req contracts.GroupParticipationRequest) []string {
+	var state struct {
+		Subjects []subjectIdentity        `json:"subject_candidates"`
+		Turns    []participationCandidate `json:"action_candidates"`
+	}
+	if json.Unmarshal(req.State, &state) != nil {
+		return nil
+	}
+	var out []string
+	for _, s := range state.Subjects {
+		out = append(out, s.Alias)
+	}
+	for _, turn := range state.Turns {
+		for _, alias := range turn.ContinuationSubjects {
+			if !slices.Contains(out, alias) {
+				out = append(out, alias)
+			}
+		}
+	}
+	return out
 }

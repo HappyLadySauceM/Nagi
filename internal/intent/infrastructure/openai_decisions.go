@@ -101,7 +101,7 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 		return nil, domain.SemanticUsage{}, err
 	}
 	if len(questions) == 0 {
-		raw, err := encodeParticipationChoices(selected)
+		raw, err := encodeScopedParticipation(req, selected)
 		return raw, domain.SemanticUsage{}, err
 	}
 	body, err := json.Marshal(struct {
@@ -159,6 +159,6 @@ func (c *OpenAIDecisionsClient) GroupParticipation(ctx context.Context, req cont
 		}
 		selected[answer.Name] = choice
 	}
-	raw, err := encodeParticipationChoices(selected)
+	raw, err := encodeScopedParticipation(req, selected)
 	return raw, usage, err
 }

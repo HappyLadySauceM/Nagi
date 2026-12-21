@@ -217,7 +217,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 							choices["action"], choices["previous_task_effect"], choices["task_effect_evidence"] = "ack", "complete@t2", state.TriggerID
 						case tc.review || tc.ambiguous && tc.reply:
 							choices["memory_action"] = "recall"
-							if strings.Contains(req.Questions["action"].Instructions, "独立核对") {
+							if len(req.Questions["information_needs.personal_memory"].Criteria) != 0 {
 								choices["information_needs.personal_memory"], choices["subject_resolution"] = "yes", "resolved"
 								choices["memory_subjects."+state.Messages[len(state.Messages)-1].Sender] = "yes"
 							}
@@ -411,7 +411,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 					must(err)
 					expected, err := json.Marshal(recorded.Questions)
 					must(err)
-					if !bytes.Equal(actual, expected) || !hasFixtureSubjectQuestions(got.Questions) {
+					if !bytes.Equal(actual, expected) || !hasFixtureParticipationQuestions(got.Questions) {
 						t.Fatal("HTTP questions differ from the frozen options")
 					}
 				default:

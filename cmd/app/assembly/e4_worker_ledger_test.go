@@ -253,7 +253,7 @@ func TestE4IngressWorkerConfirmedReply(t *testing.T) {
 			refs = append(refs, source.ID, reply.ID)
 			secondWindow <- state
 		}
-		selection := fixtureParticipationJSON(state.TriggerID, "new_to_bot")
+		selection := openAISelection(state.TriggerID, []byte(req.Messages[0].Content))
 		selection["refs"] = refs
 		answer, err := json.Marshal(selection)
 		if err != nil {
@@ -474,7 +474,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 			return
 		}
 		state := req.State
-		if state.TriggerID == "" || !hasFixtureSubjectQuestions(req.Questions) {
+		if state.TriggerID == "" || !hasFixtureParticipationQuestions(req.Questions) {
 			http.Error(w, "missing trigger or questions", http.StatusBadRequest)
 			return
 		}

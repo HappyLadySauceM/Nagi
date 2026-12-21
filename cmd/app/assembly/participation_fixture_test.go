@@ -81,8 +81,14 @@ func fixtureTurn(reply string) string {
 	return "t" + strings.TrimPrefix(reply, "m")
 }
 
-func hasFixtureSubjectQuestions[T any](questions map[string]T) bool {
+func hasFixtureParticipationQuestions[T any](questions map[string]T) bool {
 	_, category := questions["memory_category"]
+	if !category {
+		_, action := questions["action"]
+		_, refs := questions["refs"]
+		_, progress := questions["previous_task_progress"]
+		return action && refs && !progress
+	}
 	for field := range questions {
 		if strings.HasPrefix(field, "memory_subjects.") {
 			return category

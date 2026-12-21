@@ -82,6 +82,9 @@ type InteractionReader interface {
 
 // GroupParticipationRequest carries the same bounded evidence and choices across model protocols.
 type GroupParticipationRequest struct {
+	// Fixed values are supplied by the server, never offered as model choices.
+	// 固定值由服务端提供，不交给模型改写。
+	Fixed                    map[string]any `json:"-"`
 	SubjectInstructions      string
 	State                    json.RawMessage
 	Instructions             string
@@ -173,9 +176,9 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 		}
 	}
 	choices, _ := json.Marshal(choiceFields)
-	if r.SubjectInstructions != "" {
+	if len(roles) > 0 {
 		roleChoices, _ := json.Marshal(roles)
-		choices = append(choices, []byte("。mention_roles 是对象（键是别名，值是角色），每项都必填，选项为 "+string(roleChoices)+"。memory_subjects 是别名数组，未明确主体时为空")...)
+		choices = append(choices, []byte("。mention_roles 是对象（键是别名，值是角色），每项都必填，选项为 "+string(roleChoices)+"。")...)
 	}
 	instructions := r.Instructions + r.CorrectionInstructions() + r.HumanEvidenceReviewInstructions()
 	if r.LeadingNameCall {
@@ -190,7 +193,20 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 	if len(r.Identities) > 0 {
 		instructions += "\n" + ParticipantIdentityInstructions
 	}
-	return instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，值只能从各字段选项中取：" + string(choices) + "。information_needs 和 capability_needs 是数组，可以为空或多选，不要重复。previous_task_effect 是对象，例如 {\"effect\":\"keep\"} 或 {\"effect\":\"cancel\",\"candidate_id\":\"t1\"}，对象必须对应一个可选项。refs 是证据消息的别名数组。 "
+	format := "。refs 是证据消息的别名数组。"
+	if r.Choices["information_needs"] != nil {
+		format += "information_needs 是数组，允许多选。"
+	}
+	if r.Choices["capability_needs"] != nil {
+		format += "capability_needs 是数组，允许多选。"
+	}
+	if _, ok := r.Choices["memory_subjects"]; ok {
+		format += "memory_subjects 是别名数组，未明确主体时为空。"
+	}
+	if r.Choices["previous_task_effect"] != nil {
+		format += `previous_task_effect 是对象，例如 {"effect":"keep"} 或 {"effect":"cancel","candidate_id":"t1"}，须对应可选项。`
+	}
+	return instructions + "\n" + r.EvidenceInstructions + "\n只输出一个 JSON 对象。以下字段全部必填，不得增加字段：" + string(choices) + format
 }
 
 // ModelState adds authorized identity and memory to the outbound state only.

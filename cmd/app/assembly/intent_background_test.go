@@ -68,14 +68,14 @@ func TestDialogueReviewTimeoutOverHTTPKeepsVerifiedAddress(t *testing.T) {
 	in.Task.Segments = []ob.Segment{ob.At(ob.UserID(in.Task.BotID)), ob.Text(in.Task.Message.Text)}
 	answer, err := router.Decide(t.Context(), in)
 	if err != nil || !answer.Available || answer.BackgroundFailure != "" || answer.GroupParticipation == nil ||
-		answer.GroupParticipation.ReplyPath != intentdomain.ReplyPathHistory || answer.ExternalRequests != 2 ||
+		answer.GroupParticipation.ReplyPath != intentdomain.ReplyPathOrdinary || answer.ExternalRequests != 2 ||
 		answer.UnknownRequests != 0 || calls.Load() != 2 {
 		t.Fatalf("classification=%+v calls=%d err=%v", answer, calls.Load(), err)
 	}
 	freeze := answer.ParticipationFreeze
 	if freeze == nil || freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.ReviewStatus != "timeout" ||
 		freeze.Dialogue.FinalStage != "first" || freeze.Dialogue.DecisionSource != "evidence" ||
-		freeze.Dialogue.Final == nil || freeze.Dialogue.Final.ResponseNeed != "needed" || freeze.Dialogue.Final.ReplyPath != intentdomain.ReplyPathHistory || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
+		freeze.Dialogue.Final == nil || freeze.Dialogue.Final.ResponseNeed != "needed" || freeze.Dialogue.Final.ReplyPath != intentdomain.ReplyPathOrdinary || freeze.Dialogue.SemanticLimit != 2 || freeze.Dialogue.SemanticRequests != 2 {
 		t.Fatalf("missing timed-out review in the decision snapshot: %+v", freeze)
 	}
 }
@@ -238,8 +238,26 @@ func writeParticipationFixture(t testing.TB, w io.Writer, protocol, triggerID st
 		writeFixtureParticipation(t, w, fixtureParticipationOptions(triggerID, "new_to_bot"), fixtureQuestionSet(raw[0]))
 		return
 	}
-	content, _ := json.Marshal(fixtureParticipationJSON(triggerID, "new_to_bot"))
+	answer := openAISelection(triggerID, raw...)
+	content, _ := json.Marshal(answer)
 	_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, string(content))
+}
+
+func openAISelection(triggerID string, raw ...[]byte) map[string]any {
+	answer := fixtureParticipationJSON(triggerID, "new_to_bot")
+	if len(raw) != 0 && strings.Contains(string(raw[0]), "mention_roles 是对象") {
+		answer["mention_roles"] = map[string]string{"agent": "addressee"}
+	}
+	if len(raw) == 0 || !strings.Contains(string(raw[0]), "previous_task_progress") {
+		for _, field := range []string{"previous_task_progress", "information_needs", "capability_needs"} {
+			delete(answer, field)
+		}
+		if len(raw) == 0 || !strings.Contains(string(raw[0]), "previous_task_effect") {
+			delete(answer, "previous_task_effect")
+			delete(answer, "task_effect_evidence")
+		}
+	}
+	return answer
 }
 
 func newBackgroundFixture(protocol, endpoint string) (*semanticRouter, *backgroundProbe, intentdomain.Input) {
@@ -657,5 +675,26 @@ func TestGroupFirstDecisionSkipsTopicSelection(t *testing.T) {
 				t.Fatalf("intent calls=%d topic calls=%d available=%t failure=%s err=%v", requests.Load(), topics.calls.Load(), out.Available, out.BackgroundFailure, err)
 			}
 		})
+	}
+}
+
+func TestCompactParticipationQuestions(t *testing.T) {
+	window := intentapp.RelationShadowInput{ConversationKind: "group", SelfSender: "agent", TriggerID: "m1", Messages: []intentapp.RelationShadowMessage{{ID: "m1", PlatformMessageID: 101, Sender: "speaker", Text: "帮我看看"}}}
+	req := intentapp.GroupParticipationRequest(window)
+	for _, protocol := range []string{"systemone", "openai-decisions", "openai"} {
+		prompt := intentinfra.GroupParticipationPrompt(req, protocol)
+		for _, key := range []string{"previous_task_progress", "previous_task_effect", "task_effect_evidence", "memory_category", "memory_subjects", "information_needs", "capability_needs"} {
+			if strings.Contains(prompt, key) {
+				t.Errorf("%s unexpectedly asks %s", protocol, key)
+			}
+		}
+		if !strings.Contains(prompt, "action") || !strings.Contains(prompt, "refs") {
+			t.Errorf("missing participation evidence in %s", protocol)
+		}
+	}
+	first := intentdomain.ParticipationDecision{Action: "new_to_bot", Addressee: "bot", MemoryAction: "recall", Control: "none", PreviousTaskEffect: intentdomain.PreviousTaskEffect{Effect: "keep"}}
+	review := intentapp.PlanParticipationReview(window, first).Request()
+	if len(review.Choices["information_needs"]) == 0 || review.Choices["action"] != nil || review.Choices["control"] != nil || review.Choices["previous_task_effect"] != nil {
+		t.Fatalf("material request must not change the addressee or task: %v", review.Choices)
 	}
 }

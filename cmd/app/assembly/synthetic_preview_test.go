@@ -134,7 +134,7 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 	if reply.Status != "generated" || reply.Text != "你喜欢栗子南瓜汤。" || reply.Generation == nil ||
 		reply.Generation.Requests != 1 || reply.Generation.Model != "fixture-generation" ||
 		reply.Generation.InputTokens == nil || *reply.Generation.InputTokens != 17 || reply.Generation.OutputTokens == nil || *reply.Generation.OutputTokens != 3 ||
-		decisions.Load() != 2 || generations.Load() != 1 {
+		decisions.Load() != 4 || generations.Load() != 1 {
 		t.Fatalf("unexpected reply preview: %+v, decisions=%d, generations=%d", reply, decisions.Load(), generations.Load())
 	}
 }

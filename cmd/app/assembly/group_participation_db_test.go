@@ -56,7 +56,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			State     intent.RelationShadowInput
 			Questions map[string]struct{ Criteria map[string]string }
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !hasFixtureSubjectQuestions(request.Questions) {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !hasFixtureParticipationQuestions(request.Questions) {
 			t.Errorf("invalid single technical call: %v", err)
 			http.Error(w, "invalid fixture", http.StatusBadRequest)
 			return
