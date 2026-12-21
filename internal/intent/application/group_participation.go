@@ -653,7 +653,19 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 	bound := participationCandidateByID(candidates, id)
 	effect := participationTaskEffect(in, wire, candidates)
 	controlTarget := effect
-	if trigger.QQ.Incomplete || wire.Control != string(domain.ControlNone) || unresolved && !address.self || address.foreignUnknown && !address.self {
+	if wire.Control == string(domain.ControlStopTask) && model.PreviousTaskEffect.Effect == "keep" {
+		controlTarget = bound
+	}
+	if bound != nil && bound != controlTarget {
+		controlTarget = nil
+	}
+	// A stop needs both a verified control recipient and current cancellation evidence.
+	// 停止指令必须同时具备控制寻址和本条消息的取消证据。
+	stop := wire.Control == string(domain.ControlStopTask) && wire.PreviousTaskEffect.Effect == "cancel" &&
+		wire.TaskEffectEvidence == trigger.ID && !trigger.TextTruncated && (bound == nil || bound == effect) &&
+		(in.ConversationKind == "private" || len(trigger.QQ.Mentions)+len(trigger.QQ.Replies) > 0) &&
+		!address.other && !address.group && !address.foreignUnknown
+	if trigger.QQ.Incomplete || wire.Control != string(domain.ControlNone) && !stop || unresolved && !address.self || address.foreignUnknown && !address.self {
 		effect = nil
 	}
 	if effect == nil && wire.PreviousTaskEffect.Effect != "keep" {
@@ -753,6 +765,10 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		strings.IndexFunc(quotedAddressText.ReplaceAllString(trigger.Text, " "), unicode.IsLetter) >= 0 {
 		out.Control = domain.ControlIntent(wire.Control)
 	}
+	if stop && out.Control != domain.ControlStopTask {
+		effect = nil
+		p.PreviousTaskEffect = domain.PreviousTaskEffect{Effect: "keep"}
+	}
 	p.Refs = slices.Clone(wire.Refs)
 	addRef := func(ref string) {
 		if ref != "" && !slices.Contains(p.Refs, ref) {
@@ -789,9 +805,6 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 		}
 	case out.Control != domain.ControlNone:
 		if out.Control == domain.ControlStopTask {
-			if bound != nil {
-				controlTarget = bound
-			}
 			if controlTarget != nil && controlTarget.ID == "pending" {
 				p.PendingRequestBound = true
 				addRef(controlTarget.SourceID)
@@ -1002,14 +1015,27 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 					audit.ReviewStatus = "invalid_answer"
 				} else {
 					audit.Reviewed = &reviewed
+					remaining := PlanParticipationReview(in, reviewed)
+					taskReview := slices.Contains(plan.Reasons, DialogueConflictTaskEffect)
+					_, reviewedID, _ := strings.Cut(reviewed.Action, "@")
 					switch {
 					case reviewed.Control != string(domain.ControlNone):
 						audit.ReviewStatus, audit.ReviewVeto = "rejected", "control_not_allowed"
+					case !taskReview &&
+						(reviewed.PreviousTaskEffect != initial.PreviousTaskEffect || reviewed.TaskEffectEvidence != initial.TaskEffectEvidence):
+						audit.ReviewStatus, audit.ReviewVeto = "rejected", "task_effect_out_of_scope"
+					case taskReview && reviewed.PreviousTaskEffect.Effect != "keep" &&
+						(reviewed.PreviousTaskEffect.CandidateID != initial.PreviousTaskEffect.CandidateID ||
+							slices.Contains(remaining.Reasons, DialogueConflictTaskEffect)):
+						audit.ReviewStatus, audit.ReviewVeto = "rejected", "task_effect_conflict"
+					case taskReview && reviewedID != "" && reviewedID != initial.PreviousTaskEffect.CandidateID:
+						audit.ReviewStatus, audit.ReviewVeto = "rejected", "task_target_out_of_scope"
+					case len(plan.Reasons) == 1 && plan.Reasons[0] == DialogueConflictHistoryPath && reviewed.Action != initial.Action:
+						audit.ReviewStatus, audit.ReviewVeto = "rejected", "action_out_of_scope"
 					case reviewed.Addressee == "bot" && verifiedHumanRecipient(in, initial):
 						audit.ReviewStatus, audit.ReviewVeto = "rejected", "verified_human_recipient"
 					default:
 						selected = reviewed
-						remaining := PlanParticipationReview(in, reviewed)
 						if reviewed.Action == initial.Action && len(plan.TaskBindingRefs) != 0 && len(remaining.TaskBindingRefs) != 0 &&
 							!slices.ContainsFunc(plan.TaskBindingRefs, func(ref string) bool { return slices.Contains(reviewed.Refs, ref) }) {
 							selected.Action = "new_to_bot"
@@ -1021,6 +1047,9 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 				}
 			}
 		}
+	}
+	if audit.ReviewStatus != "applied" {
+		selected = preserveConflictingTask(plan, selected)
 	}
 	answer := applyParticipationDecision(in, selected, unresolved)
 	if p := answer.GroupParticipation; answer.Available && p != nil {
@@ -1084,5 +1113,19 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 // FirstDialogueParticipation 应用语义首判，用于与复核结果比较。
 func FirstDialogueParticipation(in RelationShadowInput, wire GroupParticipationWire) domain.Classification {
 	plan := PlanParticipationReview(in, wire)
-	return applyParticipationDecision(in, wire, plan.unresolvedRecipient())
+	return applyParticipationDecision(in, preserveConflictingTask(plan, wire), plan.unresolvedRecipient())
+}
+
+// An unresolved task conflict cannot authorize cancellation or continuation.
+// 处置冲突未解时，既不取消任务，也不推进有争议的续问。
+func preserveConflictingTask(plan ParticipationReview, wire GroupParticipationWire) GroupParticipationWire {
+	if slices.Contains(plan.Reasons, DialogueConflictTaskEffect) {
+		if _, id, _ := strings.Cut(wire.Action, "@"); id != "" && id == wire.PreviousTaskEffect.CandidateID {
+			wire.Action = "ack"
+		}
+		wire.PreviousTaskEffect = domain.PreviousTaskEffect{Effect: "keep"}
+		wire.TaskEffectEvidence = "none"
+		projectParticipation(&wire)
+	}
+	return wire
 }
