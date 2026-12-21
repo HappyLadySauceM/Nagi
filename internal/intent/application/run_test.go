@@ -310,3 +310,15 @@ func TestDialogueStepsRecordObligationAndKeepModelAnswersSeparate(t *testing.T) 
 		t.Fatalf("original obligation refs = %+v", refs)
 	}
 }
+
+func TestHistoricalBlockedReview(t *testing.T) {
+	record := contracts.DecisionRecord{FlowVersion: domain.FlowVersion, ReasonCode: "background_impression_changed", Steps: []contracts.DecisionStep{{NodeID: domain.NodeReview, Branch: "not_supported", Status: domain.NodeStatusSkipped, DurationMS: 58}}}
+	node := BuildRunFromRecord(record, contracts.Delivery{}).Nodes[0]
+	if node.Status != domain.NodeStatusFailed || node.Branch != "blocked" || node.Summary != "复核中断，交流印象依据已变化，首判未采用" {
+		t.Fatalf("review=%+v", node)
+	}
+	record.Steps[0].DurationMS = 0
+	if BuildRunFromRecord(record, contracts.Delivery{}).Nodes[0].Branch != "not_supported" {
+		t.Fatal("rewrote unsupported review")
+	}
+}

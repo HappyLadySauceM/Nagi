@@ -1035,6 +1035,7 @@ func RunDialogueParticipation(in RelationShadowInput, first func() ([]byte, erro
 			audit.ReviewLatencyMS = time.Since(started).Milliseconds()
 			switch {
 			case errors.Is(err, ErrIntentBackgroundDenied) || errors.Is(err, context.Canceled):
+				audit.ReviewStatus = "blocked"
 				return FirstDialogueParticipation(in, initial), audit, err
 			case errors.Is(err, context.DeadlineExceeded):
 				audit.ReviewStatus = "timeout"

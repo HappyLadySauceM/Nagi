@@ -44,7 +44,7 @@ func fitParticipant(p *intent.ParticipantContext, e *intent.BackgroundEvidence, 
 	proof.Core = filter(proof.Core)
 	e.Memories = filter(e.Memories)
 	if proof.ImpressionVersion != "" && !consume(&style) {
-		proof.ImpressionVersion = ""
+		proof.ImpressionVersion, proof.ImpressionSources = "", ""
 	}
 	if proof.TopicVersion != "" && !consume(&facts) {
 		proof.TopicVersion = ""

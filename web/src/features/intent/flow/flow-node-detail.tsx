@@ -760,6 +760,7 @@ const DIALOGUE_DECISION_SOURCES: Record<string, string> = {
 
 const DIALOGUE_BRANCHES: Record<string, string> = {
   not_needed: '没有触发冲突',
+  blocked: '复核中断',
   not_supported: '当前通道未提供复核',
   first_skipped: '跳过首判',
   first_unavailable: '首判不可用',

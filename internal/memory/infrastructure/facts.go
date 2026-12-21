@@ -292,7 +292,7 @@ func (r *Repo) ValidateDeliveryReads(ctx context.Context, tx contracts.DeliveryT
 				return false, nil
 			}
 			s, err := readImpression(ctx, tx.QueryRowContext, contracts.ProfileRequest{TriggerID: scope.InboundMessageID, BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID, UserID: read.ImpressionUserID})
-			if err != nil || s.Version == "" || s.Version != read.ID {
+			if err != nil || !s.Covers(read.ID, read.ImpressionSources) {
 				return false, err
 			}
 			continue
