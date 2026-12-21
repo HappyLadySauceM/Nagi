@@ -706,6 +706,39 @@ export function ScopeFormFields({
             onChange={(checked) => setValue('allowProactive', checked, { shouldDirty: true })}
           />
         )}
+        {canConfigureProactive && watch('allowProactive') && (
+          <fieldset className="mt-3 rounded-md border px-4">
+            <legend className="px-1 text-sm font-medium">主动回复可用的资料</legend>
+            <p className="py-2 text-xs text-muted-foreground">
+              仅对本群生效。仍需开启对应的数据和工具权限。关闭主动模式后保留以下设置。
+            </p>
+            {[
+              ['web.search', '公开搜索', '仅查询公开信息，查询失败时不回复。'],
+              ['media', '当前附件', '仅使用当前消息的一张图片或已获准转写的语音。'],
+              ['history', '本群历史', '只读取与当前问题有关的群聊记录。'],
+              ['group_memory', '群记忆', '使用当前群内获准读取的群记忆。'],
+              ['personal_memory', '群内公开的个人资料', '只使用已核验主体且允许在当前群分享的资料。'],
+            ].map(([key, label, description]) => {
+              const id = `proactive.${key}`
+              return (
+                <SwitchRow
+                  key={id}
+                  id={id}
+                  label={label}
+                  description={description}
+                  checked={overrides[id] === true}
+                  disabled={disabled}
+                  onChange={(checked) => {
+                    const updated = { ...form.getValues('toolPermissions') }
+                    if (checked) updated[id] = true
+                    else delete updated[id]
+                    setValue('toolPermissions', updated, { shouldDirty: true })
+                  }}
+                />
+              )
+            })}
+          </fieldset>
+        )}
       </Section>
 
       <Section

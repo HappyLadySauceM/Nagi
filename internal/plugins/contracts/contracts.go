@@ -218,3 +218,15 @@ type Parameter struct {
 	// 相比属性根层的 oneOf，provider 的接受度更高。
 	Types []string
 }
+
+type proactiveLookupKey struct{}
+
+// WithProactiveLookup limits a speculative lookup to a single backend attempt.
+// WithProactiveLookup 将主动检索限定到一次后端请求。
+func WithProactiveLookup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, proactiveLookupKey{}, true)
+}
+
+// ProactiveLookup reports whether a lookup must abstain on empty results.
+// ProactiveLookup 标明检索无结果时必须放弃本轮回复。
+func ProactiveLookup(ctx context.Context) bool { return ctx.Value(proactiveLookupKey{}) == true }

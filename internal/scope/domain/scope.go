@@ -161,6 +161,13 @@ func (p Policy) Validate() error {
 	if !p.ReplyMode.Valid() {
 		return fmt.Errorf("scope: invalid reply mode %q", p.ReplyMode)
 	}
+	if p.ScopeType != ScopeGroup || p.ScopeID == 0 {
+		for _, key := range ProactivePermissions() {
+			if p.ToolPermissions[key] {
+				return fmt.Errorf("scope: proactive reads require a specific group")
+			}
+		}
+	}
 	if p.AllowProactive && (p.ScopeType != ScopeGroup || p.ScopeID == 0) {
 		return fmt.Errorf("scope: proactive participation requires a specific group")
 	}
@@ -208,4 +215,35 @@ func validateToolPermissions(overrides map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+// AllowsProactiveRead checks the explicit group grant in addition to the underlying read permission.
+// AllowsProactiveRead 在原有读取权限之外核对具体群的显式主动授权。
+func (p Policy) AllowsProactiveRead(target int64, capability string) bool {
+	if !p.AllowsProactiveReply(target) || !p.ToolPermissions["proactive."+capability] {
+		return false
+	}
+	switch capability {
+	case "web.search":
+		return p.PermissionGranted(capability)
+	case "history", "media":
+		return true
+	case "group_memory", "personal_memory":
+		return p.AllowMemoryRead
+	}
+	return false
+}
+
+// ProactivePermissions enumerates group-only pipeline overrides, all disabled by default.
+// ProactivePermissions 列出具体群可设置的主动读取权限，默认全部关闭。
+func ProactivePermissions() []string {
+	return []string{"proactive.web.search", "proactive.media", "proactive.history", "proactive.group_memory", "proactive.personal_memory"}
+}
+
+// AllowsProactiveReply checks current group ownership and participation prerequisites.
+// AllowsProactiveReply 核对群策略归属和主动回复所需的权限。
+func (p Policy) AllowsProactiveReply(target int64) bool {
+	return p.ScopeType == ScopeGroup && p.ScopeID == target && target > 0 && p.Source != "default" &&
+		p.Enabled && p.AllowProactive && p.ReplyMode == ModeIntentBased && p.StoreMessages &&
+		p.AllowHistoryRead && p.PermissionGranted("qq.reply.current")
 }

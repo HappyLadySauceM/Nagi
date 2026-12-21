@@ -491,8 +491,8 @@ func (r *DecisionsRepo) CheckInteractionDelivery(ctx context.Context, tx *db.Tx,
 	return valid, err
 }
 
-// Unclassified arrivals can supersede an optional draft. The final send gate has no model call.
-// 未经判定的新入站可能使可选回复过时。最终发送闸门无需调用模型。
+// Recheck every later arrival under the conversation lock. Only a verified separate exchange can pass.
+// 在会话锁内复查全部新增消息，仅放行有独立对话证据的插话。
 const checkOpenGroupDeliverySQL = `WITH latest AS (
  SELECT d.reason_code, s.input
  FROM intent_decision_runs run JOIN intent_decisions d ON d.id=run.decision_id
@@ -521,6 +521,22 @@ SELECT NOT EXISTS(SELECT 1 FROM latest WHERE reason_code=$3) OR EXISTS (
    SELECT 1 FROM messages later
    WHERE later.conversation_id=c.id AND later.bot_id=c.bot_id AND later.id>cur.id
     AND later.direction='incoming' AND later.control_kind='' AND later.sender_id<>c.bot_id
+    AND NOT EXISTS (
+     SELECT 1 FROM group_topic_routes route
+     JOIN messages prior ON prior.conversation_id=c.id AND prior.bot_id=c.bot_id AND prior.id<cur.id
+       AND prior.direction='incoming' AND prior.control_kind='' AND prior.sender_id NOT IN(c.bot_id,cur.sender_id,later.sender_id)
+     WHERE route.id=later.id AND route.conversation_id=c.id AND route.status='unrelated' AND NOT route.direct_text
+       AND later.sender_id<>cur.sender_id AND prior.platform_message_id<>0
+       AND later.segments->0->>'type'='reply' AND later.segments#>>'{0,data,id}'=prior.platform_message_id::text
+       AND later.segments->1->>'type'='at' AND later.segments#>>'{1,data,qq}'=prior.sender_id::text
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(later.segments) WITH ORDINALITY seg(part,n)
+         WHERE n>2 AND part->>'type' IS DISTINCT FROM 'text')
+       AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.conversation_id=c.id
+         AND duplicate.platform_message_id=prior.platform_message_id AND duplicate.id<>prior.id)
+       AND NOT EXISTS (SELECT 1 FROM group_source_recalls r WHERE r.bot_id=c.bot_id AND r.group_id=c.target_id
+         AND r.platform_message_id=prior.platform_message_id AND r.sender_id=prior.sender_id)
+       AND EXISTS (SELECT 1 FROM message_jobs src WHERE src.incoming_message_id=prior.id AND NOT src.source_recalled)
+    )
     AND NOT EXISTS(SELECT 1 FROM group_source_recalls recall WHERE recall.bot_id=c.bot_id AND recall.group_id=c.target_id
       AND recall.platform_message_id=later.platform_message_id AND recall.sender_id=later.sender_id)
   )

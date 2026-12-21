@@ -187,7 +187,7 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 			return silent(ReasonRateLimited)
 		case !in.Policy.StoreMessages || !in.Policy.AllowHistoryRead || !in.Policy.PermissionGranted("qq.reply.current"):
 			return silent(ReasonNoResponseNeeded)
-		case p.DialogueVersion == DialogueVersion && (p.Participation != ParticipationOptional || len(p.CapabilityNeeds) != 0 || len(p.InformationNeeds) != 0):
+		case p.DialogueVersion == DialogueVersion && !proactiveRequestAllowed(in, p):
 			return silent(ReasonNoResponseNeeded)
 		case p.MessageState == MessageStateComplete && p.IncrementalValue == "useful" && (p.Resolution == "unresolved" || p.Resolution == "partial"):
 			return HardRule{RuleID: "R13", Action: DecisionReply, ReasonCode: ReasonOpenGroupReply}
@@ -197,4 +197,30 @@ func groupParticipation(in Input, cls Classification, meta MetadataSignals) Hard
 		return silent(ReasonNoResponseNeeded)
 	}
 	return HardRule{RuleID: rule, Action: DecisionReply, ReasonCode: reason}
+}
+
+func proactiveRequestAllowed(in Input, p *GroupParticipationResult) bool {
+	if p.Participation != ParticipationOptional || p.MemoryAction == "remember" || p.MemoryAction == "correct" ||
+		p.MemoryAction == "recall" && len(p.InformationNeeds) == 0 {
+		return false
+	}
+	plan := PlanReply(DecisionReply, p)
+	if !plan.ProactiveReadsAllowed(in.Policy, in.Task.TargetID, in.Task.Message.SenderID) {
+		return false
+	}
+	segments := in.Task.Segments
+	if len(segments) == 0 {
+		segments = in.Task.Message.Segments
+	}
+	count := 0
+	for _, segment := range segments {
+		switch segment.Type {
+		case ob.SegImage, ob.SegRecord:
+			count++
+		case ob.SegAt, ob.SegReply, ob.SegText:
+		default:
+			return false
+		}
+	}
+	return count == 0 && !plan.NeedsCapability("media") || count == 1 && p.SocialIntent != "playful" && in.Policy.AllowsProactiveRead(in.Task.TargetID, "media")
 }

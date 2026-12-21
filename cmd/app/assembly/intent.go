@@ -268,12 +268,18 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 				// effect inside a running turn.
 				// 这里同样重新读取配置：撤销权限对进行中的回合立即生效。
 				latest := settings.Settings()
+				if req.Proactive && (len(fresh) == 0 || fresh[0] == nil) {
+					return fmt.Errorf("proactive authorization unavailable")
+				}
 				if len(fresh) == 0 || fresh[0] == nil {
 					return nil
 				}
 				current, err := fresh[0].Resolve(ctx, req.BotID, scopedomain.ScopeType(req.Kind), req.TargetID)
 				if err != nil {
 					return err
+				}
+				if req.Proactive && (current.Version != req.PolicyVersion || current.ProactiveVersion != req.ProactiveVersion || !current.AllowsProactiveRead(req.TargetID, descriptor.ID)) {
+					return fmt.Errorf("proactive authorization revoked")
 				}
 				if !current.Enabled || current.ReplyMode == scopedomain.ModeObserveOnly {
 					return fmt.Errorf("scope authorization revoked")
@@ -298,11 +304,17 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		// 调用预算按单次运行计算，并由模型可调用的全部工具共享。
 		var calls atomic.Int64
 		budget := int64(live.Agent.MaxToolCalls)
+		if req.Proactive {
+			budget = 1
+		}
 		if req.ResourceToolsOnly && (budget <= 0 || budget > 2) {
 			budget = 2
 		}
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
+			if req.Proactive && (!req.ResourceToolsOnly || registered.Descriptor.ID != "web.search" || !req.PermissionOverrides["proactive.web.search"]) {
+				continue
+			}
 			if req.ResourceToolsOnly {
 				d := registered.Descriptor
 				if !d.ReadOnly || d.EffectiveRiskLevel() != pluginscontracts.RiskRead || d.SideEffect || d.ReplyCurrent || d.Sensitive {
@@ -353,6 +365,9 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 						scope.Record(pluginscontracts.ToolRun{ToolID: registered.Descriptor.ID, Status: pluginsapp.StatusDenied, ErrorCode: "tool_call_budget"})
 					}
 					return "error: 工具调用次数已达上限，请直接回答", nil
+				}
+				if req.Proactive {
+					ctx = pluginscontracts.WithProactiveLookup(ctx)
 				}
 				return guarded(ctx, argumentsInJSON)
 			}

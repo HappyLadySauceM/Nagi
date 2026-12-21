@@ -86,6 +86,9 @@ func (p webSearchProvider) search(ctx context.Context, input string) (string, er
 			attempts = append(attempts, name)
 		}
 	}
+	if contracts.ProactiveLookup(ctx) && len(attempts) > 1 {
+		attempts = attempts[:1]
+	}
 	var empty, limited bool
 	for i, name := range attempts {
 		if err := ctx.Err(); err != nil {
@@ -109,7 +112,7 @@ func (p webSearchProvider) search(ctx context.Context, input string) (string, er
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if empty {
+	if empty && !contracts.ProactiveLookup(ctx) {
 		return "联网搜索未找到可用结果。", nil
 	}
 	if limited {

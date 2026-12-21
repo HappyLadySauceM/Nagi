@@ -1,6 +1,7 @@
 package domain
 
 import (
+	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 	"slices"
 	"strconv"
 	"strings"
@@ -138,6 +139,7 @@ type ReplyPlan struct {
 	Binding                                      *GroupTurnBinding
 	InformationNeeds, CapabilityNeeds            []string
 	TaskMaterials, Supplements, HistoryMaterials []ReplyMaterial
+	ProactiveVersion                             int64
 	PolicyVersion, TemplateVersion               int64
 }
 
@@ -215,4 +217,50 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 // SocialTurn 判断本轮是否在与当前发言者进行社交交流。
 func (p *ReplyPlan) SocialTurn() bool {
 	return p != nil && (p.Action == "direct_social" || p.Action == "social_return")
+}
+
+// ProactiveReadsAllowed requires independent grants for each requested source.
+// ProactiveReadsAllowed 逐项核验主动取材的独立授权。
+func (p *ReplyPlan) ProactiveReadsAllowed(policy scope.Policy, target, speaker int64) bool {
+	if p.Participation != ParticipationOptional || p.SubjectResolution == SubjectAmbiguous {
+		return false
+	}
+	if p.NeedsCapability("tool") && len(p.InformationNeeds) != 0 {
+		return false
+	}
+	if len(p.InformationNeeds)+len(p.CapabilityNeeds) == 0 {
+		return true
+	}
+	if p.SocialIntent != "open_help" && p.SocialIntent != "open_help_partial" && p.SocialIntent != "open_lookup" {
+		return false
+	}
+	for _, need := range p.InformationNeeds {
+		switch need {
+		case "history", "group_memory":
+		case "personal_memory":
+			if p.SubjectResolution != SubjectResolved || len(p.MemorySubjects) == 0 || slices.ContainsFunc(p.MemorySubjects, func(subject MemorySubject) bool {
+				return subject.UserID == speaker || subject.EvidenceKind != SubjectMention && subject.EvidenceKind != SubjectQuote
+			}) {
+				return false
+			}
+		default:
+			return false
+		}
+		if !policy.AllowsProactiveRead(target, need) {
+			return false
+		}
+	}
+	for _, need := range p.CapabilityNeeds {
+		switch need {
+		case "tool":
+			need = "web.search"
+		case "media":
+		default:
+			return false
+		}
+		if !policy.AllowsProactiveRead(target, need) {
+			return false
+		}
+	}
+	return true
 }

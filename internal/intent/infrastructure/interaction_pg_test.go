@@ -729,12 +729,19 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		must(scopes.Upsert(ctx, bot, policy))
 		mute, err := NewSilencesRepo(pool)
 		must(err)
+		prior := ingest("group", optionalGroup, peer+99, "晚上吃什么？")
 		for _, tc := range []struct {
 			name   string
 			change func(domain.Task)
 			want   string
 		}{
 			{name: "no competing answer"},
+			{name: "verified reply to a different human thread", change: func(task domain.Task) {
+				platform--
+				later, err := jobs.Ingest(ctx, conversation.IngestInput{BotID: bot, Kind: conversation.KindGroup, TargetID: optionalGroup, SenderID: peer, PlatformMessageID: platform, Text: "去食堂吧", Segments: []ob.Segment{ob.Reply(ob.MessageID(prior.Message.MessageID)), ob.At(ob.UserID(prior.Message.SenderID)), ob.Text("去食堂吧")}})
+				must(err)
+				exec(`UPDATE group_topic_routes SET status='unrelated' WHERE id=$1`, later.MessageID)
+			}},
 			{name: "human answers while generating", change: func(task domain.Task) {
 				ingest("group", optionalGroup, peer, "报修表在宿管室，进去签字就好。")
 			}, want: outbound.GateStale},
