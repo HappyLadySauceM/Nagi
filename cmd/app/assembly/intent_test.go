@@ -689,3 +689,26 @@ func TestWorkerUsesUnifiedParticipation(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceToolsExcludeWritesAndSends(t *testing.T) {
+	registry := pluginsapp.NewRegistry()
+	defer registry.Close(t.Context())
+	var all []plugincontracts.RegisteredTool
+	for _, d := range []plugincontracts.ToolDescriptor{
+		{ID: "web.search", ReadOnly: true, Permission: "web.search"},
+		{ID: "system.current_time", ReadOnly: true, Permission: "system.time.read"},
+		{ID: "test.admin", ReadOnly: true, Permission: "test.admin"},
+		{ID: "test.write", Permission: "test.write"},
+	} {
+		d.Description = "fixture"
+		all = append(all, plugincontracts.RegisteredTool{Descriptor: d, Invoke: func(context.Context, string) (string, error) { return "ok", nil }})
+	}
+	if err := registry.Register(t.Context(), fakeProvider{tools: all}); err != nil {
+		t.Fatal(err)
+	}
+	resolve := buildToolsResolver(settingsForTest(&config.Config{Agent: config.Agent{MaxToolCalls: 8}, Tools: config.Tools{Timeout: config.Duration(time.Second), MaxResultBytes: 1024}}), registry)
+	tools := resolve(t.Context(), agentcontracts.Request{Kind: "group", ResourceToolsOnly: true, PermissionOverrides: map[string]bool{"web.search": true, "system.time.read": false, "test.write": true}})
+	if len(tools) != 1 || exposedToolNames(t, tools)[0] != "web_search" {
+		t.Fatalf("unexpected tools %v", exposedToolNames(t, tools))
+	}
+}

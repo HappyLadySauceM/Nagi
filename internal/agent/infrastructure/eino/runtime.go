@@ -467,10 +467,10 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			return contracts.Result{FirstTextAt: result.FirstTextAt}, fmt.Errorf("agent: plain reply stream did not finish a complete response")
 		}
 		answered = true
-		// Tool-calling turns carry no text; keep the last real answer instead of
-		// blanking it.
-		// 工具调用轮次没有正文；保留最后一段真实回复而不是清空。
-		if message.Content != "" {
+		// Text alongside a tool request is provisional and must never reach delivery.
+		// 工具调用附带的文字属于草稿，不能送出。
+		result.Text = ""
+		if len(message.ToolCalls) == 0 {
 			result.Text = message.Content
 		}
 		if usage := message.ResponseMeta; usage != nil && usage.Usage != nil {

@@ -165,6 +165,10 @@ func (s *Service) Parts(ctx context.Context, bot int64, conversation string, seg
 	out := []media.Part{{Text: prefix}}
 	images := 0
 	historyCheck := media.HistoryImageCheck(ctx)
+	cache, _ := ctx.Value(imageReuseKey{}).(*jobImages)
+	if cache != nil && (cache.bot != bot || cache.conversation != conversation || historyCheck != nil) {
+		cache = nil
+	}
 	for index, seg := range segments {
 		switch seg.Type {
 		case ob.SegText:
@@ -179,42 +183,45 @@ func (s *Service) Parts(ctx context.Context, bot int64, conversation string, seg
 			if historyCheck != nil {
 				check = func(call context.Context) bool { return historyCheck(call, index, seg) }
 			}
-			raw := seg.Data["url"]
-			if raw == "" && s.Accounts != nil {
-				if reader, ok := s.Accounts.MediaReader(bot); ok {
-					if check != nil && !check(ctx) {
-						continue
-					}
-					info, err := reader.GetImage(ctx, seg.Data["file"])
-					if err == nil {
-						raw = info.URL
-						if raw == "" {
-							raw = info.File
+			b := cache.lookup(index, seg)
+			if b == nil {
+				raw := seg.Data["url"]
+				if raw == "" && s.Accounts != nil {
+					if reader, ok := s.Accounts.MediaReader(bot); ok {
+						if check != nil && !check(ctx) {
+							continue
+						}
+						info, err := reader.GetImage(ctx, seg.Data["file"])
+						if err == nil {
+							raw = info.URL
+							if raw == "" {
+								raw = info.File
+							}
 						}
 					}
 				}
-			}
-			var b []byte
-			var err error
-			inline := strings.TrimPrefix(seg.Data["file"], "base64://")
-			if strings.HasPrefix(seg.Data["file"], "base64://") {
-				if check != nil && !check(ctx) {
+
+				var err error
+				inline := strings.TrimPrefix(seg.Data["file"], "base64://")
+				if strings.HasPrefix(seg.Data["file"], "base64://") {
+					if check != nil && !check(ctx) {
+						continue
+					}
+					if len(inline) > maxImageBytes*4/3+4 {
+						err = fmt.Errorf("image too large")
+					} else {
+						b, err = base64.StdEncoding.DecodeString(inline)
+					}
+				} else {
+					b, err = s.fetchChecked(ctx, raw, maxImageBytes, nil, check)
+				}
+				if errors.Is(err, errHistoryImageUnavailable) {
 					continue
 				}
-				if len(inline) > maxImageBytes*4/3+4 {
-					err = fmt.Errorf("image too large")
-				} else {
-					b, err = base64.StdEncoding.DecodeString(inline)
+				if err != nil {
+					out = append(out, media.Part{Text: "[图片读取失败]", PictureSegment: &index})
+					continue
 				}
-			} else {
-				b, err = s.fetchChecked(ctx, raw, maxImageBytes, nil, check)
-			}
-			if errors.Is(err, errHistoryImageUnavailable) {
-				continue
-			}
-			if err != nil {
-				out = append(out, media.Part{Text: "[图片读取失败]", PictureSegment: &index})
-				continue
 			}
 			mime := http.DetectContentType(b)
 			if mime != "image/jpeg" && mime != "image/png" && mime != "image/gif" && mime != "image/webp" {
@@ -224,6 +231,7 @@ func (s *Service) Parts(ctx context.Context, bot int64, conversation string, seg
 			if _, err := s.archive(ctx, media.ArchiveRequest{Kind: "image.inbound", ContentType: mime, Data: b}); err != nil {
 				return nil, err
 			}
+			cache.remember(index, seg, b)
 			out = append(out, media.Part{MIME: mime, Base64: base64.StdEncoding.EncodeToString(b), PictureSegment: &index})
 		case ob.SegVideo:
 			out = append(out, media.Part{Text: "[视频附件，请调用 media_video_inspect，source 使用 attachment:current]"})

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	media "github.com/HappyLadySauceM/Nagi/internal/media/contracts"
+	mediainfra "github.com/HappyLadySauceM/Nagi/internal/media/infrastructure"
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
@@ -145,6 +146,7 @@ func (p intentProcessor) Process(ctx context.Context, job conversationdomain.Job
 		cfg := intentRuntime(live)
 		ctx = intentapp.WithRuntimeConfig(ctx, cfg)
 	}
+	ctx = mediainfra.WithCurrentImageReuse(ctx, job.BotID, job.ConversationID)
 	return p.decider.ProcessTask(ctx, intentdomain.Task{
 		JobID:          job.ID,
 		ClaimToken:     job.ClaimToken,
@@ -296,6 +298,9 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		// 调用预算按单次运行计算，并由模型可调用的全部工具共享。
 		var calls atomic.Int64
 		budget := int64(live.Agent.MaxToolCalls)
+		if req.ResourceToolsOnly && (budget <= 0 || budget > 2) {
+			budget = 2
+		}
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
 			if req.ResourceToolsOnly {
