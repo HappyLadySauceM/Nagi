@@ -724,6 +724,22 @@ func TestResourceToolDataFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolve := buildToolsResolver(settingsForTest(&config.Config{Agent: config.Agent{MaxToolCalls: 8}, Tools: config.Tools{Timeout: config.Duration(time.Second), MaxResultBytes: 1024}}), registry)
+	t.Run("one public query", func(t *testing.T) {
+		tools := resolve(t.Context(), agentcontracts.Request{Kind: "group", ResourceToolsOnly: true, PublicSearchQuery: "sample", AllowMemoryRead: true, AllowHistoryRead: true, PermissionOverrides: map[string]bool{"web.search": true, "history.search": true, "memory.search": true}})
+		if len(tools) != 1 {
+			t.Fatal(len(tools))
+		}
+		info, err := tools[0].Info(t.Context())
+		if err != nil || info.Name != "web_search" {
+			t.Fatal(info, err)
+		}
+		for i := 0; i < 2; i++ {
+			result, err := tools[0].(tool.InvokableTool).InvokableRun(t.Context(), "{}")
+			if err != nil || (result == "ok") != (i == 0) {
+				t.Fatal(i, result, err)
+			}
+		}
+	})
 	for _, id := range []string{"history_search", "memory_search"} {
 		for _, publicFirst := range []bool{true, false} {
 			tools := resolve(t.Context(), agentcontracts.Request{Kind: "group", ResourceToolsOnly: true, AllowMemoryRead: true, AllowHistoryRead: true, PermissionOverrides: map[string]bool{"web.search": true, "history.search": true, "memory.search": true}})

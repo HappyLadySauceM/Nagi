@@ -58,6 +58,7 @@ type participationCandidate struct {
 	ExpectedSlots        []string `json:"expected_slots,omitempty"`
 	Paused               bool     `json:"paused,omitempty"`
 	Listening            bool     `json:"listening,omitempty"`
+	Clarifying           bool     `json:"clarifying,omitempty"`
 	ListenerOnly         bool     `json:"listener_only,omitempty"`
 	ContinuationSubjects []string `json:"continuation_subjects,omitempty"`
 	memorySubjects       []domain.MemorySubject
@@ -102,6 +103,9 @@ func participationCandidates(in RelationShadowInput) []participationCandidate {
 			c := participationCandidate{ID: "t" + strings.TrimPrefix(reply.ID, "m"), SourceID: source.ID, ReplyID: reply.ID,
 				Kind: turn.Kind, State: interaction.TaskState, ExpectedSlots: turn.ExpectedSlots, Paused: paused, current: turn.Current, recent: recent}
 			c.memorySubjects = turn.memorySubjects
+			// A delivered clarification is semantic evidence only. Never bind by question punctuation alone.
+			// 已送达的澄清只提供语义证据，不按问号直接绑定。
+			c.Clarifying = c.current && recent && c.Kind == "general" && !reply.TextTruncated && clarificationReply.MatchString(strings.TrimSpace(reply.Text))
 			c.ListenerOnly = c.Kind == "general" && len(c.ExpectedSlots) == 0 && len(turn.memorySubjects) == 0 &&
 				!source.TextTruncated && !reply.TextTruncated && listenerOpening(source.Text, reply.Text, in.SelfNames)
 			for _, subject := range c.memorySubjects {
@@ -123,6 +127,8 @@ func participationCandidates(in RelationShadowInput) []participationCandidate {
 	}
 	return candidates
 }
+
+var clarificationReply = regexp.MustCompile(`(?:你(?:说的|指的|是指|想问)|具体(?:是|指|哪)|能否补充|请补充|没(?:太)?(?:看懂|听懂|明白)|指的是什么)[^。！？?!]{0,60}[?？]$`)
 
 var listenerOpeningRequest = regexp.MustCompile(`^(?:\s*(?:在(?:不在|[吗么嘛])|有人吗|你好|您好|哈喽|嗨|晚上好|早上好|方便(?:说话|聊聊)(?:吗|么)|hello|hey|hi|are you (?:there|around))\s*)$`)
 var listenerOpeningReply = regexp.MustCompile(`^(?:在(?:的|呢|呀|啊)?|我在(?:呢|呀)?|在线(?:的|呢)?|你好|您好|嗨|哈喽|hello|hey|hi|yes|i'm (?:here|around)|i am (?:here|around))(?:[，,。！？!?\s]+(?:有(?:什么事|事吗)|怎么(?:了|啦|回事)|请说|说吧|我在听|需要我(?:做什么|帮忙吗)|what(?:'s| is) up|how can i help|go ahead|[\p{Han}]{1,8}))?[，,。！？!?\s]*$`)
@@ -259,6 +265,15 @@ func participationSchema(in RelationShadowInput, restrictTaskEvidence bool) cont
 		EvidenceInstructions: "同一话题更换问题可以是新任务。补充、催答或省略背景时，refs 优先关联能说明话题或未答需求的原话。若链接、代词或追问依赖原提问者中途的更正或补充，额外证据优先选那条原话，不要重复选择自动恢复的消息。refs 包含触发消息以及确实影响动作、收话人或任务处置的其他消息。服务器根据候选自动恢复原请求、已送达回复和 QQ 引用。结束、撤回、转交或暂停必须有当前发言或同一发言者此前明确说明的证据。"}
 	if in.ConversationKind == "private" {
 		req.Choices["memory_action"] = []string{"none", "recall", "remember", "correct"}
+	}
+	if len(candidates) == 1 && candidates[0].current && candidates[0].recent && (candidates[0].Clarifying || candidates[0].Kind == "clarification") && candidates[0].State != "generating" {
+		req.ClarificationID = candidates[0].ID
+		req.TurnInstructions = "\nclarifying 表示当前发言者收到过机器人提出的澄清问题。"
+	} else if slices.ContainsFunc(candidates, func(c participationCandidate) bool { return c.Clarifying || c.Kind == "clarification" }) {
+		req.TurnInstructions += "\nclarifying 或 clarification 表示机器人刚向同一人追问。对照原问题和追问，只报名称、版本号、缩写，或用问句补全刚被追问的术语，都优先选 answer@对应候选。先前已有确定值且明确替换才选 revise。仅插话未改向时继续核对原任务。独立换题选 new_to_bot，不沿用原条件。"
+	}
+	if in.PendingRequestID != "" {
+		req.TurnInstructions += "\npending 是同一人的待发送请求，未送达。只有明确补充、更正该请求才选 answer@pending 或 revise@pending。停止要核对引用和取消目标；不要把另一题或已送达问题的改动合并进 pending。"
 	}
 	req.Turns = make(map[string]string)
 	if index >= 0 {
@@ -593,6 +608,19 @@ type participationAddress struct {
 	botMentionConflict                   bool
 }
 
+// An unplaced mention needs independent support from the immediately preceding speaker.
+// 提及位置缺失时，要求被提及者刚发过言，且当前话语以第二人称直接发问。
+func addressesPreviousSpeaker(in RelationShadowInput, index int) bool {
+	if !in.HistoryAllowed || index < 1 {
+		return false
+	}
+	trigger, previous := in.Messages[index], in.Messages[index-1]
+	age := time.Duration(trigger.AtMS-previous.AtMS) * time.Millisecond
+	return len(trigger.QQ.Mentions) == 1 && len(trigger.QQ.Replies) == 0 && previous.Sender != trigger.Sender &&
+		previous.Sender == trigger.QQ.Mentions[0] && previous.PlatformMessageID != 0 && !previous.TextTruncated &&
+		age >= 0 && age < participationAddressAge && !strings.Contains(trigger.Text, previous.Sender) && addressedSecondPerson(trigger.Text)
+}
+
 func verifiedParticipationAddress(in RelationShadowInput, index int, wire GroupParticipationWire) participationAddress {
 	trigger := in.Messages[index]
 	address := participationAddress{name: participationNameAddress(in, trigger)}
@@ -651,6 +679,8 @@ func verifiedParticipationAddress(in RelationShadowInput, index int, wire GroupP
 			return alias != in.SelfSender && alias != "all" && slices.Contains(trigger.QQ.Mentions, alias)
 		}):
 			address.humanEvidence = trigger.ID
+		case !address.self && !address.other && address.foreignReferents && addressesPreviousSpeaker(in, index):
+			address.humanEvidence = trigger.ID
 		case humanQuote != "" && address.quote == "" && !botVocative && address.name.Reason != domain.AddressDirectName &&
 			!(address.self && (botRole == domain.MentionAddressee || botRole == domain.MentionBoth)):
 			address.humanEvidence = humanQuote
@@ -674,6 +704,12 @@ func verifiedParticipationAddress(in RelationShadowInput, index int, wire GroupP
 	return address
 }
 
+// An explicit quote must identify the same task before modifying or stopping it.
+// 更改或停止任务前，显式引用必须指向同一任务。
+func matchesTaskQuote(message RelationShadowMessage, candidate participationCandidate) bool {
+	return len(message.QQ.Replies) == 0 || len(message.QQ.Replies) == 1 && (message.QQ.Replies[0] == candidate.SourceID || candidate.ReplyID != "" && message.QQ.Replies[0] == candidate.ReplyID)
+}
+
 func participationTaskEffect(in RelationShadowInput, wire GroupParticipationWire, candidates []participationCandidate) *participationCandidate {
 	if wire.PreviousTaskEffect.Effect == "keep" {
 		return nil
@@ -685,6 +721,9 @@ func participationTaskEffect(in RelationShadowInput, wire GroupParticipationWire
 	index := participationTrigger(in)
 	trigger := in.Messages[index]
 	evidence := participationMessageByID(in.Messages[:index+1], wire.TaskEffectEvidence)
+	if evidence.QQ.Incomplete || !matchesTaskQuote(evidence, *candidate) || !matchesTaskQuote(trigger, *candidate) {
+		return nil
+	}
 	if evidence.ID != "" && evidence.Sender == trigger.Sender && !evidence.TextTruncated && evidence.PlatformMessageID != 0 &&
 		strings.TrimSpace(evidence.Text) != "" && slices.Contains(wire.Refs, evidence.ID) {
 		evidenceIndex := slices.IndexFunc(in.Messages[:index+1], func(m RelationShadowMessage) bool { return m.ID == evidence.ID })
@@ -715,6 +754,9 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 	controlTarget := effect
 	if wire.Control == string(domain.ControlStopTask) && model.PreviousTaskEffect.Effect == "keep" {
 		controlTarget = bound
+	}
+	if controlTarget != nil && (trigger.TextTruncated || trigger.QQ.Incomplete || !matchesTaskQuote(trigger, *controlTarget)) {
+		controlTarget = nil
 	}
 	if bound != nil && bound != controlTarget {
 		controlTarget = nil
@@ -755,6 +797,8 @@ func applyParticipationDecision(in RelationShadowInput, model GroupParticipation
 	case bound != nil && effect == bound && wire.PreviousTaskEffect.Effect != "pause":
 		wire.Action = "ack"
 	case bound != nil && effect == bound:
+		wire.Action = "uncertain"
+	case bound != nil && bound.ID == "pending" && (trigger.QQ.Incomplete || trigger.TextTruncated || !matchesTaskQuote(trigger, *bound)):
 		wire.Action = "uncertain"
 	case bound != nil && address.quote != "" && address.quote != bound.ReplyID && address.quote != bound.SourceID:
 		wire.Action = "uncertain"

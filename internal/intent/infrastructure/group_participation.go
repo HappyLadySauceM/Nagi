@@ -52,7 +52,7 @@ var participationCriteria = map[string]string{
 	"ack":                 "已经解决、结束、致谢或自然附和，无须接话",
 	"uncertain":           "对象或用途不清楚，没有足够证据绑定",
 	"answer":              "补上原请求需要的材料或回答已送达的追问",
-	"revise":              "更正原请求或已送达答复的具体条件",
+	"revise":              "明确替换已经给过的条件。首次提供缺失的值选 answer，不属于更正",
 	"follow_up":           "继续追问同一任务或已送达答复",
 	"social_return":       "回应已送达答复里的社交邀请",
 	"keep":                "保留旧任务。普通插话和独立新题默认如此",
@@ -163,7 +163,15 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 		}
 	}
 	action := questions["action"]
-	action.Instructions += req.CorrectionInstructions()
+	action.Instructions += req.TurnInstructions + req.CorrectionInstructions()
+	if id := req.ClarificationID; id != "" {
+		if _, ok := action.Criteria["answer@"+id]; ok {
+			action.Criteria["answer@"+id] = "刚被追问具体所指，当前提供原问题缺失的信息，或用完整术语重新提问。也包括缩写展开、询问是否知道对应全称。"
+		}
+		if _, ok := action.Criteria["new_to_bot"]; ok {
+			action.Criteria["new_to_bot"] = "独立的新任务，与此前等待澄清的对象无关。"
+		}
+	}
 	if req.AdjacentListener {
 		action.Instructions += "\n上一轮已确认由机器人回应同一发言人的问候。当前紧接着提出的问题默认仍问机器人，选 new_to_bot。换题、陌生名词或没再叫名字都不表示改问他人。只有存在明确真人收话人证据才选 to_other，机器人自己的回复不能作为真人证据。明确改问、转述、面向全群或收尾时按当前话语判断。"
 	}

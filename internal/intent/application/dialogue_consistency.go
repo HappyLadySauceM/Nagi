@@ -149,7 +149,7 @@ func PlanParticipationReview(in RelationShadowInput, first GroupParticipationWir
 		awaiting := slices.ContainsFunc(candidates, func(candidate participationCandidate) bool {
 			return candidate.current && (candidate.ID == progressID && progress == "awaiting_input" ||
 				(first.Action == "ack" || first.Action == "uncertain") && (candidate.State == "awaiting_input" || candidate.State == "generating" ||
-					candidate.Kind == "clarification" || candidate.Kind == "confirmation" || candidate.Kind == "material" || candidate.Kind == "invitation"))
+					candidate.Clarifying || candidate.Kind == "clarification" || candidate.Kind == "confirmation" || candidate.Kind == "material" || candidate.Kind == "invitation"))
 		})
 		if first.Action == "ack" && recentParticipation(candidates) {
 			if hasParticipationMaterial(in, index) {

@@ -894,3 +894,57 @@ func TestResourceRequestOnTextOnlyModel(t *testing.T) {
 		t.Fatalf("calls=%d instruction=%q err=%v", m.calls, m.instruction, err)
 	}
 }
+
+type searchAnswerModel struct {
+	fakeModel
+	hasTools bool
+	evidence string
+}
+
+func (m *searchAnswerModel) Generate(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	m.hasTools = len(model.GetCommonOptions(nil, opts...).Tools) > 0
+	m.evidence = messages[len(messages)-2].Content
+	return m.fakeModel.Generate(ctx, messages, opts...)
+}
+
+func TestPublicSearchUsesOnlyOneRemoteGeneration(t *testing.T) {
+	for _, result := range []string{"verified", "error: denied"} {
+		t.Run(result, func(t *testing.T) {
+			req := testRequest()
+			req.Kind = "group"
+			req.PublicSearchQuery = "Linux 官方 最新版本"
+			req.CapabilitiesKnown = true
+			req.ResourceToolsOnly = true
+			calls := 0
+			arguments := ""
+			cfg := Config{Timeout: time.Second, MaxSteps: 8, Tools: func(context.Context, contracts.Request) []tool.BaseTool {
+				return einoTools.ToBaseTools([]pc.RegisteredTool{{Descriptor: pc.ToolDescriptor{ID: "web.search", Description: "public", ReadOnly: true, Parameters: map[string]pc.Parameter{"query": {Type: "string", Required: true}}}, Invoke: func(_ context.Context, args string) (string, error) {
+					calls++
+					arguments = args
+					return result, nil
+				}}})
+			}}
+			remote := &searchAnswerModel{}
+			remote.replies = []*schema.Message{{Role: schema.Assistant, Content: "done"}}
+			answer, err := newRuntimeWithModel(cfg, remote).Run(t.Context(), req)
+			if err != nil || answer.Text != "done" || calls != 1 || arguments != `{"query":"Linux 官方 最新版本"}` || remote.calls != 1 || remote.hasTools || !strings.Contains(remote.evidence, "公开检索结果") || (result == "verified") != strings.Contains(remote.evidence, "verified") {
+				t.Fatalf("err=%v text=%q calls=%d args=%q remote=%d tools=%v role=%s", err, answer.Text, calls, arguments, remote.calls, remote.hasTools, remote.evidence)
+			}
+		})
+	}
+}
+
+func TestGroupSearchRemovesUsedPublicTool(t *testing.T) {
+	req := testRequest()
+	req.Kind = "group"
+	req.ResourceToolsOnly = true
+	cfg := Config{Timeout: time.Second, MaxSteps: 4, Tools: func(context.Context, contracts.Request) []tool.BaseTool {
+		return einoTools.ToBaseTools([]pc.RegisteredTool{{Descriptor: pc.ToolDescriptor{ID: "web.search", Description: "public", ReadOnly: true}, Invoke: func(context.Context, string) (string, error) { return "web evidence", nil }}})
+	}}
+	remote := &searchAnswerModel{}
+	remote.replies = []*schema.Message{schema.AssistantMessage("", []schema.ToolCall{{ID: "one", Type: "function", Function: schema.FunctionCall{Name: "web_search", Arguments: "{}"}}}), {Role: schema.Assistant, Content: "done"}}
+	answer, err := newRuntimeWithModel(cfg, remote).Run(t.Context(), req)
+	if err != nil || answer.Text != "done" || remote.calls != 2 || remote.hasTools {
+		t.Fatalf("err=%v text=%q calls=%d tools=%v", err, answer.Text, remote.calls, remote.hasTools)
+	}
+}

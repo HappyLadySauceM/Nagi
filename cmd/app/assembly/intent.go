@@ -306,7 +306,7 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		var calls atomic.Int64
 		var internalRead atomic.Bool
 		budget := int64(live.Agent.MaxToolCalls)
-		if req.Proactive {
+		if req.Proactive || req.PublicSearchQuery != "" {
 			budget = 1
 		}
 		if req.ResourceToolsOnly && (budget <= 0 || budget > 2) {
@@ -314,6 +314,9 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		}
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
+			if req.PublicSearchQuery != "" && (!req.ResourceToolsOnly || registered.Descriptor.ID != "web.search") {
+				continue
+			}
 			if req.Proactive {
 				id := registered.Descriptor.ID
 				source := agentcontracts.ProactiveSource(id)

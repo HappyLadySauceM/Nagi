@@ -36,6 +36,7 @@ type Request struct {
 	ModelTools        bool
 	HistorySearchOnly bool
 	ResourceToolsOnly bool
+	PublicSearchQuery string `json:"-"`
 	AllowHistoryRead  bool
 	AllowMemoryRead   bool
 	AllowMemoryWrite  bool
