@@ -1139,3 +1139,95 @@ func TestWindowIdentifiesAdjacentGreetingWithoutInheritingTask(t *testing.T) {
 		})
 	}
 }
+
+func TestDeliveredClarificationKeepsQuestionSwitchIndependent(t *testing.T) {
+	w := participationTestWindow()
+	w.Interactions[0].Turns[0].Kind = "general"
+	w.Messages[0].Text = "怎么安装这个软件？"
+	w.Messages[1].Text = "没太看懂，你说的是哪个软件？"
+	w.Messages[3].Text = "浏览器"
+	req := GroupParticipationRequest(w)
+	if !strings.Contains(req.SystemPrompt(), "clarifying") || !strings.Contains(string(req.State), `"clarifying":true`) {
+		t.Fatal("missing delivered question")
+	}
+	for _, action := range []string{"answer@t2", "new_to_bot", "to_other", "ack"} {
+		first, ok := DecodeGroupParticipation(w, v4Answer("m4", action, nil))
+		if !ok {
+			t.Fatal(action)
+		}
+		if action == "ack" {
+			if !slices.Contains(PlanParticipationReview(w, first).Reasons, DialogueConflictAwaiting) {
+				t.Fatal("unanswered clarification lost")
+			}
+			continue
+		}
+		p := applyParticipationDecision(w, first, false).GroupParticipation
+		if (p.Binding != nil) != (action == "answer@t2") {
+			t.Fatalf("unexpected binding for %s", action)
+		}
+	}
+	w.Messages[1].TextTruncated = true
+	if participationCandidates(w)[0].Clarifying {
+		t.Fatal("truncated clarification")
+	}
+}
+
+func TestPendingTargetCannotOverrideExplicitQuote(t *testing.T) {
+	w := participationTestWindow()
+	w.Messages[2].Sender = "member_1"
+	w.PendingRequestID = "m3"
+	w.Messages[3].QQ.Replies = []string{"m2"}
+	for _, action := range []string{"answer@pending", "revise@pending", "ack"} {
+		fields := map[string]any{}
+		if action == "ack" {
+			fields["previous_task_effect"] = domain.PreviousTaskEffect{CandidateID: "pending", Effect: "cancel"}
+			fields["task_effect_evidence"] = "m4"
+			fields["control"] = "stop_task"
+		}
+		cls := ParseGroupParticipation(w, v4Answer("m4", action, fields))
+		if !cls.Available || cls.GroupParticipation.PendingRequestBound || cls.GroupParticipation.PreviousTaskEffect.Effect != "keep" {
+			t.Fatalf("quote changed pending task for %s: %+v", action, cls.GroupParticipation)
+		}
+	}
+}
+
+func TestPriorSpeakerRequestIsPlannedAfterFirstDecision(t *testing.T) {
+	for _, tc := range []struct {
+		text    string
+		history bool
+	}{
+		{"我上次让你怎么称呼我来着？", true},
+		{"把我昨天跟你说的计划找出来", true},
+		{"你知道气凝胶是什么吗？", false},
+		{"我上次说过这个，现在想了解什么是光年。", false},
+		{"小李之前说过什么？", false},
+	} {
+		w := dialogue85Window()
+		w.Messages[2].Text = tc.text
+		calls := 0
+		cls, audit, err := RunDialogueParticipation(w, func() ([]byte, error) { calls++; return v4Answer("m14", "new_to_bot", nil), nil }, nil)
+		if err != nil || calls != 1 || audit.ReviewStatus != "not_needed" || audit.First.ReplyPath != domain.ReplyPathOrdinary || (cls.GroupParticipation.ReplyPath == domain.ReplyPathHistory) != tc.history || len(cls.GroupParticipation.MemorySubjects) > 0 {
+			t.Fatalf("%s: %+v err=%v", tc.text, cls.GroupParticipation, err)
+		}
+	}
+}
+
+func TestUnplacedHumanMentionRequiresRecentSpeakerEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		text, sender string
+		other        bool
+	}{
+		{"你把表格再发一次吧", "member_2", true},
+		{"你知道 member_2 的成绩吗？", "member_2", false},
+		{"你把表格再发一次吧", "member_3", false},
+	} {
+		w := participationTestWindow()
+		w.Messages[2].Sender = tc.sender
+		w.Messages[3].Text = tc.text
+		w.Messages[3].QQ.Mentions = []string{"member_2"}
+		wire := GroupParticipationWire{MentionRoles: map[string]domain.MentionRole{"member_2": domain.MentionReferent}}
+		if got := verifiedParticipationAddress(w, 3, wire); got.other != tc.other {
+			t.Fatalf("%s: %+v", tc.text, got)
+		}
+	}
+}

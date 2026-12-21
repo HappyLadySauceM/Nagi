@@ -331,3 +331,11 @@ func TestParticipationPromptMarksOnlyVerifiedGreeting(t *testing.T) {
 		}
 	}
 }
+
+func TestClarificationReviewDoesNotAddChoices(t *testing.T) {
+	req := contracts.GroupParticipationRequest{ClarificationID: "t2", TriggerID: "m3", Choices: map[string][]string{"action": {"answer@t2", "ack"}}}
+	q := groupParticipationQuestions(req)["action"]
+	if len(q.Criteria) != 2 || !strings.Contains(q.Criteria["answer@t2"], "完整术语") || !strings.Contains(req.SystemPrompt(), "answer@t2") {
+		t.Fatal("clarification changed scoped review options or lost the task")
+	}
+}

@@ -271,6 +271,10 @@ func speakerSubjectCue(trigger RelationShadowMessage) bool {
 
 var personalQuestion = regexp.MustCompile(`^(?:(?:你|您)?(?:还)?记得我(?:以前|之前|上次)?说过|(?:你|您)?(?:还)?(?:知道|记得|猜猜)?我(?:平时|一般|通常)?(?:最)?(?:喜欢|爱))[^，。！？?!@]{0,24}(?:哪|什么|啥)[^，。！？?!@]{0,12}[？?！!。~～]*$`)
 
+// Require an explicit first-person prior utterance and a request to recover its content.
+// 仅当用户明确要求找回本人过去说过的内容时提示回复阶段按需查阅。
+var priorUtterance = regexp.MustCompile(`^(?:请|帮我|请帮我)?(?:把|你(?:还)?记得|记不记得|想得起来|还记得)?我(?:上次|之前|以前|昨天|前天|刚才|先前)(?:跟你|对你|向你)?(?:说|告诉你|提到|让你)[^，。！？?!@]{0,32}(?:什么|哪|怎么|多少|找出来|发给我|列出来|复述)[^，。！？?!@]{0,16}[？?！!。~～]*$`)
+
 var preferenceQuery = regexp.MustCompile(`(?:喜欢|爱)(吃|喝|玩)(?:什么|啥)[啊呀吗嘛么呢?？!！。~～]*$`)
 
 // Bind a concrete preference question only to a verified speaker, mention or quote.
@@ -279,6 +283,10 @@ func bindPreferenceSubject(in RelationShadowInput, index int, wire *GroupPartici
 	trigger := in.Messages[index]
 	text := strings.TrimSpace(trigger.Text)
 	selfOnly := len(trigger.QQ.Replies) == 0 && !slices.ContainsFunc(trigger.QQ.Mentions, func(alias string) bool { return alias != in.SelfSender })
+	if selfOnly && !trigger.QQ.Incomplete && priorUtterance.MatchString(text) {
+		wire.InformationNeeds = []string{"history"}
+		return
+	}
 	match := preferenceQuery.FindStringSubmatch(text)
 	if match == nil && selfOnly && !trigger.QQ.Incomplete && personalQuestion.MatchString(text) {
 		wire.MemorySubjects = []string{trigger.Sender}

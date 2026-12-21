@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,45 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 func historySearchOnly(p *intentdomain.ReplyPlan) bool {
 	return p != nil && p.NeedsInformation("history") && !p.NeedsCapability("tool") && !p.NeedsCapability("media") && !p.NeedsInformation("personal_memory") && !p.NeedsInformation("group_memory") && p.SubjectResolution != intentdomain.SubjectAmbiguous && !p.SocialTurn()
 }
+
+// Narrow the authorized tool set only for self-contained, single-purpose text.
+// 仅对独立、单一目的的文字请求收窄已授权的工具集合。
+var definitionRequest = regexp.MustCompile(`^(?:请)?(?:用一句话|简单|简要)?(?:说明|解释|介绍)?(?:一下)?(?:什么是[\p{Han}a-zA-Z0-9 +-]{1,32}|[\p{Han}a-zA-Z0-9 +-]{1,32}是什么意思)[。？?！!]*$`)
+
+// Only a single product name and normalized public release terms can leave the conversation.
+// 只允许单一产品名和标准化的公开发布关键词离开会话。
+var releaseRequest = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我)?(?:联网|上网|在网上)(?:搜(?:索)?|查(?:询)?)(?:一下)?\s*([A-Za-z]{2,24})\s*(?:官方|官网)(?:公告|网站|文档)?(?:中|上)?(?:的)?(?:最新|最近)(?:发布)?(?:的)?(稳定)?版本(?:的)?(代号|号|名称|更新内容|发布时间)?(?:[，,]只(?:回复|回答)(?:代号|版本号|名称|日期))?[。？?！!]*$`)
+var arithmeticRequest = regexp.MustCompile(`^(?:请)?(?:算|计算)?(?:一下)?\s*[0-9]{1,6}\s*(?:加|减|乘以?|除以|[+*/×÷-])\s*[0-9]{1,6}\s*(?:等于多少|是多少)?[？?。]*$`)
+var contextualRequest = regexp.MustCompile(`我|群|你|他|她|这|那|刚才|之前|上次|昨天|今天|现在|目前|最新|当前|实时|联网|搜索|查|网址|图片|视频|时间|天气|价格|新闻`)
+
+func narrowReadTools(task intentdomain.Task) (plain bool, query string) {
+	p := task.ReplyPlan
+	if task.Kind != "group" || !task.ReplyParticipation || p == nil || p.Participation != intentdomain.ParticipationRequired ||
+		p.ReplyStyle != intentdomain.ReplyStyleAnswerQuestion && p.ReplyStyle != intentdomain.ReplyStyleCompleteTask ||
+		p.ReadOnlyFallback || p.SocialTurn() || p.SubjectResolution == intentdomain.SubjectAmbiguous || len(p.MemorySubjects)+len(p.Supplements) > 0 ||
+		slices.ContainsFunc(p.InformationNeeds, func(n string) bool { return n != "task_context" }) ||
+		slices.ContainsFunc(p.CapabilityNeeds, func(n string) bool { return n != "tool" }) {
+		return false, ""
+	}
+	for _, segments := range [][]obdomain.Segment{task.Segments, task.Message.Segments} {
+		if slices.ContainsFunc(segments, func(s obdomain.Segment) bool { return s.Type != obdomain.SegText }) {
+			return false, ""
+		}
+	}
+	text := strings.TrimSpace(task.Message.Text)
+	if p.MayRequestResources() && (arithmeticRequest.MatchString(text) || definitionRequest.MatchString(text) && !contextualRequest.MatchString(text)) {
+		return true, ""
+	}
+	if match := releaseRequest.FindStringSubmatch(text); match != nil {
+		query := match[1] + " 官方 最新" + match[2] + "版本"
+		if match[3] == "号" {
+			return false, query + "号"
+		}
+		return false, strings.TrimSpace(query + " " + match[3])
+	}
+	return false, ""
+}
+
 func planTools(p *intentdomain.ReplyPlan) bool {
 	if historySearchOnly(p) {
 		return true

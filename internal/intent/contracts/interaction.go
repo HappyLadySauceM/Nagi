@@ -82,11 +82,13 @@ type InteractionReader interface {
 
 // GroupParticipationRequest carries the same bounded evidence and choices across model protocols.
 type GroupParticipationRequest struct {
-	AdjacentListener bool `json:",omitempty"`
+	ClarificationID  string `json:",omitempty"`
+	AdjacentListener bool   `json:",omitempty"`
 	// Fixed values are supplied by the server, never offered as model choices.
 	// 固定值由服务端提供，不交给模型改写。
 	Fixed                    map[string]any `json:"-"`
 	SubjectInstructions      string
+	TurnInstructions         string `json:",omitempty"`
 	State                    json.RawMessage
 	Instructions             string
 	EvidenceInstructions     string
@@ -122,6 +124,9 @@ const ParticipantContextInstructions = "current_participant 的 alias 和 qq_id 
 const LeadingNameCallEvidence = "当前正文的句首称呼匹配已配置的机器人别名。当前发言者的昵称不是这一呼语指向的收话人。若随后直接对该机器人提出问题，选择机器人；若正文在转述或实际转向其他人，按真正收话人判断。"
 
 func (r GroupParticipationRequest) CorrectionInstructions() string {
+	if r.ClarificationID != "" {
+		return "\n上一轮在等待澄清，还没有给出答案。原问题中的简称与本轮全称、不同拼写或补充限定要放在一起理解。补充原请求选 answer@" + r.ClarificationID + "。明确替换原条件才选 revise。改问真人或确实更换主题时不接旧任务。"
+	}
 	for _, action := range r.Choices["action"] {
 		if strings.HasPrefix(action, "revise@") {
 			return "\n对照原问题、已送达回答和中间发言，分清收话人、代词指向的讨论对象和需要查记忆的人。原提问者用陈述句纠正机器人刚回答的事实时，选择对应的 revise@候选，即使没再点名或提问。原话给出了与旧答案不同的具体内容，属于更正而非附和。纠正后又用链接、图片等明确指认更正对象，仍属更正，优先绑定直接说明该对象的更正回合；若绑定较早的答案，在 refs 选中间那条更正原话。单纯附和才选 ack，不能仅凭有链接就判为更正。明确转向真人时选 to_other，多个解释同样合理时选 uncertain。更正后再次询问同一对象的同一问题，要求结合刚才的更正重新作答时，选 follow_up@ 并绑定包含更正内容的回合，即使本句重述了完整问题。纠正本轮回答不代表要求修改长期记忆。"
@@ -181,7 +186,7 @@ func (r GroupParticipationRequest) SystemPrompt() string {
 		roleChoices, _ := json.Marshal(roles)
 		choices = append(choices, []byte("。mention_roles 是对象（键是别名，值是角色），每项都必填，选项为 "+string(roleChoices)+"。")...)
 	}
-	instructions := r.Instructions + r.CorrectionInstructions() + r.HumanEvidenceReviewInstructions()
+	instructions := r.Instructions + r.TurnInstructions + r.CorrectionInstructions() + r.HumanEvidenceReviewInstructions()
 	if r.LeadingNameCall {
 		instructions += "\n" + LeadingNameCallEvidence
 	}

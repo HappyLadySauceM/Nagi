@@ -3299,3 +3299,67 @@ func TestGeneralTopicDoesNotSelectPersonalEvidence(t *testing.T) {
 		t.Fatal("topic triggered personal recall")
 	}
 }
+
+func TestGroupQuestionReadTools(t *testing.T) {
+	for _, tc := range []struct {
+		text          string
+		plain, public bool
+	}{
+		{"用一句话说明什么是素数。", true, false},
+		{"哈希表是什么意思？", true, false},
+		{"算一下 56 除以 7", true, false},
+		{"请联网查一下私有仓库的版本", false, false},
+		{"请联网查一下 Linux 官方最新稳定版本号。", false, true},
+		{"请联网查一下群里提到的发布会。", false, false},
+		{"请联网查事件经过并告诉我官方解释。", false, false},
+		{"请联网查 https://example.org 的官方公告", false, false},
+		{"你知道我喜欢吃什么吗？", false, false},
+		{"什么是我们群的暗号？", false, false},
+		{"今天的天气怎么样？", false, false},
+		{"那再查一下呢？", false, false},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.ReplyParticipation = true
+			task.Message.Text = tc.text
+			task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationRequired, ReplyStyle: intentdomain.ReplyStyleAnswerQuestion, InformationNeeds: []string{"task_context"}}
+			policies := enabledGroupPolicy()
+			for _, p := range policies {
+				p.ToolPermissions["web.search"] = true
+			}
+			rt := &fakeRuntime{text: "测试"}
+			if err := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, policies).ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if rt.calls != 1 || rt.req.PlainReply != tc.plain || rt.req.DisableTools != tc.plain || (rt.req.PublicSearchQuery != "") != tc.public || rt.req.ResourceToolsOnly == tc.plain {
+				t.Fatalf("plain=%v public=%v tools=%v", rt.req.PlainReply, rt.req.PublicSearchQuery != "", rt.req.ResourceToolsOnly)
+			}
+			if tc.public && rt.req.PublicSearchQuery != "Linux 官方 最新稳定版本号" {
+				t.Fatal("identity appended to search input")
+			}
+			task.ReplyPlan.CapabilityNeeds = []string{"media"}
+			if plain, public := narrowReadTools(task); plain || public != "" {
+				t.Fatal("media lost")
+			}
+		})
+	}
+}
+
+func TestDeniedReleaseSearchDoesNotFallbackToPrivateTools(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "请联网查询 Example 官方最新版本。"
+	task.ReplyParticipation = true
+	task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationRequired, ReplyStyle: intentdomain.ReplyStyleAnswerQuestion}
+	policies := memoryReadGroupPolicy()
+	for _, p := range policies {
+		p.ToolPermissions["web.search"] = false
+		p.ToolPermissions["memory.search"] = true
+	}
+	rt := &fakeRuntime{text: "无法核实。"}
+	if err := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, policies).ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rt.calls != 1 || !rt.req.DisableTools || rt.req.ResourceToolsOnly || rt.req.PublicSearchQuery != "" {
+		t.Fatal("unexpected search fallback")
+	}
+}
