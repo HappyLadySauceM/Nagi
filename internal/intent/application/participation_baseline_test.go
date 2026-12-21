@@ -11,16 +11,16 @@ import (
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
-// V1 固定设计 §9.3 中的失败路径。修复时把对应的当前值换成目标断言。
+// V1 对照设计 §9.3 的固定输入，寻址已切换为目标断言。
 func TestParticipationBaselineV1Address(t *testing.T) {
 	long := strings.Repeat("背景。", 100)
 	for _, tc := range []struct {
 		id, text, action string
-		current, target  domain.Decision
+		target           domain.Decision
 	}{
-		{"A01", long + "nagi，你怎么看？", "new_to_bot", domain.DecisionSilent, domain.DecisionReply},
-		{"A02", "nagi，帮我看一下。" + long + "不用回答了，我改问王小明怎么配置？", "to_other", domain.DecisionReply, domain.DecisionSilent},
-		{"A04", "nagi 昨天说了什么？", "", domain.DecisionReply, domain.DecisionSilent},
+		{"A01", long + "nagi，你怎么看？", "new_to_bot", domain.DecisionReply},
+		{"A02", "nagi，帮我看一下。" + long + "不用回答了，我改问王小明怎么配置？", "to_other", domain.DecisionSilent},
+		{"A04", "nagi 昨天说了什么？", "", domain.DecisionSilent},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			now := time.Unix(1700000000, 0)
@@ -44,8 +44,36 @@ func TestParticipationBaselineV1Address(t *testing.T) {
 				}
 			}
 			rule := domain.EvaluateParticipationRules(in, cls, ParticipationMetadata(in))
-			if rule.Action != tc.current {
-				t.Fatalf("got %s, baseline %s, target %s", rule.Action, tc.current, tc.target)
+			if rule.Action != tc.target {
+				t.Fatalf("got %s, target %s", rule.Action, tc.target)
+			}
+		})
+	}
+}
+
+func TestParticipationAddressOnFailure(t *testing.T) {
+	long := strings.Repeat("上下文。", 400)
+	for _, tc := range []struct {
+		name     string
+		segments []ob.Segment
+		want     domain.Decision
+	}{
+		{"尾部点名", []ob.Segment{ob.Text(long), ob.Text("nagi，你怎么看？")}, domain.DecisionReply},
+		{"末尾改问真人", []ob.Segment{ob.Text("nagi，帮我看看。" + long), ob.Text("算了，改问小陈")}, domain.DecisionSilent},
+		{"跨图片", []ob.Segment{ob.Text("na"), {Type: ob.SegImage}, ob.Text("gi，你怎么看？")}, domain.DecisionSilent},
+		{"引用原文", []ob.Segment{ob.Text(long + "“nagi，你怎么看？”")}, domain.DecisionSilent},
+		{"提及后致谢", []ob.Segment{ob.At(22), ob.Text(" 谢谢！")}, domain.DecisionSilent},
+		{"点名后致谢", []ob.Segment{ob.Text("nagi，谢谢！")}, domain.DecisionSilent},
+		{"提问附带致谢", []ob.Segment{ob.At(22), ob.Text(" 怎么处理？谢谢")}, domain.DecisionReply},
+		{"多人提及", []ob.Segment{ob.At(22), ob.At(23), ob.Text(" 怎么处理？")}, domain.DecisionSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := domain.Input{GroupParticipation: true, CallIdentity: &domain.CallIdentity{BotID: 22, CallName: "nagi"},
+				Task:   domain.Task{BotID: 22, TargetID: 91, Kind: "group", Segments: tc.segments, Message: domain.Message{SenderID: 44}},
+				Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased}}
+			rule := domain.EvaluateParticipationRules(in, domain.Unavailable("participation_timeout", 1, 0), ParticipationMetadata(in))
+			if rule.Action != tc.want {
+				t.Fatalf("got %+v, want %s", rule, tc.want)
 			}
 		})
 	}

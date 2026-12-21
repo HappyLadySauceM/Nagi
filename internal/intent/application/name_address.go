@@ -13,6 +13,8 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
+var closingOnly = regexp.MustCompile(`(?i)^[\s\x1f，,。！!]*(?:谢谢(?:你|啦|了)?|多谢|辛苦了|不用(?:再)?(?:回|答|回复|回答)(?:了)?|算了|再见|拜拜|thanks)[。！!~～\s]*$`)
+
 var (
 	groupNameQuestion = regexp.MustCompile(`^(?:大家|各位|群友|群里|有人|有谁|谁).*(?:知道|清楚|了解|听说|认识|见过|看到|说说|问问)`)
 	nameReferenceLead = regexp.MustCompile(`(?:关于|听说|据说|转述|记得|知道|认识|见过|看到|找过|问过|问了|提到|讨论|说|认为|让)(?:了|一下)?$`)
@@ -30,15 +32,17 @@ var (
 	projectionMarkers = strings.NewReplacer("\x1e", " ", "\x1f", " ")
 )
 
+// Scan the original segments independently of the model's text budget.
+// 按原段扫描寻址证据，模型窗口单独裁剪。
 func participationNameText(message domain.Message, botID int64) string {
 	if len(message.Segments) == 0 {
-		return projectionMarkers.Replace(shadowClip(message.Text, shadowTextLimit+1))
+		return projectionMarkers.Replace(message.Text)
 	}
 	var text strings.Builder
 	for _, segment := range message.Segments {
 		switch segment.Type {
 		case ob.SegText:
-			text.WriteString(projectionMarkers.Replace(shadowClip(segment.Data["text"], shadowTextLimit+1)))
+			text.WriteString(projectionMarkers.Replace(segment.Data["text"]))
 		case ob.SegAt:
 			id, err := strconv.ParseInt(segment.Data["qq"], 10, 64)
 			if err == nil && id > 0 && id != botID {
@@ -49,11 +53,23 @@ func participationNameText(message domain.Message, botID int64) string {
 		default:
 			text.WriteByte('\x1f')
 		}
-		if text.Len() > 4*shadowTextLimit {
-			break
-		}
 	}
 	return text.String()
+}
+
+func participationAddressSignals(in domain.Input) (called, reference, unsafeFallback bool) {
+	trigger := in.Task.Message
+	if len(in.Task.Segments) > 0 {
+		trigger.Segments = in.Task.Segments
+	}
+	body := participationNameText(trigger, in.Task.BotID)
+	address := inspectParticipationName(body, in.CallNames(), true)
+	if address.Reason == domain.AddressDirectName {
+		body = strings.TrimSpace(strings.ToLower(body))
+		body = strings.TrimPrefix(body, strings.ToLower(address.Name))
+	}
+	return address.Reason == domain.AddressDirectName, address.Reason == domain.AddressReference,
+		address.Reason == domain.AddressRedirect || closingOnly.MatchString(body)
 }
 
 func inspectParticipationName(text string, names map[string]string, recognizeGroupRedirect bool) domain.GroupNameAddress {

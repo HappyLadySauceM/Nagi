@@ -235,3 +235,15 @@ func (s *Service) BackfillInboundAttachments(ctx context.Context, botID, message
 	}
 	return repo.BackfillInboundAttachments(ctx, botID, messageID)
 }
+
+// GroupQuotesBefore returns only authorized targets of the stored group trigger.
+// GroupQuotesBefore 仅返回存储的群聊入站消息获准引用的目标。
+func (s *Service) GroupQuotesBefore(ctx context.Context, botID, groupID int64, conversationID string, rowID int64) ([]domain.Message, error) {
+	repo, ok := s.repo.(interface {
+		GroupQuotesBefore(context.Context, int64, int64, string, int64) ([]domain.Message, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("conversation: group quote lookup unavailable")
+	}
+	return repo.GroupQuotesBefore(ctx, botID, groupID, conversationID, rowID)
+}

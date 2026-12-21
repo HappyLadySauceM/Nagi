@@ -219,3 +219,65 @@ func TestContextHistoryPagesAndExcludesPeers(t *testing.T) {
 		t.Fatalf("got %+v: %v", rows, err)
 	}
 }
+
+func TestGroupQuotesRequireUniqueAuthorizedReceipt(t *testing.T) {
+	ctx := t.Context()
+	pool := dbtest.Open(t)
+	repo, err := NewRepo(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := time.Now().UnixMicro()
+	const groupID = 88
+	src, err := repo.Ingest(ctx, domain.IngestInput{BotID: bot, TargetID: groupID, SenderID: 9, Kind: domain.KindGroup, PlatformMessageID: 301, Text: "问题"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := src.ConversationID
+	t.Cleanup(func() {
+		for _, q := range []string{"DELETE FROM scope_policies WHERE bot_id=$1", "UPDATE messages SET outbound_id=NULL WHERE bot_id=$1", "DELETE FROM agent_outbound_messages WHERE bot_id=$1", "DELETE FROM message_jobs WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)", "DELETE FROM messages WHERE bot_id=$1", "DELETE FROM conversations WHERE bot_id=$1"} {
+			if _, err := pool.Exec(context.Background(), q, bot); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO scope_policies(bot_id,scope_type,scope_id,enabled,store_messages,allow_history_read) VALUES($1,'group',88,true,true,true)`, bot)
+	exec(`WITH sent AS (
+ INSERT INTO agent_outbound_messages(id,job_id,conversation_id,bot_id,sequence,text_content,status,target_kind,target_id,platform_message_id)
+ SELECT gen_random_uuid(),j.id,$1,$2,1,'答案','sent','group',88,-302
+ FROM message_jobs j JOIN messages m ON m.id=j.incoming_message_id WHERE m.conversation_id=$1 RETURNING id)
+ INSERT INTO messages(conversation_id,bot_id,sender_id,platform_message_id,direction,sent_status,created_at,text_content,segments,outbound_id)
+ SELECT $1,$2,$2,-302,'outgoing','sent',now()-interval '2 hours','答案','[]',id FROM sent`, conv, bot)
+	var trigger int64
+	if err := pool.QueryRow(ctx, `INSERT INTO messages(conversation_id,bot_id,sender_id,platform_message_id,direction,created_at,text_content,segments)
+ VALUES($1,$2,9,303,'incoming',now(),'继续','[{"type":"reply","data":{"id":"-302"}}]') RETURNING id`, conv, bot).Scan(&trigger); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		got, err := repo.GroupQuotesBefore(ctx, bot, groupID, conv, trigger)
+		if err != nil || len(got) != want || want == 1 && (got[0].PlatformMessageID != -302 || got[0].Text != "答案") {
+			t.Fatalf("got %+v err=%v want %d", got, err, want)
+		}
+	}
+	check(1)
+	exec("UPDATE scope_policies SET allow_history_read=false WHERE bot_id=$1", bot)
+	check(0)
+	exec("UPDATE scope_policies SET allow_history_read=true WHERE bot_id=$1", bot)
+	exec("UPDATE agent_outbound_messages SET status='unknown' WHERE bot_id=$1", bot)
+	check(0)
+	exec("UPDATE agent_outbound_messages SET status='sent' WHERE bot_id=$1", bot)
+	exec("UPDATE message_jobs SET source_recalled=true WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)", bot)
+	check(0)
+	exec("UPDATE message_jobs SET source_recalled=false WHERE incoming_message_id IN (SELECT id FROM messages WHERE bot_id=$1)", bot)
+	check(1)
+	exec(`INSERT INTO messages(conversation_id,bot_id,sender_id,platform_message_id,direction,created_at,text_content,segments)
+ VALUES($1,$2,10,-302,'incoming',now()-interval '1 hour','冲突','[]')`, conv, bot)
+	check(0)
+}

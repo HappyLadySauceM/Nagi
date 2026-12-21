@@ -58,8 +58,9 @@ type MetadataSignals struct {
 	// classifier.
 	// NameCalled 标记文本消息以配置的呼叫名开头（A02 直接称呼）：
 	// 这是确定性的召唤，不依赖分类器。
-	NameCalled        bool
-	NameReferenceOnly bool
+	NameCalled            bool
+	NameReferenceOnly     bool
+	UnsafeAddressFallback bool
 	// PrivateQuestion marks a private message carrying question evidence
 	// (question mark or 吗/么 suffix): ack/closing silencing must not apply.
 	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
