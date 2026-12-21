@@ -426,11 +426,26 @@ func (r *DecisionsRepo) withReplyDisclosure(ctx context.Context, task domain.Tas
 	if err := scope.LockPolicies(ctx, tx, false, scope.PolicyLockKey{BotID: task.BotID, Kind: task.Kind}); err != nil {
 		return err
 	}
-	if merged || len(shared) > 0 {
+	optional := task.ReplyPlan != nil && task.ReplyPlan.Participation == domain.ParticipationOptional
+	if merged || optional || len(shared) > 0 {
 		var conversation string
 		if err := tx.QueryRow(ctx, `SELECT id FROM conversations WHERE id=$1 AND bot_id=$2 AND kind=$3 AND target_id=$4 FOR SHARE`,
 			task.ConversationID, task.BotID, task.Kind, task.TargetID).Scan(&conversation); err != nil {
 			return err
+		}
+	}
+	if optional {
+		// Use the final send fence before spending a retrieval or generation slot as well.
+		// 取材、生成前也按首发时的让话规则核对新增消息和当前领取权。
+		var valid bool
+		if task.ClaimToken == "" {
+			return contracts.ErrReplyInputPolicyChanged
+		}
+		if err := tx.QueryRow(ctx, checkOpenGroupDeliverySQL, task.ConversationID, task.JobID, domain.ReasonOpenGroupReply, domain.GroupParticipationFreshness.Seconds(), task.ClaimToken).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return contracts.ErrReplyInputPolicyChanged
 		}
 	}
 	if merged {

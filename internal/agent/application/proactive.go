@@ -3,6 +3,7 @@ package application
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	agent "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	intent "github.com/HappyLadySauceM/Nagi/internal/intent/domain"
@@ -41,6 +42,9 @@ func proactiveMedia(task intent.Task, p scope.Policy) (bool, bool) {
 	if images+voices == 0 {
 		return false, !task.ReplyPlan.NeedsCapability("media")
 	}
+	if len(task.ReplyPlan.InformationNeeds) > 0 || voices > 0 && task.ReplyPlan.NeedsCapability("tool") {
+		return false, false
+	}
 	return images == 1, images+voices == 1 && task.ReplyPlan.SocialIntent != "playful" && p.AllowsProactiveRead(task.TargetID, "media")
 }
 
@@ -48,7 +52,32 @@ func proactiveAbstention(plan *intent.ReplyPlan, result agent.Result, materials 
 	if strings.TrimSpace(result.Text) == "" || strings.Contains(result.Text, "NAGI_SKIP") {
 		return "no_increment"
 	}
-	if len(result.ToolRuns) > 1 {
+	if plan.SocialIntent == "open_help_partial" {
+		normalize := func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsSpace(r) || unicode.IsPunct(r) {
+					return -1
+				}
+				return unicode.ToLower(r)
+			}, s)
+		}
+		answer := normalize(result.Text)
+		found := false
+		for _, m := range history {
+			if agent.PlannedMaterial(plan, m) != "partial_answer" || m.QuoteIdentityOnly || normalize(m.Text) == "" {
+				continue
+			}
+			found = true
+			if strings.Contains(normalize(m.Text), answer) {
+				return "no_increment"
+			}
+		}
+		if !found {
+			return "partial_missing"
+		}
+	}
+	if len(result.ToolRuns) > 1 && !(len(result.ToolRuns) == 2 && !plan.NeedsCapability("tool") &&
+		(result.ToolRuns[0].ToolID == "history.search" && result.ToolRuns[1].ToolID == "memory.search" || result.ToolRuns[1].ToolID == "history.search" && result.ToolRuns[0].ToolID == "memory.search")) {
 		return "budget_exceeded"
 	}
 	for _, run := range result.ToolRuns {

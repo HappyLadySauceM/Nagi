@@ -487,7 +487,7 @@ func (r *DecisionsRepo) CheckInteractionDelivery(ctx context.Context, tx *db.Tx,
 	if err != nil || !valid {
 		return valid, err
 	}
-	err = tx.QueryRow(ctx, checkOpenGroupDeliverySQL, conversationID, job, domain.ReasonOpenGroupReply, domain.GroupParticipationFreshness.Seconds()).Scan(&valid)
+	err = tx.QueryRow(ctx, checkOpenGroupDeliverySQL, conversationID, job, domain.ReasonOpenGroupReply, domain.GroupParticipationFreshness.Seconds(), "").Scan(&valid)
 	return valid, err
 }
 
@@ -500,7 +500,7 @@ const checkOpenGroupDeliverySQL = `WITH latest AS (
  WHERE run.job_id=$2 AND run.conversation_id=$1 AND run.state='completed' AND run.reply_started AND d.decision='reply'
  ORDER BY run.finished_at DESC, d.id DESC LIMIT 1
 )
-SELECT NOT EXISTS(SELECT 1 FROM latest WHERE reason_code=$3) OR EXISTS (
+SELECT ($5::text='' AND NOT EXISTS(SELECT 1 FROM latest WHERE reason_code=$3)) OR EXISTS (
  SELECT 1 FROM latest JOIN message_jobs j ON j.id=$2 AND NOT j.source_recalled
  JOIN messages cur ON cur.id=j.incoming_message_id AND cur.direction='incoming' AND cur.control_kind=''
  JOIN conversations c ON c.id=cur.conversation_id AND c.id=$1 AND c.kind='group' AND c.bot_id=cur.bot_id
@@ -510,7 +510,9 @@ SELECT NOT EXISTS(SELECT 1 FROM latest WHERE reason_code=$3) OR EXISTS (
   ORDER BY scope_id DESC LIMIT 1
  ) p ON p.enabled AND p.store_messages AND p.allow_history_read AND p.reply_mode='intent_based'
    AND p.scope_id=c.target_id AND p.allow_proactive
- WHERE latest.reason_code=$3 AND latest.input @> '{"Engine":{"AllowProactive":true}}'
+ WHERE latest.reason_code=$3
+  AND ($5::text='' OR (j.claim_token::text=$5 AND j.status='processing' AND j.lease_expires_at>clock_timestamp()))
+  AND latest.input @> '{"Engine":{"AllowProactive":true}}'
   AND cur.created_at>statement_timestamp()-make_interval(secs => $4)
   AND latest.input->'Policy' @> jsonb_build_object('Version',p.version,'ProactiveVersion',p.proactive_version,'AllowProactive',true)
   AND NOT EXISTS (SELECT 1 FROM intent_silences silence WHERE silence.bot_id=c.bot_id AND silence.conversation_id=c.id

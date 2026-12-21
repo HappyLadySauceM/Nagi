@@ -317,7 +317,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	toolsConfig.ExecuteSequentially = true
 	exposed := 0
 	credentialTools := false
-	if req.PublicSearchQuery != "" && req.ResourceToolsOnly && req.Kind == "group" && !req.Proactive && !req.PlainReply && !req.DisableTools && !hasImages && r.cfg.Tools != nil {
+	if req.PublicSearchQuery != "" && req.ResourceToolsOnly && req.Kind == "group" && req.Proactive == hasImages && !req.PlainReply && !req.DisableTools && r.cfg.Tools != nil {
 		evidence, err := publicEvidence(runCtx, req, r.cfg.Tools(runCtx, req))
 		if err != nil {
 			return contracts.Result{}, err
@@ -372,7 +372,16 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 		}, BeforeChatModel: func(ctx context.Context, state *adk.ChatModelAgentState) error {
 			// A completed web search must not lead to another public reasoning loop.
 			// 完成公开检索后仅保留其他获准的资料入口。
-			if req.ResourceToolsOnly && slices.ContainsFunc(state.Messages, func(msg *einoschema.Message) bool {
+			if req.Proactive {
+				for _, msg := range state.Messages {
+					if msg.Role != einoschema.Tool {
+						continue
+					}
+					state.ToolInfos = slices.DeleteFunc(slices.Clone(state.ToolInfos), func(info *einoschema.ToolInfo) bool {
+						return msg.ToolName == "web_search" || info.Name == "web_search" || info.Name == msg.ToolName
+					})
+				}
+			} else if req.ResourceToolsOnly && slices.ContainsFunc(state.Messages, func(msg *einoschema.Message) bool {
 				return msg.Role == einoschema.Tool && msg.ToolName == "web_search"
 			}) {
 				state.ToolInfos = slices.DeleteFunc(slices.Clone(state.ToolInfos), func(info *einoschema.ToolInfo) bool { return info.Name == "web_search" })

@@ -92,11 +92,11 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 	}
 	fieldInstructions := map[string]string{
 		"memory_category":        "按问题所允许的答案范围分类，不根据可能找到的资料推断范围。以本轮问题为准，只有已绑定同一请求的续问才沿用原范围。",
-		"action":                 "选择当前交谈动作。核对谁在对谁说话、真正待办的是哪件事、当前最后一处分句是什么。只有实际回应待补材料或承诺时才选 answer@。缺少焦点标注时仍要读原来的机器人答复。listener_only 是已答过的寒暄，只能帮助确定听者。短暂插话不算取消旧事；明确改问他人优先。新题可沿用同一发言者五分钟内有效交谈的听者，短答或图片也如此。只有已送达且有效的 invitation 可选 social_return@。",
+		"action":                 "选择当前交谈动作。向不特定群友求助、征求补充或询问公开资料选 to_group。只有能指出具体真人收话人时才选 to_other。核对谁在对谁说话、真正待办的是哪件事、当前最后一处分句是什么。只有实际回应待补材料或承诺时才选 answer@。缺少焦点标注时仍要读原来的机器人答复。listener_only 是已答过的寒暄，只能帮助确定听者。短暂插话不算取消旧事；明确改问他人优先。新题可沿用同一发言者五分钟内有效交谈的听者，短答或图片也如此。只有已送达且有效的 invitation 可选 social_return@。",
 		"previous_task_effect":   "旧任务应保留、暂缓、确认完成、取消还是转交？结束、取消、转交及暂停需要用户的明确证据。新需求可以与结束旧事并存。不要取消或转交本句仍要继续处理的同一任务。",
 		"previous_task_progress": "在当前发言到达前，机器人是否仍欠同一参与者后续工作？没有标注仍按原回复判断，明确等材料或承诺下一步才选择 awaiting_input。",
 		"task_effect_evidence":   "选择明确请求暂停、结束、取消、转交的原话消息 ID。只有发言者自己在任务开始后的原话才有效。单纯致谢、另起一件事或没有证据时选择 none。",
-		"social_intent":          "识别社交目的。真人已答一部分且确有可补内容时选 open_help_partial，并在 refs 指出真人答案。真人已答全、内容重复、无法可靠帮忙或只是礼貌收尾时选 none。playful 要有适合接话的空位。已回应倾听且发言人还在讲、没有新请求时选 listen_continuation。",
+		"social_intent":          "识别社交目的。闲聊式调查、反问、转述、炫耀、已解决的问题均选 none，不算求助或玩笑邀约。真人已答一部分且确有可补内容时选 open_help_partial，并在 refs 指出真人答案。真人已答全、内容重复、无法可靠帮忙或只是礼貌收尾时选 none。playful 要有适合接话的空位。已回应倾听且发言人还在讲、没有新请求时选 listen_continuation。",
 		"memory_action":          "识别当前人物是否向机器人查询、要求记住或纠正记忆。提到过去只作为背景时选择 none。",
 		"control":                "识别明确向机器人提出的控制意图。",
 	}

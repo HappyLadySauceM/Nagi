@@ -582,6 +582,15 @@ func TestV4OptionalParticipationNeedsAnOpeningAndAuthority(t *testing.T) {
 		{name: "open help", social: "open_help", reason: domain.ReasonOpenGroupReply},
 		{name: "room for a joke", social: "playful", reason: domain.ReasonOpenGroupReply},
 		{name: "help missing a detail", social: "open_help_partial", reason: domain.ReasonOpenGroupReply, overrides: map[string]any{"refs": []string{"m4", "m3"}}},
+		{name: "reported question", social: "open_help", reason: domain.ReasonNoResponseNeeded, prepare: func(w *RelationShadowInput, _ *domain.Input) {
+			w.Messages[3].Text = "公告里写的是“有人能帮忙吗？”"
+		}},
+		{name: "independent question", social: "open_help", reason: domain.ReasonOpenGroupReply, prepare: func(w *RelationShadowInput, _ *domain.Input) {
+			w.Messages[3].Text = "有人知道“超时”怎么解决吗？"
+		}},
+		{name: "stale answer", social: "open_help_partial", reason: domain.ReasonNoResponseNeeded, overrides: map[string]any{"refs": []string{"m4", "m3"}}, prepare: func(w *RelationShadowInput, _ *domain.Input) {
+			w.Messages[3].AtMS = participationAddressAge.Milliseconds()
+		}},
 		{name: "partial answer without proof", social: "open_help_partial", reason: domain.ReasonNoResponseNeeded},
 		{name: "disabled group", social: "open_help", reason: domain.ReasonProactiveDisabled, prepare: func(_ *RelationShadowInput, in *domain.Input) {
 			in.Policy.AllowProactive = false
@@ -1229,5 +1238,25 @@ func TestUnplacedHumanMentionRequiresRecentSpeakerEvidence(t *testing.T) {
 		if got := verifiedParticipationAddress(w, 3, wire); got.other != tc.other {
 			t.Fatalf("%s: %+v", tc.text, got)
 		}
+	}
+}
+
+func TestOpenPreferenceNeedsVerifiedReferentAndGrant(t *testing.T) {
+	w := participationTestWindow()
+	w.subjectUsers = map[string]int64{"member_1": 1, "member_2": 2}
+	w.Messages[3].Text = "大家知道 member_2 喜欢吃什么？"
+	w.Messages[3].QQ.Mentions = []string{"member_2"}
+	cls := ParseGroupParticipation(w, v4Answer("m4", "to_group", map[string]any{"social_intent": "open_help", "memory_category": "general", "memory_subjects": []string{}, "mention_roles": map[string]string{"member_2": "referent"}}))
+	p := domain.PlanReply(domain.DecisionReply, cls.GroupParticipation)
+	if p.Participation != domain.ParticipationOptional || len(p.MemorySubjects) != 1 || p.MemorySubjects[0].UserID != 2 {
+		t.Fatalf("%+v", cls.GroupParticipation)
+	}
+	policy := scope.Policy{ScopeType: scope.ScopeGroup, ScopeID: 700, Enabled: true, AllowProactive: true, ReplyMode: scope.ModeIntentBased, StoreMessages: true, AllowHistoryRead: true, AllowMemoryRead: true, ToolPermissions: map[string]bool{"qq.reply.current": true, "proactive.personal_memory": true}}
+	if !p.ProactiveReadsAllowed(policy, 700, 1) || p.ProactiveReadsAllowed(policy, 700, 2) {
+		t.Fatal("invalid subject grant")
+	}
+	delete(policy.ToolPermissions, "proactive.personal_memory")
+	if p.ProactiveReadsAllowed(policy, 700, 1) {
+		t.Fatal("missing proactive grant")
 	}
 }

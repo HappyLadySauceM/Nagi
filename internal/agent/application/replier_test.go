@@ -3078,7 +3078,7 @@ func TestProactiveLookupRequiresLiveGrantAndEvidence(t *testing.T) {
 		name string
 		send bool
 	}{
-		{"success", true}, {"no_permission", false}, {"no_result", false}, {"failed", false}, {"toggle", false}, {"skip", false},
+		{"success", true}, {"image", true}, {"image_only", false}, {"image_denied", false}, {"no_permission", false}, {"no_result", false}, {"failed", false}, {"toggle", false}, {"skip", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			task := groupTaskForAgent()
@@ -3104,8 +3104,20 @@ func TestProactiveLookupRequiresLiveGrantAndEvidence(t *testing.T) {
 			}
 			sender := &fakeSender{}
 			r := newReplier(t, runtime, sender, &fakeRecorder{}, policies)
+			if strings.HasPrefix(tc.name, "image") {
+				p.ToolPermissions["proactive.media"] = tc.name != "image_denied"
+				task.Message.Text = "联网查Secret官方最新版本"
+				task.Segments = []obdomain.Segment{obdomain.Image("private")}
+				if tc.name != "image_only" {
+					task.Segments = append(task.Segments, obdomain.Text("联网查Linux官方最新版本"))
+				}
+				r.media = &replyMediaFixture{result: []media.Part{{Base64: "YWJj"}}}
+			}
 			if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "image" && (runtime.req.PublicSearchQuery != "Linux 官方 最新版本" || !runtime.req.PermissionOverrides["web.search"]) {
+				t.Fatal("expected independent public text query")
 			}
 			if (len(sender.group) > 0) != tc.send || tc.name == "no_permission" && runtime.calls != 0 {
 				t.Fatalf("sent=%d calls=%d", len(sender.group), runtime.calls)
@@ -3187,7 +3199,7 @@ func TestBoundQuestionKeepsOnlyAuthorizedReadTools(t *testing.T) {
 
 func TestOpenHelpDiscoversOneAuthorizedSource(t *testing.T) {
 	for _, id := range []string{"web.search", "history.search", "memory.search"} {
-		for _, mode := range []string{"ok", "empty", "revoked", "multiple"} {
+		for _, mode := range []string{"ok", "empty", "revoked", "multiple", "pair", "pair_denied"} {
 			t.Run(id+"/"+mode, func(t *testing.T) {
 				task := groupTaskForAgent()
 				task.ReplyParticipation = true
@@ -3206,6 +3218,14 @@ func TestOpenHelpDiscoversOneAuthorizedSource(t *testing.T) {
 					rt.toolRuns[0].Bytes = 0
 				case "revoked":
 					rt.onRun = func(agentcontracts.Request) { p.ToolPermissions[grant] = false; policies[key] = p }
+				case "pair", "pair_denied":
+					other := "history.search"
+					if id == other {
+						other = "memory.search"
+					}
+					p.ToolPermissions[other] = true
+					p.ToolPermissions["proactive."+agentcontracts.ProactiveSource(other)] = mode == "pair"
+					rt.toolRuns = append(rt.toolRuns, agentcontracts.ToolRun{ToolID: other, Status: "ok", Bytes: 15})
 				case "multiple":
 					rt.toolRuns = append(rt.toolRuns, rt.toolRuns[0])
 				}
@@ -3214,7 +3234,7 @@ func TestOpenHelpDiscoversOneAuthorizedSource(t *testing.T) {
 				if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
 					t.Fatal(err)
 				}
-				if !rt.req.ProactiveDiscovery || !rt.req.ResourceToolsOnly || rt.req.DisableTools || rt.req.AllowMemoryWrite || rt.req.OnText != nil || (len(sender.group) == 1) != (mode == "ok") {
+				if !rt.req.ProactiveDiscovery || !rt.req.ResourceToolsOnly || rt.req.DisableTools || rt.req.AllowMemoryWrite || rt.req.OnText != nil || (len(sender.group) == 1) != (mode == "ok" || mode == "pair" && id != "web.search") {
 					t.Fatalf("discovery=%v sent=%d", rt.req.ProactiveDiscovery, len(sender.group))
 				}
 			})
@@ -3361,5 +3381,19 @@ func TestDeniedReleaseSearchDoesNotFallbackToPrivateTools(t *testing.T) {
 	}
 	if rt.calls != 1 || !rt.req.DisableTools || rt.req.ResourceToolsOnly || rt.req.PublicSearchQuery != "" {
 		t.Fatal("unexpected search fallback")
+	}
+}
+
+func TestPartialAnswerRequiresNewEvidence(t *testing.T) {
+	plan := &intentdomain.ReplyPlan{SocialIntent: "open_help_partial", TaskMaterials: []intentdomain.ReplyMaterial{{MessageID: 112, SenderID: 20, Role: "partial_answer"}}}
+	history := []intentdomain.Message{{MessageID: 112, SenderID: 20, Text: "先创建项目。"}}
+	for _, tc := range []struct {
+		answer string
+		count  int
+		want   string
+	}{{"先创建项目！", 1, "no_increment"}, {"再打包", 0, "partial_missing"}, {"再打包", 1, ""}} {
+		if got := proactiveAbstention(plan, agentcontracts.Result{Text: tc.answer}, agentcontracts.ReplyMaterials{}, history[:tc.count], ""); got != tc.want {
+			t.Fatalf("got %s want %s", got, tc.want)
+		}
 	}
 }

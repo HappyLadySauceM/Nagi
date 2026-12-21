@@ -269,6 +269,9 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 				// effect inside a running turn.
 				// 这里同样重新读取配置：撤销权限对进行中的回合立即生效。
 				latest := settings.Settings()
+				if req.Proactive && intentcontracts.CheckReplyPlan(ctx) != nil {
+					return fmt.Errorf("proactive request superseded")
+				}
 				if req.Proactive && (len(fresh) == 0 || fresh[0] == nil) {
 					return fmt.Errorf("proactive authorization unavailable")
 				}
@@ -305,8 +308,10 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		// 调用预算按单次运行计算，并由模型可调用的全部工具共享。
 		var calls atomic.Int64
 		var internalRead atomic.Bool
+		var proactiveReads atomic.Uint32
 		budget := int64(live.Agent.MaxToolCalls)
-		if req.Proactive || req.PublicSearchQuery != "" {
+		pair := req.ProactiveDiscovery && req.PermissionOverrides["proactive.history"] && req.PermissionOverrides["proactive.group_memory"] && req.AllowHistoryRead && req.AllowMemoryRead
+		if req.Proactive && !pair || req.PublicSearchQuery != "" {
 			budget = 1
 		}
 		if req.ResourceToolsOnly && (budget <= 0 || budget > 2) {
@@ -394,7 +399,20 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 					}
 				}
 				callNumber := calls.Add(1)
-				if budget > 0 && callNumber > budget {
+				duplicate := false
+				if req.Proactive {
+					// Web is exclusive. Each internal source owns one slot.
+					// 公开搜索独占预算，两类内部来源各占一位。
+					mask := uint32(3)
+					switch registered.Descriptor.ID {
+					case pluginscontracts.HistorySearchToolID:
+						mask = 1
+					case pluginscontracts.MemorySearchToolID:
+						mask = 2
+					}
+					duplicate = proactiveReads.Or(mask)&mask != 0
+				}
+				if duplicate || budget > 0 && callNumber > budget {
 					if scope.Record != nil {
 						scope.Record(pluginscontracts.ToolRun{ToolID: registered.Descriptor.ID, Status: pluginsapp.StatusDenied, ErrorCode: "tool_call_budget"})
 					}
