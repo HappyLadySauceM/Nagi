@@ -877,6 +877,38 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		}
 	})
 
+	t.Run("stop closes only the authorized version and cannot be repeated", func(t *testing.T) {
+		const sender = int64(1203)
+		old := start(ingest("group", group, sender, "排查问题"), domain.GroupParticipationResult{Relation: domain.GroupRelationDirected, TaskScope: "new_request"})
+		_, _ = deliver(old, "final", "请提供日志", outbound.StatusSent, outboundcontracts.InteractionFocus{Kind: "material", Anchor: "日志", ExpectedSlots: []string{"日志"}})
+		must(jobs.CompleteJob(ctx, old.JobID, old.ClaimToken))
+		next := ingest("group", group, sender, "停止这个任务")
+		window := read(next)
+		if len(window) != 1 {
+			t.Fatalf("initial task: %+v", window)
+		}
+		target := bind(window[0])
+		stop := domain.GroupParticipationResult{Action: "ack", Relation: domain.GroupRelationNoResponse, SemanticControl: domain.ControlStopTask,
+			PreviousTaskEffect: domain.PreviousTaskEffect{Effect: "cancel", CandidateID: "t1"}, TaskEffectTarget: target, Closure: target}
+		_, _ = decision(next, stop, domain.DecisionSilent, domain.ReasonNoResponseNeeded)
+		next = ingest("group", group, sender, "停止这个任务")
+		if got := read(next); len(got) != 1 || got[0].Expired {
+			t.Fatalf("unauthorized stop: %+v", got)
+		}
+		_, _ = decision(next, stop, domain.DecisionSilent, domain.ReasonStopRequested)
+		retry := ingest("group", group, sender, "再停止一次")
+		_, _ = decision(retry, stop, domain.DecisionSilent, domain.ReasonStopRequested)
+		got := read(ingest("group", group, sender, "接下来呢"))
+		if len(got) != 1 || !got[0].Expired || got[0].TaskState != contracts.InteractionCancelled {
+			t.Fatalf("after stop: %+v", got)
+		}
+		var count int
+		must(pool.QueryRow(ctx, `SELECT count(*) FROM intent_interaction_turns t,jsonb_array_elements(t.transitions) x WHERE t.source_message_id=$1 AND x->>'Reason'='task_cancelled'`, old.Message.RowID).Scan(&count))
+		if count != 1 {
+			t.Fatalf("cancel transitions=%d", count)
+		}
+	})
+
 	t.Run("a transferred task can close while a different request is sent", func(t *testing.T) {
 		const sender = int64(203)
 		old := start(ingest("group", group, sender, "帮我看看服务为什么报错"),

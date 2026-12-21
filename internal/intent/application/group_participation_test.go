@@ -243,7 +243,7 @@ func TestV4OldTaskEffectAndNewActionAreIndependent(t *testing.T) {
 		{"to_other", "transfer", "m4", domain.GroupRelationOther, true},
 		{"to_group", "cancel", "m4", domain.GroupRelationNoResponse, true},
 		{"new_to_bot", "cancel", "m4", domain.GroupRelationDirected, true},
-		{"revise@t2", "cancel", "m4", domain.GroupRelationNoResponse, true},
+		{"revise@t2", "cancel", "m4", domain.GroupRelationNoResponse, false},
 		{"to_other", "transfer", "none", domain.GroupRelationOther, false},
 		{"to_other", "transfer", "m1", domain.GroupRelationOther, false},
 	} {

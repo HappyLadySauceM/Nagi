@@ -213,6 +213,9 @@ func recordInteractionDecision(ctx context.Context, tx liveWriter, conversationI
 	if !d.Snapshot.Input.GroupParticipation || !d.Snapshot.Input.IntentAsked || p == nil || p.Status != "complete" {
 		return nil
 	}
+	if p.SemanticControl == domain.ControlStopTask && (d.ReasonCode != domain.ReasonStopRequested || d.Decision != domain.DecisionSilent || p.PreviousTaskEffect.Effect != "cancel") {
+		return nil
+	}
 	target, reason := p.TaskEffectTarget, ""
 	switch p.PreviousTaskEffect.Effect {
 	case "pause":

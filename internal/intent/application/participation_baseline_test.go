@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,12 @@ func TestParticipationAddressOnFailure(t *testing.T) {
 }
 
 func TestParticipationBaselineV1Task(t *testing.T) {
-	for _, tc := range []struct{ id, text, action, status, current, target string }{
-		{"T01", "停止这个任务", "ack", "not_needed", "keep", "cancel"},
-		{"T02", "继续上个问题", "follow_up@t2", "timeout", "cancel", "keep"},
-		{"T03", "我以前说过什么？", "new_to_bot", "applied", "cancel", "keep"},
+	for _, tc := range []struct{ id, text, action, status, target string }{
+		{"T01", "停止这个任务", "ack", "not_needed", "cancel"},
+		{"T02", "继续上个问题", "follow_up@t2", "timeout", "keep"},
+		{"T02-unavailable", "继续上个问题", "follow_up@t2", "unavailable", "keep"},
+		{"T02-repeat", "继续上个问题", "follow_up@t2", "rejected", "keep"},
+		{"T03", "我以前说过什么？", "new_to_bot", "rejected", "keep"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			w := participationTestWindow()
@@ -102,7 +105,12 @@ func TestParticipationBaselineV1Task(t *testing.T) {
 				first = v4Answer("m4", tc.action, map[string]any{"memory_action": "recall", "mention_roles": f["mention_roles"], "memory_category": "general", "memory_subjects": []string{}})
 			}
 			cls, a, err := RunDialogueParticipation(w, func() ([]byte, error) { return first, nil }, func(ParticipationReview) ([]byte, error) {
-				if tc.id == "T03" {
+				switch tc.id {
+				case "T02-repeat":
+					return first, nil
+				case "T02-unavailable":
+					return nil, errors.New("unavailable")
+				case "T03":
 					return v4Answer("m4", tc.action, f), nil
 				}
 				return nil, context.DeadlineExceeded
@@ -111,8 +119,46 @@ func TestParticipationBaselineV1Task(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := cls.GroupParticipation
-			if p == nil || a.ReviewStatus != tc.status || p.PreviousTaskEffect.Effect != tc.current || (p.Closure != nil) != (tc.current == "cancel") {
-				t.Fatalf("review=%s participation=%+v baseline=%s target=%s", a.ReviewStatus, p, tc.current, tc.target)
+			if strings.HasPrefix(tc.id, "T02") && p != nil && (p.Binding != nil || p.Participation != domain.ParticipationSilent || p.TaskEffectTarget != nil) {
+				t.Fatalf("unresolved task advanced: %+v", p)
+			}
+			if p == nil || a.ReviewStatus != tc.status || p.PreviousTaskEffect.Effect != tc.target || (p.Closure != nil) != (tc.target == "cancel") {
+				t.Fatalf("review=%s participation=%+v target=%s", a.ReviewStatus, p, tc.target)
+			}
+		})
+	}
+}
+
+func TestTaskConflictCannotRedirectToPending(t *testing.T) {
+	w := participationTestWindow()
+	w.Messages[2].Sender = "member_1"
+	w.PendingRequestID = "m3"
+	w.Messages[3].QQ.Mentions = []string{"agent"}
+	w.Messages[3].Text = "继续上个问题"
+	f := map[string]any{
+		"task_effect_evidence": "m4",
+		"previous_task_effect": domain.PreviousTaskEffect{Effect: "cancel", CandidateID: "t2"},
+		"mention_roles":        map[string]string{"agent": "addressee"},
+	}
+	f["memory_category"] = "general"
+	f["memory_subjects"] = []string{}
+	initial := v4Answer("m4", "follow_up@t2", f)
+	for _, tc := range []struct{ name, action, effect, veto string }{
+		{"换任务取消", "ack", "cancel", "task_effect_conflict"},
+		{"换任务推进", "revise@pending", "keep", "task_target_out_of_scope"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := map[string]any{"mention_roles": f["mention_roles"]}
+			fields["memory_category"] = "general"
+			fields["memory_subjects"] = []string{}
+			if tc.effect == "cancel" {
+				fields["previous_task_effect"] = domain.PreviousTaskEffect{Effect: "cancel", CandidateID: "pending"}
+				fields["task_effect_evidence"] = "m4"
+			}
+			cls, a, err := RunDialogueParticipation(w, func() ([]byte, error) { return initial, nil }, func(ParticipationReview) ([]byte, error) { return v4Answer("m4", tc.action, fields), nil })
+			p := cls.GroupParticipation
+			if err != nil || a.ReviewVeto != tc.veto || p == nil || p.PendingRequestBound || p.TaskEffectTarget != nil || p.Binding != nil || p.Participation != domain.ParticipationSilent {
+				t.Fatalf("veto=%s status=%s err=%v p=%+v", a.ReviewVeto, a.ReviewStatus, err, p)
 			}
 		})
 	}
