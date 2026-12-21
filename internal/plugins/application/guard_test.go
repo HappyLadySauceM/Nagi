@@ -240,3 +240,29 @@ func TestGuardReauthorizesEachInvocation(t *testing.T) {
 		t.Fatalf("revoked call executed: calls=%d out=%q err=%v", calls, out, err)
 	}
 }
+
+func TestResourceReadReusesOnlyAuthorizedResults(t *testing.T) {
+	s := testScope()
+	s.ResourceToolsOnly = true
+	calls, checks := 0, 0
+	s.Reauthorize = func(context.Context, contracts.ToolDescriptor) error {
+		checks++
+		if checks == 3 {
+			return context.Canceled
+		}
+		return nil
+	}
+	invoke := Guard(s, readOnly("web.search", ""), func(context.Context, string) (string, error) {
+		calls++
+		return "evidence", nil
+	})
+	for i := 0; i < 3; i++ {
+		out, err := invoke(t.Context(), `{"query":"a"}`)
+		if err != nil || (out == "evidence") != (i < 2) {
+			t.Fatalf("call %d: %s %v", i, out, err)
+		}
+	}
+	if _, err := invoke(t.Context(), `{"query":"b"}`); err != nil || calls != 2 || checks != 4 {
+		t.Fatal(calls, checks, err)
+	}
+}

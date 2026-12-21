@@ -382,3 +382,15 @@ func ValidateRunReads(ctx context.Context) error {
 	}
 	return nil
 }
+
+// TrackSourceCheck revalidates non-memory evidence with the rest of the draft.
+// TrackSourceCheck 将历史原话、附件等来源的复查绑定到当前草稿。
+func TrackSourceCheck(ctx context.Context, check func(context.Context) error) {
+	reads, _ := ctx.Value(runReadsKey{}).(*RunReads)
+	if reads == nil || check == nil {
+		return
+	}
+	reads.mu.Lock()
+	defer reads.mu.Unlock()
+	reads.checks = append(reads.checks, check)
+}

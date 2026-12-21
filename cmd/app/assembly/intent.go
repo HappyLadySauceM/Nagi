@@ -11,6 +11,7 @@ import (
 	models "github.com/HappyLadySauceM/Nagi/internal/models/contracts"
 	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -217,7 +218,7 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		// 脱敏由守卫在实际执行凭证工具时触发；仅凭授予集合不应静音会话。
 		var replyStopped atomic.Bool
 		scope := pluginsapp.Scope{
-			MessageID: req.MessageID, AllowHistoryRead: req.AllowHistoryRead, AllowMemoryRead: req.AllowMemoryRead, AllowMemoryWrite: req.AllowMemoryWrite,
+			ResourceToolsOnly: req.ResourceToolsOnly, MessageID: req.MessageID, AllowHistoryRead: req.AllowHistoryRead, AllowMemoryRead: req.AllowMemoryRead, AllowMemoryWrite: req.AllowMemoryWrite,
 			BotID:          req.BotID,
 			JobID:          req.JobID,
 			ClaimToken:     req.ClaimToken,
@@ -278,7 +279,7 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 				if err != nil {
 					return err
 				}
-				if req.Proactive && (current.Version != req.PolicyVersion || current.ProactiveVersion != req.ProactiveVersion || !current.AllowsProactiveRead(req.TargetID, descriptor.ID)) {
+				if req.Proactive && (current.Version != req.PolicyVersion || current.ProactiveVersion != req.ProactiveVersion || !current.AllowsProactiveRead(req.TargetID, agentcontracts.ProactiveSource(descriptor.ID))) {
 					return fmt.Errorf("proactive authorization revoked")
 				}
 				if !current.Enabled || current.ReplyMode == scopedomain.ModeObserveOnly {
@@ -313,10 +314,24 @@ func buildToolsResolver(settings *settingsapp.Provider, registry *pluginsapp.Reg
 		}
 		wrapped := make([]pluginscontracts.RegisteredTool, 0, len(visible))
 		for _, registered := range visible {
-			if req.Proactive && (!req.ResourceToolsOnly || registered.Descriptor.ID != "web.search" || !req.PermissionOverrides["proactive.web.search"]) {
-				continue
+			if req.Proactive {
+				id := registered.Descriptor.ID
+				source := agentcontracts.ProactiveSource(id)
+				if !req.ResourceToolsOnly || source == "" || !req.PermissionOverrides["proactive."+source] || !req.ProactiveDiscovery && id != "web.search" {
+					continue
+				}
+				if id == pluginscontracts.MemorySearchToolID {
+					registered.Descriptor.Description = "仅查询本群公开约定。subject 只允许 conversation。"
+				}
 			}
 			if req.ResourceToolsOnly {
+				if registered.Descriptor.ID == pluginscontracts.HistorySearchToolID {
+					registered.Descriptor.Parameters = maps.Clone(registered.Descriptor.Parameters)
+					delete(registered.Descriptor.Parameters, "sender_id")
+					if req.Proactive {
+						delete(registered.Descriptor.Parameters, "with_context")
+					}
+				}
 				d := registered.Descriptor
 				if !d.ReadOnly || d.EffectiveRiskLevel() != pluginscontracts.RiskRead || d.SideEffect || d.ReplyCurrent || d.Sensitive {
 					continue

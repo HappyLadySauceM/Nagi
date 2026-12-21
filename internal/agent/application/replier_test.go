@@ -3184,3 +3184,118 @@ func TestBoundQuestionKeepsOnlyAuthorizedReadTools(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenHelpDiscoversOneAuthorizedSource(t *testing.T) {
+	for _, id := range []string{"web.search", "history.search", "memory.search"} {
+		for _, mode := range []string{"ok", "empty", "revoked", "multiple"} {
+			t.Run(id+"/"+mode, func(t *testing.T) {
+				task := groupTaskForAgent()
+				task.ReplyParticipation = true
+				task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional, SocialIntent: "open_help", Addressee: "group", Action: "to_group", ReplyStyle: intentdomain.ReplyStyleAnswerQuestion}
+				policies := enabledGroupPolicy()
+				key := scopeKey(100, "group", 700)
+				p := policies[key]
+				p.Enabled, p.StoreMessages, p.AllowHistoryRead, p.AllowMemoryRead, p.AllowProactive = true, true, true, true, true
+				p.ReplyMode = scopedomain.ModeIntentBased
+				grant := "proactive." + agentcontracts.ProactiveSource(id)
+				p.ToolPermissions = map[string]bool{id: true, grant: true, "qq.reply.current": true}
+				policies[key] = p
+				rt := &fakeRuntime{text: "会议改到周五。", toolRuns: []agentcontracts.ToolRun{{ToolID: id, Status: "ok", Bytes: 25}}}
+				switch mode {
+				case "empty":
+					rt.toolRuns[0].Bytes = 0
+				case "revoked":
+					rt.onRun = func(agentcontracts.Request) { p.ToolPermissions[grant] = false; policies[key] = p }
+				case "multiple":
+					rt.toolRuns = append(rt.toolRuns, rt.toolRuns[0])
+				}
+				sender := &fakeSender{}
+				r := newReplier(t, rt, sender, &fakeRecorder{}, policies)
+				if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+					t.Fatal(err)
+				}
+				if !rt.req.ProactiveDiscovery || !rt.req.ResourceToolsOnly || rt.req.DisableTools || rt.req.AllowMemoryWrite || rt.req.OnText != nil || (len(sender.group) == 1) != (mode == "ok") {
+					t.Fatalf("discovery=%v sent=%d", rt.req.ProactiveDiscovery, len(sender.group))
+				}
+			})
+		}
+	}
+}
+
+func TestBoundReplyOnlyOpensQuotedImage(t *testing.T) {
+	for _, quote := range []bool{false, true} {
+		task := groupTaskForAgent()
+		task.ReplyParticipation = true
+		task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+		task.ReplyPlan.InformationNeeds = []string{"task_context"}
+		task.Segments = []obdomain.Segment{obdomain.Text("继续说明")}
+		if quote {
+			task.Segments = append([]obdomain.Segment{obdomain.Reply(873)}, task.Segments...)
+		}
+		task.Message.Segments = task.Segments
+		history := []intentdomain.Message{}
+		for _, id := range []int64{873, 874} {
+			history = append(history, intentdomain.Message{MessageID: id, SenderID: 200, Text: "说明", Segments: []obdomain.Segment{obdomain.Image("stale")}})
+			task.ReplyPlan.HistoryMaterials = append(task.ReplyPlan.HistoryMaterials, intentdomain.ReplyMaterial{MessageID: id, SenderID: 200, Role: "quoted_message"})
+		}
+		policies := enabledGroupPolicy()
+		for key, p := range policies {
+			p.ToolPermissions = map[string]bool{"web.search": true, "qq.reply.current": true}
+			policies[key] = p
+		}
+		rt := &fakeRuntime{text: "收到"}
+		r := newReplier(t, rt, &fakeSender{msgID: 1}, &fakeRecorder{}, policies)
+		reader := &replyMediaFixture{}
+		r.media = reader
+		r.historyImages = func(_ context.Context, _ int64, _, _ string, _, id int64) ([]obdomain.Segment, error) {
+			if !quote || id != 873 {
+				t.Fatalf("unexpected image %d", id)
+			}
+			return []obdomain.Segment{obdomain.Image("verified")}, nil
+		}
+		if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+			t.Fatal(err)
+		}
+		if (len(reader.imageFiles) > 0) != quote || rt.req.PermissionOverrides["web.search"] == quote {
+			t.Fatalf("quote=%v files=%v web=%v", quote, reader.imageFiles, rt.req.PermissionOverrides["web.search"])
+		}
+	}
+}
+
+func TestDirectedImageFailureRequestsText(t *testing.T) {
+	task := groupTaskForAgent()
+	task.ReplyParticipation = true
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.Segments = []obdomain.Segment{obdomain.Image("current")}
+	rt := &fakeRuntime{text: "请补充文字。"}
+	r := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	r.media = &replyMediaFixture{onImage: func(string) error { return errors.New("unsupported format") }}
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rt.calls != 1 || !rt.req.DisableTools || !strings.Contains(rt.req.Messages[0].Content, "附件解析失败") {
+		t.Fatal("missing clarification")
+	}
+}
+
+func TestGeneralTopicDoesNotSelectPersonalEvidence(t *testing.T) {
+	task := groupTaskForAgent()
+	task.ReplyParticipation = true
+	task.Message.RowID, task.Message.Text = 238, "这个游戏的供电怎么解决？"
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, nil)
+	task.ReplyPlan.InformationNeeds = []string{"task_context"}
+	policies := memoryReadGroupPolicy()
+	for key, p := range policies {
+		p.ToolPermissions = map[string]bool{"memory.search": true}
+		policies[key] = p
+	}
+	rt := &fakeRuntime{text: "要看设备功率。"}
+	r := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, policies)
+	r.memory = personStageReader{&fakeMemoryReader{}}
+	if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !rt.req.ResourceToolsOnly || rt.req.DisableTools || strings.Contains(rt.req.Messages[0].Content, "我在lv时期") {
+		t.Fatal("topic triggered personal recall")
+	}
+}

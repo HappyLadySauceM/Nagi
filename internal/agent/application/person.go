@@ -12,6 +12,8 @@ import (
 	scope "github.com/HappyLadySauceM/Nagi/internal/scope/domain"
 )
 
+var personReference = regexp.MustCompile("我|你们|群友|他|她|谁|哪位|@|喜欢|爱好|偏好|经历|玩到|进度|还记得")
+
 var personQuestion = regexp.MustCompile("游戏|玩到|阶段|时期|进度|基地|供电|项目|喜欢|爱好|偏好|经历|后来|上次|解决|怎么弄|还记得|他呢|她呢")
 
 // Resolve the subject against the original message before exposing any facts.
@@ -21,6 +23,11 @@ func (r *Replier) personMaterials(ctx context.Context, t intent.Task, p scope.Po
 	reader, ok := r.memory.(memory.PersonReader)
 	plan := t.ReplyPlan
 	if !ok || !p.AllowMemoryRead || t.Message.RowID <= 0 || plan.SocialTurn() || plan.NeedsCapability("tool") || plan.NeedsCapability("media") || plan.Participation != intent.ParticipationRequired || len(plan.MemorySubjects) > 1 {
+		return out, false
+	}
+	// A general follow-up can ask for tools later. Topic words alone do not identify a person.
+	// 普通续问可稍后按需取材，话题词本身不能指定资料主体。
+	if t.Kind == "group" && t.ReplyParticipation && plan.MayRequestResources() && !plan.ReadOnlyFallback && !personReference.MatchString(t.Message.Text) {
 		return out, false
 	}
 	if !plan.NeedsInformation("personal_memory") && (plan.NeedsInformation("group_memory") || !personQuestion.MatchString(t.Message.Text) && plan.SubjectResolution != intent.SubjectAmbiguous) {

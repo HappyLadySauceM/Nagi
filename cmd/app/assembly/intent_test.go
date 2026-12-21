@@ -755,3 +755,25 @@ func TestResourceToolDataFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestProactiveResourcePermissions(t *testing.T) {
+	registry := pluginsapp.NewRegistry()
+	defer registry.Close(t.Context())
+	var registered []plugincontracts.RegisteredTool
+	for _, id := range []string{"history.search", "memory.search", "web.search"} {
+		registered = append(registered, plugincontracts.RegisteredTool{Descriptor: plugincontracts.ToolDescriptor{ID: id, Description: "fixture", ReadOnly: true, Permission: id}, Invoke: func(context.Context, string) (string, error) { return "ok", nil }})
+	}
+	if err := registry.Register(t.Context(), fakeProvider{tools: registered}); err != nil {
+		t.Fatal(err)
+	}
+	resolve := buildToolsResolver(settingsForTest(&config.Config{}), registry)
+	req := agentcontracts.Request{Kind: "group", Proactive: true, ProactiveDiscovery: true, ResourceToolsOnly: true, AllowMemoryRead: true, AllowHistoryRead: true, PermissionOverrides: map[string]bool{"history.search": true, "web.search": true, "memory.search": false, "proactive.history": true, "proactive.group_memory": true}}
+	names := exposedToolNames(t, resolve(t.Context(), req))
+	if len(names) != 1 || names[0] != "history_search" {
+		t.Fatal(names)
+	}
+	req.AllowHistoryRead = false
+	if len(resolve(t.Context(), req)) > 0 {
+		t.Fatal("missing history grant")
+	}
+}
