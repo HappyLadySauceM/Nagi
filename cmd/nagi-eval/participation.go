@@ -93,11 +93,19 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 		usage.Responses += observed.Responses
 		return raw, err
 	}
-	answer, audit, err := app.RunDialogueParticipation(window, func() ([]byte, error) {
-		return send(app.GroupParticipationRequest(window), experimentFirstTimeout, firstRequest)
-	}, func(plan app.ParticipationReview) ([]byte, error) {
-		return send(plan.Request(), experimentReviewTimeout, reviewRequest)
-	})
+	var answer domain.Classification
+	var audit domain.DialogueAudit
+	if meta.LocalReason != "" {
+		answer = app.LocalAddressClassification(in, meta)
+		audit.DecisionSource = "local_address"
+		audit.ReviewStatus = "not_needed"
+	} else {
+		answer, audit, err = app.RunDialogueParticipation(window, func() ([]byte, error) {
+			return send(app.GroupParticipationRequest(window), experimentFirstTimeout, firstRequest)
+		}, func(plan app.ParticipationReview) ([]byte, error) {
+			return send(plan.Request(), experimentReviewTimeout, reviewRequest)
+		})
+	}
 	answer.Usage = usage
 	if err != nil {
 		answer.ModelEvidence.CallFailed = true

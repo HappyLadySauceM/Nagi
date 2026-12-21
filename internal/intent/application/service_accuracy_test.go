@@ -6,6 +6,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,8 +33,8 @@ func nameCallAnswer(t *testing.T, addressee string) SemanticDecider {
 	})
 }
 
-// An independently verified name call survives a wrong model addressee.
-// 核实的真实点名可纠正模型的收话人误判。
+// A verified name call skips semantic routing.
+// 确认的名称呼叫直接跳过语义判断。
 func TestEngineDirectNameCallReplies(t *testing.T) {
 	h := newEngineHarness(t)
 	h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "config" }
@@ -45,7 +46,7 @@ func TestEngineDirectNameCallReplies(t *testing.T) {
 		t.Fatalf("process: %v", err)
 	}
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
-	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonSceneDirected {
+	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall || last.Snapshot.Input.IntentAsked {
 		t.Fatalf("decision = %+v", last)
 	}
 	if last.Provider != "systemone" || last.Model != "fixture" {
@@ -66,7 +67,7 @@ func TestEngineDirectNameCallWithPunctuation(t *testing.T) {
 		t.Fatalf("process: %v", err)
 	}
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
-	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonSceneDirected {
+	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonDirectNameCall || last.Snapshot.Input.IntentAsked {
 		t.Fatalf("decision = %+v", last)
 	}
 }
@@ -294,5 +295,167 @@ func TestEngineGroupCardNicknameReplies(t *testing.T) {
 	last := h.recorder.decisions[len(h.recorder.decisions)-1]
 	if last.Decision != domain.DecisionReply || last.ReasonCode != domain.ReasonSceneDirected {
 		t.Fatalf("decision = %+v", last)
+	}
+}
+
+func TestLocalAddressRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		texts []string
+		want  domain.Decision
+		calls int
+	}{
+		{"call", []string{
+			"nagi",
+			"NaGi？",
+			"NAGI！",
+			"nagi 在嘛？",
+			"nagi在嘛？",
+			"nagi，睡了没",
+			"nagi 干啥呢",
+			"nagi 出来一下",
+			"nagi 告诉我今天的天气",
+			"nagi 你知道我喜欢吃什么嘛？",
+			"nagi 今天吃什么？",
+			"nagi 我喜欢吃什么？",
+			"nagi 帮我查一下天气",
+			"nagi，看看这张图片",
+			"nagi，分析一下这个文件",
+			"你怎么看，nagi？",
+			"这个问题，nagi，你怎么看？",
+			"nagi，" + strings.Repeat("正文", 350) + "请总结",
+		}, domain.DecisionReply, 0},
+		{"discussion", []string{
+			"大家觉得nagi怎么样？",
+			"有人知道nagi是谁吗？",
+			"nagi 的模型是什么？",
+			"nagi 昨天说了什么？",
+			"我刚才问了nagi",
+			"我觉得nagi挺好用的",
+			"他说“nagi 在嘛？”",
+			"> nagi 在嘛？",
+			"`nagi 在嘛？`",
+			"nagi，这个我还是问小王吧",
+			"nagi，大家觉得怎么样？",
+			"nagi，你们觉得好用吗？",
+			"nagi 各位用过吗？",
+			"nagi 用的什么模型？",
+			"nagi 这次回答得怎么样？",
+			"nagi，谢谢",
+			"nagi，" + strings.Repeat("正文", 350) + "。改问小陈",
+		}, domain.DecisionSilent, 0},
+		{"uncertain", []string{
+			"nagi 怎么了？",
+			"nagi 今天正常吗？",
+			"nagi 怎么又不回复了",
+			"nagi 真聪明",
+			"nagi 还能用吗？",
+			"nagi 怎么一直不回我？",
+			"nagi 还活着吗？",
+			"nagi 和小王谁更厉害？",
+			"nagi 今天又挂了",
+			"nagi 这个机器人好用吗？",
+			"nagi 怎么用？",
+			"nagi 好用吗？",
+			"nagi 今天怎么这么慢？",
+			"nagios 在嘛？",
+			"nagi_test",
+			"https://example.com/nagi",
+			"nagi@example.com",
+			"nagi，停一下",
+			"nagi 取消上个任务",
+			"nagi，不要回复我",
+			"nagi，继续刚才的问题",
+		}, domain.DecisionSilent, 1},
+	} {
+		for i, text := range tc.texts {
+			t.Run(tc.name+"/"+string([]rune(text)[:min(len([]rune(text)), 24)]), func(t *testing.T) {
+				h := newEngineHarness(t)
+				h.decider.callName = func(context.Context, int64) (string, string) { return "Nagi", "config" }
+				h.decider.scopes = &fakeAuthorizer{allowReply: true, allowHistoryRead: true}
+				capture := &focusReplyCapture{}
+				h.decider.executor = capture
+				task := groupTask(int64(500 + i))
+				task.Message.CreatedAt = time.Now()
+				task.Message.Text = text
+				task.Segments = []ob.Segment{ob.Text(text)}
+				if err := h.decider.ProcessTask(t.Context(), task); err != nil {
+					t.Fatal(err)
+				}
+				if len(h.recorder.decisions) != 1 || h.classifier.calls != tc.calls {
+					t.Fatalf("decisions=%d classifier=%d", len(h.recorder.decisions), h.classifier.calls)
+				}
+				got := h.recorder.decisions[0]
+				if got.Decision != tc.want || got.Snapshot.Input.IntentAsked != (tc.calls > 0) {
+					t.Fatalf("outcome=%s reason=%s asked=%t", got.Decision, got.ReasonCode, got.Snapshot.Input.IntentAsked)
+				}
+				if tc.calls == 0 && (got.Steps[2].Status != domain.NodeStatusSkipped || got.Steps[3].Status != domain.NodeStatusSkipped || got.Snapshot.Classification.ExternalRequests != 0) {
+					t.Fatal("unexpected semantic work")
+				}
+				if tc.want == domain.DecisionReply {
+					if len(capture.tasks) != 1 || capture.tasks[0].ReplyPlan == nil || capture.tasks[0].ReplyPlan.ReadOnlyFallback || capture.tasks[0].ReplyPlan.Addressee != "bot" {
+						t.Fatalf("expected one normal reply, got %d", len(capture.tasks))
+					}
+				} else if len(capture.tasks) != 0 {
+					t.Fatal("unexpected dispatch")
+				}
+			})
+		}
+	}
+}
+
+func TestLocalAddressPolicyAndSegments(t *testing.T) {
+	h := newEngineHarness(t)
+	in := domain.Input{Task: groupTask(600), CallIdentity: &domain.CallIdentity{BotID: 100, CallName: "Nagi"}, Policy: scope.Policy{Enabled: true, StoreMessages: true, ReplyMode: scope.ModeIntentBased}}
+	in.Task.Message.Text = "nagi 在嘛？"
+	for _, segments := range [][]ob.Segment{
+		{ob.Text("na"), {Type: ob.SegImage}, ob.Text("gi 在嘛？")},
+		{ob.Text("nagi 在嘛？"), ob.At(55)},
+		{ob.Reply(401), ob.Text("nagi 在嘛？")},
+		{ob.Text("nagi 在嘛？"), {Type: ob.SegAt, Data: map[string]string{"qq": "all"}}},
+	} {
+		in.Task.Segments = segments
+		if got, _ := h.decider.EvaluateSimulation(t.Context(), in, true); got.Decision != domain.DecisionSilent {
+			t.Fatalf("unsafe direct dispatch: %+v", segments)
+		}
+	}
+	if h.classifier.calls != 4 {
+		t.Fatalf("missing semantic checks: %d", h.classifier.calls)
+	}
+	in.Task.Segments = []ob.Segment{ob.Text(in.Task.Message.Text)}
+	for _, mode := range []scope.ReplyMode{scope.ModeObserveOnly, scope.ModeMentionOnly, scope.ModeIntentBased} {
+		in.Policy.ReplyMode = mode
+		h.silences.active[in.Task.Message.SenderID] = mode == scope.ModeIntentBased
+		if got, _ := h.decider.EvaluateSimulation(t.Context(), in, true); got.Decision != domain.DecisionSilent {
+			t.Fatalf("policy bypass: %s", mode)
+		}
+	}
+	in.GroupParticipation = true
+	in.Task.Segments = append(in.Task.Segments, ob.Segment{Type: ob.SegImage})
+	p := LocalAddressClassification(in, ParticipationMetadata(in)).GroupParticipation
+	if p == nil || !domain.PlanReply(domain.DecisionReply, p).NeedsCapability("media") {
+		t.Fatal("lost media capability")
+	}
+}
+
+func TestLocalMentionGreeting(t *testing.T) {
+	h := newEngineHarness(t)
+	task := groupTask(700)
+	task.Segments = []ob.Segment{ob.At(100), ob.Text(" 在嘛？")}
+	if err := h.decider.ProcessTask(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	if h.classifier.calls != 0 || len(h.recorder.decisions) != 1 || h.recorder.decisions[0].ReasonCode != domain.ReasonExplicitMention {
+		t.Fatal("mention greeting did not take the local route")
+	}
+}
+
+func BenchmarkLocalAddress(b *testing.B) {
+	in := domain.Input{Task: groupTask(700), GroupParticipation: true, CallIdentity: &domain.CallIdentity{BotID: 100, CallName: "nagi"}}
+	in.Task.Segments = []ob.Segment{ob.Text("nagi 在嘛？")}
+	for b.Loop() {
+		if ParticipationMetadata(in).LocalReason != domain.ReasonDirectNameCall {
+			b.Fatal("missed direct name")
+		}
 	}
 }

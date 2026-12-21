@@ -360,7 +360,7 @@ func TestSyntheticMissingRecallSubjectRequiresModelConfirmation(t *testing.T) {
 				}
 				return v4Answer(req.TriggerID, "new_to_bot", fields), domain.SemanticUsage{}, nil
 			})
-			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Nagi"}, domain.EngineConfig{})
+			preview := NewSyntheticPreview(model, nil, domain.CallIdentity{CallName: "Helper", GroupNickname: "Nagi"}, domain.EngineConfig{})
 			got, err := preview.Evaluate(t.Context(), sample)
 			if err != nil || calls != 2 || got.Outcome != "reply" {
 				t.Fatalf("unexpected review: calls=%d, decision=%+v, err=%v", calls, got, err)
@@ -669,7 +669,7 @@ func TestSyntheticMemoryReviewAndOrdinaryPreviewKeepIndependentEvidence(t *testi
 			t.Fatalf("ordinary=%v reply=%+v err=%v", ordinary, out, err)
 		}
 		if ordinary {
-			if calls != 1 || out.Decision.Review != nil || out.ReplyEvidence.MemoryQueried || len(out.ReplyEvidence.SelectedMemoryIDs) != 0 {
+			if calls != 0 || out.Decision.DecisionSource != "local_address" || out.Decision.Review != nil || out.ReplyEvidence.MemoryQueried || len(out.ReplyEvidence.SelectedMemoryIDs) != 0 {
 				t.Fatalf("ordinary action used memory or review: %+v", out)
 			}
 		} else if calls != 2 || out.Decision.First.Addressee != "other" || out.Decision.Review.Addressee != "bot" ||

@@ -139,7 +139,11 @@ func TestContinuationIngressWorker(t *testing.T) {
 			if tc.longSource {
 				firstAddressedQuestion += strings.Repeat("甲", 260) + "截断之外"
 			}
+			localSecond := tc.trigger != "" && tc.relation == "new"
 			modelRequests := 1
+			if localSecond {
+				modelRequests = 0
+			}
 			if tc.ambiguous && !tc.reply {
 				trigger = "星图上的线看着挺密。"
 			}
@@ -170,7 +174,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						http.Error(w, "primary request", 400)
 						return
 					}
-					if turn == 2 {
+					if turn == 1 {
 						secondRequest <- req
 					}
 					var state intentapp.RelationShadowInput
@@ -180,7 +184,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 						return
 					}
 					choices := fixtureParticipationOptions(state.TriggerID, "new_to_bot")
-					if turn >= 2 {
+					{
 						sourceText := firstAddressedQuestion
 
 						if len(state.Messages) != 3 || state.TriggerID != "m3" || state.Messages[0].Text != sourceText ||
@@ -320,6 +324,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 				must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM intent_interaction_turns t JOIN message_jobs j ON j.incoming_message_id=t.source_message_id WHERE j.id=$1)`, job).Scan(&projected))
 				return projected
 			})
+			if primaryCalls.Load() != 0 {
+				t.Fatal("first name call invoked the intent model")
+			}
 			sender := owner
 			segments := []ob.Segment{ob.Text(trigger)}
 			var followUpTopic int64
@@ -343,8 +350,8 @@ func TestContinuationIngressWorker(t *testing.T) {
 					t.Errorf("job %d audit status=%s revision=%d (want done, %d)", job, auditStatus, configRevision, revision.Version)
 				}
 			}
-			if primaryCalls.Load() != int32(modelRequests+1) {
-				t.Errorf("SystemOne calls=%d, want %d for both turns", primaryCalls.Load(), modelRequests+1)
+			if primaryCalls.Load() != int32(modelRequests) {
+				t.Errorf("SystemOne calls=%d, want %d for both turns", primaryCalls.Load(), modelRequests)
 			}
 			want := []string{firstReply}
 			if tc.reply {
@@ -372,6 +379,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 			independent := tc.review || tc.ambiguous && tc.reply || tc.trigger != "" && tc.relation == "new"
 			if independent {
 				replyReason = id.ReasonSceneDirected
+				if localSecond {
+					replyReason = id.ReasonDirectNameCall
+				}
 				for _, message := range gen.requests[1].Messages {
 					if strings.Contains(message.Content, firstAddressedQuestion) || strings.Contains(message.Content, firstReply) {
 						t.Fatalf("an unrelated prior task leaked into reply generation: %q", message.Content)
@@ -391,6 +401,13 @@ func TestContinuationIngressWorker(t *testing.T) {
 			snapshot, err := decisions.Snapshot(ctx, decisionID)
 			must(err)
 			freeze := snapshot.Input.GroupParticipationFreeze
+			if localSecond {
+				p := snapshot.Classification.GroupParticipation
+				if freeze != nil || snapshot.Input.IntentAsked || p == nil || p.Action != "new_to_bot" || p.Binding != nil || p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 {
+					t.Fatal("local name call invoked a model or reused a previous task")
+				}
+				return
+			}
 			if freeze == nil || freeze.First.Model != primaryModel || len(freeze.Turns) != 1 ||
 				!strings.Contains(freeze.First.Response, `"action":`) {
 				t.Fatalf("classification snapshot: %+v", freeze)
@@ -493,7 +510,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			must(err)
 			run := evaluation.After
 			if run.Replay == nil || run.Replay.Status != "completed" || run.Replay.ExternalRequests != modelRequests ||
-				run.Summary.Decision != "reply" || run.Summary.ReasonCode != replyReason || primaryCalls.Load() != int32(2*modelRequests+1) ||
+				run.Summary.Decision != "reply" || run.Summary.ReasonCode != replyReason || primaryCalls.Load() != int32(2*modelRequests) ||
 				len(wire.actions) != 2 || len(gen.requests) != 2 {
 				t.Fatalf("replay=%+v requests=%d sends=%d", run.Replay, primaryCalls.Load(), len(wire.actions))
 			}
@@ -501,7 +518,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			run, err = replay.ReplayModel(ctx, decisionID)
 			must(err)
 			if run.Replay == nil || run.Replay.Status != "not_comparable" || run.Replay.ReasonCode != "participation_replay_source_unavailable" ||
-				primaryCalls.Load() != int32(2*modelRequests+1) {
+				primaryCalls.Load() != int32(2*modelRequests) {
 				t.Fatalf("recall replay=%+v requests=%d", run.Replay, primaryCalls.Load())
 			}
 		})

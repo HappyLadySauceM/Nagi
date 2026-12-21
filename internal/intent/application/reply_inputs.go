@@ -316,3 +316,28 @@ func supportedReplyInput(task intentdomain.Task, update intentdomain.Message, im
 	}
 	return true
 }
+
+// localReplyInputFreeze releases an unsent origin through the same committed
+// separate-request decision as the semantic path. Only row bindings are needed.
+// localReplyInputFreeze 通过既有独立请求提交链路释放待发送原任务，仅冻结行关联。
+func (d *Decider) localReplyInputFreeze(ctx context.Context, task intentdomain.Task) (*intentdomain.GroupParticipationFreeze, error) {
+	reader, ok := d.recorder.(interface {
+		PendingReplyInputOrigin(context.Context, intentdomain.Task) (intentcontracts.ReplyInputCandidate, error)
+	})
+	if !ok || task.ClaimToken == "" {
+		return nil, nil
+	}
+	origin, err := reader.PendingReplyInputOrigin(ctx, task)
+	if err != nil || origin.JobID == 0 {
+		return nil, err
+	}
+	binding := func(alias string, m intentdomain.Message) RelationShadowMessage {
+		return RelationShadowMessage{ID: alias, rowID: m.RowID, senderID: m.SenderID, PlatformMessageID: m.MessageID}
+	}
+	freeze := FreezeParticipationWindow(RelationShadowInput{
+		ConversationKind: task.Kind, TriggerID: "m2", PendingRequestID: "m1",
+		Messages: []RelationShadowMessage{binding("m1", origin.Message), binding("m2", task.Message)},
+	})
+	freeze.PendingReplyInputJobID = origin.JobID
+	return freeze, nil
+}

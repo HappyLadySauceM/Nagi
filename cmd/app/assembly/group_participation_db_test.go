@@ -65,7 +65,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		trigger := window.Messages[len(window.Messages)-1]
 		fields := fixtureParticipationOptions(window.TriggerID, "new_to_bot")
 		switch n {
-		case 2, 3, 5, 6:
+		case 1, 2, 3, 4:
 			var picked *intent.RelationShadowTurn
 			for _, candidate := range window.Interactions {
 				for _, turn := range candidate.Turns {
@@ -84,13 +84,13 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 			turn := fixtureTurn(picked.ReplyID)
 			switch n {
-			case 2:
+			case 1:
 				fields["action"] = "follow_up@" + turn
-			case 3:
+			case 2:
 				fields["action"] = "revise@" + turn
-			case 5, 6:
+			case 3, 4:
 				fields["action"], fields["previous_task_effect"], fields["task_effect_evidence"] = "ack", "complete@"+turn, window.TriggerID
-				if n == 5 {
+				if n == 3 {
 					if _, err := pool.Exec(r.Context(), `UPDATE intent_interactions i SET version=version+1
 					 FROM intent_interaction_turns t JOIN messages h ON h.id=t.reply_message_id
 					 WHERE t.source_message_id=i.current_source_message_id AND h.platform_message_id=-103`); err != nil {
@@ -98,12 +98,12 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 					}
 				}
 			}
-		case 9, 10, 12, 13:
+		case 6, 7, 8, 9:
 			fields["memory_action"] = "recall"
-			if n == 10 || n == 13 {
+			if n == 7 || n == 9 {
 				fields["information_needs.history"] = "yes"
 			}
-		case 7:
+		case 5:
 			fields["action"] = "uncertain"
 			if len(window.Interactions) != 0 {
 				t.Error("another sender received a turn it did not own")
@@ -150,8 +150,9 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	must(err)
 	ledger, err := out.NewCoordinator(outbound)
 	must(err)
+	var generations atomic.Int32
 	replier, err := agent.NewReplier(agent.Options{Runtime: interactionFixtureRuntime(func(_ context.Context, req ac.Request) (ac.Result, error) {
-		n := requests.Load()
+		n := generations.Add(1)
 		if n == 2 || n == 3 {
 			var original, delivered, supplement bool
 			for _, message := range req.Messages {
@@ -163,7 +164,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 				t.Errorf("generation missing original=%t delivered=%t supplement=%t in round %d", original, delivered, supplement, n)
 			}
 		}
-		if n == 10 || n == 13 {
+		if n == 6 || n == 8 {
 			for _, m := range req.Messages {
 				if strings.Contains(m.Content, "旧任务材料") || strings.Contains(m.Content, "已送达的上一条答复") {
 					t.Error("new request inherited the preceding turn's generation context")
@@ -171,7 +172,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 			}
 			return ac.Result{Text: "我还没有能确认这项个人事实的记录。", Model: "fixture"}, nil
 		}
-		if n == 8 || n == 11 {
+		if n == 5 || n == 7 {
 			return ac.Result{Text: "已送达的上一条答复。", Model: "fixture"}, nil
 		}
 		return ac.Result{Text: fmt.Sprintf("这是第 %d 条完整回答。", n), Model: "fixture"}, nil
@@ -215,7 +216,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		t.Logf("turn %d decision=%s reason=%s delivery=%s receipt=%d", i+1, decision, reason, status, receipt)
 		want := id.ReasonFocusFollowup
 		if i == 0 {
-			want = id.ReasonSceneDirected
+			want = id.ReasonDirectNameCall
 		}
 		if decision != "reply" || reason != want || status != "sent" || receipt != int64(-101-i) {
 			t.Fatalf("turn %d decision=%s reason=%s expected %s", i, decision, reason, want)
@@ -232,7 +233,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 	}
 	var interactions, turns int
 	must(pool.QueryRow(ctx, `SELECT count(DISTINCT interaction_id),count(*) FROM intent_interaction_turns`).Scan(&interactions, &turns))
-	if interactions != 1 || turns != 3 || len(wire.actions) != 3 || requests.Load() != 3 {
+	if interactions != 1 || turns != 3 || len(wire.actions) != 3 || requests.Load() != 2 {
 		t.Fatalf("interactions=%d turns=%d outbound=%d requests=%d", interactions, turns, len(wire.actions), requests.Load())
 	}
 	_, independentTopic := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner, 7510,
@@ -271,7 +272,7 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		t.Fatalf("closure ledger = %+v", changes)
 	}
 	job, _ := runE4WorkerTurn(t, ctx, pool, repo, ingress, worker, bot, group, owner+1, 7513, []ob.Segment{ob.Text("原来如此。")}, 0)
-	if hasTurn(job) || requests.Load() != 7 || len(wire.actions) != 4 {
+	if hasTurn(job) || requests.Load() != 5 || len(wire.actions) != 4 {
 		t.Fatalf("unsupported turn produced a delivery or extra request: job=%d requests=%d deliveries=%d", job, requests.Load(), len(wire.actions))
 	}
 

@@ -13,20 +13,25 @@ import (
 	ob "github.com/HappyLadySauceM/Nagi/internal/onebot/domain"
 )
 
+var speakerPreference = regexp.MustCompile(`^(?:你|您)?(?:还)?(?:知道|记得|猜猜)?我(?:最|平时|一般|通常)?(?:喜欢|爱)(吃|喝|玩)(?:什么|啥)[啊呀吗嘛么呢?？!！。~～]*$`)
+
 var closingOnly = regexp.MustCompile(`(?i)^[\s\x1f，,。！!]*(?:谢谢(?:你|啦|了)?|多谢|辛苦了|不用(?:再)?(?:回|答|回复|回答)(?:了)?|算了|再见|拜拜|thanks)[。！!~～\s]*$`)
 
 var (
 	groupNameQuestion = regexp.MustCompile(`^(?:大家|各位|群友|群里|有人|有谁|谁).*(?:知道|清楚|了解|听说|认识|见过|看到|说说|问问)`)
-	nameReferenceLead = regexp.MustCompile(`(?:关于|听说|据说|转述|记得|知道|认识|见过|看到|找过|问过|问了|提到|讨论|说|认为|让)(?:了|一下)?$`)
-	nameReferenceTail = regexp.MustCompile(`^(?:的|(?:昨天|今天|刚才|刚刚|之前|上次|曾经?)?\s*(?:已(?:经)?|早就)?\s*(?:说过|说了|说的|说什么|回答了|回复了|提到)|(?:是|是不是)(?:谁|哪|做什么|什么|机器人))`)
+	nameReferenceLead = regexp.MustCompile(`(?:关于|听说|据说|转述|记得|知道|认识|见过|看到|找过|问过|问了|提到|讨论|说|认为|让|觉得|评价|告诉|喜欢|测试|叫|喊|给|和|跟|比|发了|输入|是|试试|用过)(?:了|一下)?$`)
+	nameReferenceTail = regexp.MustCompile(`^(?:的|(?:昨天|今天|刚才|刚刚|之前|上次|这次|曾经?)?\s*(?:已(?:经)?|早就)?\s*(?:说过|说了|说的|说什么|说[：:停别不“「]|(?:回答|回复|表现)[了得]|(?:用|使用|接入|搭载)的|提到|给我发了|问我|告诉过我|帮我解决了)|(?:是|是不是)(?:谁|哪|做什么|什么|啥|机器人))`)
 	nameCallLead      = regexp.MustCompile(`(?:请问|想问|问一下|问下|问问|请教|有个问题想问|麻烦|拜托|找)[：:，,\s]*$`)
-	nameCallTail      = regexp.MustCompile(`^(?:你|您|怎么|如何|为什么|在不在|在吗|在么|能不能|可以|能否|可不可以|能帮|有没有|方便|不用|无须|不必|别|帮|请|给我|替我|说说|说下|说一下|看下|看看|讲讲|解释|分析|谢谢|多谢|辛苦|拜拜|你好|哈喽|are you\b|can you\b|could you\b|please\b|thanks\b)`)
-	nameCallEnd       = regexp.MustCompile(`(?:吗|么|呢|吧|谢谢|多谢|辛苦了|再见|拜拜|[？?])\s*$`)
+	secondPerson      = regexp.MustCompile(`^(?:你|您|(?i:you)\b)`)
+	nameDiscussion    = regexp.MustCompile(`^(?:是|跟|和|被|由|[这那]个机器人|好用|真|太|很|还活|怎么(?:样|了|用|又|还|不|一直|总是)|(?:今[天晚]|最近|现在|刚才|昨天|刚刚|之前|这几天)?(?:又|已经|好像|似乎|正常|还[能会在是]|(?:能|可)用|怎么这么|怎么那么|挂了|坏了|不回|没回|不在|在线|离线|掉线))`)
+	audienceQuestion  = regexp.MustCompile(`^(?:大家|你们|各位|群友|有人|谁)(?:觉得|认为|知道|了解|看|用过|认识)`)
+	requestForm       = regexp.MustCompile(`^(?:[\p{Han}]{1,4}(?:一下|一[个份张段首]|个)|[\p{Han}]{1,2}我[^们的]|请|能否|能不能|可不可以)`)
+	taskOrControl     = regexp.MustCompile(`(?:停(?:止|下|一|了|掉|吧|[，。！!？?]|$)|暂停|取消|撤[回销]|算了|不用|不必|不要|别再|别回|别说|静默|闭嘴|禁言|别理|别答|别查|别做|不回了|免打扰|解除|恢复|继续|上[个一]|刚才|刚刚|之前那个|改成|换成|记住|记一下|忘掉|删掉|不需要|不查了|到此为止|已(?:经)?解决|前面那|补充|更正|说错|(?i:\b(?:stop|cancel|mute|unmute|resume)\b))`)
 	nameRedirect      = regexp.MustCompile(`^(那|这个|这题|这件事)?(我|我们)?\s*(改|转|还是|再|换(?:成)?)?(?:问(?:问|一下|下)?|请|找|让|交给)\s*(.+)$`)
 	secondNameCall    = regexp.MustCompile(`^([小老阿][\p{Han}]{1,3}|[\p{Han}]{1,4}(?:哥|姐|老师|同学))\s*(?:你|您)(?:[\p{Han}\s，,、：:？！?!]|$)`)
 	otherRecipient    = regexp.MustCompile(`^(?:[\p{Han}]{2,6}(?:$|\s|你|您|怎么|如何|能不能|能否|来答)|[a-z][a-z0-9_-]+\b)`)
 	closedRecipient   = regexp.MustCompile(`^(?:[\p{Han}]{2,5}|[a-z][a-z0-9_-]+)吧$`)
-	nameQuestion      = regexp.MustCompile(`(?:怎么|如何|为什么|能不能|能否|[吗么呢]$)`)
+	questionClause    = regexp.MustCompile(`(?:怎么|如何|为什么|什么|多少|哪[个里天]|[吗嘛么呢没]$|不[\p{Han}]$)`)
 	protocolSwitch    = regexp.MustCompile(`[，,。？！?!；;\n]\s*\x1e\s*[，,]\s*(?:你|您)`)
 	quotedAddressText = regexp.MustCompile(`“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|\x60[^\x60]*(?:\x60|$)`)
 	projectionMarkers = strings.NewReplacer("\x1e", " ", "\x1f", " ")
@@ -57,19 +62,75 @@ func participationNameText(message domain.Message, botID int64) string {
 	return text.String()
 }
 
-func participationAddressSignals(in domain.Input) (called, reference, unsafeFallback bool) {
+// collectAddressSignals scans the complete original trigger before any semantic projection.
+// collectAddressSignals 在语义窗口裁剪前检查完整的原始触发消息。
+func collectAddressSignals(in domain.Input, meta *domain.MetadataSignals) {
 	trigger := in.Task.Message
 	if len(in.Task.Segments) > 0 {
 		trigger.Segments = in.Task.Segments
 	}
 	body := participationNameText(trigger, in.Task.BotID)
-	address := inspectParticipationName(body, in.CallNames(), true)
-	if address.Reason == domain.AddressDirectName {
-		body = strings.TrimSpace(strings.ToLower(body))
-		body = strings.TrimPrefix(body, strings.ToLower(address.Name))
+	names := in.CallNames()
+	address := inspectParticipationName(body, names, true)
+	meta.NameCalled = address.Reason == domain.AddressDirectName
+	meta.NameReferenceOnly = address.Reason == domain.AddressReference
+	rest := strings.TrimSpace(strings.ToLower(body))
+	if meta.NameCalled {
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, strings.ToLower(address.Name)))
 	}
-	return address.Reason == domain.AddressDirectName, address.Reason == domain.AddressReference,
-		address.Reason == domain.AddressRedirect || closingOnly.MatchString(body)
+	meta.UnsafeAddressFallback = address.Reason == domain.AddressRedirect || closingOnly.MatchString(rest)
+	meta.Address = address
+	if address.Name != "" {
+		for _, source := range []string{"call_name", "group_nickname", "qq_nickname"} {
+			if strings.EqualFold(strings.TrimSpace(names[source]), address.Name) {
+				meta.AddressSource = source
+				break
+			}
+		}
+	}
+	// Foreign mentions and quotes require resolution against authorized evidence.
+	// 涉及其他提及或引用时保留有授权证据的收话人核验。
+	for _, seg := range trigger.Segments {
+		if seg.Type == ob.SegReply || seg.Type == ob.SegAt && seg.Data["qq"] != strconv.FormatInt(in.Task.BotID, 10) {
+			meta.NameCalled = false
+			return
+		}
+	}
+	if address.Name == "" {
+		// Keep task and continuation analysis for mentions beyond a short check-in.
+		// 仅将开头真实提及后的简短问候分流，其他提及保留任务与接续分析。
+		if address.Reason == "" && in.MentionsBot() && len(trigger.Segments) > 1 && trigger.Segments[0].Type == ob.SegAt {
+			after := strings.TrimPrefix(rest, "\x1f")
+			question := strings.Trim(strings.TrimSpace(after), "？?!！")
+			if utf8.RuneCountInString(question) <= 3 && questionClause.MatchString(question) && !strings.ContainsRune(after, '\x1f') &&
+				!meta.UnsafeAddressFallback && !taskOrControl.MatchString(after) && !nameDiscussion.MatchString(question) {
+				meta.AddressSource = "mention"
+				meta.Address = domain.GroupNameAddress{Position: "start", Reason: domain.ReasonExplicitMention}
+				meta.LocalReason = domain.ReasonExplicitMention
+			}
+		}
+		return
+	}
+	// Control, continuation and memory updates need evidence from the existing task pipeline.
+	// 控制、接续和记忆更正仍需原有任务流程核验证据。
+	if address.Reason == domain.AddressDirectName && taskOrControl.MatchString(quotedAddressText.ReplaceAllString(rest, " ")) {
+		meta.UnsafeAddressFallback = true
+		return
+	}
+	switch address.Reason {
+	case domain.AddressReference:
+		if !meta.Explicit {
+			meta.LocalReason = domain.ReasonNameReference
+		}
+	case domain.AddressRedirect:
+		meta.LocalReason = domain.ReasonFocusOther
+	case domain.AddressDirectName:
+		if meta.UnsafeAddressFallback {
+			meta.LocalReason = domain.ReasonNoResponseNeeded
+		} else if meta.AddressSource == "call_name" {
+			meta.LocalReason = domain.ReasonDirectNameCall
+		}
+	}
 }
 
 func inspectParticipationName(text string, names map[string]string, recognizeGroupRedirect bool) domain.GroupNameAddress {
@@ -151,21 +212,36 @@ func classifyNameAddress(before, after string, quoted bool, aliases []string) do
 	}
 	evidence := domain.GroupNameAddress{Position: position}
 	evidence.GroupQuestion = groupNameQuestion.MatchString(left)
-	if quoted || evidence.GroupQuestion || nameReferenceLead.MatchString(left) ||
-		nameReferenceTail.MatchString(right) || strings.HasPrefix(right, "说") && !nameCallTail.MatchString(right) {
+	if quoted || strings.HasPrefix(strings.TrimSpace(before), ">") || evidence.GroupQuestion || nameReferenceLead.MatchString(left) && !nameCallLead.MatchString(left) ||
+		nameReferenceTail.MatchString(right) {
 		evidence.Reason = domain.AddressReference
 		return evidence
 	}
-	runeAfter, _ := utf8.DecodeRuneInString(right)
-	firstAfter, _ := utf8.DecodeRuneInString(after)
-	firstClause := right
-	if end := strings.IndexFunc(firstClause, clause); end >= 0 {
-		firstClause = strings.TrimSpace(firstClause[:end])
+	// A vocative stands apart from the clause. A name used as its subject
+	// needs additional evidence, even when followed by a question mark.
+	// 独立呼语与分句分离。可能作主语的名称即使后接问号也需要额外证据。
+	next, _ := utf8.DecodeRuneInString(right)
+	first, _ := utf8.DecodeRuneInString(after)
+	detached := clause(next) || strings.ContainsRune("~～", next)
+	request := strings.TrimLeftFunc(right, func(r rune) bool { return clause(r) || unicode.IsSpace(r) })
+	if audienceQuestion.MatchString(request) {
+		evidence.Reason = domain.AddressReference
+		return evidence
 	}
-	topicQuestion := (unicode.IsSpace(firstAfter) || runeAfter == '这' || runeAfter == '那') && nameQuestion.MatchString(firstClause)
-	if !(nameCallLead.MatchString(left) || strings.HasPrefix(right, "你") || strings.HasPrefix(right, "您") ||
-		left == "" && (right == "" || clause(runeAfter) || nameCallTail.MatchString(right) || topicQuestion) ||
-		position == "end" && (left == "" || nameCallEnd.MatchString(left))) {
+	if !detached && nameDiscussion.MatchString(right) {
+		return domain.GroupNameAddress{}
+	}
+	phrase := right
+	if end := strings.IndexFunc(phrase, clause); end >= 0 {
+		phrase = strings.TrimSpace(phrase[:end])
+	}
+	separated := unicode.IsSpace(first) || next == '这' || next == '那'
+	question := questionClause.MatchString(phrase) && (separated || utf8.RuneCountInString(phrase) <= 4)
+	leading := left == "" && (right == "" || detached || closingOnly.MatchString(right) ||
+		requestForm.MatchString(phrase) || question || taskOrControl.MatchString(phrase) ||
+		separated && strings.ContainsAny(right, "！!") && utf8.RuneCountInString(phrase) <= 3)
+	trailing := position == "end" && (left == "" || questionClause.MatchString(left))
+	if !(leading || trailing || secondPerson.MatchString(right) || nameCallLead.MatchString(left)) {
 		return domain.GroupNameAddress{}
 	}
 	evidence.Reason = domain.AddressDirectName
@@ -211,10 +287,63 @@ func addressShifts(after string, aliases []string) bool {
 		if match := secondNameCall.FindStringSubmatch(part); len(match) > 0 && !toSelf(match[1]) {
 			return true
 		}
-		if i+1 < len(parts) && nameCallTail.MatchString(strings.TrimSpace(parts[i+1])) &&
+		if i+1 < len(parts) && secondPerson.MatchString(strings.TrimSpace(parts[i+1])) &&
 			secondNameCall.MatchString(part+"你") && !toSelf(part) {
 			return true
 		}
 	}
 	return false
+}
+
+// LocalAddressClassification supplies a normal reply plan without claiming model evidence.
+// LocalAddressClassification 为确定的直接呼叫构造普通回复计划，不生成模型证据。
+func LocalAddressClassification(in domain.Input, meta domain.MetadataSignals) domain.Classification {
+	if meta.LocalReason != domain.ReasonDirectNameCall && meta.LocalReason != domain.ReasonExplicitMention {
+		return domain.Classification{Available: meta.LocalReason != ""}
+	}
+	p := &domain.GroupParticipationResult{
+		Status: "complete", DialogueVersion: domain.DialogueVersion, Relation: domain.GroupRelationDirected,
+		Action: "new_to_bot", Participation: domain.ParticipationRequired, Addressee: "bot", ResponseNeed: "needed",
+		MessageState: domain.MessageStateComplete, TaskScope: "new_request", VerifiedDirectAddress: true,
+		NamePosition: meta.Address.Position, AddressReason: meta.Address.Reason, MatchedName: meta.Address.Name,
+		SubjectResolution: domain.SubjectNone, PreviousTaskEffect: domain.PreviousTaskEffect{Effect: "keep"},
+	}
+	for _, s := range in.Task.Segments {
+		if s.Type == ob.SegImage || s.Type == ob.SegVideo || s.Type == ob.SegRecord || s.Type == "file" {
+			p.CapabilityNeeds = []string{"media"}
+			break
+		}
+	}
+	if len(p.CapabilityNeeds) == 0 && meta.Address.Position == "start" && meta.Address.Name != "" {
+		text := strings.TrimSpace(strings.ToLower(in.Task.Message.Text))
+		if rest, ok := strings.CutPrefix(text, strings.ToLower(meta.Address.Name)); ok {
+			request := strings.TrimLeftFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || nameClause(r) })
+			planDirectRequest(p, in, request)
+		}
+	}
+	p.ReplyPath = domain.PlanReply(domain.DecisionReply, p).Path()
+	return domain.Classification{Available: true, Control: domain.ControlNone, GroupParticipation: p, MessageState: p.MessageState}
+}
+
+// planDirectRequest records material needs without granting access or selecting another user.
+// planDirectRequest 只记录取材需求，不授予权限，不推断其他群友的身份。
+func planDirectRequest(p *domain.GroupParticipationResult, in domain.Input, request string) {
+	m := in.Task.Message
+	if !in.Policy.AllowMemoryRead || m.SenderID <= 0 {
+		return
+	}
+	match := speakerPreference.FindStringSubmatch(request)
+	if match == nil {
+		return
+	}
+	category := map[string]string{"吃": "food", "喝": "drink", "玩": "leisure"}[match[1]]
+	p.SubjectResolution = domain.SubjectResolved
+	p.MemoryAction = "recall"
+	p.InformationNeeds = []string{"personal_memory"}
+	p.MemorySubjects = []domain.MemorySubject{{
+		UserID: m.SenderID, Alias: "speaker", Category: category,
+		EvidenceKind: domain.SubjectSelf, OriginalEvidenceKind: domain.SubjectSelf, Role: domain.MentionReferent,
+		EvidenceRowID: m.RowID, EvidenceMessageID: m.MessageID,
+		EvidenceTriggerRowID: m.RowID, EvidenceTriggerMessageID: m.MessageID,
+	}}
 }

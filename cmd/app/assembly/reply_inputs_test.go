@@ -374,7 +374,11 @@ func testCommittedReplyInput(t *testing.T, mode string) {
 			t.Fatalf("queue did not settle at concurrency 1: origin=%s update=%s", rootState, updateState)
 		}
 	}
-	if rootCalls.Load() != 1 || updateCalls.Load() != 1 || (mode == "interleaved") != (otherCalls.Load() == 1) {
+	wantUpdateCalls := int32(1)
+	if mode == "independent" {
+		wantUpdateCalls = 0
+	}
+	if rootCalls.Load() != 0 || updateCalls.Load() != wantUpdateCalls || (mode == "interleaved") != (otherCalls.Load() == 1) {
 		t.Fatalf("root classifications=%d, update classifications=%d", rootCalls.Load(), updateCalls.Load())
 	}
 	wantWrites, wantVision := 1, int32(0)

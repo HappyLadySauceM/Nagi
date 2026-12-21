@@ -53,19 +53,37 @@ type MetadataSignals struct {
 	// Silenced 标记该发送者存在生效的个人静默。
 	Silenced       bool
 	SilenceUnknown bool
-	// NameCalled marks a text message that opens with a configured call name
-	// (A02 直接称呼): a deterministic summon that must not depend on the
-	// classifier.
-	// NameCalled 标记文本消息以配置的呼叫名开头（A02 直接称呼）：
-	// 这是确定性的召唤，不依赖分类器。
+	// NameCalled is verified address evidence. LocalReason controls whether
+	// task analysis can be skipped independently of that evidence.
+	// NameCalled 表示核实的称呼。LocalReason 单独标记本轮能否跳过语义判断。
 	NameCalled            bool
 	NameReferenceOnly     bool
 	UnsafeAddressFallback bool
+	Address               GroupNameAddress `json:"Address,omitzero"`
+	AddressSource         string           `json:"AddressSource,omitempty"`
+	LocalReason           string           `json:"LocalReason,omitempty"`
 	// PrivateQuestion marks a private message carrying question evidence
 	// (question mark or 吗/么 suffix): ack/closing silencing must not apply.
 	// PrivateQuestion 标记私聊消息带疑问证据（问号或吗/么后缀）：
 	// 确认/告别静默不适用。
 	PrivateQuestion bool
+}
+
+// AddressKind describes the local routing evidence before semantic analysis.
+// AddressKind 描述语义判断前的本地收话人证据。
+func (m MetadataSignals) AddressKind() string {
+	switch m.LocalReason {
+	case ReasonDirectNameCall, ReasonExplicitMention, ReasonNoResponseNeeded:
+		return "direct_bot"
+	case ReasonFocusOther:
+		return "direct_other"
+	case ReasonNameReference:
+		return "reference_only"
+	}
+	if m.Explicit || m.Address.Name != "" || m.Address.Weak || m.Address.Reason != "" {
+		return "ambiguous"
+	}
+	return "unaddressed"
 }
 
 // HardRuleReason codes produced by the mandatory pass.
@@ -84,6 +102,7 @@ const (
 	ReasonProactiveDisabled   = "proactive_disabled"
 	ReasonNotAddressed        = "not_addressed"
 	ReasonExplicitMention     = "explicit_mention"
+	ReasonNameReference       = "name_reference_only"
 	ReasonDirectNameCall      = "direct_name_call"
 	ReasonSceneDirected       = "scene_directed"
 	ReasonThreadContinuation  = "thread_continuation"
@@ -139,7 +158,7 @@ func EvaluateHardRules(in Input, cls Classification, meta MetadataSignals) HardR
 	// R08 元数据兜底：以配置呼叫名开头的文本是确定性召唤（A02 直接称呼）。
 	// 它优先于低分场景误判，但仍让位于上方的静默与控制规则。
 	if in.Task.Kind == "group" && meta.NameReferenceOnly && !meta.Explicit {
-		return HardRule{RuleID: "R08", Action: DecisionSilent, ReasonCode: "name_reference_only"}
+		return HardRule{RuleID: "R08", Action: DecisionSilent, ReasonCode: ReasonNameReference}
 	}
 	if meta.NameCalled && (!cls.Available || !cls.Incomplete() || cls.Direct()) {
 		return HardRule{RuleID: "R08", Action: DecisionReply, ReasonCode: ReasonDirectNameCall}
@@ -236,11 +255,14 @@ func EvaluateParticipationRules(in Input, cls Classification, meta MetadataSigna
 		return silent(ReasonSilenced)
 	}
 	if in.Task.Kind == "group" {
+		if meta.LocalReason == ReasonFocusOther || meta.LocalReason == ReasonNoResponseNeeded {
+			return silent(meta.LocalReason)
+		}
 		participation := cls.GroupParticipation
 		verifiedReferents := cls.Available && participation != nil && participation.Status == "complete" &&
 			(participation.VerifiedDirectAddress || participation.AddressReason == AddressDirectName && participation.ForeignMentionsAreReferents)
 		if meta.NameReferenceOnly && !verifiedReferents && !in.MentionsBot() && !in.RepliesToBot() {
-			return silent("name_reference_only")
+			return silent(ReasonNameReference)
 		}
 		rule := groupParticipation(in, cls, meta)
 		if rule.ReasonCode == ReasonClassifierDown && meta.NameCalled {

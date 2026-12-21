@@ -560,7 +560,7 @@ func testWorkerInteraction(t *testing.T, sendTool, stream bool) {
 	})
 	if sendTool {
 		firstSegments = []ob.Segment{ob.Text("Nagi，请介绍这个主题")}
-		wantReason, wantAction = id.ReasonSceneDirected, ob.ActionSendMessage
+		wantReason, wantAction = id.ReasonDirectNameCall, ob.ActionSendMessage
 	}
 	var generation ac.Runtime = gen
 	if stream {
