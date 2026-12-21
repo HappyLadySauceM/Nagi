@@ -734,6 +734,9 @@ func (s *syntheticPreview) ReplyPreview(ctx context.Context, sample contracts.Sy
 		}
 		return out, nil
 	}
+	if plan := reply.Task.ReplyPlan; plan != nil && plan.Participation == domain.ParticipationOptional && strings.Contains(generated.Text, "NAGI_SKIP") {
+		return out, nil
+	}
 	out.Status, out.Text = "generated", strings.TrimSpace(generated.Text)
 	out.ReplyEvidence.AnswerEvidenceSupport = "not_evaluated"
 	out.ReplyEvidence.SelectedMemoryIDs = slices.Clone(reply.SelectedMemoryIDs)

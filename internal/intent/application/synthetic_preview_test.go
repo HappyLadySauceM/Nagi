@@ -672,3 +672,18 @@ func fixtureSubjectAliases(req contracts.GroupParticipationRequest) []string {
 	}
 	return out
 }
+
+func TestSyntheticProactiveAbstentionKeepsGenerationCost(t *testing.T) {
+	model := syntheticModelStub(func(_ context.Context, r contracts.GroupParticipationRequest) ([]byte, domain.SemanticUsage, error) {
+		return v4Answer(r.TriggerID, "to_group", map[string]any{"social_intent": "open_help"}), domain.SemanticUsage{}, nil
+	})
+	preview := NewSyntheticPreview(model, func(context.Context, contracts.SyntheticReplyInput) (contracts.SyntheticGenerated, error) {
+		return contracts.SyntheticGenerated{Text: "NAGI_SKIP"}, nil
+	}, domain.CallIdentity{}, domain.EngineConfig{})
+	msg := contracts.SyntheticMessage{ID: "question", Sender: "speaker", Text: "有人能补充步骤吗？", AtMS: 1}
+	sample := contracts.SyntheticCase{ID: "silent", State: contracts.SyntheticDialogueState{Messages: []contracts.SyntheticMessage{msg}, TriggerID: msg.ID, SelfSender: "bot", DecisionAtMS: 1, ReplyMode: "intent_based", AllowProactive: true}}
+	reply, err := preview.ReplyPreview(t.Context(), sample)
+	if err != nil || reply.Generation == nil || reply.Status != "silent" || reply.Text != "" {
+		t.Fatalf("reply %+v, err %v", reply, err)
+	}
+}

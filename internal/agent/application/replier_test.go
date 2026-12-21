@@ -3397,3 +3397,75 @@ func TestPartialAnswerRequiresNewEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamValidatesFirstCompleteParagraphOnce(t *testing.T) {
+	for _, separator := range []string{"\n\n", "\r\n\r\n"} {
+		first := "先把需要打印的单元格选中，然后设置打印区域。"
+		second := "再核对预览中的页数。"
+		sender := &fakeSender{msgID: 7}
+		runtime := &fakeRuntime{text: first + separator + second}
+		runtime.onRun = func(req agentcontracts.Request) {
+			for _, r := range first + separator {
+				if err := req.OnText(string(r)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(sender.texts) != 0 {
+				t.Fatal("second paragraph has not started")
+			}
+			for _, r := range second {
+				if err := req.OnText(string(r)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(sender.texts, []string{first}) {
+				t.Fatal("missing early paragraph")
+			}
+		}
+		task := groupTaskForAgent()
+		task.ReplyPath = intentdomain.ReplyPathOrdinary
+		r := newReplierWithLedger(t, runtime, sender, &fakeRecorder{}, enabledGroupPolicy(), &fakeLedger{})
+		if err := r.ExecuteReply(t.Context(), task, nil); err != nil || !slices.Equal(sender.texts, []string{first, second}) {
+			t.Fatalf("unexpected delivery %q: %v", sender.texts, err)
+		}
+	}
+}
+
+func TestOpenHelpUsesOnlyVerifiedSameGroupPreference(t *testing.T) {
+	for _, mode := range []string{"allowed", "denied", "missing", "revoked", "combined"} {
+		t.Run(mode, func(t *testing.T) {
+			task := groupTaskForAgent()
+			task.Message.RowID = 77
+			task.ReplyParticipation = true
+			task.Segments = []obdomain.Segment{obdomain.Text("大家知道"), obdomain.At(201), obdomain.Text("喜欢吃什么？")}
+			task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationOptional, Action: "to_group", Addressee: "group", SocialIntent: "open_help", InformationNeeds: []string{"personal_memory"}, SubjectResolution: intentdomain.SubjectResolved, MemorySubjects: []intentdomain.MemorySubject{{UserID: 201, Alias: "member_2", Category: "food", EvidenceKind: intentdomain.SubjectMention, OriginalEvidenceKind: intentdomain.SubjectMention, EvidenceRowID: 77, EvidenceTriggerRowID: 77, EvidenceMessageID: task.Message.MessageID, EvidenceTriggerMessageID: task.Message.MessageID}}}
+			policies := memoryReadGroupPolicy()
+			for key, p := range policies {
+				p.Enabled, p.AllowHistoryRead, p.StoreMessages, p.AllowProactive = true, true, true, true
+				p.ReplyMode = scopedomain.ModeIntentBased
+				p.ToolPermissions = map[string]bool{"qq.reply.current": true, "proactive.personal_memory": mode != "denied", "proactive.web.search": true, "web.search": true}
+				policies[key] = p
+			}
+			if mode == "combined" {
+				task.ReplyPlan.CapabilityNeeds = []string{"tool"}
+			}
+			reader := &plannedPreferenceMemoryReader{fakeMemoryReader: &fakeMemoryReader{}}
+			if mode != "missing" {
+				reader.shared = memorycontracts.SharedPreferenceResult{Items: []memorycontracts.SharedPreference{{UserID: 201, Category: "food", Value: "合成松果点心", ID: "verified-fixture", FactVersion: 1, SourceMessageID: 37, AuthorizationEventID: 100, VerificationVersion: 1}}, Statuses: []memorycontracts.SharedPreferenceStatus{{UserID: 201, Category: "food", Reason: "matched"}}}
+			}
+			rt := &fakeRuntime{text: "他提到过合成松果点心。"}
+			if mode == "revoked" {
+				rt.onRun = func(agentcontracts.Request) { reader.validate = func() error { return memorycontracts.ErrReadChanged } }
+			}
+			sender := &fakeSender{}
+			r := newReplier(t, rt, sender, &fakeRecorder{}, policies)
+			r.memory = reader
+			if err := r.ExecuteReply(t.Context(), task, nil); err != nil {
+				t.Fatal(err)
+			}
+			if (len(sender.group) == 1) != (mode == "allowed") || (reader.callsShared == 1) != (mode != "denied" && mode != "combined") || reader.calls != 0 || rt.calls > 0 && !rt.req.DisableTools {
+				t.Fatalf("sent=%d shared=%d other=%d runtime=%d", len(sender.group), reader.callsShared, reader.calls, rt.calls)
+			}
+		})
+	}
+}
