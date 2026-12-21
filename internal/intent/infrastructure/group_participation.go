@@ -161,6 +161,9 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 	}
 	action := questions["action"]
 	action.Instructions += req.CorrectionInstructions()
+	if req.AdjacentListener {
+		action.Instructions += "\n上一轮已确认由机器人回应同一发言人的问候。当前紧接着提出的问题默认仍问机器人，选 new_to_bot。换题、陌生名词或没再叫名字都不表示改问他人。只有存在明确真人收话人证据才选 to_other，机器人自己的回复不能作为真人证据。明确改问、转述、面向全群或收尾时按当前话语判断。"
+	}
 	if len(req.Choices["human_recipient_evidence"]) > 0 {
 		action.Instructions += "\n" + contracts.HumanRecipientEvidencePrompt + req.HumanEvidenceReviewInstructions()
 	}

@@ -220,7 +220,9 @@ func TestRelationShadowSourcePG(t *testing.T) {
 		}
 		projection.GroupParticipation = true
 		firstWindow, err := app.BuildRelationShadowInput(projection, owned)
-		if err != nil || len(firstWindow.Messages) != 25 || len(firstWindow.Interactions) != 1 ||
+		if err != nil || len(firstWindow.Messages) != app.GroupBackgroundLimit+3 ||
+			firstWindow.Messages[0].PlatformMessageID != 700 || firstWindow.Messages[1].PlatformMessageID != 701 ||
+			firstWindow.Messages[2].PlatformMessageID != 1018 || len(firstWindow.Interactions) != 1 ||
 			len(firstWindow.Interactions[0].Turns) != 1 || !firstWindow.HistoryGap {
 			t.Fatalf("protected window %+v, %v", firstWindow, err)
 		}

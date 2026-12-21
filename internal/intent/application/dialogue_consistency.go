@@ -37,7 +37,7 @@ func (review ParticipationReview) unresolvedRecipient() bool {
 }
 
 func (review ParticipationReview) Request() contracts.GroupParticipationRequest {
-	req := participationSchema(review.Window)
+	req := participationSchema(review.Window, true)
 	req.ReviewReasons = review.Reasons
 	req.ReviewHumanEvidence = review.HumanRecipientEvidence
 	if slices.Contains(review.Reasons, DialogueConflictAddress) {

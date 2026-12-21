@@ -233,7 +233,7 @@ func TestRelationShadowAuthorizationAndGaps(t *testing.T) {
 	}
 }
 
-func TestLiveContextKeepsTopicAcrossShortMessages(t *testing.T) {
+func TestOldTopicIsAvailableForReplyButExcludedFromGroupIntent(t *testing.T) {
 	in, _ := shadowInputFixture()
 	in.GroupParticipation = true
 	in.ConversationTokens = 32768
@@ -248,7 +248,7 @@ func TestLiveContextKeepsTopicAcrossShortMessages(t *testing.T) {
 		in.Recent = append(in.Recent, domain.Message{RowID: id, MessageID: 200 + id, SenderID: 10, Text: text, CreatedAt: in.Task.Message.CreatedAt.Add(-time.Hour)})
 	}
 	window, err := BudgetedWindow(in, nil, 27034, func(r RelationShadowInput) int { return len(GroupParticipationRequest(r).State) })
-	if err != nil || len(window.Messages) != 46 || !strings.Contains(window.Messages[0].Text, "GTNH") {
+	if err != nil || len(window.Messages) != 1 || !window.HistoryGap || window.Messages[0].ID != window.TriggerID {
 		t.Fatalf("window size %d: %v", len(window.Messages), err)
 	}
 	in.Task.ReplyPlan = &domain.ReplyPlan{}
@@ -265,5 +265,59 @@ func TestBudgetIncludesFinalEnvelope(t *testing.T) {
 	w, err := BudgetedWindow(in, nil, 27034, func(w RelationShadowInput) int { return 24000 + len(w.Messages)*1000 })
 	if err != nil || len(w.Messages) > 3 || len(w.Messages) == 0 || w.Messages[len(w.Messages)-1].ID != w.TriggerID {
 		t.Fatalf("budget: %d %v", len(w.Messages), err)
+	}
+}
+
+func TestGroupWindowPreservesOldEvidenceAndBoundsNoise(t *testing.T) {
+	in, _ := shadowInputFixture()
+	in.GroupParticipation = true
+	in.Task.Message.RowID = 200
+	in.Task.Segments = []ob.Segment{ob.Reply(101)}
+	in.PendingReplyInputRowID = 2
+	in.Recent[1].SenderID, in.Recent[1].IsBot = 10, false
+	in.Recent = in.Recent[:2]
+	for i := range in.Recent {
+		in.Recent[i].CreatedAt = in.Task.Message.CreatedAt.Add(-time.Hour)
+	}
+	for i := int64(3); i <= 102; i++ {
+		in.Recent = append(in.Recent, domain.Message{RowID: i, MessageID: 300 + i, SenderID: 10, Text: "无关偏好", CreatedAt: in.Task.Message.CreatedAt.Add(time.Duration(i-103) * time.Second)})
+	}
+	for _, tc := range []struct {
+		peer int64
+		want int
+	}{{10, 6}, {20, 12}} {
+		in.Recent[101].SenderID = tc.peer
+		w, err := BuildRelationShadowInput(in, nil)
+		if err != nil || len(w.Messages) != tc.want+3 || !w.HistoryGap || w.PendingRequestID != "m2" || !slices.Equal(w.Messages[len(w.Messages)-1].QQ.Replies, []string{"m1"}) || w.Messages[2].rowID != 103-int64(tc.want) {
+			t.Fatalf("peer %d: %d messages, pending=%q, err=%v", tc.peer, len(w.Messages), w.PendingRequestID, err)
+		}
+	}
+}
+
+func TestGroupWindowPreservesCandidateAcrossNoise(t *testing.T) {
+	in, active := shadowInputFixture()
+	in.GroupParticipation = true
+	in.Task.Message.RowID = 100
+	in.Recent = in.Recent[:6]
+	for i := int64(7); i < 99; i++ {
+		in.Recent = append(in.Recent, domain.Message{RowID: i, MessageID: 300 + i, SenderID: 10, Text: "补充", CreatedAt: in.Task.Message.CreatedAt.Add(-time.Second)})
+	}
+	w, err := BuildRelationShadowInput(in, active[:1])
+	if err != nil || len(w.Interactions) != 1 || len(w.Interactions[0].Turns) != 1 || len(w.Messages) != 9 || w.Messages[0].rowID != 5 || w.Messages[1].rowID != 6 {
+		t.Fatalf("receipt lost: %v %+v", err, w.Interactions)
+	}
+}
+
+func TestGroupWindowSoftBudgetKeepsAdjacentMessages(t *testing.T) {
+	in, _ := shadowInputFixture()
+	in.GroupParticipation = true
+	in.ConversationTokens = 32768
+	in.Recent = in.Recent[:6]
+	for i := range in.Recent {
+		in.Recent[i].SenderID = 10
+	}
+	w, err := BudgetedWindow(in, nil, 32768, func(w RelationShadowInput) int { return 2000 + 1000*len(w.Messages) })
+	if err != nil || len(w.Messages) != 3 || w.Messages[0].rowID != 5 || !w.HistoryGap {
+		t.Fatalf("soft budget lost adjacency: %d %v", len(w.Messages), err)
 	}
 }

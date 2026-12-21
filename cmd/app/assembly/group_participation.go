@@ -82,10 +82,14 @@ func (r *semanticRouter) decideGroupParticipation(ctx context.Context, decider i
 		}
 		windowInput.ConversationTokens = budget
 		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		age, rows := time.Duration(1<<63-1), min(65536, budget/16+1)
+		if in.Task.Kind == "group" {
+			age, rows = intentapp.GroupBackgroundAge, intentapp.GroupBackgroundLimit
+		}
 		read, active, readErr := r.relationSource(readCtx, intentinfra.RelationShadowSource{
 			BotID: in.Task.BotID, Kind: in.Task.Kind, TargetID: in.Task.TargetID, ConversationID: in.Task.ConversationID,
 			OwnerSenderID: in.Task.Message.SenderID, CurrentMessageRowID: in.Task.Message.RowID,
-		}, time.Duration(1<<63-1), min(65536, budget/16+1))
+		}, age, rows)
 		cancel()
 		if errors.Is(readErr, intentinfra.ErrRelationShadowStale) {
 			return intentdomain.Unavailable(intentdomain.ReasonParticipationTriggerStale, 0, 0), nil

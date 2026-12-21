@@ -1109,3 +1109,38 @@ func TestReviewAcknowledgmentWithNewMaterial(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskEvidenceChoicesFollowReceipt(t *testing.T) {
+	w := participationTestWindow()
+	w.Messages[2].Sender = w.Messages[3].Sender
+	choices := GroupParticipationRequest(w).Choices["task_effect_evidence"]
+	if !slices.Equal(choices, []string{"none", "m3", "m4"}) {
+		t.Fatalf("task evidence: %v", choices)
+	}
+}
+
+func TestWindowIdentifiesAdjacentGreetingWithoutInheritingTask(t *testing.T) {
+	w := dialogue85Window()
+	for _, tc := range []struct {
+		name   string
+		change func(*RelationShadowInput)
+		want   bool
+	}{
+		{"adjacent", func(*RelationShadowInput) {}, true},
+		{"addressed peer", func(w *RelationShadowInput) { w.Messages[2].QQ.Mentions = []string{"member_2"} }, false},
+		{"intervening peer", func(w *RelationShadowInput) {
+			w.Messages = slices.Insert(w.Messages, 2, RelationShadowMessage{ID: "aside", Sender: "member_2"})
+		}, false},
+		{"expired", func(w *RelationShadowInput) { w.Messages[1].AtMS = -310000 }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := w
+			w.Messages = slices.Clone(w.Messages)
+			tc.change(&w)
+			req := GroupParticipationRequest(w)
+			if req.AdjacentListener != tc.want || slices.Contains(req.Choices["action"], "answer@t13") {
+				t.Fatalf("unexpected listener or binding: %s", req.State)
+			}
+		})
+	}
+}
