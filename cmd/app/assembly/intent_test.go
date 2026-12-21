@@ -712,3 +712,46 @@ func TestResourceToolsExcludeWritesAndSends(t *testing.T) {
 		t.Fatalf("unexpected tools %v", exposedToolNames(t, tools))
 	}
 }
+
+func TestResourceToolDataFlow(t *testing.T) {
+	registry := pluginsapp.NewRegistry()
+	defer registry.Close(t.Context())
+	var registered []plugincontracts.RegisteredTool
+	for _, id := range []string{"web.search", plugincontracts.MemorySearchToolID, plugincontracts.HistorySearchToolID} {
+		registered = append(registered, plugincontracts.RegisteredTool{Descriptor: plugincontracts.ToolDescriptor{ID: id, Description: "fixture", ReadOnly: true, Permission: id}, Invoke: func(context.Context, string) (string, error) { return "ok", nil }})
+	}
+	if err := registry.Register(t.Context(), fakeProvider{tools: registered}); err != nil {
+		t.Fatal(err)
+	}
+	resolve := buildToolsResolver(settingsForTest(&config.Config{Agent: config.Agent{MaxToolCalls: 8}, Tools: config.Tools{Timeout: config.Duration(time.Second), MaxResultBytes: 1024}}), registry)
+	for _, id := range []string{"history_search", "memory_search"} {
+		for _, publicFirst := range []bool{true, false} {
+			tools := resolve(t.Context(), agentcontracts.Request{Kind: "group", ResourceToolsOnly: true, AllowMemoryRead: true, AllowHistoryRead: true, PermissionOverrides: map[string]bool{"web.search": true, "history.search": true, "memory.search": true}})
+			byName := map[string]tool.InvokableTool{}
+			for _, item := range tools {
+				info, err := item.Info(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				byName[info.Name] = item.(tool.InvokableTool)
+			}
+			invoke := func(name string) string {
+				t.Helper()
+				if byName[name] == nil {
+					t.Fatalf("missing %s", name)
+				}
+				out, err := byName[name].InvokableRun(t.Context(), "{}")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			if publicFirst && invoke("web_search") != "ok" {
+				t.Fatal("first public query denied")
+			}
+			if invoke(id) != "ok" || !strings.Contains(invoke("web_search"), "内部资料") {
+				t.Fatal("external query after internal read")
+			}
+		}
+	}
+}
