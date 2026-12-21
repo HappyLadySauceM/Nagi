@@ -30,6 +30,11 @@ WITH jobs AS MATERIALIZED (
     GROUP BY j.id
 ), attempts AS MATERIALIZED (
     SELECT r.job_id,
+           sum((e.output#>>'{metrics,Milliseconds}')::numeric)
+               FILTER (WHERE e.stage='memory.topics' AND e.output#>>'{metrics,Stage}'='intent') AS topics_ms,
+           count(*) FILTER (WHERE e.stage='memory.topics' AND e.output#>>'{metrics,Stage}'='intent') AS topics_runs,
+           max(e.finished_at) FILTER (WHERE e.stage='intent.decision' AND e.status='succeeded') AS decision_end,
+           min(e.started_at) FILTER (WHERE e.stage='agent.generation') AS generation_start,
            count(*) FILTER (WHERE e.stage='tool.execute') AS tool_calls,
            bool_or((e.input->>'plain_reply')::boolean)
                FILTER (WHERE e.stage='agent.context') AS plain_reply,
@@ -62,22 +67,26 @@ WITH jobs AS MATERIALIZED (
     JOIN ai_audit_runs r ON r.job_id=j.id
     JOIN ai_audit_events e ON e.run_id=r.id
     GROUP BY r.job_id
-), deliveries AS MATERIALIZED (
-    SELECT j.id,
-           count(*) AS confirmed,
-           count(receipt.at) AS timed,
-           min(receipt.at) AS first_receipt, max(receipt.at) AS last_receipt,
-           min(o.updated_at) AS first_settlement, max(o.updated_at) AS last_settlement
+), source_messages AS MATERIALIZED (
+    SELECT j.id, o.status, o.platform_message_id, o.updated_at,
+           (to_jsonb(o)->>'platform_receipt_at')::timestamptz AS receipt_at
     FROM jobs j
     JOIN agent_outbound_messages o ON o.job_id=j.id AND o.conversation_id=j.conversation_id
     JOIN conversations c ON c.id=j.conversation_id AND c.kind=o.target_kind AND c.target_id=o.target_id
-    CROSS JOIN LATERAL (SELECT (to_jsonb(o)->>'platform_receipt_at')::timestamptz AS at) receipt
-    WHERE o.status='sent' AND o.platform_message_id<>0
-    GROUP BY j.id
+), deliveries AS MATERIALIZED (
+    SELECT id, array_agg(DISTINCT status) AS statuses,
+           count(*) FILTER (WHERE ok) AS confirmed,
+           count(receipt_at) FILTER (WHERE ok) AS timed,
+           min(receipt_at) FILTER (WHERE ok) AS first_receipt,
+           max(receipt_at) FILTER (WHERE ok) AS last_receipt,
+           min(updated_at) FILTER (WHERE ok) AS first_settlement,
+           max(updated_at) FILTER (WHERE ok) AS last_settlement
+    FROM (SELECT *, status='sent' AND platform_message_id<>0 AS ok FROM source_messages) m
+    GROUP BY id
 ), observations AS (
     SELECT j.*, CASE WHEN r.config_versions=1 THEN r.config_version END AS config_version,
            r.first_run, r.first_ready, r.first_claim, r.eligible_queue_ms, a.*,
-           d.confirmed, d.first_settlement, d.last_settlement,
+           i.decision, i.dialogue, d.statuses, d.confirmed, d.first_settlement, d.last_settlement,
            CASE WHEN d.confirmed=d.timed THEN d.first_receipt END AS first_receipt,
            CASE WHEN d.confirmed=d.timed THEN d.last_receipt END AS last_receipt,
            (COALESCE(r.rescheduled,false) OR EXISTS (
@@ -94,12 +103,23 @@ WITH jobs AS MATERIALIZED (
     JOIN claims r ON r.id=j.id
     LEFT JOIN attempts a ON a.job_id=j.id
     LEFT JOIN deliveries d ON d.id=j.id
+    LEFT JOIN LATERAL (
+        SELECT i.decision, s.input#>'{group_participation_freeze,dialogue}' AS dialogue
+        FROM intent_decisions i
+        LEFT JOIN intent_decision_snapshots s ON s.decision_id=i.id
+        WHERE i.job_id=j.id ORDER BY i.id DESC LIMIT 1
+    ) i ON true
 ), cohorts AS (
     SELECT x.*, cohort.name AS cohort
     FROM observations x
     CROSS JOIN LATERAL (
         SELECT 'all' AS name UNION ALL
-        SELECT 'ordinary_text' WHERE NOT historical_wait AND NOT queued_while_same_group_busy
+        SELECT 'decision_' || coalesce(decision,'missing')
+        UNION ALL SELECT 'delivery_' || unnest(statuses)
+        UNION ALL SELECT 'reply_unconfirmed' WHERE decision='reply' AND coalesce(confirmed,0)=0
+        UNION ALL SELECT 'review_' || (dialogue->>'review_status') WHERE dialogue ? 'review_status'
+        UNION ALL SELECT 'intent_failure' WHERE coalesce(dialogue->>'failure_reason','')<>''
+        UNION ALL SELECT 'ordinary_text' WHERE NOT historical_wait AND NOT queued_while_same_group_busy
             AND NOT has_media AND NOT coalesce(media_tool,false) AND tool_calls=0 AND confirmed>0
             AND coalesce(plain_reply,true)
         UNION ALL SELECT 'tool_media' WHERE has_media OR media_tool
@@ -116,6 +136,14 @@ CROSS JOIN LATERAL (VALUES
     ('initial_ready_to_claim_ms', extract(epoch FROM (first_claim-first_ready)) * 1000),
     ('all_attempts_ready_to_claim_ms', eligible_queue_ms),
     ('stored_to_worker_legacy_ms', extract(epoch FROM (first_run-created_at)) * 1000),
+    ('intent_topics_ms', topics_ms),
+    ('intent_topics_runs', topics_runs),
+    ('intent_first_ms', (dialogue->>'first_latency_ms')::numeric),
+    ('intent_review_ms', (dialogue->>'review_latency_ms')::numeric),
+    ('intent_input_used', (dialogue#>>'{input_used,0}')::numeric),
+    ('intent_requests', (dialogue->>'semantic_requests')::numeric),
+    ('decision_to_generation_ms', extract(epoch FROM (generation_start-decision_end)) * 1000),
+    ('first_text_to_receipt_ms', extract(epoch FROM (first_receipt-first_text_at)) * 1000),
     ('intent_semantic_ms', intent_semantic_ms),
     ('worker_to_decision_ms', worker_to_decision_ms),
     ('memory_recall_ms', memory_ms),
