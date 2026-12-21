@@ -646,3 +646,28 @@ func TestWorkerCancelsExecutionWhenRenewalFails(t *testing.T) {
 		t.Fatal("worker did not stop")
 	}
 }
+
+func TestWakeAndReleasedSlotDoNotWaitForPoll(t *testing.T) {
+	repo := &fakeJobRepo{}
+	proc := newTrackingProcessor(nil)
+	worker, err := NewWorker(repo, proc, WorkerOptions{Concurrency: 1, PollInterval: time.Hour}, discardLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	waitFor(t, func() bool { repo.mu.Lock(); defer repo.mu.Unlock(); return repo.claimed != nil })
+	repo.mu.Lock()
+	repo.jobs = []domain.Job{makeJob(1, "A"), makeJob(2, "A")}
+	repo.mu.Unlock()
+	for range 100 {
+		worker.Wake()
+	}
+	waitFor(t, func() bool { repo.mu.Lock(); defer repo.mu.Unlock(); return len(repo.completed) == 2 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

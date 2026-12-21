@@ -593,7 +593,13 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 	semantic.participationReplaySource = decisionsRepo.WithParticipationReplaySource
 	semantic.imageSource = decisionsRepo.WithIntentImageSource
 	semantic.pendingReplyInputOrigin = decisionsRepo.PendingReplyInputOrigin
+	workers := cfg.Worker.Concurrency
 	if executor != nil {
+		if workers <= 0 {
+			workers = 4
+		}
+		executor = &replyCapacity{next: executor, slots: make(chan struct{}, workers), optional: make(chan struct{}, max(1, workers-1))}
+		workers += min(2, workers)
 		executor = intentapp.ReplyInputMerger{Next: executor, Store: decisionsRepo, WithSearchReuse: pluginsapp.WithReplySearchReuse}
 	}
 	if promptService == nil {
@@ -678,7 +684,7 @@ func buildWorker(cfg *config.Config, logger *slog.Logger, pool *db.Pool,
 		InterruptDecisionRuns: func(ctx context.Context) error {
 			return errors.Join(decisionsRepo.InterruptExpiredDecisionRuns(ctx), decisionsRepo.RecoverInteractions(ctx))
 		},
-		Concurrency:    cfg.Worker.Concurrency,
+		Concurrency:    workers,
 		MaxPending:     cfg.Worker.MaxPendingJobs,
 		PollInterval:   cfg.Worker.PollInterval.D(),
 		Identity:       identity,

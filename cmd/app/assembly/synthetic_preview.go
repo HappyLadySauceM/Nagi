@@ -178,7 +178,18 @@ func (t previewSemanticTransport) RoundTrip(req *http.Request) (*http.Response, 
 	if guard == nil || req.Method != http.MethodPost || req.URL.String() != guard.endpoint || !guard.entered.CompareAndSwap(false, true) {
 		return nil, access.ErrDenied
 	}
-	return t.base.RoundTrip(req)
+	started := time.Now()
+	response, err := t.base.RoundTrip(req)
+	if err != nil || response == nil || response.StatusCode != http.StatusOK {
+		status := 0
+		if response != nil {
+			status = response.StatusCode
+		}
+		// Report only transport metadata, never the URL, error body or message.
+		// 仅记录传输元数据，不记录网址、上游错误正文或消息内容。
+		slog.WarnContext(req.Context(), "intent preview request failed", "status", status, "bytes", req.ContentLength, "elapsed_ms", time.Since(started).Milliseconds())
+	}
+	return response, err
 }
 
 type previewSemanticGuard struct {

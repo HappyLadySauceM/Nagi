@@ -852,3 +852,20 @@ func TestPrivateDraft(t *testing.T) {
 		}
 	}
 }
+
+func TestReadToolsAbsentAllowsDirectedStreamOnly(t *testing.T) {
+	for _, optional := range []bool{false, true} {
+		model := draftModel{fakeModel: &fakeModel{replies: []*schema.Message{{Role: schema.Assistant, Content: "完整答复"}}}}
+		req := testRequest()
+		req.Kind = "group"
+		req.ResourceToolsOnly = true
+		req.Proactive = optional
+		var text string
+		req.OnText = func(s string) error { text += s; return nil }
+		run := newRuntimeWithModel(Config{Model: "test", Timeout: time.Second}, model)
+		out, err := run.Run(t.Context(), req)
+		if err != nil || optional && (text != "" || out.Text != "完整答复") || !optional && (text != "收到了" || out.Text != text) {
+			t.Fatalf("optional=%v text=%q reply=%q err=%v", optional, text, out.Text, err)
+		}
+	}
+}

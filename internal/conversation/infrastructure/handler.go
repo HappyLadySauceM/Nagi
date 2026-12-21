@@ -42,6 +42,7 @@ type Ingress struct {
 	nameCall        func(int64, string) bool
 	researchIngress memorycontracts.ResearchIngress
 	researchEnabled bool
+	wake            func()
 }
 
 // NewIngress validates dependencies and builds the handler. The originating
@@ -53,6 +54,10 @@ func NewIngress(ingest application.Ingestor, scopes scopecontracts.Authorizer, i
 	}
 	return &Ingress{ingest: ingest, scopes: scopes, identities: identities, logger: logger}, nil
 }
+
+// SetJobWakeup connects the local worker before ingress starts.
+// SetJobWakeup 在入站启动前连接本地工作器。
+func (h *Ingress) SetJobWakeup(wake func()) { h.wake = wake }
 
 // Name identifies the handler in logs and status output.
 // Name 标识处理器，用于日志与状态输出。
@@ -263,6 +268,9 @@ func (h *Ingress) Handle(ctx context.Context, bot obdomain.BotID, event obdomain
 		persistSpan.End()
 		h.logger.Warn("ai ingress persist failed", "error", err, "bot_id", botID)
 		return nil
+	}
+	if h.wake != nil && result.JobID > 0 && !result.Duplicate && !result.SourceRecalled {
+		h.wake()
 	}
 	persistSpan.SetAttributes(
 		attribute.Int64("nagi.message_id", result.MessageID),
