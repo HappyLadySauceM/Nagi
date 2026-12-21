@@ -58,7 +58,9 @@ func classifySyntheticParticipation(ctx context.Context, model participationMode
 		if sample.synthetic != nil {
 			req = prepared.WithParticipant(window, req)
 		}
-		call["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(infra.GroupParticipationPrompt(req, "systemone"))))
+		prompt, questions, options := infra.ParticipationPromptStats(req, "systemone")
+		call["questionCount"], call["optionCount"] = questions, options
+		call["promptHash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(prompt)))
 		if transport.calls >= transport.limit {
 			call["status"] = "budget_skipped"
 			return nil, errPilotBudget

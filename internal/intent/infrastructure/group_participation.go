@@ -184,16 +184,30 @@ func groupParticipationQuestions(req contracts.GroupParticipationRequest) map[st
 // GroupParticipationPrompt renders the instructions actually sent by each protocol.
 // GroupParticipationPrompt 生成各协议实际发送的提示内容。
 func GroupParticipationPrompt(req contracts.GroupParticipationRequest, protocol string) string {
+	prompt, _, _ := ParticipationPromptStats(req, protocol)
+	return prompt
+}
+
+// ParticipationPromptStats counts rendered questions after protocol-specific expansion and folding.
+// ParticipationPromptStats 按协议展开和折叠后的问题统计选项。
+func ParticipationPromptStats(req contracts.GroupParticipationRequest, protocol string) (prompt string, count, options int) {
 	switch protocol {
 	case modelhttp.OpenAIDecisionsProtocol:
 		questions, _, _ := decisionsQuestions(groupParticipationQuestions(req))
 		raw, _ := json.Marshal(questions)
-		return string(raw)
+		for _, q := range questions {
+			options += len(q.Choices)
+		}
+		return string(raw), len(questions), options
 	case "systemone":
-		raw, _ := json.Marshal(groupParticipationQuestions(req))
-		return string(raw)
+		questions := groupParticipationQuestions(req)
+		raw, _ := json.Marshal(questions)
+		for _, q := range questions {
+			options += len(q.Criteria)
+		}
+		return string(raw), len(questions), options
 	default:
-		return req.SystemPrompt()
+		return req.SystemPrompt(), 0, 0
 	}
 }
 

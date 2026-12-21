@@ -494,9 +494,9 @@ func captureParticipationCall(req intentcontracts.GroupParticipationRequest, des
 	}
 	req.Identities = nil
 	raw, _ := json.Marshal(req)
-	prompt := intentinfra.GroupParticipationPrompt(req, protocol)
+	prompt, questions, options := intentinfra.ParticipationPromptStats(req, protocol)
 	hash := sha256.Sum256([]byte(prompt))
-	return intentdomain.ParticipationCall{Request: string(raw), RenderedPrompt: prompt, PromptHash: hex.EncodeToString(hash[:]), ModelFingerprint: destination, Protocol: protocol, Model: model,
+	return intentdomain.ParticipationCall{QuestionCount: questions, OptionCount: options, Request: string(raw), RenderedPrompt: prompt, PromptHash: hex.EncodeToString(hash[:]), ModelFingerprint: destination, Protocol: protocol, Model: model,
 		IdentityContextHash: identityHash}
 }
 

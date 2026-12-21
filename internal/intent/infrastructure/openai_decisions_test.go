@@ -77,6 +77,17 @@ func TestParticipationIdentityWireOnFirstAndReview(t *testing.T) {
 				return
 			}
 			check(string(wire.State), string(wire.Questions), review)
+			var questions map[string]systemOneQuestion
+			if err := json.Unmarshal(wire.Questions, &questions); err != nil {
+				t.Error(err)
+			}
+			options := 0
+			for _, q := range questions {
+				options += len(q.Criteria)
+			}
+			if _, n, m := ParticipationPromptStats(req, "systemone"); n != len(questions) || m != options || m == 0 {
+				t.Errorf("unexpected counts %d/%d", n, m)
+			}
 			_, _ = io.WriteString(w, `{"answers":{"action":{"choice":"new_to_bot"},"refs":{"choice":"m2"},"memory_subjects.member_1":{"choice":"no"},"memory_subjects.member_2":{"choice":"no"}}}`)
 		}))
 		defer systemone.Close()
@@ -96,6 +107,17 @@ func TestParticipationIdentityWireOnFirstAndReview(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(wire.Input, string(wire.Questions), review)
+			var questions []decisionsQuestion
+			if err := json.Unmarshal(wire.Questions, &questions); err != nil {
+				t.Fatal(err)
+			}
+			options := 0
+			for _, q := range questions {
+				options += len(q.Choices)
+			}
+			if _, n, m := ParticipationPromptStats(req, modelhttp.OpenAIDecisionsProtocol); n != len(questions) || m != options || m == 0 {
+				t.Fatalf("unexpected counts %d/%d", n, m)
+			}
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"answers":[{"name":"action","type":"choice","choice":"new_to_bot"},{"name":"memory_subjects.member_1","type":"choice","choice":"no"},{"name":"memory_subjects.member_2","type":"choice","choice":"no"}]}`))}, nil
 		})
 		decisions, err := NewOpenAIDecisionsClient(modelhttp.OpenAIDecisionsEndpoint, modelhttp.OpenAIDecisionsModel, "fixture", time.Second, transport, nil)
