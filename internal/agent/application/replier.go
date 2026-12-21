@@ -288,7 +288,11 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	var topic memorycontracts.TopicMatch
 	var topicText string
 	topicReq := memorycontracts.ProfileRequest{TriggerID: task.Message.RowID, BotID: task.BotID, TargetID: task.TargetID, ConversationID: task.ConversationID, Kind: task.Kind, UserID: task.Message.SenderID}
-	if r.topics != nil && r.budget != nil && (task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) <= 1) && policy.AllowMemoryRead && policy.AllowHistoryRead && !merged && !unplannedGroup && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || !planTools(task.ReplyPlan) || historySearchOnly(task.ReplyPlan)) {
+	// Group participation already supplies the current turn. Deep topic selection is for explicit information needs.
+	// 群聊已携带当前回合，仅在明确需要历史或记忆时调用深度选题。
+	needTopics := task.Kind != "group" || task.ReplyPlan.NeedsInformation("history") ||
+		task.ReplyPlan.NeedsInformation("personal_memory") || task.ReplyPlan.NeedsInformation("group_memory")
+	if needTopics && r.topics != nil && r.budget != nil && (task.ReplyPlan == nil || len(task.ReplyPlan.MemorySubjects) <= 1) && policy.AllowMemoryRead && policy.AllowHistoryRead && !merged && !unplannedGroup && !task.ReplyPlan.SocialTurn() && (task.ReplyPlan == nil || !planTools(task.ReplyPlan) || historySearchOnly(task.ReplyPlan)) {
 		q := memorycontracts.TopicQuery{ProfileRequest: topicReq, Stage: "reply"}
 		if plan := task.ReplyPlan; plan != nil && len(plan.MemorySubjects) == 1 && plan.SubjectResolution == intentdomain.SubjectResolved {
 			q.Prior = plan.MemorySubjects[0].UserID
