@@ -104,7 +104,7 @@ func (p memoryProvider) Tools(context.Context) ([]contracts.RegisteredTool, erro
 	if _, ok := p.memories.(memorySearcher); ok {
 		tools = append(tools, contracts.RegisteredTool{
 			Descriptor: contracts.ToolDescriptor{
-				ID: contracts.MemorySearchToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
+				ID: contracts.MemorySearchToolID, Permission: contracts.MemorySearchToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
 				Description: "按需搜索当前会话可用的长期记忆，先看摘要和记忆 ID，必要时再读详情。subject 可为 current_user、relationship 或 conversation",
 				Parameters: map[string]contracts.Parameter{
 					"query":   {Type: "string", Required: true, Description: "要检索的事实或经历"},
@@ -234,7 +234,11 @@ func (p memoryProvider) track(ctx context.Context, scope pluginsapp.Scope, item 
 		if scope.Reauthorize == nil {
 			return memorycontracts.ErrReadChanged
 		}
-		if err := scope.Reauthorize(call, contracts.ToolDescriptor{ID: toolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true}); err != nil {
+		descriptor := contracts.ToolDescriptor{ID: toolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true}
+		if toolID == contracts.MemorySearchToolID {
+			descriptor.Permission = toolID
+		}
+		if err := scope.Reauthorize(call, descriptor); err != nil {
 			return err
 		}
 		if toolID == contracts.MemorySourceToolID {
@@ -275,7 +279,11 @@ func (p memoryProvider) search(ctx context.Context, arguments string) (string, e
 		return "", fmt.Errorf("memory search: invalid query length")
 	}
 	req := memorycontracts.RecallRequest{BotID: scope.BotID, Kind: scope.Kind, TargetID: scope.TargetID, ConversationID: scope.ConversationID,
-		Query: query, AllowRewrite: true, Limit: 3, SpeakerType: "user", SpeakerID: strconv.FormatInt(scope.SenderID, 10)}
+		Query: query, LocalOnly: scope.Kind == "group", AllowRewrite: !contracts.ProactiveLookup(ctx), Limit: 3, SpeakerType: "user", SpeakerID: strconv.FormatInt(scope.SenderID, 10)}
+	proactive := contracts.ProactiveLookup(ctx)
+	if proactive && (scope.Kind != "group" || in.Subject != "" && in.Subject != "conversation") {
+		return "", pluginsapp.Denied("proactive recall requires group memory")
+	}
 	switch in.Subject {
 	case "current_user":
 		req.SubjectType, req.SubjectID, req.SubjectSource = "user", req.SpeakerID, "self"
@@ -300,6 +308,9 @@ func (p memoryProvider) search(ctx context.Context, arguments string) (string, e
 	}
 	items := make([]preview, 0, len(result.Items))
 	for _, hit := range result.Items {
+		if proactive && (hit.SubjectType != "group" || hit.SubjectID != req.SubjectID || hit.ConsentIdentity != "" || strings.TrimSpace(hit.Content) == "") {
+			continue
+		}
 		item := memorycontracts.Memory{ID: hit.MemoryID, AuthorizationVersion: hit.AuthorizationVersion, UpdatedAt: hit.UpdatedAt,
 			SourceMessageID: hit.SourceMessageID, SourceSenderID: hit.SourceSenderID, ConsentIdentity: hit.ConsentIdentity}
 		if item.ConsentIdentity != "" {
@@ -307,6 +318,14 @@ func (p memoryProvider) search(ctx context.Context, arguments string) (string, e
 		}
 		p.track(ctx, scope, item, contracts.MemorySearchToolID)
 		items = append(items, preview{ID: item.ID, Content: boundToolText(hit.Content, 380)})
+	}
+	if proactive && len(items) == 0 {
+		return "", fmt.Errorf("no group memory evidence")
+	}
+	if scope.Reauthorize != nil {
+		if err := scope.Reauthorize(ctx, contracts.ToolDescriptor{ID: contracts.MemorySearchToolID, Permission: contracts.MemorySearchToolID, Category: contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true}); err != nil {
+			return "", pluginsapp.Denied("memory search authorization denied")
+		}
 	}
 	data, err := json.Marshal(items)
 	return string(data), err

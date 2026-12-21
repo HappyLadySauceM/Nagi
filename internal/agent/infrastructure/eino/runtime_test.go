@@ -869,3 +869,28 @@ func TestReadToolsAbsentAllowsDirectedStreamOnly(t *testing.T) {
 		}
 	}
 }
+
+type textOnlyModel struct {
+	*fakeModel
+	instruction string
+}
+
+func (m *textOnlyModel) Generate(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	m.instruction = messages[0].Content
+	return m.fakeModel.Generate(ctx, messages, opts...)
+}
+
+func TestResourceRequestOnTextOnlyModel(t *testing.T) {
+	m := &textOnlyModel{fakeModel: &fakeModel{replies: []*schema.Message{{Role: schema.Assistant, Content: "无法核实。"}}}}
+	req := testRequest()
+	req.Kind = "group"
+	req.ResourceToolsOnly, req.CapabilitiesKnown, req.ModelTools = true, true, false
+	r := newRuntimeWithModel(Config{Model: "test", Timeout: time.Second, Tools: func(context.Context, contracts.Request) []tool.BaseTool {
+		t.Fatal("tool resolver used for text model")
+		return nil
+	}}, m)
+	out, err := r.Run(t.Context(), req)
+	if err != nil || out.ToolsExposed != 0 || m.calls != 1 || !strings.Contains(m.instruction, "没有可调用的检索工具") || req.Messages[0].Content != "你是助手" {
+		t.Fatalf("calls=%d instruction=%q err=%v", m.calls, m.instruction, err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -40,14 +41,15 @@ const (
 // Scope 是单次 Agent 运行的消息级安全上下文；由回复流水线注入，
 // 绝不进入提示词。
 type Scope struct {
-	ClaimToken       string
-	MessageID        int64
-	AllowHistoryRead bool
-	AllowMemoryRead  bool
-	AllowMemoryWrite bool
-	AuthorizeHistory func(context.Context) error
-	Reauthorize      func(context.Context, contracts.ToolDescriptor) error
-	BotID            int64
+	ClaimToken        string
+	MessageID         int64
+	ResourceToolsOnly bool
+	AllowHistoryRead  bool
+	AllowMemoryRead   bool
+	AllowMemoryWrite  bool
+	AuthorizeHistory  func(context.Context) error
+	Reauthorize       func(context.Context, contracts.ToolDescriptor) error
+	BotID             int64
 	// JobID identifies the message job that produced this run; sending tools
 	// write their delivery records against it.
 	// JobID 标识产生本次运行的消息任务；发送类工具据此写投递记录。
@@ -96,7 +98,15 @@ func ConsentReplyTool(id string) bool {
 // Guard 为一次工具调用包上授权与资源限制。失败以文本返回，
 // 模型可以解释原因，既不会扩大权限，也不会让 Agent 直接崩溃。
 func Guard(scope Scope, descriptor contracts.ToolDescriptor, invoke contracts.InvokeFunc) contracts.InvokeFunc {
+	// Each guard belongs to one tool in one run. Check permissions even on a cache hit.
+	// 每个守卫只服务一次生成中的一个工具，命中缓存也先复查权限。
+	if scope.ResourceToolsOnly && descriptor.ReadOnly && !descriptor.SideEffect && !descriptor.Sensitive && !descriptor.ReplyCurrent {
+		invoke = reuseRead(invoke, scope.MaxResultBytes)
+	}
 	return func(ctx context.Context, argumentsInJSON string) (string, error) {
+		if scope.ResourceToolsOnly && (descriptor.ID == contracts.MemorySearchToolID || descriptor.ID == contracts.HistorySearchToolID) {
+			observability.SuppressContent(ctx)
+		}
 		if memory.CrossGroupReadUsed(ctx) {
 			observability.SuppressContent(ctx)
 		}
@@ -371,4 +381,26 @@ func ExplicitSendSlot(ctx context.Context, claim string) string {
 		return ""
 	}
 	return fmt.Sprintf("explicit:v1:%x", sha256.Sum256([]byte(claim+"\x00"+id)))
+}
+
+// Keep just the previous result. The shared call budget still counts repeated requests.
+// 只保留上一次结果，相同请求仍计入本轮调用上限。
+func reuseRead(read contracts.InvokeFunc, maxBytes int) contracts.InvokeFunc {
+	var mu sync.Mutex
+	var key, value string
+	return func(ctx context.Context, args string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if value != "" && key == args {
+			if err := memory.ValidateRunReads(ctx); err != nil {
+				return "", err
+			}
+			return value, ctx.Err()
+		}
+		out, err := read(ctx, args)
+		if err == nil && ctx.Err() == nil && (maxBytes <= 0 || len(out) <= maxBytes) {
+			key, value = args, out
+		}
+		return out, err
+	}
 }

@@ -334,3 +334,46 @@ func TestMemorySourceRequiresMemoryID(t *testing.T) {
 		}
 	}
 }
+
+type groupSearchReader struct {
+	fakeMemoryDetailReader
+	request memorycontracts.RecallRequest
+	items   []memorycontracts.RecallItem
+}
+
+func (r *groupSearchReader) Recall(_ context.Context, q memorycontracts.RecallRequest) (memorycontracts.RecallResult, error) {
+	r.request = q
+	return memorycontracts.RecallResult{Items: r.items}, nil
+}
+
+func TestProactiveMemorySearchOnlyReturnsCurrentGroup(t *testing.T) {
+	reader := &groupSearchReader{items: []memorycontracts.RecallItem{
+		{SubjectType: "user", SubjectID: "200", Content: "private"},
+		{SubjectType: "group", SubjectID: "800", Content: "other"},
+		{SubjectType: "group", SubjectID: "700", Content: "shared"},
+	}}
+	p := memoryProvider{memories: reader}
+	scope := memoryScope()
+	ctx := pluginsapp.WithScope(contracts.WithProactiveLookup(t.Context()), scope)
+	if _, err := p.search(ctx, `{"query":"活动","subject":"current_user"}`); err == nil || reader.request.Query != "" {
+		t.Fatal("personal search was allowed")
+	}
+	const args = `{"query":"活动","subject":"conversation"}`
+	got, err := p.search(ctx, args)
+	if err != nil || !strings.Contains(got, "shared") || strings.Contains(got, "private") || strings.Contains(got, "other") || reader.request.AllowRewrite || !reader.request.LocalOnly || reader.request.SubjectID != "700" {
+		t.Fatalf("result=%s err=%v", got, err)
+	}
+	scope.Reauthorize = func(_ context.Context, d contracts.ToolDescriptor) error {
+		if d.Permission != contracts.MemorySearchToolID {
+			t.Fatal("missing permission")
+		}
+		return context.Canceled
+	}
+	if _, err := p.search(pluginsapp.WithScope(ctx, scope), args); err == nil {
+		t.Fatal("revoked result returned")
+	}
+	reader.items = reader.items[:2]
+	if _, err := p.search(ctx, args); err == nil {
+		t.Fatal("empty evidence accepted")
+	}
+}

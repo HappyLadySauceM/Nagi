@@ -48,11 +48,11 @@ func proactiveAbstention(plan *intent.ReplyPlan, result agent.Result, materials 
 	if strings.TrimSpace(result.Text) == "" || strings.Contains(result.Text, "NAGI_SKIP") {
 		return "no_increment"
 	}
-	if len(result.ToolRuns) > 2 {
+	if len(result.ToolRuns) > 1 {
 		return "budget_exceeded"
 	}
 	for _, run := range result.ToolRuns {
-		if run.ToolID != "web.search" || run.Status != "ok" || run.Bytes <= 0 || run.ErrorCode != "" {
+		if agent.ProactiveSource(run.ToolID) == "" || plan.NeedsCapability("tool") && run.ToolID != "web.search" || run.Status != "ok" || run.Bytes <= 0 || run.ErrorCode != "" {
 			return "lookup_failed"
 		}
 	}
@@ -70,4 +70,36 @@ func proactiveAbstention(plan *intent.ReplyPlan, result agent.Result, materials 
 		}
 	}
 	return ""
+}
+
+func proactiveDiscovery(task intent.Task, p scope.Policy) bool {
+	plan := task.ReplyPlan
+	if plan == nil || plan.Participation != intent.ParticipationOptional || plan.SocialIntent != "open_help" && plan.SocialIntent != "open_help_partial" || len(plan.InformationNeeds)+len(plan.CapabilityNeeds)+len(plan.MemorySubjects) > 0 {
+		return false
+	}
+	segs := task.Segments
+	if len(segs) == 0 {
+		segs = task.Message.Segments
+	}
+	if slices.ContainsFunc(segs, func(seg ob.Segment) bool { return seg.Type != ob.SegText }) {
+		return false
+	}
+	for _, id := range []string{"web.search", "history.search", "memory.search"} {
+		if p.PermissionGranted(id) && p.AllowsProactiveRead(task.TargetID, agent.ProactiveSource(id)) {
+			return true
+		}
+	}
+	return false
+}
+
+func proactiveToolsAllowed(task intent.Task, p scope.Policy, runs []agent.ToolRun) bool {
+	for _, run := range runs {
+		if !task.ReplyPlan.NeedsCapability("tool") && !proactiveDiscovery(task, p) {
+			return false
+		}
+		if !p.PermissionGranted(run.ToolID) || !p.AllowsProactiveRead(task.TargetID, agent.ProactiveSource(run.ToolID)) {
+			return false
+		}
+	}
+	return true
 }

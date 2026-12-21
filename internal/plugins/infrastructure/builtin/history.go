@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	memory "github.com/HappyLadySauceM/Nagi/internal/memory/contracts"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +31,7 @@ func (historyProvider) Manifest() contracts.Manifest {
 
 func (p historyProvider) Tools(context.Context) ([]contracts.RegisteredTool, error) {
 	descriptor := contracts.ToolDescriptor{
-		ID:          contracts.HistorySearchToolID,
+		ID: contracts.HistorySearchToolID, Permission: contracts.HistorySearchToolID,
 		Description: "在当前会话中搜索过去的聊天。使用简短话题或关键词，返回少量消息摘录和来源 ID。用于当前上下文缺少的早期讨论。",
 		Category:    contracts.CategoryMemory, RiskLevel: contracts.RiskRead, ReadOnly: true,
 		Parameters: map[string]contracts.Parameter{
@@ -59,6 +61,12 @@ func (p historyProvider) invoke(ctx context.Context, arguments string, descripto
 	if err != nil {
 		return "", err
 	}
+	if scope.ResourceToolsOnly && query.SenderID != 0 {
+		return "", pluginsapp.Denied("topic search does not accept a sender ID")
+	}
+	if contracts.ProactiveLookup(ctx) && (scope.Kind != "group" || query.Query == "" || query.SenderID != 0 || query.WithContext) {
+		return "", pluginsapp.Denied("proactive history requires a group topic")
+	}
 	if err := scope.AuthorizeHistory(ctx); err != nil {
 		return "", pluginsapp.Denied("history search authorization denied")
 	}
@@ -87,12 +95,28 @@ func (p historyProvider) invoke(ctx context.Context, arguments string, descripto
 			CreatedAt: message.CreatedAt, Text: boundToolText(text, 220),
 		})
 	}
+	if contracts.ProactiveLookup(ctx) && len(hits) == 0 {
+		return "", fmt.Errorf("no history evidence")
+	}
 	body, err := json.Marshal(hits)
 	if err != nil {
 		return "", err
 	}
 	if err := scope.Reauthorize(ctx, descriptor); err != nil {
 		return "", pluginsapp.Denied("history search authorization denied")
+	}
+	if scope.ResourceToolsOnly && len(hits) > 0 {
+		original := slices.Clone(messages)
+		memory.TrackSourceCheck(ctx, func(call context.Context) error {
+			if scope.Reauthorize(call, descriptor) != nil {
+				return memory.ErrReadChanged
+			}
+			current, err := p.search.Search(call, query)
+			if err != nil || !slices.Equal(current, original) {
+				return memory.ErrReadChanged
+			}
+			return nil
+		})
 	}
 	return string(body), ctx.Err()
 }

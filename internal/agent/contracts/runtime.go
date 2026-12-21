@@ -57,6 +57,7 @@ type Request struct {
 	// 工具解析器把它与配置基线合并。
 	PermissionOverrides             map[string]bool
 	Proactive                       bool
+	ProactiveDiscovery              bool
 	PolicyVersion, ProactiveVersion int64
 	// MaxOutputTokens, MaxSteps and Timeout bound one run; zero falls back to
 	// the configured defaults.
@@ -108,4 +109,18 @@ type Result struct {
 // Runtime 生成一条回复；实现必须尊重 ctx 取消，并返回终态错误而不是半截回复。
 type Runtime interface {
 	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// ProactiveSource maps a read tool to its separate group opt-in.
+// ProactiveSource 将只读工具映射到当前群须单独开启的主动取材权限。
+func ProactiveSource(id string) string {
+	switch id {
+	case "web.search":
+		return id
+	case "history.search":
+		return "history"
+	case "memory.search":
+		return "group_memory"
+	}
+	return ""
 }

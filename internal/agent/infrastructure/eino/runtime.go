@@ -262,6 +262,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	if steps <= 0 {
 		steps = r.cfg.MaxSteps
 	}
+	req.Messages = append([]contracts.Message(nil), req.Messages...)
 	hasImages := false
 	for i := range req.Messages {
 		parts := append([]mediacontracts.Part(nil), req.Messages[i].Parts...)
@@ -297,6 +298,9 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 	// A text-only request can stream once the final model and tool snapshot rule out tool use.
 	// 最终模型和工具快照确认无法调用工具后，纯文本请求才可提前发送首段。
 	if req.ResourceToolsOnly {
+		if exposed == 0 && !req.DisableTools && req.Messages[0].Role == "system" {
+			req.Messages[0].Content += "\n本轮没有可调用的检索工具。需要查询但缺乏依据时说明无法核实，不能声称已经查询或写入。主动参与缺乏依据时只返回 NAGI_SKIP。"
+		}
 		if exposed == 0 && !hasImages && !req.Proactive && req.OnText != nil && !observability.CredentialsUsed(ctx) && !memorycontracts.CrossGroupReadUsed(ctx) {
 			req.PlainReply = true
 		} else {
