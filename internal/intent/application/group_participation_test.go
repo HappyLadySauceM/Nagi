@@ -312,7 +312,7 @@ func TestV4HumanRecipientEvidenceCompetesWithDeliveredTask(t *testing.T) {
 				if tc.explicit {
 					roles["agent"] = "addressee"
 				}
-				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "recall",
+				return v4Answer("m4", tc.first, map[string]any{"human_recipient_evidence": tc.evidence, "memory_action": "none",
 					"information_needs": []string{"personal_memory"}, "previous_task_progress": "awaiting_input@t2",
 					"mention_roles": roles, "subject_resolution": "resolved", "memory_category": "general", "memory_subjects": []string{"member_1"}}), nil
 			}, func(plan ParticipationReview) ([]byte, error) {
@@ -394,17 +394,12 @@ func TestV4ReviewOnlyWhenConflictCanChangePlan(t *testing.T) {
 func TestV4IndependentInformationAndCapabilityNeeds(t *testing.T) {
 	window := dialogue85Window()
 	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
-		return v4Answer("m14", "new_to_bot", map[string]any{"memory_action": "recall"}), nil
-	}, func(review ParticipationReview) ([]byte, error) {
-		if !slices.Contains(review.Reasons, DialogueConflictHistoryPath) {
-			t.Fatalf("missing information conflict: %+v", review)
-		}
-		return v4Answer("m14", "new_to_bot", map[string]any{"memory_action": "recall",
+		return v4Answer("m14", "new_to_bot", map[string]any{"memory_action": "none",
 			"information_needs": []string{"personal_memory", "group_memory"}, "capability_needs": []string{"tool", "media"},
 			"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "food", "memory_subjects": []string{"member_1"}}), nil
-	})
+	}, nil)
 	p := got.GroupParticipation
-	if err != nil || audit.ReviewStatus != "applied" || p.Binding != nil || p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 ||
+	if err != nil || audit.ReviewStatus != "not_needed" || p.Binding != nil || p.BoundSourceMessageID != 0 || p.BoundReplyMessageID != 0 ||
 		!slices.Equal(p.InformationNeeds, []string{"personal_memory", "group_memory"}) || !slices.Equal(p.CapabilityNeeds, []string{"tool", "media"}) {
 		t.Fatalf("new topic lost requirements or inherited the old task: %+v %+v %v", p, audit, err)
 	}
@@ -470,7 +465,7 @@ func TestV4PersonalRecallUsesRecentListenerWithoutOldTaskBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			window := dialogue85Window()
 			window.Messages[1].Text = tc.priorReply
-			overrides := map[string]any{"memory_action": "recall", "information_needs": []string{"personal_memory"},
+			overrides := map[string]any{"memory_action": "none", "information_needs": []string{"personal_memory"},
 				"mention_roles": map[string]string{}, "subject_resolution": "resolved", "memory_category": "food", "memory_subjects": []string{"member_1"}}
 			got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) {
 				return v4Answer("m14", "to_other", overrides), nil
@@ -756,7 +751,7 @@ func TestV4KeepsVerifiedHumanAddressBeforeReview(t *testing.T) {
 				action = "to_other"
 			}
 			wire := v4Answer(window.TriggerID, action, map[string]any{
-				"memory_action": "recall", "previous_task_progress": "awaiting_input@t2",
+				"memory_action": "none", "previous_task_progress": "awaiting_input@t2",
 			})
 			reviews := 0
 			answer, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return wire, nil },
@@ -785,7 +780,7 @@ func TestDialogueV5SeparatesThirdPersonFromTheListener(t *testing.T) {
 		return v4Answer(in.TriggerID, action, map[string]any{
 			"subject_resolution": "resolved", "memory_subjects": []string{"member_2"}, "memory_category": "game",
 			"mention_roles":     map[string]domain.MentionRole{"member_2": role},
-			"information_needs": []string{"personal_memory"}, "memory_action": "recall",
+			"information_needs": []string{"personal_memory"}, "memory_action": "none",
 		})
 	}
 	initial := raw("to_other", domain.MentionReferent)
@@ -831,7 +826,7 @@ func TestDialogueV5SubjectLimitAndContinuation(t *testing.T) {
 		t.Helper()
 		return ParseGroupParticipation(in, v4Answer(in.TriggerID, action, map[string]any{
 			"mention_roles": roles, "subject_resolution": "resolved", "memory_subjects": subjects,
-			"memory_category": "game", "memory_action": "recall", "information_needs": []string{"personal_memory"},
+			"memory_category": "game", "memory_action": "none", "information_needs": []string{"personal_memory"},
 		})).GroupParticipation
 	}
 	for _, aliases := range [][]string{{"member_2", "member_3", "member_4"}, {"member_1", "member_2", "member_3"}} {
@@ -859,7 +854,7 @@ func TestDialogueV5SubjectLimitAndContinuation(t *testing.T) {
 	}
 	trigger.Text = "所以你现在觉得小林喜欢玩什么？"
 	unknown, ok := DecodeGroupParticipation(in, v4Answer(in.TriggerID, "new_to_bot", map[string]any{
-		"memory_action": "recall", "information_needs": []string{"personal_memory"},
+		"memory_action": "none", "information_needs": []string{"personal_memory"},
 	}))
 	if !ok || !slices.Contains(PlanParticipationReview(in, unknown).Reasons, DialogueConflictSubject) {
 		t.Fatalf("missing review for unresolved repeat query: %+v", unknown)
@@ -883,7 +878,7 @@ func TestDialogueV6ResolvesVerifiedPersonalRecallWithoutBindingAnOpening(t *test
 	}
 	initial := v4Answer(window.TriggerID, "new_to_bot", map[string]any{
 		"mention_roles": map[string]string{}, "memory_subjects": []string{"member_1"}, "memory_category": "food",
-		"subject_resolution": "none", "memory_action": "recall", "information_needs": []string{"history"},
+		"subject_resolution": "none", "memory_action": "none", "information_needs": []string{"history"},
 	})
 	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return initial, nil },
 		func(ParticipationReview) ([]byte, error) {
@@ -961,7 +956,7 @@ func TestDialogueV6LinguisticEvidenceKeepsOldListenerWithoutPublishingSilentSubj
 	raw := func(role string) []byte {
 		return v4Answer(window.TriggerID, "to_other", map[string]any{
 			"mention_roles": map[string]string{"member_2": role}, "memory_subjects": []string{"member_2"}, "memory_category": "general",
-			"memory_action": "recall", "information_needs": []string{"personal_memory"},
+			"memory_action": "none", "information_needs": []string{"personal_memory"},
 		})
 	}
 	got, audit, err := RunDialogueParticipation(window, func() ([]byte, error) { return raw("addressee"), nil },
@@ -1006,7 +1001,7 @@ func TestMissingSubjectFromMentionAndBoundAnswer(t *testing.T) {
 	m.Text = "nagi 你知道 member_2 的游戏玩到什么阶段了吗？"
 	m.QQ.Mentions = []string{"member_2"}
 	parse := func(action string, roles map[string]string) *domain.GroupParticipationResult {
-		return ParseGroupParticipation(in, v4Answer(in.TriggerID, action, map[string]any{"mention_roles": roles, "memory_subjects": []string{}, "memory_action": "recall", "memory_category": "game", "information_needs": []string{"group_memory", "history", "personal_memory"}})).GroupParticipation
+		return ParseGroupParticipation(in, v4Answer(in.TriggerID, action, map[string]any{"mention_roles": roles, "memory_subjects": []string{}, "memory_action": "none", "memory_category": "game", "information_needs": []string{"group_memory", "history", "personal_memory"}})).GroupParticipation
 	}
 	first := parse("new_to_bot", map[string]string{"member_2": "referent"})
 	if first == nil || len(first.MemorySubjects) != 1 || first.MemorySubjects[0].UserID != 55 {
@@ -1028,7 +1023,7 @@ func TestMissingSubjectFromMentionAndBoundAnswer(t *testing.T) {
 	}
 	raw := v4Answer(in.TriggerID, "follow_up@t13", map[string]any{
 		"mention_roles": map[string]string{}, "memory_subjects": []string{}, "memory_category": "game",
-		"memory_action": "recall", "information_needs": []string{"personal_memory", "task_context"},
+		"memory_action": "none", "information_needs": []string{"personal_memory", "task_context"},
 	})
 	got, audit, err := RunDialogueParticipation(in, func() ([]byte, error) { return raw, nil }, func(ParticipationReview) ([]byte, error) { return nil, context.DeadlineExceeded })
 	if err != nil || audit.ReviewStatus != "timeout" || got.GroupParticipation == nil || len(got.GroupParticipation.MemorySubjects) != 1 || got.GroupParticipation.MemorySubjects[0].UserID != 55 {

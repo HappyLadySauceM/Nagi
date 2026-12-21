@@ -338,7 +338,7 @@ func planDirectRequest(p *domain.GroupParticipationResult, in domain.Input, requ
 	}
 	category := map[string]string{"吃": "food", "喝": "drink", "玩": "leisure"}[match[1]]
 	p.SubjectResolution = domain.SubjectResolved
-	p.MemoryAction = "recall"
+	p.MemoryAction = "none"
 	p.InformationNeeds = []string{"personal_memory"}
 	p.MemorySubjects = []domain.MemorySubject{{
 		UserID: m.SenderID, Alias: "speaker", Category: category,

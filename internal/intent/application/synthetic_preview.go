@@ -338,7 +338,7 @@ func (s *syntheticPreview) evaluate(ctx context.Context, id string, in Synthetic
 	if identity, ok := s.model.(interface{ ParticipationModelIdentity() (string, string) }); ok {
 		protocol, modelName = identity.ParticipationModelIdentity()
 	}
-	if in.Policy.AllowMemoryRead && in.participant != nil {
+	if in.Task.Kind != "group" && in.Policy.AllowMemoryRead && in.participant != nil {
 		out.MemoryHits = len(in.participant.Memories)
 	}
 	call := func(req contracts.GroupParticipationRequest, timeout time.Duration) ([]byte, *contracts.SyntheticModelCall, error) {
@@ -614,8 +614,10 @@ func (in SyntheticParticipationInput) WithParticipant(window RelationShadowInput
 			Alias: msg.Sender, QQID: "1000000000",
 			DisplayName: in.participant.DisplayName,
 		}
-		for _, fact := range in.participant.Memories {
-			participant.Memories = append(participant.Memories, domain.ParticipantMemory{Kind: fact.Kind, Value: fact.Value})
+		if window.ConversationKind != "group" {
+			for _, fact := range in.participant.Memories {
+				participant.Memories = append(participant.Memories, domain.ParticipantMemory{Kind: fact.Kind, Value: fact.Value})
+			}
 		}
 		req.Participant, req.UsesParticipantContext, req.SpeakerBackgroundByAlias = participant, true, true
 		break

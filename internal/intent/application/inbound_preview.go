@@ -247,15 +247,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 		in.UseParticipantContext = true
 		var background domain.SemanticBackground
 		background, evidence = s.Background.PrepareParticipant(ctx, in, dest, window.Messages[len(window.Messages)-1].Sender)
-		if background.Participant != nil {
-			valid, err := s.Source.MemorySourcesCurrent(ctx, task, semanticMemorySourceIDs(evidence))
-			if err != nil {
-				return nil, err
-			}
-			participant = background.Participant
-			filterSemanticMemories(participant, evidence, valid)
-			result.MemoryHits = len(participant.Memories)
-		}
+		participant = background.Participant
 	}
 	withParticipant := participant != nil
 	var identities []domain.ParticipantIdentity
@@ -281,9 +273,6 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 			return access.ErrDenied
 		}
 		if withParticipant {
-			if err := s.checkSemanticMemorySources(ctx, task, evidence); err != nil {
-				return err
-			}
 			actual, reason := s.Background.RestoreParticipant(ctx, in, dest, dest.Endpoint, evidence)
 			if reason != "" || actual == nil || actual.Alias != participant.Alias || actual.QQID != participant.QQID || actual.DisplayName != participant.DisplayName ||
 				!slices.Equal(actual.Memories, participant.Memories) {
@@ -294,9 +283,6 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	}
 	disclosure := InboundSemanticDisclosure{
 		Principal: principal, Snapshot: snapshot, Destination: dest, WithMemory: withParticipant, GrantRevision: revision,
-	}
-	if withParticipant {
-		disclosure.MemorySources = semanticMemorySourceIDs(evidence)
 	}
 	guard := func(ctx context.Context, send func() error) error {
 		if err := check(ctx); err != nil {
@@ -371,50 +357,6 @@ func projectInboundParticipation(result *contracts.InboundEvaluation, action dom
 		}
 		result.Target, result.ResponseNeed, result.Relation, result.ReplyPath = p.Addressee, p.ResponseNeed, p.Relation, string(p.ReplyPath)
 	}
-}
-
-func semanticMemorySourceIDs(evidence *domain.BackgroundEvidence) []int64 {
-	var ids []int64
-	for _, refs := range [][]domain.BackgroundMemoryRef{evidence.Participant.Profile, evidence.Participant.Core, evidence.Memories} {
-		for _, ref := range refs {
-			ids = append(ids, ref.SourceMessageID)
-		}
-	}
-	return ids
-}
-
-func filterSemanticMemories(participant *domain.ParticipantContext, evidence *domain.BackgroundEvidence, valid map[int64]bool) {
-	memories := participant.Memories
-	var selected []domain.ParticipantMemory
-	for _, proof := range []*[]domain.BackgroundMemoryRef{&evidence.Participant.Profile, &evidence.Participant.Core, &evidence.Memories} {
-		var kept []domain.BackgroundMemoryRef
-		for _, ref := range *proof {
-			if valid[ref.SourceMessageID] {
-				kept = append(kept, ref)
-				selected = append(selected, memories[0])
-			}
-			memories = memories[1:]
-		}
-		*proof = kept
-	}
-	// Historical previews cannot use an impression derived from later messages.
-	// 历史预览不能使用之后的消息形成的印象。
-	evidence.Participant.ImpressionVersion, evidence.Participant.ImpressionSources = "", ""
-	participant.Memories = selected
-}
-
-func (s *inboundPreview) checkSemanticMemorySources(ctx context.Context, task domain.Task, evidence *domain.BackgroundEvidence) error {
-	ids := semanticMemorySourceIDs(evidence)
-	valid, err := s.Source.MemorySourcesCurrent(ctx, task, ids)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if !valid[id] {
-			return access.ErrDenied
-		}
-	}
-	return nil
 }
 
 func (s *inboundPreview) generationParticipant(ctx context.Context, task domain.Task, plan *domain.ReplyPlan) (domain.ParticipantContext, memory.CoreSnapshot, error) {

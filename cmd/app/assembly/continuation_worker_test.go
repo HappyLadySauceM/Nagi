@@ -147,9 +147,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 			if tc.ambiguous && !tc.reply {
 				trigger = "星图上的线看着挺密。"
 			}
-			if tc.ambiguous && tc.reply {
-				modelRequests = 2
-			}
+
 			if tc.review {
 				firstAddressedQuestion, firstReply, trigger = "nagi 在不在？", "在，怎么啦？", "你知道我喜欢吃什么嘛？"
 				modelRequests = 2
@@ -220,7 +218,9 @@ func TestContinuationIngressWorker(t *testing.T) {
 						case tc.relation == "closure":
 							choices["action"], choices["previous_task_effect"], choices["task_effect_evidence"] = "ack", "complete@t2", state.TriggerID
 						case tc.review || tc.ambiguous && tc.reply:
-							choices["memory_action"] = "recall"
+							if tc.review && len(req.Questions["control"].Criteria) > 0 {
+								choices["action"] = "to_other"
+							}
 							if len(req.Questions["information_needs.personal_memory"].Criteria) != 0 {
 								choices["information_needs.personal_memory"], choices["subject_resolution"] = "yes", "resolved"
 								choices["memory_subjects."+state.Messages[len(state.Messages)-1].Sender] = "yes"
@@ -482,7 +482,7 @@ func TestContinuationIngressWorker(t *testing.T) {
 				}
 			}
 
-			if tc.review && (freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.First.ReplyPath != id.ReplyPathOrdinary ||
+			if tc.review && (freeze.Review == nil || freeze.Dialogue == nil || freeze.Dialogue.First.Action != "to_other" ||
 				freeze.Dialogue.Final.Addressee != "bot" || freeze.Dialogue.ReviewStatus != "applied" ||
 				snapshot.Classification.GroupParticipation.Binding != nil) {
 				t.Fatalf("review decision snapshot: %+v", freeze)

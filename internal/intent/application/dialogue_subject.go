@@ -12,7 +12,7 @@ import (
 
 const subjectInstructions = `先找当前话真正接续的问答，再分别判断收话人、讨论对象和个人记忆主体。刚问机器人且它已回话时，下一句话开头“你”通常承接机器人；中间出现真人名或 @ 不足以证明改向。读正文里别名的句法位置：举例，“你听过 member_2 的演出吗”“你知道 member_2 选了哪条线路吗”里的 member_2 是被讨论者；“member_2，你昨天去哪儿了”才是向 member_2 本人发问。只有真实改向或真人原话承接证据才覆盖同一发言者的已送达对话。继续问机器人也可另起新题，不继承旧题。
 询问本群词语、梗或简称的含义时使用 group_memory。形似人名不足以认定为成员，缺少人物指向时不要生成个人记忆主体。
-同一发言者紧接着只补充原问题缺少的名称、缩写等限定条件时，选 answer@对应候选；若上一轮已经作答，补充限定以追问同一问题选 follow_up@对应候选。即使上一轮回复正文不可见，也要核对原请求。例如原问某位群友的游戏进度，随后只补游戏名，仍是在问该群友的进度，选择 task_context、personal_memory、recall 和候选 continuation_subjects 中对应别名。独立新问题不要沿用旧主体。
+同一发言者紧接着只补充原问题缺少的名称、缩写等限定条件时，选 answer@对应候选；若上一轮已经作答，补充限定以追问同一问题选 follow_up@对应候选。即使上一轮回复正文不可见，也要核对原请求。例如原问某位群友的游戏进度，随后只补游戏名，仍是在问该群友的进度，选择 task_context、personal_memory 和候选 continuation_subjects 中对应别名。独立新问题不要沿用旧主体。
 mention_role_hints 只标记提及在子句中的语法位置。核对最后可行动分句与竞争证据后，再用 mention_roles 标注当前提及或引用（包括真实 @ 机器人）是呼语 addressee、讨论对象 referent、两者 both、或无法判断 uncertain。memory_subjects 只选择被明确查询人物的别名，可来自明确指向本人的人称、真实提及、核验引用，或动作所选同一已送达任务的 continuation_subjects，最多三个，包含本人。第三人主体可以与机器人收话人同时成立。只有文本昵称、无法核验、候选无法区分或超过三人时选择 personal_memory 并把 memory_subjects 留空。服务端根据已选别名和核验结果决定是否需要澄清。memory_category 按原问题的范围选择。只有问题或其绑定的原请求限定游戏时选 game。只问非游戏爱好时选 hobby。泛问一个人平时喜欢玩什么、怎么消遣或有什么兴趣，可回答游戏或其他爱好，选 leisure。general 只用于不限资料种类的查询。personal_memory 涵盖经核验人物的事实和偏好，包括当前发言人询问自己的资料。group_memory 仅用于群体本身的资料。历史能帮助找线索，但即使也需要 history，明确查询个人时仍选择 personal_memory 和相应别名。问以前说过什么属于 history，不能仅因句中出现第一人称就添个人记忆主体。`
 
 type subjectIdentity struct {
@@ -75,7 +75,7 @@ func resolvedDialogueSubjects(in RelationShadowInput, index int, wire GroupParti
 	// Recover only a unique referent, never a missing listener or an unrelated turn.
 	// 仅补全唯一的讨论对象，不推断收话人或借用其他回合的主体。
 	if len(wire.MemorySubjects) == 0 {
-		if speakerSubjectCue(trigger) {
+		if wire.SubjectResolution == domain.SubjectAmbiguous || speakerSubjectCue(trigger) {
 			return domain.SubjectAmbiguous, nil
 		}
 		for _, candidate := range candidates {
@@ -211,7 +211,7 @@ func roleTargetsHuman(roles map[string]domain.MentionRole, self string) bool {
 
 func requiresPersonalSubject(wire GroupParticipationWire) bool {
 	return slices.Contains(wire.InformationNeeds, "personal_memory") ||
-		wire.MemoryAction == "recall" && (len(wire.MemorySubjects) > 0 || wire.SubjectResolution == domain.SubjectAmbiguous)
+		wire.SubjectResolution == domain.SubjectAmbiguous || len(wire.MemorySubjects) > 0 && slices.Contains(wire.InformationNeeds, "history")
 }
 
 var englishFirstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine)\b`)
@@ -237,7 +237,7 @@ func dialogueSubjectsConflict(in RelationShadowInput, index int, first GroupPart
 	candidates := dialogueSubjectCandidates(in, index)
 	// Discussion can mention people without asking for their records.
 	// 聊天可谈及多人。只有资料请求与未核对的讨论对象同时出现时才复核。
-	needsRecallCheck := first.MemoryAction == "recall" || slices.ContainsFunc(first.InformationNeeds, func(need string) bool {
+	needsRecallCheck := requiresPersonalSubject(first) || slices.ContainsFunc(first.InformationNeeds, func(need string) bool {
 		return need == "personal_memory" || need == "history" || need == "group_memory" || need == "task_context"
 	})
 	if needsRecallCheck && slices.ContainsFunc(candidates, func(candidate subjectIdentity) bool {
@@ -255,7 +255,7 @@ func dialogueSubjectsConflict(in RelationShadowInput, index int, first GroupPart
 		return len(trigger.QQ.Replies) == 0 || len(trigger.QQ.Replies) == 1 &&
 			(trigger.QQ.Replies[0] == bound.SourceID || trigger.QQ.Replies[0] == bound.ReplyID)
 	}
-	if first.MemoryAction != "recall" || len(trigger.QQ.Replies) > 0 || len(candidates) != 1 {
+	if !requiresPersonalSubject(first) || len(trigger.QQ.Replies) > 0 || len(candidates) != 1 {
 		return false
 	}
 	return speakerSubjectCue(trigger)
@@ -267,4 +267,45 @@ func speakerSubjectCue(trigger RelationShadowMessage) bool {
 	}
 	text := quotedAddressText.ReplaceAllString(trigger.Text, " ")
 	return strings.ContainsRune(text, '我') || englishFirstPerson.MatchString(text)
+}
+
+var personalQuestion = regexp.MustCompile(`^(?:(?:你|您)?(?:还)?记得我(?:以前|之前|上次)?说过|(?:你|您)?(?:还)?(?:知道|记得|猜猜)?我(?:平时|一般|通常)?(?:最)?(?:喜欢|爱))[^，。！？?!@]{0,24}(?:哪|什么|啥)[^，。！？?!@]{0,12}[？?！!。~～]*$`)
+
+var preferenceQuery = regexp.MustCompile(`(?:喜欢|爱)(吃|喝|玩)(?:什么|啥)[啊呀吗嘛么呢?？!！。~～]*$`)
+
+// Bind a concrete preference question only to a verified speaker, mention or quote.
+// 明确的偏好问题只能绑定到核验过的本人、真实提及对象或引用作者。
+func bindPreferenceSubject(in RelationShadowInput, index int, wire *GroupParticipationWire) {
+	trigger := in.Messages[index]
+	text := strings.TrimSpace(trigger.Text)
+	selfOnly := len(trigger.QQ.Replies) == 0 && !slices.ContainsFunc(trigger.QQ.Mentions, func(alias string) bool { return alias != in.SelfSender })
+	match := preferenceQuery.FindStringSubmatch(text)
+	if match == nil && selfOnly && !trigger.QQ.Incomplete && personalQuestion.MatchString(text) {
+		wire.MemorySubjects = []string{trigger.Sender}
+		wire.MemoryCategory = "general"
+		wire.InformationNeeds = []string{"personal_memory"}
+		return
+	}
+	if match == nil {
+		return
+	}
+	if trigger.QQ.Incomplete {
+		wire.SubjectResolution = domain.SubjectAmbiguous
+	} else if speakerPreference.MatchString(text) && selfOnly {
+		wire.MemorySubjects = []string{trigger.Sender}
+	} else if !speakerSubjectCue(trigger) && (len(trigger.QQ.Mentions) > 0 || strings.Contains(text, "被引用的人")) {
+		for _, candidate := range dialogueSubjectCandidates(in, index) {
+			if candidate.Kind == domain.SubjectMention && wire.MentionRoles[candidate.Alias] == domain.MentionReferent || candidate.Kind == domain.SubjectQuote && in.HistoryAllowed && strings.Contains(text, "被引用的人") {
+				wire.MemorySubjects = append(wire.MemorySubjects, candidate.Alias)
+			}
+		}
+		if len(wire.MemorySubjects) != 1 {
+			wire.MemorySubjects = nil
+			wire.SubjectResolution = domain.SubjectAmbiguous
+		}
+	} else {
+		return
+	}
+	wire.InformationNeeds = []string{"personal_memory"}
+	wire.MemoryCategory = map[string]string{"吃": "food", "喝": "drink", "玩": "game"}[match[1]]
 }

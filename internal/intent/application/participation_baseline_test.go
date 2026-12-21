@@ -86,7 +86,7 @@ func TestParticipationBaselineV1Task(t *testing.T) {
 		{"T02", "继续上个问题", "follow_up@t2", "timeout", "keep"},
 		{"T02-unavailable", "继续上个问题", "follow_up@t2", "unavailable", "keep"},
 		{"T02-repeat", "继续上个问题", "follow_up@t2", "rejected", "keep"},
-		{"T03", "我以前说过什么？", "new_to_bot", "rejected", "keep"},
+		{"T03", "我以前说过什么？", "new_to_bot", "not_needed", "keep"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			w := participationTestWindow()
@@ -102,7 +102,7 @@ func TestParticipationBaselineV1Task(t *testing.T) {
 			}
 			first := v4Answer("m4", tc.action, f)
 			if tc.id == "T03" {
-				first = v4Answer("m4", tc.action, map[string]any{"memory_action": "recall", "mention_roles": f["mention_roles"], "memory_category": "general", "memory_subjects": []string{}})
+				first = v4Answer("m4", tc.action, map[string]any{"memory_action": "none", "mention_roles": f["mention_roles"], "memory_category": "general", "memory_subjects": []string{}})
 			}
 			cls, a, err := RunDialogueParticipation(w, func() ([]byte, error) { return first, nil }, func(ParticipationReview) ([]byte, error) {
 				switch tc.id {

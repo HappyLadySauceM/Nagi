@@ -46,7 +46,7 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 				}
 			}
 			if json.Unmarshal(raw, &req) != nil || req.Model != "fixture-systemone" || req.State.TriggerID == "" ||
-				!strings.Contains(string(raw), "speaker_background_untrusted") || !strings.Contains(string(raw), "栗子南瓜汤") ||
+				!strings.Contains(string(raw), "speaker_background_untrusted") || strings.Contains(string(raw), "栗子南瓜汤") ||
 				strings.Contains(string(raw), "never-forward-case-id") ||
 				strings.Contains(string(raw), "image_url") {
 				t.Error("unexpected SystemOne request")
@@ -54,7 +54,7 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 				return
 			}
 			choices := fixtureParticipationOptions(req.State.TriggerID, "new_to_bot")
-			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "recall"
+			choices["information_needs.personal_memory"], choices["memory_action"] = "yes", "none"
 			choices["subject_resolution"], choices["memory_subjects.member_1"] = "resolved", "yes"
 			writeFixtureParticipation(t, w, choices, fixtureQuestionSet(raw))
 		case "/v1/chat/completions":
@@ -122,7 +122,7 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 	}
 	decodeMCPPreview(t, decisionResult.StructuredContent, &decision)
 	if decision.Outcome != "reply" || decision.ReplyPath != "history_or_memory" || decision.FirstCall == nil || decision.FirstCall.Requests != 1 ||
-		decision.FirstCall.Model != "fixture-systemone" || decision.FirstCall.InputTokens != nil || decision.MemoryHits != 1 || generations.Load() != 0 {
+		decision.FirstCall.Model != "fixture-systemone" || decision.FirstCall.InputTokens != nil || decision.MemoryHits != 0 || generations.Load() != 0 {
 		t.Fatalf("unexpected decision: %+v", decision)
 	}
 	replyResult, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "nagi_reply_preview", Arguments: sample})
@@ -134,7 +134,7 @@ func TestSyntheticPreviewThroughStreamableMCP(t *testing.T) {
 	if reply.Status != "generated" || reply.Text != "你喜欢栗子南瓜汤。" || reply.Generation == nil ||
 		reply.Generation.Requests != 1 || reply.Generation.Model != "fixture-generation" ||
 		reply.Generation.InputTokens == nil || *reply.Generation.InputTokens != 17 || reply.Generation.OutputTokens == nil || *reply.Generation.OutputTokens != 3 ||
-		decisions.Load() != 4 || generations.Load() != 1 {
+		decisions.Load() != 2 || generations.Load() != 1 {
 		t.Fatalf("unexpected reply preview: %+v, decisions=%d, generations=%d", reply, decisions.Load(), generations.Load())
 	}
 }
