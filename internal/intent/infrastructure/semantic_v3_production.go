@@ -212,7 +212,7 @@ func CurrentIntentImages(ctx context.Context, in domain.Input, reader media.Mess
 		if err != nil || total > 10<<20 || len(images) == 4 {
 			return nil, errCurrentIntentImage
 		}
-		images = append(images, domain.SemanticV3Image{MIME: part.MIME, Data: data, Segment: index})
+		images = append(images, domain.SemanticV3Image{OriginalSHA256: part.OriginalSHA256, Animated: part.Animated, MIME: part.MIME, Data: data, Segment: index})
 	}
 	if len(images) == 0 {
 		return nil, errCurrentIntentImage

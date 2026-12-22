@@ -17,8 +17,10 @@ import (
 const TranscriptMarker = "_nagi_transcribed"
 
 type Part struct {
-	PictureSegment *int `json:"-"`
-	SourceSegment  *int `json:"-"`
+	OriginalSHA256 string `json:"-"`
+	Animated       bool   `json:"-"`
+	PictureSegment *int   `json:"-"`
+	SourceSegment  *int   `json:"-"`
 	Text           string
 	MIME           string
 	Base64         string

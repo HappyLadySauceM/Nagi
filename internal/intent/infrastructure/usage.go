@@ -94,6 +94,7 @@ func parseSemanticUsage(raw json.RawMessage) domain.SemanticUsage {
 }
 
 type semanticUsageCounter struct {
+	truncated                                                 atomic.Bool
 	input, output, responses, inputResponses, outputResponses atomic.Int64
 }
 

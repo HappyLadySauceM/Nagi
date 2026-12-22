@@ -237,10 +237,11 @@ func (c *LocalClient) chatResponse(ctx context.Context, systemPrompt string, use
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("local: unexpected status %d", resp.StatusCode)
+		return "", fmt.Errorf("%w %d", errLocalHTTP, resp.StatusCode)
 	}
 	var parsed struct {
 		Choices []struct {
+			Finish  string `json:"finish_reason"`
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
@@ -253,6 +254,9 @@ func (c *LocalClient) chatResponse(ctx context.Context, systemPrompt string, use
 	usage.add(parseSemanticUsage(parsed.Usage))
 	if len(parsed.Choices) == 0 {
 		return "", fmt.Errorf("local: empty choices")
+	}
+	if parsed.Choices[0].Finish == "length" {
+		usage.truncated.Store(true)
 	}
 	return parsed.Choices[0].Message.Content, nil
 }

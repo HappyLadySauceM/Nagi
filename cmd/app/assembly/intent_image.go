@@ -74,20 +74,30 @@ func (r *semanticRouter) describeIntentImages(ctx context.Context, in intentdoma
 		Config: intentinfra.SystemOneConfig{
 			Endpoint: dest.Endpoint, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders,
 			Model: profile.Model, MaxOutputTokens: 240, Timeout: timeout,
+			Thinking: profile.PlainReplyReasoningEffort != "", ReasoningEffort: profile.PlainReplyReasoningEffort,
 		},
 		Client: &http.Client{Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
 	}
 	var description string
+	var descriptionErr error
 	result, err := r.imageBackground.Dispatch(ctx, in, dest, nil, func(call context.Context, makeGuard func(context.Context) *intentapp.RequestGuard, account func(int, *intentapp.RequestGuard, intentdomain.SemanticUsage, error) error) (intentdomain.Classification, error) {
 		guard := makeGuard(call)
 		value, usage, callErr := client.DescribeIntentImages(intentinfra.WithRequestGuard(call, guard), images)
-		description = value
+		description, descriptionErr = value, callErr
 		return intentdomain.Classification{Available: callErr == nil, Usage: usage}, account(0, guard, usage, callErr)
 	})
 	out.Requests, out.UnknownRequests, out.Usage = result.ExternalRequests, result.UnknownRequests, result.Usage
 	out.Status = intentdomain.IntentImageRequestFailed
+	switch {
+	case errors.Is(descriptionErr, intentinfra.ErrImageTruncated):
+		out.FailureReason = "output_truncated"
+	case errors.Is(descriptionErr, intentinfra.ErrImageHTTP):
+		out.FailureReason = "http_error"
+	case errors.Is(descriptionErr, intentinfra.ErrImageEmpty):
+		out.FailureReason = "empty_description"
+	}
 	if errors.Is(err, audit.ErrModelMediaStart) {
 		return out, err
 	}

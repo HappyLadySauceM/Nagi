@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"sync"
@@ -10,15 +11,17 @@ import (
 
 type imageReuseKey struct{}
 type jobImages struct {
-	mu           sync.Mutex
-	bot          int64
-	conversation string
-	size         int
-	images       map[int]originalImage
+	mu              sync.Mutex
+	bot             int64
+	conversation    string
+	size, sheetSize int
+	images          map[int]originalImage
 }
 type originalImage struct {
-	source map[string]string
-	bytes  []byte
+	source   map[string]string
+	bytes    []byte
+	sheet    []byte
+	animated bool
 }
 
 // WithCurrentImageReuse pins original bytes for one inbound job. It never grants model access.
@@ -49,6 +52,28 @@ func (j *jobImages) remember(index int, segment ob.Segment, data []byte) {
 	if len(j.images) >= 4 || j.size+len(data) > maxImageBytes || j.images[index].bytes != nil {
 		return
 	}
-	j.images[index] = originalImage{maps.Clone(segment.Data), data}
+	j.images[index] = originalImage{source: maps.Clone(segment.Data), bytes: data}
 	j.size += len(data)
+}
+
+func (j *jobImages) gif(ctx context.Context, index int, segment ob.Segment, data []byte) ([]byte, bool) {
+	if j == nil {
+		return gifSheet(ctx, data)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	item := j.images[index]
+	if item.bytes == nil || !bytes.Equal(item.bytes, data) || !maps.Equal(item.source, segment.Data) {
+		return gifSheet(ctx, data)
+	}
+	if item.sheet != nil {
+		return item.sheet, item.animated
+	}
+	sheet, animated := gifSheet(ctx, data)
+	if sheet != nil && j.sheetSize+len(sheet) <= maxImageBytes {
+		item.sheet, item.animated = sheet, animated
+		j.images[index] = item
+		j.sheetSize += len(sheet)
+	}
+	return sheet, animated
 }
