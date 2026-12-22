@@ -302,7 +302,9 @@ func TestGroupParticipationWorkerConfirmedChain(t *testing.T) {
 		must(json.Unmarshal(snapshot, &freeze))
 		must(json.Unmarshal(semantic, &participation))
 		audit := freeze.Dialogue
-		wantCandidates := 1 + 2*i
+		// Independent questions cannot resume superseded tasks.
+		// 独立问题不能恢复已被新交谈取代的任务。
+		wantCandidates := 1
 		if decision != "reply" || status != "sent" || audit == nil || audit.CandidateCount != wantCandidates ||
 			audit.DecisionSource != "first" || audit.ReviewStatus != "not_needed" ||
 			audit.First == nil || audit.First.Action != "new_to_bot" || audit.First.ReplyPath != id.ReplyPathOrdinary ||

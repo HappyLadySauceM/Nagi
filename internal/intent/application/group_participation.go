@@ -90,7 +90,7 @@ func participationCandidates(in RelationShadowInput) []participationCandidate {
 				turn.EvidenceIncomplete || turn.InterruptionOmitted {
 				continue
 			}
-			quoted := !trigger.QQ.Incomplete && slices.Contains(trigger.QQ.Replies, reply.ID)
+			quoted := !trigger.QQ.Incomplete && len(trigger.QQ.Replies) == 1 && (trigger.QQ.Replies[0] == reply.ID || trigger.QQ.Replies[0] == source.ID)
 			age := time.Duration(trigger.AtMS-reply.AtMS) * time.Millisecond
 			recent := age < participationAddressAge && !slices.ContainsFunc(in.RecentExpired, func(c RelationShadowInteraction) bool { return c.ID == interaction.ID }) && !interaction.ConversationSuperseded && !interaction.ConversationExpired && !interaction.Paused
 			paused := interaction.Paused && age < participationPausedAge && turn.Current
@@ -121,11 +121,44 @@ func participationCandidates(in RelationShadowInput) []participationCandidate {
 			candidates = append(candidates, c)
 		}
 	}
+	if in.ConversationKind == "group" && slices.ContainsFunc(candidates, func(c participationCandidate) bool { return c.Paused }) {
+		candidates = eligibleResumptions(in, trigger, candidates)
+	}
 	pending := participationMessageByID(in.Messages[:index], in.PendingRequestID)
 	if pending.ID != "" && pending.PlatformMessageID != 0 && pending.Sender == trigger.Sender {
 		candidates = append(candidates, participationCandidate{ID: "pending", SourceID: pending.ID, State: "generating", current: true})
 	}
 	return candidates
+}
+
+// A paused task is not a listener. Only an unambiguous link may reopen it.
+// 暂停的任务不代表当前听者。只有可唯一定位的关联才允许恢复。
+func eligibleResumptions(in RelationShadowInput, trigger RelationShadowMessage, candidates []participationCandidate) []participationCandidate {
+	matched := -1
+	if !trigger.QQ.Incomplete && !trigger.TextTruncated && len(trigger.QQ.Replies) <= 1 {
+		for i, c := range candidates {
+			if !c.current || !matchesTaskQuote(trigger, c) {
+				continue
+			}
+			source := participationMessageByID(in.Messages, c.SourceID)
+			reply := participationMessageByID(in.Messages, c.ReplyID)
+			if len(trigger.QQ.Replies) == 0 && domain.ResumeMatch(trigger.Text, source.Text, reply.Text, c.ExpectedSlots, c.State == contracts.InteractionAwaitingInput || c.Kind == "material", len(in.CurrentImage) > 0) == "" {
+				continue
+			}
+			if matched >= 0 {
+				matched = -1
+				break
+			}
+			matched = i
+		}
+	}
+	kept := candidates[:0]
+	for i, c := range candidates {
+		if !c.Paused || i == matched {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 var clarificationReply = regexp.MustCompile(`(?:你(?:说的|指的|是指|想问)|具体(?:是|指|哪)|能否补充|请补充|没(?:太)?(?:看懂|听懂|明白)|指的是什么)[^。！？?!]{0,60}[?？]$`)
