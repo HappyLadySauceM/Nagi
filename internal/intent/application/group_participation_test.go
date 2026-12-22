@@ -200,7 +200,12 @@ func TestV4CandidateActionRestoresDeliveredIDs(t *testing.T) {
 		{"missing receipt", "answer@t2", "", func(w *RelationShadowInput) { w.Messages[1].PlatformMessageID = 0 }, false, false},
 		{"history denied", "answer@t2", "", func(w *RelationShadowInput) { w.HistoryAllowed = false }, false, false},
 		{"old active", "answer@t2", "", func(w *RelationShadowInput) { w.Messages[3].AtMS = (6 * time.Minute).Milliseconds() }, false, false},
+		{"unrelated paused task", "answer@t2", "", func(w *RelationShadowInput) {
+			w.Interactions[0].Paused = true
+			w.Messages[3].AtMS = (20 * time.Minute).Milliseconds()
+		}, false, false},
 		{"paused restoration", "answer@t2", domain.ParticipationRequired, func(w *RelationShadowInput) {
+			w.Messages[3].Text = "继续讨论火星有多大"
 			w.Interactions[0].Paused = true
 			w.Messages[3].AtMS = (20 * time.Minute).Milliseconds()
 		}, true, true},
@@ -1305,5 +1310,75 @@ func TestParallelGreetingPreservesHumanRecipientChoice(t *testing.T) {
 				t.Fatal("peer evidence lost")
 			}
 		})
+	}
+}
+
+func TestPausedGroupRequiresEvidence(t *testing.T) {
+	w := participationTestWindow()
+	w.Messages[3].AtMS = (5*time.Minute + 4779*time.Millisecond).Milliseconds()
+	w.Messages[3].Text = "[图片]"
+	w.CurrentImage = map[string]string{"status": domain.IntentImageDeferred}
+	a := &w.Interactions[0]
+	a.Paused, a.ConversationExpired, a.ConversationSuperseded, a.TaskState = true, true, true, "delivered"
+	check := func(want bool) {
+		t.Helper()
+		if got := slices.Contains(GroupParticipationRequest(w).Choices["action"], "answer@t2"); got != want {
+			t.Fatalf("answer offered=%t", got)
+		}
+		if _, ok := DecodeGroupParticipation(w, v4Answer("m4", "answer@t2", nil)); ok != want {
+			t.Fatalf("answer accepted=%t", ok)
+		}
+	}
+	check(false)
+	a.TaskState = "awaiting_input"
+	a.Turns[0].ExpectedSlots = []string{"失败时间"}
+	w.Messages[1].Text = "把失败时间发给我"
+	check(false)
+	a.Turns[0].ExpectedSlots = []string{"错误截图"}
+	w.Messages[1].Text = "请发错误截图"
+	check(true)
+	w.CurrentImage = nil
+	check(false)
+	a.TaskState = "delivered"
+	w.Messages[0].Text = "分析备份任务的运行情况"
+	w.Messages[3].Text = "继续分析备份任务"
+	check(true)
+	w.Messages[3].Text = "继续"
+	check(false)
+	w.Messages[3].QQ.Replies = []string{"m1"}
+	check(true)
+	w.Messages[3].QQ.Incomplete = true
+	check(false)
+}
+
+func TestExpiredImageCannotRestoreDeliveredTask(t *testing.T) {
+	w := participationTestWindow()
+	for i, id := range []string{"m3", "m4", "m5", "m6"} {
+		w.Messages[i].ID = id
+	}
+	w.TriggerID = "m6"
+	w.Messages[3].AtMS = 304779
+	w.Messages[3].Text = "[图片]"
+	w.CurrentImage = map[string]string{"status": domain.IntentImageDeferred}
+	a := &w.Interactions[0]
+	a.Paused, a.ConversationExpired, a.ConversationSuperseded, a.TaskState = true, true, true, "delivered"
+	a.Turns[0].SourceID, a.Turns[0].ReplyID = "m3", "m4"
+	wire := v4Answer("m6", "answer@t4", map[string]any{"refs": []string{"m6", "m3"}})
+	if _, ok := DecodeGroupParticipation(w, wire); ok {
+		t.Fatal("an old model decision restored a delivered turn")
+	}
+	a.TaskState = "awaiting_input"
+	a.Turns[0].ExpectedSlots = []string{"截图"}
+	w.Messages[1].Text = "请发截图"
+	if _, ok := DecodeGroupParticipation(w, wire); !ok {
+		t.Fatal("missing requested material")
+	}
+	other := *a
+	other.ID = "i2"
+	other.Turns = []RelationShadowTurn{{SourceID: "m1", ReplyID: "m2", Current: true, ExpectedSlots: []string{"截图"}}}
+	w.Interactions = append(w.Interactions, other)
+	w.Messages = append([]RelationShadowMessage{{ID: "m1", Sender: "member_1", PlatformMessageID: 91}, {ID: "m2", Sender: "agent", PlatformMessageID: 92, Text: "发截图"}}, w.Messages...)
+	if _, ok := DecodeGroupParticipation(w, wire); ok {
+		t.Fatal("ambiguous screenshot")
 	}
 }

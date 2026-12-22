@@ -171,8 +171,10 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		}
 	}
 	var job int64
-	err = tx.QueryRow(ctx, `SELECT id FROM message_jobs WHERE id=$1 AND claim_token=$2 AND source_kind='incoming'
-	 AND NOT delivery_continuation AND NOT source_recalled AND status='processing' AND lease_expires_at>clock_timestamp() FOR UPDATE`, task.JobID, task.ClaimToken).Scan(&job)
+	err = tx.QueryRow(ctx, `SELECT j.id,c.kind,c.target_id,m.sender_id,m.id FROM message_jobs j
+ JOIN messages m ON m.id=j.incoming_message_id JOIN conversations c ON c.id=m.conversation_id
+ WHERE j.id=$1 AND j.claim_token=$2 AND j.source_kind='incoming'
+ AND NOT j.delivery_continuation AND NOT j.source_recalled AND j.status='processing' AND j.lease_expires_at>clock_timestamp() FOR UPDATE OF j`, task.JobID, task.ClaimToken).Scan(&job, &task.Kind, &task.TargetID, &task.Message.SenderID, &task.Message.RowID)
 	if err != nil {
 		return false, err
 	}
@@ -229,6 +231,11 @@ func (r *DecisionsRepo) BeginDecisionReply(ctx context.Context, task domain.Task
 		if binding != nil {
 			if _, err := tx.Exec(ctx, contracts.LockInteractionSQL, task.ConversationID); err != nil {
 				return false, err
+			}
+			if task.Kind == "group" {
+				if ok, err := verifyGroupBinding(ctx, tx, task, binding); err != nil || !ok {
+					return false, err
+				}
 			}
 			var allowed bool
 			if err := tx.QueryRow(ctx, claimDialogueTurnSQL, job, string(binding), run).Scan(&allowed); err != nil || !allowed {

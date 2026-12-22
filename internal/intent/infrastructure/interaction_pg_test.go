@@ -964,6 +964,15 @@ func TestDialogueReceiptsKeepConversationAndTaskIndependent(t *testing.T) {
 		exec(`UPDATE intent_interactions SET last_activity_at=last_activity_at-interval '11 minutes'
 		 WHERE current_source_message_id=$1`, old.Message.RowID)
 
+		unrelated := ingest("group", group, sender, "[图片]")
+		before := read(unrelated)
+		unrelated, run := decision(unrelated, domain.GroupParticipationResult{Action: "answer@t4", Relation: domain.GroupRelationContinuation, TaskScope: "same_request", CandidateBound: true, Binding: bind(before[0]), BoundSourceMessageID: old.Message.MessageID, BoundReplyMessageID: reply}, domain.DecisionReply, domain.ReasonSceneDirected)
+		ok, err := journal.BeginDecisionReply(ctx, unrelated, run)
+		must(err)
+		if ok {
+			t.Fatal("model choice resumed an unrelated paused task")
+		}
+		must(jobs.CompleteJob(ctx, unrelated.JobID, unrelated.ClaimToken))
 		next := ingest("group", group, sender, "刚才备份失败的时间是凌晨三点")
 		window := read(next)
 		if len(window) != 1 || !window[0].Paused {
