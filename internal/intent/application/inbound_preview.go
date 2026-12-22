@@ -237,7 +237,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	if err != nil {
 		return nil, access.ErrDenied
 	}
-	if DeferGroupImage(in, snapshot.Turns) {
+	if DeferGroupImage(in) {
 		window.CurrentImage = (&domain.IntentImageEvidence{Status: domain.IntentImageDeferred}).ModelEvidence()
 	}
 	allowed := inboundSubjectScopes(principal, snapshot.Scope)
@@ -337,7 +337,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	result.ReviewStatus, result.FinalStage = audit.ReviewStatus, audit.FinalStage
 	result.DecisionSource, result.ResponseObligation, result.ObligationBlock = audit.DecisionSource, audit.ResponseObligation, audit.ObligationBlock
 	result.ObligationRefs = audit.ObligationRefs
-	KeepImageReaction(in, window, answer.GroupParticipation)
+	KeepImageReaction(in, window, snapshot.Turns, answer.GroupParticipation)
 	*participation = answer.GroupParticipation
 	projectInboundParticipation(result, rule.Action, answer.GroupParticipation)
 	return check, nil

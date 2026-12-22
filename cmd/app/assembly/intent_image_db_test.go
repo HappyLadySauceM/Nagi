@@ -46,6 +46,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 	must(err)
 	caption := "合成图片说明"
 	var visionCalls, systemOneCalls atomic.Int32
+	var expectText atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
@@ -62,7 +63,7 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": caption}}}})
 		case "/systemone":
 			systemOneCalls.Add(1)
-			if strings.Contains(string(body), "base64,") || !strings.Contains(string(body), caption) || !strings.Contains(string(body), "SYNTH_TEXT") {
+			if strings.Contains(string(body), "base64,") || !strings.Contains(string(body), caption) || strings.Contains(string(body), "SYNTH_TEXT") != expectText.Load() {
 				t.Error("SystemOne did not receive the caption and text separately")
 			}
 			answers := map[string]any{
@@ -156,6 +157,10 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 			must(err)
 			message := intentdomain.Message{SenderID: sender, MessageID: platform, Text: "测试助手，SYNTH_TEXT 是什么？"}
 			segments := []ob.Segment{ob.Text(message.Text), {Type: ob.SegImage, Data: map[string]string{"file": "fixture"}}}
+			if test.kind == "group" {
+				segments[0] = ob.Text(" ")
+				message.Text = "[图片]"
+			}
 			ingest, err := conversations.Ingest(ctx, conversationdomain.IngestInput{BotID: bot, Kind: conversationdomain.Kind(test.kind), TargetID: target,
 				SenderID: sender, PlatformMessageID: platform, Text: message.Text, Segments: segments})
 			must(err)
@@ -165,6 +170,10 @@ func TestIntentImageDecisionCommitWithRealSource(t *testing.T) {
 				Message: message, Segments: segments, ClaimToken: dbtest.Claim(t, pool, ingest.JobID)}
 			in := intentdomain.Input{Policy: policy, Task: task, Now: time.Now(), GroupParticipation: true,
 				CallIdentity: &intentdomain.CallIdentity{BotID: bot, CallName: "测试助手"}}
+			if test.kind == "group" {
+				in.PendingReplyInputJobID = 10
+			}
+			expectText.Store(test.kind == "private")
 			answer, err := router.Decide(ctx, in)
 			must(err)
 			if !answer.Available || answer.IntentImage == nil || answer.IntentImage.Description != caption || answer.IntentImage.Requests != 1 || answer.ExternalRequests != 1 {

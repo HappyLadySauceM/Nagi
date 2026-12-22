@@ -332,7 +332,7 @@ func TestGroupImageDialogue(t *testing.T) {
 	active[0].TaskState = contracts.InteractionDelivered
 	active[0].Version = 1
 	active[0].CompletedTurns[0].Kind = "general"
-	if !DeferGroupImage(in, nil) {
+	if !DeferGroupImage(in) {
 		t.Fatal("pure image required visual routing")
 	}
 	window, err := BuildRelationShadowInput(in, active)
@@ -343,7 +343,7 @@ func TestGroupImageDialogue(t *testing.T) {
 		return &domain.GroupParticipationResult{Status: "complete", Action: "direct_social", Participation: domain.ParticipationRequired}
 	}
 	p := social()
-	KeepImageReaction(in, window, p)
+	KeepImageReaction(in, window, active, p)
 	plan := domain.PlanReply(domain.DecisionReply, p)
 	if len(plan.TaskMaterials) != 1 || plan.TaskMaterials[0].MessageID != 106 || plan.Binding != nil || len(p.EvidenceMessageIDs) != 1 {
 		t.Fatalf("missing prior comment: %+v candidates=%+v", plan, participationCandidates(window))
@@ -371,22 +371,31 @@ func TestGroupImageDialogue(t *testing.T) {
 		test, w, p := in, window, social()
 		w.Messages = slices.Clone(window.Messages)
 		change(&test, &w, p)
-		KeepImageReaction(test, w, p)
+		KeepImageReaction(test, w, active, p)
 		if len(p.TaskMaterials) != 0 {
 			t.Fatal("unrelated comment escaped")
 		}
 	}
+	active[0].CompletedTurns[0].WithheldSharedReply = true
+	p = social()
+	KeepImageReaction(in, window, active, p)
+	if !DeferGroupImage(in) || len(p.TaskMaterials) != 0 {
+		t.Fatal("withheld text affected routing or escaped into reply")
+	}
 	in.PendingReplyInputRowID = 1
-	if DeferGroupImage(in, active) {
+	if DeferGroupImage(in) {
 		t.Fatal("lost pending material")
 	}
-	in.PendingReplyInputRowID = 0
 	in.Task.Segments = append(in.Task.Segments, ob.Text("这个呢"))
-	if !DeferGroupImage(in, active) || DeferGroupImage(in, nil) {
+	if !DeferGroupImage(in) {
+		t.Fatal("captioned pending image required a visual pass")
+	}
+	in.PendingReplyInputRowID = 0
+	if !DeferGroupImage(in) {
 		t.Fatal("mixed image routing")
 	}
-	active[0].TaskState = contracts.InteractionAwaitingInput
-	if DeferGroupImage(in, active) {
-		t.Fatal("lost requested material")
+	in.Task.Kind = "private"
+	if DeferGroupImage(in) {
+		t.Fatal("changed private image routing")
 	}
 }

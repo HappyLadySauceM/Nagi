@@ -50,13 +50,16 @@ func TestIntentImageRoutes(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, kind, outcome                     string
+		pending, pure                           bool
 		configured, withImage, timeout, revoked bool
 	}{
-		{name: "group image only", kind: "group", outcome: intentdomain.IntentImageDeferred, configured: true, withImage: true},
-		{name: "group", kind: "group", outcome: intentdomain.IntentImageDescribed, configured: true, withImage: true},
+		{name: "group image only", pure: true, kind: "group", outcome: intentdomain.IntentImageDeferred, configured: true, withImage: true},
+		{name: "ordinary mixed", kind: "group", outcome: intentdomain.IntentImageDeferred, configured: true, withImage: true},
+		{name: "pending mixed", pending: true, kind: "group", outcome: intentdomain.IntentImageDeferred, configured: true, withImage: true},
+		{name: "pending image", pending: true, pure: true, kind: "group", outcome: intentdomain.IntentImageDescribed, configured: true, withImage: true},
 		{name: "private", kind: "private", outcome: intentdomain.IntentImageDescribed, configured: true, withImage: true},
 		{name: "private timeout", kind: "private", outcome: intentdomain.IntentImageRequestFailed, configured: true, withImage: true, timeout: true},
-		{name: "disabled image route", kind: "group", outcome: intentdomain.IntentImageNotConfigured, withImage: true},
+		{name: "disabled image route", pending: true, pure: true, kind: "group", outcome: intentdomain.IntentImageNotConfigured, withImage: true},
 		{name: "text only", kind: "private", configured: true},
 		{name: "image route revoked", kind: "private", outcome: intentdomain.IntentImageRequestFailed, configured: true, withImage: true, revoked: true},
 	} {
@@ -86,7 +89,7 @@ func TestIntentImageRoutes(t *testing.T) {
 				systemOneCalls.Add(1)
 				body, err := io.ReadAll(req.Body)
 				got := string(body)
-				if err != nil || strings.Contains(got, "base64,") || test.outcome != intentdomain.IntentImageDeferred && !strings.Contains(got, "SYNTH_PRIVATE_TEXT") ||
+				if err != nil || strings.Contains(got, "base64,") || !test.pure && !strings.Contains(got, "SYNTH_PRIVATE_TEXT") ||
 					strings.Contains(got, "合成图片说明") != (test.outcome == intentdomain.IntentImageDescribed) ||
 					test.outcome != "" && !strings.Contains(got, test.outcome) {
 					t.Error("SystemOne request did not contain just the expected text evidence")
@@ -113,6 +116,9 @@ func TestIntentImageRoutes(t *testing.T) {
 			router.currentImageReader = intentImageFixtureReader(func(context.Context, int64, string, []ob.Segment, string) ([]media.Part, error) {
 				imageReads.Add(1)
 				index := 1
+				if test.pure {
+					index = 0
+				}
 				return []media.Part{{PictureSegment: &index, MIME: "image/png", Base64: base64.StdEncoding.EncodeToString(fixture)}}, nil
 			})
 			created := time.Now().Add(-time.Second)
@@ -123,7 +129,10 @@ func TestIntentImageRoutes(t *testing.T) {
 			in := intentdomain.Input{Policy: policy, Now: time.Now(), GroupParticipation: true,
 				Task: intentdomain.Task{BotID: 1, TargetID: 2, ConversationID: "fixture_conversation", Kind: test.kind, Segments: segments,
 					Message: intentdomain.Message{RowID: 1, MessageID: 3, SenderID: 2, CreatedAt: created, Text: "SYNTH_PRIVATE_TEXT"}}}
-			if test.outcome == intentdomain.IntentImageDeferred {
+			if test.pending {
+				in.PendingReplyInputJobID = 10
+			}
+			if test.pure {
 				in.Task.Segments = segments[1:]
 				in.Task.Message.Text = "[CQ:image,file=fixture]"
 			}
