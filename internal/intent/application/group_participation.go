@@ -245,12 +245,17 @@ func participationSchema(in RelationShadowInput, restrictTaskEvidence bool) cont
 	if index >= 0 {
 		hints = mentionRoleHints(in.Messages[index])
 	}
-	var listener bool
+	var listener, parallelGreeting bool
 	if in.ConversationKind == "group" && index > 0 && len(candidates) == 1 {
 		c := candidates[0]
 		trigger := in.Messages[index]
-		if c.ListenerOnly && c.recent && c.current && c.ReplyID == in.Messages[index-1].ID && !trigger.QQ.Incomplete && len(trigger.QQ.Mentions)+len(trigger.QQ.Replies) == 0 {
-			listener = true
+		if c.ListenerOnly && c.recent && c.current && !trigger.QQ.Incomplete && len(trigger.QQ.Mentions)+len(trigger.QQ.Replies) == 0 {
+			peer := in.Messages[index-1]
+			listener = c.ReplyID == peer.ID
+			parallelGreeting = index >= 2 && c.ReplyID == in.Messages[index-2].ID && in.HistoryAllowed &&
+				peer.PlatformMessageID != 0 && peer.Sender != "" && peer.Sender != trigger.Sender && peer.Sender != in.SelfSender &&
+				!peer.QQ.Incomplete && !peer.TextTruncated && len(peer.QQ.Replies) == 1 && peer.QQ.Replies[0] == c.SourceID &&
+				!trigger.TextTruncated && !groupNameQuestion.MatchString(strings.TrimSpace(trigger.Text))
 		}
 	}
 	state, _ := json.Marshal(struct {
@@ -271,6 +276,9 @@ func participationSchema(in RelationShadowInput, restrictTaskEvidence bool) cont
 		req.TurnInstructions = "\nclarifying 表示当前发言者收到过机器人提出的澄清问题。"
 	} else if slices.ContainsFunc(candidates, func(c participationCandidate) bool { return c.Clarifying || c.Kind == "clarification" }) {
 		req.TurnInstructions += "\nclarifying 或 clarification 表示机器人刚向同一人追问。对照原问题和追问，只报名称、版本号、缩写，或用问句补全刚被追问的术语，都优先选 answer@对应候选。先前已有确定值且明确替换才选 revise。仅插话未改向时继续核对原任务。独立换题选 new_to_bot，不沿用原条件。"
+	}
+	if parallelGreeting {
+		req.TurnInstructions += "\n机器人和群友都回复了同一条问候。群友引用发言人的问候，不代表发言人转问群友。若群友仅打招呼，发言人接着提出独立问题（包括简短或陌生的词语），选 new_to_bot，不绑定旧任务。明确转问或接着群友的具体内容选 to_other。讨论机器人、转述或收尾不算提问。"
 	}
 	if in.PendingRequestID != "" {
 		req.TurnInstructions += "\npending 是同一人的待发送请求，未送达。只有明确补充、更正该请求才选 answer@pending 或 revise@pending。停止要核对引用和取消目标；不要把另一题或已送达问题的改动合并进 pending。"
