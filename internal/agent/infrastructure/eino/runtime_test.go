@@ -948,3 +948,27 @@ func TestGroupSearchRemovesUsedPublicTool(t *testing.T) {
 		t.Fatalf("err=%v text=%q calls=%d tools=%v", err, answer.Text, remote.calls, remote.hasTools)
 	}
 }
+
+func TestStreamWithoutPlainEffortUsesDefaultReasoning(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Stream bool
+			Effort string `json:"reasoning_effort"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !body.Stream || body.Effort != "high" {
+			t.Errorf("unexpected streaming profile: %+v (%v)", body, err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"id\":\"run\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	runtime, err := NewRuntime(t.Context(), Config{BaseURL: server.URL, APIKey: "fixture", Model: "fixture", Thinking: true, ReasoningEffort: "high", PlainReplyReasoningEffort: "no_think"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := contracts.Request{ResourceToolsOnly: true, OnText: func(string) error { return nil }, Messages: []contracts.Message{{Role: "system", Content: "test"}, {Role: "user", Content: "查一下"}}}
+	result, err := runtime.Run(t.Context(), req)
+	if err != nil || result.Text != "ok" {
+		t.Fatalf("fallback stream: %q, %v", result.Text, err)
+	}
+}

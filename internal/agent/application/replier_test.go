@@ -2112,6 +2112,9 @@ func TestOrdinaryGroupReplyDeliversWhileModelIsStillStreaming(t *testing.T) {
 	}
 	task := groupTaskForAgent()
 	task.ReplyPath = intentdomain.ReplyPathOrdinary
+	task.Message.Text = "什么是单元测试？"
+	task.ReplyParticipation = true
+	task.ReplyPlan = &intentdomain.ReplyPlan{Participation: intentdomain.ParticipationRequired, ReplyStyle: intentdomain.ReplyStyleAnswerQuestion}
 	if err := r.ExecuteReply(ctx, task, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -3467,5 +3470,45 @@ func TestOpenHelpUsesOnlyVerifiedSameGroupPreference(t *testing.T) {
 				t.Fatalf("sent=%d shared=%d other=%d runtime=%d", len(sender.group), reader.callsShared, reader.calls, rt.calls)
 			}
 		})
+	}
+}
+
+func TestPlainReplyEffortRequiresStandaloneTurn(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "什么是栈？"
+	plan := intentdomain.ReplyPlan{Participation: intentdomain.ParticipationRequired, ReplyStyle: intentdomain.ReplyStyleAnswerQuestion}
+	for _, tc := range []struct {
+		name   string
+		change func(*intentdomain.ReplyPlan)
+	}{
+		{"optional", func(p *intentdomain.ReplyPlan) { p.Participation = intentdomain.ParticipationOptional }},
+		{"bound", func(p *intentdomain.ReplyPlan) { p.Binding = &intentdomain.GroupTurnBinding{} }},
+		{"memory", func(p *intentdomain.ReplyPlan) { p.InformationNeeds = []string{"personal_memory"} }},
+		{"history", func(p *intentdomain.ReplyPlan) { p.InformationNeeds = []string{"history"} }},
+		{"tool", func(p *intentdomain.ReplyPlan) { p.CapabilityNeeds = []string{"tool"} }},
+		{"media", func(p *intentdomain.ReplyPlan) { p.CapabilityNeeds = []string{"media"} }},
+		{"fallback", func(p *intentdomain.ReplyPlan) { p.ReadOnlyFallback = true }},
+	} {
+		p := plan
+		tc.change(&p)
+		task.ReplyPlan = &p
+		if UsePlainReplyEffort(task) {
+			t.Errorf("unexpected plain effort for %s", tc.name)
+		}
+	}
+	task.ReplyPlan = &plan
+	task.Message.Text = "计算 123456 乘以 654321"
+	if UsePlainReplyEffort(task) {
+		t.Fatal("calculation lost default reasoning")
+	}
+	plan.Action = "direct_social"
+	plan.ReplyStyle = intentdomain.ReplyStyleCasualChat
+	task.Message.Text = "晚安！"
+	if !UsePlainReplyEffort(task) {
+		t.Fatal("short social reply missed profile")
+	}
+	task.Kind = "private"
+	if UsePlainReplyEffort(task) {
+		t.Fatal("private reply inherited group override")
 	}
 }
