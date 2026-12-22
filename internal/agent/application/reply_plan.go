@@ -36,7 +36,7 @@ func plannedHistory(task intentdomain.Task, history []intentdomain.Message) []in
 			continue
 		}
 		if m.TopicBackground {
-			if agentcontracts.MatchesPlanMaterial(background[m.RowID], m) && !restrictedSubjectReply(task) && !p.NeedsInformation("personal_memory") && !p.NeedsInformation("group_memory") {
+			if (task.Kind != "group" || p.NeedsInformation("history")) && agentcontracts.MatchesPlanMaterial(background[m.RowID], m) && !restrictedSubjectReply(task) && !p.NeedsInformation("personal_memory") && !p.NeedsInformation("group_memory") {
 				selected = append(selected, m)
 			}
 			continue
