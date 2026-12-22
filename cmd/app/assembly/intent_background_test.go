@@ -552,7 +552,7 @@ func TestParticipationImageDisclosureRevokedDuringConnect(t *testing.T) {
 			probe.policy = in.Policy
 			in.Now = time.Now()
 			in.Task.Message.CreatedAt = in.Now
-			in.Task.Segments = []ob.Segment{{Type: ob.SegImage}}
+			in.Task.Segments = []ob.Segment{{Type: ob.SegImage}, ob.Text("帮忙看看")}
 			router.transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 				if err == nil {

@@ -182,9 +182,14 @@ func markPlanMessage(task intentdomain.Task, message intentdomain.Message, text 
 		return "[话题背景] " + text
 	}
 	switch agentcontracts.PlannedMaterial(task.ReplyPlan, message) {
+	case "image_reaction":
+		return text
 	case "original_request":
 		return "[绑定原请求] " + text
 	case "delivered_reply":
+		if task.Kind == "group" && task.ImagesOnly() {
+			return text
+		}
 		return "[绑定已送达答复] " + text
 	case "delivered_invitation":
 		return "[已送达的社交邀请] " + text

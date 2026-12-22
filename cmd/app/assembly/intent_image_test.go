@@ -52,6 +52,7 @@ func TestIntentImageRoutes(t *testing.T) {
 		name, kind, outcome                     string
 		configured, withImage, timeout, revoked bool
 	}{
+		{name: "group image only", kind: "group", outcome: intentdomain.IntentImageDeferred, configured: true, withImage: true},
 		{name: "group", kind: "group", outcome: intentdomain.IntentImageDescribed, configured: true, withImage: true},
 		{name: "private", kind: "private", outcome: intentdomain.IntentImageDescribed, configured: true, withImage: true},
 		{name: "private timeout", kind: "private", outcome: intentdomain.IntentImageRequestFailed, configured: true, withImage: true, timeout: true},
@@ -85,7 +86,7 @@ func TestIntentImageRoutes(t *testing.T) {
 				systemOneCalls.Add(1)
 				body, err := io.ReadAll(req.Body)
 				got := string(body)
-				if err != nil || strings.Contains(got, "base64,") || !strings.Contains(got, "SYNTH_PRIVATE_TEXT") ||
+				if err != nil || strings.Contains(got, "base64,") || test.outcome != intentdomain.IntentImageDeferred && !strings.Contains(got, "SYNTH_PRIVATE_TEXT") ||
 					strings.Contains(got, "合成图片说明") != (test.outcome == intentdomain.IntentImageDescribed) ||
 					test.outcome != "" && !strings.Contains(got, test.outcome) {
 					t.Error("SystemOne request did not contain just the expected text evidence")
@@ -122,9 +123,13 @@ func TestIntentImageRoutes(t *testing.T) {
 			in := intentdomain.Input{Policy: policy, Now: time.Now(), GroupParticipation: true,
 				Task: intentdomain.Task{BotID: 1, TargetID: 2, ConversationID: "fixture_conversation", Kind: test.kind, Segments: segments,
 					Message: intentdomain.Message{RowID: 1, MessageID: 3, SenderID: 2, CreatedAt: created, Text: "SYNTH_PRIVATE_TEXT"}}}
+			if test.outcome == intentdomain.IntentImageDeferred {
+				in.Task.Segments = segments[1:]
+				in.Task.Message.Text = "[CQ:image,file=fixture]"
+			}
 			answer, _ := router.Decide(context.Background(), in)
 			expectedVision := int32(0)
-			if test.withImage && test.configured {
+			if test.withImage && test.configured && test.outcome != intentdomain.IntentImageDeferred {
 				expectedVision = 1
 			}
 			if visionCalls.Load() != expectedVision || imageReads.Load() != expectedVision || systemOneCalls.Load() != 1 {

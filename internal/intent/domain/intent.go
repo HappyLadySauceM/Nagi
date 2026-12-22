@@ -457,3 +457,22 @@ func leadingLatinToken(text string) string {
 	}
 	return string(token)
 }
+
+// ImagesOnly checks structured segments, ignoring the transport's raw CQ fallback.
+// ImagesOnly 按结构化消息段判断纯图，忽略传输层回填的 CQ 原文。
+func (task Task) ImagesOnly() bool {
+	found := false
+	for _, s := range task.Segments {
+		switch s.Type {
+		case obdomain.SegImage:
+			found = true
+		case obdomain.SegText:
+			if strings.TrimSpace(s.Data["text"]) != "" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return found
+}

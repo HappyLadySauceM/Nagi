@@ -290,7 +290,7 @@ func (h *Handler) projectRun(ctx context.Context, repo intentcontracts.LiveDecis
 				delete(decision, "ImageStatus")
 				if retained && json.Unmarshal(decision["IntentImage"], &image) == nil {
 					switch image.Status {
-					case "described", "image_unavailable", "request_failed", "not_configured":
+					case "described", "image_unavailable", "request_failed", "not_configured", "deferred_to_reply":
 						decision["ImageStatus"], _ = json.Marshal(image.Status)
 					}
 				}

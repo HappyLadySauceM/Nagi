@@ -1533,7 +1533,9 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 			runtimeText.WriteString("先看当前图片和提问。只有图片或提问与前文明确相关时才沿用上轮条件，不能仅凭发图就推断它在补充上轮任务。看不清时说明限制。\n")
 		}
 	}
-	if task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationOptional {
+	if task.Kind == "group" && task.ImagesOnly() && task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationRequired {
+		runtimeText.WriteString("本轮只发了图片。若前文明确约定了任务，按约定处理；若只是接着分享表情或图片，顺着刚才的语气，只就新图里清楚可见的细节简短接话，不确定的物体和动作不要猜。不要复述内部标签、重复上一句、邀请继续发图或例行询问要描述、分析还是配文。看不到图就如实说明。\n")
+	} else if task.ReplyPlan != nil && task.ReplyPlan.Participation == intentdomain.ParticipationOptional {
 		runtimeText.WriteString("这不是指名求助。缺细节时仅给出不依赖未知条件的可行步骤，或明确说明不同情况的做法。不要只反问或索要材料，无法提供具体帮助时只返回 NAGI_SKIP。\n")
 	} else {
 		runtimeText.WriteString("当前发言人明确向你求助，但还缺少完成请求所需的信息或材料时，只问一个最关键的澄清问题，不要臆测未提供的信息。\n")
@@ -1590,12 +1592,19 @@ func (r *Replier) buildMessages(ctx context.Context, task intentdomain.Task, his
 			messages = append(messages, domain.ChatMessage{Role: "assistant", Content: markPlanMessage(task, m, m.Text)})
 			continue
 		}
+		if task.Kind == "group" && (intentdomain.Task{Segments: m.Segments}).ImagesOnly() {
+			m.Text = "[图片]"
+		}
 		messages = append(messages, domain.ChatMessage{
 			Role:    "user",
 			Content: markPlanMessage(task, m, replySpeakerLabel(task, m.SenderID, identities)+" "+subjectMentionText(task, replyMentionSegments(m), m.Text, mentionNames, identities)),
 		})
 	}
-	currentText := replySpeakerLabel(task, task.Message.SenderID, identities) + " " + subjectMentionText(task, currentSegments, task.Message.Text, mentionNames, identities)
+	text := task.Message.Text
+	if task.Kind == "group" && task.ImagesOnly() {
+		text = "[图片]"
+	}
+	currentText := replySpeakerLabel(task, task.Message.SenderID, identities) + " " + subjectMentionText(task, currentSegments, text, mentionNames, identities)
 	if task.ReplyPlan != nil {
 		for _, subject := range task.ReplyPlan.MemorySubjects {
 			if subject.EvidenceKind != intentdomain.SubjectQuote && subject.EvidenceKind != intentdomain.SubjectContinuation {

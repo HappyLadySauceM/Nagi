@@ -153,7 +153,9 @@ func participationCost(req intentcontracts.GroupParticipationRequest, protocol, 
 
 func (r *semanticRouter) dispatchGroupParticipation(ctx context.Context, model groupParticipationModel, in intentdomain.Input, dest settingscontracts.IntentDestination, restored *intentapp.RelationShadowInput, active []intentcontracts.InteractionSnapshot, limit int) (intentdomain.Classification, error) {
 	var err error
-	if in.FrozenParticipation == nil {
+	if in.FrozenParticipation == nil && intentapp.DeferGroupImage(in, active) {
+		in.IntentImage = &intentdomain.IntentImageEvidence{Status: intentdomain.IntentImageDeferred}
+	} else if in.FrozenParticipation == nil {
 		in.IntentImage, err = r.describeIntentImages(ctx, in)
 		if err != nil {
 			return intentdomain.Classification{IntentImage: in.IntentImage}, err
@@ -407,6 +409,9 @@ func (r *semanticRouter) participationAttempt(ctx context.Context, model groupPa
 		return r.participationAttempt(originalCtx, model, original, dest, restored, active, limit, evidence.Participant)
 	}
 	answer.IntentImage = in.IntentImage
+	if answer.Available {
+		intentapp.KeepImageReaction(in, window, answer.GroupParticipation)
+	}
 	if freeze.Dialogue != nil {
 		freeze.Dialogue.SemanticRequests = answer.ExternalRequests
 		freeze.Dialogue.SemanticUnknown = answer.UnknownRequests

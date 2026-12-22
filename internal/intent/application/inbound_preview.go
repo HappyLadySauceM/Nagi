@@ -237,6 +237,9 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	if err != nil {
 		return nil, access.ErrDenied
 	}
+	if DeferGroupImage(in, snapshot.Turns) {
+		window.CurrentImage = (&domain.IntentImageEvidence{Status: domain.IntentImageDeferred}).ModelEvidence()
+	}
 	allowed := inboundSubjectScopes(principal, snapshot.Scope)
 	*identityRefs = slices.DeleteFunc(ParticipationIdentityRefs(window), func(ref ParticipantRef) bool {
 		return ref.ID != task.Message.SenderID && !slices.Contains(allowed, ref.ID)
@@ -334,6 +337,7 @@ func (s *inboundPreview) evaluateSemantic(ctx context.Context, result *contracts
 	result.ReviewStatus, result.FinalStage = audit.ReviewStatus, audit.FinalStage
 	result.DecisionSource, result.ResponseObligation, result.ObligationBlock = audit.DecisionSource, audit.ResponseObligation, audit.ObligationBlock
 	result.ObligationRefs = audit.ObligationRefs
+	KeepImageReaction(in, window, answer.GroupParticipation)
 	*participation = answer.GroupParticipation
 	projectInboundParticipation(result, rule.Action, answer.GroupParticipation)
 	return check, nil
@@ -710,6 +714,9 @@ func prepareInboundReply(in domain.Input, identities []domain.ParticipantIdentit
 		}
 	}
 	project := func(msg domain.Message) domain.Message {
+		if (domain.Task{Segments: msg.Segments}).ImagesOnly() {
+			msg.Text = "[图片]"
+		}
 		alias := aliases[msg.SenderID]
 		projected := domain.Message{SenderID: alias, IsBot: alias == 1, Text: msg.Text, MessageID: messageAliases[msg.MessageID]}
 		for _, segment := range msg.Segments {
