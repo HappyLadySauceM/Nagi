@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	agentcontracts "github.com/HappyLadySauceM/Nagi/internal/agent/contracts"
 	directorycontracts "github.com/HappyLadySauceM/Nagi/internal/directory/contracts"
@@ -78,10 +79,29 @@ func narrowReadTools(task intentdomain.Task) (plain bool, query string) {
 		}
 	}
 	text := strings.TrimSpace(task.Message.Text)
-	if p.MayRequestResources() && (arithmeticRequest.MatchString(text) || definitionRequest.MatchString(text) && !contextualRequest.MatchString(text)) {
+	if p.MayRequestResources() && (arithmeticRequest.MatchString(text) || standaloneDefinition(text)) {
 		return true, ""
 	}
 	return false, publicReleaseQuery(text)
+}
+
+func standaloneDefinition(text string) bool {
+	return definitionRequest.MatchString(text) && !contextualRequest.MatchString(text)
+}
+
+// UsePlainReplyEffort limits the profile override to short social turns and standalone definitions.
+// UsePlainReplyEffort 仅允许简短寒暄和独立定义问答使用普通回复档案。
+func UsePlainReplyEffort(task intentdomain.Task) bool {
+	p := task.ReplyPlan
+	if p == nil || p.Participation != intentdomain.ParticipationRequired || !ordinaryGroupReply(task) || p.Binding != nil || p.ReadOnlyFallback || p.SubjectResolution == intentdomain.SubjectAmbiguous ||
+		len(p.TaskMaterials)+len(p.Supplements)+len(p.MemorySubjects)+len(p.CapabilityNeeds) != 0 || p.DigestText != "" {
+		return false
+	}
+	text := strings.TrimSpace(task.Message.Text)
+	if p.SocialTurn() {
+		return p.ReplyStyle == intentdomain.ReplyStyleCasualChat && len(p.InformationNeeds) == 0 && text != "" && utf8.RuneCountInString(text) <= 32
+	}
+	return p.MayRequestResources() && standaloneDefinition(text)
 }
 
 func publicReleaseQuery(text string) string {

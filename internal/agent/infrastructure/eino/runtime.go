@@ -464,7 +464,7 @@ func (r *Runtime) Run(ctx context.Context, req contracts.Request) (contracts.Res
 			return err
 		}))
 	}
-	if req.PlainReply && r.cfg.PlainReplyReasoningEffort != "" {
+	if req.PlainReply && req.UsePlainReplyEffort && r.cfg.PlainReplyReasoningEffort != "" {
 		opts = append(opts, adk.WithChatModelOptions([]model.Option{
 			openai.WithReasoningEffort(openai.ReasoningEffortLevel(r.cfg.PlainReplyReasoningEffort)),
 		}))

@@ -88,8 +88,10 @@ func (p *configuredSyntheticPreview) service(ctx context.Context) (intentcontrac
 		if err != nil {
 			return intentcontracts.SyntheticGenerated{}, intentcontracts.ErrSyntheticUnavailable
 		}
+		usePlainEffort := len(input.Materials.Subjects) == 0 && (input.Participant == nil || len(input.Participant.Memories) == 0) &&
+			agentapp.UsePlainReplyEffort(input.Task)
 		return generatePreview(call, resolved, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second,
-			agentapp.SyntheticReplyMessages(previewContext{call}, input), guard)
+			agentapp.SyntheticReplyMessages(previewContext{call}, input), input.ImageDescription == "" && usePlainEffort, guard)
 	}
 	return intentapp.NewSyntheticPreview(semantic, generate, intentdomain.CallIdentity{CallName: live.Role.BotName}, engineConfig(live)), nil
 }
@@ -218,7 +220,7 @@ func (g *previewSemanticGuard) Write(ctx context.Context, endpoint string, write
 
 func (g *previewSemanticGuard) Complete(bool, bool, bool, string) {}
 
-func generatePreview(ctx context.Context, resolved models.Resolved, timeout time.Duration, messages []agentcontracts.Message, guard intentcontracts.InboundDispatchGuard) (intentcontracts.SyntheticGenerated, error) {
+func generatePreview(ctx context.Context, resolved models.Resolved, timeout time.Duration, messages []agentcontracts.Message, usePlainEffort bool, guard intentcontracts.InboundDispatchGuard) (intentcontracts.SyntheticGenerated, error) {
 	ctx = previewContext{ctx}
 	started := time.Now()
 	profile := resolved.Profile
@@ -245,7 +247,7 @@ func generatePreview(ctx context.Context, resolved models.Resolved, timeout time
 	if err != nil {
 		return result, intentcontracts.ErrSyntheticUnavailable
 	}
-	generated, err := runtime.Run(wire, agentcontracts.Request{Messages: messages, PlainReply: true, CapabilitiesKnown: true, MaxSteps: 1})
+	generated, err := runtime.Run(wire, agentcontracts.Request{Messages: messages, PlainReply: true, UsePlainReplyEffort: usePlainEffort, CapabilitiesKnown: true, MaxSteps: 1})
 	if wrote.Load() {
 		result.Call.Requests = 1
 	}

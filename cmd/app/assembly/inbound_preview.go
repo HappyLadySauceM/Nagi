@@ -178,7 +178,9 @@ func inboundPreviewModels(ctx context.Context, rt *Runtime, prompts *intentapp.P
 			}
 			agentapp.AddWebContext(call, messages, input.Task, policy.Enabled && policy.PermissionGranted("web.search"), webpage.Read)
 		}
-		generated, err := generatePreview(call, generation, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second, messages, check)
+		usePlainEffort := len(input.Materials.Subjects) == 0 && (input.Participant == nil || len(input.Participant.Memories) == 0) &&
+			agentapp.UsePlainReplyEffort(input.Task)
+		generated, err := generatePreview(call, generation, time.Duration(live.Agent.MaxRunDurationSeconds)*time.Second, messages, usePlainEffort, check)
 		usage := access.Usage{Requests: int64(generated.Call.Requests), InputTokens: generated.Call.InputTokens, OutputTokens: generated.Call.OutputTokens}
 		return generated.Text, usage, inboundModelError(call, err)
 	}

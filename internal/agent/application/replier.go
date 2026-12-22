@@ -878,8 +878,9 @@ func (r *Replier) executeDraft(ctx context.Context, task intentdomain.Task, hist
 	result, err := r.runtime.Run(genCtx, agentcontracts.Request{
 		OnDraft:   onDraft,
 		Proactive: optional, ProactiveDiscovery: discovery, PolicyVersion: policy.Version, ProactiveVersion: policy.ProactiveVersion,
-		PlainReply:   plainReply,
-		DisableTools: disableTools, ResourceToolsOnly: resources, PublicSearchQuery: publicQuery, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
+		PlainReply:          plainReply,
+		UsePlainReplyEffort: plainReply && len(materials.Subjects)+len(promptMemories)+len(promptProfile) == 0 && UsePlainReplyEffort(task),
+		DisableTools:        disableTools, ResourceToolsOnly: resources, PublicSearchQuery: publicQuery, HistorySearchOnly: historySearchOnly(task.ReplyPlan),
 		FinishAfterTools:    finishAfterTools,
 		OnText:              onText,
 		BotID:               task.BotID,
