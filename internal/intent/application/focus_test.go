@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,5 +102,52 @@ func TestReplyDispatchUsesCommittedParticipation(t *testing.T) {
 		if len(capture.tasks) != 1 || capture.tasks[0].ReplyParticipation != selected || capture.tasks[0].ReplyMode != policy.ReplyMode {
 			t.Fatalf("committed participation=%v dispatched %+v", selected, capture.tasks)
 		}
+	}
+}
+
+func TestGroupTaskContextDoesNotLoadConversation(t *testing.T) {
+	task := groupTask(104)
+	task.Segments = []ob.Segment{ob.Text("看看这个呢"), {Type: ob.SegImage}}
+	policy := scope.Policy{Enabled: true, StoreMessages: true, AllowHistoryRead: true, ReplyMode: scope.ModeIntentBased}
+	in := domain.Input{Task: task, Policy: policy}
+	classification := participationAnswer(domain.GroupRelationDirected, "")
+	p := classification.GroupParticipation
+	p.Action, p.CandidateBound, p.InformationNeeds = "follow_up@t1", true, []string{"task_context"}
+	for id := int64(1); id <= 103; id++ {
+		m := domain.Message{RowID: id, MessageID: 1000 + id, SenderID: task.Message.SenderID, Text: "背景"}
+		if id == 103 {
+			m.SenderID, m.IsBot = task.BotID, true
+		}
+		in.Recent = append(in.Recent, m)
+		p.EvidenceMessageIDs = append(p.EvidenceMessageIDs, m.MessageID)
+		if id >= 102 {
+			p.TaskMaterials = append(p.TaskMaterials, domain.ReplyMaterial{RowID: id, MessageID: m.MessageID, SenderID: m.SenderID, Role: "task_context"})
+		}
+	}
+	capture := &focusReplyCapture{}
+	d := &Decider{executor: capture, scopes: focusPolicy{policy}, recorder: &recordingRecorder{}, topicHistory: func(context.Context, domain.Task, []int64) ([]domain.Message, error) {
+		t.Fatal("group reply loaded full history")
+		return nil, nil
+	}}
+	decision := domain.FinalDecision{Decision: domain.DecisionReply, Snapshot: &domain.DecisionSnapshot{Input: domain.SnapshotInput{GroupParticipation: true, Policy: policy}, Classification: classification}}
+	dispatch := func() []domain.Message {
+		t.Helper()
+		history := replyHistory(in, decision)
+		if err := d.executeDecidedReply(t.Context(), task, decision, RuntimeConfig{AIEnabled: true}, nil, history); err != nil {
+			t.Fatal(err)
+		}
+		return capture.turns[len(capture.turns)-1]
+	}
+	if got := dispatch(); len(got) != 2 || got[0].RowID != 102 || got[1].RowID != 103 || len(capture.tasks[0].ReplyPlan.HistoryMaterials) != 0 || !capture.tasks[0].ReplyPlan.MayRequestResources() {
+		t.Fatalf("task context: %+v", got)
+	}
+	p.InformationNeeds = []string{"history"}
+	in.Recent[100].Text = strings.Repeat("长", 1600)
+	if got := dispatch(); len(got) != 8 || got[0].RowID != 95 || got[5].RowID != 100 || !got[5].TopicBackground || got[6].TopicBackground || len(capture.tasks[1].ReplyPlan.TopicEvidence) != 6 {
+		t.Fatalf("history: %+v", got)
+	}
+	p.InformationNeeds = []string{"personal_memory"}
+	if got := dispatch(); len(got) != 2 {
+		t.Fatalf("memory: %+v", got)
 	}
 }

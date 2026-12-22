@@ -2824,7 +2824,7 @@ func TestNewQuestionKeepsAuthorizedTopicWithoutTaskBinding(t *testing.T) {
 	task.Message.Text = "治愈之斧任务值得做吗"
 	task.IndependentQuestion = true
 	m := intentdomain.Message{RowID: 31, MessageID: 51, SenderID: task.Message.SenderID, Text: "GTNH 2.9.0 beta3，我现在在 LV", TopicBackground: true}
-	task.ReplyPlan = &intentdomain.ReplyPlan{Action: "new_to_bot", HistoryMaterials: []intentdomain.ReplyMaterial{{RowID: m.RowID, MessageID: m.MessageID, SenderID: m.SenderID, Role: "topic_background"}}}
+	task.ReplyPlan = &intentdomain.ReplyPlan{Action: "new_to_bot", InformationNeeds: []string{"history"}, HistoryMaterials: []intentdomain.ReplyMaterial{{RowID: m.RowID, MessageID: m.MessageID, SenderID: m.SenderID, Role: "topic_background"}}}
 	runtime := &fakeRuntime{text: "我需要确认任务成本。"}
 	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
 	if err := r.ExecuteReply(t.Context(), task, []intentdomain.Message{m, {RowID: 32, MessageID: 52, SenderID: 333, Text: "其他人的进度", TopicBackground: true}}); err != nil {
@@ -3510,5 +3510,39 @@ func TestPlainReplyEffortRequiresStandaloneTurn(t *testing.T) {
 	task.Kind = "private"
 	if UsePlainReplyEffort(task) {
 		t.Fatal("private reply inherited group override")
+	}
+}
+
+func TestGroupFollowUpRejectsStaleBackground(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Segments = []obdomain.Segment{obdomain.Text("看看这个呢"), {Type: obdomain.SegImage}}
+	task.Message.Text = "看看这个呢"
+	task.ReplyPlan = &intentdomain.ReplyPlan{Action: "follow_up", InformationNeeds: []string{"task_context"}, DigestText: "无关摘要"}
+	var history []intentdomain.Message
+	for id := int64(1); id <= 103; id++ {
+		m := intentdomain.Message{RowID: id, MessageID: 500 + id, SenderID: task.Message.SenderID, TopicBackground: id < 102, Text: "无关背景"}
+		role := "topic_background"
+		switch id {
+		case 102:
+			m.Text, role = "上一问", "original_request"
+		case 103:
+			m.Text, role, m.SenderID = "上次答复", "delivered_reply", task.BotID
+		}
+		material := intentdomain.ReplyMaterial{RowID: id, MessageID: m.MessageID, SenderID: m.SenderID, Role: role}
+		if m.TopicBackground {
+			task.ReplyPlan.HistoryMaterials = append(task.ReplyPlan.HistoryMaterials, material)
+		} else {
+			task.ReplyPlan.TaskMaterials = append(task.ReplyPlan.TaskMaterials, material)
+		}
+		history = append(history, m)
+	}
+	runtime := &fakeRuntime{text: "看到了。"}
+	r := newReplier(t, runtime, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+		t.Fatal(err)
+	}
+	got := runtime.req.Messages
+	if len(got) != 4 || !strings.Contains(got[1].Content, "上一问") || !strings.Contains(got[2].Content, "上次答复") || !strings.Contains(got[3].Content, task.Message.Text) {
+		t.Fatalf("reply context: %+v", got)
 	}
 }

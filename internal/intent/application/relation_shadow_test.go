@@ -251,8 +251,8 @@ func TestOldTopicIsAvailableForReplyButExcludedFromGroupIntent(t *testing.T) {
 	if err != nil || len(window.Messages) != 1 || !window.HistoryGap || window.Messages[0].ID != window.TriggerID {
 		t.Fatalf("window size %d: %v", len(window.Messages), err)
 	}
-	in.Task.ReplyPlan = &domain.ReplyPlan{}
-	history := mergeTopicHistory(in.Task, in.Recent[:1], append(in.Recent, domain.Message{RowID: 46, MessageID: 300, SenderID: 20, Text: "无关聊天"}))
+	in.Task.Kind = "private"
+	history := mergePrivateHistory(in.Task, in.Recent[:1], append(in.Recent, domain.Message{RowID: 46, MessageID: 300, SenderID: 20, Text: "无关聊天"}))
 	if len(history) != 45 || !history[1].TopicBackground || history[0].TopicBackground {
 		t.Fatal("topic merge leaked peers or replaced evidence")
 	}

@@ -30,6 +30,7 @@ import (
 
 	"github.com/HappyLadySauceM/Nagi/internal/intent/contracts"
 	"github.com/HappyLadySauceM/Nagi/internal/intent/domain"
+	"github.com/HappyLadySauceM/Nagi/pkg/contextbudget"
 )
 
 // SemanticDecider answers the fixed scene-classification contract;
@@ -740,15 +741,48 @@ func plannedReplyHistory(task domain.Task, history []domain.Message, participati
 				continue
 			}
 		}
-		if participation != nil && plan.NeedsInformation("history") && m.SenderID == task.Message.SenderID &&
-			slices.Contains(participation.EvidenceMessageIDs, m.MessageID) {
-			filtered = append(filtered, m)
+		if participation == nil || !plan.NeedsInformation("history") || !slices.Contains(participation.EvidenceMessageIDs, m.MessageID) {
+			continue
 		}
+		if task.Kind == "group" {
+			if plan.SocialTurn() || plan.SubjectResolution == domain.SubjectAmbiguous || plan.NeedsInformation("personal_memory") || plan.NeedsInformation("group_memory") ||
+				m.RowID <= 0 || m.RowID >= task.Message.RowID || m.CreatedAt.After(task.Message.CreatedAt) {
+				continue
+			}
+			m.TopicBackground = true
+		} else if m.SenderID != task.Message.SenderID {
+			continue
+		}
+		filtered = append(filtered, m)
 	}
 	slices.SortStableFunc(filtered, func(a, b domain.Message) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.RowID, b.RowID))
 	})
+	if task.Kind == "group" {
+		filtered = boundGroupBackground(filtered)
+	}
 	return filtered
+}
+
+// Keep the latest optional evidence within budget. Bound turns and quotes are mandatory.
+// 只限制最新的可选背景，已绑定回合及明确引用不占这份预算。
+func boundGroupBackground(messages []domain.Message) []domain.Message {
+	remaining, budget := 6, 1500
+	meter := contextbudget.For("")
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := &messages[i]
+		if !m.TopicBackground {
+			continue
+		}
+		cost := meter.Count(m.Text) + 16
+		if remaining == 0 || cost > budget {
+			*m = domain.Message{}
+			continue
+		}
+		remaining--
+		budget -= cost
+	}
+	return slices.DeleteFunc(messages, func(m domain.Message) bool { return m.MessageID == 0 })
 }
 
 func replyEvidenceRole(task domain.Task, msg domain.Message) string {
@@ -963,14 +997,14 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 					task.ReplyPlan = domain.PlanReply(decision.Decision, p)
 					task.ReplyPlan.ProactiveVersion = input.Policy.ProactiveVersion
 					task.ReplyPlan.PolicyVersion, task.ReplyPlan.TemplateVersion = input.Policy.Version, input.Policy.TemplateVersion
-					related := task.Kind == "private" || p.CandidateBound || task.ReplyPlan.NeedsInformation("history") || slices.ContainsFunc(p.EvidenceMessageIDs, func(id int64) bool { return id != 0 && id != task.Message.MessageID })
-					if related && input.Policy.AllowHistoryRead && d.topicHistory != nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.SubjectResolution != domain.SubjectAmbiguous && !task.ReplyPlan.NeedsInformation("personal_memory") && !task.ReplyPlan.NeedsInformation("group_memory") {
-						task.ReplyPlan.TopicEvidence = slices.Clone(p.EvidenceMessageIDs)
+					// Group replies already carry selected evidence. Older details require an authorized search.
+					// 群聊已有选定的证据，更早的细节按需授权检索。
+					if task.Kind == "private" && input.Policy.AllowHistoryRead && d.topicHistory != nil && !task.ReplyPlan.SocialTurn() && task.ReplyPlan.SubjectResolution != domain.SubjectAmbiguous && !task.ReplyPlan.NeedsInformation("personal_memory") && !task.ReplyPlan.NeedsInformation("group_memory") {
 						extra, err := d.topicHistory(ctx, task, p.EvidenceMessageIDs)
 						if err != nil {
 							d.logger.Warn("topic history unavailable", "job_id", task.JobID)
 						} else {
-							history = mergeTopicHistory(task, history, extra)
+							history = mergePrivateHistory(task, history, extra)
 						}
 					}
 					for _, message := range history {
@@ -978,6 +1012,9 @@ func (d *Decider) executeDecidedReply(ctx context.Context, task domain.Task, dec
 							return material.RowID == message.RowID && material.MessageID == message.MessageID && material.SenderID == message.SenderID
 						}) {
 							continue
+						}
+						if message.TopicBackground && task.Kind == "group" {
+							task.ReplyPlan.TopicEvidence = append(task.ReplyPlan.TopicEvidence, message.MessageID)
 						}
 						task.ReplyPlan.HistoryMaterials = append(task.ReplyPlan.HistoryMaterials, domain.ReplyMaterial{RowID: message.RowID, MessageID: message.MessageID, SenderID: message.SenderID, Role: replyEvidenceRole(task, message)})
 					}
@@ -1467,7 +1504,7 @@ func (d *Decider) PrepareSimulation(ctx context.Context, in domain.Input) (domai
 	return prepared, err
 }
 
-func mergeTopicHistory(task domain.Task, history, extra []domain.Message) []domain.Message {
+func mergePrivateHistory(task domain.Task, history, extra []domain.Message) []domain.Message {
 	seen := map[int64]bool{task.Message.MessageID: true}
 	for _, m := range history {
 		seen[m.MessageID] = true
@@ -1477,7 +1514,7 @@ func mergeTopicHistory(task domain.Task, history, extra []domain.Message) []doma
 		if seen[m.MessageID] || m.MessageID == 0 || m.RowID <= 0 || m.RowID >= task.Message.RowID || m.CreatedAt.After(task.Message.CreatedAt) {
 			continue
 		}
-		if m.SenderID != task.BotID && m.SenderID != task.Message.SenderID && !slices.Contains(task.ReplyPlan.TopicEvidence, m.MessageID) {
+		if m.SenderID != task.BotID && m.SenderID != task.Message.SenderID {
 			continue
 		}
 		m.TopicBackground = true
