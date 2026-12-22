@@ -1276,3 +1276,34 @@ func TestSocialLabelPreservesExplicitSelfRecall(t *testing.T) {
 		}
 	}
 }
+
+func TestParallelGreetingPreservesHumanRecipientChoice(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*RelationShadowInput)
+		want   bool
+	}{
+		{"same opening", func(*RelationShadowInput) {}, true},
+		{"peer replied to bot", func(w *RelationShadowInput) { w.Messages[2].QQ.Replies = []string{"m13"} }, false},
+		{"no quote", func(w *RelationShadowInput) { w.Messages[2].QQ.Replies = nil }, false},
+		{"partial quote", func(w *RelationShadowInput) { w.Messages[2].QQ.Incomplete = true }, false},
+		{"speaker quoted peer", func(w *RelationShadowInput) { w.Messages[3].QQ.Replies = []string{"peer"} }, false},
+		{"speaker mentioned peer", func(w *RelationShadowInput) { w.Messages[3].QQ.Mentions = []string{"member_2"} }, false},
+		{"public question", func(w *RelationShadowInput) { w.Messages[3].Text = "大家认识这个机器人吗？" }, false},
+		{"expired", func(w *RelationShadowInput) { w.Messages[0].AtMS = -320000; w.Messages[1].AtMS = -310000 }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := dialogue85Window()
+			w.Messages[2].Text = "什么是光年？"
+			w.Messages = slices.Insert(w.Messages, 2, RelationShadowMessage{ID: "peer", Sender: "member_2", PlatformMessageID: 117, AtMS: -1000, Text: "在，有什么事吗？", QQ: RelationShadowQQFacts{Replies: []string{"m12"}}})
+			tc.change(&w)
+			req := GroupParticipationRequest(w)
+			if req.AdjacentListener || (req.TurnInstructions != "") != tc.want || slices.Contains(req.Choices["action"], "answer@t13") {
+				t.Fatal("unexpected greeting context or task binding")
+			}
+			if tc.want && (!slices.Contains(req.Choices["action"], "to_other") || !slices.Contains(req.Choices["human_recipient_evidence"], "peer")) {
+				t.Fatal("peer evidence lost")
+			}
+		})
+	}
+}
