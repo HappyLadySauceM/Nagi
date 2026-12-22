@@ -205,7 +205,8 @@ func PlanReply(decision Decision, result *GroupParticipationResult) *ReplyPlan {
 			plan.Binding = &binding
 		}
 	}
-	if plan.Participation == ParticipationOptional || result.CandidateBound && result.TaskScope != "new_request" {
+	if plan.Participation == ParticipationOptional || result.CandidateBound && result.TaskScope != "new_request" ||
+		plan.Action == "direct_social" && len(result.TaskMaterials) == 1 && result.TaskMaterials[0].Role == "image_reaction" {
 		plan.TaskMaterials = slices.Clone(result.TaskMaterials)
 	}
 	switch {

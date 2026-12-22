@@ -321,3 +321,72 @@ func TestGroupWindowSoftBudgetKeepsAdjacentMessages(t *testing.T) {
 		t.Fatalf("soft budget lost adjacency: %d %v", len(w.Messages), err)
 	}
 }
+
+func TestGroupImageDialogue(t *testing.T) {
+	in, active := shadowInputFixture()
+	in.GroupParticipation = true
+	in.Task.Segments = []ob.Segment{ob.Image("current")}
+	in.Recent[4].Segments = []ob.Segment{ob.Text("看看这个"), ob.Image("previous")}
+	active = active[:1]
+	active[0].CurrentSourceMessageRowID = 5
+	active[0].TaskState = contracts.InteractionDelivered
+	active[0].Version = 1
+	active[0].CompletedTurns[0].Kind = "general"
+	if !DeferGroupImage(in, nil) {
+		t.Fatal("pure image required visual routing")
+	}
+	window, err := BuildRelationShadowInput(in, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	social := func() *domain.GroupParticipationResult {
+		return &domain.GroupParticipationResult{Status: "complete", Action: "direct_social", Participation: domain.ParticipationRequired}
+	}
+	p := social()
+	KeepImageReaction(in, window, p)
+	plan := domain.PlanReply(domain.DecisionReply, p)
+	if len(plan.TaskMaterials) != 1 || plan.TaskMaterials[0].MessageID != 106 || plan.Binding != nil || len(p.EvidenceMessageIDs) != 1 {
+		t.Fatalf("missing prior comment: %+v candidates=%+v", plan, participationCandidates(window))
+	}
+	if got := plannedReplyHistory(in.Task, in.Recent, p, plan); len(got) != 1 || got[0].RowID != 6 {
+		t.Fatalf("context=%v", got)
+	}
+	for _, change := range []func(*domain.Input, *RelationShadowInput, *domain.GroupParticipationResult){
+		func(i *domain.Input, _ *RelationShadowInput, _ *domain.GroupParticipationResult) {
+			i.Policy.AllowHistoryRead = false
+		},
+		func(_ *domain.Input, w *RelationShadowInput, _ *domain.GroupParticipationResult) {
+			w.Messages[len(w.Messages)-2].Sender = "peer"
+		},
+		func(_ *domain.Input, w *RelationShadowInput, _ *domain.GroupParticipationResult) {
+			w.Messages[len(w.Messages)-1].AtMS += 300000
+		},
+		func(_ *domain.Input, _ *RelationShadowInput, p *domain.GroupParticipationResult) {
+			p.Participation = domain.ParticipationSilent
+		},
+		func(_ *domain.Input, _ *RelationShadowInput, p *domain.GroupParticipationResult) {
+			p.Action = "new_to_bot"
+		},
+	} {
+		test, w, p := in, window, social()
+		w.Messages = slices.Clone(window.Messages)
+		change(&test, &w, p)
+		KeepImageReaction(test, w, p)
+		if len(p.TaskMaterials) != 0 {
+			t.Fatal("unrelated comment escaped")
+		}
+	}
+	in.PendingReplyInputRowID = 1
+	if DeferGroupImage(in, active) {
+		t.Fatal("lost pending material")
+	}
+	in.PendingReplyInputRowID = 0
+	in.Task.Segments = append(in.Task.Segments, ob.Text("这个呢"))
+	if !DeferGroupImage(in, active) || DeferGroupImage(in, nil) {
+		t.Fatal("mixed image routing")
+	}
+	active[0].TaskState = contracts.InteractionAwaitingInput
+	if DeferGroupImage(in, active) {
+		t.Fatal("lost requested material")
+	}
+}

@@ -471,3 +471,16 @@ func TestParticipantSocialVersion(t *testing.T) {
 }
 
 func (c inboundCallFixture) RecordTurn(access.Dialogue) {}
+
+func TestInboundImagePreviewHidesTransportFallback(t *testing.T) {
+	in, _ := shadowInputFixture()
+	in.Task.ReplyPlan = domain.PlanReply(domain.DecisionReply, nil)
+	in.Task.Message.Text = "[CQ:image,file=private-ref]"
+	in.Task.Message.Segments = []ob.Segment{ob.Image("private-ref")}
+	in.Task.Segments = in.Task.Message.Segments
+	in.Recent = nil
+	got := prepareInboundReply(in, nil)
+	if got.Task.Message.Text != "[图片]" || ob.PlainText(got.Task.Segments) != "[图片]" {
+		t.Fatal("image placeholder missing")
+	}
+}

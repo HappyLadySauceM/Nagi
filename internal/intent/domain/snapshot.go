@@ -151,6 +151,7 @@ type IntentImageEvidence struct {
 }
 
 const (
+	IntentImageDeferred      = "deferred_to_reply"
 	IntentImageDescribed     = "described"
 	IntentImageNotConfigured = "not_configured"
 	IntentImageUnavailable   = "image_unavailable"

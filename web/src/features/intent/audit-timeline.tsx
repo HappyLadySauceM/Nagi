@@ -67,6 +67,7 @@ function RecallTiming({ data }: { data: Record<string, unknown> }) {
 }
 
 const imageStates: Record<string, string> = {
+  deferred_to_reply: '意图阶段跳过看图，回复时按需识别',
   described: '已生成图片说明', image_unavailable: '图片不可用，未取得说明',
   request_failed: '图片说明请求失败', not_configured: '未配置可用的图片说明模型',
 }

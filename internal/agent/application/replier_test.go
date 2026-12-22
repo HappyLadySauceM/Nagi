@@ -3546,3 +3546,23 @@ func TestGroupFollowUpRejectsStaleBackground(t *testing.T) {
 		t.Fatalf("reply context: %+v", got)
 	}
 }
+
+func TestSharedImageKeepsOnlyDeliveredComment(t *testing.T) {
+	task := groupTaskForAgent()
+	task.Message.Text = "[CQ:image,file=private-ref]"
+	task.Segments = []obdomain.Segment{obdomain.Image("current")}
+	task.ReplyParticipation = true
+	task.ReplyPlan = intentdomain.PlanReply(intentdomain.DecisionReply, &intentdomain.GroupParticipationResult{Status: "complete", Action: "direct_social", TaskMaterials: []intentdomain.ReplyMaterial{{RowID: 12, MessageID: 42, SenderID: 100, Role: "image_reaction"}}})
+	rt := &fakeRuntime{text: "这回睡着啦。"}
+	adapter := &replyMediaFixture{result: []media.Part{{Text: "图片"}}}
+	r := newReplier(t, rt, &fakeSender{}, &fakeRecorder{}, enabledGroupPolicy())
+	r.media = adapter
+	history := []intentdomain.Message{{RowID: 11, MessageID: 41, SenderID: 200, Segments: []obdomain.Segment{obdomain.Image("previous")}}, {RowID: 12, MessageID: 42, SenderID: 100, Text: "刚吃完。"}}
+	if err := r.ExecuteReply(t.Context(), task, history); err != nil {
+		t.Fatal(err)
+	}
+	m := rt.req.Messages
+	if !slices.Equal(adapter.imageFiles, []string{"current"}) || len(m) != 3 || !strings.Contains(m[1].Content, "刚吃完") || strings.Contains(m[2].Content, "private-ref") || !strings.Contains(m[0].Content, "简短接话") || !rt.req.DisableTools {
+		t.Fatalf("unexpected sharing request %+v", m)
+	}
+}

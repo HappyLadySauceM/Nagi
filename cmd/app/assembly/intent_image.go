@@ -122,7 +122,7 @@ func (r *semanticRouter) checkReplayImage(ctx context.Context, in intentdomain.I
 	}
 	if image.Status != intentdomain.IntentImageDescribed {
 		switch image.Status {
-		case intentdomain.IntentImageNotConfigured, intentdomain.IntentImageUnavailable, intentdomain.IntentImageRequestFailed:
+		case intentdomain.IntentImageDeferred, intentdomain.IntentImageNotConfigured, intentdomain.IntentImageUnavailable, intentdomain.IntentImageRequestFailed:
 			return ""
 		default:
 			return "intent_image_evidence_missing"
