@@ -5,6 +5,7 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -232,7 +233,24 @@ func (s *Service) Parts(ctx context.Context, bot int64, conversation string, seg
 				return nil, err
 			}
 			cache.remember(index, seg, b)
-			out = append(out, media.Part{MIME: mime, Base64: base64.StdEncoding.EncodeToString(b), PictureSegment: &index})
+			part := media.Part{MIME: mime, PictureSegment: &index}
+			if mime == "image/gif" {
+				part.OriginalSHA256 = fmt.Sprintf("%x", sha256.Sum256(b))
+				b, part.Animated = cache.gif(ctx, index, seg, b)
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if b == nil {
+					out = append(out, media.Part{Text: "[动图无法解析，请提供静态截图]", PictureSegment: &index})
+					continue
+				}
+				part.MIME = "image/png"
+				if part.Animated {
+					out = append(out, media.Part{Text: "[动图按时间顺序采样，从左到右、从上到下阅读]"})
+				}
+			}
+			part.Base64 = base64.StdEncoding.EncodeToString(b)
+			out = append(out, part)
 		case ob.SegVideo:
 			out = append(out, media.Part{Text: "[视频附件，请调用 media_video_inspect，source 使用 attachment:current]"})
 		}

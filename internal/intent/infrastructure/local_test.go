@@ -299,3 +299,23 @@ func TestLocalCallErrorEvidence(t *testing.T) {
 		t.Fatalf("answer=%+v err=%v", answer, err)
 	}
 }
+
+func TestImageDescriptionFailureReasons(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{400, "{}", ErrImageHTTP},
+		{200, `{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}`, ErrImageTruncated},
+		{200, `{"choices":[{"finish_reason":"stop","message":{"content":""}}]}`, ErrImageEmpty},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tc.status); io.WriteString(w, tc.body) }))
+		client := LocalClient{Config: SystemOneConfig{Endpoint: server.URL}}
+		text, _, err := client.DescribeIntentImages(t.Context(), []domain.SemanticV3Image{{MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")}})
+		server.Close()
+		if text != "" || err != tc.want {
+			t.Errorf("expected %v got %q %v", tc.want, text, err)
+		}
+	}
+}

@@ -5,6 +5,9 @@ const SemanticV3Schema = "intent-semantic-v3"
 // SemanticV3Input contains only the authorized, visible messages and request-local references.
 // SemanticV3Input 仅包含本次获准可见的消息与请求内引用。
 type SemanticV3Image struct {
+	OriginalSHA256 string `json:",omitempty"`
+	Animated       bool
+
 	MIME    string
 	Data    []byte
 	Segment int

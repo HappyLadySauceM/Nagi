@@ -66,7 +66,7 @@ func TestIntentImageRoutes(t *testing.T) {
 			vision := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				visionCalls.Add(1)
 				body, err := io.ReadAll(req.Body)
-				if err != nil || !strings.Contains(string(body), "data:image/png;base64,") ||
+				if err != nil || !strings.Contains(string(body), "data:image/png;base64,") || !strings.Contains(string(body), `"reasoning_effort":"no_think"`) ||
 					strings.Contains(string(body), "SYNTH_PRIVATE_TEXT") || strings.Contains(string(body), "fixture_conversation") ||
 					strings.Contains(string(body), "SYNTH_ROLE") || strings.Contains(string(body), "SYNTH_FACT") {
 					t.Error("vision request received an invalid input shape")
@@ -98,7 +98,7 @@ func TestIntentImageRoutes(t *testing.T) {
 			resolver := intentImageFixtureModels{"intent": {Profile: systemOneProfile}}
 			if test.configured {
 				resolver[models.IntentImageDefault] = models.Resolved{Profile: models.Profile{ID: "vision", Usage: "generation",
-					Protocol: "openai", Model: "fixture-vision", BaseURL: vision.URL, Images: true,
+					Protocol: "openai", Model: "fixture-vision", BaseURL: vision.URL, Images: true, PlainReplyReasoningEffort: "no_think",
 					Version: 1, VerifiedVersion: 1, VerifiedAt: time.Now(), TimeoutSeconds: 1}}
 			}
 			router := newSemanticRouter(settingsapp.NewProvider(settingsapp.Snapshot{Settings: settingsdomain.Settings{Models: catalog}}),

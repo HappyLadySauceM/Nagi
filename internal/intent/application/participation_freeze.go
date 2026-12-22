@@ -94,7 +94,7 @@ func ParticipationImageRefs(images []domain.SemanticV3Image) []domain.Participat
 	var refs []domain.ParticipationImage
 	for _, image := range images {
 		sum := sha256.Sum256(image.Data)
-		refs = append(refs, domain.ParticipationImage{Segment: image.Segment, MIME: image.MIME, SHA256: hex.EncodeToString(sum[:])})
+		refs = append(refs, domain.ParticipationImage{OriginalSHA256: image.OriginalSHA256, Segment: image.Segment, MIME: image.MIME, SHA256: hex.EncodeToString(sum[:])})
 	}
 	return refs
 }

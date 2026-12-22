@@ -130,6 +130,8 @@ type ParticipationCall struct {
 }
 
 type ParticipationImage struct {
+	OriginalSHA256 string `json:",omitempty"`
+
 	Segment int
 	MIME    string
 	SHA256  string
@@ -138,6 +140,7 @@ type ParticipationImage struct {
 // IntentImageEvidence freezes the description and the bytes' provenance without storing the bytes.
 // IntentImageEvidence 冻结图片描述和原图来源，不保留原图内容。
 type IntentImageEvidence struct {
+	FailureReason   string `json:",omitempty"`
 	Status          string
 	Description     string               `json:",omitempty"`
 	Destination     string               `json:",omitempty"`

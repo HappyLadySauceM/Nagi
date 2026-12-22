@@ -12,7 +12,7 @@ func TestJobImageReuseIsBoundToCurrentSource(t *testing.T) {
 	ctx := WithCurrentImageReuse(t.Context(), 1, "group")
 	seg := ob.Segment{Type: ob.SegImage, Data: map[string]string{"file": "original"}}
 	cache := ctx.Value(imageReuseKey{}).(*jobImages)
-	cache.remember(0, seg, []byte("GIF89a"))
+	cache.remember(0, seg, []byte("\x89PNG\r\n\x1a\n"))
 	s := &Service{}
 	read := func(c context.Context, bot int64, conv string) bool {
 		parts, err := s.Parts(c, bot, conv, []ob.Segment{seg}, "")
