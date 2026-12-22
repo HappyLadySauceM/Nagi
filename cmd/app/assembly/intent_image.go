@@ -73,7 +73,7 @@ func (r *semanticRouter) describeIntentImages(ctx context.Context, in intentdoma
 	client := intentinfra.LocalClient{
 		Config: intentinfra.SystemOneConfig{
 			Endpoint: dest.Endpoint, APIKey: resolved.APIKey, HTTPHeaders: profile.HTTPHeaders,
-			Model: profile.Model, MaxOutputTokens: 240, Timeout: timeout,
+			Model: profile.Model, MaxOutputTokens: 512, Timeout: timeout,
 			Thinking: profile.PlainReplyReasoningEffort != "", ReasoningEffort: profile.PlainReplyReasoningEffort,
 		},
 		Client: &http.Client{Transport: r.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
